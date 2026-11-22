@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
-using Beat = SuperMetroid.Core.Animation.AnimationBeat<SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId, SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHandBeamCue>;
+using Beat = SuperMetroid.Core.Animation.AnimationBeat<SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId, SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHandBeamCue>.Unpaused;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// The red hand beam's typed animation (#641, #1600, #2011), each beat the installed <see cref="EnemyProjectileFrameId"/> it
 /// shows.
 /// </summary>
-internal static class MotherBrainHandBeamAnimations
+internal static partial class MotherBrainHandBeamAnimations
 {
     /// <summary>How many stages the beam plays before it deletes itself.</summary>
     private const int Stages = 3;
@@ -17,7 +17,7 @@ internal static class MotherBrainHandBeamAnimations
     /// The beam's stage, spawning the next beam after its first frame and fading over its frames, each held shorter than
     /// the last, and its deletion.
     /// </summary>
-    internal static AnimationSegments<MotherBrainHandBeamSegment, EnemyProjectileFrameId, MotherBrainHandBeamCue> Segments { get; } = new(
+    internal static UnpausedAnimationSegments<MotherBrainHandBeamSegment, EnemyProjectileFrameId, MotherBrainHandBeamCue> Segments { get; } = new(
         new Dictionary<MotherBrainHandBeamSegment, Beat[]>
         {
             [MotherBrainHandBeamSegment.Stage] =

@@ -8,23 +8,61 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
 /// <param name="settings">What the enemy's population entry tells its species.</param>
-internal sealed class RinkaEntity(RinkaBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, RinkaSpawnSettings settings)
+/// <param name="state">What the enemy's setup built (#2554).</param>
+internal sealed partial class RinkaEntity(RinkaBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+    RinkaSpawnSettings settings, RinkaEnemyState state)
     : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
+    /// <summary>
+    /// Builds the enemy, running its setup as the game builds it (#2554). A restore of the game's state builds it through the
+    /// primary constructor from what it holds, so the setup never runs again.
+    /// </summary>
+    /// <param name="species">The Rinka species owner.</param>
+    /// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+    /// <param name="place">The place the enemy occupies.</param>
+    /// <param name="common">The shared participation.</param>
+    /// <param name="settings">What the enemy's population entry tells its species.</param>
+    internal RinkaEntity(RinkaBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+        RinkaSpawnSettings settings)
+        : this(species, occupant, place, common, settings, species.InitializeRinka(settings, place))
+    {
+    }
+
     /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
     internal RinkaSpawnSettings Settings { get; } = settings;
 
     /// <summary>Rinka's own shot reaction, built for this occupant.</summary>
-    private EnemyShotReaction OwnShot => field ??= species.RinkaShotReaction(Occupant, Settings, State);
+    private EnemyShotReaction OwnShot => field ??= RinkaBehavior.RinkaShotReaction(this);
 
     /// <summary>Rinka's own stages around common bomb damage, built for this occupant.</summary>
-    private EnemyBombReaction OwnBomb => field ??= species.RinkaBombReaction(Occupant, Settings, State);
+    private EnemyBombReaction OwnBomb => field ??= RinkaBehavior.RinkaBombReaction(this);
 
     /// <summary>Rinka's own Power Bomb reaction, built for this occupant.</summary>
-    private EnemyPowerBombReaction OwnPowerBomb => field ??= species.RinkaPowerBombReaction(Occupant, Settings, State);
+    private EnemyPowerBombReaction OwnPowerBomb => field ??= RinkaBehavior.RinkaPowerBombReaction(this);
 
     /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
-    internal RinkaEnemyState State { get; } = species.InitializeRinka(settings, place);
+    internal RinkaEnemyState State { get; } = state;
+
+    /// <summary>Runs Rinka's own death after a bomb's common damage leaves this Rinka without health.</summary>
+    /// <param name="context">The bomb's hit.</param>
+    internal void ResolveCombatAfterCommon(EnemyBombHitContext context) =>
+        species.ResolveRinkaCombatAfterCommon(Occupant, Settings, Ensure.NotNull(context).Enemy, State);
+
+    /// <summary>Runs Rinka's own death after a Power Bomb's common damage leaves this Rinka without health.</summary>
+    /// <param name="context">The blast meeting the Rinka.</param>
+    internal void ResolveCombatAfterCommon(EnemyPowerBombContext context) =>
+        species.ResolveRinkaCombatAfterCommon(Occupant, Settings, context.Enemy, State);
+
+    /// <summary>
+    /// Runs Rinka's own death after a shot's common damage leaves this Rinka without health; a shot that froze it at once
+    /// skips it.
+    /// </summary>
+    /// <param name="context">The shot's hit.</param>
+    internal void ResolveCombatAfterCommon(EnemyShotHitContext context)
+    {
+        if (!Ensure.NotNull(context).Froze)
+            species.ResolveRinkaCombatAfterCommon(Occupant, Settings, context.Enemy, State);
+    }
 
     /// <inheritdoc/>
     public void RunMainAi(IEnemyAiFrame frame) => species.RunRinkaMainAi(Occupant, Settings, Place, State, frame);

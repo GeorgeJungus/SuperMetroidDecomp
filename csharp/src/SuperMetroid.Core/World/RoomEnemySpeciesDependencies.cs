@@ -20,7 +20,7 @@ namespace SuperMetroid.Core.World;
 [ArchitectureReview("wide-dependencies", "The composition seam for every species of the room: each owner is built from a " +
     "different subset of the room's shared enemy services, and the composition is the one place that names the species.")]
 [RoomLifetime]
-internal sealed record RoomEnemySpeciesDependencies
+internal sealed partial record RoomEnemySpeciesDependencies
 {
     /// <summary>The enemy state and installed artwork that outlive each room.</summary>
     public required EnemySession Session { get; init; }
@@ -30,6 +30,9 @@ internal sealed record RoomEnemySpeciesDependencies
 
     /// <summary>The room's enemy places.</summary>
     public required EnemyPlaces Places { get; init; }
+
+    /// <summary>The shared participation every entity built in the room's places composes.</summary>
+    public required EnemyCommonParticipation Common { get; init; }
 
     /// <summary>Runs each placed or spawned enemy's setup.</summary>
     public required EnemyLifecycle Lifecycle { get; init; }

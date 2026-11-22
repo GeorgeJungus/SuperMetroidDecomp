@@ -21,7 +21,7 @@ namespace SuperMetroid.Core.Hud;
 /// (the corner above a sloped hallway) takes its explored shade on the next update. Nothing else of what the HUD drew
 /// before is kept: every image is chosen from these values whenever the HUD is shown.
 /// </remarks>
-public sealed class HudState
+public sealed partial class HudState
 {
     /// <summary>The HUD's icons in the order the HUD lists them (#2567).</summary>
     private static readonly IReadOnlyList<HudIcon> IconOrder = Ensure.EveryMemberOnce<HudIcon>(
@@ -40,19 +40,19 @@ public sealed class HudState
     /// What the minimap shows around Samus's cell as its last update read it; none before the minimap has been updated
     /// since the HUD was set up, while the template's starter picture shows.
     /// </summary>
-    private MinimapGrid? Minimap { get; set; }
+    internal MinimapGrid? Minimap { get; set; }
 
     /// <summary>Previous item selection used to detect a change of selection and its sound.</summary>
-    private HudItem PreviousSelectedItem { get; set; }
+    internal HudItem PreviousSelectedItem { get; set; }
     /// <summary>The installed HUD layout the values are placed by.</summary>
-    private GameplayHudPresentation Presentation { get; set; }
+    internal GameplayHudPresentation Presentation { get; set; }
 
     /// <summary>A HUD placed by <paramref name="presentation"/>, not yet set up: it shows only its top row (#2560).</summary>
     /// <param name="presentation">The installed HUD layout.</param>
     public HudState(GameplayHudPresentation presentation) => Presentation = Ensure.NotNull(presentation);
 
     /// <summary>Suppresses minimap updates once a boss has set up its fight.</summary>
-    private bool MinimapDisabled { get; set; }
+    internal bool MinimapDisabled { get; set; }
 
     /// <summary>Hides the minimap's cells and disables updates.</summary>
     internal void DisableMinimapForBoss()
@@ -176,6 +176,14 @@ public sealed class HudState
         Minimap = minimap;
     }
 
+    /// <summary>The reserve indicator each reserve mode shows: AUTO's arrows filled or empty, a cleared place for manual, and the template's before the first reserve tank.</summary>
+    private static IdentityTable<ReserveTankMode, Func<HudSnapshot, HudReserveIndicator?>> ReserveIndicators => field ??= new(new Dictionary<ReserveTankMode, Func<HudSnapshot, HudReserveIndicator?>>
+    {
+        [ReserveTankMode.Auto] = static shown => shown.ReserveHealth != 0 ? HudReserveIndicator.Filled : HudReserveIndicator.Empty,
+        [ReserveTankMode.Manual] = static shown => HudReserveIndicator.Cleared,
+        [ReserveTankMode.None] = static shown => null,
+    });
+
     /// <summary>
     /// The HUD's images as its values select them now, in the order they are drawn (#1466, #1555): the static top row, then
     /// the template with each value's images over it. A HUD not yet set up shows only its top row.
@@ -213,13 +221,7 @@ public sealed class HudState
         Ammo(HudAmmoCounter.PowerBombs, values.PowerBombs, values.MaxPowerBombs);
         // AUTO shows its arrows filled or empty; the pause screen's switch to manual (the only way manual is reached)
         // clears its place; before the first reserve tank the template shows.
-        HudReserveIndicator? reserve = values.ReserveMode switch
-        {
-            ReserveTankMode.Auto => values.ReserveHealth != 0 ? HudReserveIndicator.Filled : HudReserveIndicator.Empty,
-            ReserveTankMode.Manual => HudReserveIndicator.Cleared,
-            ReserveTankMode.None => null,
-            _ => throw new InvalidOperationException($"Undefined {nameof(ReserveTankMode)} {values.ReserveMode}."),
-        };
+        HudReserveIndicator? reserve = ReserveIndicators[values.ReserveMode](values);
         if (reserve is { } indicator)
             images.Add(art.AutoReserve(indicator));
         if (Minimap is { } shown)
@@ -231,13 +233,17 @@ public sealed class HudState
     }
 
     /// <summary>Whether Samus, as <paramref name="values"/> show her, holds the item <paramref name="icon"/> shows.</summary>
-    private static bool Holds(HudSnapshot values, HudIcon icon) => icon switch
+    private static bool Holds(HudSnapshot values, HudIcon icon)
     {
-        HudIcon.Missile => values.MaxMissiles != 0,
-        HudIcon.SuperMissile => values.MaxSuperMissiles != 0,
-        HudIcon.PowerBomb => values.MaxPowerBombs != 0,
-        HudIcon.Grapple => values.EquippedItems.HasAny(SamusEquipmentFlags.GrappleBeam),
-        HudIcon.XRay => values.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope),
-        _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, "Undefined item icon."),
-    };
+        if (icon == HudIcon.Missile)
+            return values.MaxMissiles != 0;
+        if (icon == HudIcon.SuperMissile)
+            return values.MaxSuperMissiles != 0;
+        if (icon == HudIcon.PowerBomb)
+            return values.MaxPowerBombs != 0;
+        if (icon == HudIcon.Grapple)
+            return values.EquippedItems.HasAny(SamusEquipmentFlags.GrappleBeam);
+        // The X-ray icon is the last of the five.
+        return values.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope);
+    }
 }

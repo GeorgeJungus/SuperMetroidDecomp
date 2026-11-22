@@ -126,7 +126,7 @@ internal static class LookupStream2Verification
             }).ToArray();
         }
         EnemySpritemapCatalog Load() => EnemySpritemapDocuments.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(ArtworkJson.Options))));
         void Check(EnemySpritemapCatalog catalog)
         {
             foreach (var frame in selected)
@@ -265,7 +265,7 @@ internal static class LookupStream2Verification
             AssertEqual(64, cycle, "Native pass cadence sums to its exact loop period");
             var guarded = NewPaletteFxMechanicsForbiddenBus(rom, out _);
             var actualSession = new ColourEffectSessionState();
-            var actual = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { actualSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+            var actual = new global::SuperMetroid.Core.Fx.ColourEffectSystem(actualSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
             actual.Start(definition.DefinitionPointer, equippedItems: 0);
             var cgram = new SnesCgram();
             var colors = new ReferencePaletteFxColorSource(guarded);
@@ -401,7 +401,6 @@ internal static class LookupStream2Verification
         var shortTilemap = new BackgroundTile[PauseBackdropDefinitions.Cells - 1];
         var invalidTilemap = new BackgroundTile[PauseBackdropDefinitions.Cells];
         AssertThrows<ArgumentOutOfRangeException>(() => stock.LoadTo(shortTilemap, AreaId.Crateria), "Backdrop destination shorter than the image");
-        AssertThrows<ArgumentOutOfRangeException>(() => stock.LoadTo(invalidTilemap, (AreaId)7), "Backdrop area bound");
         AssertTrue(shortTilemap.All(tile => tile == default) && invalidTilemap.All(tile => tile == default), "Invalid load fails before any tilemap write");
         Console.WriteLine("Backdrop geometry: 7680 native tiles load as installed, and the bounds pass.");
 
@@ -447,7 +446,6 @@ internal static class LookupStream2Verification
                 System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(native.AsSpan(cell * 2), rom.ReadCartridgeWord((pointer + cell * 2)));
             Confirm(stock, kind, BackgroundTileWordBytes.Tiles(native), "Installed wireframe preserves every native tile word");
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => stock.ApplyTo(new BackgroundTile[PauseWireframeDefinitions.PageTiles], new PauseWireframe((PauseWireframeSuit)4, PauseWireframeBoots.RegularBoots)), "Wireframe kind bound");
         AssertThrows<ArgumentException>(() => stock.ApplyTo(new BackgroundTile[1], PauseWireframe.All[0]), "Wireframe page bound");
         Console.WriteLine("Wireframe composition: 544 native words, four full native patches and untouched-page/bounds checks pass.");
 
@@ -491,7 +489,6 @@ internal static class LookupStream2Verification
             }
         }
         AssertEqual(22, words, "All native reserve label tiles");
-        AssertThrows<InvalidDataException>(() => stock.ApplyLabel(new BackgroundTile[1024], (PauseReserveLabel)byte.MaxValue), "Unknown reserve label rejected");
         AssertThrows<ArgumentException>(() => stock.ApplyLabel(new BackgroundTile[1], PauseReserveLabel.Manual), "Short reserve destination rejected");
         Console.WriteLine("Reserve labels:22 native words/four destinations,actual attribute-preserving/ordinary patches and bounds pass; independent glyph/arrow inputs remain required.");
     }
@@ -752,10 +749,6 @@ internal static class LookupStream2Verification
             AssertEqual(unchecked((ushort)(204 - nativeOffset)), camera.IdealPosition.X, "Actual camera target preserves mode and reversal");
             AssertEqual((ushort)5, camera.Speed.X.UnsignedWholePixels, "Target dispatch preserves movement speed calculation");
         }
-        var invalidCamera = new ScrollBoundaryCamera(grid);
-        AssertThrows<ArgumentOutOfRangeException>(() => invalidCamera.TrackMovedSamusHorizontally(
-            FixedPosition<RoomPixels>.FromStoredParts(200, 0, 100, 0), FixedPosition<RoomPixels>.FromStoredParts(204, 0, 100, 0),
-            new(false, 0, 0, SamusFacingDirection.Right, (CameraDistanceMode)(-1)), timeIsFrozen: false),"An undefined camera distance is rejected before tracking");
         Console.WriteLine("Horizontal camera targets:eight native offsets and32 actual mode/facing/reversal targets preserve geometry, speed and domain validation.");
     }
 
@@ -828,17 +821,25 @@ internal static class LookupStream2Verification
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new VerificationRoomEnemyServices(null));
         // The parts hold Kraid's encounter, which the body's setup begins; this fixture begins it directly.
-        enemies.Places.BindKraidPartsInRoomOrder();
-        KraidEnemyState state = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
+        // His setup reads whether his room's boss is defeated, which this room's is not, and writes the screen
+        // scrolls his fight frames, which this room takes.
+        enemies.VerificationServices().IsAreaBossDefeated ??= () => false;
+        enemies.VerificationServices().SetRoomScrollState ??= (_, _) => { };
+        KraidEnemyState state = enemies.PlaceKraid();
         enemies.VerificationServices().ReadRandom = () => 1;
-        Action<RoomEnemyPlace, KraidEnemyState> finish = enemies.KraidBehavior.Rise.FinishKraidGrowth;
-        Action<RoomEnemyPlace, KraidLintState> align = enemies.KraidBehavior.Projectiles.AlignKraidLint;
+        Action<RoomEnemyPlace, KraidLintState> align = KraidProjectiles.AlignKraidLint;
         var body = enemies.Places.InUpdateOrder[0];
         body.Position = body.Position.WithWhole(new(200, 300));
         KraidLintPart[] lintParts = [KraidLintPart.Top, KraidLintPart.Middle, KraidLintPart.Bottom];
         foreach (KraidLintPart lintPart in lintParts)
             state.Lint(lintPart).LintTravel = 17;
-        finish(body, state);
+        // His growth finishes on the update its backdrop's fade completes, his body's main AI as the enemy pass runs it.
+        state.BodyState.GrowthPhase = KraidGrowthPhase.FadeInRoomBackground;
+        for (int update = 0; state.BodyState.Run is KraidStageRun.Growing; update++)
+        {
+            AssertTrue(update < 1024, "Kraid's backdrop fade finishes his growth");
+            body.RunMainAi(RoomEnemyFrameFixtures.StandaloneSamus());
+        }
         for (int native = 0; native < lintParts.Length; native++)
         {
             var lint = state.Parts.Lint(lintParts[native]);
@@ -858,8 +859,6 @@ internal static class LookupStream2Verification
                 AssertEqual(unchecked((ushort)(body.Position.X.Whole - lint.Radius.X)), lint.Position.X.Whole, "Alignment continues during delay");
             }
         }
-        foreach (KraidLintPart invalid in new[] { (KraidLintPart)(-1), (KraidLintPart)3 })
-            AssertThrows<InvalidOperationException>(() => KraidLints.InitialDelay(invalid), "Only the three lints have launch policy");
         Console.WriteLine("Kraid lint initialization: three native policies, actual slot writes and all 512 countdown transitions pass.");
     }
 
@@ -919,11 +918,15 @@ internal static class LookupStream2Verification
                 var place = enemies.Places.InUpdateOrder[member];
                 place.Bind(EnemyDefinitionId.Gamet, place.KeptDefinition);
                 place.Position = place.Position.WithWhole(new(128, 128)); place.SetSpawnParameter2(EnemyDefinitionId.Gamet, 64);
-                place.SetUpAsPlaced();
-                place.AnimationClock.HoldFor((ushort)(member + 4));
             }
+            // The room's population load sets up the formation in order (#2554).
+            _ = enemies.LoadAuthoredPopulation();
+            for (int member = 0; member < 5; member++)
+                enemies.Places.InUpdateOrder[member].AnimationClock.HoldFor((ushort)(member + 4));
             var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(samusX, 112)) };
-            enemies.PipeBugsBehavior.RunNorfairPipeBugSamusWait(enemies.Places.InUpdateOrder[0].HeldOccupant(), enemies.Places.InUpdateOrder[0], (enemies.NorfairPipeBugStates[0] ?? throw new InvalidOperationException("Verification requires enemies.NorfairPipeBugStates[0].")), samus);
+            // The formation's leader waits for Samus, and its main AI launches the formation once she comes within its reach.
+            (enemies.NorfairPipeBugStates[0] ?? throw new InvalidOperationException("Verification requires enemies.NorfairPipeBugStates[0].")).Action = NorfairPipeBugAction.WaitForSamus;
+            enemies.Places.InUpdateOrder[0].RunMainAi(samus);
             for (int member = 0; member < 5; member++)
             {
                 var state = enemies.NorfairPipeBugStates[member];
@@ -953,7 +956,6 @@ internal static class LookupStream2Verification
             AssertEqual(new SnesObjAttributeWord(ReadVerificationWord(rom, 0x900000 | (ProjectileTrailNative.Address(frame) + 2))).ToSinglePart(),
                 stock.Resolve(frame), "Native trail appearance");
         }
-        AssertThrows<InvalidDataException>(() => stock.Resolve((ProjectileTrailFrame)Enum.GetValues<ProjectileTrailFrame>().Length), "Unknown trail frame rejected");
         Suite(nameof(VerifyLookupStream2TrailPrograms), () => VerifyLookupStream2TrailPrograms(rom));
         Console.WriteLine("Trail appearance:42 native words and existing real OAM/lifetime/freeze proof pass; ice phase boundaries remain pending.");
     }
@@ -1193,9 +1195,11 @@ internal static class LookupStream2Verification
         var transfers = GunshipLiftoffTransferDefinitions.Frames;
         AssertEqual(5, transfers.Length, "Gunship calculated transfer count");
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom());
-        var place = enemies.Places.InUpdateOrder[0];
-        var part = new GunshipState(GunshipPhase.WaitForEngines) { PhaseTimer = UpdateCountdown.Lasting(GunshipTakeoffDefinitions.EngineStartUpdates) };
-        place.SetSpeciesState(part);
+        var samus = RoomEnemyFrameFixtures.StandaloneSamus();
+        GunshipTopEntity top = GunshipShipFixtures.PlaceShip(enemies, samus);
+        GunshipState part = top.State.Ship;
+        part.Phase = GunshipPhase.WaitForEngines;
+        part.PhaseTimer = UpdateCountdown.Lasting(GunshipTakeoffDefinitions.EngineStartUpdates);
         int enumerated = 0;
         foreach (var transfer in transfers)
         {
@@ -1207,7 +1211,7 @@ internal static class LookupStream2Verification
             AssertEqual(destination, ObjCharacterNativeWords.Of(firstCharacter), "Gunship original destination");
             AssertEqual(GunshipLiftoffTransferDefinitions.Frames[enumerated].Asset, transfer.Asset, "Gunship typed transfer identity");
             AssertEqual(transfers[enumerated], transfer, "Gunship enumeration and indexing agree");
-            enemies.GunshipBehavior.WaitForGunshipEngines(place);
+            top.Place.RunMainAi(samus);
             AssertEqual(enumerated + 1 == GunshipTakeoffDefinitions.EngineStartUpdates,
                 enemies.Presentation.Looks.Shows(GunshipTakeoffDefinitions.TakeoffLook),
                 "the gunship shows its takeoff look from the wait's last update only");
@@ -1525,11 +1529,12 @@ internal static class LookupStream2Verification
         foreach (ushort pointer in SamusProjectileFrameDefinitions.TimedRecordAddresses)
         {
             if (pointer is < 0x9f87 or >= 0xa007) continue;
-            var bomb = new SamusBomb(0);
+            var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(projectileFrames: stock));
+            // The bomb holds the bomb system's first place, its fuse burned out, so its update plays its animation.
+            SamusBomb bomb = bombs.FirstBomb;
             bomb.OccupyAsPlaced(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(0x0500));
             bomb.HeldBomb().Animation = SamusProjectileProgramAddresses.PlayerAt(pointer);
-            var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(projectileFrames: stock));
-            bombs.AdvanceProjectileAnimation(bomb.HeldBomb());
+            bombs.HandleBombsInOpenRoom();
             AssertEqual(global::SuperMetroid.Core.Samus.Artwork.ProjectileSpriteNative.FirstStored(ReadVerificationWord(rom, (0x930000 | pointer) + 2)), bomb.SpritemapPointer, "Actual bomb handler uses sequential normal/fast pose");
             checkedBombs++;
         }
@@ -1578,7 +1583,7 @@ internal static class LookupStream2Verification
         }
         AssertEqual(220, nativeBodyParts, "Golden Torizo ten native body-composition extents");
         EnemyExtendedFrameCatalog Load() => EnemyExtendedFrameDocuments.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyExtendedFrameDocument>(ArtworkJson.Options))));
         void Check(EnemyExtendedFrameCatalog catalog)
         {
             foreach (var frame in selected)

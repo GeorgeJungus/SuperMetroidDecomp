@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// or the object, standing in a door or not. A place that holds no object holds nothing: the object's record leaves the
 /// room with it (#1622).
 /// </summary>
-internal sealed class RoomObjectPlace
+internal sealed partial class RoomObjectPlace
 {
     /// <summary>What the place holds; a new place is free.</summary>
     private Holding _holding = Holding.Free;
@@ -52,7 +52,6 @@ internal sealed class RoomObjectPlace
     internal void Become(RoomObjectBehaviour behaviour)
     {
         Ensure.NotNull(behaviour);
-        RequireAwaitingObject();
         _holding = new Holding.Held(behaviour);
     }
 
@@ -65,7 +64,6 @@ internal sealed class RoomObjectPlace
         where TDoor : RoomObjectBehaviour, IDoorBehindSamus
     {
         Ensure.NotNull(door);
-        RequireAwaitingObject();
         _holding = new Holding.HeldInDoor(door, door);
     }
 
@@ -107,16 +105,8 @@ internal sealed class RoomObjectPlace
         _holding = Holding.Free;
     }
 
-    /// <summary>Requires the place to be one a spawn has taken and no object holds yet.</summary>
-    /// <exception cref="InvalidOperationException">The place is free, or already holds a typed object.</exception>
-    private void RequireAwaitingObject()
-    {
-        if (_holding is not Holding.Awaiting)
-            throw new InvalidOperationException("Only a freshly taken room-object place can become a typed room object.");
-    }
-
     /// <summary>What a room-object place holds (#2560), one of the four cases below.</summary>
-    private abstract record Holding
+    private abstract partial record Holding
     {
         /// <summary>Only the cases below are what a place holds.</summary>
         private Holding()
@@ -130,18 +120,18 @@ internal sealed class RoomObjectPlace
         internal static Holding AwaitingObject { get; } = new Awaiting();
 
         /// <summary>A free place.</summary>
-        internal sealed record Nothing : Holding;
+        internal sealed partial record Nothing : Holding;
 
         /// <summary>A place a spawn has taken, whose setup has yet to give it its object or free it.</summary>
-        internal sealed record Awaiting : Holding;
+        internal sealed partial record Awaiting : Holding;
 
         /// <summary>A place holding <paramref name="Behaviour"/>, which stands in no door.</summary>
         /// <param name="Behaviour">The typed object the place holds.</param>
-        internal sealed record Held(RoomObjectBehaviour Behaviour) : Holding;
+        internal sealed partial record Held(RoomObjectBehaviour Behaviour) : Holding;
 
         /// <summary>A place holding <paramref name="Behaviour"/>, which stands in the door at its block as <paramref name="Standing"/>.</summary>
         /// <param name="Behaviour">The typed object the place holds.</param>
         /// <param name="Standing">The same object, as the door Samus's arrival asks to stay open or close.</param>
-        internal sealed record HeldInDoor(RoomObjectBehaviour Behaviour, IDoorBehindSamus Standing) : Holding;
+        internal sealed partial record HeldInDoor(RoomObjectBehaviour Behaviour, IDoorBehindSamus Standing) : Holding;
     }
 }

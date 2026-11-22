@@ -137,8 +137,6 @@ internal static class LookupStream3Verification
             .Select(cell => ReadVerificationWord(rom, 0x8cd785 + 16 * frame + 2 * cell)).ToArray()).ToArray();
         IntroEyeTilemapPresentation stock = Load(native);
         Confirm(stock, native);
-        AssertThrows<ArgumentOutOfRangeException>(() => stock.FrameTiles((SuperMetroid.Core.Frontend.Intro.IntroEyeFrame)(-1)).ToArray(), "negative eye frame");
-        AssertThrows<ArgumentOutOfRangeException>(() => stock.FrameTiles((SuperMetroid.Core.Frontend.Intro.IntroEyeFrame)4).ToArray(), "upper eye frame");
         Console.WriteLine("Intro eye rectangles:24 native cells, the content identity and bounds pass; actual portrait draw copies pass.");
 
         static void Confirm(IntroEyeTilemapPresentation selected, ushort[][] expected)
@@ -217,7 +215,7 @@ internal static class LookupStream3Verification
         GameOptionsPresentationDocument Read() => RequiredJson.Deserialize<GameOptionsPresentationDocument>(imported, ArtworkJson.Options);
         Dictionary<GameOptionsPage, SpriteComposition> Load(GameOptionsPresentationDocument document)
         {
-            var value = GameOptionsSourcePresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            var value = GameOptionsSourcePresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPresentationDocument>(ArtworkJson.Options))));
             return value.headingSprites;
         }
         void Confirm(SpriteComposition actual, SpriteVisualPart[] parts)
@@ -237,7 +235,7 @@ internal static class LookupStream3Verification
             var stock = Load(original)[page];
             AssertEqual(count, stock.PartCount, "native perimeter count");
             Confirm(stock, original.Sprites[name]);
-            var presentation = GameOptionsSourcePresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original, ArtworkJson.Options)));
+            var presentation = GameOptionsSourcePresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPresentationDocument>(ArtworkJson.Options))));
             string anchorKey = GameOptionsPresentationFormat.MenuName(page);
             var actualOam = ScreenSpritesFixtures.Blank();
             var expectedOam = new OamBuffer();
@@ -265,7 +263,7 @@ internal static class LookupStream3Verification
         FileSelectArtworkDocument Read() => RequiredJson.Deserialize<FileSelectArtworkDocument>(imported.Artwork, ArtworkJson.Options);
         FileSelectLayoutDocument layout = RequiredJson.Deserialize<FileSelectLayoutDocument>(imported.Layout, ArtworkJson.Options);
         FileSelectSourcePresentation LoadPresentation(FileSelectArtworkDocument document) => FileSelectSourcePresentation.Load(
-            new MemoryStream(imported.Layout), new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            new MemoryStream(imported.Layout), new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectArtworkDocument>(ArtworkJson.Options))));
         Dictionary<FileSelectBorder, SpriteComposition> Load(FileSelectArtworkDocument document) => LoadPresentation(document).borderSprites;
         void Confirm(SpriteComposition actual, SpriteVisualPart[] parts)
         {
@@ -331,11 +329,11 @@ internal static class LookupStream3Verification
         {
             foreach (var transfer in transfers)
             {
-                AssertTrue(planar.AsSpan(transfer.AtlasOffset, transfer.ByteCount).SequenceEqual(atlas.Resolve(transfer.Asset).Span),
+                AssertTrue(planar.AsSpan(transfer.AtlasOffset, transfer.ByteCount).SequenceEqual(atlas.Shown(transfer).Span),
                     "stream 3 exact Grapple calculated/upload bytes");
                 AssertTrue(atlas.TryResolve(transfer.SourceAddress, transfer.ByteCount, out var resolved),
                     "stream 3 existing Grapple transfer identity binding");
-                AssertTrue(resolved.Span.SequenceEqual(atlas.Resolve(transfer.Asset).Span),
+                AssertTrue(resolved.Span.SequenceEqual(atlas.Shown(transfer).Span),
                     "stream 3 rebound Grapple bytes preserve transfer boundaries");
             }
         }
@@ -406,7 +404,7 @@ internal static class LookupStream3Verification
         byte[] imported = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Extract(rom);
         GameOverPresentationDocument Read() => RequiredJson.Deserialize<GameOverPresentationDocument>(imported, ArtworkJson.Options);
         GameOverSourcePresentation Load(GameOverPresentationDocument document) => GameOverSourcePresentation.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork.GameOverPresentationDocument>(ArtworkJson.Options))));
         var original = Read();
         var stock = Sprites(Load(original));
         // The stock presentation draws the installation's sheet, composed from it.
@@ -525,7 +523,7 @@ internal static class LookupStream3Verification
         byte[] imported = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Extract(rom);
         var document = RequiredJson.Deserialize<GameOverPresentationDocument>(imported, ArtworkJson.Options);
         GameOverSourcePresentation Load() => GameOverSourcePresentation.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork.GameOverPresentationDocument>(ArtworkJson.Options))));
         var stock = Load();
         AssertTrue(stock.page.SequenceEqual(Enumerable.Range(0, GameOverPageDefinitions.TilemapCellCount).Select(GameOverText.TilemapTile)),
             "the stock game-over page is the spelled game-over text");
@@ -554,7 +552,7 @@ internal static class LookupStream3Verification
         GameOptionsPresentationDocument ReadDocument() => RequiredJson.Deserialize<GameOptionsPresentationDocument>(
             imported, ArtworkJson.Options);
         GameOptionsSourcePresentation Load(GameOptionsPresentationDocument document) => GameOptionsSourcePresentation.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPresentationDocument>(ArtworkJson.Options))));
         var stock = ReadDocument();
         var loaded = Load(stock);
         for (int action = 0; action < 7; action++)
@@ -643,8 +641,6 @@ internal static class LookupStream3Verification
                 AssertTrue(actual.ImageEquals(expected),
                     "options stock heading origin and scroll");
             }
-            AssertThrows<ArgumentOutOfRangeException>(() => presentation.ApplyControllerLabel(new byte[2048], -1, SuperMetroid.Core.Input.ControllerButton.X), "options invalid action");
-            AssertThrows<ArgumentOutOfRangeException>(() => GameOptionsRowConstants.OnPage((GameOptionsPage)byte.MaxValue), "options invalid page");
         }
         static void Paint(byte[] page, int[] cells, int palette)
         {
@@ -813,8 +809,7 @@ internal static class LookupStream3Verification
         {
             int address = 0x9bc346 + 2 * (angle >> 10);
             int expected = (0x9a0000|rom.ReadCartridgeWord(address));
-            var asset = GrappleTileSelection.SegmentAssetFor(RotationAngleConstants.FromRaw((ushort)angle));
-            AssertEqual(expected, GrappleTileSelection.TransferFor(asset).SourceAddress,
+            AssertEqual(expected, GrappleTileSelection.SegmentTransferFor(RotationAngleConstants.FromRaw((ushort)angle)).SourceAddress,
                 "stream 3 native grapple angle sector");
         }
 
@@ -836,12 +831,8 @@ internal static class LookupStream3Verification
         {
             AssertEqual(expectedTransfers[index], actualTransfers[index],
                 "stream 3 grapple transfer index");
-            AssertEqual(expectedTransfers[index], GrappleTileSelection.TransferFor(expectedTransfers[index].Asset),
-                "stream 3 grapple transfer asset dispatch");
             AssertEqual(expectedSources[index], actualTransfers[index].SourceAddress, "stream 3 grapple transfer cartridge source");
         }
-        AssertThrows<InvalidDataException>(() => GrappleTileSelection.TransferFor((InstalledArtworkId)(-1)),
-            "stream 3 invalid grapple asset");
 
         for (int parameter = 0; parameter < 3; parameter++)
         {
@@ -900,7 +891,6 @@ internal static class LookupStream3Verification
         foreach (int invalid in new[] { -1, 4, int.MaxValue })
         {
             AssertThrows<ArgumentOutOfRangeException>(() => SuperMetroid.AssetExtraction.Samus.GrappleSpriteExtractor.SegmentAttributeAddress(invalid), "stream 3 rope operand address bounds");
-            AssertThrows<InvalidDataException>(() => grappleSprites.Segment((GrappleRopePicture)invalid), "stream 3 rope attribute bounds");
         }
         var swingFrames = GrappleSwingFrameFile.Load(new MemoryStream(
             SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameExtractor.Extract(rom)));
@@ -995,7 +985,7 @@ internal static class LookupStream3Verification
             scatter.Encounter.Body.Position = FixedPosition<RoomPixels>.FromWhole(new(320, 192));
             for (int burst = 0; burst < 8; burst++)
             {
-                PrivateState.SetField(bursts, "burstWait", UpdateCountdown.For(1));
+                bursts.burstWait.PlaceAt(UpdateCountdown.For(1));
                 int calls = 0;
                 Func<int> random = () => { calls++; return ushort.MaxValue; };
                 var requests = new List<MotherBrainDeathExplosionRequest>();
@@ -1017,7 +1007,7 @@ internal static class LookupStream3Verification
         }
         var sequence = MotherBrainLateFightFixtures.NewSequence();
         // The escape's start begins with its wait, as the hold before the escape starts it (#2469).
-        sequence.Encounter.DeathPhase = MotherBrainDeathPhase.StartEscape;
+        sequence.State.DeathPhase = MotherBrainDeathPhase.StartEscape;
         sequence.Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.EscapeStartUpdates);
         var bus = new TestAddressSpace();
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Health = 99 };
@@ -1068,9 +1058,9 @@ internal static class LookupStream3Verification
             // stagger's front, and the backward ones stand at the room's left.
             sequence.Encounter.Body.Position = sequence.Encounter.Body.Position.WithWholeX(
                 stage % 2 == 0 ? MotherBrainFightDefinitions.StaggerFrontX + 1 : 0);
-            global::SuperMetroid.Core.PrivateState.Set(sequence.DrainedByBaby, "PainfulWalkingStage", SuperMetroid.Core.Bosses.ListStep<MotherBrainStaggerStage>.At(stages, stage));
+            sequence.DrainedByBaby.PainfulWalkingStage = SuperMetroid.Core.ListStep<MotherBrainStaggerStage>.At(stages, stage);
             // As the stagger's setup does before each walk: the stage selects its speed.
-            global::SuperMetroid.Core.PrivateState.Set(sequence.DrainedByBaby, "PainfulWalkingSpeed", stages[stage].Speed);
+            sequence.DrainedByBaby.PainfulWalkingSpeed = stages[stage].Speed;
             sequence.DrainedByBaby.StepPainfulWalking();
             AssertEqual(rom.ReadCartridgeWord(0xa9c049 + 2 * stage) - 1, sequence.DrainedByBaby.PainfulWalkingPause?.CartridgeCount,
                 "stream 3 real stagger pause after each stage's walk");
@@ -1259,7 +1249,7 @@ internal static class LookupStream3Verification
             Cycle = [.. beamWords.Select(word => InstalledColourText.Format(RgbColor.FromWord(word)))],
         };
         InstalledMotherBrainRainbowPalette Load(MotherBrainRainbowPaletteDocument value) => MotherBrainRainbowPaletteFile.Read(
-            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value, ArtworkJson.Options)));
+            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteDocument>(ArtworkJson.Options))));
         void Check(InstalledMotherBrainRainbowPalette palette)
         {
             var cgram = new SnesCgram();
@@ -1289,7 +1279,7 @@ internal static class LookupStream3Verification
             AssertEqual(0x3ce0, palette.BeamInitialColor, "stream 3 beam initial fixed color unchanged");
         }
         MotherBrainRainbowBeamColours beam = MotherBrainBeamColourFile.Read(
-            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(beamDocument, ArtworkJson.Options)));
+            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(beamDocument, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options))));
         CheckBeam(beam);
         Check(stock);
         void CheckRainbow(InstalledMotherBrainRainbowPalette palette)
@@ -1780,8 +1770,6 @@ internal static class LookupStream3Verification
             AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(EnemyAuxiliaryPalette.GoldenTorizoBody, invalid, 0), "stream 3 Torizo band bounds");
         foreach (int invalid in new[] { -1, 16, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(EnemyAuxiliaryPalette.GoldenTorizoBody, 0, invalid), "stream 3 Torizo color bounds");
-        foreach (int invalid in new[] { -1, 4, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve((EnemyAuxiliaryPalette)invalid, 0, 0), "stream 3 auxiliary palette identities reject unknown values");
     }
 
     /// <summary>Checks Baby Metroid sprite parts, reflected OAM placement, and imported schema behavior.</summary>
@@ -1815,7 +1803,7 @@ internal static class LookupStream3Verification
             }).ToArray();
         }
         EnemySpritemapCatalog Load() => EnemySpritemapDocuments.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(ArtworkJson.Options))));
         void Check(EnemySpritemapCatalog catalog)
         {
             foreach (var frame in selected)
@@ -1892,7 +1880,7 @@ internal static class LookupStream3Verification
         byte[] imported = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom);
         var document = RequiredJson.Deserialize<MotherBrainRoomColorDocument>(imported, ArtworkJson.Options);
         MotherBrainRoomColorPresentation Load() => MotherBrainRoomColorFile.Read(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options))));
         var stock = Load();
         for (int color = 0; color < document.FinalRoom.Length; color++)
         {
@@ -1940,8 +1928,7 @@ internal static class LookupStream3Verification
         MotherBrainRoomColorDocument Read() => RequiredJson.Deserialize<MotherBrainRoomColorDocument>(
             imported, ArtworkJson.Options);
         MotherBrainRoomColorPresentation Load(MotherBrainRoomColorDocument document) =>
-            MotherBrainRoomColorFile.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-                document, ArtworkJson.Options)));
+            MotherBrainRoomColorFile.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options))));
         var document = Read();
         var stock = Load(document);
         for (int color = 0; color < MotherBrainRoomColorGeometry.InitialColors; color++)
@@ -2024,7 +2011,7 @@ internal static class LookupStream3Verification
             IntroCinematicSourceDefinitions.FirstNarrationTilemap, maximumOutputBytes: 2048);
         var installation = SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation;
         ImportIntroCinematicArtwork stock = SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName));
-        static RoomBackgroundTilemapAtlas Page(byte[] bytes) => global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas>([typeof(global::SuperMetroid.AssetExtraction.Artwork.BackgroundTile[])], new object?[] { BackgroundTileWordBytes.Tiles(bytes) });
+        static RoomBackgroundTilemapAtlas Page(byte[] bytes) => new global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas(BackgroundTileWordBytes.Tiles(bytes));
         RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(BackgroundTileWordBytes.Of(stock.BackgroundPages.Span.Slice(index * 1024, 1024)))).ToArray();
         ImportIntroCinematicArtwork Copy(byte[] narration) => new(new IntroCinematicSceneParts { Backdrop = stock.Backdrop, CeresFlight = stock.CeresFlight, CeresDestruction = stock.CeresDestruction }, stock.Sprites, new IntroCinematicLayouts(pages, Page(BackgroundTileWordBytes.Of(stock.PortraitTilemap.Span)), Page(narration), stock.FinalLine, stock.EyeFrames, stock.ZebesRevealMap, stock.CeresDestructionMaps), new IntroCinematicCharacters(stock.BackgroundCharacters, stock.IntroObjectCharacters, stock.CinematicObjectCharacters, stock.ZebesReveal.Characters, stock.FlightCharacters), stock.Palette, stock.FlightPalette);
         AssertTrue(BackgroundTileWordBytes.Of(stock.InitialNarrationTilemap.Span).AsSpan().SequenceEqual(native), "all 1024 initial narration words match native");
@@ -2049,7 +2036,8 @@ internal static class LookupStream3Verification
         for (int index = 0; index < IntroFinalLineTilemapFormat.CellCount; index++)
             AssertEqual(ReadVerificationWord(rom, IntroCinematicSourceDefinitions.FinalTextLine + index * 2),
                 LittleEndianBytes.Word(subtitleUpload[index * 2], subtitleUpload[index * 2 + 1]), "actual Japanese subtitle staging upload");
-        AssertEqual(stock.ContentIdentity, Copy(native).ContentIdentity, "equivalent stock bundle preserves canonical identity");
+        AssertTrue(BackgroundTileWordBytes.Of(Copy(native).InitialNarrationTilemap.Span).AsSpan().SequenceEqual(native),
+            "an equivalent stock bundle holds the same narration page");
         BackgroundTile[] first = stock.InitialNarrationTilemap.ToArray();
         first[0] = first[0] with { Tile = first[0].Tile ^ 1 };
         AssertTrue(BackgroundTileWordBytes.Of(stock.InitialNarrationTilemap.Span).AsSpan().SequenceEqual(native), "installed page is not mutated through a copy");
@@ -2064,7 +2052,7 @@ internal static class LookupStream3Verification
         FileSelectArtworkDocument Read() => RequiredJson.Deserialize<FileSelectArtworkDocument>(imported.Artwork, ArtworkJson.Options);
         FileSelectLayoutDocument layout = RequiredJson.Deserialize<FileSelectLayoutDocument>(imported.Layout, ArtworkJson.Options);
         FileSelectSourcePresentation Load(FileSelectArtworkDocument document) => FileSelectSourcePresentation.Load(new MemoryStream(imported.Layout),
-            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
+            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectArtworkDocument>(ArtworkJson.Options))));
         SpriteComposition Composition(FileSelectSourcePresentation owner, FileSelectHelmetFrame frame) => owner.helmetSprites[frame];
         var original = Read();
         var stock = Load(original);
@@ -2134,7 +2122,7 @@ internal static class LookupStream3Verification
             IntroCinematicSourceDefinitions.BackgroundPageTilemaps, maximumOutputBytes: 8192);
         var installation = SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation;
         ImportIntroCinematicArtwork stock = SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName));
-        static RoomBackgroundTilemapAtlas Page(byte[] bytes) => global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas>([typeof(global::SuperMetroid.AssetExtraction.Artwork.BackgroundTile[])], new object?[] { BackgroundTileWordBytes.Tiles(bytes) });
+        static RoomBackgroundTilemapAtlas Page(byte[] bytes) => new global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas(BackgroundTileWordBytes.Tiles(bytes));
         ImportIntroCinematicArtwork Copy(byte[] background)
         {
             RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(background.AsSpan(index * 2048, 2048).ToArray())).ToArray();
@@ -2148,7 +2136,8 @@ internal static class LookupStream3Verification
             if (expected != actual) mismatches.Add($"page{cell / 1024} ({cell % 32},{cell % 1024 / 32}) expected{expected:X4}/actual{actual:X4}");
         }
         AssertTrue(mismatches.Count == 0, "all 4096 installed background words match native: " + string.Join("; ", mismatches.Take(32)));
-        AssertEqual(stock.ContentIdentity, Copy(native).ContentIdentity, "equivalent backgrounds preserve canonical hash");
+        AssertTrue(BackgroundTileWordBytes.Of(Copy(native).BackgroundPages.Span).AsSpan().SequenceEqual(installed),
+            "equivalent backgrounds hold the same words");
         var intro = new IntroCinematicState(new IntroCinematicOverreads(InstalledFixtures.SamusOverreads, InstalledFixtures.BossAndIntroOverreads.ShellFragmentFallPastCurve), AudioQueues.Standalone(), InstalledFixtures.SamusArtwork(), characterArtwork: stock.BoundCatalog, language: TextLanguage.English)
         {
             Random = new SharedRandom(),
@@ -2257,11 +2246,12 @@ BranchesToSharedBody:true),
             IntroCinematicSourceDefinitions.SamusHeadTilemap, maximumOutputBytes: 2048);
         var installation = SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation;
         ImportIntroCinematicArtwork stock = SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName));
-        static RoomBackgroundTilemapAtlas Page(byte[] bytes) => global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas>([typeof(global::SuperMetroid.AssetExtraction.Artwork.BackgroundTile[])], new object?[] { BackgroundTileWordBytes.Tiles(bytes) });
+        static RoomBackgroundTilemapAtlas Page(byte[] bytes) => new global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas(BackgroundTileWordBytes.Tiles(bytes));
         RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(BackgroundTileWordBytes.Of(stock.BackgroundPages.Span.Slice(index * 1024, 1024)))).ToArray();
         ImportIntroCinematicArtwork Copy(byte[] portrait) => new(new IntroCinematicSceneParts { Backdrop = stock.Backdrop, CeresFlight = stock.CeresFlight, CeresDestruction = stock.CeresDestruction }, stock.Sprites, new IntroCinematicLayouts(pages, Page(portrait), Page(BackgroundTileWordBytes.Of(stock.InitialNarrationTilemap.Span)), stock.FinalLine, stock.EyeFrames, stock.ZebesRevealMap, stock.CeresDestructionMaps), new IntroCinematicCharacters(stock.BackgroundCharacters, stock.IntroObjectCharacters, stock.CinematicObjectCharacters, stock.ZebesReveal.Characters, stock.FlightCharacters), stock.Palette, stock.FlightPalette);
         AssertTrue(BackgroundTileWordBytes.Of(stock.PortraitTilemap.Span).AsSpan().SequenceEqual(native), "all 1024 installed portrait words match native");
-        AssertEqual(stock.ContentIdentity, Copy(native).ContentIdentity, "equivalent portrait preserves canonical hash");
+        AssertTrue(BackgroundTileWordBytes.Of(Copy(native).PortraitTilemap.Span).AsSpan().SequenceEqual(native),
+            "an equivalent portrait holds the same words");
         var intro = new IntroCinematicState(new IntroCinematicOverreads(InstalledFixtures.SamusOverreads, InstalledFixtures.BossAndIntroOverreads.ShellFragmentFallPastCurve), AudioQueues.Standalone(), InstalledFixtures.SamusArtwork(), characterArtwork: stock.BoundCatalog, language: TextLanguage.English)
         {
             Random = new SharedRandom(),

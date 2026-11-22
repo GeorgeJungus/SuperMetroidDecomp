@@ -7,19 +7,29 @@ namespace SuperMetroid.Core.Enemies.Ripper;
 
 /// <summary>The Ripper species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class RipperBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed partial class RipperBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <summary>The grapple Ripper, the ordinary Ripper or the jet Ripper (#2146).</summary>
     /// <param name="registrar">The room's registry being composed.</param>
+    [field: NonSerialized]
     public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
-        Ensure.NotNull(registrar).Spawns<GrappleRipperSpawnSettings>([EnemyDefinitionId.GrappleRipper], (occupant, settings, place, common) =>
-            EnemyOccupant.Running(new GrappleRipperEntity(this, occupant, place, common, settings)));
-        registrar.Spawns<RipperSpawnSettings>([EnemyDefinitionId.JetRipper], (occupant, settings, place, common) =>
-            EnemyOccupant.Running(new JetRipperEntity(this, occupant, place, common, settings)));
-        registrar.Spawns<RipperSpawnSettings>([EnemyDefinitionId.Ripper], (occupant, settings, place, common) =>
-            EnemyOccupant.Running(new OrdinaryRipperEntity(this, occupant, place, common, settings)));
+        Ensure.NotNull(registrar).Spawns<GrappleRipperSpawnSettings>([EnemyDefinitionId.GrappleRipper], CreateGrappleRipper);
+        registrar.Spawns<RipperSpawnSettings>([EnemyDefinitionId.JetRipper], CreateJetRipper);
+        registrar.Spawns<RipperSpawnSettings>([EnemyDefinitionId.Ripper], CreateOrdinaryRipper);
     }
+
+    /// <summary>The grapple Ripper.</summary>
+    private EnemyOccupant CreateGrappleRipper(RoomEnemyOccupant occupant, GrappleRipperSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new GrappleRipperEntity(this, occupant, place, common, settings));
+
+    /// <summary>The jet Ripper.</summary>
+    private EnemyOccupant CreateJetRipper(RoomEnemyOccupant occupant, RipperSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new JetRipperEntity(this, occupant, place, common, settings));
+
+    /// <summary>The ordinary Ripper.</summary>
+    private EnemyOccupant CreateOrdinaryRipper(RoomEnemyOccupant occupant, RipperSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new OrdinaryRipperEntity(this, occupant, place, common, settings));
 
     /// <summary>Resolves horizontal wall collisions for all three Ripper variants.</summary>
     private readonly EnemyTerrain _terrain;
@@ -128,17 +138,17 @@ internal sealed class RipperBehavior : IEnemySpecies, IEnemyEntityFactory
     /// The horizontal displacement each update of a Ripper-family enemy flying <paramref name="speed"/>, the spawn speed
     /// its own main AI reads from its own settings (#2512), toward <paramref name="heading"/> (#2278, #2450).
     /// </summary>
-    private static SignedSixteenSixteen FlyingVelocity(SignedSixteenSixteen speed, HorizontalDirection heading) => speed.Toward(heading);
+    internal static SignedSixteenSixteen FlyingVelocity(SignedSixteenSixteen speed, HorizontalDirection heading) => speed.Toward(heading);
 
     /// <summary>Turns a Ripper-family enemy round: it flies its spawn speed the other way (#2278).</summary>
-    private static void Reverse(RipperEnemyState state) =>
+    internal static void Reverse(RipperEnemyState state) =>
         state.Heading = state.Heading == HorizontalDirection.Left ? HorizontalDirection.Right : HorizontalDirection.Left;
 
     /// <summary>
     /// Finishes a Ripper's reaction to a shot, after the shot's common damage has dealt with health, death, impact and
     /// freezing: a shot that froze it pins the frozen frame for the way it faces.
     /// </summary>
-    private static void ResolveGrappleRipperJetRipperShotAfterCommon(RoomEnemyPlace place, RipperEnemyState ripperEnemyState)
+    internal static void ResolveGrappleRipperJetRipperShotAfterCommon(RoomEnemyPlace place, RipperEnemyState ripperEnemyState)
     {
         if (place.Freeze.IsOver)
             return;
@@ -152,7 +162,7 @@ internal sealed class RipperBehavior : IEnemySpecies, IEnemyEntityFactory
     /// Turns a grapple Ripper or jet Ripper round and restarts the grapple Ripper's flying loop facing its new heading,
     /// which both show (#1842).
     /// </summary>
-    private static void ReverseRipperVariant(RoomEnemyPlace place, RipperEnemyState state)
+    internal static void ReverseRipperVariant(RoomEnemyPlace place, RipperEnemyState state)
     {
         Reverse(state);
         SetRipperAnimation(place, state, state.Heading == HorizontalDirection.Right ? RipperSegment.GrappleRipperMovingRight : RipperSegment.GrappleRipperMovingLeft);
@@ -171,16 +181,15 @@ internal sealed class RipperBehavior : IEnemySpecies, IEnemyEntityFactory
         if (!place.AnimationClock.Expire())
             return;
         AnimationPlayback<RipperSegment> playback = state.Playback;
-        EnemyAnimationPlayback.Play(place, RipperAnimations.Segments, ref playback,
-            static cue => throw new InvalidOperationException($"Ripper's cue-free animation raised {cue}."));
+        EnemyAnimationPlayback.PlaySilently(place, RipperAnimations.Segments, ref playback);
         state.Playback = playback;
     }
 
     /// <summary>Preserves the direction-specific frozen frame after common bomb reactions.</summary>
-    /// <param name="state">The state of the Ripper the reaction is built for.</param>
-    internal static EnemyBombReaction RipperBombReaction(RipperEnemyState state) => new()
+    /// <param name="ripper">The enemy the reaction is built for, whose own methods it names.</param>
+    internal static EnemyBombReaction RipperBombReaction(RipperEntity ripper) => new()
     {
-        AfterCommon = c => ResolveGrappleRipperJetRipperShotAfterCommon(c.Enemy, state),
+        AfterCommon = Ensure.NotNull(ripper).PinFrozenFrame,
     };
 
     /// <summary>Runs grapple Ripper's main AI.</summary>
@@ -202,9 +211,9 @@ internal sealed class RipperBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Pins grapple Ripper and jet Ripper frozen visuals after accepted shot reactions.</summary>
-    /// <param name="state">The state of the Ripper the reaction is built for.</param>
-    internal static EnemyShotReaction RipperShotReaction(RipperEnemyState state) => new()
+    /// <param name="ripper">The enemy the reaction is built for, whose own methods it names.</param>
+    internal static EnemyShotReaction RipperShotReaction(RipperEntity ripper) => new()
     {
-        AfterCommon = c => ResolveGrappleRipperJetRipperShotAfterCommon(c.Enemy, state),
+        AfterCommon = Ensure.NotNull(ripper).PinFrozenFrame,
     };
 }

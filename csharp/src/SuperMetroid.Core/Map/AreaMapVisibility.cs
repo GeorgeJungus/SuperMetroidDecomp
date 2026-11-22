@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Map;
 
 /// <summary>Combines persistent map state with a nonpersistent host reveal mode.</summary>
-public static class AreaMapVisibility
+public static partial class AreaMapVisibility
 {
     /// <summary>
     /// Determines whether one cell is presented without modifying exploration or map-station
@@ -15,14 +15,8 @@ public static class AreaMapVisibility
         bool stationVisible,
         bool discoverable,
         MapRevealMode revealMode) =>
-        explored || revealMode switch
-        {
-            MapRevealMode.None => areaMapAcquired && stationVisible,
-            MapRevealMode.Public => stationVisible,
-            MapRevealMode.Secret => discoverable,
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(revealMode),
-                revealMode,
-                "Map reveal mode is not defined."),
-        };
+        explored || (revealMode == MapRevealMode.None ? areaMapAcquired && stationVisible
+            : revealMode == MapRevealMode.Public ? stationVisible
+            // The remaining member, MapRevealMode.Secret.
+            : discoverable);
 }

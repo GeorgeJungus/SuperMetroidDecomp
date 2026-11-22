@@ -38,11 +38,11 @@ internal static class KraidSuperMissileDamageVerification
         var state= runtime.Enemies.Kraid ?? throw new InvalidOperationException("Verification requires runtime.Enemies.Kraid.");
         state.BodyState.FightPhase = KraidFightPhase.MainAttackWithMouthOpen;
         state.HeadPlayback=RoarPastOpenPose;state.HeadHold.LastFor(64);
-        global::SuperMetroid.Core.PrivateState.Set(state, "DisplayedHeadFrame", (global::SuperMetroid.Core.Bosses.Kraid.KraidHeadFrame?)(FullyOpenRoarFrame()));
+        state.DisplayedHeadFrame = (global::SuperMetroid.Core.Bosses.Kraid.KraidHeadFrame?)(FullyOpenRoarFrame());
         var scope = runtime.Room.Scope ?? throw new InvalidOperationException("Verification requires a loaded room.");
         var level = KraidFloorLevel(scope.LevelData);
         runtime.Room.Adopt(scope with { LevelData = level });
-        var samus=runtime.Player.Samus;samus.Pose=SamusPoseId.FacingRightNormalPose;
+        var samus=runtime.Player.Samus;samus.ChangePoseKeepingAnimation(SamusPoseId.FacingRightNormalPose);
         samus.Health=samus.MaxHealth=999;samus.SuperMissiles=samus.MaxSuperMissiles=10;samus.SelectedHudItem=HudItem.SuperMissile;
         SamusPoseMetadata.RefreshCollisionRadii(samus);SamusPresentation.InitializeAnimation(samus);samus.CommitPoseHistory();
         samus.Position = samus.Position.WithWhole(new(120, (ushort)(512-samus.Kinematics.Radius.Y)));samus.Control.Unlock();
@@ -147,7 +147,7 @@ internal static class KraidSuperMissileDamageVerification
             body.Health = 1000;
             state.BodyState.FightPhase = KraidFightPhase.MainAttackWithMouthOpen;
             state.HeadPlayback = RoarPastOpenPose;
-            global::SuperMetroid.Core.PrivateState.Set(state, "DisplayedHeadFrame", (global::SuperMetroid.Core.Bosses.Kraid.KraidHeadFrame?)(FullyOpenRoarFrame()));
+            state.DisplayedHeadFrame = (global::SuperMetroid.Core.Bosses.Kraid.KraidHeadFrame?)(FullyOpenRoarFrame());
         }
         void Place(int index) => PlaceShot(index, SamusProjectileType.Of(SamusProjectileFamily.SuperMissile), 300);
         // Each case fires a new shot into the place, ending the one an earlier case left there.
@@ -205,7 +205,7 @@ internal static class KraidSuperMissileDamageVerification
 
         Prepare(5);
         var bomb = runtime.BombProjectiles.Bombs[0];
-        bomb.Occupy(SamusBombProjectileSystem.NormalBombType, 30);
+        bomb.Occupy(SamusBombKind.Bomb, 30);
         bomb.HeldBomb().Position = bomb.Position.WithWhole(new(176, 486));
         bomb.HeldBomb().Radius = new(8, 8);
         runtime.Enemies.ResolveKraidProjectileHits(projectiles, runtime.BombProjectiles);
@@ -213,7 +213,7 @@ internal static class KraidSuperMissileDamageVerification
         AssertEqual(true, bomb.IsSpent,
             "Count five reaches and marks the adjacent physical bomb slot");
         AssertEqual(true, runtime.Enemies.RoomEffectActors.Any(sprite =>
-            sprite.Kind == RoomEffectActorKind.DudShot && sprite.Position.X.Whole == 176 && sprite.Position.Y.Whole == 486),
+            sprite.Shows(RoomEffectActorKind.DudShot) && sprite.Position.X.Whole == 176 && sprite.Position.Y.Whole == 486),
             "Non-damaging mouth callback emits its native dud sprite");
         Console.WriteLine("Kraid close-range damage, deferred owner/link cleanup, count traversal and adjacent bomb slot verified.");
     }

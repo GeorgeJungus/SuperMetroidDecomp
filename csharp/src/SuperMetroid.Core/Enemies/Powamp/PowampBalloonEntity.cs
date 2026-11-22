@@ -10,20 +10,49 @@ namespace SuperMetroid.Core.Enemies.Powamp;
 /// <param name="place">The place the balloon occupies.</param>
 /// <param name="common">The shared participation.</param>
 /// <param name="settings">What the enemy's population entry tells its species.</param>
-internal sealed class PowampBalloonEntity(PowampBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, PowampBalloonSpawnSettings settings)
+/// <param name="state">What the enemy's setup built (#2554).</param>
+internal sealed partial class PowampBalloonEntity(PowampBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place,
+    EnemyCommonParticipation common, PowampBalloonSpawnSettings settings, PowampBalloonState state)
     : CommonParticipationEnemyEntity(occupant, place, common), IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
+    /// <summary>
+    /// Builds the enemy, running its setup as the game builds it (#2554). A restore of the game's state builds it through the
+    /// primary constructor from what it holds, so the setup never runs again.
+    /// </summary>
+    /// <param name="species">The Powamp species owner.</param>
+    /// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+    /// <param name="place">The place the balloon occupies.</param>
+    /// <param name="common">The shared participation.</param>
+    /// <param name="settings">What the enemy's population entry tells its species.</param>
+    internal PowampBalloonEntity(PowampBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+        PowampBalloonSpawnSettings settings)
+        : this(species, occupant, place, common, settings, PowampBehavior.InitializePowampBalloon(place, settings))
+    {
+    }
+
     /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
     internal PowampBalloonSpawnSettings Settings { get; } = settings;
 
     /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
-    internal PowampBalloonState State { get; } = PowampBehavior.InitializePowampBalloon(place, settings);
+    internal PowampBalloonState State { get; } = state;
 
-    /// <summary>The balloon's own shot reaction, built for this occupant with its state.</summary>
-    private EnemyShotReaction OwnShot => field ??= species.PowampBalloonShotReaction(State);
+    /// <summary>The balloon's own shot reaction, built once for this balloon.</summary>
+    private EnemyShotReaction OwnShot => field ??= PowampBehavior.PowampBalloonShotReaction(this);
 
-    /// <summary>The balloon's own bomb reaction, built for this occupant with its state.</summary>
-    private EnemyBombReaction OwnBomb => field ??= species.PowampBalloonBombReaction(State);
+    /// <summary>The balloon's own bomb reaction, built once for this balloon.</summary>
+    private EnemyBombReaction OwnBomb => field ??= PowampBehavior.PowampBalloonBombReaction(this);
+
+    /// <summary>Whether the balloon refuses shots: it refuses contact (#2474), as a grappled balloon does.</summary>
+    /// <param name="balloon">The place the balloon occupies.</param>
+    internal bool RefusesContact(RoomEnemyPlace balloon) => State.Contact == PowampContact.Refuses;
+
+    /// <summary>Carries a shot on from the balloon to the enemy the room lists before it, after the common damage.</summary>
+    /// <param name="context">The shot's hit.</param>
+    internal void CarryShotOnBefore(EnemyShotHitContext context) => species.ResolvePowampBalloonShotAfterCommon(Ensure.NotNull(context).Enemy, State);
+
+    /// <summary>Carries a bomb on from the balloon to the enemy the room lists before it, after the common damage.</summary>
+    /// <param name="context">The bomb's hit.</param>
+    internal void CarryShotOnBefore(EnemyBombHitContext context) => species.ResolvePowampBalloonShotAfterCommon(Ensure.NotNull(context).Enemy, State);
 
     /// <inheritdoc/>
     public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => PowampBehavior.AdvancePowampBalloonTypedAnimation(Place, State);

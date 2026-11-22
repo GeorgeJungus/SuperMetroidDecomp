@@ -17,7 +17,7 @@ namespace SuperMetroid.AssetExtraction.Frontend;
 /// Imports the game-over screen's presentation and verifies the compiled Baby animation
 /// dispatcher against the selected cartridge revision.
 /// </summary>
-public static class GameOverPresentationExtractor
+public static partial class GameOverPresentationExtractor
 {
     /// <summary>Imports game-over text, Baby and egg artwork, cursor frames, and Baby palettes after verifying the compiled native animation sequence.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying game-over text, spritemaps, palettes, and Baby instruction records.</param>
@@ -90,17 +90,12 @@ public static class GameOverPresentationExtractor
                 sourceAddress = GameOverSourceDefinitions.TextBank | (SnesAddressMath.OffsetInBank(sourceAddress + 2));
                 if (GameOverSourceDefinitions.TextControls.TryGetValue(word, out GameOverTextControl control))
                 {
-                    switch (control)
-                    {
-                        case GameOverTextControl.End:
-                            return;
-                        case GameOverTextControl.NextLine:
-                            initialColumn += GameOverSourceDefinitions.TextRowBytes;
-                            destinationByteOffset = initialColumn;
-                            continue;
-                        default:
-                            throw new InvalidOperationException($"Undefined {nameof(GameOverTextControl)} {control}.");
-                    }
+                    // The two controls end the text or start its next line.
+                    if (control == GameOverTextControl.End)
+                        return;
+                    initialColumn += GameOverSourceDefinitions.TextRowBytes;
+                    destinationByteOffset = initialColumn;
+                    continue;
                 }
 
                 int wordIndex = destinationByteOffset / sizeof(ushort);

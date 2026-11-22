@@ -101,9 +101,9 @@ internal static class EnemyTileArtworkKraidColorsVerification
     }
 
     /// <summary>
-    /// Kraid's backdrop keeps what his growth fade showed when Kraid is initialized again, which replaces his encounter
-    /// state, as the cartridge's colour memory keeps it; his death fade then starts from his colours instead of failing
-    /// on the room's (#1532).
+    /// Kraid's backdrop keeps what his growth fade showed, as the cartridge's colour memory keeps it; his death fade then
+    /// starts from his colours instead of failing on the room's (#1532). His room loads its population once, so his setup
+    /// never runs again in it (#2554).
     /// </summary>
     private static void VerifyKraidBackdropSurvivesReinitialization(ImportEnemyArtwork artwork)
     {
@@ -113,10 +113,6 @@ internal static class EnemyTileArtworkKraidColorsVerification
         while (!fade(KraidBackdropSettledColours.KraidColours))
             AssertTrue(++growthSteps <= FadeCounterValues, "Kraid's growth fade completes once the counter passes its last moving value");
         AssertEqual(SettledBackdrop(KraidBackdropSettledColours.KraidColours), enemies.KraidBehavior.Access.Backdrop.Shows, "Kraid's growth fade ends on his colours");
-        // Kraid's body initializer replaces his encounter state; the room's backdrop colours outlive it.
-        _ = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
-        AssertEqual(SettledBackdrop(KraidBackdropSettledColours.KraidColours), enemies.KraidBehavior.Access.Backdrop.Shows,
-            "re-initializing Kraid keeps the backdrop his growth fade showed");
         int deathSteps = 0;
         while (!fade(KraidBackdropSettledColours.Black))
             AssertTrue(++deathSteps <= FadeCounterValues, "Kraid's death fade completes once the counter passes its last moving value");
@@ -309,10 +305,8 @@ internal static class EnemyTileArtworkKraidColorsVerification
     /// <summary>A fresh Kraid room's enemies, Kraid loaded.</summary>
     private static RoomEnemySystem NewKraidRoom(ImportEnemyArtwork artwork)
     {
-        // The room binds Kraid's parts once; a later initialization joins the same parts again.
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses);
-        enemies.Places.BindKraidPartsInRoomOrder();
-        _ = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
+        _ = KraidPartsFixtures.PlaceKraid(enemies);
         return enemies;
     }
 
@@ -441,11 +435,16 @@ internal static class EnemyTileArtworkKraidColorsVerification
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses);
         var colours = new RgbColor[SnesCgram.ColorCount];
-        enemies.Places.BindKraidPartsInRoomOrder();
         RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
         body.Health = 1000;
+        // His setup sets his room's screens' scrolls, which are the room's own; the check keeps no room around him (#2554).
+        enemies.VerificationServices().SetRoomScrollState = (_, _) => { };
         // The death setup restarts the arm's typed program (#641), which lives in the room's Kraid state.
-        KraidEnemyState state = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
+        // His setup reads whether his room's boss is defeated, which this room's is not, and writes the screen
+        // scrolls his fight frames, which this room takes.
+        enemies.VerificationServices().IsAreaBossDefeated ??= () => false;
+        enemies.VerificationServices().SetRoomScrollState ??= (_, _) => { };
+        KraidEnemyState state = enemies.PlaceKraid();
         KraidColorCatalog kraid = artwork.Bosses.KraidColors ?? throw new InvalidOperationException("The installed artwork has no Kraid colours.");
         switch (consumer)
         {
@@ -475,7 +474,7 @@ internal static class EnemyTileArtworkKraidColorsVerification
                 KraidHurtFlashShade shown = consumer == KraidPaletteConsumer.HealthFlash
                     ? KraidHurtFlashShade.HurtColours : KraidHurtFlashShade.BandColours;
                 new Action<RoomEnemyPlace, KraidEnemyState, KraidHurtFlashShade>(enemies.KraidBehavior.Head.UpdateKraidHealthColours)(body, state, shown);
-                PictureShade shade = state.Colours.Shown ?? throw new InvalidOperationException("Kraid's health update shows no shade.");
+                PictureShade shade = state.Colours.Shown.PartsShade ?? throw new InvalidOperationException("Kraid's health update shows no shade.");
                 AssertEqual(consumer == KraidPaletteConsumer.HealthFlash, shade == KraidShades.HurtFlash, $"Kraid's {consumer} update shows the hurt flash only on its flash");
                 AssertEqual(PictureShading.Shaded(shade), body.Shading, $"Kraid's body slot draws in {shade}");
                 // His body shows the band's shade over its sixth tile colours, his parts over their sprite row.
@@ -493,15 +492,18 @@ internal static class EnemyTileArtworkKraidColorsVerification
             {
                 // The glow's raised red and green channels, then one step of the fade: the eye glow service owns the colours.
                 state.Colours.ShowBandEyes([RgbColor.FromWord(0x03ff), RgbColor.FromWord(0x03ff), RgbColor.FromWord(0x03ff)]);
-                enemies.KraidBehavior.Head.UnglowKraidEye(body, state, (KraidStageRun.Fighting)state.BodyState.Run);
+                // His eye glows only once he fights: his setup begins his rise, which ends in his first phase's thinking (#2554).
+                var fighting = new KraidStageRun.Fighting(KraidFightPhase.FirstPhaseThinking, KraidRisenHead.SelectingRoar());
+                state.BodyState.Run = fighting;
+                enemies.KraidBehavior.Head.UnglowKraidEye(body, state, fighting);
                 ImmutableArray<RgbColor> eyes = state.Colours.EyeGlow.Shown;
                 for (int eye = 0; eye < eyes.Length; eye++)
                     colours[113 + eye] = eyes[eye];
                 break;
             }
             case KraidPaletteConsumer.DeathArm:
-                enemies.KraidBehavior.Death.InitializeKraidDeath(state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus());
-                AssertTrue(state.Colours.ShowsDeathArm, "Kraid's death shows his death colours");
+                SuperMetroid.Verification.Bosses.Kraid.KraidHeadInstructionsVerification.StartKraidDeath(enemies.KraidBehavior, state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus());
+                AssertTrue(state.Colours.Shown is KraidColours.DeathColours, "Kraid's death shows his death colours");
                 Lay(colours, BossSheetShades.Body(BossBodyOwner.Kraid, artwork.Bosses, [], SpriteImageColours.Background, new RgbColor[ImageColourGroup.HalfColours]),
                     KraidShades.DeathArm, 0);
                 break;

@@ -6,8 +6,9 @@ namespace SuperMetroid.Core.Enemies.Zoa;
 
 /// <summary>The Zoa species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Zoa];
 
@@ -50,6 +51,14 @@ internal sealed class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
         return state;
     }
 
+    /// <summary>What <see cref="RunZoaMain"/> does for each <see cref="ZoaAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<ZoaAction, Action<RoomEnemyPlace, ZoaEnemyState, SamusState, Position16<RoomPixels>>> RunZoaMainForZoaAction => field ??= new(new Dictionary<ZoaAction, Action<RoomEnemyPlace, ZoaEnemyState, SamusState, Position16<RoomPixels>>>
+    {
+        [ZoaAction.WaitForSamus] = static (place, state, samus, camera) => RunZoaWait(place, state, samus),
+        [ZoaAction.Rising] = static (place, state, samus, camera) => RunZoaRising(place, state, samus),
+        [ZoaAction.Shooting] = static (place, state, samus, camera) => RunZoaShooting(place, state, camera),
+    });
+
     /// <summary>Runs a Zoa for one update: its proximity wait, rise or horizontal shot, from the room state.</summary>
     private static void RunZoaMain(
         RoomEnemyPlace place,
@@ -57,25 +66,11 @@ internal sealed class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
         SamusState samus,
         Position16<RoomPixels> camera)
     {
-        switch (state.Action)
-        {
-            case ZoaAction.WaitForSamus:
-                RunZoaWait(place, state, samus);
-                return;
-            case ZoaAction.Rising:
-                RunZoaRising(place, state, samus);
-                return;
-            case ZoaAction.Shooting:
-                RunZoaShooting(place, state, camera);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Zoa has no behaviour for action {state.Action}.");
-        }
+        RunZoaMainForZoaAction[state.Action](place, state, samus, camera);
     }
 
     /// <summary>Wakes when Samus comes within its activation distance across and rises facing her.</summary>
-    private static void RunZoaWait(
+    internal static void RunZoaWait(
         RoomEnemyPlace place,
         ZoaEnemyState state,
         SamusState samus)
@@ -92,7 +87,7 @@ internal sealed class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
     }
 
     /// <summary>Reveals Zoa and rises until it reaches Samus's height, then starts its shooting animation.</summary>
-    private static void RunZoaRising(
+    internal static void RunZoaRising(
         RoomEnemyPlace place,
         ZoaEnemyState state,
         SamusState samus)
@@ -110,7 +105,7 @@ internal sealed class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
     }
 
     /// <summary>Travels in the selected facing direction and resets whole-pixel position when its center exits the camera square.</summary>
-    private static void RunZoaShooting(
+    internal static void RunZoaShooting(
         RoomEnemyPlace place,
         ZoaEnemyState state,
         Position16<RoomPixels> camera)
@@ -137,7 +132,7 @@ internal sealed class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
     }
 
     /// <summary>Starts <paramref name="segment"/>'s animation, restarting its timers, only when it differs from the one playing (#2145).</summary>
-    private static void SetZoaAnimation(RoomEnemyPlace place, ZoaEnemyState state, ZoaSegment segment) =>
+    internal static void SetZoaAnimation(RoomEnemyPlace place, ZoaEnemyState state, ZoaSegment segment) =>
         state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, ZoaAnimations.StartingWith(segment));
 
     /// <summary>Runs Zoa's main AI.</summary>

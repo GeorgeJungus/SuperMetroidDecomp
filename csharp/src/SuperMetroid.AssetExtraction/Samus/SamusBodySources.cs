@@ -12,7 +12,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// composes the whole picture of each pose frame from them (#1585), and decides once which frames the body sheet pictures,
 /// which the installation holds with where each places the body (<see cref="InstalledBody"/>); gameplay receives only that.
 /// </summary>
-public sealed class SamusBodySources
+public sealed partial class SamusBodySources
 {
     /// <summary>Each pose's art origin.</summary>
     private readonly Dictionary<SamusPoseId, int> artOrigins;
@@ -69,7 +69,7 @@ public sealed class SamusBodySources
     /// The fatal-damage suit, suitless and whiteout colours her death shades are pre-coloured from (#1512); gameplay
     /// reads only the order of those steps, through <see cref="InstalledSamusBodyArtwork.DeathSteps"/>.
     /// </summary>
-    private SuperMetroid.Core.Samus.Death.SamusDeathSteps DeathSteps { get; }
+    internal SuperMetroid.Core.Samus.Death.SamusDeathSteps DeathSteps { get; }
 
     /// <summary>Each pose's decoded picture frames, by their place in the game's layout of the pose's animation.</summary>
     internal IReadOnlyDictionary<SamusPoseId, IReadOnlyDictionary<int, SamusBodyDecodedFrame>> Frames => frames;
@@ -78,7 +78,7 @@ public sealed class SamusBodySources
     /// The half pictures <paramref name="pose"/>'s <paramref name="animationFrame"/> selects, when the pose has a record and
     /// the frame is decoded; false for any other pair.
     /// </summary>
-    private bool TryPictures(SamusPoseId pose, int animationFrame, out SamusBodyFramePictures pictures)
+    internal bool TryPictures(SamusPoseId pose, int animationFrame, out SamusBodyFramePictures pictures)
     {
         pictures = default;
         if (!frames.TryGetValue(pose, out IReadOnlyDictionary<int, SamusBodyDecodedFrame>? decoded) ||
@@ -87,32 +87,6 @@ public sealed class SamusBodySources
         pictures = selected.Pictures;
         return true;
     }
-
-    /// <summary>
-    /// SHA-256 of the decoded frames and bundled Samus presentation catalogs the import composes the sheets from. The body
-    /// and death-explosion characters are import data the installation never holds (#1636); the sheets composed from them
-    /// carry their identity, and what the installation holds of the body for the game carries its own
-    /// (<see cref="InstalledSamusBody.ContentIdentity"/>).
-    /// </summary>
-    public string ContentIdentity => field ??= SelectedPresentationHash.Create("samus-body-v7", content =>
-    {
-        foreach (SamusPoseId pose in SamusPoseNumbers.RecordedPoses)
-        {
-            content.Append("art origin", artOrigins[pose]);
-            content.Append("frame count", frames[pose].Count);
-            foreach ((int frame, SamusBodyDecodedFrame decoded) in frames[pose].OrderBy(pair => pair.Key))
-            {
-                content.Append("frame", frame);
-                content.Append("origin rise", decoded.OriginRise);
-                content.AppendName("top picture", decoded.Pictures.Top.Name);
-                content.AppendName("bottom picture", decoded.Pictures.Bottom?.Name ?? "");
-            }
-        }
-        content.Append("spritemaps", Convert.FromHexString(Spritemaps.ContentIdentity));
-        content.Append("atmosphere", Convert.FromHexString(Atmosphere.ContentIdentity));
-        content.Append("death steps", Convert.FromHexString(DeathSteps.ContentIdentity));
-        content.Append("arm cannon", Convert.FromHexString(ArmCannon.ContentIdentity));
-    });
 
     /// <summary>
     /// <paramref name="decoded"/>, where each of <paramref name="pose"/>'s decoded frames places the body, by the frame of

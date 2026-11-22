@@ -8,8 +8,12 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// where its shot last placed it for as long as the shot carries it, and on Samus on the update it departs, before its
 /// shot first moves.
 /// </summary>
-public sealed class ShinesparkCrashEcho
+/// <param name="release">Which of the crash's two echoes this is.</param>
+public sealed partial class ShinesparkCrashEcho(ShinesparkCrashEchoRelease release)
 {
+    /// <summary>Which of the crash's two echoes this is.</summary>
+    internal ShinesparkCrashEchoRelease Release { get; } = release;
+
     /// <summary>Where the echo was last placed: Samus's position as it departed, then where its shot moved it.</summary>
     private Position16<RoomPixels> _position;
 
@@ -25,10 +29,6 @@ public sealed class ShinesparkCrashEcho
     /// </summary>
     public Position16<RoomPixels>? ShownPosition =>
         _carrier is { } carrier && carrier.Shot.Occupant is { } held && ReferenceEquals(held.KindState, carrier.Flight) ? _position : null;
-
-    /// <summary>Whether <paramref name="shot"/> is the shot that carries this echo.</summary>
-    /// <param name="shot">A shot running the echo's update.</param>
-    internal bool IsCarriedBy(SamusProjectile shot) => _carrier is { } carrier && ReferenceEquals(carrier.Shot, shot);
 
     /// <summary>The echo departs on <paramref name="shot"/>, flying <paramref name="flight"/>, from where the crash finished.</summary>
     /// <param name="shot">The shot that now carries the echo.</param>
@@ -50,5 +50,5 @@ public sealed class ShinesparkCrashEcho
     /// <summary>The shot carrying the echo and the flight its place holds for it.</summary>
     /// <param name="Shot">The shot.</param>
     /// <param name="Flight">The flight.</param>
-    private sealed record Carrier(SamusProjectile Shot, ShinesparkEchoShotState Flight);
+    private sealed partial record Carrier(SamusProjectile Shot, ShinesparkEchoShotState Flight);
 }

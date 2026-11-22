@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// the block it shows and how it lays the block's picture out. A reveal that writes more than one block writes those that
 /// lie inside the revealed area.
 /// </summary>
-public static class XrayRevealMap
+public static partial class XrayRevealMap
 {
     /// <summary>
     /// Runs the reveal's base-copy and terrain-reveal passes. Item and special-room
@@ -139,13 +139,15 @@ public static class XrayRevealMap
     public static Position16<RoomPixels> OriginOf(Position16<RoomPixels> foregroundPosition) =>
         foregroundPosition.ToRoomBlock().ToRoomPixels();
 
-    /// <summary>How a revealed block lays out its picture: mirrored as the room mirrors it.</summary>
-    internal static RevealedBlockArrangement Mirrored(BlockMirroring flips) => flips switch
+    /// <summary>How a revealed block lays out its picture under each of the room's mirrorings.</summary>
+    private static IdentityTable<BlockMirroring, RevealedBlockArrangement> MirroredByFlips => field ??= new(new Dictionary<BlockMirroring, RevealedBlockArrangement>
     {
-        BlockMirroring.None => RevealedBlockArrangement.AsDefined,
-        BlockMirroring.Horizontal => RevealedBlockArrangement.MirroredHorizontally,
-        BlockMirroring.Vertical => RevealedBlockArrangement.MirroredVertically,
-        BlockMirroring.Horizontal | BlockMirroring.Vertical => RevealedBlockArrangement.MirroredBoth,
-        _ => throw new InvalidDataException($"A revealed block has undefined flips {flips}."),
-    };
+        [BlockMirroring.None] = RevealedBlockArrangement.AsDefined,
+        [BlockMirroring.Horizontal] = RevealedBlockArrangement.MirroredHorizontally,
+        [BlockMirroring.Vertical] = RevealedBlockArrangement.MirroredVertically,
+        [BlockMirroring.Both] = RevealedBlockArrangement.MirroredBoth,
+    });
+
+    /// <summary>How a revealed block lays out its picture: mirrored as the room mirrors it.</summary>
+    internal static RevealedBlockArrangement Mirrored(BlockMirroring flips) => MirroredByFlips[flips];
 }

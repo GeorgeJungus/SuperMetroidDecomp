@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Rooms;
+
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
@@ -5,9 +7,21 @@ namespace SuperMetroid.Core.Enemies;
 /// reaction that does nothing, and the inert hurt. An entity answers from them for every contact its definition names a
 /// shared response for; a species' own reactions are its entity's, which it checks before these.
 /// </summary>
-/// <param name="collision">The enemy system's collision, resolved at use because the system builds it after its species.</param>
-internal sealed class EnemyCommonParticipation(Func<EnemyCollision> collision)
+[RoomLifetime]
+internal sealed partial class EnemyCommonParticipation
 {
+    /// <summary>The enemy system's collision, resolved at use because the system builds it after its species.</summary>
+    private readonly Func<EnemyCollision> _collision;
+
+    /// <summary>
+    /// Creates the participation each room's enemy system shares with the entities it builds. It takes the collision in an
+    /// ordinary constructor rather than a primary one, so a restore of the game's state makes the participation before it
+    /// reads the enemy system the collision resolves through: that system holds the participation, and a state can reach
+    /// the participation first, through an entity a species' part offer holds (#2554).
+    /// </summary>
+    /// <param name="collision">The enemy system's collision, resolved at use because the system builds it after its species.</param>
+    internal EnemyCommonParticipation(Func<EnemyCollision> collision) => _collision = Ensure.NotNull(collision);
+
     /// <summary>
     /// The shot reaction of the ordinary and the ignoring shot: the common shot reaction. An ignoring hitbox or
     /// definition stops the shot, and nothing else happens.
@@ -15,7 +29,12 @@ internal sealed class EnemyCommonParticipation(Func<EnemyCollision> collision)
     internal static EnemyShotReaction CommonShot { get; } = new();
 
     /// <summary>The Power Bomb reaction that ignores the blast: it replaces common damage with nothing.</summary>
-    internal static EnemyPowerBombReaction IgnoringPowerBomb { get; } = new() { ReplacesCommon = static _ => { } };
+    internal static EnemyPowerBombReaction IgnoringPowerBomb { get; } = new() { ReplacesCommon = IgnorePowerBomb };
+
+    /// <summary>Does nothing in place of a Power Bomb's common damage: the enemy ignores the blast.</summary>
+    private static void IgnorePowerBomb(EnemyPowerBombContext context)
+    {
+    }
 
     /// <summary>The common Power Bomb reaction: the blast's common damage, with no stage of a species' own.</summary>
     internal static EnemyPowerBombReaction CommonPowerBomb { get; } = new();
@@ -33,7 +52,7 @@ internal sealed class EnemyCommonParticipation(Func<EnemyCollision> collision)
     internal void ReactToTouch(EnemyTouchContext context)
     {
         if (context.Occupant.Definition.Touch == EnemyReaction.OrdinaryTouch)
-            collision().ResolveOrdinaryTouch(context);
+            _collision().ResolveOrdinaryTouch(context);
     }
 
     /// <summary>

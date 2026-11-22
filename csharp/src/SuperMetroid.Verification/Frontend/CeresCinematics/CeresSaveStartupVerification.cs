@@ -160,8 +160,8 @@ internal static class CeresSaveStartupVerification
         // Layer-one fractions $090F/$0913 are written only by camera movement, so they
         // survive game over into the reloaded room.
         var deathCamera = gameOverProbe.GameplayRuntimeForVerification.Room.LoadedCamera;
-        global::SuperMetroid.Core.PrivateState.Set(deathCamera, "Position", deathCamera.Position.WithFractionX(0xbfff).WithFractionY(0x9c00));
-        gameOverProbe.Session.DeathFade.Restart(DisplayBrightness.StepsAbove(1), 0);
+        deathCamera.Position = deathCamera.Position.WithFractionX(0xbfff).WithFractionY(0x9c00);
+        gameOverProbe.Session.DeathFade.Restart(DisplayBrightness.Black.Brighter(1), 0);
         gameOverProbe.Session.Enter(DeathSequenceStep.FinalBlackOut);
         gameOverProbe.Step(0);
         AssertEqual(SuperMetroidGameState.GameOverMenu, gameOverProbe.GameState, "#1275 state $19 reaches the game-over menu");
@@ -172,7 +172,10 @@ internal static class CeresSaveStartupVerification
             gameOverProbe.Session.frameClock.Counter,
             "#1275 accepted NMIs keep counting through the game-over menu");
         var probeMenu = gameOverProbe.Session.ScreenAs<GameOverMenuState>();
-        (probeMenu ?? throw new InvalidOperationException("Verification requires probeMenu.")).SkipToPhase(GameOverMenuPhase.Main);
+        // The game runs the menu's opening until its fade-in reaches full brightness and it takes answers.
+        GameOverMenuState answering = probeMenu ?? throw new InvalidOperationException("Verification requires probeMenu.");
+        while (!answering.ComposeScene().Brightness.IsFull)
+            gameOverProbe.Step(0);
         gameOverProbe.Step(0);
         gameOverProbe.Step(ControllerButton.A);
         AssertTrue(gameOverProbe.IsAt(GameDataLoadRoute.SelectedGame),

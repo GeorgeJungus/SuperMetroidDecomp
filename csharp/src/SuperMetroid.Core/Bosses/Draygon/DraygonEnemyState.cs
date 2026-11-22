@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 /// enemy made with the encounter by his body's setup and keeping its own animation (#2298); the eye's tracking lives in
 /// <see cref="EyeTracking"/>.
 /// </summary>
-public sealed class DraygonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing
+public sealed partial class DraygonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing
 {
     /// <inheritdoc />
     Position16<RoomPixels>? SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyPlacement => BodyPlacement;
@@ -32,7 +32,7 @@ public sealed class DraygonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBo
         TailPart = new DraygonPart(this, tail, DraygonSegment.TailFacingLeftInitialFakeWhip);
         ArmsPart = new DraygonPart(this, arms, DraygonSegment.ArmsFacingLeftIdle);
         HealthBand = DraygonHealthBand.Of(body.Place.Health);
-        BodyParts = new(SuperMetroid.Core.Enemies.BossBodies.BossBodyOwner.Draygon, this);
+        BodyParts = new(SuperMetroid.Core.Enemies.BossBodies.BossBodyOwner.Draygon);
     }
 
     /// <summary>
@@ -101,9 +101,17 @@ public sealed class DraygonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBo
     /// <summary>
     /// The downward acceleration a swoop path is built with, in pixels per update per update (#2221). It starts at its
     /// starting value, each eye hit adds its step while the result stays below its limit, and a tail-whip hit on grabbed
-    /// Samus restores the starting value (<see cref="DraygonSwoopDefinitions"/>).
+    /// Samus restores the starting value (<see cref="DraygonSwoopDefinitions"/>). It is always above zero, which a swoop
+    /// path's climb needs to end.
     /// </summary>
-    public SignedEightEight SwoopAcceleration { get; internal set; }
+    /// <exception cref="ArgumentOutOfRangeException">The acceleration set is not above zero.</exception>
+    public SignedEightEight SwoopAcceleration
+    {
+        get;
+        internal set => field = value > SignedEightEight.Zero
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "Draygon's swoop acceleration is above zero.");
+    } = DraygonSwoopDefinitions.InitialAcceleration;
 
     /// <summary>The Evirs the intro spawned for its dance, in the order they spawned, each with its own start delay.</summary>
     internal List<DraygonIntroDancer> IntroDancers { get; } = [];
@@ -115,7 +123,7 @@ public sealed class DraygonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBo
     /// How far the tail whip shifts the body's picture against the body, in room pixels, without moving the body or its
     /// parts (#1940): his body is placed this far from his position (#2031).
     /// </summary>
-    internal Offset16<RoomPixels> BodyPictureShift { private get; set; }
+    internal Offset16<RoomPixels> BodyPictureShift { get; set; }
 
     /// <summary>Where his body is placed (#2031): his position, shifted by <see cref="BodyPictureShift"/>.</summary>
     public Position16<RoomPixels> BodyPlacement => Body.Position.Whole + BodyPictureShift;
@@ -174,18 +182,12 @@ public sealed class DraygonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBo
     /// </summary>
     public DraygonHealthBand HealthBand { get; internal set => field = Ensure.NotNull(value); }
 
-    /// <summary>True after terminal burial records the area boss as defeated; prevents repeating that persistence write.</summary>
-    public bool BossDefeatPersisted { get; internal set; }
-
 
     /// <summary>
     /// The step the body runs each update before its three parts take the body's position, holding what its phase needs
     /// (<see cref="DraygonPhaseStep"/>). The fight starts in its opening delay.
     /// </summary>
     internal DraygonPhaseStep Step { get; set => field = Ensure.NotNull(value); } = DraygonPhaseSteps.IntroInitialDelay();
-
-    /// <summary>The body's phase, the one its step runs.</summary>
-    public DraygonPhase Phase => Step.Phase;
 
     /// <summary>The way Draygon's swoop or goop pass travels (#2165).</summary>
     public HorizontalDirection PassDirection { get; internal set; }

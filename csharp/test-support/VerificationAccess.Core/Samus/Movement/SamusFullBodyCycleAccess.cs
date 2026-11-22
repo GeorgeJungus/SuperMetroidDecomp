@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Animation;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Colours;
 
 namespace SuperMetroid.Core.Samus.Movement;
@@ -36,8 +35,7 @@ internal static class SamusFullBodyCycleAccess
         internal int CycleShadeTimer
         {
             get => self.FullBodyGlow.UpdatesLeft;
-            set => PrivateState.Set(self.FullBodyGlow,
-                nameof(AnimationPlayer<SamusGlowSegment, PictureShade, NoAnimationCue>.UpdatesLeft), value);
+            set => self.FullBodyGlow.UpdatesLeft = value;
         }
     }
 }

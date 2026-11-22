@@ -7,13 +7,13 @@ namespace SuperMetroid.Core.Runtime;
 /// door's transition under way: up to its destination's load (<see cref="OrdinaryDoorTransition"/>), then through its
 /// opening scroll and fade in (<see cref="OpeningDoorTransition"/>), each carrying everything that part of it holds.
 /// </summary>
-internal abstract class DoorTransitionStage
+internal abstract partial class DoorTransitionStage
 {
     /// <summary>No door transition has begun.</summary>
-    internal static DoorTransitionStage Inactive { get; } = new Resting(DoorTransitionPhase.Inactive);
+    internal static DoorTransitionStage Inactive { get; } = new Resting(new DoorTransitionPhase.Inactive());
 
     /// <summary>The last door's transition has finished and ordinary gameplay may resume.</summary>
-    internal static DoorTransitionStage Complete { get; } = new Resting(DoorTransitionPhase.Complete);
+    internal static DoorTransitionStage Complete { get; } = new Resting(new DoorTransitionPhase.Complete());
 
     /// <summary>The transition's stage as the frontend and the update's audio read it.</summary>
     internal abstract DoorTransitionPhase Phase { get; }
@@ -24,7 +24,7 @@ internal abstract class DoorTransitionStage
     /// </summary>
     /// <param name="door">The door Samus entered, which the transition goes through.</param>
     /// <param name="resting">The rest the door was entered from.</param>
-    internal sealed class DoorEntered(DoorDefinition door, DoorTransitionStage resting) : DoorTransitionStage
+    internal sealed partial class DoorEntered(DoorDefinition door, DoorTransitionStage resting) : DoorTransitionStage
     {
         /// <summary>The door Samus entered, which the transition goes through.</summary>
         internal DoorDefinition Door { get; } = door;
@@ -38,7 +38,7 @@ internal abstract class DoorTransitionStage
 
     /// <summary>A stage with no transition under way.</summary>
     /// <param name="phase"><see cref="DoorTransitionPhase.Inactive"/> or <see cref="DoorTransitionPhase.Complete"/>.</param>
-    private sealed class Resting(DoorTransitionPhase phase) : DoorTransitionStage
+    private sealed partial class Resting(DoorTransitionPhase phase) : DoorTransitionStage
     {
         /// <inheritdoc/>
         internal override DoorTransitionPhase Phase { get; } = phase;

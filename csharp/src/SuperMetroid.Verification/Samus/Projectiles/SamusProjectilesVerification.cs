@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World;
 using SuperMetroid.AssetExtraction;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Audio;
@@ -153,16 +154,15 @@ internal static void VerifySamusPowerBeamProjectiles()
             $"native projectile fixture pose ${(int)SamusPoseNumbers.Number(pose):X2} aim");
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = pose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
             EquippedBeams = 0,
             SelectedHudItem = HudItem.Beam,
-        };
+        }.InPose(pose);
         var bombs = CreateSyntheticBombs();
         var projectiles = CreateSyntheticProjectiles();
-        bombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0);
+        bombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), samus, 0, 0);
         SamusProjectileSlotObservation beforeShot = projectiles.ObserveSlots();
-        SoundRequest? result = projectiles.StepFrameFiringSound(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), bombs, new SharedGameState(new SharedRandom()));
+        SoundRequest? result = projectiles.StepFrameFiringSound(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), bombs, new SharedGameState(new SharedRandom()));
 
         AssertEqual(0, beforeShot.FiredSlot(projectiles), $"power beam direction {direction} allocates slot zero");
         AssertEqual(
@@ -202,15 +202,14 @@ internal static void VerifySamusPowerBeamProjectiles()
     {
         var combinedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = rightPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
             EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(beamType),
-        };
+        }.InPose(rightPose);
         var combinedBombs = CreateSyntheticBombs();
         var combinedProjectiles = CreateSyntheticProjectiles();
-        combinedBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, combinedSamus, 0, 0);
+        combinedBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), combinedSamus, 0, 0);
         SamusProjectileSlotObservation beforeCombined = combinedProjectiles.ObserveSlots();
-        SoundRequest? combinedResult = combinedProjectiles.StepFrameFiringSound(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, combinedSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), combinedBombs, new SharedGameState(new SharedRandom()));
+        SoundRequest? combinedResult = combinedProjectiles.StepFrameFiringSound(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), combinedSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), combinedBombs, new SharedGameState(new SharedRandom()));
 
         SamusProjectile combinedSlot = combinedProjectiles.Shots[0];
         AssertEqual(0, beforeCombined.FiredSlot(combinedProjectiles),
@@ -220,12 +219,12 @@ internal static void VerifySamusPowerBeamProjectiles()
         AssertEqual(beamType == 10 ? (ushort)12 : (ushort)15, combinedBombs.CooldownTimer,
             $"beam combination {beamType} indexes uncharged cooldown");
         AssertEqual(
-            (SoundEffectId?)SoundEffectCommands.Decode(
+            (SoundEffectId?)SoundEffectCommands.DecodeCartridge(
                 SoundEffectLibrary.Samus,
                 nativeUnchargedSounds[beamType]),
             combinedResult?.SoundEffect,
             $"beam combination {beamType} indexes uncharged sound");
-        AssertEqual(10, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Samus.Projectiles.BeamFiring, global::SuperMetroid.Core.UpdateCountdown>(combinedProjectiles.Firing, "InteractionImmunity").UpdatesLeft,
+        AssertEqual(10, combinedProjectiles.Firing.InteractionImmunity.UpdatesLeft,
             $"beam combination {beamType} publishes native invincibility timer");
 
         SamusShotBehavior expectedFrameBehavior = (beamType & 1) == 0
@@ -240,16 +239,15 @@ internal static void VerifySamusPowerBeamProjectiles()
     // An uncharged Spazer shot is drawn on every update (#1683): the draw depends on neither its place nor the update.
     var spazerFlickerSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
         EquippedBeams = SamusBeamFlags.Spazer,
-    };
+    }.InPose(rightPose);
     var spazerFlickerBombs = CreateSyntheticBombs();
     // The shot shows the installed Spazer compositions, which the Spazer sheet holds (#1513): the synthetic bindings give
     // the Spazer shot's first frame the power beam's composition, which the Spazer sheet does not hold (#1534).
     var spazerFlickerProjectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(projectileFrames: InstalledFixtures.Projectiles.FrameBindings), new global::SuperMetroid.Core.Fx.RoomEarthquake());
-    spazerFlickerBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, spazerFlickerSamus, 0, 0);
-    spazerFlickerProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, spazerFlickerSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), spazerFlickerBombs, new SharedGameState(new SharedRandom()));
+    spazerFlickerBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), spazerFlickerSamus, 0, 0);
+    spazerFlickerProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), spazerFlickerSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), spazerFlickerBombs, new SharedGameState(new SharedRandom()));
     ProjectileDrawArtwork spazerArtwork = InstalledFixtures.ProjectileArtwork();
     OamBuffer spazerFlickerOam = SpriteFrameBuffer.DrawnOam(frame => spazerFlickerProjectiles.DrawLiveProjectiles(frame, Position16<RoomPixels>.Zero, spazerArtwork));
     AssertTrue(spazerFlickerOam.LastFinalizedSpriteCount != 0,
@@ -272,29 +270,27 @@ internal static void VerifySamusPowerBeamProjectiles()
     {
         var cadenceSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = rightPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
             EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(beamType),
-        };
+        }.InPose(rightPose);
         var cadenceBombs = CreateSyntheticBombs();
         var cadenceProjectiles = CreateSyntheticProjectiles();
-        cadenceBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, cadenceSamus, 0, 0);
-        cadenceProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, cadenceSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), cadenceBombs, new SharedGameState(new SharedRandom()));
+        cadenceBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), cadenceSamus, 0, 0);
+        cadenceProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), cadenceSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), cadenceBombs, new SharedGameState(new SharedRandom()));
         for (int frame = 0; frame < 3; frame++)
         {
-            cadenceBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, cadenceSamus, 0, 0);
-            cadenceProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, cadenceSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), cadenceBombs, new SharedGameState(new SharedRandom()));
+            cadenceBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), cadenceSamus, 0, 0);
+            cadenceProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), cadenceSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), cadenceBombs, new SharedGameState(new SharedRandom()));
         }
-        AssertEqual<int?>(expectedReload, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Samus.Projectiles.SamusProjectileOccupant, global::SuperMetroid.Core.UpdateCountdown?>(cadenceProjectiles.Shots[0].HeldShot(), "Trail")?.UpdatesLeft,
+        AssertEqual<int?>(expectedReload, cadenceProjectiles.Shots[0].HeldShot().Trail?.UpdatesLeft,
             $"wave combination {beamType} reloads native trail cadence");
     }
 
     var chargeSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
         EquippedBeams = SamusBeamFlags.Charge,
-    };
+    }.InPose(rightPose);
     BindSyntheticSamusRendering(bus, chargeSamus);
     var chargeBombs = CreateSyntheticBombs();
     var chargeProjectiles = CreateSyntheticProjectiles();
@@ -302,9 +298,9 @@ internal static void VerifySamusPowerBeamProjectiles()
     bool flareBecameVisible = false;
     for (int frame = 0; frame < 60; frame++)
     {
-        chargeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, 0, 0);
+        chargeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, 0, 0);
         SamusProjectileSlotObservation beforeChargeFrame = chargeProjectiles.ObserveSlots();
-        SoundRequest? chargeFrame = chargeProjectiles.StepFrameFiringSound(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
+        SoundRequest? chargeFrame = chargeProjectiles.StepFrameFiringSound(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
         if (frame == 0)
             AssertEqual(0, beforeChargeFrame.FiredSlot(chargeProjectiles), "charge press fires initial ordinary shot");
         else if (frame == 15)
@@ -344,25 +340,24 @@ internal static void VerifySamusPowerBeamProjectiles()
     // even though no replacement firing sequence can be queued.
     var rejectedReleaseSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
         EquippedBeams = SamusBeamFlags.Charge,
-    };
+    }.InPose(rightPose);
     var rejectedReleaseBombs = CreateSyntheticBombs();
     var rejectedReleaseProjectiles = CreateSyntheticProjectiles();
     for (int frame = 0;
         frame < BeamChargeDefinitions.ChargeSoundStartCounter;
         frame++)
     {
-        rejectedReleaseBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, rejectedReleaseSamus, 0, 0);
-        rejectedReleaseProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, rejectedReleaseSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), rejectedReleaseBombs, new SharedGameState(new SharedRandom()));
+        rejectedReleaseBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), rejectedReleaseSamus, 0, 0);
+        rejectedReleaseProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), rejectedReleaseSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), rejectedReleaseBombs, new SharedGameState(new SharedRandom()));
     }
     rejectedReleaseBombs.SetSharedCooldown(1);
     SamusProjectileSlotObservation beforeRejectedRelease = rejectedReleaseProjectiles.ObserveSlots();
-    SoundRequest? rejectedRelease = rejectedReleaseProjectiles.StepFrameFiringSound(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, rejectedReleaseSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), rejectedReleaseBombs, new SharedGameState(new SharedRandom()));
+    SoundRequest? rejectedRelease = rejectedReleaseProjectiles.StepFrameFiringSound(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), rejectedReleaseSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), rejectedReleaseBombs, new SharedGameState(new SharedRandom()));
     AssertEqual(null, beforeRejectedRelease.FiredSlot(rejectedReleaseProjectiles),
         "cooldown gate rejects charged-audio release fixture");
-    AssertEqual((SoundEffectId?)SamusSound.Silence,
+    AssertEqual((SoundEffectId?)SamusSoundStop.Any,
         rejectedRelease?.SoundEffect,
         "rejected post-sound charge release queues cartridge cancellation");
     AssertEqual<SoundRequestPriority?>(SoundRequestPriority.Essential, rejectedRelease?.Priority,
@@ -374,17 +369,15 @@ internal static void VerifySamusPowerBeamProjectiles()
     // entry must therefore shift exactly (-8,+8), while both physical Samus points stay put.
     var baselineMode7Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
         EquippedBeams = SamusBeamFlags.Charge,
-    };
+    }.InPose(rightPose);
     BindSyntheticSamusRendering(bus, baselineMode7Samus);
     var rotatedMode7Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
         EquippedBeams = SamusBeamFlags.Charge,
-    };
+    }.InPose(rightPose);
     BindSyntheticSamusRendering(bus, rotatedMode7Samus);
     var baselineMode7Bombs = CreateSyntheticBombs();
     var rotatedMode7Bombs = CreateSyntheticBombs();
@@ -392,11 +385,11 @@ internal static void VerifySamusPowerBeamProjectiles()
     var rotatedMode7Projectiles = CreateSyntheticProjectiles();
     for (int frame = 0; frame < 15; frame++)
     {
-        baselineMode7Bombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, baselineMode7Samus, 0, 0);
-        rotatedMode7Bombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, rotatedMode7Samus, 0, 0);
+        baselineMode7Bombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), baselineMode7Samus, 0, 0);
+        rotatedMode7Bombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), rotatedMode7Samus, 0, 0);
         GameplayAction newInput = frame == 0 ? GameplayAction.Shoot : 0;
-        baselineMode7Projectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, baselineMode7Samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = newInput, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), baselineMode7Bombs, new SharedGameState(new SharedRandom()));
-        rotatedMode7Projectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, rotatedMode7Samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = newInput, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), rotatedMode7Bombs, new SharedGameState(new SharedRandom()));
+        baselineMode7Projectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), baselineMode7Samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = newInput, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), baselineMode7Bombs, new SharedGameState(new SharedRandom()));
+        rotatedMode7Projectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), rotatedMode7Samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = newInput, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), rotatedMode7Bombs, new SharedGameState(new SharedRandom()));
     }
     var baselineMode7FlareOam = new OamBuffer();
     var rotatedMode7FlareOam = new OamBuffer();
@@ -473,9 +466,9 @@ internal static void VerifySamusPowerBeamProjectiles()
         "active grapple resets the charge-palette step");
     chargeSamus.Grapple.Phase = GrapplePhase.Inactive;
 
-    chargeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, 0, 0);
+    chargeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, 0, 0);
     SamusProjectileSlotObservation beforeChargedRelease = chargeProjectiles.ObserveSlots();
-    SoundRequest? chargedRelease = chargeProjectiles.StepFrameFiringSound(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
+    SoundRequest? chargedRelease = chargeProjectiles.StepFrameFiringSound(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
     int? chargedReleaseSlot = beforeChargedRelease.FiredSlot(chargeProjectiles);
     AssertTrue(chargedReleaseSlot is not null, "charged release allocates projectile");
     SamusProjectile chargedSlot = chargeProjectiles.Shots[(chargedReleaseSlot ?? throw new InvalidOperationException("Verification requires chargedReleaseSlot."))];
@@ -542,25 +535,24 @@ internal static void VerifySamusPowerBeamProjectiles()
         [0x08, 0x02, 0xff, 0x02, 0x00, 0x00, 0x13, 0x00]);
     var bridgeSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
         EquippedBeams = SamusBeamFlags.Charge,
-    };
+    }.InPose(rightPose);
     var bridgeBombs = CreateSyntheticBombs();
     var bridgeProjectiles = CreateSyntheticProjectiles();
     for (int frame = 0; frame < 60; frame++)
     {
-        bridgeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bridgeSamus, 0, 0);
-        bridgeProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bridgeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), bridgeBombs, new SharedGameState(new SharedRandom()));
+        bridgeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), bridgeSamus, 0, 0);
+        bridgeProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), bridgeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), bridgeBombs, new SharedGameState(new SharedRandom()));
     }
     SamusAerialPoseTransitions.ApplyOrdinaryJumpTransition(bridgeSamus, 
         SamusPoseId.NeutralJumpTransitionRightPose,
         controllerNewInput: GameplayAction.Shoot);
-    AssertEqual<SamusTransitionShot?>(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.SamusTransitionShot>([typeof(global::SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection)], new object?[] { SamusProjectileDirection.Right }), bridgeSamus.TransitionShot.Handed,
+    AssertEqual<SamusTransitionShot?>(new global::SuperMetroid.Core.Samus.SamusTransitionShot(SamusProjectileDirection.Right), bridgeSamus.TransitionShot.Handed,
         "normal-jump initializer hands over the new pose's shot direction");
-    bridgeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bridgeSamus, 0, 0);
+    bridgeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), bridgeSamus, 0, 0);
     SamusProjectileSlotObservation beforeBridgeRelease = bridgeProjectiles.ObserveSlots();
-    bridgeProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bridgeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, cameraPosition: new(0, 0), samusBombs: bridgeBombs, progression: new SharedGameState(new SharedRandom()));
+    bridgeProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), bridgeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, cameraPosition: new(0, 0), samusBombs: bridgeBombs, progression: new SharedGameState(new SharedRandom()));
     int? bridgeReleaseSlot = beforeBridgeRelease.FiredSlot(bridgeProjectiles);
     AssertTrue(bridgeReleaseSlot is not null,
         "pose-direction bridge forces charged release while Shoot remains held");
@@ -580,22 +572,21 @@ internal static void VerifySamusPowerBeamProjectiles()
     {
         var combinedChargeSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = rightPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
             EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(beamType) | SamusBeamFlags.Charge,
-        };
+        }.InPose(rightPose);
         var combinedChargeBombs = CreateSyntheticBombs();
         var combinedChargeProjectiles = CreateSyntheticProjectiles();
         for (int frame = 0; frame < 60; frame++)
         {
-            combinedChargeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, combinedChargeSamus, 0, 0);
-            combinedChargeProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, combinedChargeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), combinedChargeBombs, new SharedGameState(new SharedRandom()));
+            combinedChargeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), combinedChargeSamus, 0, 0);
+            combinedChargeProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), combinedChargeSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), combinedChargeBombs, new SharedGameState(new SharedRandom()));
         }
 
-        combinedChargeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, combinedChargeSamus, 0, 0);
+        combinedChargeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), combinedChargeSamus, 0, 0);
         SamusProjectileSlotObservation beforeCombinedChargedRelease =
             combinedChargeProjectiles.ObserveSlots();
-        SoundRequest? combinedChargedRelease = combinedChargeProjectiles.StepFrameFiringSound(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, combinedChargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), combinedChargeBombs, new SharedGameState(new SharedRandom()));
+        SoundRequest? combinedChargedRelease = combinedChargeProjectiles.StepFrameFiringSound(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), combinedChargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), combinedChargeBombs, new SharedGameState(new SharedRandom()));
         int? combinedChargedReleaseSlot =
             beforeCombinedChargedRelease.FiredSlot(combinedChargeProjectiles);
         AssertTrue(combinedChargedReleaseSlot is not null,
@@ -607,7 +598,7 @@ internal static void VerifySamusPowerBeamProjectiles()
         AssertEqual(30, combinedChargeBombs.CooldownTimer,
             $"charged beam combination {beamType} indexes charged cooldown");
         AssertEqual(
-            (SoundEffectId?)SoundEffectCommands.Decode(
+            (SoundEffectId?)SoundEffectCommands.DecodeCartridge(
                 SoundEffectLibrary.Samus,
                 nativeChargedSounds[beamType]),
             combinedChargedRelease?.SoundEffect,
@@ -625,27 +616,25 @@ internal static void VerifySamusPowerBeamProjectiles()
     // the producer overwrites damage with literal 1000 and arms the descending flare state.
     var hyperSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)),
         EquippedBeams = SamusBeamFlags.Charge | SamusBeamFlags.Wave | SamusBeamFlags.Plasma,
-        HyperBeamEnabled = true,
-    };
+    }.InPose(rightPose).WithHyperBeam(true);
     BindSyntheticSamusRendering(bus, hyperSamus);
     var hyperBombs = CreateSyntheticBombs();
     var hyperProjectiles = CreateSyntheticProjectiles();
-    hyperBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, hyperSamus, 0, 0);
+    hyperBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), hyperSamus, 0, 0);
     SamusProjectileSlotObservation beforeHyper = hyperProjectiles.ObserveSlots();
-    SoundRequest? hyperResult = hyperProjectiles.StepFrameFiringSound(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, hyperSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), hyperBombs, new SharedGameState(new SharedRandom()));
+    SoundRequest? hyperResult = hyperProjectiles.StepFrameFiringSound(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), hyperSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), hyperBombs, new SharedGameState(new SharedRandom()));
     SamusProjectile hyperSlot = hyperProjectiles.Shots[0];
     AssertEqual(0, beforeHyper.FiredSlot(hyperProjectiles), "Hyper Beam allocates ordinary slot zero");
     AssertEqual(SamusProjectileType.Beam(SamusBeamCombination.Plasma, charged: true), hyperSlot.HeldShot().Type, "Hyper Beam is a charged Plasma beam");
     AssertEqual(1000, hyperSlot.HeldShot().Damage, "Hyper Beam overwrites ROM-table damage with 1000");
     AssertEqual(SamusShotBehaviors.HyperBeam, hyperSlot.Behavior,
         "Hyper Beam selects trail-free Wave movement");
-    AssertEqual<int?>(null, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Samus.Projectiles.SamusProjectileOccupant, global::SuperMetroid.Core.UpdateCountdown?>(hyperSlot.HeldShot(), "Trail")?.UpdatesLeft, "Hyper Beam does not arm a projectile trail");
+    AssertEqual<int?>(null, hyperSlot.HeldShot().Trail?.UpdatesLeft, "Hyper Beam does not arm a projectile trail");
     AssertEqual(21, hyperBombs.CooldownTimer, "Hyper Beam installs literal cooldown 21");
     AssertEqual(
-        (SoundEffectId?)SoundEffectCommands.Decode(
+        (SoundEffectId?)SoundEffectCommands.DecodeCartridge(
             SoundEffectLibrary.Samus, nativeChargedSounds[8]),
         hyperResult?.SoundEffect,
         "Hyper Beam indexes charged sound entry eight");
@@ -719,14 +708,14 @@ internal static void VerifySamusPowerBeamProjectiles()
     // The release frame has already changed trail timer 4 to 3. Three more alpha passes
     // reach zero and allocate native trail byte index `$22` before the third pass moves the
     // projectile. Handling the draw immediately must consume only the populated left stream.
-    chargeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, 0, 0);
-    chargeProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
-    chargeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, 0, 0);
-    chargeProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
+    chargeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, 0, 0);
+    chargeProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
+    chargeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, 0, 0);
+    chargeProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
     ushort trailSourceX = chargedSlot.Position.X.Whole;
     ushort trailSourceY = chargedSlot.Position.Y.Whole;
-    chargeBombs.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, 0, 0);
-    chargeProjectiles.StepFrame(new SamusTerrain { Level = air, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
+    chargeBombs.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, 0, 0);
+    chargeProjectiles.StepFrame(new RoomTerrain(air, SamusRoomObjectFixtures.Uninstalled), chargeSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), chargeBombs, new SharedGameState(new SharedRandom()));
 
     AssertEqual(1, chargeProjectiles.LiveTrails.Count,
         "charged power leaves one trail every fourth alpha pass");
@@ -844,18 +833,17 @@ internal static void VerifySamusPowerBeamProjectiles()
     // without ever entering the explosion family.
     var waveWallSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
         EquippedBeams = SamusBeamFlags.Wave,
-    };
+    }.InPose(rightPose);
     var waveWallBombs = CreateSyntheticBombs();
     var waveWallProjectiles = CreateSyntheticProjectiles();
     bool waveReportedExplosion = false;
     for (int frame = 0; frame < 12; frame++)
     {
-        waveWallBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, waveWallSamus, 0, 0);
+        waveWallBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), waveWallSamus, 0, 0);
         SamusProjectileSlotObservation beforeWaveFrame = waveWallProjectiles.ObserveSlots();
-        waveWallProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, waveWallSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), waveWallBombs, new SharedGameState(new SharedRandom()));
+        waveWallProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), waveWallSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), waveWallBombs, new SharedGameState(new SharedRandom()));
         waveReportedExplosion |= beforeWaveFrame.CollisionStartedExplosion(waveWallProjectiles);
     }
     AssertTrue(!waveReportedExplosion, "wave beam never converts on a type-eight wall");
@@ -871,13 +859,12 @@ internal static void VerifySamusPowerBeamProjectiles()
         [0x08, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00]);
     var wallSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
-    };
+    }.InPose(rightPose);
     var wallBombs = CreateSyntheticBombs();
     var wallProjectiles = CreateSyntheticProjectiles();
-    wallBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallSamus, 0, 0);
-    wallProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), wallBombs, new SharedGameState(new SharedRandom()));
+    wallBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), wallSamus, 0, 0);
+    wallProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), wallSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), wallBombs, new SharedGameState(new SharedRandom()));
     AssertEqual(79, wallProjectiles.Shots[0].Position.X.Whole,
         "right beam starts eleven pixels beyond Samus then moves four whole pixels");
     AssertEqual(0x1000, wallProjectiles.Shots[0].Position.X.Fraction,
@@ -886,9 +873,9 @@ internal static void VerifySamusPowerBeamProjectiles()
     bool wallExploded = false;
     for (int frame = 0; frame < 16 && !wallExploded; frame++)
     {
-        wallBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallSamus, 0, 0);
+        wallBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), wallSamus, 0, 0);
         SamusProjectileSlotObservation beforeWallFrame = wallProjectiles.ObserveSlots();
-        wallProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), wallBombs, new SharedGameState(new SharedRandom()));
+        wallProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), wallSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), wallBombs, new SharedGameState(new SharedRandom()));
         wallExploded = beforeWallFrame.CollisionStartedExplosion(wallProjectiles);
     }
     AssertTrue(wallExploded, "power beam reaches type-eight wall");
@@ -902,8 +889,8 @@ internal static void VerifySamusPowerBeamProjectiles()
 
     for (int frame = 0; frame < NativeProjectileLifetime(nativeProjectileRom, 0x93867b); frame++)
     {
-        wallBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallSamus, 0, 0);
-        wallProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), wallBombs, new SharedGameState(new SharedRandom()));
+        wallBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), wallSamus, 0, 0);
+        wallProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), wallSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), wallBombs, new SharedGameState(new SharedRandom()));
     }
     AssertEqual(0, wallProjectiles.Pool.ShotCount.Count,
         "explosion delete decrements ordinary counter");
@@ -923,18 +910,17 @@ internal static void VerifySamusPowerBeamProjectiles()
     RoomLevelData solidShotWall = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(solidShotWords, solidShotBehaviors, new RoomBlockAppearance[solidShotWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
     var solidShotSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
-    };
+    }.InPose(rightPose);
     var solidShotBombs = CreateSyntheticBombs();
     var solidShotProjectiles = CreateSyntheticProjectiles();
     var solidShotObjects = RoomObjectFixtures.Unbound();
     bool solidShotExploded = false;
     for (int frame = 0; frame < 16 && !solidShotExploded; frame++)
     {
-        solidShotBombs.StepFrame(new SamusTerrain { Level = solidShotWall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, solidShotSamus, 0, 0);
+        solidShotBombs.StepFrame(new RoomTerrain(solidShotWall, SamusRoomObjectFixtures.Uninstalled), solidShotSamus, 0, 0);
         SamusProjectileSlotObservation beforeSolidShotFrame = solidShotProjectiles.ObserveSlots();
-        solidShotProjectiles.StepFrame(new SamusTerrain { Level = solidShotWall, RoomObjects = solidShotObjects }, solidShotSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), solidShotBombs, new SharedGameState(new SharedRandom()));
+        solidShotProjectiles.StepFrame(new RoomTerrain(solidShotWall, solidShotObjects), solidShotSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), solidShotBombs, new SharedGameState(new SharedRandom()));
         solidShotExploded = beforeSolidShotFrame.CollisionStartedExplosion(solidShotProjectiles);
     }
     AssertTrue(solidShotExploded,
@@ -961,19 +947,18 @@ internal static void VerifySamusPowerBeamProjectiles()
     RoomLevelData waveShotWall = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(waveShotWords, waveShotBehaviors, new RoomBlockAppearance[waveShotWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
     var waveShotSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
         EquippedBeams = SamusBeamFlags.Wave,
-    };
+    }.InPose(rightPose);
     var waveShotBombs = CreateSyntheticBombs();
     var waveShotProjectiles = CreateSyntheticProjectiles();
     var waveShotObjects = RoomObjectFixtures.Unbound();
     bool waveShotReportedExplosion = false;
     for (int frame = 0; frame < 12; frame++)
     {
-        waveShotBombs.StepFrame(new SamusTerrain { Level = waveShotWall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, waveShotSamus, 0, 0);
+        waveShotBombs.StepFrame(new RoomTerrain(waveShotWall, SamusRoomObjectFixtures.Uninstalled), waveShotSamus, 0, 0);
         SamusProjectileSlotObservation beforeWaveShotFrame = waveShotProjectiles.ObserveSlots();
-        waveShotProjectiles.StepFrame(new SamusTerrain { Level = waveShotWall, RoomObjects = waveShotObjects }, waveShotSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), waveShotBombs, new SharedGameState(new SharedRandom()));
+        waveShotProjectiles.StepFrame(new RoomTerrain(waveShotWall, waveShotObjects), waveShotSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), waveShotBombs, new SharedGameState(new SharedRandom()));
         waveShotReportedExplosion |= beforeWaveShotFrame.CollisionStartedExplosion(waveShotProjectiles);
     }
     AssertTrue(!waveShotReportedExplosion,
@@ -997,16 +982,15 @@ internal static void VerifySamusPowerBeamProjectiles()
     // trail, point collision, and missile-specific explosion are all observed in one route.
     var missileSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
         SelectedHudItem = HudItem.Missile,
         Missiles = 3,
-    };
+    }.InPose(rightPose);
     var missileBombs = CreateSyntheticBombs();
     var missileProjectiles = CreateSyntheticProjectiles();
-    missileBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, 0, 0);
+    missileBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, 0, 0);
     SamusProjectileSlotObservation beforeMissile = missileProjectiles.ObserveSlots();
-    SoundRequest? missileFired = missileProjectiles.StepFrameFiringSound(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
+    SoundRequest? missileFired = missileProjectiles.StepFrameFiringSound(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
     SamusProjectile missile = missileProjectiles.Shots[0];
     AssertEqual(0, beforeMissile.FiredSlot(missileProjectiles), "missile fresh press allocates slot zero");
     AssertEqual(
@@ -1020,7 +1004,7 @@ internal static void VerifySamusPowerBeamProjectiles()
         "missile increments the shared ordinary-projectile counter");
     AssertEqual(10, missileBombs.CooldownTimer,
         "missile producer installs literal ten-frame shared cooldown");
-    AssertEqual(20, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Samus.Projectiles.BeamFiring, global::SuperMetroid.Core.UpdateCountdown>(missileProjectiles.Firing, "InteractionImmunity").UpdatesLeft,
+    AssertEqual(20, missileProjectiles.Firing.InteractionImmunity.UpdatesLeft,
         "missile producer installs literal projectile invincibility timer twenty");
     AssertEqual(SamusProjectileType.Of(SamusProjectileFamily.Missile), missile.HeldShot().Type, "missile is an ordinary missile");
     AssertEqual(0x0064, missile.HeldShot().Damage, "missile reads damage from `$93:8641`");
@@ -1049,8 +1033,8 @@ internal static void VerifySamusPowerBeamProjectiles()
     // publishes its first four-frame `$2A48` record while the empty right stream terminates.
     for (int frame = 0; frame < 3; frame++)
     {
-        missileBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, 0, 0);
-        missileProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
+        missileBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, 0, 0);
+        missileProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
     }
     AssertEqual(1, missileProjectiles.LiveTrails.Count,
         "missile leaves one trail every fourth alpha pass");
@@ -1071,9 +1055,9 @@ internal static void VerifySamusPowerBeamProjectiles()
     bool missileExploded = false;
     for (int frame = 0; frame < 32 && !missileExploded; frame++)
     {
-        missileBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, 0, 0);
+        missileBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, 0, 0);
         SamusProjectileSlotObservation beforeMissileFrame = missileProjectiles.ObserveSlots();
-        missileProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
+        missileProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
         missileExploded = beforeMissileFrame.CollisionStartedExplosion(missileProjectiles);
     }
     AssertTrue(missileExploded,
@@ -1090,8 +1074,8 @@ internal static void VerifySamusPowerBeamProjectiles()
 
     for (int frame = 0; frame < NativeProjectileLifetime(nativeProjectileRom, 0x93867f); frame++)
     {
-        missileBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, 0, 0);
-        missileProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
+        missileBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, 0, 0);
+        missileProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
     }
     AssertEqual(0, missileProjectiles.Pool.ShotCount.Count,
         "missile explosion delete decrements ordinary counter");
@@ -1110,7 +1094,7 @@ internal static void VerifySamusPowerBeamProjectiles()
         "Select wrap chooses the ordinary beam producer");
     missileBombs.Reset();
     SamusProjectileSlotObservation beforePostMissileBeam = missileProjectiles.ObserveSlots();
-    missileProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, missileSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
+    missileProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), missileSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), missileBombs, new SharedGameState(new SharedRandom()));
     int? postMissileBeamSlot = beforePostMissileBeam.FiredSlot(missileProjectiles);
     AssertTrue(postMissileBeamSlot.HasValue,
         "Shoot after missile deselection allocates a new beam");
@@ -1141,18 +1125,17 @@ internal static void VerifySamusPowerBeamProjectiles()
     {
         var pointSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = rightPose,
             // Request muzzle (64,yPosition): default Right adds (11,1), then
             // standing-pose mechanics subtract six from Y, regardless of artwork.
             Position = FixedPosition<RoomPixels>.FromWhole(new(53, unchecked((ushort)(yPosition + 5)))),
             SelectedHudItem = HudItem.Missile,
             Missiles = 1,
-        };
+        }.InPose(rightPose);
         var pointBombs = CreateSyntheticBombs();
         var pointProjectiles = CreateSyntheticProjectiles();
-        pointBombs.StepFrame(new SamusTerrain { Level = terrain, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, pointSamus, 0, 0);
+        pointBombs.StepFrame(new RoomTerrain(terrain, SamusRoomObjectFixtures.Uninstalled), pointSamus, 0, 0);
         SamusProjectileSlotObservation beforePointMissile = pointProjectiles.ObserveSlots();
-        pointProjectiles.StepFrame(new SamusTerrain { Level = terrain, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, pointSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), pointBombs, new SharedGameState(new SharedRandom()));
+        pointProjectiles.StepFrame(new RoomTerrain(terrain, SamusRoomObjectFixtures.Uninstalled), pointSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), pointBombs, new SharedGameState(new SharedRandom()));
         return beforePointMissile.CollisionStartedExplosion(pointProjectiles);
     }
 
@@ -1418,15 +1401,14 @@ internal static void VerifySamusPowerBeamProjectiles()
     RoomLevelData contactDoor = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(contactDoorWords, contactDoorBehaviors, new RoomBlockAppearance[contactDoorWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
     var contactDoorSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(0x005a, 0x0060)),
-    };
+    }.InPose(rightPose);
     var contactDoorBombs = CreateSyntheticBombs();
     var contactDoorProjectiles = CreateSyntheticProjectiles();
     var contactDoorObjects = RoomObjectFixtures.Unbound();
-    contactDoorBombs.StepFrame(new SamusTerrain { Level = contactDoor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, contactDoorSamus, 0, 0);
+    contactDoorBombs.StepFrame(new RoomTerrain(contactDoor, SamusRoomObjectFixtures.Uninstalled), contactDoorSamus, 0, 0);
     SamusProjectileSlotObservation beforeContactDoor = contactDoorProjectiles.ObserveSlots();
-    contactDoorProjectiles.StepFrame(new SamusTerrain { Level = contactDoor, RoomObjects = contactDoorObjects }, contactDoorSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), contactDoorBombs, new SharedGameState(new SharedRandom()));
+    contactDoorProjectiles.StepFrame(new RoomTerrain(contactDoor, contactDoorObjects), contactDoorSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), contactDoorBombs, new SharedGameState(new SharedRandom()));
     AssertTrue(beforeContactDoor.CollisionStartedExplosion(contactDoorProjectiles),
         "beam born inside a blue cap collides before first-frame movement");
     AssertEqual(1, contactDoorObjects.Places.ActiveCount,
@@ -1439,18 +1421,17 @@ internal static void VerifySamusPowerBeamProjectiles()
 
     var blueDoorSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
-    };
+    }.InPose(rightPose);
     var blueDoorBombs = CreateSyntheticBombs();
     var blueDoorProjectiles = CreateSyntheticProjectiles();
     var blueDoorObjects = RoomObjectFixtures.Unbound();
     bool blueDoorExploded = false;
     for (int frame = 0; frame < 16 && !blueDoorExploded; frame++)
     {
-        blueDoorBombs.StepFrame(new SamusTerrain { Level = blueDoor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, blueDoorSamus, 0, 0);
+        blueDoorBombs.StepFrame(new RoomTerrain(blueDoor, SamusRoomObjectFixtures.Uninstalled), blueDoorSamus, 0, 0);
         SamusProjectileSlotObservation beforeBlueDoorFrame = blueDoorProjectiles.ObserveSlots();
-        blueDoorProjectiles.StepFrame(new SamusTerrain { Level = blueDoor, RoomObjects = blueDoorObjects }, blueDoorSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), blueDoorBombs, new SharedGameState(new SharedRandom()));
+        blueDoorProjectiles.StepFrame(new RoomTerrain(blueDoor, blueDoorObjects), blueDoorSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), blueDoorBombs, new SharedGameState(new SharedRandom()));
         blueDoorExploded = beforeBlueDoorFrame.CollisionStartedExplosion(blueDoorProjectiles);
     }
     AssertTrue(blueDoorExploded,
@@ -1482,17 +1463,16 @@ internal static void VerifySamusPowerBeamProjectiles()
     // cannot satisfy the regression.
     var superSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
         SelectedHudItem = HudItem.SuperMissile,
         SuperMissiles = 3,
-    };
+    }.InPose(rightPose);
     var superBombs = CreateSyntheticBombs();
     var superEarthquake = new RoomEarthquake();
     var superProjectiles = CreateSyntheticProjectilesShaking(superEarthquake);
-    superBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, superSamus, 0, 0);
+    superBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), superSamus, 0, 0);
     SamusProjectileSlotObservation beforeSuper = superProjectiles.ObserveSlots();
-    SoundRequest? superFired = superProjectiles.StepFrameFiringSound(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, superSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), superBombs, new SharedGameState(new SharedRandom()));
+    SoundRequest? superFired = superProjectiles.StepFrameFiringSound(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), superSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), superBombs, new SharedGameState(new SharedRandom()));
     SamusProjectile super = superProjectiles.Shots[0];
     SamusProjectile superLink = superProjectiles.Shots[1];
     AssertEqual(0, beforeSuper.FiredSlot(superProjectiles), "super fresh press allocates owner slot zero");
@@ -1534,20 +1514,20 @@ internal static void VerifySamusPowerBeamProjectiles()
 
     for (int frame = 0; frame < 3; frame++)
     {
-        superBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, superSamus, 0, 0);
-        superProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, superSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), superBombs, new SharedGameState(new SharedRandom()));
+        superBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), superSamus, 0, 0);
+        superProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), superSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), superBombs, new SharedGameState(new SharedRandom()));
     }
     AssertEqual(1, superProjectiles.LiveTrails.Count,
         "super's initial four-count leaves its first exhaust trail");
-    AssertEqual<int?>(2, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Samus.Projectiles.SamusProjectileOccupant, global::SuperMetroid.Core.UpdateCountdown?>(super.HeldShot(), "Trail")?.UpdatesLeft,
+    AssertEqual<int?>(2, super.HeldShot().Trail?.UpdatesLeft,
         "super exhaust reloads two instead of missile four");
 
     bool superExploded = false;
     for (int frame = 0; frame < 24 && !superExploded; frame++)
     {
-        superBombs.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, superSamus, 0, 0);
+        superBombs.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), superSamus, 0, 0);
         SamusProjectileSlotObservation beforeSuperFrame = superProjectiles.ObserveSlots();
-        superProjectiles.StepFrame(new SamusTerrain { Level = wall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, superSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), superBombs, new SharedGameState(new SharedRandom()));
+        superProjectiles.StepFrame(new RoomTerrain(wall, SamusRoomObjectFixtures.Uninstalled), superSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), superBombs, new SharedGameState(new SharedRandom()));
         superExploded = beforeSuperFrame.CollisionStartedExplosion(superProjectiles);
     }
     AssertTrue(superExploded,
@@ -1573,12 +1553,12 @@ internal static void VerifySamusPowerBeamProjectiles()
     var pillarRoom = CreateRoom(new(64, 16), pillarWords, new RoomBlockBehavior[pillarWords.Length]);
     var pillarSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
+        Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
         SelectedHudItem = HudItem.SuperMissile, SuperMissiles = 3,
-    };
+    }.InPose(rightPose);
     var pillarBombs = CreateSyntheticBombs();
     var pillarProjectiles = CreateSyntheticProjectiles();
-    pillarProjectiles.StepFrame(new SamusTerrain { Level = pillarRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, pillarSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), pillarBombs, new SharedGameState(new SharedRandom()));
+    pillarProjectiles.StepFrame(new RoomTerrain(pillarRoom, SamusRoomObjectFixtures.Uninstalled), pillarSamus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), pillarBombs, new SharedGameState(new SharedRandom()));
     var pillarOwner = pillarProjectiles.Shots[0];
     var pillarLink = pillarProjectiles.Shots[1];
     pillarLink.HeldShot().Position = pillarLink.Position.WithWholeY(0xd1);
@@ -1588,17 +1568,17 @@ internal static void VerifySamusPowerBeamProjectiles()
     pillarLink.HeldShot().Position = pillarLink.Position.WithWholeX(0x128);
     pillarLink.HeldShot().Radius = pillarLink.Radius.WithX(8);
     // Native explosion timing remains live long enough for this three-frame sequence.
-    pillarProjectiles.StepFrame(new SamusTerrain { Level = pillarRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, pillarSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0x100, 0), pillarBombs, new SharedGameState(new SharedRandom()));
+    pillarProjectiles.StepFrame(new RoomTerrain(pillarRoom, SamusRoomObjectFixtures.Uninstalled), pillarSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0x100, 0), pillarBombs, new SharedGameState(new SharedRandom()));
     AssertEqual(0x139, pillarLink.Position.X.Whole,
         "native missile helper impact does not apply the beam leading-edge radius");
     AssertEqual(SamusProjectileFamily.MissileExplosion, pillarLink.HeldShot().Type.Family,
         "supplemental pillar collision explodes the helper, not its owner");
-    pillarProjectiles.StepFrame(new SamusTerrain { Level = pillarRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, pillarSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0x100, 0), pillarBombs, new SharedGameState(new SharedRandom()));
+    pillarProjectiles.StepFrame(new RoomTerrain(pillarRoom, SamusRoomObjectFixtures.Uninstalled), pillarSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0x100, 0), pillarBombs, new SharedGameState(new SharedRandom()));
     AssertEqual(0x14b, pillarLink.Position.X.Whole,
         "original ROM repositions an exploded helper over air");
     pillarWords[853] = RoomTerrainBlock.Of(281, BlockMirroring.None, RoomCollisionType.SolidBlock);
     var secondPillarRoom = CreateRoom(new(64, 16), pillarWords, new RoomBlockBehavior[pillarWords.Length]);
-    pillarProjectiles.StepFrame(new SamusTerrain { Level = secondPillarRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, pillarSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0x100, 0), pillarBombs, new SharedGameState(new SharedRandom()));
+    pillarProjectiles.StepFrame(new RoomTerrain(secondPillarRoom, SamusRoomObjectFixtures.Uninstalled), pillarSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0x100, 0), pillarBombs, new SharedGameState(new SharedRandom()));
     AssertTrue(!pillarLink.IsActive,
         "native second collision deletes the explosion instead of restarting it");
     AssertEqual(1, pillarProjectiles.Pool.ShotCount.Count,
@@ -1619,21 +1599,20 @@ internal static void VerifySamusPowerBeamProjectiles()
     RoomLevelData integratedSuperWall = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(integratedSuperWords, integratedSuperBehaviors, new RoomBlockAppearance[integratedSuperWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
     var integratedSuperSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
         SelectedHudItem = HudItem.SuperMissile,
         SuperMissiles = 1,
-    };
+    }.InPose(rightPose);
     var integratedSuperBombs = CreateSyntheticBombs();
     var integratedSuperProjectiles = CreateSyntheticProjectiles();
     var integratedSuperObjects = RoomObjectFixtures.Unbound();
     bool integratedSuperExploded = false;
     for (int frame = 0; frame < 32 && !integratedSuperExploded; frame++)
     {
-        integratedSuperBombs.StepFrame(new SamusTerrain { Level = integratedSuperWall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, integratedSuperSamus, 0, 0);
+        integratedSuperBombs.StepFrame(new RoomTerrain(integratedSuperWall, SamusRoomObjectFixtures.Uninstalled), integratedSuperSamus, 0, 0);
         SamusProjectileSlotObservation beforeIntegratedSuperFrame =
             integratedSuperProjectiles.ObserveSlots();
-        integratedSuperProjectiles.StepFrame(new SamusTerrain { Level = integratedSuperWall, RoomObjects = integratedSuperObjects }, integratedSuperSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), integratedSuperBombs, new SharedGameState(new SharedRandom()));
+        integratedSuperProjectiles.StepFrame(new RoomTerrain(integratedSuperWall, integratedSuperObjects), integratedSuperSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), integratedSuperBombs, new SharedGameState(new SharedRandom()));
         integratedSuperExploded =
             beforeIntegratedSuperFrame.CollisionStartedExplosion(integratedSuperProjectiles);
     }
@@ -1663,15 +1642,15 @@ internal static void VerifySamusPowerBeamProjectiles()
     RoomLevelData skippedWall = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(skippedWords, skippedBehaviors, new RoomBlockAppearance[skippedWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
     var skippedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = rightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(32, 96)), SelectedHudItem = HudItem.SuperMissile, SuperMissiles = 1,
-    };
+        Position = FixedPosition<RoomPixels>.FromWhole(new(32, 96)), SelectedHudItem = HudItem.SuperMissile, SuperMissiles = 1,
+    }.InPose(rightPose);
     var skippedBombs = CreateSyntheticBombs();
     var skippedProjectiles = CreateSyntheticProjectiles();
     var skippedObjects = RoomObjectFixtures.Unbound();
     for (int frame = 0; frame < 3; frame++)
     {
-        skippedBombs.StepFrame(new SamusTerrain { Level = skippedWall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, skippedSamus, 0, 0);
-        skippedProjectiles.StepFrame(new SamusTerrain { Level = skippedWall, RoomObjects = skippedObjects }, skippedSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), skippedBombs, new SharedGameState(new SharedRandom()));
+        skippedBombs.StepFrame(new RoomTerrain(skippedWall, SamusRoomObjectFixtures.Uninstalled), skippedSamus, 0, 0);
+        skippedProjectiles.StepFrame(new RoomTerrain(skippedWall, skippedObjects), skippedSamus, new ProjectileButtonInput { ControllerInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), skippedBombs, new SharedGameState(new SharedRandom()));
     }
     SamusProjectile skippedOwner = skippedProjectiles.Shots[0];
     SamusProjectile skippedLink = skippedProjectiles.Shots[1];
@@ -1680,8 +1659,8 @@ internal static void VerifySamusPowerBeamProjectiles()
     skippedLink.HeldShot().Position = skippedLink.Position.WithWholeX(0x5c);
     skippedOwner.HeldShot().Position = skippedOwner.Position.WithWholeX(0x5c).WithFractionX(0);
     skippedOwner.HeldShot().Velocity = skippedOwner.Velocity.WithX(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(0x1400));
-    skippedBombs.StepFrame(new SamusTerrain { Level = skippedWall, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, skippedSamus, 0, 0);
-    skippedProjectiles.StepFrame(new SamusTerrain { Level = skippedWall, RoomObjects = skippedObjects }, skippedSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), skippedBombs, new SharedGameState(new SharedRandom()));
+    skippedBombs.StepFrame(new RoomTerrain(skippedWall, SamusRoomObjectFixtures.Uninstalled), skippedSamus, 0, 0);
+    skippedProjectiles.StepFrame(new RoomTerrain(skippedWall, skippedObjects), skippedSamus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), skippedBombs, new SharedGameState(new SharedRandom()));
     AssertEqual(SamusProjectileFamily.MissileExplosion, skippedOwner.HeldShot().Type.Family,
         "the owner explodes on the column-seven wall");
     AssertTrue(skippedObjects.Places.ActiveCount > 0,

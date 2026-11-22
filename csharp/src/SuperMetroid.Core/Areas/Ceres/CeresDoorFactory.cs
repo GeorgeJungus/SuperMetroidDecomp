@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// </summary>
 /// <param name="doors">The room's owner of the Ceres doors and walls.</param>
 [RoomLifetime]
-internal sealed class CeresDoorFactory(CeresDoorBehavior doors) : IEnemyEntityFactory
+internal sealed partial class CeresDoorFactory(CeresDoorBehavior doors) : IEnemyEntityFactory
 {
     /// <summary>The room's owner of the Ceres doors and walls.</summary>
     private readonly CeresDoorBehavior _doors = Ensure.NotNull(doors);
@@ -21,15 +21,22 @@ internal sealed class CeresDoorFactory(CeresDoorBehavior doors) : IEnemyEntityFa
     /// (<see cref="CreateGetawayChamberWall"/>).
     /// </summary>
     /// <param name="registrar">The room's registry being composed.</param>
+    [field: NonSerialized]
     public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
         Ensure.NotNull(registrar).Spawns<CeresDoorSpawnSettings>([EnemyDefinitionId.CeresDoor], CreateDoor);
-        registrar.Spawns<EnemySpawnSettings>([EnemyDefinitionId.CeresRidleyRoomDoor], (occupant, _, place, common) =>
-            EnemyOccupant.Of(new CeresRidleyRoomDoorEntity(_doors, occupant, place, common)));
-        registrar.Spawns<EnemySpawnSettings>([EnemyDefinitionId.CeresElevatorRoomWall], (occupant, _, place, common) =>
-            EnemyOccupant.Running(new CeresElevatorRoomWallEntity(_doors, occupant, place, common)));
+        registrar.Spawns<EnemySpawnSettings>([EnemyDefinitionId.CeresRidleyRoomDoor], CreateRidleyRoomDoor);
+        registrar.Spawns<EnemySpawnSettings>([EnemyDefinitionId.CeresElevatorRoomWall], CreateElevatorRoomWall);
         registrar.Spawns<CeresGetawayChamberWallSpawnSettings>([EnemyDefinitionId.CeresGetawayChamberWall], CreateGetawayChamberWall);
     }
+
+    /// <summary>The door of Ridley's room.</summary>
+    private EnemyOccupant CreateRidleyRoomDoor(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Of(new CeresRidleyRoomDoorEntity(_doors, occupant, place, common));
+
+    /// <summary>The elevator room's wall.</summary>
+    private EnemyOccupant CreateElevatorRoomWall(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new CeresElevatorRoomWallEntity(_doors, occupant, place, common));
 
     /// <summary>An ordinary door, facing where its placement says.</summary>
     /// <exception cref="InvalidDataException">The placement names no facing.</exception>

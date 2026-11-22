@@ -34,7 +34,7 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
         Suite(nameof(VerifyBand), () => VerifyBand(PhantoonSourceDefinitions.FadeOutColors,
             PhantoonColorFormat.FadeOutCount, native.ResolveFadeOut, "fade-out"));
         Suite(nameof(VerifyBand), () => VerifyBand(PhantoonSourceDefinitions.PowerOnColors,
-            PhantoonSourceDefinitions.PowerOnColourCount, color => native.ResolvePowerOnAtNative(color), "power-on"));
+            SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork.PhantoonColorCatalogAccess.PowerOnNativeColourCount, color => native.ResolvePowerOnAtNative(color), "power-on"));
         for (int band = 0; band < PhantoonColorDefinitions.HealthBandCount; band++)
         for (int color = 0; color < PhantoonColorFormat.HealthBandColorCount; color++)
             AssertEqual(RomDataReader.ReadWordFixedBank(rom,
@@ -46,8 +46,7 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
 
         string file = Path.Combine(stockDirectory, PhantoonColorFormat.FileName);
         byte[] stockJson = File.ReadAllBytes(file);
-        PhantoonColorDocument visual = JsonSerializer.Deserialize<PhantoonColorDocument>(
-            stockJson, CaseInsensitiveJson) ??
+        PhantoonColorDocument visual = JsonSerializer.Deserialize<PhantoonColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.PhantoonColorDocument>(CaseInsensitiveJson)) ??
             throw new InvalidDataException("Stock Phantoon color JSON is null.");
         PhantoonColorCatalog colors = native;
 
@@ -60,11 +59,11 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
                     PhantoonColorFormat.HealthBandColorCount * sizeof(ushort)),
             address => $"Phantoon accessed migrated palette ROM ${address:X6}.");
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);
-        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
-        RoomEnemyPlace eye = enemies.Places.InUpdateOrder[1];
-        RoomEnemyPlace tentacles = enemies.Places.InUpdateOrder[2];
-        var state = new PhantoonEnemyState(body.BoundFor(EnemyDefinitionId.PhantoonBody), body, eye, tentacles, enemies.Places.InUpdateOrder[3]);
-        enemies.BeginPhantoonAsSetUp(state);
+        // His room's population load sets his parts up, his body's setup beginning his encounter, in a room whose boss lives.
+        enemies.VerificationServices().IsAreaBossDefeated ??= () => false;
+        RoomEnemyPlace body = enemies.LoadRoom(SuperMetroid.Core.World.RoomStates.RoomEnemyPopulationDefinitions.PhantoonDefault, RoomEnemyFrameFixtures.StandaloneSamus(),
+            RoomEnemyFrameFixtures.OpenRoom(new(64, 64)))[0];
+        PhantoonEnemyState state = body.EntityOf<PhantoonBodyEntity>().Encounter;
         // His live colour handlers name the shades of his body and room and the typed fades between them (#1512, #2251);
         // the import pre-colours each settled colouring from the installed colours, which this compares with the catalog.
         IReadOnlyList<SheetShade> bodyShades = PhantoonSheetShades.Body(stock.Bosses);
@@ -134,7 +133,7 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
             "the completed power shows the powered colours on the room's effects too");
         SheetShade powered = PhantoonSheetShades.PowerOn(stock.Bosses).Single();
         AssertEqual(PhantoonShades.Powered, powered.Shade, "the import pre-colours the room's powered colours");
-        for (int color = 0; color < PhantoonSourceDefinitions.PowerOnColourCount; color++)
+        for (int color = 0; color < SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork.PhantoonColorCatalogAccess.PowerOnNativeColourCount; color++)
             AssertEqual(colors.ResolvePowerOnAtNative(color),
                 powered.InkColours[PhantoonColorDestinations.PowerOnDestination + color],
                 $"Phantoon live ship power-on target {color}");

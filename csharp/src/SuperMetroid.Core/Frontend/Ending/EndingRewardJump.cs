@@ -6,7 +6,7 @@ using SuperMetroid.Core.Frontend.Ending.Artwork;
 namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>Reward jump/landing actor owner, ending at the screen-shot request.</summary>
-internal sealed class EndingRewardJump
+internal sealed partial class EndingRewardJump
 {
     /// <summary>
     /// The animation Samus's body falls by once she passes above the screen. A suited jump's head flies ahead of the body
@@ -39,11 +39,11 @@ internal sealed class EndingRewardJump
     /// </summary>
     private readonly Func<EndingRewardJumpCue, bool> bodyCues;
     /// <summary>Shared vertical velocity; each active actor movement applies gravity to it.</summary>
-    private SignedSixteenSixteen Velocity { get; set; }
+    internal SignedSixteenSixteen Velocity { get; set; }
     /// <summary>Whether Samus has passed above the screen and shows as the falling Samus, falling back or landed.</summary>
-    private bool FellBack => bodyMotion is EndingRewardJumpMotion.Falling or EndingRewardJumpMotion.Landed;
+    internal bool FellBack => bodyMotion is EndingRewardJumpMotion.Falling or EndingRewardJumpMotion.Landed;
     /// <summary>Whole-pixel body height used to select the falling and landed animations.</summary>
-    private int BodyY => body.ScreenPlace.Y;
+    internal int BodyY => body.ScreenPlace.Y;
 
     /// <summary>Spawns the body and, for suited rewards, its helmeted or helmetless head actor.</summary>
     public EndingRewardJump(EndingReward reward)
@@ -118,32 +118,38 @@ internal sealed class EndingRewardJump
     }
 
     /// <summary>
-    /// Handles launch, head placement, the flights and the shoot event the jump animations publish: whether
+    /// Handles launch, the flights and the shoot event the jump animations publish: whether
     /// <paramref name="cue"/> is the shoot event.
     /// </summary>
-    private bool HandleCue(EndingRewardJumpCue cue)
+    private bool HandleCue(EndingRewardJumpCue cue) => CueReactions[cue]();
+
+    /// <summary>What each cue of the jump animations does, and whether it is the shoot event.</summary>
+    private IdentityTable<EndingRewardJumpCue, Func<bool>> CueReactions => field ??= new(new Dictionary<EndingRewardJumpCue, Func<bool>>
     {
-        switch (cue)
+        [EndingRewardJumpCue.Launch] = () =>
         {
-            case EndingRewardJumpCue.Launch:
-                Velocity = EndingRewardJumpDefinitions.LaunchVelocity;
-                return false;
-            case ShootCue:
-                body.SetColouring(EndingShades.Drawn(ShootingColouring));
-                return true;
-            case EndingRewardJumpCue.StartBodyFlight:
-                bodyMotion = EndingRewardJumpMotion.Rising;
-                return false;
-            case EndingRewardJumpCue.StartHeadFlight:
-                headMotion = EndingRewardJumpMotion.Rising;
-                return false;
-            // Only a suited jump's body raises these, which places the head it spawned (HandleSuitedBodyCue).
-            case EndingRewardJumpCue.PrepareHead:
-            case EndingRewardJumpCue.LaunchHead:
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(EndingRewardJumpCue)} {cue}.");
-        }
-    }
+            Velocity = EndingRewardJumpDefinitions.LaunchVelocity;
+            return false;
+        },
+        // Only a suited jump's body raises these, which places the head it spawned (HandleSuitedBodyCue).
+        [EndingRewardJumpCue.PrepareHead] = () => throw new InvalidOperationException($"Only a suited jump's body raises {EndingRewardJumpCue.PrepareHead}."),
+        [EndingRewardJumpCue.LaunchHead] = () => throw new InvalidOperationException($"Only a suited jump's body raises {EndingRewardJumpCue.LaunchHead}."),
+        [ShootCue] = () =>
+        {
+            body.SetColouring(EndingShades.Drawn(ShootingColouring));
+            return true;
+        },
+        [EndingRewardJumpCue.StartBodyFlight] = () =>
+        {
+            bodyMotion = EndingRewardJumpMotion.Rising;
+            return false;
+        },
+        [EndingRewardJumpCue.StartHeadFlight] = () =>
+        {
+            headMotion = EndingRewardJumpMotion.Rising;
+            return false;
+        },
+    });
 
     /// <summary>
     /// Handles a cue a suited jump's body raises: its preparing and launching place the head it spawned with

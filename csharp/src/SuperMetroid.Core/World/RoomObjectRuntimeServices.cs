@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.Torizo;
-using SuperMetroid.Core.Enemies.Chozo;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms;
@@ -15,7 +14,7 @@ namespace SuperMetroid.Core.World;
 /// <param name="enemies">The room's enemies.</param>
 /// <param name="system">The game's shared state, which an eye door's opening records.</param>
 [RoomLifetime]
-internal sealed class RoomObjectRuntimeServices(RoomEnemySystem enemies, SharedGameState system) :
+internal sealed partial class RoomObjectRuntimeServices(RoomEnemySystem enemies, SharedGameState system) :
     IRoomEarthquakeWriter, IRoomObjectEnemyEffects, IMotherBrainGlassShardSpawner, IBombTorizoStatueFragmentSpawner
 {
     /// <summary>The room's enemies.</summary>

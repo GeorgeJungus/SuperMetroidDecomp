@@ -127,7 +127,7 @@ internal static class SamusAtmosphericAnimationDefinitionsVerification
             hiddenFrame.FinalizeAsOam();
             AssertEqual(PictureUpdates(kind, 0), hidden.All[0].StepUpdatesLeft, $"production atmospheric type {type} delayed timer");
             AssertEqual(0, hidden.All[0].AnimationStep, $"production atmospheric type {type} delayed handoff");
-            AssertTrue(!hidden.All[0].IsHidden, $"production atmospheric type {type} shows");
+            AssertTrue(hidden.All[0].Stage is SamusParticleStage.Showing, $"production atmospheric type {type} shows");
             AssertThrows<ArgumentOutOfRangeException>(
                 () => SamusParticle.AtStep(kind, 1, SamusParticleStart.Hidden(1), new(100, 100), Offset16<RoomPixels>.Zero),
                 $"atmospheric type {type} starts hidden only on its first picture");
@@ -157,14 +157,11 @@ internal static class SamusAtmosphericAnimationDefinitionsVerification
     {
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = SamusPoseId.FacingRightNormalPose,
             Health = 99,
             Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)),
             Kinematics = { Radius = new(5, 12) },
-        };
-        samus.LiquidPhysics.ConfigureLavaAcid(
-            surfaceY: 100,
-            fxType == RoomFxType.Acid ? RoomFxType.Acid : RoomFxType.Lava);
+        }.InPose(SamusPoseId.FacingRightNormalPose);
+        samus.LiquidPhysics.ConfigureFor(fxType == RoomFxType.Acid ? SuperMetroid.Core.Fx.RoomEffectFixtures.Acid(100) : SuperMetroid.Core.Fx.RoomEffectFixtures.Lava(100));
         samus.LiquidPhysics.PrepareAnimationFrame(samus, new SharedRandom(), frameCounter: 1, bossPresent: false);
         AssertEqual(expected.Fraction, samus.PeriodicDamage.Pending.Fraction,
             $"production {fxType} fractional damage accumulation");

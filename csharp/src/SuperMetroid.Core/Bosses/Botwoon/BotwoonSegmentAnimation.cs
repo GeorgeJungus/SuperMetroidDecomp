@@ -4,7 +4,7 @@ using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
 /// <summary>A Botwoon body segment's typed animation (#2400): a body link, the tail cap or a hidden segment.</summary>
-internal sealed class BotwoonSegmentAnimation : EnemyProjectileSilentFrameAnimation<BotwoonBodyAnimationSegment>
+internal sealed partial class BotwoonSegmentAnimation : EnemyProjectileSilentFrameAnimation<BotwoonBodyAnimationSegment>
 {
     /// <summary>Starts the animation of <paramref name="segment"/>.</summary>
     internal BotwoonSegmentAnimation(BotwoonBodyAnimationSegment segment)
@@ -26,6 +26,6 @@ internal sealed class BotwoonSegmentAnimation : EnemyProjectileSilentFrameAnimat
     }
 
     /// <inheritdoc/>
-    private protected override AnimationSegments<BotwoonBodyAnimationSegment, EnemyProjectileFrameId, NoAnimationCue> Segments =>
+    private protected override IUnpausedAnimationPlay<BotwoonBodyAnimationSegment, EnemyProjectileFrameId, NoAnimationCue> Segments =>
         BotwoonAnimations.BodySegments;
 }

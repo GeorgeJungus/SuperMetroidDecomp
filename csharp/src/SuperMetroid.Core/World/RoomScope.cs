@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Progression;
@@ -23,7 +22,7 @@ namespace SuperMetroid.Core.World;
 /// travel through <see cref="RoomTransitionCarryOver"/> instead (#1329).
 /// </summary>
 [RoomLifetime]
-internal sealed record RoomScope
+internal sealed partial record RoomScope
 {
     /// <summary>The door whose destination this room is, or the load station's synthetic door.</summary>
     public required DoorDefinition Door { get; init; }
@@ -36,6 +35,9 @@ internal sealed record RoomScope
 
     /// <summary>The room's foreground, block behaviours and background, shared by rendering and collision.</summary>
     public required RoomLevelData LevelData { get; init; }
+
+    /// <summary>The room's terrain Samus meets (#2553): its level, whose reacting blocks reach its room objects.</summary>
+    internal RoomTerrain SamusTerrain => new(LevelData, RoomObjects);
 
     /// <summary>The room's foreground scroll-boundary camera.</summary>
     public required ScrollBoundaryCamera Camera { get; init; }
@@ -110,7 +112,7 @@ internal sealed record RoomScope
     public required CeresHazeState? CeresHaze { get; init; }
 
     /// <summary>The room's block animations: those its effect lists and the Wrecked Ship entrance treadmill a door's setup may start.</summary>
-    public required RoomBlockAnimations BlockAnimations { private get; init; }
+    public required RoomBlockAnimations BlockAnimations { internal get; init; }
 
     /// <summary>The room's Tourian statue animations and descent, or null for a room whose setup does not unlock the statues (#2287).</summary>
     public required TourianStatueSequence? TourianStatues { get; init; }
@@ -131,10 +133,10 @@ internal sealed record RoomScope
     public LoadStation? LoadStation { get; init; }
 
     /// <summary>
-    /// The two objects carrying Samus into fresh Ceres, once Ceres-start setup has begun them; the arrival belongs to
-    /// this room and ends with the next room's load.
+    /// The two objects carrying Samus into fresh Ceres, built with the Ceres start's room (#2553), so it begins once; the
+    /// arrival belongs to this room and ends with the next room's load. Null for every other room.
     /// </summary>
-    public CeresElevatorArrivalState? CeresElevatorArrival { get; private set; }
+    public CeresElevatorArrivalState? CeresElevatorArrival { get; init; }
 
     /// <summary>
     /// The block animations' step: gameplay, the door transition's scroll and every fade step take it. The X-Ray Scope's
@@ -152,13 +154,30 @@ internal sealed record RoomScope
         TourianStatues?.StepBlockAnimations();
     }
 
-    /// <summary>Begins the Ceres elevator arrival in this room.</summary>
-    /// <exception cref="InvalidOperationException">This room's arrival has already begun.</exception>
-    internal void BeginCeresElevatorArrival(CeresElevatorArrivalState arrival)
+    /// <summary>
+    /// The room's gameplay shading (#1512): each owner of a colour effect names the shades and effects its state shows,
+    /// each later one showing over the earlier: the room's colour effects and the effect overlay colours, then its
+    /// bosses', then <paramref name="shownOver"/>, the display's fades, over all of them.
+    /// </summary>
+    /// <param name="shownOver">The owners of the fades of the whole display, in the order they are laid.</param>
+    internal GameplayShading Shading(IEnumerable<IGameplayShadingSource> shownOver)
     {
-        if (CeresElevatorArrival is not null)
-            throw new InvalidOperationException("This room's Ceres elevator arrival has already begun.");
-        CeresElevatorArrival = Ensure.NotNull(arrival);
+        var shading = new GameplayShadingBuilder();
+        foreach (IGameplayShadingSource source in ShadingSources.Concat(Ensure.NotNull(shownOver)))
+            source.ShadeGameplay(shading);
+        return shading.Build(Assets.BlockSheet.Sheet.Image, Assets.BlockSheet.Backdrop);
+    }
+
+    /// <summary>The owners of the colour effects the room shows, in the order they are laid over each other.</summary>
+    private IEnumerable<IGameplayShadingSource> ShadingSources
+    {
+        get
+        {
+            yield return ColourEffects;
+            yield return FxOverlay;
+            foreach (IGameplayShadingSource boss in Enemies.DisplaySources.ShadingSources)
+                yield return boss;
+        }
     }
 
     /// <summary>The room's actors that stand in front of Samus (#2571): the Ceres elevator arrival once it has begun.</summary>

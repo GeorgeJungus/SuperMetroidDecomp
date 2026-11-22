@@ -71,7 +71,7 @@ internal static class ResumeChargingSoundCancelVerification
     {
         var fired = new Fixture(SamusPoseId.NormalJumpGunExtendedLeftPose, JumpingPosition, SamusBeamFlags.Charge | SamusBeamFlags.Wave);
         fired.Charge.SetFlareCount(BeamChargeDefinitions.FullyChargedCounter);
-        fired.Samus.TransitionShot.Hand(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.SamusTransitionShot>([typeof(global::SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection)], new object?[] { SamusProjectileDirection.Left }));
+        fired.Samus.TransitionShot.Hand(new global::SuperMetroid.Core.Samus.SamusTransitionShot(SamusProjectileDirection.Left));
         fired.Samus.ChargingSound.Arm();
         fired.Fire(new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.None, ControllerPreviousNewInput = GameplayAction.None });
         fired.AssertShotCancelled("charged release");
@@ -80,13 +80,13 @@ internal static class ResumeChargingSoundCancelVerification
         // the request and then silences the charge.
         var rejected = new Fixture(SamusPoseId.NormalJumpGunExtendedLeftPose, JumpingPosition, SamusBeamFlags.Charge | SamusBeamFlags.Wave);
         rejected.Charge.SetFlareCount(BeamChargeDefinitions.FullyChargedCounter);
-        rejected.Samus.TransitionShot.Hand(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.SamusTransitionShot>([typeof(global::SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection)], new object?[] { SamusProjectileDirection.Left }));
+        rejected.Samus.TransitionShot.Hand(new global::SuperMetroid.Core.Samus.SamusTransitionShot(SamusProjectileDirection.Left));
         rejected.Bombs.SetSharedCooldown(5);
         rejected.Samus.ChargingSound.Arm();
         rejected.Fire(new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.None, ControllerPreviousNewInput = GameplayAction.None });
         AssertTrue(!rejected.Samus.ChargingSound.IsArmed, "the rejected release clears the pending resume");
         rejected.PostDraw(GameplayAction.Shoot);
-        AssertTrue(rejected.Requests.SoundRequests.SequenceEqual([new SoundRequest(SamusSound.Silence, SoundRequestPriority.Essential)]),
+        AssertTrue(rejected.Requests.SoundRequests.SequenceEqual([new SoundRequest(SamusSoundStop.Any, SoundRequestPriority.Essential)]),
             "the rejected release requests only the charge-silencing sound, and no resume follows it");
     }
 
@@ -97,7 +97,7 @@ internal static class ResumeChargingSoundCancelVerification
     private static void VerifyHyperBeamAfterSpinCancels()
     {
         var fixture = new Fixture(SamusPoseId.FacingRightNormalPose, StandingPosition, SamusBeamFlags.Wave | SamusBeamFlags.Plasma);
-        fixture.Samus.HyperBeamEnabled = true;
+        fixture.Samus.EnableHyperBeam();
         fixture.Fire(new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None });
         AssertTrue(fixture.Charge.HyperBeamFlare, "the first Hyper Beam shot starts its flare");
 
@@ -138,10 +138,9 @@ internal static class ResumeChargingSoundCancelVerification
         {
             Samus = new SamusState(Requests, InstalledFixtures.FramesBeyondAnimation, new UnauthoredBoostCadence(), SamusCompatibility.ForNewSamus(), Charge, global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
-                Pose = pose,
                 Position = position,
                 EquippedBeams = beams,
-            };
+            }.InPose(pose);
             Projectiles = new SamusProjectileSystem(Requests, Charge, InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(projectileFrames: InstalledFixtures.Projectiles.FrameBindings), new global::SuperMetroid.Core.Fx.RoomEarthquake());
             slotsBeforeFire = Projectiles.ObserveSlots();
         }
@@ -165,7 +164,7 @@ internal static class ResumeChargingSoundCancelVerification
         internal void Fire(ProjectileButtonInput buttons)
         {
             slotsBeforeFire = Projectiles.ObserveSlots();
-            Projectiles.FireFromHud(new SamusTerrain { Level = room, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, Samus, buttons, Bombs, projectileProducerEnabled: true);
+            Projectiles.FireFromHud(new RoomTerrain(room, SamusRoomObjectFixtures.Uninstalled), Samus, buttons, Bombs, projectileProducerEnabled: true);
         }
 
         /// <summary>Runs the post-draw sound pass with <paramref name="held"/> held, Samus's movement unchanged.</summary>

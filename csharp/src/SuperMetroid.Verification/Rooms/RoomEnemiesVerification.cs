@@ -15,7 +15,6 @@ using SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Ripper;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -97,9 +96,10 @@ internal static void VerifyRoomEnemyLoading()
     const ushort populationPointer = 0x9100;
     const ushort tilesetPointer = 0x9100;
     // The placed enemy is a real species whose initialization reads no placement settings, so the load runs it as a room
-    // load does (#2010); its header is the fixture's, seeded where the species' header lies.
+    // load does (#2010); the set's second member is Owtch, whose artwork the set loads without placing him. Each header is
+    // the fixture's, seeded where the species' header lies.
     const EnemyDefinitionId primaryDefinitionPointer = EnemyDefinitionId.Skree;
-    const EnemyDefinitionId specialDefinitionPointer = (EnemyDefinitionId)0xd040;
+    const EnemyDefinitionId specialDefinitionPointer = EnemyDefinitionId.Owtch;
 
     var bus = new TestAddressSpace();
     var vram = new SnesVram();
@@ -191,7 +191,7 @@ internal static void VerifyRoomEnemyLoading()
     AssertEqual(EnemyReaction.CommonPowerBomb, definition.PowerBombReaction,
         "definition power-bomb reaction offset $28 names no shared reaction");
     // The tile word is the import's to read (#1513): its low fifteen bits are the tile set's size, bit 15 set or not. The
-    // fixture's identities are no members, so the headers are read at the pointers the fixture seeded them at.
+    // headers are read where the fixture seeded them, at the species' header pointers.
     AssertEqual(new SuperMetroid.AssetExtraction.Enemies.EnemyHeaderTileSet(0x0040),
         SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporter.TileSetAt(bus, TestAddressSpace.FixtureHeaderPointer(primaryDefinitionPointer)),
         "the import decodes the definition's tile set size, the tile word's low fifteen bits");
@@ -293,20 +293,6 @@ internal sealed class EnemyTileSourceReadGuard(TestAddressSpace source) :
     }
 }
 
-/// <summary>Checks that the enemy subsystem declares no generic source reader.</summary>
-/// <remarks>
-/// The fixed-bank work-RAM word this check once read through the runtime's work-RAM image is gone with the image
-/// (#1688): no enemy reads work RAM, so only the readers' absence is asserted.
-/// </remarks>
-internal static void VerifyEnemyMappedSourceRouting()
-{
-    const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
-    foreach (string removed in new[] { "ReadEnemySourceByte", "ReadWord", "ReadLong" })
-        AssertTrue(!MetadataShape.DeclaresMethod(typeof(RoomEnemySystem), removed, flags),
-            $"enemy subsystem has no generic {removed} source reader");
-    Console.WriteLine("Enemy memory boundary: generic source readers are absent.");
-}
-
 /// <summary>
 /// Reproduces the rapid-Super visual failure from room $A56B: a fresh owner and its
 /// invisible linked slot occupy the same 32-pixel cell as a blocking eye-door projectile.
@@ -322,7 +308,7 @@ internal static void VerifyEnemyProjectileCollisionLifecycle()
     var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: bus, services: new StandaloneRoomEnemyServices(() => 0));
     enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(bus.ReadEnemyPopulation(populationPointer), BgArtworkFixtures.For(new SnesVram()), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), RoomEnemyFrameFixtures.StandaloneSamus()));
 
-    EnemyProjectile eyeShot = enemies.OccupyProjectile(17, RoomEnemyProjectileKind.EyeDoorProjectile);
+    EnemyProjectile eyeShot = FamilyProjectileStarts.Allocate(enemies, RoomEnemyProjectileKind.EyeDoorProjectile, SpriteGraphics.SharedStandard);
     eyeShot.Position = eyeShot.Position.WithWhole(new(0x01b5, 0x0180));
     eyeShot.BlocksSamusProjectiles = true;
     eyeShot.CollisionOption = EnemyProjectileCollisionOption.PlaysShotAnimation;
@@ -491,10 +477,9 @@ internal static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool 
         ripper.HurtFlash.End();
         var touchingSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = SamusPoseId.FacingRightNormalPose,
             Health = 99,
             Position = FixedPosition<RoomPixels>.FromWhole(ripper.Position.Whole),
-        };
+        }.InPose(SamusPoseId.FacingRightNormalPose);
         enemies.StepStandaloneFrame(enemies.StandaloneFrame(level) with { Camera = new(0, 0), TimeIsFrozen = false, Samus = touchingSamus });
         AssertEqual(0, ripper.Invincibility.UpdatesLeft, "ordinary frame expires the last invincibility tick");
         AssertEqual(99, touchingSamus.Health, "expiration frame still skips native collision branch");
@@ -546,10 +531,9 @@ internal static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool 
 
     var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = SamusPoseId.FacingRightNormalPose,
         Health = 99,
         Position = FixedPosition<RoomPixels>.FromWhole(ripper.Position.Whole),
-    };
+    }.InPose(SamusPoseId.FacingRightNormalPose);
     enemies.Collision.ResolveOrdinarySamusContact(samus, RoomEnemyFrameFixtures.StandalonePseudoScrew(), controllerInput: 0, RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), ripper.HeldOccupant(), Position16<RoomPixels>.Zero);
     AssertEqual(94, samus.Health, "Ripper header contact damage");
     AssertEqual(0x60, samus.InvincibilityTimer.RawValue, "Ripper contact invincibility clock");
@@ -559,7 +543,7 @@ internal static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool 
         Console.WriteLine($"CONTACT health={samus.Health} pose={(int)SamusPoseNumbers.Number(samus.Pose):X2} timer={samus.KnockbackHold.UpdatesLeft} invincibility={samus.InvincibilityTimer.RawValue} direction={samus.KnockbackDirection} active={samus.KnockbackActive}");
     AssertEqual(SamusPoseId.FacingRightNormalPose, samus.Pose,
             "touch callback publishes request without changing the pre-movement pose");
-    AssertTrue(!samus.KnockbackActive && samus.KnockbackDirection == 0,
+    AssertTrue(!samus.KnockbackActive && samus.KnockbackDirection == null,
             "touch callback does not install the later hurt movement handler");
     AssertEqual(KnockbackHorizontalDirection.Right, samus.KnockbackXDirection, "contact publishes source-side word for later interruption");
     if (verifyDeferredContact) return;
@@ -800,8 +784,7 @@ internal static void VerifyCeresRidleyRoomEntry()
         Frames = fixtureSpriteFrames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>()),
         DisplayFrames = fixtureSpriteFrames.ToDictionary(frame => frame.Name, frame => frame.Name),
     };
-    using var fixtureSpriteJson = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-        fixtureSprites, CamelCaseJson));
+    using var fixtureSpriteJson = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(fixtureSprites, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(CamelCaseJson)));
     bool ceresBossDefeated = false;
     ushort generatedRandom = 0x1234;
     ushort currentRandom = 0x1234;
@@ -829,7 +812,7 @@ internal static void VerifyCeresRidleyRoomEntry()
             }, Spritemaps = EnemySpritemapDocuments.Load(fixtureSpriteJson), ExtendedFrames = InstalledFixtures.EnemyTiles.ExtendedFrames,
             ProjectileSpritemaps = InstalledFixtures.EnemyTiles.ProjectileSpritemaps,
             // Every character-zero spawned-object sheet takes the n00b tube's crack shade (#1512).
-            ChozoAndTubeColors = InstalledFixtures.EnemyTiles.ChozoAndTubeColors })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => { generatedRandomCalls++; return generatedRandom; }) { ReadRandom = () => currentRandom, Bosses = new FixtureAreaBossFlags { IsBossDefeated = () => ceresBossDefeated, SetBossDefeated = () => ceresBossDefeated = true } }, floor: ceresFloor);
+            ChozoAndTubeColors = InstalledFixtures.EnemyTiles.ChozoAndTubeColors })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => { generatedRandomCalls++; return generatedRandom; }) { ReadRandom = () => currentRandom, Bosses = new FixtureAreaBossFlags { IsBossDefeated = () => ceresBossDefeated, SetBossDefeated = () => ceresBossDefeated = true } }, floor: ceresFloor, warnings: RoomWarningFixtures.CeresRoom());
     // The synthetic cartridge seeds no floor update lists; the getaway's boost delays are the installed ones (#1492).
     enemies.BossArtworkBinding.CeresRidleyGetawayBoostDelays = InstalledFixtures.Maps.CeresRidleyGetawayBoostDelays;
     using (var escapeText = new MemoryStream(
@@ -918,9 +901,8 @@ internal static void VerifyCeresRidleyRoomEntry()
     // A6C8 crosses Y=$50 and publishes fight mode one.
     var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = SamusPoseId.FacingRightNormalPose,
         Health = 99,
-    };
+    }.InPose(SamusPoseId.FacingRightNormalPose);
     int battleEntryFrames = 0;
     bool observedRoarSound = false;
     while (!state.Runs(CeresRidleyPhase.Hovering) && battleEntryFrames < 1024)
@@ -1024,18 +1006,18 @@ internal static void VerifyCeresRidleyRoomEntry()
         // and first-frame motion. The public producer exercises allocation/type/radii
         // before this focused extended-hitbox/shot-AI test resolves the impact.
         samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(ridley.Position.X.Whole + 8)), ridley.Position.Y.Whole));
-        samusBombs.StepFrame(new SamusTerrain { Level = openRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0);
+        samusBombs.StepFrame(new RoomTerrain(openRoom, SamusRoomObjectFixtures.Uninstalled), samus, 0, 0);
         SamusProjectileSlotObservation slotsBeforeFire = projectiles.ObserveSlots();
-        projectiles.StepFrame(new SamusTerrain { Level = openRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), samusBombs, progression);
+        projectiles.StepFrame(new RoomTerrain(openRoom, SamusRoomObjectFixtures.Uninstalled), samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), samusBombs, progression);
         AssertEqual(0, slotsBeforeFire.FiredSlot(projectiles),
             $"Ceres Ridley hit {hit + 1} allocates the power-beam slot");
         AssertTrue(projectiles.Shots[0].Position.X.Whole - projectiles.Shots[0].Radius.X > ridley.Position.X.Whole + 8,
             $"Ceres Ridley hit {hit + 1} is outside the header collision radius");
-        AssertEqual(1, enemies.CeresRidleyBehavior.Hits.ResolveCeresRidleyProjectileHits(
+        AssertEqual(1, enemies.Ceres.ResolveCeresRidleyProjectileHits(
             projectiles, samusBombs),
             $"Ceres Ridley hit {hit + 1} reaches enemy shot AI");
-        observedNormalRidleyPalette |= !global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Bosses.Ridley.RidleyEncounterState, global::SuperMetroid.Core.Bosses.Ridley.RidleyHurtFlashShowing>(state, "HurtFlashShows").Body;
-        observedFlashRidleyPalette |= global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Bosses.Ridley.RidleyEncounterState, global::SuperMetroid.Core.Bosses.Ridley.RidleyHurtFlashShowing>(state, "HurtFlashShows").Body;
+        observedNormalRidleyPalette |= !state.HurtFlashShows.Body;
+        observedFlashRidleyPalette |= state.HurtFlashShows.Body;
         if (hit == 49)
             AssertEqual(0x7000, Shown()[0xf1],
                 "Ceres Ridley 50-hit health palette");
@@ -1047,8 +1029,8 @@ internal static void VerifyCeresRidleyRoomEntry()
         // plus initialization, returning the same slot without shortening the program.
         for (int explosionFrame = 0; explosionFrame < nativeExplosionFrames; explosionFrame++)
         {
-            samusBombs.StepFrame(new SamusTerrain { Level = openRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0);
-            projectiles.StepFrame(new SamusTerrain { Level = openRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), samusBombs, progression);
+            samusBombs.StepFrame(new RoomTerrain(openRoom, SamusRoomObjectFixtures.Uninstalled), samus, 0, 0);
+            projectiles.StepFrame(new RoomTerrain(openRoom, SamusRoomObjectFixtures.Uninstalled), samus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), samusBombs, progression);
         }
 
         // This focused hit-counter test used to patch the cartridge cooldown to one.
@@ -1056,8 +1038,8 @@ internal static void VerifyCeresRidleyRoomEntry()
         // or speed up the separately stepped enemy phase/timer fixture.
         for (int cooldownFrame = 0; cooldownFrame < 15 && samusBombs.CooldownTimer != 0; cooldownFrame++)
         {
-            samusBombs.StepFrame(new SamusTerrain { Level = openRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0);
-            projectiles.StepFrame(new SamusTerrain { Level = openRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), samusBombs, progression);
+            samusBombs.StepFrame(new RoomTerrain(openRoom, SamusRoomObjectFixtures.Uninstalled), samus, 0, 0);
+            projectiles.StepFrame(new RoomTerrain(openRoom, SamusRoomObjectFixtures.Uninstalled), samus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), samusBombs, progression);
         }
         AssertEqual(0, samusBombs.CooldownTimer, "Native cooldown expires before the next Ceres shot");
 
@@ -1120,13 +1102,13 @@ internal static void VerifyCeresRidleyRoomEntry()
     {
         if (curveIndex != 0)
             GetawayFrame();
-        Offset16<FloorPixels> drift = CeresRidleyGetawayCurve.DriftAt(curveIndex);
+        Offset16<FloorPixels> drift = CeresRidleyGetawayCurve.Steps[curveIndex].Drift;
         expectedX = unchecked((ushort)(expectedX - drift.X));
         expectedY = unchecked((ushort)(expectedY + drift.Y));
-        AssertEqual(CeresRidleyGetawayCurve.ZoomAt(curveIndex), enemies.CeresEscape.Floor.Zoom, "Ceres real getaway zoom publication");
-        AssertEqual(unchecked((short)expectedX), enemies.CeresEscape.Floor.Offset.X, "Ceres real getaway horizontal integration");
-        AssertEqual(unchecked((short)expectedY), enemies.CeresEscape.Floor.Offset.Y, "Ceres real getaway vertical integration");
-        AssertTrue(enemies.CeresEscape.ShownFloor is not null, "Ceres getaway retains all 112 authored motion frames");
+        FloorView shown = enemies.CeresEscape.ShownFloor ?? throw new InvalidOperationException("Ceres getaway retains all 112 authored motion frames");
+        AssertEqual(CeresRidleyGetawayCurve.Steps[curveIndex].Zoom.FloorPixelsPerScreenPixel, shown.Scale, "Ceres real getaway zoom publication");
+        AssertEqual(unchecked((short)expectedX), shown.Scroll.X, "Ceres real getaway horizontal integration");
+        AssertEqual(unchecked((short)expectedY), shown.Scroll.Y, "Ceres real getaway vertical integration");
     }
     GetawayFrame();
     AssertTrue(enemies.CeresEscape.ShownFloor is null, "Ceres Ridley consumes the Mode-7 terminator");
@@ -1153,7 +1135,7 @@ internal static void VerifyCeresRidleyRoomEntry()
         bool finalBackground = record == backgroundTransfers.Count - 1;
         AssertTrue(enemies.Presentation.Looks.Shows(CeresEscapeWarningLookDefinitions.WarningLook),
             "Ceres waiting for the title shows nothing new over the sprites");
-        AssertEqual(finalBackground, !(enemies.CeresRidley() ?? throw new InvalidOperationException("The room holds Ceres Ridley.")).Warning.Text.Pictures.IsEmpty,
+        AssertEqual(finalBackground, !(enemies.CeresRidley() ?? throw new InvalidOperationException("The room holds Ceres Ridley.")).Warning.ShownText().Pictures.IsEmpty,
             "Ceres writes EMERGENCY over BG1 on the final background frame");
         AssertEqual(finalBackground ? CeresSelfDestructPhase.HoldingTitle : CeresSelfDestructPhase.WaitingForTitle, enemies.CeresEscape.Warning.Phase, "Ceres title wait/hold phase handoff");
     }
@@ -1181,7 +1163,7 @@ internal static void VerifyCeresRidleyRoomEntry()
             out ReadOnlyMemory<BackgroundTile> emergencyTiles),
         "Ceres EMERGENCY text resolves the cartridge tilemap words");
     // The getaway writes the title's picture by name (#1466); the words it stands for are the installed page's.
-    System.Collections.Immutable.ImmutableArray<int> ceresWords = (enemies.CeresRidley() ?? throw new InvalidOperationException("The room holds Ceres Ridley.")).Warning.Text.WordsIn(InstalledFixtures.AreaArtwork.CeresEscapeOverlayTilemaps);
+    System.Collections.Immutable.ImmutableArray<int> ceresWords = (enemies.CeresRidley() ?? throw new InvalidOperationException("The room holds Ceres Ridley.")).Warning.ShownText().WordsIn(InstalledFixtures.AreaArtwork.CeresEscapeOverlayTilemaps);
     for (int word = 0; word < emergency.WordCount; word++)
         AssertEqual(emergencyTiles.Span[word].PackedWord,
             ceresWords[0x50cb - 0x5000 + word], $"Ceres EMERGENCY word {word} is shown at BG1 row six");
@@ -1216,7 +1198,7 @@ internal static void VerifyCeresRidleyRoomEntry()
     AssertTrue(typewriterFrames > 128,
         "Ceres English warning remains visible long enough to type all three lines");
     // The typewriter's glyphs are pictures named by their character; the words they stand for are the typewriter's tiles.
-    System.Collections.Immutable.ImmutableArray<int> typedWords = (enemies.CeresRidley() ?? throw new InvalidOperationException("The room holds Ceres Ridley.")).Warning.Text.WordsIn(InstalledFixtures.AreaArtwork.CeresEscapeOverlayTilemaps);
+    System.Collections.Immutable.ImmutableArray<int> typedWords = (enemies.CeresRidley() ?? throw new InvalidOperationException("The room holds Ceres Ridley.")).Warning.ShownText().WordsIn(InstalledFixtures.AreaArtwork.CeresEscapeOverlayTilemaps);
     AssertEqual(0x3594, typedWords[0x5105 - 0x5000],
         "Ceres warning writes the S in SELF from the cartridge typewriter alphabet over BG1");
     AssertEqual(0x3582, typedWords[0x5145 - 0x5000],
@@ -1640,7 +1622,6 @@ static void SeedCeresRidleyRoomEntryCartridge(
     [VerificationCommand("--enemy-source-routing")]
     internal static int EnemySourceRoutingCommand()
     {
-        Suite(nameof(VerifyEnemyMappedSourceRouting), () => VerifyEnemyMappedSourceRouting());
         return 0;
     }
 

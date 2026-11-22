@@ -4,7 +4,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>The graphics and physical origins of Mother Brain's glass shards.</summary>
-internal static class MotherBrainGlassShardDefinitions
+internal static partial class MotherBrainGlassShardDefinitions
 {
     /// <summary>The random sample's field a shard's launch angle is: a whole turn of 256 steps.</summary>
     internal static readonly RandomSampleField LaunchAngle = RandomSampleField.OneOf(256);
@@ -53,12 +53,12 @@ internal static class MotherBrainGlassShardDefinitions
     /// The three horizontal emitter positions on the glass: right, half a block right of the glass's origin block;
     /// left, two and a half blocks left; centre, one block left.
     /// </summary>
-    internal static readonly Dictionary<MotherBrainGlassShard, int> EmitterXs = new()
+    internal static readonly IdentityTable<MotherBrainGlassShard, int> EmitterXs = new(new Dictionary<MotherBrainGlassShard, int>
     {
         [MotherBrainGlassShard.Right] = 8,
         [MotherBrainGlassShard.Left] = -40,
         [MotherBrainGlassShard.Centre] = -16,
-    };
+    });
 
     /// <summary>Every emitter sits two blocks below the glass's origin block.</summary>
     internal const int EmitterY = 2 * RoomGridConversions.BlockPixels;

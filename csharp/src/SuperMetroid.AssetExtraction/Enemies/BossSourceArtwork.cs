@@ -2,7 +2,6 @@ using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Bosses.Crocomire;
 using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Bosses.Torizo;
-using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 using SuperMetroid.AssetExtraction.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
@@ -22,7 +21,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// Draygon's, Crocomire's and Mother Brain's body-layer frames, Crocomire's melts), and the identity of the whole selected
 /// boss presentation.
 /// </summary>
-public sealed record BossSourceArtwork
+public sealed partial record BossSourceArtwork
 {
     /// <summary>Five editable Crocomire transfer images, which the import pre-colours Crocomire's sheets in (#1512); fight and death phases stay compiled.</summary>
     public required CrocomireColorCatalog CrocomireColors { get; init; }

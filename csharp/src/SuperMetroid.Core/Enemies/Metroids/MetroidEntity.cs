@@ -5,15 +5,37 @@ namespace SuperMetroid.Core.Enemies.Metroids;
 /// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
 /// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-/// <param name="settings">What the enemy's population entry tells its species.</param>
-internal sealed class MetroidEntity(MetroidBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, MetroidSpawnSettings settings)
+/// <param name="state">What the enemy's setup built (#2554).</param>
+internal sealed partial class MetroidEntity(MetroidBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place,
+    EnemyCommonParticipation common, MetroidEnemyState state)
     : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
-    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
-    internal MetroidSpawnSettings Settings { get; } = settings;
+    /// <summary>
+    /// Builds the enemy, running its setup as the game builds it (#2554). A restore of the game's state builds it through the
+    /// primary constructor from what it holds, so the setup never runs again.
+    /// </summary>
+    /// <param name="species">The Metroid species owner.</param>
+    /// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+    /// <param name="place">The place the enemy occupies.</param>
+    /// <param name="common">The shared participation.</param>
+    /// <param name="settings">What the enemy's population entry tells its species.</param>
+    internal MetroidEntity(MetroidBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+        MetroidSpawnSettings settings)
+        : this(species, occupant, place, common, species.InitializeMetroid(occupant, settings, place))
+    {
+    }
 
     /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
-    internal MetroidEnemyState State { get; } = species.InitializeMetroid(occupant, settings, place);
+    internal MetroidEnemyState State { get; } = state;
+
+    /// <summary>Clears the Metroid's outer body before a lethal Power Bomb's generic death.</summary>
+    /// <param name="context">The blast meeting the Metroid.</param>
+    internal void FinishDeath(EnemyPowerBombContext context) => MetroidBehavior.FinishMetroidDeath(State, context.Samus);
+
+    /// <summary>Applies frozen missile damage or unfrozen recoil and Ice accumulation once the shot has marked its hit.</summary>
+    /// <param name="c">The shot meeting the Metroid.</param>
+    /// <returns>Whether the resolution replaces the rest of the shot reaction.</returns>
+    internal bool ResolveOrdinaryShot(in EnemyShotContext c) => species.ResolveMetroidOrdinaryShot(c, State);
 
     /// <inheritdoc/>
     public void RunMainAi(IEnemyAiFrame frame) => species.RunMetroidMainAi(Occupant, Place, State, frame);
@@ -49,10 +71,10 @@ internal sealed class MetroidEntity(MetroidBehavior species, RoomEnemyOccupant o
     public override EnemyShotReaction ShotReaction => Occupant.Definition.Shot == MetroidReactions.Shot ? OwnShot : base.ShotReaction;
 
     /// <summary>The Metroid's own shot reaction, built once for this Metroid with its state (#2554).</summary>
-    private EnemyShotReaction OwnShot => field ??= species.ShotReaction(State);
+    private EnemyShotReaction OwnShot => field ??= MetroidBehavior.ShotReaction(ResolveOrdinaryShot);
 
     /// <summary>The Metroid's own Power Bomb reaction, built once for this Metroid with its state (#2554).</summary>
-    private EnemyPowerBombReaction OwnPowerBomb => field ??= MetroidBehavior.PowerBombReaction(State);
+    private EnemyPowerBombReaction OwnPowerBomb => field ??= MetroidBehavior.PowerBombReaction(FinishDeath);
 
     /// <summary>The Metroid's own bomb reaction, which comes before the ignoring check, where its definition leaves shots to it.</summary>
     /// <param name="context">The bomb contact.</param>

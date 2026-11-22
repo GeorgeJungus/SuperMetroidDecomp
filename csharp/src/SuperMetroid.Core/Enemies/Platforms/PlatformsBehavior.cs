@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Enemies.Platforms;
 
 /// <summary>The Platforms species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<PlatformSpawnSettings>
+internal sealed partial class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<PlatformSpawnSettings>
 {
 
     /// <inheritdoc/>
@@ -101,6 +101,13 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<Plat
         StartPlatformStillAnimationForHeading(place, state);
     }
 
+    /// <summary>What <see cref="MovePlatformVertically"/> does for each <see cref="PlatformVerticalMovement"/> member, each member's own arm.</summary>
+    private IdentityTable<PlatformVerticalMovement, Action<PlatformSpawnSettings, RoomEnemyPlace, PlatformEnemyState, SamusState, RoomLevelData, int>> MovePlatformVerticallyForPlatformVerticalMovement => field ??= new(new Dictionary<PlatformVerticalMovement, Action<PlatformSpawnSettings, RoomEnemyPlace, PlatformEnemyState, SamusState, RoomLevelData, int>>
+    {
+        [PlatformVerticalMovement.Rising] = (settings, place, state, samus, level, preHorizontalX) => RaisePlatform(settings, place, state, level),
+        [PlatformVerticalMovement.Sinking] = (settings, place, state, samus, level, preHorizontalX) => SinkPlatform(settings, place, state, samus, level, preHorizontalX),
+    });
+
     /// <summary>Routes the platform through rise or sink physics and carries a riding Samus by accepted motion.</summary>
     /// <param name="platformSpawnSettings">What the enemy's population entry tells its species.</param>
     /// <param name="place">The platform's place.</param>
@@ -117,18 +124,7 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<Plat
         PlatformVerticalMovement movement,
         int preHorizontalX)
     {
-        switch (movement)
-        {
-            case PlatformVerticalMovement.Rising:
-                RaisePlatform(platformSpawnSettings, place, state, level);
-                return;
-            case PlatformVerticalMovement.Sinking:
-                SinkPlatform(platformSpawnSettings, place, state, samus, level, preHorizontalX);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Platform Y movement {movement} is neither rising nor falling.");
-        }
+        MovePlatformVerticallyForPlatformVerticalMovement[movement](platformSpawnSettings, place, state, samus, level, preHorizontalX);
     }
 
     /// <summary>Returns a depressed platform toward its spawn height, stopping at its resting depth.</summary>
@@ -196,7 +192,7 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<Plat
     /// Steps the place one mark on along the quadratic speed curve, holding it at the cap its spawn settings name: as many
     /// marks on as their vertical acceleration updates.
     /// </summary>
-    private static void IncrementAndClampPlatformYSpeed(PlatformSpawnSettings platformSpawnSettings, PlatformEnemyState state)
+    internal static void IncrementAndClampPlatformYSpeed(PlatformSpawnSettings platformSpawnSettings, PlatformEnemyState state)
     {
         QuadraticSpeedCurvePlace cap = QuadraticSpeedCurvePlace.FromMarks(platformSpawnSettings.VerticalAccelerationUpdates);
         state.YSpeedCurvePlace += QuadraticSpeedCurvePlace.OneMark;
@@ -227,7 +223,7 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<Plat
     }
 
     /// <summary>Selects the moving animation from which platform it is and its current horizontal direction.</summary>
-    private static void StartPlatformMovingAnimationForHeading(
+    internal static void StartPlatformMovingAnimationForHeading(
         RoomEnemyPlace place,
         PlatformEnemyState state)
     {
@@ -236,7 +232,7 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<Plat
     }
 
     /// <summary>Selects the stationary animation from which platform it is and its current horizontal direction.</summary>
-    private static void StartPlatformStillAnimationForHeading(
+    internal static void StartPlatformStillAnimationForHeading(
         RoomEnemyPlace place,
         PlatformEnemyState state)
     {
@@ -259,14 +255,10 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<Plat
     }
 
     /// <summary>Replaces a frozen Tripper's frame after common Bomb reaction using its movement direction.</summary>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyBombReaction TripperBombReaction(PlatformEnemyState state) => new()
+    /// <param name="afterCommon">The enemy's own method showing its frozen frame.</param>
+    internal static EnemyBombReaction TripperBombReaction(Action<EnemyBombHitContext> afterCommon) => new()
     {
-        AfterCommon = c =>
-        {
-            if (c.Enemy.Freeze.IsRunning)
-                c.Enemy.Frame = TripperFrozenFrame(state.XMovement);
-        },
+        AfterCommon = afterCommon,
     };
 
     /// <summary>Runs Platforms's main AI.</summary>
@@ -288,19 +280,15 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<Plat
     /// <summary>Applies Tripper's direction-specific frozen frame after a successful common shot freeze.</summary>
     /// <remarks>After the common shot reaction freezes a Tripper at once, its current frame is replaced with its direction's
     /// frozen frame.</remarks>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyShotReaction TripperShotReaction(PlatformEnemyState state) => new()
+    /// <param name="afterCommon">The enemy's own method showing its frozen frame.</param>
+    internal static EnemyShotReaction TripperShotReaction(Action<EnemyShotHitContext> afterCommon) => new()
     {
-        AfterCommon = c =>
-        {
-            if (c.Froze)
-                c.Enemy.Frame = TripperFrozenFrame(state.XMovement);
-        },
+        AfterCommon = afterCommon,
     };
 
     /// <summary>
     /// The frozen Tripper's frame: the left-moving frame while it moves left, the right-moving frame while it moves right.
     /// </summary>
-    private static EnemyFrameId TripperFrozenFrame(HorizontalDirection direction) =>
+    internal static EnemyFrameId TripperFrozenFrame(HorizontalDirection direction) =>
         direction == HorizontalDirection.Left ? EnemyFrameId.TripperFrozenFacingLeft : EnemyFrameId.TripperFrozenFacingRight;
 }

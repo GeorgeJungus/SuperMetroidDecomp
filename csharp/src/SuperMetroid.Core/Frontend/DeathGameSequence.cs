@@ -11,13 +11,10 @@ namespace SuperMetroid.Core.Frontend;
 /// <summary>Samus's death, from the final gameplay pass to the final black-out before the game-over menu.</summary>
 /// <param name="session">The frontend session the sequence runs against.</param>
 /// <param name="stage">The step the death sequence enters at.</param>
-internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequence.Stage stage) : IGameplayPhase
+internal sealed partial class DeathGameSequence(FrontendSession session, DeathGameSequence.Stage stage) : IGameplayPhase
 {
     /// <summary>The step that runs, with what it holds (#2554).</summary>
     internal Stage Current { get; private set; } = Ensure.NotNull(stage);
-
-    /// <summary>The name of the step that runs.</summary>
-    internal DeathSequenceStep CurrentStep => Current.Step;
 
     /// <inheritdoc/>
     public SuperMetroidGameState State => SuperMetroidGameState.DeathSequence;
@@ -37,8 +34,9 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
     {
         DeathSequenceStep.FinalGameplayPass => "Death: final gameplay pass",
         DeathSequenceStep.BlackingOutSurroundings => "Death: surroundings black out",
-        DeathSequenceStep.WaitingForMusic => "Death: waiting for music",
-        DeathSequenceStep.SamusDying => $"Death: {session.Runtime?.Player.Samus.DeathSequence.Phase}",
+        DeathSequenceStep.SamusDying => session.Runtime?.Player.Samus.DeathSequence.Phase is SamusDeathSequencePhase.Begun dying
+            ? $"Death: {dying}"
+            : "Death: waiting for music",
         DeathSequenceStep.FinalBlackOut => "Death: final black-out",
         _ => throw new InvalidOperationException($"Undefined {nameof(DeathSequenceStep)} {Current.Step}."),
     };
@@ -60,7 +58,7 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
         SamusState dyingSamus = live.Runtime.Player.Samus;
         dyingSamus.SelectBeam();
         dyingSamus.ClearHurtTimers();
-        dyingSamus.Knockback = dyingSamus.Knockback.Released();
+        dyingSamus.Knockback = dyingSamus.Knockback.HandBack();
         Current = new Stage.BlackingOutSurroundings(fade);
     }
 
@@ -78,8 +76,20 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
             session.audio.QueueMusic(MusicRequest.Stop);
             session.audio.QueueMusic(MusicRequest.LoadDataSet(MusicDataSet.Death));
             session.audio.ScheduleMusic(MusicRequest.SelectTrack(SamusDeathDefinitions.FanfareTrack), SamusDeathDefinitions.FanfareDelay);
-            Current = Stage.Stateless.WaitingForMusic;
+            Current = Stage.Stateless.SamusDying;
         }
+    }
+
+    /// <summary>
+    /// One update of Samus's death: her fatal pose until the death music has been processed, which begins her death
+    /// sequence, then its animation.
+    /// </summary>
+    private void StepSamusDeath(ControllerButton controllerInput, LoadedGameplay live)
+    {
+        if (live.Runtime.Player.Samus.DeathSequence.Phase is SamusDeathSequencePhase.Begun dying)
+            StepSamusDying(controllerInput, live, dying);
+        else
+            WaitForMusic(controllerInput, live);
     }
 
     /// <summary>One update of the fatal pose, which begins Samus's death animation once the death music is processed.</summary>
@@ -88,17 +98,14 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
         live.Runtime.DeathSequence.DrawFatalSamusFrame(controllerInput, live.Room, live.Runtime.Player.Samus);
         session.display.PublishGameplay(live);
         if (!session.audio.HasQueuedMusic)
-        {
             live.Runtime.DeathSequence.BeginDeathSequenceAfterMusicWait(live.Room, live.Runtime.Player.Samus);
-            Current = Stage.Stateless.SamusDying;
-        }
     }
 
-    /// <summary>One update of Samus's death animation, which begins the final black-out once her death sequence completes.</summary>
-    private void StepSamusDying(ControllerButton controllerInput, LoadedGameplay live)
+    /// <summary>One update of Samus's death animation in <paramref name="dying"/>, which begins the final black-out once her death sequence completes.</summary>
+    private void StepSamusDying(ControllerButton controllerInput, LoadedGameplay live, SamusDeathSequencePhase.Begun dying)
     {
         SamusDeathSequenceStepResult deathStep =
-            live.Runtime.DeathSequence.StepDeathSequenceFrame(controllerInput, live.Room, live.Runtime.Player.Samus);
+            live.Runtime.DeathSequence.StepDeathSequenceFrame(controllerInput, live.Room, live.Runtime.Player.Samus, dying);
         session.display.PublishGameplay(live);
         if (deathStep.Completed)
         {
@@ -133,7 +140,7 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
         live.Runtime.FadeOut.Begin(RgbColor.Black, SamusDeathDefinitions.FadeParts, GameplayFadeSpares.Samus);
 
     /// <summary>A step of the death sequence (#2554): its name and what it runs.</summary>
-    internal abstract class Stage
+    internal abstract partial class Stage
     {
         /// <summary>Only the steps below derive from it.</summary>
         private protected Stage()
@@ -155,7 +162,7 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
         /// step completes the fade.
         /// </summary>
         /// <param name="fade">The death fade the final gameplay pass began.</param>
-        internal sealed class BlackingOutSurroundings(RunningGameplayFade fade) : Stage
+        internal sealed partial class BlackingOutSurroundings(RunningGameplayFade fade) : Stage
         {
             /// <inheritdoc/>
             internal override DeathSequenceStep Step => DeathSequenceStep.BlackingOutSurroundings;
@@ -165,8 +172,8 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
                 death.BlackOutSurroundings(controllerInput, live, fade);
         }
 
-        /// <summary>A step that holds nothing: the final gameplay pass, the wait for the music, Samus's death and the final black-out.</summary>
-        internal sealed class Stateless : Stage
+        /// <summary>A step that holds nothing: the final gameplay pass, Samus's death and the final black-out.</summary>
+        internal sealed partial class Stateless : Stage
         {
             /// <summary>Runs the step.</summary>
             private readonly Action<DeathGameSequence, ControllerButton, LoadedGameplay> _run;
@@ -182,13 +189,9 @@ internal sealed class DeathGameSequence(FrontendSession session, DeathGameSequen
             internal static Stateless FinalGameplayPass { get; } =
                 new(DeathSequenceStep.FinalGameplayPass, (death, input, live) => death.RunFinalGameplayPass(input, live));
 
-            /// <summary>The fatal pose, until the death music is processed.</summary>
-            internal static Stateless WaitingForMusic { get; } =
-                new(DeathSequenceStep.WaitingForMusic, (death, input, live) => death.WaitForMusic(input, live));
-
-            /// <summary>Samus's death animation, until her death sequence completes.</summary>
+            /// <summary>Samus's fatal pose until the death music is processed, then her death animation until her death sequence completes.</summary>
             internal static Stateless SamusDying { get; } =
-                new(DeathSequenceStep.SamusDying, (death, input, live) => death.StepSamusDying(input, live));
+                new(DeathSequenceStep.SamusDying, (death, input, live) => death.StepSamusDeath(input, live));
 
             /// <summary>The final fade to black, until the game-over menu opens.</summary>
             internal static Stateless FinalBlackOut { get; } =

@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
@@ -17,10 +16,10 @@ namespace SuperMetroid.Core.Samus;
 /// This object places her at the claw's offset and keeps her pose family, her escape presses, her release pose,
 /// the speeds her release clears and the movement type's side effect.
 /// </remarks>
-public sealed class SamusDraygonGrabbedState
+public sealed partial class SamusDraygonGrabbedState
 {
     /// <summary>Where Samus is in Draygon's hold: free, held, held while another owner moves her, or released unseen.</summary>
-    private SamusDraygonHoldPhase Phase { get; set; }
+    internal SamusDraygonHoldPhase Phase { get; set; }
 
     /// <summary>
     /// True while Draygon holds Samus: from the grab until her release, the escape check runs after each of her
@@ -42,7 +41,7 @@ public sealed class SamusDraygonGrabbedState
     }
 
     /// <summary>The count of escape presses, which Crystal Flash's ammunition drain and the suit pickup's stage share.</summary>
-    private readonly SharedEscapeAndDrainCount<SamusSuitPickupStage> escapePresses;
+    internal readonly SharedEscapeAndDrainCount<SamusSuitPickupStage> escapePresses;
 
     /// <summary>Creates a Draygon-held owner whose escape presses count on Samus's shared escape and drain count.</summary>
     /// <param name="escapePresses">Samus's shared escape and drain count.</param>
@@ -61,17 +60,16 @@ public sealed class SamusDraygonGrabbedState
     {
         Ensure.NotNull(samus);
 
-        samus.Pose = draygonFacing == HorizontalDirection.Right
+        samus.ChangePose(draygonFacing == HorizontalDirection.Right
             ? SamusPoseId.DraygonGrabbedNeutralRightPose
-            : SamusPoseId.DraygonGrabbedNeutralLeftPose;
+            : SamusPoseId.DraygonGrabbedNeutralLeftPose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus);
 
         Phase = SamusDraygonHoldPhase.Held;
         escapePresses.ClearEscapePresses();
         // The grab takes Samus's movement and keeps her still, but leaves the Flash shade and its shared
         // shine timer alive. A later release must not resume Flash draining.
-        SamusMovementHandOver.To(samus, SamusMovementOwner.DraygonHold);
+        SamusMovementHandOver.ToDraygonHold(samus);
         PreviousDirectionsPressed = GameplayAction.None;
         // Forced grab owns its history shift; no ordinary input transition is consumed.
         samus.CommitPoseHistory();
@@ -158,7 +156,7 @@ public sealed class SamusDraygonGrabbedState
     /// Releases Samus as she breaks free: the release Draygon has not yet seen, which his next carry of her reports
     /// (<see cref="CarryTo"/>).
     /// </summary>
-    private void Release(SamusState samus)
+    internal void Release(SamusState samus)
     {
         LetGo(samus);
         Phase = SamusDraygonHoldPhase.ReleasedUnseen;
@@ -183,15 +181,13 @@ public sealed class SamusDraygonGrabbedState
         Ensure.NotNull(samus);
 
         bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        samus.Pose = facingLeft
+        samus.ChangePoseRestartingIfChanged(facingLeft
             ? SamusPoseId.FacingLeftNormalPose
-            : SamusPoseId.FacingRightNormalPose;
+            : SamusPoseId.FacingRightNormalPose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        if (samus.Pose != samus.PoseHistory.PreviousPose)
-            SamusPresentation.InitializeAnimation(samus);
         // Death calls this even when Samus was never grabbed. Returning her movement to her
         // pose interrupts a spark without resetting its independent boost/shade.
-        SamusMovementHandOver.BackToPose(samus, SamusMovementOwner.DraygonHold);
+        SamusMovementHandOver.FromDraygonHold(samus);
 
         // Release clears pending input transitions, so commit here rather than
         // relying on the normal pose step to observe the standing pose.

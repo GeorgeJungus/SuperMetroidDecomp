@@ -72,7 +72,7 @@ internal static class SoundAcceptanceClockVerification
             // Port zero is the sequencer's music echo, which gameplay never reads; the recording took it from the driver.
             acknowledgementBytes.Add(checked((byte)session.PlayerForVerification.Music.musicPortToSnes));
             foreach (SoundEffectLibrary library in SoundEffectLibraries.InQueueOrder)
-                acknowledgementBytes.Add(SoundEffectPortBytes.PortByte(sessionAcknowledgements[library]));
+                acknowledgementBytes.Add(SoundEffectPortBytes.PortByte(library, sessionAcknowledgements[library]));
 
             List<AudioEvent> expected = ExpectedEvents(ports, commands, out modeledAcknowledgements);
             AssertSequenceEqual(expected, events, $"frame {frame} events equal the port model's writes, ticks and polls");
@@ -93,7 +93,7 @@ internal static class SoundAcceptanceClockVerification
         AssertSequenceEqual(new[]
             {
                 new SoundAcceptanceClockCase(3, SamusSound.MenuCursor),
-                new SoundAcceptanceClockCase(5, EnemySound.Silence),
+                new SoundAcceptanceClockCase(5, EnemySoundStop.Any),
                 new SoundAcceptanceClockCase(27, RoomSound.SpeedBooster),
                 new SoundAcceptanceClockCase(39, RoomSound.HardLanding),
             }, starts.Select(start => new SoundAcceptanceClockCase(start.Frame, start.Start.SoundEffect)),
@@ -127,6 +127,11 @@ internal static class SoundAcceptanceClockVerification
                 case AudioRequest.ChangeMusicDataSet change:
                     ports.PauseForMusicLoad();
                     expected.Add(new AudioEvent.ChangeMusicDataSet(change.DataSet));
+                    break;
+                case AudioRequest.InstallSharedSounds:
+                    // Power-on installs the sounds every data set shares, a bank load like a data-set change (#2554).
+                    ports.PauseForMusicLoad();
+                    expected.Add(new AudioEvent.InstallSharedSounds());
                     break;
                 case AudioRequest.PlayMusicTrack play:
                     expected.Add(new AudioEvent.SelectMusicTrack(play.Track));
@@ -176,7 +181,7 @@ internal static class SoundAcceptanceClockVerification
                 audio.QueueSound(SamusSound.MenuCursor, priority: SoundRequestPriority.Normal);
                 break;
             case 4:
-                audio.QueueSound(EnemySound.Silence, priority: SoundRequestPriority.Normal);
+                audio.QueueSound(EnemySoundStop.Any, priority: SoundRequestPriority.Normal);
                 break;
             case 10:
                 audio.QueueMusic(MusicRequest.LoadDataSet(MusicDataSet.GreenBrinstar));

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.Doors;
@@ -23,22 +22,22 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// </para>
 /// </remarks>
 [RoomLifetime]
-public sealed class RoomLevelData
+public sealed partial class RoomLevelData
 {
     /// <summary>Each foreground block's terrain, row by row; collision and room objects read and change it.</summary>
-    private readonly RoomTerrainBlock[] terrain;
+    internal readonly RoomTerrainBlock[] terrain;
 
     /// <summary>Each foreground block's behaviour, row by row; its terrain's collision kind gives it meaning.</summary>
-    private readonly RoomBlockBehavior[] behaviors;
+    internal readonly RoomBlockBehavior[] behaviors;
 
     /// <summary>
     /// Where each foreground block leads as a door block, row by row, or null where it leads nowhere (#2090). A block's exit
     /// is what its behaviour leads through, so a behaviour write takes it away.
     /// </summary>
-    private readonly Dictionary<int, DoorBlockExit> exits = [];
+    internal readonly Dictionary<int, DoorBlockExit> exits = [];
 
     /// <summary>What each foreground block shows, row by row: its terrain's appearance unless a layout or draw shows another.</summary>
-    private readonly RoomBlockAppearance[] shownForeground;
+    internal readonly RoomBlockAppearance[] shownForeground;
 
     /// <summary>
     /// The collectible picture each foreground block where a collectible showing its own picture lies shows over its
@@ -50,10 +49,16 @@ public sealed class RoomLevelData
     private readonly RoomBlockAppearance[] background;
 
     /// <summary>The terrain past the grid, which room objects and probes past the room's last block reach.</summary>
-    private readonly TerrainBeyondRoom<RoomTerrainBlock, RoomBlockBehavior> BeyondRoom;
+    internal readonly TerrainBeyondRoom<RoomTerrainBlock, RoomBlockBehavior> BeyondRoom;
 
     /// <summary>The foreground plane last published for display, until the next visual write; derived, never saved.</summary>
     private RoomLevelPlane? PublishedForeground { get; set; }
+
+    /// <summary>
+    /// The background plane, built the first time the room shows it and kept: the block-picture resolver knows the plane it
+    /// resolved by its identity, so a restored room's background is the plane its restored resolver holds (#2554).
+    /// </summary>
+    private RoomLevelPlane? PublishedBackground { get; set; }
 
     /// <summary>Copies a room's grid; an installed layout changes only what the blocks initially show.</summary>
     /// <param name="size">Room size in 16-pixel blocks: the width is the row-major stride and both are positive (#1627).</param>
@@ -130,7 +135,7 @@ public sealed class RoomLevelData
     /// the room reads solid terrain with no behaviour. The intro's collision rooms, which have no level space of their
     /// own, are built with it.
     /// </summary>
-    private static TerrainBeyondRoom<RoomTerrainBlock, RoomBlockBehavior> NothingBeyondGrid() =>
+    internal static TerrainBeyondRoom<RoomTerrainBlock, RoomBlockBehavior> NothingBeyondGrid() =>
         new([], 0, RoomTerrainBlocks.EdgeSolid, RoomBlockBehavior.None);
 
     /// <summary>
@@ -173,7 +178,7 @@ public sealed class RoomLevelData
     public RoomLevelPlane ForegroundPlane => PublishedForeground ??= new(Size, shownForeground, shownCollectibles);
 
     /// <summary>The background plane as the room shows it; nothing changes the background after loading, so it is built once.</summary>
-    public RoomLevelPlane BackgroundPlane => field ??= new(Size, background);
+    public RoomLevelPlane BackgroundPlane => PublishedBackground ??= new(Size, background);
 
     /// <summary>
     /// <paramref name="block"/>, which must be a block of the room's grid, as a room object that sits on the grid is
@@ -220,19 +225,10 @@ public sealed class RoomLevelData
     }
 
     /// <summary>
-    /// The block of the room's grid <paramref name="step"/> blocks from <paramref name="block"/> in the room's reading
+    /// Finds the block of the room's grid <paramref name="step"/> blocks from <paramref name="block"/> in the room's reading
     /// order (<see cref="RoomReadingOrder"/>), as Samus's collision extensions, her shots' and the grapple's extension
-    /// links and a Wave shot's straddled read reach it: a column step past a row's end continues on the next row.
-    /// </summary>
-    /// <param name="block">The block stepped from.</param>
-    /// <param name="step">The columns and rows stepped.</param>
-    /// <returns>The block reached, or null when the step leads before the room's first block or past its grid.</returns>
-    internal Position16<RoomBlocks>? GridBlockStepped(Position16<RoomBlocks> block, Offset16<RoomBlocks> step) =>
-        TryGridBlockStepped(block, step, out Position16<RoomBlocks> reached) ? reached : null;
-
-    /// <summary>
-    /// Finds the grid block <paramref name="step"/> leads to from <paramref name="block"/> in the room's reading order, as
-    /// <see cref="GridBlockStepped"/> does; false when it leads before the room's first block or past its grid.
+    /// links and a Wave shot's straddled read reach it: a column step past a row's end continues on the next row; false
+    /// when the step leads before the room's first block or past its grid.
     /// </summary>
     /// <param name="block">The block stepped from.</param>
     /// <param name="step">The columns and rows stepped.</param>
@@ -250,7 +246,7 @@ public sealed class RoomLevelData
     /// links reach it.
     /// </summary>
     /// <param name="extension">An extension block the read found in the grid.</param>
-    private RoomCollisionBlock LinkedBlockOrEdgeSolid(RoomCollisionBlock extension) =>
+    internal RoomCollisionBlock LinkedBlockOrEdgeSolid(RoomCollisionBlock extension) =>
         TryGridBlockStepped(extension.At, extension.ExtensionLink, out Position16<RoomBlocks> reached) ? GetCollisionBlock(reached) : EdgeSolid(reached);
 
     /// <summary>
@@ -261,27 +257,60 @@ public sealed class RoomLevelData
     /// <param name="block">A block the read found in the grid.</param>
     /// <exception cref="InvalidDataException">A link leads outside the room's grid, or the chain is cyclic.</exception>
     internal StoodForBlock? BlockStoodFor(RoomCollisionBlock block) =>
-        ContinuedBlocks.StoodFor(block, Size.Area, AsWholeBlock, cell => cell.Behavior.EndsExtension,
-            cell => GetCollisionBlock(TryGridBlockStepped(cell.At, cell.ExtensionLink, out Position16<RoomBlocks> reached) ? reached
-                : throw new InvalidDataException(
-                    $"Continuing block {cell.Position} type {cell.CollisionType}/behaviour ({cell.Behavior}) leads outside the room's grid.")));
+        ContinuedBlocks.StoodFor(block, Size.Area, AsWholeBlock, cell => cell.Behavior.EndsExtension, LinkedBlock);
+
+    /// <summary>
+    /// The block <paramref name="block"/> stands for (<see cref="BlockStoodFor"/>) with how it collides, which is no
+    /// extension (#2553); null when the cell behaves as air.
+    /// </summary>
+    /// <param name="block">A block the read found in the grid.</param>
+    /// <exception cref="InvalidDataException">A link leads outside the room's grid, or the chain is cyclic.</exception>
+    internal StandingBlock? StandingBlockFor(RoomCollisionBlock block) =>
+        ContinuedBlocks.StoodFor(block, Size.Area,
+            cell => StandingTypes[cell.CollisionType] is { } type ? new StandingBlock(cell, type) : (StandingBlock?)null,
+            cell => cell.Behavior.EndsExtension,
+            LinkedBlock);
+
+    /// <summary>The block <paramref name="extension"/>'s link leads to (<see cref="RoomCollisionBlock.ExtensionLink"/>).</summary>
+    /// <param name="extension">An extension block the read found in the grid.</param>
+    /// <exception cref="InvalidDataException">The link leads outside the room's grid.</exception>
+    private RoomCollisionBlock LinkedBlock(RoomCollisionBlock extension) =>
+        GetCollisionBlock(TryGridBlockStepped(extension.At, extension.ExtensionLink, out Position16<RoomBlocks> reached) ? reached
+            : throw new InvalidDataException(
+                $"Continuing block {extension.Position} type {extension.CollisionType}/behaviour ({extension.Behavior}) leads outside the room's grid."));
+
+    /// <summary>How a block of each collision family collides once a read stands on it; none for the two extensions, which continue another block.</summary>
+    private static IdentityTable<RoomCollisionType, StandingCollisionType?> StandingTypes { get; } = new(new Dictionary<RoomCollisionType, StandingCollisionType?>
+    {
+        [RoomCollisionType.Air] = StandingCollisionType.Air,
+        [RoomCollisionType.Slope] = StandingCollisionType.Slope,
+        [RoomCollisionType.SpikeAir] = StandingCollisionType.SpikeAir,
+        [RoomCollisionType.SpecialAir] = StandingCollisionType.SpecialAir,
+        [RoomCollisionType.ShootableAir] = StandingCollisionType.ShootableAir,
+        [RoomCollisionType.HorizontalExtension] = null,
+        [RoomCollisionType.UnrevealedAir] = StandingCollisionType.UnrevealedAir,
+        [RoomCollisionType.BombableAir] = StandingCollisionType.BombableAir,
+        [RoomCollisionType.SolidBlock] = StandingCollisionType.SolidBlock,
+        [RoomCollisionType.DoorBlock] = StandingCollisionType.DoorBlock,
+        [RoomCollisionType.SpikeBlock] = StandingCollisionType.SpikeBlock,
+        [RoomCollisionType.SpecialBlock] = StandingCollisionType.SpecialBlock,
+        [RoomCollisionType.ShootableBlock] = StandingCollisionType.ShootableBlock,
+        [RoomCollisionType.VerticalExtension] = null,
+        [RoomCollisionType.GrappleBlock] = StandingCollisionType.GrappleBlock,
+        [RoomCollisionType.BombableBlock] = StandingCollisionType.BombableBlock,
+    });
 
     /// <summary>
     /// Replaces <paramref name="block"/> with the whole block it stands for (<see cref="BlockStoodFor"/>), returning false
     /// when it behaves as air.
     /// </summary>
     /// <param name="block">A block the read found in the grid; the block it stands for once the call returns true.</param>
-    /// <param name="kind">The reached block's kind as a whole block, once the call returns true.</param>
     /// <exception cref="InvalidDataException">A link leads outside the room's grid, or the chain is cyclic.</exception>
-    internal bool TryReachBlockStoodFor(ref RoomCollisionBlock block, [NotNullWhen(true)] out RoomBlockKind.Whole? kind)
+    internal bool TryReachBlockStoodFor(ref RoomCollisionBlock block)
     {
         if (BlockStoodFor(block) is not { } stoodFor)
-        {
-            kind = null;
             return false;
-        }
         block = stoodFor.Block;
-        kind = stoodFor.Kind;
         return true;
     }
 
@@ -521,7 +550,7 @@ public sealed class RoomLevelData
     }
 
     /// <summary>Writes the behaviour of the grid's block at <paramref name="place"/>, which no longer leads where it did.</summary>
-    private void WriteBehavior(int place, RoomBlockBehavior behavior)
+    internal void WriteBehavior(int place, RoomBlockBehavior behavior)
     {
         behaviors[place] = behavior;
         exits.Remove(place);
@@ -545,7 +574,7 @@ public sealed class RoomLevelData
     /// A terrain write at <paramref name="place"/> in the level space that shows <paramref name="shown"/>. Writes inside
     /// the grid reach collision and the display; writes past it persist in the terrain beyond the room.
     /// </summary>
-    private void WriteObjectTerrain(int place, RoomTerrainBlock block, RoomBlockAppearance shown)
+    internal void WriteObjectTerrain(int place, RoomTerrainBlock block, RoomBlockAppearance shown)
     {
         if (place >= terrain.Length)
         {
@@ -592,5 +621,5 @@ public sealed class RoomLevelData
     private RoomCollisionBlock EdgeSolid(Position16<RoomBlocks> probed) => RoomCollisionBlock.OutsideRoom(probed, BeyondRoom.EdgeSolid, BeyondRoom.NoBehavior);
 
     /// <summary>A place in the level space past the grid, counted from the first block past it.</summary>
-    private int BeyondPlace(int place) => place - terrain.Length;
+    internal int BeyondPlace(int place) => place - terrain.Length;
 }

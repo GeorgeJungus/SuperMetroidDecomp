@@ -4,12 +4,12 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
-/// The ending's credits (<see cref="EndingStep.Credits"/>, #2554): Zebes's destruction, the results and the credits, shown on
+/// The ending's credits, its step after leaving Zebes (<see cref="EndingGameSequence"/>, #2554): Zebes's destruction, the results and the credits, shown on
 /// <paramref name="credits"/>, which leaving Zebes made once the screen was black.
 /// </summary>
 /// <param name="session">The frontend session the credits run against.</param>
 /// <param name="credits">The credits' screen.</param>
-internal sealed class EndingCreditsGamePhase(FrontendSession session, EndingCreditsState credits) : IUnattendedPhase
+internal sealed partial class EndingCreditsGamePhase(FrontendSession session, EndingCreditsState credits) : IUnattendedPhase
 {
     /// <summary>The credits' screen.</summary>
     internal EndingCreditsState Screen { get; } = Ensure.NotNull(credits);

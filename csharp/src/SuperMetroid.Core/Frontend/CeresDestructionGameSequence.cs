@@ -13,14 +13,14 @@ namespace SuperMetroid.Core.Frontend;
 /// <param name="session">The frontend session the sequence runs against.</param>
 /// <param name="destruction">The destruction cinematic's screen (#2554).</param>
 /// <param name="outcome">Whether Samus escaped Ceres or is aboard it.</param>
-internal sealed class CeresDestructionGameSequence(FrontendSession session, CeresDestructionCinematicState destruction,
+internal sealed partial class CeresDestructionGameSequence(FrontendSession session, CeresDestructionCinematicState destruction,
     CeresDestructionOutcome outcome) : IRuntimePhase
 {
     /// <summary>The destruction cinematic's screen.</summary>
     internal CeresDestructionCinematicState Screen { get; } = Ensure.NotNull(destruction);
 
     /// <summary>Whether Samus escaped Ceres or is aboard it.</summary>
-    internal CeresDestructionOutcome Outcome { get; } = outcome;
+    private CeresDestructionOutcome Outcome { get; } = outcome;
 
     /// <inheritdoc/>
     public SuperMetroidGameState State => SuperMetroidGameState.CeresDestruction;
@@ -43,20 +43,17 @@ internal sealed class CeresDestructionGameSequence(FrontendSession session, Cere
     /// <inheritdoc/>
     public bool IsWaitingOutDisplayFrame => Screen.IsWaitingOutDisplayFrame;
 
+    /// <summary>What <c>Step</c> does for each <see cref="CeresDestructionOutcome"/> member, each member's own arm.</summary>
+    private IdentityTable<CeresDestructionOutcome, Action<ControllerButton, SuperMetroidRuntime>> StepForCeresDestructionOutcome => field ??= new(new Dictionary<CeresDestructionOutcome, Action<ControllerButton, SuperMetroidRuntime>>
+    {
+        [CeresDestructionOutcome.SamusEscaped] = (controllerInput, runtime) => StepEscaped(controllerInput, runtime),
+        [CeresDestructionOutcome.SamusAboard] = (controllerInput, runtime) => StepWithSamusAboard(controllerInput, runtime),
+    });
+
     /// <inheritdoc/>
     public void Step(ControllerButton controllerInput, SuperMetroidRuntime runtime)
     {
-        switch (Outcome)
-        {
-            case CeresDestructionOutcome.SamusEscaped:
-                StepEscaped(controllerInput, runtime);
-                break;
-            case CeresDestructionOutcome.SamusAboard:
-                StepWithSamusAboard(controllerInput, runtime);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(CeresDestructionOutcome)} {Outcome}.");
-        }
+        StepForCeresDestructionOutcome[Outcome](controllerInput, runtime);
     }
 
     /// <summary>One update of the escaped destruction, which loads the Zebes landing once finished.</summary>

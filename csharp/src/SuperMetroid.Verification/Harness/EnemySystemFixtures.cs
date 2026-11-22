@@ -11,7 +11,6 @@ using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.World;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Verification.Areas.Tourian;
 
 namespace SuperMetroid.Verification.Harness;
 
@@ -48,25 +47,27 @@ internal static class EnemySystemFixtures
         RoomFloor? floor = null, TourianStatueRoom? statueRoom = null, CeresElevatorShaftRoomMainState? shaftTurn = null,
         RoomWarnings? warnings = null)
     {
+        // The room reads the definitions the check authors on its places over the room's own (#2554).
+        var authored = AuthoredEnemyDefinitions.Over(definitions ?? CompiledRoomEnemyDefinitions.Instance);
         var system = new RoomEnemySystem(new RoomEnemySystemDependencies
         {
             Session = session,
             Compatibility = compatibility,
             Looks = new EncounterLooks(),
-            Definitions = definitions ?? CompiledRoomEnemyDefinitions.Instance,
-            Services = services ?? new VerificationRoomEnemyServices(null),
+            Definitions = authored,
+            Services = services ?? new VerificationRoomEnemyServices(null, area),
             Area = area,
             BossArtwork = new BossArtworkBinding(InstalledFixtures.Maps.CeresRidleyGetawayBoostDelays, InstalledFixtures.Maps.EscapeTypewriter,
                 InstalledFixtures.Maps.MotherBrainRainbowBeamColours, InstalledFixtures.KraidEyes, InstalledFixtures.BossBodySheets),
             BreakableTerrain = breakableTerrain ?? new EnemyBreakableTerrainObjects(new RoomObjectPlaceList()),
             DoorPassage = doorPassage ?? new DoorPassage(),
-            RoomFx = roomFx ?? global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.RoomFxOverlayState>([typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() }),
+            RoomFx = roomFx ?? global::SuperMetroid.Core.Fx.RoomFxOverlayState.ForRoom(fx: null, door: null, randomNumber: 0, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone()),
             Earthquake = new RoomEarthquake(),
             // A fixture room can place Ceres Ridley and Mother Brain, whose escapes write the room's warnings (#2554).
             Scenery = new RoomEnemyScenery(floor, shaftTurn, statueRoom, warnings ?? new RoomWarnings(InstalledFixtures.RoomAssets.BlockSheets.Written.Values.First())),
         });
         system.BossArtwork = installedBosses;
-        EnemyPlaceRegistries.Register(system.Species);
+        AuthoredEnemyDefinitions.Register(system, authored);
         return system;
     }
 
@@ -96,10 +97,4 @@ internal static class EnemySystemFixtures
     /// <exception cref="InvalidOperationException">The check built the enemies for another room.</exception>
     internal static TourianUnlockBehavior UnlockEffects(RoomEnemySystem enemies) => enemies.TourianUnlockEffects
         ?? throw new InvalidOperationException("The check built its enemies without the statue room, which alone holds the unlock effects.");
-
-    /// <summary>Initializes the statue scene's placement <paramref name="place"/> holds, as the room's enemy load does.</summary>
-    /// <exception cref="InvalidOperationException">The place holds no statue scene placement.</exception>
-    internal static void InitializeStatuePlacement(RoomEnemyPlace place) =>
-        (place.Entity as TourianEntranceStatueEntity
-            ?? throw new InvalidOperationException($"Enemy place {place.Ordinal} holds no Tourian statue scene placement.")).Initialize();
 }

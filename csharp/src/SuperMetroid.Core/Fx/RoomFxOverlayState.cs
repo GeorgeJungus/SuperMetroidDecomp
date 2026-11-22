@@ -20,19 +20,19 @@ namespace SuperMetroid.Core.Fx;
 /// The overlay effects are lava, acid, water, spores, Landing Site rain, and Climb fog.
 /// </remarks>
 [RoomLifetime]
-public sealed class RoomFxOverlayState : IGameplayShadingSource
+public sealed partial class RoomFxOverlayState : IGameplayShadingSource
 {
     /// <summary>
     /// The loop of the effect's own block animation (lava, acid, rain or spores), selecting the frame its pictures show, or
     /// null for an effect that shows none (<see cref="BlockAnimationLoops.OnEffectOverlay"/>).
     /// </summary>
-    private SuperMetroid.Core.Animation.AnimationPlayer<BlockAnimation, ArtworkFrame, SuperMetroid.Core.Animation.NoAnimationCue>? effectOverlayAnimation;
+    private readonly SuperMetroid.Core.Animation.AnimationPlayer<BlockAnimation, ArtworkFrame, SuperMetroid.Core.Animation.NoAnimationCue>? effectOverlayAnimation;
 
     /// <summary>
     /// The room's Fireflea darkness, which its Fireflea effect starts as the room loads and which lasts as long as the
     /// room; null when the room's effect is not Fireflea darkness (#2053).
     /// </summary>
-    public FirefleaFxState? Fireflea { get; private set; }
+    public FirefleaFxState? Fireflea { get; internal set; }
 
     /// <summary>
     /// Whether the room's last applied effect animates Samus's visor (<see cref="RoomEffectDefinition.VisorAnimation"/>):
@@ -45,7 +45,7 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// The tint the last effect loaded selected for the effect overlay's blend colours (#1512), or null while no effect
     /// has loaded one and the colours stay the tileset's.
     /// </summary>
-    private RoomEffectTint? Tint { get; set; }
+    internal RoomEffectTint? Tint { get; set; }
     /// <summary>
     /// Rain, fog, and spores texture drift, its fractions kept between updates. Its whole pixels shift the effect overlay's
     /// scroll before the next velocity step.
@@ -55,7 +55,7 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// Rain's sideways texture drift each frame, the wind chosen from the random number when the room loads; it only
     /// blows across. The fall is <see cref="RainFall"/>.
     /// </summary>
-    private PixelVelocity<OverlayPixels> rainWind;
+    private readonly PixelVelocity<OverlayPixels> rainWind;
     /// <summary>Previous camera point, used to make rain follow camera movement.</summary>
     private Position16<RoomPixels> previousCamera;
     /// <summary>
@@ -67,9 +67,9 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// How far round its rise and fall the liquid's tide is: the surface sits at the negative cosine of this angle's whole
     /// step, and <see cref="AdvanceTidePhase"/> turns it on, continuing round past a full turn.
     /// </summary>
-    private RotationAngle TidePhase { get; set; }
+    internal RotationAngle TidePhase { get; set; }
     /// <summary>How far the tide displaces the liquid surface from its base line, to a fraction of a pixel.</summary>
-    private SignedSixteenSixteen TideOffset { get; set; }
+    internal SignedSixteenSixteen TideOffset { get; set; }
     /// <summary>
     /// Water's effect overlay surface drift, its fraction kept between updates, whose whole pixels offset the surface
     /// texture. It only moves across.
@@ -96,7 +96,7 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// motion pass after the room loads, and each pass from then moves the lava, acid or water before the update draws its
     /// random number, until an enemy ends the motion directly, which stops its per-frame updates until the next room load.
     /// </summary>
-    internal LiquidMotion Motion { get; private set; }
+    internal LiquidMotion Motion { get; set; } = LiquidMotion.AwaitingFirstPass;
 
     /// <summary>Lava's bubbling clock, which falls due each time lava bubbles.</summary>
     private IntervalClock lavaBubbling;
@@ -112,13 +112,13 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// Countdown to the next quake sound while rising lava or acid or the Tourian statues rumble: the sound plays on the
     /// update the countdown runs past zero.
     /// </summary>
-    private WrappingCountdown EarthquakeSoundTimer { get; set; }
+    internal WrappingCountdown EarthquakeSoundTimer { get; set; }
 
     /// <summary>
     /// Where the quake sounds stand in their rhythm (<see cref="RoomEarthquakeDefinitions.RisingLiquidSoundBaseDelays"/>):
     /// the delay the next sound waits after it plays, returning to the first after the last.
     /// </summary>
-    private CyclingSequence<int> EarthquakeSoundRhythm { get; set; } =
+    internal CyclingSequence<int> EarthquakeSoundRhythm { get; set; } =
         CyclingSequence<int>.StartOf(RoomEarthquakeDefinitions.RisingLiquidSoundBaseDelays);
 
     /// <summary>
@@ -128,14 +128,14 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     internal bool QuakeSoundsSilenced { get; private set; }
 
     /// <summary>The kind of effect the room shows.</summary>
-    public RoomFxType Type { get; private set; }
+    public RoomFxType Type { get; internal set; }
 
     /// <summary>
     /// The liquid surface before tide displacement, a room line at or below the room's top with its fraction: the room
     /// effect's starting level (a room load starts the fraction at half a pixel), moved toward <see cref="TargetSurface"/> by
     /// <see cref="LiquidLevelSpeed"/>; null when the effect names no surface or the room has no effect (#1546).
     /// </summary>
-    public FixedCoordinate? BaseY { get; private set; }
+    public FixedCoordinate? BaseY { get; internal set; }
 
     /// <summary>
     /// The room line, at or below the room's top, a rising or falling liquid stops at, or null when nothing names one and
@@ -144,14 +144,14 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     public int? TargetSurface { get; private set; }
 
     /// <summary>The liquid's level speed in room pixels per update while it moves toward its target: negative rises.</summary>
-    private SignedEightEight LiquidLevelSpeed { get; set; }
+    internal SignedEightEight LiquidLevelSpeed { get; set; }
 
     /// <summary>
     /// The updates the liquid waits, once its level has somewhere to go, before it moves toward its target, as the room
     /// effect or a room object gives it. The wait counts down one update at a time and ends on reaching zero, so a wait of
     /// zero runs past zero and lasts a whole round of the countdown (<see cref="WrappingCountdown"/>).
     /// </summary>
-    private WrappingCountdown LiquidMoveDelay { get; set; }
+    internal WrappingCountdown LiquidMoveDelay { get; set; }
 
     /// <summary>How the effect's overlay blends with the room (#1545), as the room effect describes it, or null when it shows no overlay.</summary>
     public RoomEffectBlend? Blend => overlayLook?.Blend;
@@ -166,10 +166,10 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// The effect overlay's live scroll: an atmosphere's across and down; a liquid's across only, as its surface line
     /// places it down (#1706).
     /// </summary>
-    private Position16<OverlayPixels> Scroll { get; set; }
+    internal Position16<OverlayPixels> Scroll { get; set; }
 
     /// <summary>Whether the room's effect shows its pictures on the effect overlay over the gameplay area.</summary>
-    private bool IsRenderable => ShowsOnOverlay(Type);
+    internal bool IsRenderable => ShowsOnOverlay(Type);
 
     /// <summary>Whether a room of effect <paramref name="type"/> shows the effect's liquid or atmosphere on the effect overlay.</summary>
     public static bool ShowsOnOverlay(RoomFxType type) => RoomFxTypes.Of(type).Overlay != RoomFxOverlayMotion.None;
@@ -216,7 +216,7 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// The liquid the room effect fills the room with, as room objects have since changed it, or null for an effect with no
     /// liquid (#1695).
     /// </summary>
-    public RoomLiquid? Liquid { get; private set; }
+    public RoomLiquid? Liquid { get; internal set; }
 
     /// <summary>
     /// The earthquake the current effect pass sustains (<see cref="RoomEarthquake.Sustain"/>), if any: rising lava's or
@@ -241,20 +241,18 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// <summary>Builds one room's effect-overlay FX from a load source, which may supply its effect directly.</summary>
     /// <param name="source">The room effect's source.</param>
     /// <param name="sounds">The update's sound requests of the runtime running the effect, which its sounds join.</param>
-    private static RoomFxOverlayState ForSource(RoomFxLoadSource source, GameplaySoundRequests sounds)
-    {
-        var fx = new RoomFxOverlayState(sounds);
-        fx.SelectEffect(source);
-        return fx;
-    }
+    internal static RoomFxOverlayState ForSource(RoomFxLoadSource source, GameplaySoundRequests sounds) => new(source, sounds);
 
     /// <summary>
-    /// Selects the door's room effect and initializes the liquid and tint state shared by room effects and room objects.
-    /// From then until Samus leaves the room, the effect overlay shows the effect's liquid or atmosphere, or nothing for an
-    /// effect without one (<see cref="FxOverlayPlane"/>).
+    /// Builds a room's effect state with the effect its door selects, initializing the liquid and tint state shared by room
+    /// effects and room objects. From then until Samus leaves the room, the effect overlay shows the effect's liquid or
+    /// atmosphere, or nothing for an effect without one.
     /// </summary>
-    private void SelectEffect(RoomFxLoadSource source)
+    /// <param name="source">The room effect's source.</param>
+    /// <param name="sounds">The update's sound requests of the runtime running the effect, which its sounds join.</param>
+    private RoomFxOverlayState(RoomFxLoadSource source, GameplaySoundRequests sounds)
     {
+        this.sounds = Ensure.NotNull(sounds);
         QuakeSoundsSilenced = source.Room is { QuakesAreSilent: true };
         if ((source.SuppliedDefinition ?? source.Fx?.Select(source.Door)) is not { } definition)
             return;
@@ -268,8 +266,6 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
         Type = definition.Type;
         overlayLook = RoomEffectOverlayLook.Of(definition.Type, definition.EffectBlend);
         VisorAnimation = definition.VisorAnimation;
-        if (effectOverlayAnimation is not null)
-            throw new InvalidOperationException($"The room's effect already plays {effectOverlayAnimation.Playback.PlayingSegment}: each room builds its own.");
         effectOverlayAnimation = BlockAnimationLoops.OnEffectOverlay(Type) is { } overlayAnimation ? BlockAnimationLoops.Start(overlayAnimation) : null;
         Tint = definition.Tint;
 
@@ -447,15 +443,16 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     }
 
     /// <summary>
-    /// Seeds the liquid surface's camera-dependent screen line during a room transition without advancing
-    /// a wave clock. Destination rendering can therefore show the correct surface on its
-    /// first frame boundary instead of waiting for the first gameplay update.
+    /// Seeds the liquid surface's line where its base line and tide place it, and its camera-dependent screen line,
+    /// during a room transition without advancing a wave clock. Destination rendering can therefore show the correct
+    /// surface on its first frame boundary instead of waiting for the first gameplay update. A room's liquid enters with
+    /// no tide offset, so its surface enters on its base line.
     /// </summary>
     public void PrimeViewport(Position16<RoomPixels> camera)
     {
         if (!RoomFxTypes.ShowsLiquid(Type))
             return;
-        PublishSurface(BaseLine);
+        PublishSurface(ComputeTidalYPosition());
         PlaceLiquid(camera, Offset16<OverlayPixels>.Zero);
     }
 
@@ -652,6 +649,38 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
         ? LavaAcidWaveDefinitions.VerticalWavePhaseDuration
         : LavaAcidWaveDefinitions.HorizontalWavePhaseDuration;
 
+    /// <summary>What <see cref="StepLiquidRise"/> does for each <see cref="LiquidRisePhase"/> member, each member's own arm.</summary>
+    private IdentityTable<LiquidRisePhase, Action<int, PowerOnEarthquakeSoundDelay>> StepLiquidRiseForLiquidRisePhase => field ??= new(new Dictionary<LiquidRisePhase, Action<int, PowerOnEarthquakeSoundDelay>>
+    {
+        [LiquidRisePhase.Dormant] = (randomNumber, earthquakeSoundDelay) =>
+        {
+            // A missing surface or target lies below every line (AbsentLiquidSurfaceDepth).
+            int surface = AbsentLiquidSurfaceDepth.Of(BaseLine);
+            int target = AbsentLiquidSurfaceDepth.Of(TargetSurface);
+            bool movesTowardTarget = LiquidLevelSpeed > SignedEightEight.Zero
+                ? target > surface
+                : LiquidLevelSpeed.IsNegative && target < surface;
+            if (movesTowardTarget)
+                liquidRisePhase = LiquidRisePhase.Waiting;
+        },
+        [LiquidRisePhase.Waiting] = (randomNumber, earthquakeSoundDelay) =>
+        {
+            PublishRisingLiquidFeedback(randomNumber, earthquakeSoundDelay);
+            LiquidMoveDelay = LiquidMoveDelay.Decrement().Remaining;
+            if (LiquidMoveDelay.IsZero)
+                liquidRisePhase = LiquidRisePhase.Moving;
+        },
+        [LiquidRisePhase.Moving] = (randomNumber, earthquakeSoundDelay) =>
+        {
+            PublishRisingLiquidFeedback(randomNumber, earthquakeSoundDelay);
+            if (AdvanceBaseYToTarget())
+            {
+                LiquidLevelSpeed = default;
+                liquidRisePhase = LiquidRisePhase.Dormant;
+            }
+        },
+    });
+
     /// <summary>
     /// Runs the parallel three-phase motions for lava/acid
     /// and for water. A nonzero velocity first arms the wait phase,
@@ -661,41 +690,7 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// </summary>
     private void StepLiquidRise(int randomNumber, PowerOnEarthquakeSoundDelay earthquakeSoundDelay)
     {
-        switch (liquidRisePhase)
-        {
-            case LiquidRisePhase.Dormant:
-            {
-                // A missing surface or target lies below every line (AbsentLiquidSurfaceDepth).
-                int surface = AbsentLiquidSurfaceDepth.Of(BaseLine);
-                int target = AbsentLiquidSurfaceDepth.Of(TargetSurface);
-                bool movesTowardTarget = LiquidLevelSpeed > SignedEightEight.Zero
-                    ? target > surface
-                    : LiquidLevelSpeed.IsNegative && target < surface;
-                if (movesTowardTarget)
-                    liquidRisePhase = LiquidRisePhase.Waiting;
-                return;
-            }
-
-            case LiquidRisePhase.Waiting:
-                PublishRisingLiquidFeedback(randomNumber, earthquakeSoundDelay);
-                LiquidMoveDelay = LiquidMoveDelay.Decrement().Remaining;
-                if (LiquidMoveDelay.IsZero)
-                    liquidRisePhase = LiquidRisePhase.Moving;
-                return;
-
-            case LiquidRisePhase.Moving:
-                PublishRisingLiquidFeedback(randomNumber, earthquakeSoundDelay);
-                if (AdvanceBaseYToTarget())
-                {
-                    LiquidLevelSpeed = default;
-                    liquidRisePhase = LiquidRisePhase.Dormant;
-                }
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Unknown room-liquid rise phase {liquidRisePhase}.");
-        }
+        StepLiquidRiseForLiquidRisePhase[liquidRisePhase](randomNumber, earthquakeSoundDelay);
     }
 
     /// <summary>
@@ -779,7 +774,7 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
     /// Moves the tide: the surface's offset is the tide's wave at its crest's height, and the phase advances by a different
     /// step in each half-wave, so the tide spends longer in one half than in the other.
     /// </summary>
-    private void StepLiquidTide()
+    internal void StepLiquidTide()
     {
         LiquidTide tide = Liquid?.Tide ?? LiquidTide.None;
         if (tide == LiquidTide.None)
@@ -801,21 +796,18 @@ public sealed class RoomFxOverlayState : IGameplayShadingSource
 
     /// <summary>
     /// Adds the tide's displacement to the base liquid surface, giving the surface's room line, negative once the tide
-    /// carries it above the room's top; a liquid with no surface has none, and no room effect gives one a tide.
+    /// carries it above the room's top; a liquid with no surface has none. Only a liquid with a surface has a tide, which
+    /// each room effect's definition checks once (<see cref="RoomEffectDefinition.LiquidStartLevel"/>), so a liquid with no
+    /// surface has no displacement to add.
     /// </summary>
-    /// <exception cref="InvalidOperationException">A liquid with no surface has a tide.</exception>
-    private int? ComputeTidalYPosition()
-    {
-        if (BaseY is { } baseY)
-            return RoomLineOf(baseY.MovedBy(TideOffset));
-        return TideOffset.IsZero
-            ? null
-            : throw new InvalidOperationException("A room liquid with no surface has a tide.");
-    }
+    private int? ComputeTidalYPosition() => BaseY is { } baseY ? RoomLineOf(baseY.MovedBy(TideOffset)) : null;
 
-    /// <summary>Creates one room's effect state, with no room effect selected, its sounds joining <paramref name="sounds"/>.</summary>
-    /// <param name="sounds">The update's sound requests of the runtime running the effect.</param>
-    private RoomFxOverlayState(GameplaySoundRequests sounds) => this.sounds = Ensure.NotNull(sounds);
+    /// <summary>
+    /// The line the room's lava or acid lies at for what rises from it: the live surface of a room whose liquid is lava or
+    /// acid, and otherwise, as for lava or acid with no surface, the line a missing surface lies at
+    /// (<see cref="AbsentLiquidSurfaceDepth"/>).
+    /// </summary>
+    internal int LavaAcidLine => AbsentLiquidSurfaceDepth.Of(Liquid is RoomLavaOrAcid ? Surface : null);
 
     /// <summary>
     /// Ends the liquid's wave: no later update's liquid wave moves the liquid, queues its ambient sound or

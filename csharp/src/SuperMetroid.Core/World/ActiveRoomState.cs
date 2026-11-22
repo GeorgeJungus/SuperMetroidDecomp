@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.Doors;
@@ -15,7 +14,7 @@ namespace SuperMetroid.Core.World;
 /// effects, statues, enemies and bombs, what one room leaves the next, and the layers the door transition shows.
 /// </summary>
 [RoomScopeBoundary("Holds the loaded room and the room under construction.")]
-internal sealed class ActiveRoomState
+internal sealed partial class ActiveRoomState
 {
 
     /// <summary>
@@ -26,10 +25,6 @@ internal sealed class ActiveRoomState
     /// <summary>The source room's foreground screen during a door's opening scroll, or null (#1346).</summary>
     internal RoomDoorBackground? DoorSourceBackground { get; set; }
 
-    /// <summary>The load station that established the loading or loaded room; null for a room entered
-    /// otherwise.</summary>
-    public LoadStation? ActiveLoadStation => _construction is { } construction ? construction.LoadStation : Scope?.LoadStation;
-
     /// <summary>The completed scope of the loaded room, or null before the first load.</summary>
     internal RoomScope? Scope { get; private set; }
 
@@ -37,17 +32,17 @@ internal sealed class ActiveRoomState
     internal int RoomsLoaded { get; private set; }
 
     /// <summary>The scope a room load is building; null between loads.</summary>
-    private RoomScopeConstruction? _construction;
+    internal RoomScopeConstruction? Construction { get; private set; }
 
     /// <summary>Starts building a room's scope; until <see cref="Adopt"/>, the room views below read its parts.</summary>
     /// <exception cref="InvalidOperationException">A load is already in progress.</exception>
     internal RoomScopeConstruction BeginConstruction(DoorDefinition door, SelectedRoom room, LoadedRoomAssets assets,
-        LoadStation? loadStation, ScrollBoundaryCamera camera, SamusBombProjectileSystem bombProjectiles)
+        RoomEntry entry, ScrollBoundaryCamera camera, SamusBombProjectileSystem bombProjectiles)
     {
-        if (_construction is not null)
+        if (Construction is not null)
             throw new InvalidOperationException("A room load is already building its scope.");
-        var construction = new RoomScopeConstruction(door, room, assets, loadStation, camera, bombProjectiles, RoomMainHandOvers);
-        _construction = construction;
+        var construction = new RoomScopeConstruction(door, room, assets, entry, camera, bombProjectiles, RoomMainHandOvers);
+        Construction = construction;
         return construction;
     }
 
@@ -57,13 +52,13 @@ internal sealed class ActiveRoomState
     {
         Scope = Ensure.NotNull(scope);
         RoomsLoaded++;
-        _construction = null;
+        Construction = null;
         return scope;
     }
 
     /// <summary>The value one room view reads: the part under construction during a load, otherwise the loaded scope's.</summary>
-    private T? View<T>(Func<RoomScopeConstruction, T?> building, Func<RoomScope, T?> loaded) where T : class =>
-        _construction is { } construction ? building(construction) : Scope is { } scope ? loaded(scope) : null;
+    internal T? View<T>(Func<RoomScopeConstruction, T?> building, Func<RoomScope, T?> loaded) where T : class =>
+        Construction is { } construction ? building(construction) : Scope is { } scope ? loaded(scope) : null;
 
     /// <summary>The selected room and state of the room loading or loaded.</summary>
     public SelectedRoom? ActiveRoom => View(c => c.Room, s => s.Room);

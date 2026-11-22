@@ -11,10 +11,8 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// <param name="vents">The room's owner of the steam vents.</param>
 /// <param name="motions">The motions the room gives the vents it places.</param>
 [RoomLifetime]
-internal sealed class CeresSteamFactory(CeresSteamBehavior vents, CeresSteamVentMotions motions) : IEnemySpawnFactory<CeresSteamSpawnSettings>
+internal sealed partial class CeresSteamFactory(CeresSteamBehavior vents, CeresSteamVentMotions motions) : IEnemySpawnFactory<CeresSteamSpawnSettings>
 {
-    /// <summary>The room's owner of the steam vents.</summary>
-    internal CeresSteamBehavior Vents { get; } = Ensure.NotNull(vents);
 
     /// <summary>The room's owner of the steam vents.</summary>
     private readonly CeresSteamBehavior _vents = Ensure.NotNull(vents);

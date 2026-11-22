@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Hud.Artwork;
 /// each element's upper-left corner shows at, below the static top row, and which icons the template leaves room for.
 /// The import validates it; the presentation only places images.
 /// </summary>
-internal sealed record GameplayHudPresentationParts
+internal sealed partial record GameplayHudPresentationParts
 {
     /// <summary>The screen pixel each energy tank's upper-left corner shows at (<see cref="GameplayHudDefinitions.EnergyTankCount"/>).</summary>
     public required ImmutableArray<Position16<ScreenPixels>> EnergyTankCorners { get; init; }
@@ -18,7 +18,7 @@ internal sealed record GameplayHudPresentationParts
     /// <summary>
     /// Each ammunition counter's field: the screen pixel its count's first digit's upper-left corner shows at, and its digits.
     /// </summary>
-    public required ImmutableDictionary<HudAmmoCounter, HudAmmoField> AmmoFields { get; init; }
+    public required IdentityTable<HudAmmoCounter, HudAmmoField> AmmoFields { get; init; }
 
     /// <summary>The screen pixel the AUTO indicator's upper-left corner shows at.</summary>
     public required Position16<ScreenPixels> AutoReserveCorner { get; init; }

@@ -12,13 +12,10 @@ namespace SuperMetroid.Core.Frontend;
 /// <summary>Choosing a game: the save slots, the selected game's options and a saved game's area map.</summary>
 /// <param name="session">The frontend session the sequence runs against.</param>
 /// <param name="stage">The step choosing a game enters at.</param>
-internal sealed class FileSelectGameSequence(FrontendSession session, FileSelectGameSequence.Stage stage) : IFrontendPhase
+internal sealed partial class FileSelectGameSequence(FrontendSession session, FileSelectGameSequence.Stage stage) : IFrontendPhase
 {
     /// <summary>The step that runs, with the screen it shows (#2554).</summary>
     internal Stage Current { get; private set; } = Ensure.NotNull(stage);
-
-    /// <summary>The name of the step that runs.</summary>
-    internal FileSelectStep CurrentStep => Current.Step;
 
     /// <inheritdoc/>
     public SuperMetroidGameState State => SuperMetroidGameState.FileSelect;
@@ -276,15 +273,12 @@ internal sealed class FileSelectGameSequence(FrontendSession session, FileSelect
     }
 
     /// <summary>A step of choosing a game (#2554): its name, the screen it shows and what it runs.</summary>
-    internal abstract class Stage
+    internal abstract partial class Stage
     {
         /// <summary>Only the steps below derive from it.</summary>
         private protected Stage()
         {
         }
-
-        /// <summary>The step's name.</summary>
-        internal abstract FileSelectStep Step { get; }
 
         /// <summary>The step's name, for diagnostics.</summary>
         internal abstract string Name { get; }
@@ -299,16 +293,13 @@ internal sealed class FileSelectGameSequence(FrontendSession session, FileSelect
 
         /// <summary>The save slots, showing <paramref name="screen"/>.</summary>
         /// <param name="screen">The save slots' screen.</param>
-        internal sealed class SaveSlots(FileSelectMenuState screen) : Stage
+        internal sealed partial class SaveSlots(FileSelectMenuState screen) : Stage
         {
             /// <summary>The save slots' screen.</summary>
             internal FileSelectMenuState Screen { get; } = Ensure.NotNull(screen);
 
             /// <inheritdoc/>
-            internal override FileSelectStep Step => FileSelectStep.SaveSlots;
-
-            /// <inheritdoc/>
-            internal override string Name => Screen.Phase.ToString();
+            internal override string Name => Screen.Phase.Name;
 
             /// <inheritdoc/>
             internal override bool IsWaitingOutDisplayFrame => Screen.IsWaitingOutDisplayFrame;
@@ -320,13 +311,10 @@ internal sealed class FileSelectGameSequence(FrontendSession session, FileSelect
 
         /// <summary>The selected game's options, showing <paramref name="screen"/>.</summary>
         /// <param name="screen">The options' screen.</param>
-        internal sealed class Options(GameOptionsMenuState screen) : Stage
+        internal sealed partial class Options(GameOptionsMenuState screen) : Stage
         {
             /// <summary>The options' screen.</summary>
             internal GameOptionsMenuState Screen { get; } = Ensure.NotNull(screen);
-
-            /// <inheritdoc/>
-            internal override FileSelectStep Step => FileSelectStep.Options;
 
             /// <inheritdoc/>
             internal override string Name => Screen.Phase.ToString();
@@ -340,7 +328,7 @@ internal sealed class FileSelectGameSequence(FrontendSession session, FileSelect
         }
 
         /// <summary>A saved game's area map, before its first update builds it.</summary>
-        internal sealed class PreparingMap : Stage
+        internal sealed partial class PreparingMap : Stage
         {
             /// <summary>Only <see cref="Instance"/> is made.</summary>
             private PreparingMap()
@@ -349,9 +337,6 @@ internal sealed class FileSelectGameSequence(FrontendSession session, FileSelect
 
             /// <summary>The one preparation.</summary>
             internal static PreparingMap Instance { get; } = new();
-
-            /// <inheritdoc/>
-            internal override FileSelectStep Step => FileSelectStep.AreaMap;
 
             /// <inheritdoc/>
             internal override string Name => "Preparing saved-game map";
@@ -366,16 +351,13 @@ internal sealed class FileSelectGameSequence(FrontendSession session, FileSelect
 
         /// <summary>A saved game's area map, showing <paramref name="screen"/>.</summary>
         /// <param name="screen">The map's screen.</param>
-        internal sealed class Map(FileSelectMapMenuState screen) : Stage
+        internal sealed partial class Map(FileSelectMapMenuState screen) : Stage
         {
             /// <summary>The map's screen.</summary>
             internal FileSelectMapMenuState Screen { get; } = Ensure.NotNull(screen);
 
             /// <inheritdoc/>
-            internal override FileSelectStep Step => FileSelectStep.AreaMap;
-
-            /// <inheritdoc/>
-            internal override string Name => Screen.Phase.ToString();
+            internal override string Name => Screen.IsEnteringArea ? "Entering the area map" : Screen.Phase.ToString();
 
             /// <inheritdoc/>
             /// <remarks>The map's final update latched its load request, blanked the display and waits out one frame.</remarks>

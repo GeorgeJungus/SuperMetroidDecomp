@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Rendering;
 /// such as a scene's own fade under the session's screen fade, they are combined into that one brightness where the
 /// frame is made, by <see cref="Combine"/>. Fades step it by whole steps (<see cref="Brighter"/>, <see cref="Darker"/>).
 /// </summary>
-public readonly record struct DisplayBrightness
+public readonly partial record struct DisplayBrightness
 {
     /// <summary>The steps of the fade from black to full light.</summary>
     private const int StepsToFull = 15;
@@ -26,11 +26,6 @@ public readonly record struct DisplayBrightness
 
     /// <summary>How many whole steps the fade takes from black to full light.</summary>
     public static int StepsFromBlackToFull => StepsToFull;
-
-    /// <summary>The brightness <paramref name="stepsAboveBlack"/> whole fade steps above black.</summary>
-    /// <param name="stepsAboveBlack">The steps above black, from zero through <see cref="StepsFromBlackToFull"/>.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The step lies below black or above full.</exception>
-    public static DisplayBrightness StepsAbove(int stepsAboveBlack) => new(stepsAboveBlack);
 
     /// <summary>How many whole fade steps this brightness lies above black.</summary>
     public int StepsAboveBlack { get; }

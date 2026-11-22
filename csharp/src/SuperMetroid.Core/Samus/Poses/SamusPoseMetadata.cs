@@ -1,7 +1,5 @@
 using System.Collections.Frozen;
-using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Progression;
@@ -9,8 +7,14 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Poses;
 
 /// <summary>Reads of Samus's pose definitions (<see cref="SamusPoseDefinitions"/>): collision radii, facing and movement, and the per-pose facts her movement consults, including the bomb-jump direction publication.</summary>
-internal static class SamusPoseMetadata
+internal static partial class SamusPoseMetadata
 {
+    /// <summary>The X-ray scope's crouching poses, from <see cref="SamusPoseFamilyDefinitions.XrayCrouchingPoses"/>.</summary>
+    private static readonly FrozenSet<SamusPoseId> XrayCrouchingPoses = SamusPoseFamilyDefinitions.XrayCrouchingPoses.ToFrozenSet();
+
+    /// <summary>The morphing transitions, from <see cref="SamusPoseFamilyDefinitions.MorphingTransitionPoses"/>.</summary>
+    private static readonly FrozenSet<SamusPoseId> MorphingTransitionPoses = SamusPoseFamilyDefinitions.MorphingTransitionPoses.ToFrozenSet();
+
     /// <summary>The shinespark flights, from <see cref="SamusPoseFamilyDefinitions.ShinesparkPoses"/>.</summary>
     private static readonly FrozenSet<SamusPoseId> ShinesparkPoses = SamusPoseFamilyDefinitions.ShinesparkPoses.ToFrozenSet();
 
@@ -39,9 +43,17 @@ internal static class SamusPoseMetadata
     /// <summary>
     /// Sets Samus's collision radius: every pose is five pixels wide each way and has its own vertical radius.
     /// </summary>
-    public static void RefreshCollisionRadii(SamusState samus)
+    public static void RefreshCollisionRadii(SamusState samus) => RefreshCollisionRadii(samus, samus.Pose);
+
+    /// <summary>
+    /// Publishes <paramref name="pose"/>'s collision radii as hers: the pose a posture change changes her to, whose radius
+    /// its alignment probe takes before the change starts the pose's animation where the alignment leaves her (#2553).
+    /// </summary>
+    /// <param name="samus">Samus, whose live radii change.</param>
+    /// <param name="pose">The pose whose radii she takes.</param>
+    internal static void RefreshCollisionRadii(SamusState samus, SamusPoseId pose)
     {
-        samus.Kinematics.Radius = new(SamusPoseCollisionDefinitions.HorizontalRadius, ReadPoseYRadius(samus.Pose));
+        samus.Kinematics.Radius = new(SamusPoseCollisionDefinitions.HorizontalRadius, ReadPoseYRadius(pose));
     }
 
     /// <summary>Reads a prospective pose's radius without publishing it to live collision state.</summary>
@@ -130,16 +142,13 @@ internal static class SamusPoseMetadata
     public static bool IsForwardFacingPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.ForwardFacing);
 
     /// <summary>
-    /// Selects the suit's front-view pose at its first frame, as facing forward and the Zebes start setup both do. The
-    /// Gravity and Varia suits have equal precedence: either selects the shared suited pose <see cref="SamusPoseId.ForwardFacingSuitedPose"/>.
+    /// The suit's front-view pose, as facing forward and the Zebes start setup both select it. The Gravity and Varia suits
+    /// have equal precedence: either selects the shared suited pose <see cref="SamusPoseId.ForwardFacingSuitedPose"/>.
     /// </summary>
-    private static void SelectForwardFacingPose(SamusState samus)
-    {
-        samus.Pose = samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit)
+    private static SamusPoseId ForwardFacingPose(SamusState samus) =>
+        samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit)
             ? SamusPoseId.ForwardFacingSuitedPose
             : SamusPoseId.ForwardFacingPowerSuitPose;
-        samus.AnimationFrame = SamusAnimationDelays.AnimationForPose(samus.Pose).Start;
-    }
 
     /// <summary>
     /// Applies the pose part of the setup for the Zebes start:
@@ -149,8 +158,7 @@ internal static class SamusPoseMetadata
     /// </summary>
     public static void ApplyZebesStartPoseSetup(SamusState samus)
     {
-        SelectForwardFacingPose(samus);
-        SamusPresentation.InitializeAnimation(samus);
+        samus.ChangePose(ForwardFacingPose(samus));
     }
 
     /// <summary>
@@ -165,7 +173,7 @@ internal static class SamusPoseMetadata
         // spark keeps its boost counter as the out-of-bounds elevator Blue Suit, while an
         // admitted Flash keeps only its independent colouring timer. Neither movement owner
         // may resume after elevator travel; the setup restores ordinary pose input.
-        SamusMovementHandOver.To(samus, SamusMovementOwner.Elevator);
+        SamusMovementHandOver.ToElevator(samus);
         samus.InputSnapshot.ShinesparkPoseInputLocked = false;
         samus.InputSnapshot.CrystalFlashPoseInputLocked = false;
         samus.Control.LockOutPlayer();
@@ -183,8 +191,7 @@ internal static class SamusPoseMetadata
     /// </remarks>
     public static void ApplyForwardFacingPoseSetup(SamusState samus)
     {
-        SelectForwardFacingPose(samus);
-        SamusPresentation.InitializeAnimation(samus);
+        samus.ChangePose(ForwardFacingPose(samus));
 
         // This forced owner shifts history even when already facing forward.
         // It does not finish as an ordinary input transition does.
@@ -218,13 +225,6 @@ internal static class SamusPoseMetadata
         FacesAndMoves(pose, SamusFacingDirection.Left, SamusMovementType.Running);
 
     /// <summary>
-    /// True for the six ordinary-play bodies whose names explicitly say “gun extended.”
-    /// The firing landings are kept separate because they are short transition art,
-    /// not stable horizontal-fire bodies selected directly by an input transition.
-    /// </summary>
-    public static bool IsGunExtendedPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.GunExtended);
-
-    /// <summary>
     /// True for the three poses whose artwork faces left while the moonwalking body travels
     /// right. The naming is intentionally visual; <see cref="ReadFacingDirection(SamusPoseId)"/> answers right.
     /// </summary>
@@ -238,55 +238,18 @@ internal static class SamusPoseMetadata
     /// <returns>Whether the pose belongs to either visual-facing moonwalk family.</returns>
     public static bool IsMoonwalkingPose(SamusPoseId pose) => Moves(pose, SamusMovementType.Moonwalking);
 
-    /// <summary>True for all five left-facing Draygon-held poses.</summary>
-    public static bool IsLeftFacingDraygonGrabbedPose(SamusPoseId pose) => IsRightFacingDraygonGrabbedPose(SamusPoseMirror.Of(pose));
-
-    /// <summary>
-    /// The way <paramref name="pose"/> faces as a member of the pose family whose right-facing members
-    /// <paramref name="isRightFacing"/> names and whose left-facing members <paramref name="isLeftFacing"/> names; none for
-    /// a pose of neither half (#2560).
-    /// </summary>
-    internal static HorizontalDirection? FacingIn(SamusPoseId pose, Func<SamusPoseId, bool> isRightFacing,
-        Func<SamusPoseId, bool> isLeftFacing) =>
-        isRightFacing(pose) ? HorizontalDirection.Right
-            : isLeftFacing(pose) ? HorizontalDirection.Left
-            : null;
-
-    /// <summary>Whether <paramref name="first"/> is a facing, and <paramref name="second"/> the same one.</summary>
-    internal static bool SameFacing(HorizontalDirection? first, HorizontalDirection? second) =>
-        first is { } facing && second == facing;
-
-    /// <summary>True for all five right-facing Draygon-held poses.</summary>
-    public static bool IsRightFacingDraygonGrabbedPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.RightFacingDraygonGrabbed);
-
     /// <summary>
     /// Applies one ordinary Draygon-held transition. Every admitted pose stays within one facing, retains the standing radius, and restarts the
     /// target's animation at its start through the normal pose setup.
     /// </summary>
+    /// <remarks>
+    /// The left-facing grabbed poses' input transitions reach only left-facing grabbed poses, and the right-facing ones only
+    /// right-facing; Draygon's owner AI performs facing changes by re-entering its grabbed movement directly.
+    /// </remarks>
     public static void ApplyDraygonGrabbedPoseChange(SamusState samus, SamusPoseId targetPose)
     {
-        if (!SameFacing(FacingIn(samus.Pose, IsRightFacingDraygonGrabbedPose, IsLeftFacingDraygonGrabbedPose),
-                FacingIn(targetPose, IsRightFacingDraygonGrabbedPose, IsLeftFacingDraygonGrabbedPose)))
-        {
-            // The left-facing grabbed poses' input transitions reach only left-facing grabbed poses, and the right-facing
-            // ones only right-facing: neither set crosses facing families. Draygon's owner AI
-            // performs facing changes by re-entering its grabbed movement directly, so a
-            // cross-family request to this input transition is a broken contract,
-            // not an omitted input transition.
-            throw new InvalidOperationException(
-                $"Draygon-grabbed input transition {samus.Pose} -> {targetPose} crosses owner-controlled facing families.");
-        }
-
-        int oldRadius = samus.Kinematics.Radius.Y;
-        samus.Pose = targetPose;
+        samus.ChangePose(targetPose);
         RefreshCollisionRadii(samus);
-        if (samus.Kinematics.Radius.Y != oldRadius)
-        {
-            throw new InvalidDataException(
-                $"Draygon pose {targetPose} unexpectedly changed radius {oldRadius} -> {samus.Kinematics.Radius.Y}.");
-        }
-
-        SamusPresentation.InitializeAnimation(samus);
     }
 
     /// <summary>
@@ -294,12 +257,6 @@ internal static class SamusPoseMetadata
     /// direction reversal from moonwalking. The predicates below group them by the facing they turn to.
     /// </summary>
     public static bool IsMoonwalkTurnToSpinJumpPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.MoonwalkTurnToSpinJump);
-
-    /// <summary>True for the moonwalk turn-jump family whose input transitions lead to left.</summary>
-    public static bool IsMoonwalkTurnToSpinJumpLeftPose(SamusPoseId pose) => IsMoonwalkTurnToSpinJumpRightPose(SamusPoseMirror.Of(pose));
-
-    /// <summary>True for the moonwalk turn-jump family whose input transitions lead to right.</summary>
-    public static bool IsMoonwalkTurnToSpinJumpRightPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.MoonwalkTurnToSpinJumpRight);
 
     /// <summary>True for the right-facing poses that move as <see cref="SamusMovementType.RanIntoWall"/>.</summary>
     public static bool IsRightFacingRanIntoWallPose(SamusPoseId pose) =>
@@ -313,9 +270,6 @@ internal static class SamusPoseMetadata
     /// <param name="pose">Current or prospective pose.</param>
     /// <returns>Whether the pose is a supported standing body pressed against a wall, rather than a wall-jump body.</returns>
     public static bool IsRanIntoWallPose(SamusPoseId pose) => Moves(pose, SamusMovementType.RanIntoWall);
-
-    /// <summary>True when a supported standing, running, crouching, or landing pose carries aim metadata.</summary>
-    public static bool IsGroundedAimPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.GroundedAim);
 
     /// <summary>True for right-facing aimed normal-jump landing <see cref="SamusPoseId.LandingAimUpRightPose"/>, <see cref="SamusPoseId.LandingAimDiagonalUpRightPose"/> and <see cref="SamusPoseId.LandingAimDiagonalDownRightPose"/>.</summary>
     public static bool IsRightFacingAimedLandingPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.RightFacingAimedLanding);
@@ -348,6 +302,15 @@ internal static class SamusPoseMetadata
     public static bool IsLeftFacingCrouchingPose(SamusPoseId pose) => IsRightFacingCrouchingPose(SamusPoseMirror.Of(pose));
 
     /// <summary>
+    /// True for the X-ray scope's two crouching poses, which have the <see cref="SamusMovementType.Crouching"/> movement
+    /// type outside the crouching family.
+    /// </summary>
+    public static bool IsXrayCrouchingPose(SamusPoseId pose) => XrayCrouchingPoses.Contains(pose);
+
+    /// <summary>True for the two morphing transitions, which start Samus's morph.</summary>
+    public static bool IsMorphingTransitionPose(SamusPoseId pose) => MorphingTransitionPoses.Contains(pose);
+
+    /// <summary>
     /// True for the grounded poses that start a fall when their movement finds no floor below: standing, landing,
     /// running, moonwalking, knockback, ran-into-wall and crouching, facing either way. The X-ray, death-sequence and
     /// forward-facing bodies share some of these movement types but are not among them, and a turn finishes into its
@@ -361,15 +324,6 @@ internal static class SamusPoseMetadata
         IsKnockbackPose(pose) ||
         IsRanIntoWallPose(pose) ||
         IsRightFacingCrouchingPose(pose) || IsLeftFacingCrouchingPose(pose);
-
-    /// <summary>
-    /// True for the grounded turning poses that began facing right and turn left. Each already faces left, the facing
-    /// it turns to, so preserving Samus's old rightward momentum must use this grouping.
-    /// </summary>
-    public static bool IsRightToLeftGroundTurnPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.RightToLeftGroundTurn);
-
-    /// <summary>True for admitted grounded turning poses that began facing left and turn right.</summary>
-    public static bool IsLeftToRightGroundTurnPose(SamusPoseId pose) => IsRightToLeftGroundTurnPose(SamusPoseMirror.Of(pose));
 
     /// <summary>
     /// True for the six aimed crouched-turn poses moved by the turning-while-jumping movement type.
@@ -389,16 +343,6 @@ internal static class SamusPoseMetadata
     /// <returns>Whether either jumping-turn or falling-turn family contains the pose.</returns>
     public static bool IsAerialTurnPose(SamusPoseId pose) =>
         IsJumpingTurnPose(pose) || IsFallingTurnPose(pose);
-
-    /// <summary>True for the eight jumping/falling turn poses that change from right to left, including their up, down, and diagonal-up aim variants.</summary>
-    /// <param name="pose">Prospective or active turn pose; direction describes the facing change, not horizontal velocity.</param>
-    /// <returns>Whether the pose is a right-to-left aerial turn admitted by the transition selector.</returns>
-    public static bool IsRightToLeftAerialTurnPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.RightToLeftAerialTurn);
-
-    /// <summary>True for the eight jumping/falling turn poses that change from left to right, including their up, down, and diagonal-up aim variants.</summary>
-    /// <param name="pose">Prospective or active turn pose; direction describes the facing change, not horizontal velocity.</param>
-    /// <returns>Whether the pose is a left-to-right aerial turn admitted by the transition selector.</returns>
-    public static bool IsLeftToRightAerialTurnPose(SamusPoseId pose) => IsRightToLeftAerialTurnPose(SamusPoseMirror.Of(pose));
 
     /// <summary>True for the four drained crouching and standing bodies that Mother Brain's attack puts her in.</summary>
     public static bool IsDrainedPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.Drained);
@@ -447,18 +391,8 @@ internal static class SamusPoseMetadata
     /// <summary>True only for the two Space Jump animation poses.</summary>
     public static bool IsSpaceJumpPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.SpaceJump);
 
-    /// <summary>
-    /// True only for the admitted posture-transition crouch/stand animation poses.
-    /// Morph/unmorph poses share that step but are intentionally not hidden here.
-    /// </summary>
-    public static bool IsCrouchStandTransitionPose(SamusPoseId pose) =>
-        IsCrouchingTransitionPose(pose) || IsStandingTransitionPose(pose);
-
     /// <summary>True for the crouching transitions, unaimed and aimed up, diagonally up or diagonally down, facing either way.</summary>
     public static bool IsCrouchingTransitionPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.CrouchingTransition);
-
-    /// <summary>True for the standing transitions, unaimed and aimed up, diagonally up or diagonally down, facing either way.</summary>
-    public static bool IsStandingTransitionPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.StandingTransition);
 
     /// <summary>True for the four ordinary, non-Spring-Ball grounded morph poses.</summary>
     public static bool IsGroundedMorphBallPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.GroundedMorphBall);
@@ -511,83 +445,88 @@ internal static class SamusPoseMetadata
         return reject;
     }
 
+    /// <summary>What <see cref="TrySetupPublishedBombJump"/> comes to for each <see cref="SamusBombJumpSetup"/> member, each member's own arm.</summary>
+    private static IdentityTable<SamusBombJumpSetup, Func<SamusState, SamusBombJump, SamusTerrain, int, GameplayAction, SamusMovementType, bool>> TrySetupPublishedBombJumpForSamusBombJumpSetup => field ??= new(new Dictionary<SamusBombJumpSetup, Func<SamusState, SamusBombJump, SamusTerrain, int, GameplayAction, SamusMovementType, bool>>
+    {
+        [SamusBombJumpSetup.ForwardJump] = static (samus, published, terrain, frameCounter, controllerNewInput, movementType) => TrySetupPublishedBombJumpForSamusBombJumpSetupForwardJump(samus, published, terrain, frameCounter, controllerNewInput, movementType),
+        [SamusBombJumpSetup.ForwardJumpUnlessTimeFrozen] = static (samus, published, terrain, frameCounter, controllerNewInput, movementType) => TrySetupPublishedBombJumpForSamusBombJumpSetupForwardJump(samus, published, terrain, frameCounter, controllerNewInput, movementType),
+        [SamusBombJumpSetup.KeepPose] = static (samus, published, terrain, frameCounter, controllerNewInput, movementType) =>
+        {
+            // Samus's current pose becomes the special prospective pose. Because
+            // that pose already matches, Samus's pose handling immediately arms the bomb jump.
+            ArmPublishedBombJump(samus, published);
+            return true;
+        },
+        [SamusBombJumpSetup.TurnedDown] = static (samus, published, terrain, frameCounter, controllerNewInput, movementType) =>
+        {
+            throw new InvalidOperationException(
+                $"Bomb-jump setup reached a turned-down request for pose {samus.Pose}, which its rejection drops.");
+        },
+    });
+
+    /// <summary>What <see cref="TrySetupPublishedBombJumpForSamusBombJumpSetup"/> does for <see cref="SamusBombJumpSetup.ForwardJump"/>, <see cref="SamusBombJumpSetup.ForwardJumpUnlessTimeFrozen"/>.</summary>
+    private static bool TrySetupPublishedBombJumpForSamusBombJumpSetupForwardJump(SamusState samus, SamusBombJump published, SamusTerrain terrain, int frameCounter, GameplayAction controllerNewInput, SamusMovementType movementType)
+    {
+        // The jump reads the pose's facing, not its name: a pose that does not face left takes the right-facing path.
+        SamusPoseId sourcePose = samus.Pose;
+        SamusPoseId targetPose = ReadFacingDirection(samus) == SamusFacingDirection.Left
+            ? SamusPoseId.NormalJumpForwardLeftPose
+            : SamusPoseId.NormalJumpForwardRightPose;
+
+        // The pose update routes the special target through the same larger-radius
+        // expansion collision used by controller-selected pose changes. This is
+        // observable for a crouching bomb jump: the crouching radius grows to the standing one and may be
+        // rejected by a low ceiling instead of clipping Samus into terrain.
+        LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
+            terrain,
+            targetPose,
+            frameCounter,
+            out int centerAdjustment);
+        if (collision != LargerPoseCollisionOutcome.Allowed)
+        {
+            if (collision == LargerPoseCollisionOutcome.CrouchFallback)
+                samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
+            return false;
+        }
+
+        // The collision check keeps the corrected centre in the room (ResolveLargerPoseCollision). The pose's animation
+        // starts where she then stands, before the normal-jump setup reads the new pose.
+        samus.Kinematics.Position = samus.Kinematics.Position.WithWholeY(
+            samus.Kinematics.Position.Y.Whole + centerAdjustment);
+        samus.ChangePose(targetPose);
+        RefreshCollisionRadii(samus);
+
+        // The special target installs through the pose setup, which runs the new
+        // normal-jumping type to the normal-jump setup (the forward jump cannot start a spark there). It
+        // then restores the suit shade after a wall jump with Screw Attack.
+        SamusAerialPoseTransitions.InitializeInstalledNormalJumpPose(samus, movementType, controllerNewInput);
+        if (movementType == SamusMovementType.WallJumping &&
+            samus.EquippedItems.HasAny(SamusEquipmentFlags.ScrewAttack))
+            samus.HorizontalSpeed.ShowSuitShadeAtColourStep();
+
+        // The selected forward-jump poses are NOT the transition poses that
+        // initialize ordinary jump speed (or apply the crouch jump offset).
+        // This frame's velocity stays; bomb start replaces it next frame.
+        ArmPublishedBombJump(samus, published);
+        return true;
+    }
+
     /// <summary>Applies the admitted bomb-jump setup after the interruption's rejection side effects.</summary>
     /// <remarks>The newly pressed actions feed the transition-shot test.</remarks>
     public static bool TrySetupPublishedBombJump(
         SamusState samus,
-        RoomLevelData level,
+        SamusTerrain terrain,
         bool timeIsFrozen,
         int frameCounter,
-        GameplayAction controllerNewInput,
-        ISamusRoomObjects roomObjects)
+        GameplayAction controllerNewInput)
     {
-        Ensure.NotNull(level);
+        Ensure.NotNull(terrain);
         if (RejectUnsupportedPublishedBombJump(samus, timeIsFrozen) || samus.BombJump is not { AwaitsPoseHandling: true } published)
             return false;
 
         // The rejection above has dropped every turned-down request, and a frozen-time one where frozen time turns it down.
         SamusMovementType movementType = ReadMovementType(samus);
-        switch (BombJumpSetupOf(samus))
-        {
-            case SamusBombJumpSetup.ForwardJump:
-            case SamusBombJumpSetup.ForwardJumpUnlessTimeFrozen:
-                // The jump reads the pose's facing, not its name: a pose that does not face left takes the right-facing path.
-                SamusPoseId sourcePose = samus.Pose;
-                SamusPoseId targetPose = ReadFacingDirection(samus) == SamusFacingDirection.Left
-                    ? SamusPoseId.NormalJumpForwardLeftPose
-                    : SamusPoseId.NormalJumpForwardRightPose;
-
-                // The pose update routes the special target through the same larger-radius
-                // expansion collision used by controller-selected pose changes. This is
-                // observable for a crouching bomb jump: the crouching radius grows to the standing one and may be
-                // rejected by a low ceiling instead of clipping Samus into terrain.
-                LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
-                    level,
-                    targetPose,
-                    frameCounter,
-                    roomObjects,
-                    out int centerAdjustment);
-                if (collision != LargerPoseCollisionOutcome.Allowed)
-                {
-                    if (collision == LargerPoseCollisionOutcome.CrouchFallback)
-                        samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
-                    return false;
-                }
-
-                samus.Pose = targetPose;
-                RefreshCollisionRadii(samus);
-                // The collision check keeps the corrected centre in the room (ResolveLargerPoseCollision).
-                samus.Kinematics.Position = samus.Kinematics.Position.WithWholeY(
-                    samus.Kinematics.Position.Y.Whole + centerAdjustment);
-
-                // The special target installs through the pose setup, which runs the new
-                // normal-jumping type to the normal-jump setup (the forward jump cannot start a spark there). It
-                // then restores the suit shade after a wall jump with Screw Attack.
-                SamusAerialPoseTransitions.InitializeInstalledNormalJumpPose(samus, movementType, controllerNewInput);
-                if (movementType == SamusMovementType.WallJumping &&
-                    samus.EquippedItems.HasAny(SamusEquipmentFlags.ScrewAttack))
-                    samus.HorizontalSpeed.ShowSuitShadeAtColourStep();
-
-                // The selected forward-jump poses are NOT the transition poses that
-                // initialize ordinary jump speed (or apply the crouch jump offset).
-                // This frame's velocity stays; bomb start replaces it next frame.
-                SamusPresentation.InitializeAnimation(samus);
-                ArmPublishedBombJump(samus, published);
-                return true;
-
-            case SamusBombJumpSetup.KeepPose:
-                // Samus's current pose becomes the special prospective pose. Because
-                // that pose already matches, Samus's pose handling immediately arms the bomb jump.
-                ArmPublishedBombJump(samus, published);
-                return true;
-
-            case SamusBombJumpSetup.TurnedDown:
-                throw new InvalidOperationException(
-                    $"Bomb-jump setup reached a turned-down request for pose {samus.Pose}, which its rejection drops.");
-
-            default:
-                throw new InvalidDataException($"Undefined {nameof(SamusBombJumpSetup)} for pose {samus.Pose}.");
-        }
+        return TrySetupPublishedBombJumpForSamusBombJumpSetup[BombJumpSetupOf(samus)](samus, published, terrain, frameCounter, controllerNewInput, movementType);
     }
 
     /// <summary>How a published bomb jump is set up from the way Samus moves (<see cref="SamusMovementTypeDefinitions"/>).</summary>
@@ -595,14 +534,11 @@ internal static class SamusPoseMetadata
     private static SamusBombJumpSetup BombJumpSetupOf(SamusState samus)
     {
         SamusMovementType movementType = ReadMovementType(samus);
-        return SamusMovementTypeDefinitions.Movements.TryGetValue(movementType, out SamusMovementTypeDefinition? definition)
-            ? definition.BombJump
-            : throw new InvalidDataException(
-                $"Bomb-jump setup cannot run invalid movement type {movementType} for pose {samus.Pose}.");
+        return SamusMovementTypeDefinitions.Movements[movementType].BombJump;
     }
 
     /// <summary>Arms the published bomb jump.</summary>
-    private static void ArmPublishedBombJump(SamusState samus, SamusBombJump published)
+    internal static void ArmPublishedBombJump(SamusState samus, SamusBombJump published)
     {
         // Arming the bomb jump takes, rather than suspends, Samus's movement.
         // A suit-interrupted spark may still hold it despite the ordinary body pose.
@@ -610,68 +546,17 @@ internal static class SamusPoseMetadata
         // when the bomb arc returns her movement and input to her pose. The same
         // applies when suit pickup suspended Flash: its shade keeps running, but its
         // raising/drain must never resume after the bomb arc.
-        SamusMovementHandOver.To(samus, SamusMovementOwner.BombJump);
+        SamusMovementHandOver.ToBombJump(samus);
         samus.InputSnapshot.ShinesparkPoseInputLocked = false;
         samus.InputSnapshot.CrystalFlashPoseInputLocked = false;
         samus.BombJump = published.Arm();
-        samus.BombJumpPhase = Projectiles.SamusBombJumpPhase.Starting;
+        samus.BombJumpPhase = SamusBombJumpPhase.Starting;
         samus.BombJumpPoseInputLocked = true;
     }
-
-    /// <summary>True for the right-facing poses that move as <see cref="SamusMovementType.NormalJumping"/>.</summary>
-    public static bool IsRightFacingNormalJumpPose(SamusPoseId pose) =>
-        FacesAndMoves(pose, SamusFacingDirection.Right, SamusMovementType.NormalJumping);
 
     /// <summary>True for the left-facing poses that move as <see cref="SamusMovementType.NormalJumping"/>.</summary>
     public static bool IsLeftFacingNormalJumpPose(SamusPoseId pose) =>
         FacesAndMoves(pose, SamusFacingDirection.Left, SamusMovementType.NormalJumping);
-
-    /// <summary>True for the right-facing poses that move as <see cref="SamusMovementType.Falling"/>.</summary>
-    public static bool IsRightFacingFallingPose(SamusPoseId pose) =>
-        FacesAndMoves(pose, SamusFacingDirection.Right, SamusMovementType.Falling);
-
-    /// <summary>True for the left-facing poses that move as <see cref="SamusMovementType.Falling"/>.</summary>
-    public static bool IsLeftFacingFallingPose(SamusPoseId pose) =>
-        FacesAndMoves(pose, SamusFacingDirection.Left, SamusMovementType.Falling);
-
-    /// <summary>True for the aimed normal-jump/falling poses, including compact Down aim.</summary>
-    public static bool IsAimedAerialPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.AimedAerial);
-
-    /// <summary>
-    /// True for the forward jumps, the two normal-jumping bodies used while Samus
-    /// has a same-facing horizontal direction held. These are ordinary aerial poses, not
-    /// aimed or spinning poses; naming the pair prevents their transition semantics from
-    /// being hidden inside another aim-specific condition.
-    /// </summary>
-    public static bool IsForwardMovingNormalJumpPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.ForwardMovingNormalJump);
-
-    /// <summary>
-    /// Reports whether a same-facing normal-jump/falling pose change belongs to the shared
-    /// aim, horizontal-fire, or moving-forward transition seam.
-    /// </summary>
-    /// <remarks>
-    /// The neutral jump, the forward jump and the non-compact aimed jump bodies share one set of input
-    /// transitions. In particular, holding Jump after
-    /// releasing Right/Left turns the forward jump into the neutral jump. Both endpoints therefore take part in this
-    /// classification: entering and leaving the forward body run the same pose and animation setup and keep the
-    /// live velocity.
-    /// </remarks>
-    public static bool IsSameFacingAerialAimFireOrForwardTransition(SamusPoseId source, SamusPoseId target)
-    {
-        bool changesAimedOrForwardBody =
-            IsAimedAerialPose(source) || IsAimedAerialPose(target) ||
-            IsGunExtendedPose(source) || IsGunExtendedPose(target) ||
-            IsForwardMovingNormalJumpPose(source) ||
-            IsForwardMovingNormalJumpPose(target);
-        if (!changesAimedOrForwardBody)
-            return false;
-
-        return
-            (IsRightFacingNormalJumpPose(source) && IsRightFacingNormalJumpPose(target)) ||
-            (IsLeftFacingNormalJumpPose(source) && IsLeftFacingNormalJumpPose(target)) ||
-            (IsRightFacingFallingPose(source) && IsRightFacingFallingPose(target)) ||
-            (IsLeftFacingFallingPose(source) && IsLeftFacingFallingPose(target));
-    }
 
     /// <summary>True only for the compact straight-down aerial bodies.</summary>
     public static bool IsCompactAerialPose(SamusPoseId pose) => SamusPoseTraits.IsIn(pose, SamusPoseFamily.CompactAerial);

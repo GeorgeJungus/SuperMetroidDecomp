@@ -66,7 +66,7 @@ internal static class MovieDesyncComparison
             Console.WriteLine($"  cinematic port={boom.Phase} native={Native(0x1f51)}");
         if (game.Session.ScreenAs<PauseMenuState>() is { } pause)
             Console.WriteLine($"  pause port mode={pause.ScreenMode} control={pause.SelectedControl} transition={pause.IsPageTransitionActive} " +
-                $"held cur={GameplayActionWordCodec.ToJoypadWord(game.Session.GameplayRuntime.PlayerActions.Current):X4} new={GameplayActionWordCodec.ToJoypadWord(game.Session.GameplayRuntime.PlayerActions.NewlyPressed):X4} hp={ControllerWordCodec.ToJoypadWord(PrivateState.Field<SuperMetroid.Core.Input.HeldButtonRepeat, SuperMetroid.Core.Input.ControllerButton>(game.Session.GameplayRuntime.PauseHeldButtonRepeat, "_previousHeld")):X4} unchanged={(PrivateState.Field<SuperMetroid.Core.Input.HeldButtonRepeat, UpdateCountdown?>(game.Session.GameplayRuntime.PauseHeldButtonRepeat, "_repeatWait")?.Age ?? 0)} th={ControllerWordCodec.ToJoypadWord(game.Session.GameplayRuntime.PauseHeldButtonRepeat.Repeating):X4}");
+                $"held cur={GameplayActionWordCodec.ToJoypadWord(game.Session.GameplayRuntime.PlayerActions.Current):X4} new={GameplayActionWordCodec.ToJoypadWord(game.Session.GameplayRuntime.PlayerActions.NewlyPressed):X4} hp={ControllerWordCodec.ToJoypadWord(game.Session.GameplayRuntime.PauseHeldButtonRepeat.PreviousHeld):X4} unchanged={(game.Session.GameplayRuntime.PauseHeldButtonRepeat.RepeatWait?.Age ?? 0)} th={ControllerWordCodec.ToJoypadWord(game.Session.GameplayRuntime.PauseHeldButtonRepeat.Repeating):X4}");
         Console.WriteLine($"  nmi port={(game.RuntimeForVerification?.Clock.Counter ?? game.MenuNmiFrameCounterForVerification):X4} native={Native(0x05b6)}");
         if (game.RuntimeForVerification?.EscapeTimer is { } escape)
             Console.WriteLine($"  escape port={escape.Phase}/{escape.IsActive} {escape.Readout.Minutes:D2}:{escape.Readout.Seconds:D2}.{escape.Readout.Centiseconds:D2} " +
@@ -129,7 +129,7 @@ internal static class MovieDesyncComparison
             // $7E:2020: seven ten-word tail records; X/Y at +12/+14.
             string Port(int index) => $"{ridley.Tail.Links[index].Position.X:X4}/{ridley.Tail.Links[index].Position.Y:X4}";
             string NativeTail(int index) => $"{Native(0x2020 + index * 20 + 12)}/{Native(0x2020 + index * 20 + 14)}";
-            Console.WriteLine("  tail port   " + string.Join(" ", Enumerable.Range(0, 7).Select(Port)) + $" fn={ridley.PhaseName()} tailfn={SuperMetroid.Core.Bosses.Ridley.RidleyNativeWords.TailActions.Word(ridley.Tail.Action):X4} v={ridley.Flight.Velocity.X.RawValue:X4}/{ridley.Flight.Velocity.Y.RawValue:X4} getaway-frame={ridleyRuntime.Enemies.CeresEscape.Floor.Flight.Age}");
+            Console.WriteLine("  tail port   " + string.Join(" ", Enumerable.Range(0, 7).Select(Port)) + $" fn={ridley.PhaseName()} tailfn={SuperMetroid.Core.Bosses.Ridley.RidleyNativeWords.TailActions.Word(ridley.Tail.Action):X4} v={ridley.Flight.Velocity.X.RawValue:X4}/{ridley.Flight.Velocity.Y.RawValue:X4} getaway-floor={ridleyRuntime.Enemies.CeresEscape.ShownFloor}");
             // $7E:8026 holds the getaway frame as a byte offset into its word-sized tables: twice the frame.
             Console.WriteLine("  tail native " + string.Join(" ", Enumerable.Range(0, 7).Select(NativeTail)) + $" fn={Native(0x0fa8)} tailfn={Native(0x2000)} v={Native(0x0faa)}/{Native(0x0fac)} getaway-frame={Word(memory, 0x8026) / 2}");
         }

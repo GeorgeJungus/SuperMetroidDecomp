@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Fx;
 
 /// <summary>Rules shared by room effects of several types (#1415: the effect's kind is decoded at import).</summary>
-public static class RoomFxTypes
+public static partial class RoomFxTypes
 {
     /// <summary>
     /// Water and the statue effect show the same water; the statue effect starts the ordinary effect overlay
@@ -20,5 +20,5 @@ public static class RoomFxTypes
 
     /// <summary>The definition of <paramref name="type"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is undefined.</exception>
-    internal static RoomFxTypeDefinition Of(RoomFxType type) => Ensure.Listed(RoomFxTypeDefinitions.Types, type);
+    internal static RoomFxTypeDefinition Of(RoomFxType type) => RoomFxTypeDefinitions.Types[type];
 }

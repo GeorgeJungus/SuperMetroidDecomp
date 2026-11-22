@@ -1,4 +1,3 @@
-using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Tooling;
 using System.Text.Json;
@@ -25,8 +24,6 @@ internal static class MapArrowCasesVerification
         Suite(nameof(VerifyMapArrowShapeCases), () => VerifyMapArrowShapeCases(rom));
         var document = RequiredJson.Deserialize<MapArrowDocument>(bytes,
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-        foreach (int invalid in new[] { int.MinValue, -1, 4, 256, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => original.Get((MapScrollDirection)invalid), "invalid arrow direction");
         foreach (string name in document.Arrows.Keys)
         {
             var missing = new Dictionary<string, MapArrowEntry>(document.Arrows);
@@ -64,10 +61,7 @@ internal static class MapArrowCasesVerification
             int animation = ReadVerificationWord(rom, 0x81af36 + 10 * index);
             int variants = ReadVerificationWord(rom, 0x82c1e4 + 2 * (animation - 1));
             AssertEqual(ReadVerificationWord(rom, 0x820000 | variants),
-                MapSpriteOrdinals.Spritemaps.Word(Ensure.Listed(MapArrowDefinitions.ArrowPictures, (MapScrollDirection)index)), "original direction shape selector");
+                MapSpriteOrdinals.Spritemaps.Word(MapArrowDefinitions.ArrowPictures[(MapScrollDirection)index]), "original direction shape selector");
         }
-        foreach (int invalid in new[] { int.MinValue, -1, 4, 256, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => Ensure.Listed(MapArrowDefinitions.ArrowPictures, (MapScrollDirection)invalid),
-                "unsupported arrow shape direction");
     }
 }

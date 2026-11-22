@@ -9,10 +9,10 @@ namespace SuperMetroid.Core.Fx;
 /// the scroll trigger) does nothing here; no reaction is rejected. These are the game's rules for its special-air blocks,
 /// not editable room or presentation assets.
 /// </summary>
-public static class SpecialAirReactions
+public static partial class SpecialAirReactions
 {
     /// <summary>What each special-air reaction does to Samus inside the block and when her movement reaches it.</summary>
-    private static readonly Dictionary<SpecialAirReaction, SpecialAirReactionEffects> Reactions = new()
+    private static readonly IdentityTable<SpecialAirReaction, SpecialAirReactionEffects> Reactions = new(new Dictionary<SpecialAirReaction, SpecialAirReactionEffects>
     {
         [SpecialAirReaction.FloorPlant] = new(SpecialAirInsideReaction.BrinstarFloorPlant, SpecialAirCollisionReaction.PassesThrough),
         [SpecialAirReaction.CeilingPlant] = new(SpecialAirInsideReaction.BrinstarCeilingPlant, SpecialAirCollisionReaction.PassesThrough),
@@ -32,7 +32,7 @@ public static class SpecialAirReactions
         [SpecialAirReaction.PermanentSpeedBlock] = new(SpecialAirInsideReaction.Nothing, SpecialAirCollisionReaction.PermanentSpeedBlock),
         [SpecialAirReaction.WreckedShipChozoHand] = new(SpecialAirInsideReaction.Nothing, SpecialAirCollisionReaction.WreckedShipChozoHand),
         [SpecialAirReaction.LowerNorfairChozoHand] = new(SpecialAirInsideReaction.Nothing, SpecialAirCollisionReaction.LowerNorfairChozoHand),
-    };
+    });
 
     /// <summary>What the special-air block with reaction <paramref name="reaction"/> does to Samus inside it.</summary>
     /// <param name="reaction">The block's reaction.</param>
@@ -43,9 +43,5 @@ public static class SpecialAirReactions
     public static SpecialAirCollisionReaction CollisionOf(SpecialAirReaction reaction) => Of(reaction).Collision;
 
     /// <summary>What the block's reaction does.</summary>
-    /// <exception cref="InvalidOperationException">The reaction is undefined.</exception>
-    private static SpecialAirReactionEffects Of(SpecialAirReaction reaction) =>
-        Reactions.TryGetValue(reaction, out var does)
-            ? does
-            : throw new InvalidOperationException($"Undefined {nameof(SpecialAirReaction)} {reaction}.");
+    private static SpecialAirReactionEffects Of(SpecialAirReaction reaction) => Reactions[reaction];
 }

@@ -16,7 +16,6 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
@@ -30,7 +29,6 @@ using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.Enemies.NoobTube;
-using SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>Exercises the Glass Tunnel PLM's two-stage trigger, break sequence, and reload state.</summary>
 internal static class NoobTubeObjectVerification
@@ -100,8 +98,8 @@ internal static class NoobTubeObjectVerification
             Position = FixedPosition<RoomPixels>.FromWhole(new(blockX * 16 + 8, blockY * 16 + 8)),
         };
         SeedStationaryGrappleCollisionProbe(grappleSamus);
-        var grappleHit = SamusGrappleMovement.StepFiringAndCommit(level, grappleSamus,
-            GameplayAction.Shoot, roomObjects, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+        var grappleHit = SamusGrappleMovement.StepFiringAndCommit(new RoomTerrain(level, roomObjects), grappleSamus,
+            GameplayAction.Shoot, enemyCollision: GrappleEnemyFixtures.NoEnemy);
         AssertEqual(GrapplePhase.CancelPending, grappleSamus.Grapple.Phase,
             "solid resident trigger cancels the grapple endpoint");
         AssertEqual(new ResidentObjectProjectileHit(SamusProjectileFamily.Beam), PendingTubeHit(roomObjects),
@@ -130,11 +128,7 @@ internal static class NoobTubeObjectVerification
         AssertEqual((int)RoomCollisionType.ShootableBlock,
             (int)level.GetCollisionBlockByIndex(blockIndex).CollisionType,
             "intact n00b-tube draw installs live type-$C collision");
-        SamusBombProjectileSystem.ReactToBombedBlock(
-            level,
-            new(blockX, blockY),
-            roomObjects,
-            SamusBombProjectileSystem.PowerBombType);
+        BombExplosions.ReachBlockWithPowerBomb(new RoomTerrain(level, roomObjects), new(blockX, blockY));
         AssertEqual(RoomCollisionType.ShootableBlock, level.GetCollisionBlockByIndex(blockIndex).CollisionType,
             "Power Bomb observes the intact tube's type-$C collision");
         AssertEqual(RoomBlockBehavior.Reacting(ShootableReaction.ResidentObjectTrigger),
@@ -150,22 +144,13 @@ internal static class NoobTubeObjectVerification
         StepNoobTube(roomObjects, level, GameplayAction.Right);
         AssertTrue(samus.Control.InputLocked, "break sequence locks Samus");
         AssertTrue(samus.Control.Mode.Movement == SamusMovementMode.ScriptLocked, "break sequence installs stationary command-zero animation ownership");
-        var fields = MetadataShape.Fields(typeof(SamusState), System.Reflection.BindingFlags.Instance |
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
-            .Where(field => !field.IsDefined(typeof(NonSerializedAttribute), false))
-            .OrderBy(field => field.MetadataToken).ToArray();
-        AssertTrue(fields.Any(field => field.Name == "<Control>k__BackingField"),
-            "the installed handler pair is serialized with Samus");
-        using (var saved = new MemoryStream())
-        {
-            SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(saved, samus);
-            saved.Position = 0;
-            var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Deserialize<SamusState>(saved);
-            AssertTrue(restored.Control.InputLocked && restored.Control.Mode.Movement == SamusMovementMode.ScriptLocked,
-                "mid-script state retains input and animation ownership");
-            restored.Control.Unlock();
-            AssertTrue(restored.Control.Mode.Movement != SamusMovementMode.ScriptLocked, "generic unlock clears stale stationary ownership");
-        }
+        // A debugger state binds the installed content rather than writing it, as the debugger's store does, so the round
+        // trip carries only Samus's own state.
+        SamusState restored = GraphDigestVerification.RoundTrip(samus);
+        AssertTrue(restored.Control.InputLocked && restored.Control.Mode.Movement == SamusMovementMode.ScriptLocked,
+            "mid-script state retains input and animation ownership");
+        restored.Control.Unlock();
+        AssertTrue(restored.Control.Mode.Movement != SamusMovementMode.ScriptLocked, "generic unlock clears stale stationary ownership");
         AssertEqual(1, projectiles.Count, "break sequence initially spawns only the crack");
         AssertEqual(NoobTubeProjectileDefinition.Crack, projectiles[0].Piece.Definition,
             "first spawned actor is the n00b-tube crack");
@@ -244,7 +229,7 @@ internal static class NoobTubeObjectVerification
         enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(bus.ReadEnemyPopulation(0x9600), BgArtworkFixtures.For(new SnesVram()), level, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())));
 
         foreach (NoobTubeProjectileRequest request in requests)
-            enemies.NoobTubeBehavior.SpawnNoobTubeProjectile(request);
+            enemies.RoomObjectSpawns.SpawnNoobTubeProjectile(request);
         AssertEqual(17, enemies.ActiveEnemyProjectileCount,
             "complete n00b-tube burst fits the native eighteen-slot projectile pool");
 
@@ -259,7 +244,7 @@ internal static class NoobTubeObjectVerification
             projectile.Kind == RoomEnemyProjectileKind.NoobTubeShard &&
             projectile.Animation is NoobTubeProjectileAnimation first
             && ReferenceEquals(first.Playback.Animation, NoobTubeProjectileAnimations.ShardAnimations[NoobTubeShard.DownOutward]));
-        AssertEqual(0x0048, enemies.NoobTubeBehavior.TubePieces.Pieces.Of(firstShard).X.Whole,
+        AssertEqual(0x0048, firstShard.NoobTubeDebris.X.Whole,
             "first shard keeps its signed X origin as its own column");
         AssertEqual(0x0058, firstShard.Position.Y.Whole,
             "first shard stores its signed Y offset");
@@ -272,7 +257,7 @@ internal static class NoobTubeObjectVerification
             projectile.Kind == RoomEnemyProjectileKind.NoobTubeShard &&
             projectile.Animation is NoobTubeProjectileAnimation last
             && ReferenceEquals(last.Playback.Animation, NoobTubeProjectileAnimations.ShardAnimations[NoobTubeShard.DownInner]));
-        AssertEqual(0x0078, enemies.NoobTubeBehavior.TubePieces.Pieces.Of(lastShard).X.Whole,
+        AssertEqual(0x0078, lastShard.NoobTubeDebris.X.Whole,
             "last shard uses final signed X offset");
         AssertEqual(0x0060, lastShard.Position.Y.Whole,
             "last shard uses final signed Y offset");
@@ -283,7 +268,7 @@ internal static class NoobTubeObjectVerification
 
         EnemyProjectile firstBubble = enemies.Projectiles.EnemyProjectiles.Single(projectile =>
             projectile.Kind == RoomEnemyProjectileKind.NoobTubeReleasedAirBubble &&
-            enemies.NoobTubeBehavior.TubePieces.Pieces.Of(projectile).X.Whole == 0x0048);
+            projectile.NoobTubeDebris.X.Whole == 0x0048);
         AssertEqual(0x0070, firstBubble.Position.Y.Whole,
             "first bubble uses its first absolute PLM-origin offset");
         AssertEqual(NoobTubeDebrisDefinitions.BubbleInitialYVelocity.RawValue,
@@ -291,7 +276,7 @@ internal static class NoobTubeObjectVerification
 
         EnemyProjectile lastBubble = enemies.Projectiles.EnemyProjectiles.Single(projectile =>
             projectile.Kind == RoomEnemyProjectileKind.NoobTubeReleasedAirBubble &&
-            enemies.NoobTubeBehavior.TubePieces.Pieces.Of(projectile).X.Whole == 0x00d8);
+            projectile.NoobTubeDebris.X.Whole == 0x00d8);
         AssertEqual(0x0074, lastBubble.Position.Y.Whole,
             "last bubble uses its final absolute PLM-origin offset");
 
@@ -342,11 +327,7 @@ internal static class NoobTubeObjectVerification
         AssertEqual(RoomBlockBehavior.Reacting(ShootableReaction.ResidentObjectTrigger),
             level.GetCollisionBlockByIndex(blockIndex).Behavior,
             "already-broken n00b tube leaves its BTS-$44 origin block");
-        SamusBombProjectileSystem.ReactToBombedBlock(
-            level,
-            level.BlockAt(blockIndex),
-            roomObjects,
-            SamusBombProjectileSystem.NormalBombType);
+        BombExplosions.ExplodeBombAt(new RoomTerrain(level, roomObjects), level.BlockAt(blockIndex));
         roomObjects.ProjectileTriggers.NotifyResidentProjectileHit(level.BlockAt(blockIndex),
             BlockStrike.By(SamusProjectileType.Beam(SamusBeamCombination.Wave, charged: false)));
         AssertEqual(0, roomObjects.Places.ActiveCount, "hits on the deleted tube revive nothing");

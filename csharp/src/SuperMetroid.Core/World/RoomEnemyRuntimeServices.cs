@@ -15,7 +15,7 @@ namespace SuperMetroid.Core.World;
 /// the room the services are built for (#2486), and the control lock acts on the introduced Samus.
 /// </summary>
 [RoomLifetime]
-internal sealed class RoomEnemyRuntimeServices(
+internal sealed partial class RoomEnemyRuntimeServices(
     SharedGameState system,
     RoomScrollGrid scrolls,
     SamusFrameState player,
@@ -55,9 +55,6 @@ internal sealed class RoomEnemyRuntimeServices(
     public void Reseed(SpeciesRandomReseed reseed) => system.Random.Reseed(reseed);
 
     /// <inheritdoc/>
-    RoomScrollState IRoomScrollZoneAccess.Read(Position16<RoomScreens> screen) => scrolls.ReadScreen(screen);
-
-    /// <inheritdoc/>
     public void Write(Position16<RoomScreens> screen, RoomScrollState state) => scrolls.SetRoomScreen(screen, state);
 
     /// <summary>Releases Samus's stationary script lock and reopens the player's grounded-movement gate.</summary>
@@ -76,6 +73,9 @@ internal sealed class RoomEnemyRuntimeServices(
 
     /// <inheritdoc/>
     public void CountHeadShotOnGlass() => roomObjects.MotherBrainGlass.CountHeadShotOnGlass();
+
+    /// <inheritdoc/>
+    public void ConfirmGlassLoaded() => roomObjects.MotherBrainGlass.ConfirmGlassLoaded();
 
     /// <summary>Checks whether a requested Bomb Torizo hand room object remains active.</summary>
     public bool BombTorizoHandRemains => roomObjects.BombTorizoHand.HandRemains;

@@ -5,7 +5,7 @@ using static SuperMetroid.Core.Hud.GameplayMessageBoxDefinitions;
 namespace SuperMetroid.Core.Hud;
 
 /// <summary>Chooses the button a message panel's glyph shows for the action it names (#1416, #1466).</summary>
-public static class GameplayMessageButtons
+public static partial class GameplayMessageButtons
 {
     /// <summary>
     /// The button the glyph shows for <paramref name="binding"/>: the first of <see cref="Buttons.GlyphOrder"/> the binding
@@ -23,7 +23,6 @@ public static class GameplayMessageButtons
     }
 
     /// <summary>The binding whose button <paramref name="messageId"/>'s panel names, or null for a panel that names none.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="messageId"/> is no message the table lists.</exception>
     public static GameplayMessagePanelButtonBinding? PanelBinding(GameplayMessageId messageId) =>
         GameplayMessageBoxDefinitions.Message(messageId).PanelBinding;
 }

@@ -21,7 +21,7 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// effects for the room; Ridley's state plays no part once he is hidden.
 /// </summary>
 [RoomLifetime]
-internal sealed class CeresEscape : IGameplayShadingSource
+internal sealed partial class CeresEscape : IGameplayShadingSource
 {
     /// <summary>The enemy pass's results, which the self-destruct writes.</summary>
     private readonly EnemyPassEvents _passEvents;
@@ -56,11 +56,14 @@ internal sealed class CeresEscape : IGameplayShadingSource
         _unauthoredBoostCadence = Ensure.NotNull(dependencies.UnauthoredBoostCadence);
     }
 
-    /// <summary>Where the escape stands.</summary>
-    private CeresEscapeStage Stage { get; set; } = CeresEscapeStage.AwaitingGetaway;
+    /// <summary>
+    /// Where the escape stands once it has begun: Ridley's AI hands it his step only from his getaway on, and before it the
+    /// room main runs no getaway, whose floor shows only from its beginning (<see cref="BeginGetaway"/>).
+    /// </summary>
+    internal CeresEscapeStage Stage { get; set; } = CeresEscapeStage.Getaway;
 
     /// <summary>The getaway's turning floor.</summary>
-    private CeresTurningFloor Floor { get; } = new();
+    internal CeresTurningFloor Floor { get; } = new();
 
     /// <summary>The self-destruct's warning.</summary>
     internal CeresSelfDestructWarning Warning { get; } = new();
@@ -88,7 +91,7 @@ internal sealed class CeresEscape : IGameplayShadingSource
     {
         _status.CeresStatus = CeresEscapeStatus.RidleyEscaped;
         Stage = CeresEscapeStage.Getaway;
-        Floor.Flight = UpdateCountdown.Lasting(CeresRidleyGetawayCurve.Duration);
+        Floor.Flight = CeresGetawayFlight.Begun;
         Floor.Angle = CeresRidleyGetawayDefinitions.InitialAngle;
         Floor.Offset = CeresRidleyGetawayDefinitions.InitialFloorOffset;
         Floor.Zoom = CeresRidleyGetawayDefinitions.InitialZoom;
@@ -109,23 +112,11 @@ internal sealed class CeresEscape : IGameplayShadingSource
     /// <param name="frameCounter">The game's frame counter, which beats the capsule and the wings.</param>
     public void RunGetawayRoomMain(SamusState samus, RoomFloor floor, int frameCounter)
     {
-        if (Stage != CeresEscapeStage.Getaway)
+        // The room main flies the getaway from Ridley's handing the room to it until its end hands on to the self-destruct.
+        if (Stage != CeresEscapeStage.Getaway || Floor.Flight is CeresGetawayFlight.Waiting)
             return;
-        int update = Floor.Flight.Age;
-        bool flown = Floor.Flight.IsOver;
-        Floor.Flight.Step();
-
-        // The getaway requests the departure sound on its first update only.
-        if (update == 0)
-            _audio.QueueEnemySound(EnemySound.CeresRidleyGetaway, priority: SoundRequestPriority.Normal);
-
-        // Ridley's shove takes Samus's movement so the rotating boss image cannot overlap her from the following update
-        // onward.
-        if (update == CeresRidleyGetawayDefinitions.SamusShoveUpdate)
-            samus.CeresRidleyEjection.Request(samus);
-
         // The update after the curves' last ends the getaway.
-        if (flown)
+        if (Floor.Flight is not CeresGetawayFlight.Flying flight)
         {
             // The getaway's end restores the ordinary view and clears all rotation and scroll values, so the
             // self-destruct warning shows over the room, not the turning floor.
@@ -137,9 +128,20 @@ internal sealed class CeresEscape : IGameplayShadingSource
             BeginSelfDestruct();
             return;
         }
+        ListStep<CeresRidleyGetawayStep> flying = flight.Step;
+        Floor.Flight = flight.Following;
 
-        FloorZoom zoom = CeresRidleyGetawayCurve.ZoomAt(update);
-        Offset16<FloorPixels> drift = CeresRidleyGetawayCurve.DriftAt(update);
+        // The getaway requests the departure sound on its first update only.
+        if (flying == ListStep<CeresRidleyGetawayStep>.FirstOf(CeresRidleyGetawayCurve.Steps))
+            _audio.QueueEnemySound(EnemySound.CeresRidleyGetaway, priority: SoundRequestPriority.Normal);
+
+        // Ridley's shove takes Samus's movement so the rotating boss image cannot overlap her from the following update
+        // onward.
+        if (flying == ListStep<CeresRidleyGetawayStep>.At(CeresRidleyGetawayCurve.Steps, CeresRidleyGetawayDefinitions.SamusShoveUpdate))
+            samus.CeresRidleyEjection.Request(samus);
+
+        FloorZoom zoom = flying.Entry.Zoom;
+        Offset16<FloorPixels> drift = flying.Entry.Drift;
         Floor.Zoom = zoom;
         // The update's drift is added to the vertical offset and subtracted from the horizontal offset. Over the whole
         // getaway the drift curve takes the offset from its start, (-128, 32), no further than -268 across and between
@@ -163,8 +165,8 @@ internal sealed class CeresEscape : IGameplayShadingSource
         if (RidleyCadenceDefinitions.GetawayWingStep.IsDue(frameCounter))
         {
             Floor.Wings = Floor.Wings.NextInCycle;
-            CeresFloorActorPicture wing = Floor.Wings.Entry;
-            floor.Show(wing);
+            CeresGetawayWingBeat wing = Floor.Wings.Entry;
+            floor.Show(CeresFloorAnimationDefinitions.WingPictures[wing]);
             _unauthoredBoostCadence.TakeDelaysLeftByWings(_bossArtwork.CeresRidleyGetawayBoostDelays.LeftBy(wing));
         }
     }
@@ -174,14 +176,14 @@ internal sealed class CeresEscape : IGameplayShadingSource
     /// the getaway does not show the floor: turned by the getaway's angle at its zoom about the floor's centre, and
     /// scrolled by the getaway's offset across the floor.
     /// </summary>
-    internal FloorView? ShownFloor => Stage == CeresEscapeStage.Getaway
+    internal FloorView? ShownFloor => Stage == CeresEscapeStage.Getaway && Floor.Flight is not CeresGetawayFlight.Waiting
         ? FloorView.Turned(Floor.Angle, Floor.Zoom, Floor.Center, Floor.Offset)
         : null;
 
     /// <summary>Shows the floor in the shade its zoom selects.</summary>
     /// <param name="zoom">The floor's zoom.</param>
     /// <exception cref="ArgumentOutOfRangeException">The floor has no shade for the zoom's whole floor pixels per screen pixel.</exception>
-    private void ShowFloorZoom(FloorZoom zoom)
+    internal void ShowFloorZoom(FloorZoom zoom)
     {
         // The floor's shade is chosen by the zoom's whole floor pixels per screen pixel.
         int wholeZoom = zoom.WholeFloorPixelsPerScreenPixel;
@@ -189,11 +191,22 @@ internal sealed class CeresEscape : IGameplayShadingSource
     }
 
     /// <summary>Begins the self-destruct warning from its first step, as the getaway ends.</summary>
-    private void BeginSelfDestruct()
+    internal void BeginSelfDestruct()
     {
         Stage = CeresEscapeStage.SelfDestruct;
         Warning.Phase = CeresSelfDestructPhase.Start;
     }
+
+    /// <summary>What <see cref="RunRidleysStep"/> does for each <see cref="CeresEscapeStage"/> member, each member's own arm.</summary>
+    private IdentityTable<CeresEscapeStage, Action<int, RoomWarning>> RunRidleysStepForCeresEscapeStage => field ??= new(new Dictionary<CeresEscapeStage, Action<int, RoomWarning>>
+    {
+        [CeresEscapeStage.Getaway] = (_, _) =>
+        {
+            // The room main owns the getaway; his step is empty.
+        },
+        [CeresEscapeStage.SelfDestruct] = TickSelfDestruct,
+        [CeresEscapeStage.AlarmOnly] = (ridleyFrameCounter, _) => StepAlarm(ridleyFrameCounter),
+    });
 
     /// <summary>
     /// Runs the escape's step in Ridley's place in the enemy update, which his AI hands it once he has got away (#2228):
@@ -203,22 +216,7 @@ internal sealed class CeresEscape : IGameplayShadingSource
     /// <param name="warning">The room's foreground warning, which the self-destruct writes.</param>
     internal void RunRidleysStep(int ridleyFrameCounter, RoomWarning warning)
     {
-        switch (Stage)
-        {
-            case CeresEscapeStage.Getaway:
-                // The room main owns the getaway; his step is empty.
-                return;
-            case CeresEscapeStage.SelfDestruct:
-                TickSelfDestruct(ridleyFrameCounter, warning);
-                return;
-            case CeresEscapeStage.AlarmOnly:
-                StepAlarm(ridleyFrameCounter);
-                return;
-            case CeresEscapeStage.AwaitingGetaway:
-                throw new InvalidOperationException("Ceres Ridley handed his step to an escape that has not begun.");
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(CeresEscapeStage)} {Stage}.");
-        }
+        RunRidleysStepForCeresEscapeStage[Stage](ridleyFrameCounter, warning);
     }
 
     /// <summary>
@@ -347,7 +345,7 @@ internal sealed class CeresEscape : IGameplayShadingSource
     /// Shows one warning picture as a placed image of the warning, its top-left corner at its pixel of the screen
     /// (#1466, #1555, #1601).
     /// </summary>
-    private static void ShowWarningPicture(CeresEscapeWarningPicture page, RoomWarning warning) =>
+    internal static void ShowWarningPicture(CeresEscapeWarningPicture page, RoomWarning warning) =>
         warning.Write(new WrittenPicture(page.Picture, page.Corner));
 
     /// <summary>Types the next step of the escape text on <paramref name="warning"/>.</summary>
@@ -363,7 +361,7 @@ internal sealed class CeresEscape : IGameplayShadingSource
     }
 
     /// <summary>Plays the alarm cycle of the warning's EMERGENCY title on to its next colouring at the alarm's cadence.</summary>
-    private void StepAlarm(int frameCounter)
+    internal void StepAlarm(int frameCounter)
     {
         if (!RidleyCadenceDefinitions.SelfDestructAlarmStep.IsDue(frameCounter))
             return;
@@ -372,13 +370,13 @@ internal sealed class CeresEscape : IGameplayShadingSource
     }
 
     /// <summary>The shading the room's pictures show: the getaway floor's zoom, once the getaway has shown one.</summary>
-    private PictureShading RoomShading => floorZoom is { } zoom ? PictureShading.Shaded(RidleyShades.Fade(zoom)) : PictureShading.Standard;
+    internal PictureShading RoomShading => floorZoom is { } zoom ? PictureShading.Shaded(RidleyShades.Fade(zoom)) : PictureShading.Standard;
 
     /// <summary>
     /// The shading the warning's written pictures show: its alarm's step, once the alarm has shown one. They show their own
     /// colours and alarm, never the room's (#1544).
     /// </summary>
-    private PictureShading WarningShading => Warning.Alarm.Shown is { } step ? PictureShading.Shaded(RidleyShades.Fade(step)) : PictureShading.Standard;
+    internal PictureShading WarningShading => Warning.Alarm.Shown is { } step ? PictureShading.Shaded(RidleyShades.Fade(step)) : PictureShading.Standard;
 
     /// <summary>The getaway floor's zoom over the room's pictures, and the alarm over the warning's written pictures (#1544).</summary>
     public void ShadeGameplay(GameplayShadingBuilder frame)

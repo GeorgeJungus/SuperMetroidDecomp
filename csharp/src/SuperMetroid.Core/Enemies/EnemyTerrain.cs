@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Enemies;
 /// among the room's room objects.
 /// </summary>
 [RoomLifetime]
-internal sealed class EnemyTerrain
+internal sealed partial class EnemyTerrain
 {
     /// <summary>The room's room objects that show its enemy-breakable blocks breaking, which the room's enemies break into.</summary>
     private readonly EnemyBreakableTerrainObjects _breakableTerrain;
@@ -286,9 +286,9 @@ internal sealed class EnemyTerrain
     {
         RoomCollisionBlock block = ResolveEnemyMoverBlock(level, startBlock, out Position16<RoomBlocks> reached);
         return block.Kind.Read(new ProbeReader(this, level, reached,
-            () => block.Behavior.Slope.IsNonSquare
-                ? slopes == NonSquareSlopes.Walls
-                : SquareHorizontalSlopeIsSolid(place, targetEdge, block.Behavior, spanBlock)));
+            () => block.Behavior.Slope.Shape.SquareQuarters is { } square
+                ? SquareHorizontalSlopeIsSolid(place, targetEdge, block.Behavior, square, spanBlock)
+                : slopes == NonSquareSlopes.Walls));
     }
 
     /// <summary>Classifies the next vertical block and may align the enemy against a non-square slope.</summary>
@@ -296,9 +296,9 @@ internal sealed class EnemyTerrain
     {
         RoomCollisionBlock block = ResolveEnemyMoverBlock(level, startBlock, out Position16<RoomBlocks> reached);
         return block.Kind.Read(new ProbeReader(this, level, reached,
-            () => block.Behavior.Slope.IsNonSquare
-                ? NonSquareVerticalSlopeIsSolid(place, reached, block.Behavior, probe.TargetCenter.Y, probe.MovingUp)
-                : SquareVerticalSlopeIsSolid(place, probe.TargetEdge.Y, block.Behavior, probe.SpanBlock)));
+            () => block.Behavior.Slope.Shape.SquareQuarters is { } square
+                ? SquareVerticalSlopeIsSolid(place, probe.TargetEdge.Y, block.Behavior, square, probe.SpanBlock)
+                : NonSquareVerticalSlopeIsSolid(place, reached, block.Behavior, probe.TargetCenter.Y, probe.MovingUp)));
     }
 
     /// <summary>
@@ -310,7 +310,7 @@ internal sealed class EnemyTerrain
     /// <param name="level">The room's terrain.</param>
     /// <param name="reached">The block the probe's extension links lead to, where a reaction to it takes place.</param>
     /// <param name="slope">The probe's own test of a slope block.</param>
-    private sealed class ProbeReader(EnemyTerrain terrain, RoomLevelData level, Position16<RoomBlocks> reached,
+    private sealed partial class ProbeReader(EnemyTerrain terrain, RoomLevelData level, Position16<RoomBlocks> reached,
         Func<bool> slope) : IRoomBlockReader<bool>
     {
         /// <inheritdoc/>
@@ -371,7 +371,7 @@ internal sealed class EnemyTerrain
     /// <param name="startBlock">The block the scan reached, in the room's columns (<see cref="BlockScanCycle"/>).</param>
     /// <param name="reached">The block the extension links lead to, where a reaction to it takes place.</param>
     /// <returns>The terrain and behaviour of <paramref name="reached"/>.</returns>
-    private static RoomCollisionBlock ResolveEnemyMoverBlock(
+    internal static RoomCollisionBlock ResolveEnemyMoverBlock(
         RoomLevelData level,
         Position16<RoomBlocks> startBlock,
         out Position16<RoomBlocks> reached)
@@ -443,14 +443,14 @@ internal sealed class EnemyTerrain
             $"Enemy collision extension chain from block ({start.X},{start.Y}) is cyclic.");
     }
 
-    /// <summary>Tests the target half-block quadrant and the enemy's vertical span against a square slope.</summary>
+    /// <summary>Tests the target half-block quadrant and the enemy's vertical span against a square slope of <paramref name="shape"/>.</summary>
     private static bool SquareHorizontalSlopeIsSolid(
         IEnemyTerrainBody place,
         int targetEdge,
         RoomBlockBehavior behavior,
+        SquareSlopeShape shape,
         EnemyTerrainSpanBlock spanBlock)
     {
-        SquareSlopeShape shape = SquareSlopes.ShapeOf(behavior);
         SquareSlopeQuadrant quadrant = SquareSlopeQuadrant.Showing(behavior, SquareSlopeQuadrant.ColumnFor(targetEdge), SquareSlopeRowHalf.Top);
         // The span's last block meets only its top half when the enemy's bottom ends there; its first block only its bottom
         // half when the enemy's top starts there.
@@ -470,14 +470,14 @@ internal sealed class EnemyTerrain
         return SquareSlopes.IsSolid(shape, quadrant.OtherRow);
     }
 
-    /// <summary>Tests the target half-block quadrant and the enemy's horizontal span against a square slope.</summary>
+    /// <summary>Tests the target half-block quadrant and the enemy's horizontal span against a square slope of <paramref name="shape"/>.</summary>
     private static bool SquareVerticalSlopeIsSolid(
         IEnemyTerrainBody place,
         int targetEdge,
         RoomBlockBehavior behavior,
+        SquareSlopeShape shape,
         EnemyTerrainSpanBlock spanBlock)
     {
-        SquareSlopeShape shape = SquareSlopes.ShapeOf(behavior);
         SquareSlopeQuadrant quadrant = SquareSlopeQuadrant.Showing(behavior, SquareSlopeColumnHalf.Left, SquareSlopeQuadrant.RowFor(targetEdge));
         // The span's last block meets only its left half when the enemy's right side ends there; its first block only its
         // right half when the enemy's left side starts there.
@@ -572,7 +572,7 @@ internal sealed class EnemyTerrain
     }
 
     /// <summary>Adjusts the enemy center when the sampled floor or ceiling pixel penetrates a matching non-square slope.</summary>
-    private static bool AlignAgainstSlopeAtPixel(
+    internal static bool AlignAgainstSlopeAtPixel(
         RoomLevelData level,
         IEnemyTerrainBody place,
         Position16<RoomPixels> pixel,
@@ -620,7 +620,7 @@ internal sealed class EnemyTerrain
     /// <param name="level">The room's terrain.</param>
     /// <param name="position">The spike block the enemy's lookup reached.</param>
     /// <param name="spike">The reaction the spike block carries.</param>
-    private bool ReactToEnemySpikeBlock(RoomLevelData level, Position16<RoomBlocks> position, SpikeReaction spike)
+    internal bool ReactToEnemySpikeBlock(RoomLevelData level, Position16<RoomBlocks> position, SpikeReaction spike)
     {
         if (!EnemyBreakableTerrain.IsEnemyBreakable(spike)) return true;
         _breakableTerrain.SpawnEnemyBreakableBlock(level, position);

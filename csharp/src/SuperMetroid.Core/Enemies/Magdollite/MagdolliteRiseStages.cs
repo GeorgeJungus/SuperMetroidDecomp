@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Enemies.Magdollite;
 
 /// <summary>What each <see cref="MagdolliteRiseStage"/> shows and which stages it steps to (#2343).</summary>
-public static class MagdolliteRiseStages
+public static partial class MagdolliteRiseStages
 {
     /// <summary>The rise's stages from its setup to its top, in the order an arm rises through them.</summary>
     private static readonly MagdolliteRiseStage[] RiseOrder =
@@ -18,7 +18,7 @@ public static class MagdolliteRiseStages
         return at >= 0 ? at : throw new ArgumentOutOfRangeException(nameof(stage), stage, "Undefined Magdollite rise stage.");
     }
 
-    /// <summary>A stage's phase, from <see cref="MagdollitePhaseDefinitions.Phases"/>, and its neighbours in <see cref="MagdollitePhaseDefinitions.RiseOrder"/>.</summary>
+    /// <summary>A stage's phase, from <see cref="MagdollitePhaseDefinitions.Phases"/>, and its neighbours in the order an arm rises through the stages.</summary>
     extension(MagdolliteRiseStage stage)
     {
         /// <summary>The stage's distance threshold, body animation and overlay offset.</summary>

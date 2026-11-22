@@ -14,7 +14,7 @@ internal static class RoomEnemyPlaceSpawnParameters
     /// </summary>
     internal static RoomEnemyOccupant Bind(this RoomEnemyPlace place, EnemyDefinitionId species, RoomEnemyDefinition definition) =>
         place.BindEntry(place.History is PopulatedEnemyPlace populated
-            ? populated.LastSpawn with { DefinitionId = species }
+            ? populated.Occupancy.LastSpawn with { DefinitionId = species }
             : PlacementFor(species, EnemySpawnSettings.None), definition);
 
     /// <summary>
@@ -25,7 +25,7 @@ internal static class RoomEnemyPlaceSpawnParameters
     internal static RoomEnemyOccupant SetSpawnSettings(this RoomEnemyPlace place, EnemySpawnSettings settings)
     {
         RoomEnemyPlacement entry = place.History is PopulatedEnemyPlace populated
-            ? populated.LastSpawn
+            ? populated.Occupancy.LastSpawn
             : throw new InvalidOperationException($"A check sets the spawn settings of enemy place {place.Ordinal}, where it has bound no enemy.");
         return place.BindEntry(Settled(entry, settings), place.KeptDefinition);
     }
@@ -35,7 +35,7 @@ internal static class RoomEnemyPlaceSpawnParameters
     /// the room origin in a place no enemy has been spawned in.
     /// </summary>
     internal static RoomEnemyOccupant BindPlaced(this RoomEnemyPlace place, EnemyDefinitionId species, EnemySpawnSettings settings) =>
-        place.BindEntry(Settled((place.History is PopulatedEnemyPlace populated ? populated.LastSpawn : PlacementFor(species, settings))
+        place.BindEntry(Settled((place.History is PopulatedEnemyPlace populated ? populated.Occupancy.LastSpawn : PlacementFor(species, settings))
             with { DefinitionId = species }, settings), place.KeptDefinition);
 
     /// <summary>
@@ -44,6 +44,20 @@ internal static class RoomEnemyPlaceSpawnParameters
     /// </summary>
     internal static RoomEnemyOccupant PopulateFor(this RoomEnemyPlace place, EnemyDefinitionId species, EnemySpawnSettings settings) =>
         place.BindEntry(PlacementFor(species, settings), place.KeptDefinition);
+
+    /// <summary>
+    /// Binds <paramref name="entry"/> in <paramref name="place"/> with <paramref name="definition"/>, as a check authors the
+    /// place's population entry (#2554): the place holds the occupant's identity and entry, which a check reads, but only the
+    /// room's population load builds the enemy (<see cref="PopulationPlacementAccess"/>).
+    /// </summary>
+    /// <returns>The new occupant.</returns>
+    internal static RoomEnemyOccupant BindEntry(this RoomEnemyPlace place, RoomEnemyPlacement entry, RoomEnemyDefinition definition) =>
+        Ensure.NotNull(place).Bind(new OrdinaryEnemySpawn<EnemySpawnSettings>(Ensure.NotNull(entry), entry.SpawnSettings, Unbuilt), definition);
+
+    /// <summary>The build of an occupant a check bound, which only its room's population load builds.</summary>
+    /// <exception cref="InvalidOperationException">Always: a check places an enemy it runs through its room's population load.</exception>
+    private static EnemyOccupant Unbuilt(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        throw new InvalidOperationException($"Enemy {occupant.DefinitionId} is built only by its room's population load; a check places it through the load.");
 
     /// <summary><paramref name="entry"/> giving its species <paramref name="settings"/> instead of its own.</summary>
     private static RoomEnemyPlacement Settled(RoomEnemyPlacement entry, EnemySpawnSettings settings) =>

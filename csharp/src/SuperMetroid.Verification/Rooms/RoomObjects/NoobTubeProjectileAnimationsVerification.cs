@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Enemies;
 using static SuperMetroid.TestSupport.MovieReplay.NoobTubeProjectileNativeListAddresses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Animation;
@@ -27,7 +26,7 @@ internal static class NoobTubeProjectileAnimationsVerification
         // The pieces' animations are bound to the tube's own piece behaviour, which carries out their events.
         RoomEnemySystem enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(),
             definitions: CompiledRoomEnemyDefinitions.Instance);
-        NoobTubeBehavior.NoobTubeProjectileBehavior pieces = enemies.NoobTubeBehavior.TubePieces;
+        NoobTubeBehavior.NoobTubeProjectileBehavior pieces = NoobTubePieceFixtures.PlacedPieces(enemies);
         foreach ((NoobTubeShard shard, ushort entry) in ShardEntries)
         {
             Animation<NoobTubeProjectileSegment> flight = NoobTubeProjectileAnimations.ShardAnimations[shard];

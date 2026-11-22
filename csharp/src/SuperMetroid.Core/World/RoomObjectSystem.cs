@@ -5,8 +5,6 @@ using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Areas.Maridia;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Enemies.Chozo;
@@ -32,10 +30,10 @@ namespace SuperMetroid.Core.World;
 /// the places update in and the loss of a spawn into a full room are the room's <see cref="Compatibility.RoomObjectPlaces"/>.
 /// </remarks>
 [RoomLifetime]
-public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
+public sealed partial class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
 {
     /// <summary>Creates collision-triggered block room objects from Samus and projectile reactions.</summary>
-    private BlockReactionObjects BlockReactions { get; }
+    internal BlockReactionObjects BlockReactions { get; }
 
     /// <summary>Applies boss encounter mutations through the active room's room-object places.</summary>
     internal BossRoomMutationObjects BossRoomMutations { get; }
@@ -44,28 +42,28 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
     internal IStoryEvents Events { get; }
 
     /// <summary>The room's room objects at their places in the update order, shared by every room-object family.</summary>
-    private RoomObjectPlaceList Places { get; }
+    internal RoomObjectPlaceList Places { get; }
 
     /// <summary>Queues sound requests emitted by room object cues.</summary>
-    private RoomObjectSoundQueue Sounds { get; }
+    internal RoomObjectSoundQueue Sounds { get; }
 
     /// <summary>Turns room objects' block draws into level changes and background picture updates.</summary>
-    private RoomObjectBlockDrawing Drawing { get; }
+    internal RoomObjectBlockDrawing Drawing { get; }
 
     /// <summary>Spawns room objects for breakable blocks struck by projectile impacts.</summary>
-    private ProjectileTriggerObjects ProjectileTriggers { get; }
+    internal ProjectileTriggerObjects ProjectileTriggers { get; }
 
     /// <summary>Handles enemy-triggered changes to breakable room terrain.</summary>
     internal EnemyBreakableTerrainObjects BreakableTerrain { get; }
 
     /// <summary>Runs quicksand room objects, which take the room's room-object places.</summary>
-    private QuicksandObjects Quicksand { get; }
+    internal QuicksandObjects Quicksand { get; }
 
     /// <summary>Coordinates Shaktool's tunnel digging and block replacement room objects.</summary>
     internal ShaktoolObjects Shaktool { get; }
 
     /// <summary>Runs Samus Eater plant damage, release, and room object state.</summary>
-    private SamusEaterObjects SamusEater { get; }
+    internal SamusEaterObjects SamusEater { get; }
 
     /// <summary>Runs Tourian room object cues, including encounter scenery.</summary>
     internal TourianObjects Tourian { get; }
@@ -83,7 +81,7 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
     internal ChozoStatueObjects ChozoStatue { get; }
 
     /// <summary>The room's scroll triggers and extensions.</summary>
-    private ScrollObjects Scrolls { get; }
+    internal ScrollObjects Scrolls { get; }
 
     /// <summary>
     /// The room's door contacts (#2545): the door Samus entered, until the door transition goes through it, and her stand at
@@ -92,13 +90,10 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
     internal RoomDoorContacts DoorContacts { get; } = new();
 
     /// <summary>Handles Draygon arena cannon room objects and their block changes.</summary>
-    private DraygonCannonObjects DraygonCannons { get; }
-
-    /// <summary>Runs Bomb Torizo's hand and statue room object sequences.</summary>
-    internal BombTorizoHandObjects BombTorizoHand { get; }
+    internal DraygonCannonObjects DraygonCannons { get; }
 
     /// <summary>Runs the glass tube's scripted break and sound sequence.</summary>
-    private NoobTubeObjects NoobTube { get; }
+    internal NoobTubeObjects NoobTube { get; }
 
     /// <summary>Spawns the Wrecked Ship entrance treadmills.</summary>
     internal WreckedShipTreadmillObjects WreckedShipTreadmill { get; }
@@ -108,9 +103,6 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
 
     /// <summary>Opens and closes colored gates after their matching triggers.</summary>
     internal GateObjects Gates { get; }
-
-    /// <summary>Controls the Mother Brain chamber glass barrier and shatter sequence.</summary>
-    internal MotherBrainGlassObjects MotherBrainGlass { get; }
 
     /// <summary>Builds a room's room-object population into its places, in spawn order.</summary>
     internal RoomObjectPopulationLoader PopulationLoader { get; }
@@ -122,16 +114,10 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
     internal CollectibleObjects CollectibleObjects { get; }
 
     /// <summary>Runs eye door opening and projectile interaction cues.</summary>
-    private EyeDoorObjects EyeDoors { get; }
+    internal EyeDoorObjects EyeDoors { get; }
 
     /// <summary>Handles grey door conditions and opening animation.</summary>
-    private GreyDoorObjects GreyDoors { get; }
-
-    /// <summary>
-    /// The room's enemy projectiles' spawners of the projectiles its room objects throw (#2514), which the update that runs
-    /// the room objects' step hands each thrown projectile.
-    /// </summary>
-    internal RoomObjectThrownProjectileSpawners Thrown { get; }
+    internal GreyDoorObjects GreyDoors { get; }
 
     /// <summary>Creates one room's empty room-object list and the room-object family owners that run in it.</summary>
     /// <param name="room">The room the objects live in.</param>
@@ -153,7 +139,6 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
         Ensure.NotNull(room);
         Ensure.NotNull(services);
         Ensure.NotNull(reachedByEnemies);
-        Thrown = Ensure.NotNull(thrown);
         Events = services.Events;
         Places = reachedByEnemies.Places;
         Sounds = reachedByEnemies.Sounds;
@@ -170,10 +155,8 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
         SpeedBoosterEscape = new SpeedBoosterEscapeObjects(services.Samus, services.Events, services.RoomFx, services.Earthquake);
         ChozoStatue = new ChozoStatueObjects(room.System, room.Area, services.RoomFx, Places);
         DraygonCannons = new DraygonCannonObjects(services.Enemies);
-        BombTorizoHand = reachedByEnemies.BombTorizoHand;
         NoobTube = new NoobTubeObjects(services.Samus, services.Events, services.RoomFx, services.Earthquake, services.Enemies);
         Gates = new GateObjects(services.Samus, Places, Sounds);
-        MotherBrainGlass = reachedByEnemies.MotherBrainGlass;
         Stations = new StationObjects(room.System, services.Samus, Drawing, Places, Sounds);
         CollectibleObjects = new CollectibleObjects(room.System, services.Samus, services.RoomFx, Drawing, Places, collectibleBlockPairs, Sounds);
         EyeDoors = new EyeDoorObjects(room.System, services.Samus, services.Enemies, Sounds);
@@ -181,13 +164,19 @@ public sealed class RoomObjectSystem : IRoomObjects, ISamusRoomObjects
         GreyDoors = new GreyDoorObjects(room.System, room.Area, services.TourianStatue, Sounds);
         Tourian = new TourianObjects(services.Samus, services.Enemies, services.RoomFx, Places);
         CeresEscape = new CeresEscapeObjects(Places);
-        PopulationLoader = new RoomObjectPopulationLoader(new RoomObjectPopulationLoaderDependencies { BombTorizoHand = BombTorizoHand, CollectibleObjects = CollectibleObjects, EyeDoors = EyeDoors, GreyDoors = GreyDoors, Stations = Stations, Gates = Gates, MotherBrainGlass = MotherBrainGlass, Places = Places, SpeedBoosterEscape = SpeedBoosterEscape, DraygonCannons = DraygonCannons, NoobTube = NoobTube });
+        PopulationLoader = new RoomObjectPopulationLoader(new RoomObjectPopulationLoaderDependencies { BombTorizoHand = reachedByEnemies.BombTorizoHand, CollectibleObjects = CollectibleObjects, EyeDoors = EyeDoors, GreyDoors = GreyDoors, Stations = Stations, Gates = Gates, MotherBrainGlass = reachedByEnemies.MotherBrainGlass, Places = Places, SpeedBoosterEscape = SpeedBoosterEscape, DraygonCannons = DraygonCannons, NoobTube = NoobTube, Scrolls = Scrolls }, thrown);
         BlockReactions = new BlockReactionObjects(EscapeAnimals, Places, Drawing);
         BossRoomMutations = new BossRoomMutationObjects(Places);
     }
 
     /// <summary>Door-object owner bound to this room's allocation and draw state.</summary>
     internal DoorObjects DoorObjects { get; }
+
+    /// <summary>
+    /// The objects as the door transition's step reaches them, freshly loaded and untouched by Samus
+    /// (<see cref="UntouchedRoomObjects"/>).
+    /// </summary>
+    internal UntouchedRoomObjects Untouched => new(this);
 
 
     /// <summary>

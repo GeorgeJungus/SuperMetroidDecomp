@@ -7,8 +7,9 @@ namespace SuperMetroid.Core.Enemies.WreckedShip;
 
 /// <summary>The Wrecked Ship ghost species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Coven];
 
@@ -42,36 +43,24 @@ internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFacto
     private static void ShowFade(RoomEnemyPlace place, WreckedShipGhostEnemyState state) =>
         place.Shading = PictureShading.Shaded(WreckedShipGhostFadeShade.Of(state.Fade));
 
+    /// <summary>What <see cref="RunWreckedShipGhostMain"/> does for each <see cref="WreckedShipGhostAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<WreckedShipGhostAction, Action<RoomEnemyPlace, WreckedShipGhostEnemyState, SamusState>> RunWreckedShipGhostMainForWreckedShipGhostAction => field ??= new(new Dictionary<WreckedShipGhostAction, Action<RoomEnemyPlace, WreckedShipGhostEnemyState, SamusState>>
+    {
+        [WreckedShipGhostAction.BrighteningAndFlickering] = static (place, state, samus) => RunWreckedShipGhostBrightening(place, state),
+        [WreckedShipGhostAction.FadingToGhostColours] = static (place, state, samus) => RunWreckedShipGhostColourFade(place, state, samus),
+        [WreckedShipGhostAction.WaitingForWhiteFade] = static (place, state, samus) => RunWreckedShipGhostWhiteFade(place, state),
+        [WreckedShipGhostAction.BobbingWhileVisible] = static (place, state, samus) => RunWreckedShipGhostBobbing(place, state),
+        [WreckedShipGhostAction.InitialInvisibleDelay] = static (place, state, samus) => RunWreckedShipGhostInitialDelay(state),
+        [WreckedShipGhostAction.TrackingSamusForSpawn] = static (place, state, samus) => RunWreckedShipGhostTracking(place, state, samus),
+    });
+
     /// <summary>Runs the Wrecked Ship ghost's actions.</summary>
     private static void RunWreckedShipGhostMain(
         RoomEnemyPlace place,
         WreckedShipGhostEnemyState state,
         SamusState samus)
     {
-        switch (state.Action)
-        {
-            case WreckedShipGhostAction.BrighteningAndFlickering:
-                RunWreckedShipGhostBrightening(place, state);
-                break;
-            case WreckedShipGhostAction.FadingToGhostColours:
-                RunWreckedShipGhostColourFade(place, state, samus);
-                break;
-            case WreckedShipGhostAction.WaitingForWhiteFade:
-                RunWreckedShipGhostWhiteFade(place, state);
-                break;
-            case WreckedShipGhostAction.BobbingWhileVisible:
-                RunWreckedShipGhostBobbing(place, state);
-                break;
-            case WreckedShipGhostAction.InitialInvisibleDelay:
-                RunWreckedShipGhostInitialDelay(state);
-                break;
-            case WreckedShipGhostAction.TrackingSamusForSpawn:
-                RunWreckedShipGhostTracking(place, state, samus);
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Wrecked Ship ghost has no behaviour for action {state.Action}.");
-        }
+        RunWreckedShipGhostMainForWreckedShipGhostAction[state.Action](place, state, samus);
     }
 
     /// <summary>
@@ -167,7 +156,7 @@ internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFacto
     /// Installs the direction-selected relative position and begins brightening, its flicker's first step to start on the
     /// first update it brightens.
     /// </summary>
-    private static void SpawnWreckedShipGhost(
+    internal static void SpawnWreckedShipGhost(
         RoomEnemyPlace place,
         WreckedShipGhostEnemyState state,
         Position16<RoomPixels> samusPosition)
@@ -181,7 +170,7 @@ internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFacto
     }
 
     /// <summary>Brightens the ghost toward its white flash, flickering as it brightens; once no colour changes, it fades to its own colours.</summary>
-    private static void RunWreckedShipGhostBrightening(
+    internal static void RunWreckedShipGhostBrightening(
         RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
@@ -263,7 +252,7 @@ internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFacto
     /// Advances the flicker: when the current step's updates run out, the next step starts and may show the ghost; past the
     /// last step the flicker ends and every later update keeps the ghost visible for this cycle.
     /// </summary>
-    private static void AdvanceWreckedShipGhostFlicker(
+    internal static void AdvanceWreckedShipGhostFlicker(
         RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
@@ -288,7 +277,7 @@ internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFacto
     /// Steps the ghost's fade: every colour channel moves exactly one level toward its target per frame; the return value
     /// counts channel changes, not changed colours.
     /// </summary>
-    private static int StepWreckedShipGhostFadeTowardTarget(
+    internal static int StepWreckedShipGhostFadeTowardTarget(
         RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
@@ -301,9 +290,8 @@ internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFacto
 
     /// <summary>Advances the Wrecked Ship ghost's typed animation.</summary>
     internal static void AdvanceWreckedShipGhostTypedAnimation(RoomEnemyPlace place, WreckedShipGhostEnemyState wreckedShipGhostEnemyState) =>
-        EnemyAnimationPlayback.Advance(place, wreckedShipGhostEnemyState, WreckedShipGhostAnimations.Segments,
-            static (WreckedShipGhostEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => throw new InvalidOperationException($"The Wrecked Ship ghost's cue-free animation raised {cue}."));
+        EnemyAnimationPlayback.AdvanceSilently(place, wreckedShipGhostEnemyState, WreckedShipGhostAnimations.Segments,
+            static (WreckedShipGhostEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback);
 
     /// <summary>Runs the Wrecked Ship ghost's main AI.</summary>
     internal static void RunWreckedShipGhostMainAi(RoomEnemyPlace place, WreckedShipGhostEnemyState wreckedShipGhostEnemyState, IEnemyAiFrame frame)

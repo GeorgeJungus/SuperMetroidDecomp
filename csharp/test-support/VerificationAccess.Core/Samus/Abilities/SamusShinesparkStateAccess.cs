@@ -23,7 +23,7 @@ internal static class SamusShinesparkStateAccess
             SamusProjectileSystem projectiles, bool samusCannotDie = false)
         {
             Ensure.NotNull(samus);
-            ShinesparkMovementResult step = self.Step(terrain, samus, new ShinesparkFrame
+            ShinesparkMovementResult step = (self.Movement ?? throw new InvalidOperationException("The check steps a shinespark that holds no movement.")).Step(terrain, samus, new ShinesparkFrame
             {
                 FrameCounter = frameCounter,
                 SamusCannotDie = samusCannotDie,

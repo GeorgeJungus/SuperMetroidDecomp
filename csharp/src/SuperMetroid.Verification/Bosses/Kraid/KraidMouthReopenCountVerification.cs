@@ -18,28 +18,41 @@ internal static class KraidMouthReopenCountVerification
             var armed = new KraidEnemyState(KraidPartsFixtures.Standalone());
             armed.ArmMouthReopens();
             armed.MarkMouthReopen();
+            // Each closing of the marked mouth spends one pending reopen; the third spends the last and disarms them.
             for (int reopen = 0; reopen < spent; reopen++)
-                armed.RemoveOneMouthReopen();
+                _ = armed.SpendMouthReopenAsMouthCloses();
             armed.ArmMouthReopens();
             AssertEqual(3, armed.PendingMouthReopens, $"arming from {3 - spent} pending reopens leaves three");
         }
 
         var state = new KraidEnemyState(KraidPartsFixtures.Standalone());
         state.ArmMouthReopens();
-        state.MarkMouthReopen();
-        for (int expected = 2; expected >= 0; expected--)
+        for (int expected = 2; expected >= 1; expected--)
         {
-            state.RemoveOneMouthReopen();
-            AssertEqual(expected, state.PendingMouthReopens, "each reopen continuation removes one pending reopen");
+            state.MarkMouthReopen();
+            AssertTrue(state.SpendMouthReopenAsMouthCloses(), "a marked mouth closing with reopens left waits to glow his eye again");
+            AssertEqual(expected, state.PendingMouthReopens, "each marked close spends one pending reopen");
         }
-        _ = AssertThrows<InvalidOperationException>(state.RemoveOneMouthReopen, "removing a reopen from none is rejected: no caller reaches it, so no wrap is kept (#1627)");
-        AssertEqual(0, state.PendingMouthReopens, "the rejected removal leaves the count at none");
+        state.MarkMouthReopen();
+        AssertTrue(!state.SpendMouthReopenAsMouthCloses(), "the last marked close leaves no reopen pending");
+        AssertEqual(0, state.PendingMouthReopens, "spending the last reopen leaves none pending");
+        // A mark the last close kept would make the next armed close, with no mouth hit, spend a reopen.
+        state.ArmMouthReopens();
+        AssertTrue(!state.SpendMouthReopenAsMouthCloses(), "spending the last reopen forgets the mouth's hits");
 
         state.ArmMouthReopens();
         state.MarkMouthReopen();
         state.ClearMouthReactions();
-        AssertTrue(!state.MouthReopenArmed && !state.MouthReopenMarked, "clearing the mouth clears every latch");
         AssertEqual(0, state.PendingMouthReopens, "clearing the mouth clears the pending reopen count with the latches");
+        state.ArmMouthReopens();
+        AssertTrue(!state.SpendMouthReopenAsMouthCloses(), "clearing the mouth clears the reopen mark: the next armed close, with no mouth hit, spends nothing");
+
+        state.ArmMouthReopens();
+        state.MarkMouthReopen();
+        state.ClearMouthReactions();
+        state.MarkMouthReopen();
+        state.ArmMouthReopens();
+        AssertTrue(!state.SpendMouthReopenAsMouthCloses(), "clearing the mouth disarms its reopens: a mark after it marks nothing");
 
         VerifyKraidHurtFlash();
 

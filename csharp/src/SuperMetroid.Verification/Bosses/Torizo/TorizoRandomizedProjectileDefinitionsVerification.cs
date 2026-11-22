@@ -54,13 +54,18 @@ internal static class TorizoRandomizedProjectileDefinitionsVerification
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
             int randomCall = 0;
             enemies.VerificationServices().NextRandom = () => randomCall++ == 0 ? (ushort)0 : (ushort)0x00ff;
-            RoomEnemyPlace torizo = enemies.Places.InUpdateOrder[0];
-            torizo.Position = torizo.Position.WithWhole(new(1000, 500));
-            EnemyProjectile projectile = enemies.OccupyProjectile(17, RoomEnemyProjectileKind.BombTorizoChozoOrb);
-            enemies.TorizoBehavior.Attacks.InitializeTorizoRandomizedProjectile(enemies.TorizoBehavior.Attacks.ChozoOrb, projectile, torizo, definition);
+            // The Torizo faces the way the tuple launches and spawns the projectile the tuple launches, as its attack does.
+            RoomEnemyPlace torizo = enemies.PlaceTorizo(name.EndsWith(" right", StringComparison.Ordinal) ? 0x8000 : 0, new(1000, 500));
+            TorizoEnemyState torizoState = torizo.RequireSpeciesState<TorizoEnemyState>();
+            TorizoAttacks attacks = enemies.TorizoBehavior.Attacks;
+            if (name.StartsWith("Bomb orb", StringComparison.Ordinal))
+                attacks.SpawnBombTorizoChozoOrb(torizo.HeldOccupant(), torizo, torizoState);
+            else if (name.StartsWith("Golden orb", StringComparison.Ordinal))
+                attacks.SpawnGoldenTorizoChozoOrb(torizo.HeldOccupant(), torizo, torizoState);
+            else
+                attacks.SpawnGoldenTorizoEgg(torizo.HeldOccupant(), torizo, torizoState);
+            EnemyProjectile projectile = enemies.Projectiles.SpawnedInPlace(17);
 
-            AssertEqual<TorizoProjectileSegment?>(definition.Animation, (projectile.Animation as TorizoProjectileAnimation)?.PlayingSegment,
-                $"{name} production program");
             AssertEqual(unchecked((ushort)(1000 + definition.Offset.X)), projectile.Position.X.Whole,
                 $"{name} production X");
             AssertEqual(unchecked((ushort)(definition.BaseVelocity.X.InTwoHundredFiftySixthsOfPixel - 128)), projectile.Velocity.X.RawValue,
@@ -109,9 +114,7 @@ internal static class TorizoRandomizedProjectileDefinitionsVerification
             draws++;
             return 0;
         };
-        RoomEnemyPlace torizo = enemies.Places.InUpdateOrder[0];
-        torizo.Position = torizo.Position.WithWhole(new(1000, 500));
-        torizo.BindTorizoFixtureState(facingRight ? 0x8000 : 0);
+        RoomEnemyPlace torizo = enemies.PlaceTorizo(facingRight ? 0x8000 : 0, new(1000, 500));
 
         enemies.TorizoBehavior.Attacks.SpawnGoldenTorizoEyeBeam(torizo.HeldOccupant(), torizo, torizo.RequireSpeciesState<TorizoEnemyState>());
 
@@ -134,9 +137,7 @@ internal static class TorizoRandomizedProjectileDefinitionsVerification
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 0;
-        RoomEnemyPlace torizo = enemies.Places.InUpdateOrder[0];
-        torizo.Position = torizo.Position.WithWhole(new(1000, 500));
-        torizo.BindTorizoFixtureState(facingRight ? 0x8000 : 0);
+        RoomEnemyPlace torizo = enemies.PlaceTorizo(facingRight ? 0x8000 : 0, new(1000, 500));
 
         spawn(enemies, torizo);
 

@@ -47,7 +47,7 @@ internal static class DraygonPrebattleXrayVerification
         runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Draygon, camera: new Position16<RoomPixels>(256, 288));
         var samus = runtime.Player.Samus;
         samus.Control.Unlock();
-        samus.Pose = SamusPoseId.FacingLeftNormalPose;
+        samus.ChangePoseKeepingAnimation(SamusPoseId.FacingLeftNormalPose);
         samus.Position = samus.Position.WithWhole(new(456, 459));
         samus.EquippedItems = SamusEquipmentFlags.XrayScope;
         samus.SelectedHudItem = HudItem.XRay;
@@ -58,7 +58,7 @@ internal static class DraygonPrebattleXrayVerification
         AssertTrue(samus.Xray.IsActive, "bottom-right arena position activates X-Ray through held Run");
         for (int frame = 0; frame < 40; frame++) runtime.StepFrame(runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Dash]);
         var boss = runtime.Enemies.Draygon;
-        AssertEqual(DraygonPhase.IntroInitialDelay, (boss ?? throw new InvalidOperationException("Verification requires boss.")).Phase, "X-Ray preserves the pre-battle phase");
+        AssertEqual(DraygonPhaseSteps.IntroInitialDelay(), (boss ?? throw new InvalidOperationException("Verification requires boss.")).Step, "X-Ray preserves the pre-battle phase");
         var scene = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
         var math = (GameplayBlendLayer)scene.Layers[0];
         var r = math.Gameplay.View;

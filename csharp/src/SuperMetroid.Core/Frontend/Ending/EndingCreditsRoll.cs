@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Frontend.Ending;
 /// its phase (#2541).
 /// </summary>
 [RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
-internal sealed class EndingCreditsRoll
+internal sealed partial class EndingCreditsRoll
 {
     /// <summary>Collected-item snapshot displayed with the final result.</summary>
     private readonly EndingInventorySnapshot inventory;
@@ -65,7 +65,7 @@ internal sealed class EndingCreditsRoll
     }
 
     /// <summary>Replaces the producer result rows with the copyright panel.</summary>
-    internal void ShowRewardCopyright() => _artwork.PostCreditsText.ReplaceResultWithCopyright();
+    internal void ShowRewardCopyright() => _artwork.PostCreditsText.ShowNextPanel();
 
     /// <summary>Whether the reward copyright is showing, which it does from the reveal's first half's end on.</summary>
     internal bool RewardCopyrightShown => _artwork.PostCreditsText.Panel == EndingPostCreditsPanel.Copyright;
@@ -109,7 +109,7 @@ internal sealed class EndingCreditsRoll
     {
         _stage.LoadColours(EndingColourLoad.RestoredShot);
         _artwork.PostCreditsText.Drop = 0;
-        _artwork.PostCreditsText.ClearCopyright();
+        _artwork.PostCreditsText.ShowNextPanel();
         return WhiteWash.FullWhite(EndingCadenceDefinitions.PostCreditsFlashUpdatesPerStep, EndingCadenceDefinitions.PostCreditsFlashFirstStepUpdate);
     }
 
@@ -118,9 +118,11 @@ internal sealed class EndingCreditsRoll
     internal EndingLogo FinishPostCreditsWhiteFlash()
     {
         sprites.Clear();
-        return new EndingLogo(_stage,
-            () => _stage.ColourEffects.StartScreen(EndingLogoDefinitions.LandingColourEffect));
+        return new EndingLogo(_stage, StartLogoLandingColourEffect);
     }
+
+    /// <summary>Starts the screen colour effect the logo's upper S half starts as it lands.</summary>
+    private void StartLogoLandingColourEffect() => _stage.ColourEffects.StartScreen(EndingLogoDefinitions.LandingColourEffect);
 
     /// <summary>Starts the item-percentage text below the completed logo.</summary>
     /// <returns>The text, which types from the next update on.</returns>

@@ -5,19 +5,19 @@ using P = SuperMetroid.Core.Enemies.SpacePirates.SpacePirateProjectileSegment;
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
 /// <summary>The Pirate/Mother Brain laser and Ninja Pirate claw animations (#641).</summary>
-internal static class SpacePirateProjectileAnimations
+internal static partial class SpacePirateProjectileAnimations
 {
     /// <summary>Every segment's beats.</summary>
-    internal static AnimationSegments<SpacePirateProjectileSegment, EnemyProjectileFrameId, SpacePirateProjectileCue> Segments { get; } = new(
-        new Dictionary<SpacePirateProjectileSegment, AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[]>
+    internal static UnpausedAnimationSegments<SpacePirateProjectileSegment, EnemyProjectileFrameId, SpacePirateProjectileCue> Segments { get; } = new(
+        new Dictionary<SpacePirateProjectileSegment, AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Unpaused[]>
     {
-        [P.LaserLeft] = Laser(HorizontalDirection.Left),
+        [P.LaserLeft] = Laser(),
         [P.LaserLeftFlicker] = LaserFlicker,
-        [P.LaserRight] = Laser(HorizontalDirection.Right),
+        [P.LaserRight] = Laser(),
         [P.LaserRightFlicker] = LaserFlicker,
-        [P.ClawLeft] = Claw(HorizontalDirection.Left),
+        [P.ClawLeft] = Claw(),
         [P.ClawLeftSpin] = ClawSpin(EnemyProjectileFrameId.SpacePirateClawLeftTurned0, EnemyProjectileFrameId.SpacePirateClawLeftTurned45, EnemyProjectileFrameId.SpacePirateClawLeftTurned90, EnemyProjectileFrameId.SpacePirateClawLeftTurned135, EnemyProjectileFrameId.SpacePirateClawLeftTurned180, EnemyProjectileFrameId.SpacePirateClawLeftTurned225, EnemyProjectileFrameId.SpacePirateClawLeftTurned270, EnemyProjectileFrameId.SpacePirateClawLeftTurned315),
-        [P.ClawRight] = Claw(HorizontalDirection.Right),
+        [P.ClawRight] = Claw(),
         [P.ClawRightSpin] = ClawSpin(EnemyProjectileFrameId.SpacePirateClawRightTurned0, EnemyProjectileFrameId.SpacePirateClawRightTurned45, EnemyProjectileFrameId.SpacePirateClawRightTurned90, EnemyProjectileFrameId.SpacePirateClawRightTurned135, EnemyProjectileFrameId.SpacePirateClawRightTurned180, EnemyProjectileFrameId.SpacePirateClawRightTurned225, EnemyProjectileFrameId.SpacePirateClawRightTurned270, EnemyProjectileFrameId.SpacePirateClawRightTurned315),
     });
 
@@ -33,13 +33,13 @@ internal static class SpacePirateProjectileAnimations
         [P.ClawRight] = Animation<SpacePirateProjectileSegment>.LeadingInto([Segments.Whole(P.ClawRight)], [Segments.Whole(P.ClawRightSpin)]),
     };
 
-    /// <summary>A laser fired <paramref name="facing"/>: its flare grows, it fires, and the beam extends to its full length, flickering bright and dim.</summary>
-    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] Laser(HorizontalDirection facing) =>
+    /// <summary>A laser fired <c>facing</c>: its flare grows, it fires, and the beam extends to its full length, flickering bright and dim.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Unpaused[] Laser() =>
     [
         Show(EnemyProjectileFrameId.SpacePirateLaserFlareGlint, 2),
         Show(EnemyProjectileFrameId.SpacePirateLaserFlareGlow, 2),
         Show(EnemyProjectileFrameId.SpacePirateLaserFlareBall, 2),
-        Cue(SpacePirateProjectileCueKind.FireLaser, facing),
+        Cue(SpacePirateProjectileCueKind.FireLaser),
         Show(EnemyProjectileFrameId.SpacePirateLaserEmergingBright, 1),
         Show(EnemyProjectileFrameId.SpacePirateLaserEmergingDim, 1),
         Show(EnemyProjectileFrameId.SpacePirateLaserExtendingBright, 1),
@@ -50,25 +50,25 @@ internal static class SpacePirateProjectileAnimations
     ];
 
     /// <summary>A full-length laser flickering bright and dim, which ends its extension and plays on while it flies either way.</summary>
-    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] LaserFlicker =>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Unpaused[] LaserFlicker =>
     [
         Show(EnemyProjectileFrameId.SpacePirateLaserFullLengthBright, 1),
         Show(EnemyProjectileFrameId.SpacePirateLaserFullLengthDim, 1),
     ];
 
-    /// <summary>A claw thrown <paramref name="facing"/>.</summary>
-    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] Claw(HorizontalDirection facing) => [Cue(SpacePirateProjectileCueKind.ThrowClaw, facing)];
+    /// <summary>A claw thrown <c>facing</c>.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Unpaused[] Claw() => [Cue(SpacePirateProjectileCueKind.ThrowClaw)];
 
     /// <summary>A thrown claw's spin over its side's <paramref name="turns"/>, turned by 0 degrees through to 315, one update each.</summary>
-    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] ClawSpin(params ReadOnlySpan<EnemyProjectileFrameId> turns) =>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Unpaused[] ClawSpin(params ReadOnlySpan<EnemyProjectileFrameId> turns) =>
         AnimationBeats<EnemyProjectileFrameId, SpacePirateProjectileCue>.Steady(1, turns);
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue> Show(EnemyProjectileFrameId frame, int duration) =>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Unpaused Show(EnemyProjectileFrameId frame, int duration) =>
         new AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Frame(frame, duration);
 
-    /// <summary>Publishes a cue of <paramref name="kind"/> toward <paramref name="direction"/>.</summary>
-    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue> Cue(
-        SpacePirateProjectileCueKind kind, HorizontalDirection direction) =>
-        new AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Event(new(kind, direction));
+    /// <summary>Publishes a cue of <paramref name="kind"/> toward <c>direction</c>.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Unpaused Cue(
+        SpacePirateProjectileCueKind kind) =>
+        new AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Event(new(kind));
 }

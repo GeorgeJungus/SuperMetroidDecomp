@@ -8,13 +8,10 @@ namespace SuperMetroid.Core.Frontend;
 /// <summary>The title sequence: power-on or a soft reset starts it, then the title runs until a file select or an idle demo.</summary>
 /// <param name="session">The frontend session the sequence runs against.</param>
 /// <param name="stage">The step the title enters at.</param>
-internal sealed class TitleGameSequence(FrontendSession session, TitleGameSequence.Stage stage) : IFrontendPhase
+internal sealed partial class TitleGameSequence(FrontendSession session, TitleGameSequence.Stage stage) : IFrontendPhase
 {
     /// <summary>The step that runs, with the screen it shows (#2554).</summary>
     internal Stage Current { get; private set; } = Ensure.NotNull(stage);
-
-    /// <summary>The name of the step that runs.</summary>
-    internal TitleStep CurrentStep => Current.Step;
 
     /// <inheritdoc/>
     public SuperMetroidGameState State => SuperMetroidGameState.Title;
@@ -73,14 +70,13 @@ internal sealed class TitleGameSequence(FrontendSession session, TitleGameSequen
         }
         else if (title.Outcome == TitleSequenceOutcome.Demo)
         {
-            session.Demo.RequestFromTitle();
-            session.Enter(AttractDemoStep.Loading);
+            session.Enter(new AttractDemoGameSequence.AwaitingScene(session, session.Demo.RequestFromTitle()));
             session.display.PublishBlack();
         }
     }
 
     /// <summary>A step of the title (#2554): its name and what it runs.</summary>
-    internal abstract class Stage
+    internal abstract partial class Stage
     {
         /// <summary>Only the steps below derive from it.</summary>
         private protected Stage()
@@ -99,7 +95,7 @@ internal sealed class TitleGameSequence(FrontendSession session, TitleGameSequen
         internal abstract void Run(TitleGameSequence title, ControllerButton controllerInput);
 
         /// <summary>Power-on or a soft reset, which shows the title opening.</summary>
-        internal sealed class Starting : Stage
+        internal sealed partial class Starting : Stage
         {
             /// <summary>Only <see cref="Instance"/> is made.</summary>
             private Starting()
@@ -121,7 +117,7 @@ internal sealed class TitleGameSequence(FrontendSession session, TitleGameSequen
 
         /// <summary>The title opening and title screen showing <paramref name="screen"/>.</summary>
         /// <param name="screen">The title's screen.</param>
-        internal sealed class Showing(TitleSequenceState screen) : Stage
+        internal sealed partial class Showing(TitleSequenceState screen) : Stage
         {
             /// <summary>The title's screen.</summary>
             internal TitleSequenceState Screen { get; } = Ensure.NotNull(screen);

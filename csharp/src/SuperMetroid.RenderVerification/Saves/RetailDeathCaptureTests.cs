@@ -29,8 +29,8 @@ internal static class RetailDeathCaptureTests
     {
         var options = new SuperMetroid.Core.Gameplay.GameplayAssists { SkipOpeningCinematic = true };
         var audioAssets = DesktopAccess.LoadAudioClips();
-        var legacy = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(audioAssets), options);
-        var captured = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(audioAssets), options);
+        var legacy = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), audioAssets, options);
+        var captured = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), audioAssets, options);
         var legacyAudio = new short[AudioSession.PcmSamplesPerFrame];
         var capturedAudio = new short[AudioSession.PcmSamplesPerFrame];
         long sequence = 0;
@@ -97,7 +97,7 @@ internal static class RetailDeathCaptureTests
             return;
         }
         if (frames == 2000 || !states.Contains(DeathSequenceStep.BlackingOutSurroundings) ||
-            !states.Contains(SamusDeathSequencePhase.SuitExplosion) || !states.Contains(DeathSequenceStep.FinalBlackOut))
+            !states.Contains(new SamusDeathSequencePhase.Begun.SuitExplosion()) || !states.Contains(DeathSequenceStep.FinalBlackOut))
             throw new InvalidOperationException("Death fixture missed blackout, explosion or game-over handoff.");
         Console.WriteLine($"{device.Kind}: {frames + 1} exact death frames with matching PCM, blackout/explosion/fade and game-over handoff.");
     }

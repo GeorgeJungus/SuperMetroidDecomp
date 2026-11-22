@@ -12,15 +12,17 @@ namespace SuperMetroid.Core.Enemies;
 /// the compatibility services that reproduce a reach by placement. <see cref="EnemyPlaceOrder"/> sets how places are
 /// allocated and processed.
 /// </summary>
-public sealed class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
+public sealed partial class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
 {
-    /// <summary>Creates the place at <paramref name="ordinal"/> in <see cref="EnemyPlaceOrder"/>, before any occupant is installed.</summary>
+    /// <summary>
+    /// Creates the place at <paramref name="ordinal"/> in <see cref="EnemyPlaceOrder"/>, before any occupant is installed,
+    /// reaching its species registry through <paramref name="registry"/> once an occupant is installed: the room's places are
+    /// created before the species that are composed with them (#2553).
+    /// </summary>
     /// <param name="ordinal">The place's position in allocation and processing order.</param>
-    /// <param name="common">The shared participation every entity built in the place composes.</param>
     /// <param name="leftovers">What the place's removed occupants leave for their neighbours, created with the room's places.</param>
-    internal RoomEnemyPlace(int ordinal, EnemyCommonParticipation common, RemovedEnemyLeftovers<IEnemyEntity> leftovers)
+    internal RoomEnemyPlace(int ordinal, RemovedEnemyLeftovers<IEnemyEntity> leftovers)
     {
-        Common = Ensure.NotNull(common);
         _leftovers = Ensure.NotNull(leftovers);
         Ordinal = Ensure.BetweenInclusive(0, EnemyPlaceOrder.Capacity - 1, ordinal);
     }
@@ -67,9 +69,6 @@ public sealed class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
     /// A place's earlier occupant's partners read it as gone only once it is free.
     /// </summary>
     internal bool IsFree => History is NeverPopulatedEnemyPlace or PopulatedEnemyPlace { Occupancy: VacatedEnemyPlace };
-
-    /// <summary>The shared participation every entity built in the place composes.</summary>
-    internal EnemyCommonParticipation Common { get; }
 
     /// <summary>The enemy occupying the place, bound with its identity; null while the place is empty.</summary>
     internal IEnemyEntity? Entity => BoundEntity?.Entity;
@@ -126,8 +125,10 @@ public sealed class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
     /// </summary>
     /// <param name="occupant">The occupant the place was just bound to.</param>
     /// <param name="build">How the occupant's species builds it where it is set up.</param>
+    /// <param name="common">The room's shared participation, which the entity composes.</param>
     /// <returns>The entity with the setup and main AI it runs.</returns>
-    internal EnemyOccupant Build(RoomEnemyOccupant occupant, IEnemyBuild build) => Hold(Ensure.NotNull(build).Create(occupant, this, Common));
+    internal EnemyOccupant Build(RoomEnemyOccupant occupant, IEnemyBuild build, EnemyCommonParticipation common) =>
+        Hold(Ensure.NotNull(build).Create(occupant, this, Ensure.NotNull(common)));
 
     /// <summary>Holds <paramref name="built"/> as the place's entity.</summary>
     private EnemyOccupant Hold(EnemyOccupant built)
@@ -164,12 +165,13 @@ public sealed class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
     /// Empties the place of its occupant and its entity, leaving its other values and what earlier occupants left: a
     /// deletion and a kill go on from here, and a recorded state's free place is imported by it.
     /// </summary>
-    private void Vacate()
+    internal void Vacate()
     {
         if (History is PopulatedEnemyPlace populated)
             populated.Vacate();
         ReleaseEntity();
     }
+
     /// <summary>The enemy's room position with its fraction of a pixel, each whole coordinate wrapping around the room.</summary>
     public FixedPosition<RoomPixels> Position { get; internal set; }
     /// <summary>Collision half-extents in pixels, initially the definition's.</summary>
@@ -268,6 +270,7 @@ public sealed class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
         get;
         internal set => field = Ensure.AtLeastZero(value);
     }
+
     /// <summary>
     /// The updates a hurt flash runs before any weapon's extension: the definition's, which the import resolves for every
     /// definition (a definition that names none takes the standard flash), copied into the place when it is populated;
@@ -278,6 +281,7 @@ public sealed class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
         get;
         internal set => field = Ensure.AtLeastZero(value);
     }
+
     /// <summary>
     /// Where the enemy draws relative to its position: zero for every population entry; Ceres's steam sets it to
     /// place its puffs on the rotating station, and Crocomire's tongue to keep its picture against his body's picture

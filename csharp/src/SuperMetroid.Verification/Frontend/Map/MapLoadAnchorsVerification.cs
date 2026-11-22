@@ -64,7 +64,7 @@ internal static class MapLoadAnchorsVerification
         AssertEqual(6, FileSelectMapAreaOrder.Labels.Count, "the world map labels the six Zebes areas");
         for (int displayIndex = 0; displayIndex < 6; displayIndex++)
             AssertEqual(ReadVerificationWord(bus, 0x81aaa0 + displayIndex * 2),
-                (ushort)SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(FileSelectMapAreaOrder.Labels[displayIndex]), "native menu-to-game area identity");
+                (ushort)SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(AreaIds.Area(FileSelectMapAreaOrder.Labels[displayIndex])), "native menu-to-game area identity");
     }
 
     /// <summary>Checks all 34 horizontal save-station anchors against preserved coordinates and native records.</summary>
@@ -187,7 +187,7 @@ internal static class MapLoadAnchorsVerification
         byte[] ReadSram() => SuperMetroid.Diagnostics.Saves.SaveRamCodec.Encode(stationSaves, RetailPresentationFixture());
         static MapScroll Scroll(FileSelectMapMenuState menu) => menu.RoomMapScroll;
         static ScrollStateResult ScrollState(MapScroll value) =>
-            new ScrollStateResult(value.Scroll, value.Limits, value.StepUnderWay?.Direction);
+            new ScrollStateResult(value.Scroll, [.. Enum.GetValues<MapScrollDirection>().Where(value.CanScroll)], value.StepUnderWay?.Direction);
     }
 
     /// <summary>Derives a saved station's map pixel anchor directly from its native load record and room header.</summary>

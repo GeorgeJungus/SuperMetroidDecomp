@@ -17,7 +17,7 @@ namespace SuperMetroid.Core.Enemies;
 /// frame hitboxes, vulnerability and freezing, and the reactions they run.
 /// </summary>
 [RoomLifetime]
-internal sealed class EnemyCollision
+internal sealed partial class EnemyCollision
 {
     /// <summary>Lists the enemies admitted to interaction this frame, whose reactions touch and projectile contact select.</summary>
     private readonly IEnemyLifecycle _lifecycle;
@@ -758,7 +758,7 @@ internal sealed class EnemyCollision
     /// charged shot taking the charged-beam multiplier unless the beam freezes; missile, Super Missile, bomb and Power
     /// Bomb families take their own responses.
     /// </summary>
-    private static NormalShotVulnerability ReadNormalShotVulnerability(
+    internal static NormalShotVulnerability ReadNormalShotVulnerability(
         RoomEnemyOccupant enemy,
         SamusProjectileType projectileType)
     {
@@ -796,7 +796,7 @@ internal sealed class EnemyCollision
     /// </summary>
     /// <param name="enemy">The enemy frozen.</param>
     /// <param name="roomArea">The area of the room the enemy is in.</param>
-    private void FreezeEnemyFromNormalShot(RoomEnemyPlace enemy, AreaId roomArea)
+    internal void FreezeEnemyFromNormalShot(RoomEnemyPlace enemy, AreaId roomArea)
     {
         // The direct-freeze vulnerability refreshes the timer even on an already frozen
         // actor, but only a newly frozen actor queues audio. Lethal-Ice substitution
@@ -840,7 +840,7 @@ internal sealed class EnemyCollision
     /// decides; non-beam families never prevent it.
     /// </summary>
     [IndependentFlag("independent facts of an ordinary shot's vulnerability: immediate freeze, and lethal-freeze prevention")]
-    internal readonly record struct NormalShotVulnerability(
+    internal readonly partial record struct NormalShotVulnerability(
         WeaponDamageFactor Multiplier,
         bool FreezeImmediately,
         bool PreventsLethalFreeze)
@@ -946,35 +946,36 @@ internal sealed class EnemyCollision
         int baseDamage;
         EnemyContactVulnerability contact = EnemyVulnerabilities.Of(touched.Definition).Contact;
         EnemyWeaponVulnerability vulnerability;
-        switch (bodyAttack)
+        if (bodyAttack == SamusBodyAttack.None)
         {
-            case SamusBodyAttack.None:
-                ApplyOrdinaryTouchDamage(
-                    samus,
-                    touched.Definition.Damage,
-                    enemy.Position.X.Whole);
-                return;
-            case SamusBodyAttack.SpeedBooster:
-                baseDamage = EnemyCollisionDefinitions.SpeedBoosterContactDamage;
-                vulnerability = contact.SpeedBooster;
-                break;
-            case SamusBodyAttack.Shinespark:
-                baseDamage = EnemyCollisionDefinitions.ShinesparkContactDamage;
-                vulnerability = contact.Shinespark;
-                break;
-            case SamusBodyAttack.ScrewAttack:
-                baseDamage = EnemyCollisionDefinitions.ScrewAttackContactDamage;
-                vulnerability = contact.ScrewAttack;
-                break;
-            case SamusBodyAttack.PseudoScrew:
-                // The game consumes charge before checking vulnerability. Even immune
-                // contact removes Pseudo Screw's flare; genuine Screw Attack does not.
-                pseudoScrew.Spend(samus);
-                baseDamage = EnemyCollisionDefinitions.PseudoScrewContactDamage;
-                vulnerability = contact.PseudoScrew;
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(SamusBodyAttack)} {bodyAttack}.");
+            ApplyOrdinaryTouchDamage(
+                samus,
+                touched.Definition.Damage,
+                enemy.Position.X.Whole);
+            return;
+        }
+        if (bodyAttack == SamusBodyAttack.SpeedBooster)
+        {
+            baseDamage = EnemyCollisionDefinitions.SpeedBoosterContactDamage;
+            vulnerability = contact.SpeedBooster;
+        }
+        else if (bodyAttack == SamusBodyAttack.Shinespark)
+        {
+            baseDamage = EnemyCollisionDefinitions.ShinesparkContactDamage;
+            vulnerability = contact.Shinespark;
+        }
+        else if (bodyAttack == SamusBodyAttack.ScrewAttack)
+        {
+            baseDamage = EnemyCollisionDefinitions.ScrewAttackContactDamage;
+            vulnerability = contact.ScrewAttack;
+        }
+        else
+        {
+            // Pseudo Screw: the game consumes charge before checking vulnerability. Even immune
+            // contact removes Pseudo Screw's flare; genuine Screw Attack does not.
+            pseudoScrew.Spend(samus);
+            baseDamage = EnemyCollisionDefinitions.PseudoScrewContactDamage;
+            vulnerability = contact.PseudoScrew;
         }
         int damage = vulnerability.DamageFrom(baseDamage);
         if (damage == 0)

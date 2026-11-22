@@ -13,13 +13,10 @@ namespace SuperMetroid.Core.Frontend;
 /// <param name="session">The frontend session the sequence runs against.</param>
 /// <param name="gameplay">The main gameplay update, which runs behind the white-out.</param>
 /// <param name="stage">The step the time-up enters at.</param>
-internal sealed class TimeUpGameSequence(FrontendSession session, GameplayGamePhases gameplay, TimeUpGameSequence.Stage stage) : IGameplayPhase
+internal sealed partial class TimeUpGameSequence(FrontendSession session, GameplayGamePhases gameplay, TimeUpGameSequence.Stage stage) : IGameplayPhase
 {
     /// <summary>The step that runs, with what it holds (#2554).</summary>
     internal Stage Current { get; private set; } = Ensure.NotNull(stage);
-
-    /// <summary>The name of the step that runs.</summary>
-    internal TimeUpStep CurrentStep => Current.Step;
 
     /// <inheritdoc/>
     public SuperMetroidGameState State => SuperMetroidGameState.TimeUp;
@@ -89,15 +86,12 @@ internal sealed class TimeUpGameSequence(FrontendSession session, GameplayGamePh
     }
 
     /// <summary>A step of the time-up (#2554): what it answers of the phase and what it runs.</summary>
-    internal abstract class Stage
+    internal abstract partial class Stage
     {
         /// <summary>Only the steps below derive from it.</summary>
         private protected Stage()
         {
         }
-
-        /// <summary>The step's name.</summary>
-        internal abstract TimeUpStep Step { get; }
 
         /// <summary>How the step advances the random generator.</summary>
         internal abstract PhaseRandomStep RandomStep { get; }
@@ -113,10 +107,8 @@ internal sealed class TimeUpGameSequence(FrontendSession session, GameplayGamePh
 
         /// <summary>Gameplay runs while every colour whitens through <paramref name="whiteOut"/>.</summary>
         /// <param name="whiteOut">The running white-out, which a reserve refill's interruption leaves where it stood (#2518).</param>
-        internal sealed class WhiteningOut(RunningGameplayFade whiteOut) : Stage
+        internal sealed partial class WhiteningOut(RunningGameplayFade whiteOut) : Stage
         {
-            /// <inheritdoc/>
-            internal override TimeUpStep Step => TimeUpStep.WhiteningOut;
 
             /// <inheritdoc/>
             internal override PhaseRandomStep RandomStep => PhaseRandomStep.RuntimeOwned;
@@ -130,7 +122,7 @@ internal sealed class TimeUpGameSequence(FrontendSession session, GameplayGamePh
         }
 
         /// <summary>The whitened screen fades to black.</summary>
-        internal sealed class FadingToBlack : Stage
+        internal sealed partial class FadingToBlack : Stage
         {
             /// <summary>Only <see cref="Instance"/> is made.</summary>
             private FadingToBlack()
@@ -139,9 +131,6 @@ internal sealed class TimeUpGameSequence(FrontendSession session, GameplayGamePh
 
             /// <summary>The one fade to black.</summary>
             internal static FadingToBlack Instance { get; } = new();
-
-            /// <inheritdoc/>
-            internal override TimeUpStep Step => TimeUpStep.FadingToBlack;
 
             /// <inheritdoc/>
             internal override PhaseRandomStep RandomStep => PhaseRandomStep.LiquidWaveAndStatueDescentThenAdvance;

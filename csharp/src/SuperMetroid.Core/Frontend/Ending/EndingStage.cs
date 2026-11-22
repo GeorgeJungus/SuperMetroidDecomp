@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>What every ending scene draws on: brightness, the turning-floor view, colours, the shared sprites and stars, and the artwork they share.</summary>
 [RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
-internal sealed class EndingStage
+internal sealed partial class EndingStage
 {
     /// <summary>Saved clear-time hours, as the game clock or the configured override supplies them, used to select the post-credits reward.</summary>
     private readonly int gameTimeHours;
@@ -104,29 +104,23 @@ internal sealed class EndingStage
     /// shows that scene's own backdrop behind every layer; a load within a scene restores some of its colours.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The load is not one the ending makes.</exception>
-    internal void LoadColours(EndingColourLoad load)
+    internal void LoadColours(EndingColourLoad load) => ColourLoads[load](screen.Colours, Backdrops);
+
+    /// <summary>
+    /// What each colour load does: a scene's whole screen of colours starts the scene with its backdrop, and a load within a
+    /// scene restores some of its colours, showing no backdrop of its own.
+    /// </summary>
+    private static IdentityTable<EndingColourLoad, Action<EndingColours, EndingBackdrops>> ColourLoads => field ??= new(new Dictionary<EndingColourLoad, Action<EndingColours, EndingBackdrops>>
     {
-        switch (load)
-        {
-            case EndingColourLoad.Escape:
-                screen.Colours.StartScene(load, Backdrops.Escape);
-                return;
-            case EndingColourLoad.Explosion:
-                screen.Colours.StartScene(load, Backdrops.Explosion);
-                return;
-            case EndingColourLoad.Credits:
-                screen.Colours.StartScene(load, Backdrops.Credits);
-                return;
-            case EndingColourLoad.PostCredits:
-                screen.Colours.StartScene(load, Backdrops.PostCredits);
-                return;
-            case EndingColourLoad.ExplosionBackgrounds or EndingColourLoad.FinalGunship or EndingColourLoad.RestoredShot or EndingColourLoad.LogoInitial:
-                screen.Colours.Restore(load);
-                return;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(load), load, "Undefined ending colour load.");
-        }
-    }
+        [EndingColourLoad.Escape] = static (colours, backdrops) => colours.StartScene(EndingColourLoad.Escape, backdrops.Escape),
+        [EndingColourLoad.Explosion] = static (colours, backdrops) => colours.StartScene(EndingColourLoad.Explosion, backdrops.Explosion),
+        [EndingColourLoad.Credits] = static (colours, backdrops) => colours.StartScene(EndingColourLoad.Credits, backdrops.Credits),
+        [EndingColourLoad.PostCredits] = static (colours, backdrops) => colours.StartScene(EndingColourLoad.PostCredits, backdrops.PostCredits),
+        [EndingColourLoad.ExplosionBackgrounds] = static (colours, _) => colours.Restore(EndingColourLoad.ExplosionBackgrounds),
+        [EndingColourLoad.FinalGunship] = static (colours, _) => colours.Restore(EndingColourLoad.FinalGunship),
+        [EndingColourLoad.RestoredShot] = static (colours, _) => colours.Restore(EndingColourLoad.RestoredShot),
+        [EndingColourLoad.LogoInitial] = static (colours, _) => colours.Restore(EndingColourLoad.LogoInitial),
+    });
 
 
     /// <summary>Whether the exploding planet's actor is still shown.</summary>

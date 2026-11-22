@@ -55,7 +55,7 @@ internal static class DoorTransitionAutosaveVerification
             using var saveRamHost = new NativeHandleSaveRamHost();
             game.SavesChanged += saveRamHost.Persist;
             var identity = GameContentIdentity.Create(new string('A', 64), new string('B', 64), new string('C', 64),
-                typeof(SuperMetroidGame).Module.ModuleVersionId);
+                BuildIdentity.Version);
             var store = DebuggerSaveStateStore.ForInstalledGame(directory, null, identity,
                 new SuperMetroid.Diagnostics.Sessions.InstalledSessionContent(RepositoryInstallation.Artwork, assets));
             string storeDirectory = (Path.GetDirectoryName(store.GetSlotPath(0)) ?? throw new InvalidOperationException("Verification requires Path.GetDirectoryName(store.GetSlotPath(0))."));
@@ -147,7 +147,7 @@ internal static class DoorTransitionAutosaveVerification
                         store.WaitForPendingWrites();
                         count++;
                         AssertEqual(SuperMetroidGameState.DoorTransition, before, "capture comes from door phase");
-                        AssertEqual(DoorTransitionPhase.Complete, game.DoorTransitionPhaseForVerification, "capture waits for complete fade");
+                        AssertEqual(new DoorTransitionPhase.Complete(), game.DoorTransitionPhaseForVerification, "capture waits for complete fade");
                     }
                     if (game.GameState == SuperMetroidGameState.MainGameplay) return count;
                     if (!File.Exists(autoPath)) AssertEqual(0, count, "no save in incomplete destination");
@@ -166,8 +166,9 @@ internal static class DoorTransitionAutosaveVerification
                 samus.Position = samus.Position.WithWhole(new((ushort)(x * 16 + 8), (ushort)(y * 16 + 8)));
                 SamusPoseMetadata.RefreshCollisionRadii(samus); SamusPresentation.InitializeAnimation(samus);
                 runtime.MeetDoorBlock(block, samus.Pose.ForRoomCollision());
-                global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
-                game.Session.Enter(DoorTransitionStep.EnteringDoor);
+                game.Session.LastAudioRoomState = (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State);
+                // The game enters the transition through the door Samus's collision entered, as it does when she reaches it.
+                game.Session.EnterDoor(runtime.EnteredDoor ?? throw new InvalidOperationException("Samus's collision entered no door."));
             }
             // The door block leading from a source room to a destination, found in the room's cartridge level the first
             // time that door is asked for (#1532): a repeated door reuses it instead of loading the room once more to

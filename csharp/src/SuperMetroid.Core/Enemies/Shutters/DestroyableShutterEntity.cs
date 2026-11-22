@@ -11,15 +11,31 @@ namespace SuperMetroid.Core.Enemies.Shutters;
 /// <param name="place">The place the shutter occupies.</param>
 /// <param name="common">The shared participation.</param>
 /// <param name="settings">What the shutter's population entry tells its species.</param>
-internal sealed class DestroyableShutterEntity(ShuttersBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
-    ShutterSpawnSettings settings)
-    : VerticalShutterEntity(species, occupant, place, common, settings, ShutterSegment.FullyGrown), IEnemyInitialization
+/// <param name="state">What the enemy's setup built, which its base holds (#2554).</param>
+internal sealed partial class DestroyableShutterEntity(ShuttersBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+    ShutterSpawnSettings settings, VerticalShutterEnemyState state)
+    : VerticalShutterEntity(species, occupant, place, common, settings, state), IEnemyInitialization
 {
+    /// <summary>
+    /// Builds the enemy, running its setup as the game builds it (#2554). A restore of the game's state builds it through the
+    /// primary constructor from what it holds, so the setup never runs again.
+    /// </summary>
+    /// <param name="species">The Shutters species owner.</param>
+    /// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+    /// <param name="place">The place the shutter occupies.</param>
+    /// <param name="common">The shared participation.</param>
+    /// <param name="settings">What the shutter's population entry tells its species.</param>
+    internal DestroyableShutterEntity(ShuttersBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+        ShutterSpawnSettings settings)
+        : this(species, occupant, place, common, settings, ShuttersBehavior.InitializeVerticalShutter(settings, place, ShutterSegment.FullyGrown))
+    {
+    }
+
     /// <summary>The shutter's own shot reaction, built once for this shutter.</summary>
-    private EnemyShotReaction OwnShot => field ??= Species.DestroyableShutterShotReaction(Settings, State);
+    private EnemyShotReaction OwnShot => field ??= ShuttersBehavior.DestroyableShutterShotReaction(this);
 
     /// <summary>The shutter's own stages around common bomb damage, built once for this shutter.</summary>
-    private EnemyBombReaction OwnBomb => field ??= Species.DestroyableShutterBombReaction(Settings, State);
+    private EnemyBombReaction OwnBomb => field ??= ShuttersBehavior.DestroyableShutterBombReaction(this);
 
     /// <summary>Keeps the shutter, set up as vertical shutters are as it was built, among the shutters the escape's flash shows on (#2380).</summary>
     public void Initialize() => Species.KeepDestroyableShutter(this);

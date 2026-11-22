@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Audio;
 /// game's sound libraries meet their cartridge numbering.
 /// </summary>
 [EncodingOwner("library numbers of the sound driver's three sound libraries")]
-internal static class SoundLibraryNumbers
+internal static partial class SoundLibraryNumbers
 {
     /// <summary>Each library's number.</summary>
     private static readonly FrozenDictionary<SoundEffectLibrary, int> Numbers = new Dictionary<SoundEffectLibrary, int>
@@ -37,9 +37,4 @@ internal static class SoundLibraryNumbers
     internal static int Number(SoundEffectLibrary library) => Numbers.TryGetValue(library, out int number)
         ? number
         : throw new ArgumentOutOfRangeException(nameof(library), library, "Unknown sound-effect library.");
-
-
-    /// <summary>The library whose state the sound driver keeps at zero-based <paramref name="index"/>.</summary>
-    /// <exception cref="InvalidDataException">No library is kept there.</exception>
-    internal static SoundEffectLibrary FromDriverIndex(int index) => Decode(index + 1);
 }

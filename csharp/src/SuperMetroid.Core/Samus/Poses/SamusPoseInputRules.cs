@@ -6,7 +6,7 @@ using static SuperMetroid.Core.Samus.Poses.SamusPoseTransitionSetup;
 namespace SuperMetroid.Core.Samus.Poses;
 
 /// <summary>Ordered pose-input decisions; the first satisfied chord wins, and each names the setup that installs its pose.</summary>
-internal static class SamusPoseInputRules
+internal static partial class SamusPoseInputRules
 {
     /// <summary>Selects the first satisfied input chord in <paramref name="inputList"/>, in the order the list authors them.</summary>
     internal static SamusPoseInputMatch Match(SamusPoseInputList inputList, GameplayAction held, GameplayAction newlyPressed) =>
@@ -663,11 +663,11 @@ internal static class SamusPoseInputRules
     internal static SamusPoseInputMatch MatchShinesparkWindupRight(GameplayAction held)
     {
         if (Has(held, Jump | Up))
-            return Accept(SamusPoseId.ShinesparkVerticalRightPose, AimShinespark);
+            return Accept(SamusPoseId.ShinesparkVerticalRightPose, AimShinesparkVertical);
         if (Has(held, AimUp | Jump))
-            return Accept(SamusPoseId.ShinesparkDiagonalRightPose, AimShinespark);
+            return Accept(SamusPoseId.ShinesparkDiagonalRightPose, AimShinesparkDiagonal);
         if (Has(held, Jump | Right))
-            return Accept(SamusPoseId.ShinesparkHorizontalRightPose, AimShinespark);
+            return Accept(SamusPoseId.ShinesparkHorizontalRightPose, AimShinesparkHorizontal);
         return SamusPoseInputMatch.Exhausted;
     }
 

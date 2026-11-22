@@ -11,8 +11,9 @@ namespace SuperMetroid.Core.Enemies.Powamp;
 
 /// <summary>The Powamp species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampSpawnSettings>
+internal sealed partial class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Powamp];
 
@@ -47,6 +48,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
         _places = places;
         _collision = collision;
         _deathsAndDrops = deathsAndDrops;
+        Spike = new(FlyPowampSpike, shot: StartsSpikeDelete);
     }
 
     /// <summary>
@@ -70,7 +72,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
             Spawn = place.Position.Whole,
             Contact = Ensure.NotNull(settings).Contact,
         };
-        StartPowampBalloonAnimation(place, balloon, PowampSegment.BalloonDeflated);
+        StartPowampBalloonAnimation(place, balloon, PowampMotionDefinitions.Deflated);
         return balloon;
     }
 
@@ -81,54 +83,32 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
         PrepareToAnimate(place);
         var state = new PowampBodyState(PowampAction.DeflatedResting);
         state.ActionTimer = UpdateCountdown.For(PowampMotionDefinitions.RestDuration);
-        state.Playback = StartPowampAnimation(place, PowampSegment.BodySlow);
+        state.Playback = StartPowampAnimation(place, PowampBodySegment.BodySlow);
         return state;
     }
+
+    /// <summary>What <see cref="RunPowampMain"/> does for each <see cref="PowampAction"/> member, each member's own arm.</summary>
+    private IdentityTable<PowampAction, Action<RoomEnemyOccupant, RoomEnemyPlace, PowampBodyState, RoomLevelData, SamusState, PowampBalloon, PowampBalloonEntity>> RunPowampMainForPowampAction => field ??= new(new Dictionary<PowampAction, Action<RoomEnemyOccupant, RoomEnemyPlace, PowampBodyState, RoomLevelData, SamusState, PowampBalloon, PowampBalloonEntity>>
+    {
+        [PowampAction.DeflatedResting] = (_, place, state, level, samus, balloon, _) => RunPowampDeflatedResting(place, state, balloon),
+        [PowampAction.Inflating] = (_, place, state, level, samus, balloon, _) => RunPowampInflating(place, state, balloon),
+        [PowampAction.InflatedRiseToTargetHeight] = (_, place, state, level, samus, balloon, balloonEntity) => RunPowampRise(place, state, balloon, balloonEntity.Settings, level, hold: PowampHold.Free),
+        [PowampAction.InflatedFinishWiggle] = (_, place, state, level, samus, balloon, _) => RunPowampFinishWiggle(place, state, balloon, level, hold: PowampHold.Free),
+        [PowampAction.GrappledRiseToTargetHeight] = (_, place, state, level, samus, balloon, balloonEntity) => RunPowampRise(place, state, balloon, balloonEntity.Settings, level, hold: PowampHold.Grappled),
+        [PowampAction.GrappledFinishWiggle] = (_, place, state, level, samus, balloon, _) => RunPowampFinishWiggle(place, state, balloon, level, hold: PowampHold.Grappled),
+        [PowampAction.GrappledResting] = (_, place, state, level, samus, balloon, _) => RunPowampGrappledResting(place, state, balloon),
+        [PowampAction.Deflating] = (_, place, state, level, samus, balloon, _) => RunPowampDeflating(place, state, balloon),
+        [PowampAction.DeflatedSinking] = (_, place, state, level, samus, balloon, _) => RunPowampSinking(place, state, balloon, level),
+        [PowampAction.FatalDamage] = (_, place, state, level, samus, balloon, _) => BeginPowampDeathSequence(place, state, balloon),
+        [PowampAction.DeathSequence] = (occupant, place, state, level, samus, balloon, _) => RunPowampDeathSequence(occupant, place, state, balloon, samus),
+    });
 
     /// <summary>Runs every action of a Powamp's body; the balloon has none, its body moves it.</summary>
     internal void RunPowampMain(RoomEnemyOccupant occupant, RoomEnemyPlace place, PowampBodyState state, PowampBalloonEntity balloonEntity,
         RoomLevelData level, SamusState samus)
     {
         PowampBalloon balloon = BalloonOf(balloonEntity);
-        switch (state.Action)
-        {
-            case PowampAction.DeflatedResting:
-                RunPowampDeflatedResting(place, state, balloon);
-                return;
-            case PowampAction.Inflating:
-                RunPowampInflating(place, state, balloon);
-                return;
-            case PowampAction.InflatedRiseToTargetHeight:
-                RunPowampRise(place, state, balloon, balloonEntity.Settings, level, hold: PowampHold.Free);
-                return;
-            case PowampAction.InflatedFinishWiggle:
-                RunPowampFinishWiggle(place, state, balloon, level, hold: PowampHold.Free);
-                return;
-            case PowampAction.GrappledRiseToTargetHeight:
-                RunPowampRise(place, state, balloon, balloonEntity.Settings, level, hold: PowampHold.Grappled);
-                return;
-            case PowampAction.GrappledFinishWiggle:
-                RunPowampFinishWiggle(place, state, balloon, level, hold: PowampHold.Grappled);
-                return;
-            case PowampAction.GrappledResting:
-                RunPowampGrappledResting(place, state, balloon);
-                return;
-            case PowampAction.Deflating:
-                RunPowampDeflating(place, state, balloon);
-                return;
-            case PowampAction.DeflatedSinking:
-                RunPowampSinking(place, state, balloon, level);
-                return;
-            case PowampAction.FatalDamage:
-                BeginPowampDeathSequence(place, state, balloon);
-                return;
-            case PowampAction.DeathSequence:
-                RunPowampDeathSequence(occupant, place, state, balloon, samus);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Powamp body has no behaviour for action {state.Action}.");
-        }
+        RunPowampMainForPowampAction[state.Action](occupant, place, state, level, samus, balloon, balloonEntity);
     }
 
     /// <summary>Counts down the deflated rest and starts balloon inflation.</summary>
@@ -139,7 +119,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     {
         if (TickPowampTimer(state))
         {
-            StartPowampBalloonAnimation(balloon.Place, balloon.State, PowampSegment.BalloonInflatingFromDeflated);
+            StartPowampBalloonAnimation(balloon.Place, balloon.State, PowampMotionDefinitions.InflatingFromDeflated);
             state.Action = PowampAction.Inflating;
             state.ActionTimer = UpdateCountdown.For(PowampMotionDefinitions.InflationDuration);
         }
@@ -156,7 +136,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
         {
             state.Action = PowampAction.InflatedRiseToTargetHeight;
             state.YVelocity = PowampMotionDefinitions.RiseVelocity;
-            state.Playback = StartPowampAnimation(body, PowampSegment.BodyFast);
+            state.Playback = StartPowampAnimation(body, PowampBodySegment.BodyFast);
         }
         AlignPowampBalloonY(body, balloon);
     }
@@ -285,7 +265,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
             body.Position = body.Position.WithWholeY(balloon.State.Spawn.Y);
             state.Action = PowampAction.DeflatedResting;
             state.ActionTimer = UpdateCountdown.For(PowampMotionDefinitions.RestDuration);
-            state.Playback = StartPowampAnimation(body, PowampSegment.BodySlow);
+            state.Playback = StartPowampAnimation(body, PowampBodySegment.BodySlow);
         }
         AlignPowampBalloonY(body, balloon);
     }
@@ -300,11 +280,8 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
         if (inflation.Sequence == PowampBalloonSequence.Sinking)
         {
             // A balloon sunk halfway restarts inflating from halfway, and one sunk deflated restarts inflating from
-            // deflated; one still full keeps sinking. A sinking balloon that has not shown its first pose is refused:
-            // it has no pose to restart from.
-            if (inflation.PosesShown == 0)
-                throw new InvalidDataException("Powamp death saw a sinking balloon that had shown none of its poses.");
-            if (PowampMotionDefinitions.SunkBalloonRestarts.TryGetValue(inflation.Pose, out PowampSegment restart))
+            // deflated; one still full keeps sinking.
+            if (PowampMotionDefinitions.SunkBalloonRestarts.TryGetValue(inflation.Pose, out PowampBalloonStart? restart))
                 StartPowampBalloonAnimation(balloon.Place, balloon.State, restart);
         }
 
@@ -359,7 +336,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     }
 
     /// <summary>Copies common shot/freeze presentation from the body to its balloon.</summary>
-    private static void ResolvePowampShotAfterCommon(RoomEnemyPlace body, PowampBodyState powampBodyState, RoomEnemyPlace balloon)
+    internal static void ResolvePowampShotAfterCommon(RoomEnemyPlace body, PowampBodyState powampBodyState, RoomEnemyPlace balloon)
     {
         if (body.IsFrozen)
         {
@@ -403,7 +380,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     /// Positions the balloon above the body at its pose's height: the latest pose it has shown, or before its first pose
     /// shows, its sequence's first pose.
     /// </summary>
-    private static void AlignPowampBalloonY(RoomEnemyPlace body, PowampBalloon balloon) =>
+    internal static void AlignPowampBalloonY(RoomEnemyPlace body, PowampBalloon balloon) =>
         balloon.Place.Position = balloon.Place.Position.WithWholeY(
             body.Position.Y.Whole + PowampMotion.BalloonHeight(balloon.State.Inflation.Pose));
 
@@ -412,7 +389,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     {
         state.Action = PowampAction.Deflating;
         state.ActionTimer = UpdateCountdown.For(PowampMotionDefinitions.InflationDuration);
-        StartPowampBalloonAnimation(balloon.Place, balloon.State, PowampSegment.BalloonStartSinking);
+        StartPowampBalloonAnimation(balloon.Place, balloon.State, PowampMotionDefinitions.StartSinking);
     }
 
     /// <summary>Counts one update of the body's action off its timer; true on the update it runs out.</summary>
@@ -421,20 +398,18 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
         return state.ActionTimer.StepEnds();
     }
 
-    /// <summary>The playback of <paramref name="segment"/>'s animation, restarted on the next animation pass.</summary>
-    private static AnimationPlayback<PowampSegment> StartPowampAnimation(RoomEnemyPlace place, PowampSegment segment) =>
-        EnemyAnimationPlayback.Start(place, PowampAnimations.StartingWith(segment));
+    /// <summary>The playback of the body's <paramref name="segment"/> animation, restarted on the next animation pass.</summary>
+    private static AnimationPlayback<PowampBodySegment> StartPowampAnimation(RoomEnemyPlace place, PowampBodySegment segment) =>
+        EnemyAnimationPlayback.Start(place, PowampAnimations.BodyStartingAt[segment]);
 
     /// <summary>
-    /// Restarts the balloon's animation at <paramref name="segment"/> on the next animation pass, and its sequence where
-    /// that animation starts it (#1845).
+    /// Restarts the balloon's animation at <paramref name="start"/>'s segment on the next animation pass, and its sequence
+    /// where that start puts it (#1845).
     /// </summary>
-    private static void StartPowampBalloonAnimation(RoomEnemyPlace balloon, PowampBalloonState state, PowampSegment segment)
+    internal static void StartPowampBalloonAnimation(RoomEnemyPlace balloon, PowampBalloonState state, PowampBalloonStart start)
     {
-        state.Playback = StartPowampAnimation(balloon, segment);
-        state.Inflation = PowampMotionDefinitions.BalloonAnimationStarts.TryGetValue(segment, out PowampBalloonInflation start)
-            ? start
-            : throw new InvalidOperationException($"Powamp balloon started body animation {segment}.");
+        state.Playback = EnemyAnimationPlayback.Start(balloon, PowampAnimations.BalloonStartingAt[start.Segment]);
+        state.Inflation = start.Inflation;
     }
 
     /// <summary>
@@ -448,30 +423,29 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
             : throw new InvalidDataException($"Powamp body place {body.Ordinal} is not preceded by its balloon half.");
 
     /// <summary>The balloon a body holds: its place, the state it holds and its occupant.</summary>
-    private static PowampBalloon BalloonOf(PowampBalloonEntity balloon) => new(balloon.Place, balloon.State, balloon.Occupant);
+    private static PowampBalloon BalloonOf(PowampBalloonEntity balloon) => new(balloon.Place, balloon.State);
 
     /// <summary>Routes bomb hits on a body through common shot logic and mirrors damage state to its balloon.</summary>
-    /// <param name="bodyState">The state of the body the reaction is built for.</param>
-    /// <param name="balloon">The balloon the body holds.</param>
-    internal static EnemyBombReaction PowampBodyBombReaction(PowampBodyState bodyState, RoomEnemyPlace balloon) => new()
+    /// <param name="body">The body the reaction is built for, whose own method carries the hit on to its balloon.</param>
+    internal static EnemyBombReaction PowampBodyBombReaction(PowampBodyEntity body) => new()
     {
         RunsGenericDeath = false,
         // Powamp's shot reaction runs the common damage without the hit burst.
         ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
-        AfterCommon = c => ResolvePowampShotAfterCommon(c.Enemy, bodyState, balloon),
+        AfterCommon = Ensure.NotNull(body).CarryShotOnToBalloon,
     };
 
     /// <summary>
     /// Routes bomb hits on a balloon through common shot logic and the Powamp's reaction to a shot as the balloon runs it
     /// (<see cref="ResolvePowampBalloonShotAfterCommon"/>).
     /// </summary>
-    /// <param name="balloonState">The state of the balloon the reaction is built for.</param>
-    internal EnemyBombReaction PowampBalloonBombReaction(PowampBalloonState balloonState) => new()
+    /// <param name="balloon">The balloon the reaction is built for, whose own method carries the hit on.</param>
+    internal static EnemyBombReaction PowampBalloonBombReaction(PowampBalloonEntity balloon) => new()
     {
         RunsGenericDeath = false,
         // Powamp's shot reaction runs the common damage without the hit burst.
         ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
-        AfterCommon = c => ResolvePowampBalloonShotAfterCommon(c.Enemy, balloonState),
+        AfterCommon = Ensure.NotNull(balloon).CarryShotOnBefore,
     };
 
     /// <summary>
@@ -481,7 +455,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     /// is the body's AI's, which a balloon has none of. Every room's balloons refuse contact from their setup, so their own
     /// reaction to a shot ends before its damage.
     /// </summary>
-    private void ResolvePowampBalloonShotAfterCommon(RoomEnemyPlace balloon, PowampBalloonState balloonState)
+    internal void ResolvePowampBalloonShotAfterCommon(RoomEnemyPlace balloon, PowampBalloonState balloonState)
     {
         RoomEnemyPlace before = _places.PlacesBefore(balloon)(1);
         if ((balloon.AiStates & EnemyAiStates.Frozen) != EnemyAiStates.None)
@@ -502,72 +476,67 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     /// A Powamp spike (#1760): it flies outward, accelerating, with room collision. A shot spike runs the same private
     /// delete animation its definition names as its shot animation.
     /// </summary>
-    private StatefulSingleMotionProjectileBehavior<PowampSpikeState> Spike => field ??= new(
-        context => FlyPowampSpike(context.Projectile, context.Level),
-        shot: () => new PowampSpikeAnimation(PowampSpikeSegment.Delete));
+    internal StatefulSingleMotionProjectileBehavior<PowampSpikeState> Spike { get; }
+
+    /// <summary>Moves a Powamp spike (<see cref="Spike"/>).</summary>
+    private void FlyPowampSpike(EnemyProjectileMotionContext context) => FlyPowampSpike(context.Projectile, context.Level);
+
+    /// <summary>The private delete animation a shot starts on a spike.</summary>
+    private static PowampSpikeAnimation StartsSpikeDelete() => new PowampSpikeAnimation(PowampSpikeSegment.Delete);
 
     /// <summary>Advances the body's pulse.</summary>
     internal static void AdvancePowampBodyTypedAnimation(RoomEnemyPlace place, PowampBodyState powampBodyState) =>
-        EnemyAnimationPlayback.Advance(place, powampBodyState, PowampAnimations.Segments,
-            static (PowampBodyState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => RaisesNoCues(cue));
+        EnemyAnimationPlayback.AdvanceSilently(place, powampBodyState, PowampAnimations.BodySegments,
+            static (PowampBodyState state) => state.Playback, static (state, playback) => state.Playback = playback);
 
     /// <summary>Advances the balloon's inflate or sink animation and the poses it shows.</summary>
     internal static void AdvancePowampBalloonTypedAnimation(RoomEnemyPlace place, PowampBalloonState balloon)
     {
         if (!place.AnimationClock.Expire())
             return;
-        AnimationPlayback<PowampSegment> playback = balloon.Playback;
-        // Every frame of the balloon's animations is one of its poses, so each frame shown records the next pose.
-        EnemyAnimationPlayback.Play(place, PowampAnimations.Segments, ref playback, pose =>
+        AnimationPlayback<PowampBalloonSegment> playback = balloon.Playback;
+        // Every frame of the balloon's animations is one of its poses, so each frame shown is the pose it stands at.
+        EnemyAnimationPlayback.PlaySilently(place, PowampAnimations.BalloonSegments, ref playback, pose =>
         {
-            balloon.Inflation = balloon.Inflation.AfterShowingPose();
-            return pose;
-        }, static cue => RaisesNoCues(cue));
+            balloon.Inflation = balloon.Inflation with { Pose = pose };
+            return PowampAnimations.BalloonFrames[pose];
+        });
         balloon.Playback = playback;
     }
 
-    /// <summary>Rejects a cue: no Powamp animation raises one.</summary>
-    private static AnimationContinuation<PowampSegment>? RaisesNoCues(NoAnimationCue cue) =>
-        throw new InvalidOperationException($"Powamp's cue-free animation raised {cue}.");
-
     /// <summary>Propagates power-bomb reaction state from the body to its balloon.</summary>
-    /// <param name="balloon">The balloon the body holds.</param>
-    internal static EnemyPowerBombReaction PowampBodyPowerBombReaction(RoomEnemyPlace balloon) => new()
+    /// <param name="body">The body the reaction is built for, whose own method carries the blast on to its balloon.</param>
+    internal static EnemyPowerBombReaction PowampBodyPowerBombReaction(PowampBodyEntity body) => new()
     {
-        AfterCommon = c => EnemyPartnerHits.CarryOnto(c.Enemy, balloon),
+        AfterCommon = Ensure.NotNull(body).CarryPowerBombOnToBalloon,
     };
 
     /// <summary>The balloon's Power Bomb reaction: the blast's damage alone, its body carrying a hit on to it.</summary>
     internal EnemyPowerBombReaction PowampBalloonPowerBombReaction => field ??= new();
 
     /// <summary>Skips later shots once fatal damage begins and mirrors surviving body presentation to the balloon.</summary>
-    /// <param name="powampSpawnSettings">What the enemy's population entry tells its species.</param>
-    /// <param name="bodyState">The state the body holds.</param>
-    /// <param name="balloon">The balloon the body holds.</param>
-    internal static EnemyShotReaction PowampBodyShotReaction(PowampSpawnSettings powampSpawnSettings, PowampBodyState bodyState,
-        RoomEnemyPlace balloon) =>
-        ShotReactionSkipping(place => BodyRefusesContact(powampSpawnSettings, bodyState),
-            c => ResolvePowampShotAfterCommon(c.Enemy, bodyState, balloon));
+    /// <param name="body">The body the reaction is built for, whose own methods say whether it refuses shots and carry a hit on to its balloon.</param>
+    internal static EnemyShotReaction PowampBodyShotReaction(PowampBodyEntity body) =>
+        ShotReactionSkipping(Ensure.NotNull(body).RefusesContact, body.CarryShotOnToBalloon);
 
     /// <summary>The Powamp's shot reaction as the balloon takes it, skipped while the balloon refuses contact.</summary>
-    /// <param name="balloonState">The state of the balloon that was shot.</param>
-    internal EnemyShotReaction PowampBalloonShotReaction(PowampBalloonState balloonState) =>
-        ShotReactionSkipping(_ => balloonState.Contact == PowampContact.Refuses, c => ResolvePowampBalloonShotAfterCommon(c.Enemy, balloonState));
+    /// <param name="balloon">The balloon the reaction is built for, whose own methods say whether it refuses shots and carry a hit on.</param>
+    internal static EnemyShotReaction PowampBalloonShotReaction(PowampBalloonEntity balloon) =>
+        ShotReactionSkipping(Ensure.NotNull(balloon).RefusesContact, balloon.CarryShotOnBefore);
 
     /// <summary>Whether a half's placement refuses Samus's touch and shots (#2474), as a grappled balloon's does.</summary>
-    private static bool PlacementRefusesContact(PowampSpawnSettings powampSpawnSettings) =>
+    internal static bool PlacementRefusesContact(PowampSpawnSettings powampSpawnSettings) =>
         powampSpawnSettings.Contact == PowampContact.Refuses;
 
     /// <summary>Whether the body refuses Samus's touch and shots: its placement refuses them, or it is dying (#2474).</summary>
-    private static bool BodyRefusesContact(PowampSpawnSettings powampSpawnSettings, PowampBodyState powampBodyState) =>
+    internal static bool BodyRefusesContact(PowampSpawnSettings powampSpawnSettings, PowampBodyState powampBodyState) =>
         PlacementRefusesContact(powampSpawnSettings) || powampBodyState.IsDying;
 
     /// <summary>
     /// The Powamp's shot reaction for a half that refuses shots while <paramref name="refusesContact"/> says so, a body
     /// carrying the hit on to its balloon (<paramref name="afterCommon"/>).
     /// </summary>
-    private static EnemyShotReaction ShotReactionSkipping(Func<RoomEnemyPlace, bool> refusesContact, Action<EnemyShotContext> afterCommon) => new()
+    private static EnemyShotReaction ShotReactionSkipping(Func<RoomEnemyPlace, bool> refusesContact, Action<EnemyShotHitContext> afterCommon) => new()
     {
         // A lethal shot starts the Powamp's death delay, during which later shots pass through it, neither spent
         // nor exploding, while the body visibly deflates; it dies in its own way, not in the usual burst.
@@ -601,17 +570,16 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     /// <param name="occupant">The enemy holding <paramref name="body"/>.</param>
     /// <param name="body">The Powamp firing them.</param>
     /// <param name="look">The colours the spikes are drawn in.</param>
-    private void SpawnPowampSpikeBurst(RoomEnemyOccupant occupant, RoomEnemyPlace body, PictureShading look)
+    internal void SpawnPowampSpikeBurst(RoomEnemyOccupant occupant, RoomEnemyPlace body, PictureShading look)
     {
         // The spikes fire in their authored order, each taking the last free enemy-projectile place afresh.
         foreach (CompassDirection direction in PowampMotionDefinitions.SpikeFiringOrder)
         {
-            EnemyProjectile? spike = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.PowampSpike, Spike, SpriteGraphics.SpawnedBy(occupant, body.Shading).In(look));
+            EnemyProjectile? spike = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.PowampSpike, Spike, SpriteGraphics.SpawnedBy(occupant, body.Shading).In(look), new PowampSpikeAnimation(PowampSpikeSegment.Flying));
             if (spike is null)
                 return;
 
             // The spike starts as its definition has it, with its animation, size and damage, still, at the Powamp.
-            spike.StartAnimation(new PowampSpikeAnimation(PowampSpikeSegment.Flying));
             spike.Position = FixedPosition<RoomPixels>.FromWhole(body.Position.Whole);
             spike.Velocity = new(SignedEightEight.Zero, SignedEightEight.Zero);
             Spike.States.Start(spike, new PowampSpikeState(direction));
@@ -619,7 +587,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     }
 
     /// <summary>Flies the Powamp spike for one update.</summary>
-    internal void FlyPowampSpike(
+    private void FlyPowampSpike(
         EnemyProjectile spike,
         RoomLevelData level)
     {
@@ -639,7 +607,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemySpawnFactory<PowampS
     }
 
     /// <summary>Marks a spike for its deletion animation after its movement phase ends.</summary>
-    private static void BeginPowampSpikeDeletion(EnemyProjectile spike)
+    internal static void BeginPowampSpikeDeletion(EnemyProjectile spike)
     {
         // The animation deletes the spike as its first step, which the animation pass carries out later in this same
         // update.

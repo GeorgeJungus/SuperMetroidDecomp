@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>The wall turrets' firing cadence during Draygon's fight.</summary>
 [RoomLifetime]
-internal sealed class DraygonTurrets
+internal sealed partial class DraygonTurrets
 {
     /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
     private readonly EnemyRoomBinding _room;
@@ -50,7 +50,7 @@ internal sealed class DraygonTurrets
     }
 
     /// <summary>Fires a wall turret and runs the wall turret projectile's setup.</summary>
-    private void SpawnDraygonWallTurret(
+    internal void SpawnDraygonWallTurret(
         SamusState samus,
         int random)
     {
@@ -58,11 +58,10 @@ internal sealed class DraygonTurrets
             _disabledCannons.Contains(cannon))
             return;
 
-        EnemyProjectile? turret = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.DraygonWallTurret, _shots.WallTurretShot, graphics: SpriteGraphics.SharedIn(EnemyShades.InProjectileLook));
+        EnemyProjectile? turret = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.DraygonWallTurret, _shots.WallTurretShot, graphics: SpriteGraphics.SharedIn(EnemyShades.InProjectileLook), new DraygonProjectileAnimation(_shots.WallTurretShot, DraygonProjectileSegment.WallTurretBloom));
         if (turret is null)
             return;
 
-        turret.StartAnimation(new DraygonProjectileAnimation(_shots.WallTurretShot, DraygonProjectileSegment.WallTurretBloom));
         turret.Position = FixedPosition<RoomPixels>.FromWhole(DraygonCannonData.FiringOrigins[cannon]);
 
         // The shot flies along the direction from the turret to Samus at the wall turret's speed, its direction on

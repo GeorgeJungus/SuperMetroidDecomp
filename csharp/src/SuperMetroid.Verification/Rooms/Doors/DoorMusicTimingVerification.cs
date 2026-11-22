@@ -52,8 +52,9 @@ internal static class DoorMusicTimingVerification
         SamusPresentation.InitializeAnimation(samus);
         runtime.MeetDoorBlock(runtime.Room.LoadedLevelData.GetCollisionBlock(new(doorX, doorY)), samus.Pose.ForRoomCollision());
         game.AdoptRuntime(runtime);
-        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
-        game.Session.Enter(DoorTransitionStep.EnteringDoor);
+        game.Session.LastAudioRoomState = (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State);
+        // The game enters the transition through the door Samus's collision entered, as it does when she reaches it.
+        game.Session.EnterDoor(runtime.EnteredDoor ?? throw new InvalidOperationException("Samus's collision entered no door."));
         var audio = game.Session.audio;
         audio.AdvanceFrame(default);
         audio.QueueRoomMusic(new RoomMusic(MusicDataSet.LowerCrateria, RoomMusicTrack.Plays(MusicTrack.LowerCrateria)));
@@ -64,7 +65,7 @@ internal static class DoorMusicTimingVerification
         for (int frame = 0; frame < 400; frame++)
         {
             var phase = game.DoorTransitionPhaseForVerification;
-            if (phase == DoorTransitionPhase.WaitForMusicQueue && musicWaitFrame < 0)
+            if (phase is DoorTransitionPhase.Running.WaitForMusicQueue && musicWaitFrame < 0)
                 musicWaitFrame = frame;
             FrontendFrame update = game.Step(0);
             // Bank loads and music-port writes are published in the update the CPU issues them.

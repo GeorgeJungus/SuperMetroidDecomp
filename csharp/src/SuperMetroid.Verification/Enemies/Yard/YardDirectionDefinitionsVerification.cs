@@ -58,11 +58,6 @@ internal static class YardDirectionDefinitionsVerification
                 $"Yard airborne ${source:X6} facing {facing} hiding list");
         }
 
-
-        AssertThrows<InvalidDataException>(
-            () => YardDirections.ForAirborneFacing((HorizontalDirection)2),
-            "Yard invalid airborne facing definition");
-
         var guarded = NewYardDirectionReadGuard(rom);
 
         for (ushort direction = 0; direction < 8; direction++)
@@ -74,10 +69,8 @@ internal static class YardDirectionDefinitionsVerification
             place.Processing = EnemyProcessing.None;
             place.Presence = EnemyPresence.RespawnsIfKilled;
             place.Bind(EnemyDefinitionId.Yard, place.KeptDefinition);
-            YardEnemyBehavior.InitializeYard(place.HeldOccupant().SpawnSettings<YardSpawnSettings>(), place);
-
-            YardEnemyState state = enemies.YardStates[0] ??
-                throw new InvalidDataException("Yard initializer produced no typed state.");
+            // The Yard's setup builds its state.
+            YardEnemyState state = YardEnemyBehavior.InitializeYard(place.HeldOccupant().SpawnSettings<YardSpawnSettings>(), place);
             YardDirectionDefinition initial =
                 YardDirections.ForDirection(SuperMetroid.AssetExtraction.Enemies.YardDirectionCodec.At(direction));
             AssertYardDirectionState(state, initial,
@@ -108,8 +101,7 @@ internal static class YardDirectionDefinitionsVerification
             RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
             place.SetSpawnWords(EnemyDefinitionId.Yard, _ => new SuperMetroid.AssetExtraction.Enemies.PopulationWords(direction, 0, 0, 0, 0));
             place.Bind(EnemyDefinitionId.Yard, place.KeptDefinition);
-            YardEnemyBehavior.InitializeYard(place.HeldOccupant().SpawnSettings<YardSpawnSettings>(), place);
-            YardEnemyState state = (enemies.YardStates[0] ?? throw new InvalidOperationException("Verification requires enemies.YardStates[0]."));
+            YardEnemyState state = YardEnemyBehavior.InitializeYard(place.HeldOccupant().SpawnSettings<YardSpawnSettings>(), place);
             HorizontalDirection facing = state.AirborneFacingDirection;
             YardAirborneAnimationDefinition expected =
                 YardDirections.ForAirborneFacing(facing);
@@ -121,12 +113,9 @@ internal static class YardDirectionDefinitionsVerification
             state.Behavior = YardBehavior.NormalCrawling;
             state.Motion = YardMotion.Crawling;
             state.Crawl = YardDirection.OnFloorMovingLeft;
-            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
-            {
-                Pose = facing == 0
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()).InPose(facing == 0
                     ? SamusPoseId.FacingLeftNormalPose
-                    : SamusPoseId.FacingRightNormalPose,
-            };
+                    : SamusPoseId.FacingRightNormalPose);
             var kickDistance = new SuperMetroid.Core.Compatibility.YardKickTrackingDistance();
             kickDistance.Record(SignedSixteenSixteen.FromParts(1, 32768));
             YardEnemyBehavior.KickYardIntoAir(place, state, samus, kickDistance);

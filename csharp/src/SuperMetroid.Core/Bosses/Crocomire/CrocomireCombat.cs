@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Bosses.Crocomire;
 
 /// <summary>Crocomire's hitboxes, touch, projectiles and hurt flash, and what Samus's weapons do to it.</summary>
 [RoomLifetime]
-internal sealed class CrocomireCombat
+internal sealed partial class CrocomireCombat
 {
     /// <summary>Spawns Crocomire's attacks, dust, smoke, and post-death drops.</summary>
     private readonly EnemyProjectileEngine _projectiles;
@@ -17,10 +17,6 @@ internal sealed class CrocomireCombat
     private readonly EnemyFrameContext _frameContext;
     /// <summary>Resolves Crocomire body and tongue contact with Samus.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>Produces the distributed drops at skeleton collapse.</summary>
-    private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Crocomire's state lookups, body animation start, room objects, dust and random numbers, and the sound and music it last requested.</summary>
-    private readonly CrocomireEncounterAccess _access;
 
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
@@ -29,8 +25,8 @@ internal sealed class CrocomireCombat
         _projectiles = projectiles;
         _frameContext = frameContext;
         _collision = collision;
-        _deathsAndDrops = deathsAndDrops;
-        _access = access;
+        MouthShot = new CrocomireProjectileBehavior(projectiles, deathsAndDrops, access, CrocomireProjectileSegment.Shot);
+        Debris = new CrocomireProjectileBehavior(projectiles, deathsAndDrops, access);
     }
 
     /// <summary>Shows Crocomire's white hurt flash on his body.</summary>
@@ -57,18 +53,17 @@ internal sealed class CrocomireCombat
     /// The mouth's shot (#1760): its spawner starts its animation, and a shot one runs its typed shot animation, whose
     /// drop is allocated with Crocomire's chances before the deletion frees the exploding actor.
     /// </summary>
-    internal CrocomireProjectileBehavior MouthShot => field ??= new CrocomireProjectileBehavior(_projectiles, _deathsAndDrops, _access,
-        CrocomireProjectileSegment.Shot);
+    internal CrocomireProjectileBehavior MouthShot { get; }
 
     /// <summary>The bridge's fragments and the spike wall's pieces (#1760): their spawners start their animations.</summary>
-    internal CrocomireProjectileBehavior Debris => field ??= new CrocomireProjectileBehavior(_projectiles, _deathsAndDrops, _access);
+    internal CrocomireProjectileBehavior Debris { get; }
 
     /// <summary>One of Crocomire's projectiles: the shot's aim and flight, the spike wall's and the bridge's falls, and their cues.</summary>
     /// <param name="projectiles">The enemy projectiles, which raise the dust a landing spike-wall piece leaves.</param>
     /// <param name="deathsAndDrops">The drops a shot mouth shot leaves.</param>
     /// <param name="access">Crocomire's last shot's gradient and his sounds.</param>
     /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
-    internal sealed class CrocomireProjectileBehavior(
+    internal sealed partial class CrocomireProjectileBehavior(
         EnemyProjectileEngine projectiles,
         EnemyDeathsAndDrops deathsAndDrops,
         CrocomireEncounterAccess access,
@@ -93,43 +88,33 @@ internal sealed class CrocomireCombat
             [RoomEnemyProjectileKind.CrocomireSpikeWallPieces] = CrocomireProjectileMotion.SpikeWallCollapsing,
         };
 
+        /// <summary>What <c>Move</c> does for each <see cref="CrocomireProjectileMotion"/> member, each member's own arm.</summary>
+        private IdentityTable<CrocomireProjectileMotion, Action<EnemyProjectileMotionContext>> MoveForCrocomireProjectileMotion => field ??= new(new Dictionary<CrocomireProjectileMotion, Action<EnemyProjectileMotionContext>>
+        {
+            [CrocomireProjectileMotion.ShotAiming] = context => StartCrocomireProjectileFlight(context.Projectile, context.Level),
+            [CrocomireProjectileMotion.ShotFlying] = context => RunCrocomireProjectileFlight(context.Projectile, context.Level),
+            [CrocomireProjectileMotion.SpikeWallCollapsing] = context => RunCrocomireSpikeWallPiece(context.Projectile),
+            [CrocomireProjectileMotion.BridgeFragmentFalling] = context => RunCrocomireBridgeFragment(context.Projectile, context.Level),
+        });
+
         /// <inheritdoc/>
         internal override void Move(EnemyProjectileMotionContext context, CrocomireProjectileMotion motion)
         {
-            switch (motion)
-            {
-                case CrocomireProjectileMotion.ShotAiming:
-                    StartCrocomireProjectileFlight(context.Projectile, context.Level);
-                    break;
-                case CrocomireProjectileMotion.ShotFlying:
-                    RunCrocomireProjectileFlight(context.Projectile, context.Level);
-                    break;
-                case CrocomireProjectileMotion.SpikeWallCollapsing:
-                    RunCrocomireSpikeWallPiece(context.Projectile);
-                    break;
-                case CrocomireProjectileMotion.BridgeFragmentFalling:
-                    RunCrocomireBridgeFragment(context.Projectile, context.Level);
-                    break;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(CrocomireProjectileMotion)} {motion}.");
-            }
+            MoveForCrocomireProjectileMotion[motion](context);
         }
+
+        /// <summary>What <see cref="RunCue"/> does for each <see cref="CrocomireProjectileCue"/> member, each member's own arm.</summary>
+        private IdentityTable<CrocomireProjectileCue, Action<EnemyProjectileCueContext, EnemyProjectile>> RunCueForCrocomireProjectileCue => field ??= new(new Dictionary<CrocomireProjectileCue, Action<EnemyProjectileCueContext, EnemyProjectile>>
+        {
+            [CrocomireProjectileCue.SpawnDrops] = (context, projectile) => deathsAndDrops.SpawnEnemyDropFromDefinition(projectile.Position.Whole, EnemyDefinitionId.Crocomire, context.Samus),
+            [CrocomireProjectileCue.Delete] = (context, projectile) => projectile.Delete(),
+        });
 
         /// <summary>Carries out a cue of the shot's animation: the drop, allocated before the deletion frees the actor, or the deletion.</summary>
         public void RunCue(EnemyProjectileCueContext context, CrocomireProjectileCue cue)
         {
             EnemyProjectile projectile = context.Projectile;
-            switch (cue)
-            {
-                case CrocomireProjectileCue.SpawnDrops:
-                    deathsAndDrops.SpawnEnemyDropFromDefinition(projectile.Position.Whole, EnemyDefinitionId.Crocomire, context.Samus);
-                    return;
-                case CrocomireProjectileCue.Delete:
-                    projectile.Delete();
-                    return;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(CrocomireProjectileCue)} {cue}.");
-            }
+            RunCueForCrocomireProjectileCue[cue](context, projectile);
         }
 
         /// <summary>Runs the one-frame vector setup.</summary>
@@ -186,35 +171,31 @@ internal sealed class CrocomireCombat
         }
     }
 
-    /// <summary>Routes power-bomb hits on <paramref name="body"/> to his encounter's authored reaction.</summary>
-    /// <param name="body">His body, whose encounter the reaction acts on.</param>
-    internal static EnemyPowerBombReaction CrocomirePowerBombReactionOf(CrocomireBodyEntity body)
-    {
-        Ensure.NotNull(body);
-        return new()
-        {
-            ReplacesCommon = c => ResolveCrocomirePowerBombReaction(c.Enemy, body.Encounter),
-        };
-    }
+    /// <summary>
+    /// Routes a power-bomb hit on his body to <paramref name="encounter"/>'s authored reaction, in place of the common
+    /// damage.
+    /// </summary>
+    /// <param name="context">The Power Bomb's hit on his body.</param>
+    /// <param name="encounter">The encounter his body set up, which the reaction acts on.</param>
+    internal static void ReactToCrocomirePowerBomb(EnemyPowerBombContext context, CrocomireEnemyState encounter) =>
+        ResolveCrocomirePowerBombReaction(context.Enemy, encounter);
 
-    /// <summary>Routes <paramref name="part"/>'s body, mouth, and auxiliary hitboxes to their distinct shot reactions on its encounter.</summary>
-    /// <param name="part">His body or tongue, whose encounter the reactions act on.</param>
-    internal EnemyShotReaction CrocomireShotReactionOf(CrocomireEntity part)
+    /// <summary>
+    /// Routes a shot meeting one of his parts' body, mouth or auxiliary hitboxes to its distinct reaction on
+    /// <paramref name="encounter"/>, after the Super Missile quake: an ordinary hitbox goes on to the normal shot reaction.
+    /// </summary>
+    /// <param name="c">The shot meeting the part.</param>
+    /// <param name="encounter">The encounter the part is part of, which the reactions act on.</param>
+    /// <returns>Whether the part's own reaction took the shot.</returns>
+    internal bool ReactToCrocomirePartShot(in EnemyShotContext c, CrocomireEnemyState encounter)
     {
-        Ensure.NotNull(part);
-        return new()
-        {
-            AfterSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                if (c.HitboxShot.IsOrdinary)
-                    return false;
-                if (!c.UsesFrameHitboxes)
-                    throw new InvalidDataException("Crocomire's parts require collision by their frames' hitboxes.");
-                c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
-                ResolveCrocomireHitboxShot(part.Encounter, c.Shot.Type, c.Projectile.Position.Whole, c.HitboxShot, c.Camera);
-                return true;
-            },
-        };
+        // His parts' shots always meet their frames' hitboxes (their capabilities say so); an ordinary hitbox takes the
+        // common damage, and every other names one of his own shots.
+        if (c.HitboxShot.IsOrdinary)
+            return false;
+        c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+        ResolveCrocomireHitboxShot(encounter, c.Shot.Type, c.Projectile.Position.Whole, c.HitboxShot, c.Camera);
+        return true;
     }
 
     /// <summary>The touch reactions that push Samus back as well as hurting her, with the push: his claws'.</summary>
@@ -232,17 +213,14 @@ internal sealed class CrocomireCombat
     };
 
     /// <summary>Runs Crocomire's component contact, including normal enemy touch damage.</summary>
+    /// <remarks>
+    /// His parts' touches always meet their frames' hitboxes, which name the ignoring, claw or ordinary touch, checked as
+    /// his collision loads (<see cref="CrocomireBodyCollision"/>).
+    /// </remarks>
     internal void ReactToCrocomireTouch(EnemyTouchContext context)
     {
-        if (!context.UsesFrameHitboxes)
-            throw new InvalidDataException("Crocomire's parts require collision by their frames' hitboxes.");
         if (context.HitboxTouch == EnemyReaction.Ignore)
             return; // The corpse's rectangles ignore Samus's touch.
-        if ((context.HitboxTouch != CrocomireReactions.ClawTouch && context.HitboxTouch != EnemyReaction.OrdinaryTouch))
-        {
-            throw new InvalidDataException(
-                $"Crocomire has no response to touch reaction {context.HitboxTouch}.");
-        }
 
         _collision.ResolveOrdinaryTouch(context);
         // A claw's touch also pushes Samus back.
@@ -251,8 +229,9 @@ internal sealed class CrocomireCombat
     }
 
     /// <summary>
-    /// Runs the shot reaction a Crocomire hitbox selected after frame-hitbox collision; <paramref name="camera"/> is the
-    /// camera as the shot or bomb pass runs.
+    /// Runs the shot reaction of his own a Crocomire hitbox selected after frame-hitbox collision, absorbed, dust or mouth,
+    /// the only ones his collision names beside the ordinary shot (checked as it loads, <see cref="CrocomireBodyCollision"/>);
+    /// <paramref name="camera"/> is the camera as the shot or bomb pass runs.
     /// </summary>
     private void ResolveCrocomireHitboxShot(
         CrocomireEnemyState state,
@@ -261,34 +240,21 @@ internal sealed class CrocomireCombat
         EnemyReaction reaction,
         Position16<RoomPixels> camera)
     {
-        if (!HitboxShotResponses.TryGetValue(reaction, out CrocomireHitboxShotResponse? response))
-            throw new InvalidOperationException($"Crocomire has no response to shot reaction {reaction}.");
-        response(state, projectileType, projectile, camera);
+        // A shot on his raised or high mouth or his lower body is absorbed, neither hurting him nor raising dust; a dust
+        // hitbox raises dust; every other is his mouth's, which runs its reaction.
+        if (reaction == CrocomireReactions.AbsorbedShot)
+            return;
+        if (reaction == CrocomireReactions.DustShot)
+            SpawnCrocomireShotDust(projectileType, projectile);
+        else
+            ResolveCrocomireMouthShot(state, state.Body, projectileType, projectile, camera);
     }
-
-    /// <summary>What a shot meeting one of his hitboxes' own reactions does to him.</summary>
-    private delegate void CrocomireHitboxShotResponse(CrocomireEnemyState state, SamusProjectileType projectileType,
-        Position16<RoomPixels> projectile, Position16<RoomPixels> camera);
-
-    /// <summary>
-    /// Each of his hitboxes' own shot reactions with what a shot meeting it does: a shot on his raised or high mouth or
-    /// his lower body is absorbed, neither hurting him nor raising dust; a dust hitbox raises dust; his mouth runs its
-    /// reaction.
-    /// </summary>
-    private IReadOnlyDictionary<EnemyReaction, CrocomireHitboxShotResponse> HitboxShotResponses => field ??=
-        new Dictionary<EnemyReaction, CrocomireHitboxShotResponse>
-        {
-            [CrocomireReactions.AbsorbedShot] = (_, _, _, _) => { },
-            [CrocomireReactions.DustShot] = (_, projectileType, projectile, _) => SpawnCrocomireShotDust(projectileType, projectile),
-            [CrocomireReactions.MouthShot] = (state, projectileType, projectile, camera) =>
-                ResolveCrocomireMouthShot(state, state.Body, projectileType, projectile, camera),
-        };
 
     /// <summary>
     /// Resolves Crocomire's mouth reaction. Whether his body's left edge is on screen reads <paramref name="camera"/>, the
     /// camera as the shot or bomb pass runs, as the game reads the live camera there (#1875).
     /// </summary>
-    private void ResolveCrocomireMouthShot(
+    internal void ResolveCrocomireMouthShot(
         CrocomireEnemyState state,
         RoomEnemyPlace body,
         SamusProjectileType projectileType,
@@ -376,7 +342,7 @@ internal sealed class CrocomireCombat
     }
 
     /// <summary>Projects a projectile's direction into its sideways and vertical speeds: its cosine and negative sine at the volley's speed.</summary>
-    private static PixelVelocity<RoomPixels> CalculateCrocomireProjectileVelocity(TrigonometryAngle aim) => new(
+    internal static PixelVelocity<RoomPixels> CalculateCrocomireProjectileVelocity(TrigonometryAngle aim) => new(
         EnemyMath.SineVelocity(aim + TrigonometryAngle.QuarterTurn, CrocomireProjectileDefinitions.VolleySpeed),
         EnemyMath.SineVelocity(aim + TrigonometryAngle.HalfTurn, CrocomireProjectileDefinitions.VolleySpeed));
 

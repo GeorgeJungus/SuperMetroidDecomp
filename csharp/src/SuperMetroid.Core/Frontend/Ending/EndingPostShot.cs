@@ -2,7 +2,7 @@ using SuperMetroid.Core.Frontend.Ending.Artwork;
 namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>After the shot: rotate the shot graphic, fade Samus, and hold before the white flash.</summary>
-internal sealed class EndingPostShot
+internal sealed partial class EndingPostShot
 {
     /// <summary>The shot picture's fade out (#2541): a step on each of the shot's updates from its first.</summary>
     private readonly PacedFadeSteps shotFade = new(EndingPostShotDefinitions.FadeSteps, EndingPostShotDefinitions.FadeUpdatesPerStep,
@@ -19,15 +19,12 @@ internal sealed class EndingPostShot
     /// <summary>Where the shot stands (#2560): rotating down to its minimum zoom, holding there, or handed to the white flash.</summary>
     private Stage stage;
     /// <summary>Indicates that the shot graphic has reached its minimum zoom.</summary>
-    private bool RotationFinished => stage != Stage.Rotating;
-    /// <summary>Signals that the ending hands over to the white-flash phase now that the hold has expired.</summary>
-    public bool ReadyForWhiteFlash => stage == Stage.ReadyForWhiteFlash;
-
+    internal bool RotationFinished => stage != Stage.Rotating;
     /// <summary>Advances the rotation, both colour fades and the white-flash handoff by one update.</summary>
-    public void Step(EndingScreen screen)
+    /// <returns>Whether the hold has expired, which hands the ending over to the white flash.</returns>
+    public bool Step(EndingScreen screen)
     {
         Ensure.NotNull(screen);
-        if (ReadyForWhiteFlash) throw new InvalidOperationException("Post-shot white-flash handoff must be consumed.");
         shotFade.Advance();
         samusFade.Advance();
         ApplyFade(screen.Colours, EndingFade.Shot, shotFade);
@@ -41,12 +38,9 @@ internal sealed class EndingPostShot
                 Zoom = EndingPostShotDefinitions.MinimumZoom;
                 stage = Stage.Holding;
             }
+            return false;
         }
-        else
-        {
-            if (hold.Count())
-                stage = Stage.ReadyForWhiteFlash;
-        }
+        return hold.Count();
     }
 
     /// <summary>
@@ -68,7 +62,5 @@ internal sealed class EndingPostShot
         Rotating,
         /// <summary>The shot holds at its minimum zoom until the hold runs out.</summary>
         Holding,
-        /// <summary>The hold has run out: the ending hands over to the white flash.</summary>
-        ReadyForWhiteFlash,
     }
 }

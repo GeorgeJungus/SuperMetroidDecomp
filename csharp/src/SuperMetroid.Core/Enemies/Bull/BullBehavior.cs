@@ -5,8 +5,9 @@ namespace SuperMetroid.Core.Enemies.Bull;
 
 /// <summary>The Bull species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawnSettings>
+internal sealed partial class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Bull];
 
@@ -32,53 +33,53 @@ internal sealed class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawn
         return state;
     }
 
+    /// <summary>What <see cref="RunBullMain"/> does for each <see cref="BullAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<BullAction, Action<BullSpawnSettings, RoomEnemyPlace, BullEnemyState, SamusState>> RunBullMainForBullAction => field ??= new(new Dictionary<BullAction, Action<BullSpawnSettings, RoomEnemyPlace, BullEnemyState, SamusState>>
+    {
+        [BullAction.MovementDelay] = static (_, place, state, samus) =>
+        {
+            if (state.ActivationTimer.StepEnds())
+            {
+                state.ActivationTimer = UpdateCountdown.For(BullMovementDefinitions.MovementDelay);
+                state.Action = BullAction.TargetSamus;
+            }
+        },
+        [BullAction.TargetSamus] = static (_, place, state, samus) =>
+        {
+            state.AngleToSamus = CalculateBullAngleToSamus(place, samus);
+            state.Angle = state.AngleToSamus.ToTrigonometryAngle();
+            state.Action = BullAction.Accelerating;
+            state.AccelerationDelta = BullMovementDefinitions.AccelerationStep;
+        },
+        [BullAction.Accelerating] = static (settings, place, state, samus) =>
+        {
+            if (state.IsBelow(settings.MaximumSpeed))
+                AccelerateBull(settings, state);
+            MoveBull(place, state);
+            TriggerBullDecelerationIfOffTarget(place, state, samus);
+        },
+        [BullAction.Decelerating] = static (settings, place, state, samus) =>
+        {
+            if (state.HasStopped)
+            {
+                state.Action = BullAction.MovementDelay;
+                state.Acceleration = SignedEightEight.Zero;
+                state.AccelerationDelta = SignedEightEight.Zero;
+                state.Speed = SignedEightEight.Zero;
+                return;
+            }
+            MoveBull(place, state);
+            DecelerateBull(settings, state);
+        },
+    });
+
     /// <summary>Runs a Bull for one update through all four of its actions.</summary>
     internal static void RunBullMain(BullSpawnSettings bullSpawnSettings, RoomEnemyPlace place, BullEnemyState state, SamusState samus)
     {
         // A kick's guard runs out on the update its countdown reaches zero.
         state.ShotReactionDisableTimer.Step();
 
-        switch (state.Action)
-        {
-            case BullAction.MovementDelay:
-                if (state.ActivationTimer.StepEnds())
-                {
-                    state.ActivationTimer = UpdateCountdown.For(BullMovementDefinitions.MovementDelay);
-                    state.Action = BullAction.TargetSamus;
-                }
-                return;
-
-            case BullAction.TargetSamus:
-                state.AngleToSamus = CalculateBullAngleToSamus(place, samus);
-                state.Angle = state.AngleToSamus.ToTrigonometryAngle();
-                state.Action = BullAction.Accelerating;
-                state.AccelerationDelta = BullMovementDefinitions.AccelerationStep;
-                return;
-
-            case BullAction.Accelerating:
-                if (state.IsBelow(bullSpawnSettings.MaximumSpeed))
-                    AccelerateBull(bullSpawnSettings, state);
-                MoveBull(place, state);
-                TriggerBullDecelerationIfOffTarget(place, state, samus);
-                return;
-
-            case BullAction.Decelerating:
-                if (state.HasStopped)
-                {
-                    state.Action = BullAction.MovementDelay;
-                    state.Acceleration = SignedEightEight.Zero;
-                    state.AccelerationDelta = SignedEightEight.Zero;
-                    state.Speed = SignedEightEight.Zero;
-                    return;
-                }
-                MoveBull(place, state);
-                DecelerateBull(bullSpawnSettings, state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Bull has no behaviour for action {state.Action}.");
-        }
+        RunBullMainForBullAction[state.Action](bullSpawnSettings, place, state, samus);
     }
 
     /// <summary>Converts the signed displacement to Samus into Bull's bearing, a quarter turn behind the game's zero-up angle.</summary>
@@ -130,7 +131,7 @@ internal sealed class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawn
     }
 
     /// <summary>Moves the Bull along both axes by its speed in the direction of its committed angle.</summary>
-    private static void MoveBull(RoomEnemyPlace place, BullEnemyState state)
+    internal static void MoveBull(RoomEnemyPlace place, BullEnemyState state)
     {
         place.Position = place.Position.WithX(AddBullComponent(
             place.Position.X,
@@ -159,7 +160,7 @@ internal sealed class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawn
     /// <param name="share">The axis's share of the Bull's heading.</param>
     /// <param name="speed">The Bull's speed, never below zero (<see cref="BullEnemyState.Speed"/>).</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="speed"/> is negative.</exception>
-    private static SignedSixteenSixteen BullStep(UnitComponent share, SignedEightEight speed)
+    internal static SignedSixteenSixteen BullStep(UnitComponent share, SignedEightEight speed)
     {
         // The share is under one and the speed at most eleven and a quarter pixels, so the step is under six pixels. The
         // step's size is halved before its direction is restored, and a step up or left reverses as BullBackwardStep does.
@@ -172,7 +173,7 @@ internal sealed class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawn
     /// <summary>
     /// Finishes the Bull's shot and bomb reactions when they deal no damage: the hit kicks it away at <paramref name="kickAngle"/>.
     /// </summary>
-    private static void ResolveBullImmuneShot(
+    internal static void ResolveBullImmuneShot(
         RoomEnemyPlace bull,
         BullEnemyState state,
         TrigonometryAngle kickAngle)
@@ -190,37 +191,46 @@ internal sealed class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawn
 
     /// <summary>Runs Bull's idle and immune-shot animations (#641).</summary>
     internal static void AdvanceBullAnimation(RoomEnemyPlace place, BullEnemyState bullEnemyState) =>
-        EnemyAnimationPlayback.Advance(place, bullEnemyState, BullAnimations.Segments,
-            static (BullEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => throw new InvalidOperationException($"A cue-free Bull animation raised {cue}."));
+        EnemyAnimationPlayback.AdvanceSilently(place, bullEnemyState, BullAnimations.Segments,
+            static (BullEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback);
+
+    /// <summary>Kicks a Bull straight up from a bomb that left its health alone.</summary>
+    /// <param name="context">The bomb's hit.</param>
+    /// <param name="state">The Bull's state.</param>
+    internal static void KickFromUndamagingBomb(EnemyBombHitContext context, BullEnemyState state)
+    {
+        if (Ensure.NotNull(context).Enemy.Health == context.HealthBefore)
+            ResolveBullImmuneShot(context.Enemy, state, BullMovementDefinitions.BombKickAngle);
+    }
+
+    /// <summary>Kicks a Bull along a shot that froze it or left its health alone.</summary>
+    /// <param name="context">The shot's hit.</param>
+    /// <param name="state">The Bull's state.</param>
+    internal static void KickFromUndamagingShot(EnemyShotHitContext context, BullEnemyState state)
+    {
+        if (Ensure.NotNull(context).Froze || context.Enemy.Health == context.HealthBefore)
+            ResolveBullImmuneShot(context.Enemy, state, BullMovementDefinitions.ShotAngles.For(context.ProjectileDirection));
+    }
 
     /// <summary>
     /// Applies Bull's immune-hit recoil after common bomb damage handling: a bomb that leaves the Bull's health alone kicks
     /// it straight up (<see cref="BullMovementDefinitions.BombKickAngle"/>), so a killed Bull has no reaction.
     /// </summary>
-    /// <param name="state">The state of the Bull the reaction is built for.</param>
-    internal static EnemyBombReaction BombReaction(BullEnemyState state) =>
+    /// <param name="afterCommon">The Bull's own method kicking it.</param>
+    internal static EnemyBombReaction BombReaction(Action<EnemyBombHitContext> afterCommon) =>
         new()
         {
-            AfterCommon = c =>
-            {
-                if (c.Enemy.Health == c.HealthBefore)
-                    ResolveBullImmuneShot(c.Enemy, state, BullMovementDefinitions.BombKickAngle);
-            },
+            AfterCommon = afterCommon,
         };
 
     /// <summary>
     /// Applies recoil after a frozen or undamaging accepted projectile hit. Only such a hit kicks the Bull, so a killed
     /// Bull has no reaction.
     /// </summary>
-    /// <param name="state">The state of the Bull the reaction is built for.</param>
-    internal static EnemyShotReaction ShotReaction(BullEnemyState state) =>
+    /// <param name="afterCommon">The Bull's own method kicking it.</param>
+    internal static EnemyShotReaction ShotReaction(Action<EnemyShotHitContext> afterCommon) =>
         new()
         {
-            AfterCommon = c =>
-            {
-                if (c.Froze || c.Enemy.Health == c.HealthBefore)
-                    ResolveBullImmuneShot(c.Enemy, state, BullMovementDefinitions.ShotAngles.For(c.ProjectileDirection));
-            },
+            AfterCommon = afterCommon,
         };
 }

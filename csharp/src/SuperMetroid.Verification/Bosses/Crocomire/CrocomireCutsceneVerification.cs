@@ -101,15 +101,13 @@ internal static class CrocomireCutsceneVerification
         var scrolls = RoomScrollGrid.LoadNativeTable(storage, new Extent16<RoomScreens>(8, 1));
         var camera = new ScrollBoundaryCamera(scrolls);
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null), installedBosses: SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { CrocomireColors = CrocomireColorFile.Read(new MemoryStream(CrocomireColorExtractor.Extract(rom))) });
-        var body = enemies.Places.InUpdateOrder[0];
-        body.Position = body.Position.WithWhole(new(1480, 144));
-        var state = new CrocomireEnemyState(body.HeldOccupant(), body, enemies.Places.InUpdateOrder[1]);
-        body.SetSpeciesState(state);
-        state.JoinFixtureTongue(enemies.Places.InUpdateOrder[1]);
+        // Crocomire and his tongue as his room's population sets them up; his encounter is the one his setup built.
+        CrocomireEnemyState state = CrocomirePlacement.PlaceCrocomire(enemies, new(1480, 144));
+        RoomEnemyPlace body = state.Body;
         enemies.VerificationServices().SetRoomScrollState = scrolls.SetRoomScreen;
         enemies.VerificationServices().NextRandom = () => 1;
         Action<RoomEnemyPlace, SamusState, Position16<RoomPixels>> run = (crocomire, samus, camera) =>
-            enemies.CrocomireBehavior.RunCrocomireMain(crocomire.HeldOccupant(), samus, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandalonePseudoScrew(), camera);
+            enemies.CrocomireBehavior.RunCrocomireMainAi(crocomire.HeldOccupant(), state, PlacedEnemyAccess.AiFrame(samus, camera: camera));
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(1312, 128)) };
         run(body, samus, new Position16<RoomPixels>(1280, 0));
         camera.SetPosition(new Position16<RoomPixels>(1280, 0));
@@ -136,7 +134,7 @@ internal static class CrocomireCutsceneVerification
         scrolls = RoomScrollGrid.LoadNativeTable(storage, new Extent16<RoomScreens>(8, 1));
         camera = new ScrollBoundaryCamera(scrolls);
         enemies.VerificationServices().SetRoomScrollState = scrolls.SetRoomScreen;
-        global::SuperMetroid.Core.PrivateState.Set(state, "DeathStage", CrocomireDeathStages.Only<CrocomireDeathStage.WaitForSamusAtWall>());
+        state.DeathStage = CrocomireDeathStages.Only<CrocomireDeathStage.WaitForSamusAtWall>();
         body.Position = body.Position.WithWholeX(480);
         samus.Position = samus.Position.WithWholeX(639);
         run(body, samus, new Position16<RoomPixels>(544, 0));
@@ -149,7 +147,7 @@ internal static class CrocomireCutsceneVerification
         // whether that known difference can explain the reported wall overrun.
         foreach (CameraDistanceMode distance in new[] { CameraDistanceMode.NormalTracking, CameraDistanceMode.RightEdge })
         {
-            var context = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Movement.HorizontalCameraContext>([typeof(bool), typeof(global::SuperMetroid.Core.Samus.Movement.SamusMovementType), typeof(bool), typeof(bool), typeof(global::SuperMetroid.Core.Rooms.Scrolling.CameraDistanceMode)], new object?[] { false, SamusMovementType.Standing, false, true, distance });
+            var context = new global::SuperMetroid.Core.Samus.Movement.HorizontalCameraContext(false, SamusMovementType.Standing, false, true, distance);
             camera.SetPosition(new Position16<RoomPixels>(544, 0));
             for (int frame = 0; frame < 16; frame++)
                 camera.TrackMovedSamusHorizontally(point, point, context, timeIsFrozen: false);
@@ -161,7 +159,7 @@ internal static class CrocomireCutsceneVerification
             camera.TrackMovedSamusHorizontally(point.WithX(point.X.WithWhole(750)), point.WithX(point.X.WithWhole(751)), context, timeIsFrozen: false);
             AssertEqual((ushort)512, camera.PixelPosition.X, "rightward target near holding wall stays within screen two");
         }
-        global::SuperMetroid.Core.PrivateState.Set(state, "DeathStage", CrocomireDeathStages.Only<CrocomireDeathStage.ClearWallAndOpenScrolls>());
+        state.DeathStage = CrocomireDeathStages.Only<CrocomireDeathStage.ClearWallAndOpenScrolls>();
         run(body, samus, new Position16<RoomPixels>(512, 0));
         camera.MoveLeft(1);
         AssertEqual((ushort)511, camera.PixelPosition.X, "left camera unlocks at the native completion phase");
@@ -185,9 +183,9 @@ internal static class CrocomireCutsceneVerification
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null), installedBosses: SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { CrocomireColors = CrocomireColorFile.Read(new MemoryStream(CrocomireColorExtractor.Extract(rom))) });
             enemies.VerificationServices().SetRoomScrollState = scrolls.SetRoomScreen;
             enemies.VerificationServices().IsAreaMiniBossDefeated = () => defeated;
-            RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
-            body.Bind(EnemyDefinitionId.Crocomire, body.KeptDefinition);
-            enemies.CrocomireBehavior.Fight.InitializeCrocomire(body.HeldOccupant(), body);
+            // His room's population sets up his body and his tongue, his setup writing the arena's scrolls.
+            _ = enemies.LoadPopulation(PopulationPlacementAccess.Entry(EnemyDefinitionId.Crocomire),
+                PopulationPlacementAccess.Entry(EnemyDefinitionId.CrocomireTongue));
             string room = defeated ? "a defeated room" : "a living fight";
             RoomScrollState[] kept = scrolls.KeptStates;
             for (int cell = 0; cell < kept.Length; cell++)

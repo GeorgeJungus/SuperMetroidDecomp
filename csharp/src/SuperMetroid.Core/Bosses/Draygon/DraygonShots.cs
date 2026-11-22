@@ -13,28 +13,44 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 /// behaviours to the shots they spawn.
 /// </summary>
 [RoomLifetime]
-internal sealed class DraygonShots
+internal sealed partial class DraygonShots
 {
-    /// <summary>Allocates the drop a shot goop leaves.</summary>
-    private readonly EnemyDeathsAndDrops _deathsAndDrops;
-
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal DraygonShots(EnemyDeathsAndDrops deathsAndDrops) => _deathsAndDrops = deathsAndDrops;
+    internal DraygonShots(EnemyDeathsAndDrops deathsAndDrops)
+    {
+        Goop = new DraygonShotBehavior(deathsAndDrops, StartsGoopFlying, shot: StartsGoopShot, touch: StartsGoopTouch);
+        WallTurretShot = new DraygonShotBehavior(deathsAndDrops, StartsHeld, shot: StartsTurretShotExplosion);
+    }
 
     /// <summary>
     /// Draygon's goop: Samus's touch sticks it to her and a shot one drops Draygon's eye's chances, through the typed
     /// animations its definition names.
     /// </summary>
-    internal DraygonShotBehavior Goop => field ??= new DraygonShotBehavior(_deathsAndDrops, shots => shots.GoopFlying,
-        shot: goop => new DraygonProjectileAnimation(goop, DraygonProjectileSegment.GoopShot),
-        touch: goop => new DraygonProjectileAnimation(goop, DraygonProjectileSegment.GoopTouch));
+    internal DraygonShotBehavior Goop { get; }
+
+    /// <summary>The goop starts flying from Draygon's tail.</summary>
+    private static EnemyProjectileOwnedMotion? StartsGoopFlying(DraygonShotBehavior shots) => shots.GoopFlying;
+
+    /// <summary>The animation a shot starts on a goop.</summary>
+    private static DraygonProjectileAnimation StartsGoopShot(DraygonShotBehavior goop) =>
+        new DraygonProjectileAnimation(goop, DraygonProjectileSegment.GoopShot);
+
+    /// <summary>The animation a goop starts touching Samus.</summary>
+    private static DraygonProjectileAnimation StartsGoopTouch(DraygonShotBehavior goop) =>
+        new DraygonProjectileAnimation(goop, DraygonProjectileSegment.GoopTouch);
+
+    /// <summary>A wall turret's shot starts in no motion: it holds still until its animation fires it.</summary>
+    private static EnemyProjectileMotion? StartsHeld(DraygonShotBehavior shots) => null;
+
+    /// <summary>The shared dust's small explosion a shot starts on a wall turret's shot.</summary>
+    private static DustExplosionProjectileAnimation StartsTurretShotExplosion(DraygonShotBehavior shots) =>
+        new DustExplosionProjectileAnimation(DustExplosionAnimation.SmallExplosion);
 
     /// <summary>
     /// A wall turret's shot: it holds still through its muzzle bloom until its animation fires it, and a shot one runs the
     /// shared dust's small explosion, the animation its definition names.
     /// </summary>
-    internal DraygonShotBehavior WallTurretShot => field ??= new DraygonShotBehavior(_deathsAndDrops, _ => null,
-        shot: _ => new DustExplosionProjectileAnimation(DustExplosionAnimation.SmallExplosion));
+    internal DraygonShotBehavior WallTurretShot { get; }
 
     /// <summary>
     /// A goop or turret shot: the goop's flight and its hold on Samus, the turret shot's flight, and their cues. The power
@@ -46,7 +62,7 @@ internal sealed class DraygonShots
     /// <param name="touch">
     /// Creates the animation touching Samus starts, from the shot's own behaviour, or null when the kind has none of its own.
     /// </param>
-    internal sealed class DraygonShotBehavior(
+    internal sealed partial class DraygonShotBehavior(
         EnemyDeathsAndDrops deathsAndDrops,
         Func<DraygonShotBehavior, EnemyProjectileMotion?> initial,
         Func<DraygonShotBehavior, EnemyProjectileAnimation> shot,
@@ -57,7 +73,7 @@ internal sealed class DraygonShots
         internal EnemyProjectileStates<AngledFlightState> Flights { get; } = new();
 
         /// <summary>Where each goop stuck to Samus sits in her stack, given as it sticks.</summary>
-        private EnemyProjectileStates<DraygonGoopAttachedState> Attached { get; } = new();
+        internal EnemyProjectileStates<DraygonGoopAttachedState> Attached { get; } = new();
 
         /// <inheritdoc/>
         internal override EnemyProjectileAnimation ShotAnimation() => shot(this);
@@ -69,44 +85,49 @@ internal sealed class DraygonShots
         internal override EnemyProjectileMotion? InitialMotion(RoomEnemyProjectileKind kind) => initial(this);
 
         /// <summary>A goop flying from Draygon's tail until it touches Samus or leaves the room.</summary>
-        internal EnemyProjectileOwnedMotion GoopFlying => field ??= new(nameof(GoopFlying),
-            context => RunFlyingDraygonGoop(context.Projectile, context.Samus, context.SamusBombs.PowerBombExplosion));
+        internal EnemyProjectileOwnedMotion GoopFlying => field ??= new(nameof(GoopFlying), RunFlyingDraygonGoop);
 
         /// <summary>A goop stuck to Samus, slowing her until it wears off or her body attack shakes it off.</summary>
-        private EnemyProjectileOwnedMotion GoopStuckToSamus => field ??= new(nameof(GoopStuckToSamus),
-            context => RunAttachedDraygonGoop(context.Projectile, context.Samus, context.SamusBombs.PowerBombExplosion));
+        internal EnemyProjectileOwnedMotion GoopStuckToSamus => field ??= new(nameof(GoopStuckToSamus), RunAttachedDraygonGoop);
 
         /// <summary>A wall turret's shot flying along its heading until it leaves the room.</summary>
-        private EnemyProjectileOwnedMotion TurretShotFlying => field ??= new(nameof(TurretShotFlying), context =>
+        internal EnemyProjectileOwnedMotion TurretShotFlying => field ??= new(nameof(TurretShotFlying), RunFlyingTurretShot);
+
+        /// <summary>Moves a flying goop (<see cref="GoopFlying"/>).</summary>
+        private void RunFlyingDraygonGoop(EnemyProjectileMotionContext context) =>
+            RunFlyingDraygonGoop(context.Projectile, context.Samus, context.SamusBombs.PowerBombExplosion);
+
+        /// <summary>Holds a goop stuck to Samus (<see cref="GoopStuckToSamus"/>).</summary>
+        private void RunAttachedDraygonGoop(EnemyProjectileMotionContext context) =>
+            RunAttachedDraygonGoop(context.Projectile, context.Samus, context.SamusBombs.PowerBombExplosion);
+
+        /// <summary>Moves a flying wall turret's shot (<see cref="TurretShotFlying"/>).</summary>
+        private void RunFlyingTurretShot(EnemyProjectileMotionContext context)
         {
             // The goop's power-bomb step frees a power-bombed shot's place, then still moves the shot.
             FreePlaceIfPowerBombed(context.Projectile, context.Samus, context.SamusBombs.PowerBombExplosion);
             MoveDraygonProjectile(this, context.Projectile);
             DeleteDraygonProjectileOutsideRoom(context.Projectile);
+        }
+
+        /// <summary>What <see cref="RunCue"/> does for each <see cref="DraygonProjectileCue"/> member, each member's own arm.</summary>
+        private IdentityTable<DraygonProjectileCue, Action<EnemyProjectileCueContext, EnemyProjectile>> RunCueForDraygonProjectileCue => field ??= new(new Dictionary<DraygonProjectileCue, Action<EnemyProjectileCueContext, EnemyProjectile>>
+        {
+            [DraygonProjectileCue.StickToSamus] = (context, projectile) => AttachDraygonGoopToSamus(projectile, context.Samus, context.SamusBombs.PowerBombExplosion),
+            [DraygonProjectileCue.SpawnDrops] = (context, projectile) =>
+            {
+                // The drop is spawned before the deletion frees this projectile's place, so it takes another place.
+                deathsAndDrops.SpawnEnemyDropFromDefinition(projectile.Position.Whole, EnemyDefinitionId.DraygonEye, context.Samus);
+            },
+            [DraygonProjectileCue.Delete] = (context, projectile) => projectile.Delete(),
+            [DraygonProjectileCue.Fire] = (context, projectile) => projectile.StartMotion(TurretShotFlying),
         });
 
         /// <summary>Carries out a cue of the goop's and turret shot's animations.</summary>
         public void RunCue(EnemyProjectileCueContext context, DraygonProjectileCue cue)
         {
             EnemyProjectile projectile = context.Projectile;
-            switch (cue)
-            {
-                case DraygonProjectileCue.StickToSamus:
-                    AttachDraygonGoopToSamus(projectile, context.Samus, context.SamusBombs.PowerBombExplosion);
-                    return;
-                case DraygonProjectileCue.SpawnDrops:
-                    // The drop is spawned before the deletion frees this projectile's place, so it takes another place.
-                    deathsAndDrops.SpawnEnemyDropFromDefinition(projectile.Position.Whole, EnemyDefinitionId.DraygonEye, context.Samus);
-                    return;
-                case DraygonProjectileCue.Delete:
-                    projectile.Delete();
-                    return;
-                case DraygonProjectileCue.Fire:
-                    projectile.StartMotion(TurretShotFlying);
-                    return;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(DraygonProjectileCue)} {cue}.");
-            }
+            RunCueForDraygonProjectileCue[cue](context, projectile);
         }
 
         /// <summary>Advances airborne goop, including the power bomb freeing its place and Samus contact setup.</summary>
@@ -155,7 +176,7 @@ internal sealed class DraygonShots
         /// <param name="goop">The goop stuck to Samus.</param>
         /// <param name="samus">Samus, whom the goop follows.</param>
         /// <param name="powerBomb">The power bomb explosion of the pass's bombs, which frees the goop's place.</param>
-        private void RunAttachedDraygonGoop(
+        internal void RunAttachedDraygonGoop(
             EnemyProjectile goop,
             SamusState samus,
             SamusPowerBombExplosionState powerBomb)

@@ -101,8 +101,6 @@ internal sealed class StandaloneRoomEnemyServices : IRoomEnemyServices
         public void SetDefeated(DefeatedBosses bosses) => throw Missing($"set the area {bosses} flag");
         /// <summary>Fails when AI asks after the statue's hand without an installed room-object service.</summary>
         public bool BombTorizoHandRemains => throw Missing("ask whether the statue's hand still stands");
-        /// <summary>Fails when AI reads a screen's scroll state without an installed room-scroll service.</summary>
-        public RoomScrollState Read(Position16<RoomScreens> screen) => throw Missing("read a screen's scroll state");
         /// <summary>Fails when AI changes a screen's scroll state without an installed room-scroll service.</summary>
         public void Write(Position16<RoomScreens> screen, RoomScrollState state) => throw Missing("write a screen's scroll state");
         /// <summary>Fails when AI enables Samus's controls without an installed lock service.</summary>
@@ -111,5 +109,7 @@ internal sealed class StandaloneRoomEnemyServices : IRoomEnemyServices
         public void DisableControls() => throw Missing("disable Samus's controls");
         /// <summary>Fails when Mother Brain glass setup lacks its room-effects service.</summary>
         public void CountHeadShotOnGlass() => throw Missing("count a head shot on Mother Brain's glass");
+        /// <summary>Fails when Mother Brain's body confirms her glass without its room-effects service.</summary>
+        public void ConfirmGlassLoaded() => throw Missing("confirm Mother Brain's glass loaded");
     }
 }

@@ -93,7 +93,7 @@ internal static class EnemyHitBurstVerification
             (RoomEnemySystem enemies, RoomEnemyPlace place) = RoomWith(id, definition, health: 1000, frozenTimer);
             var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
             SamusBomb bomb = bombs.Bombs[0];
-            bomb.Occupy(SamusBombProjectileSystem.NormalBombType, 30);
+            bomb.Occupy(SamusBombKind.Bomb, 30);
             bomb.HeldBomb().Radius = new(4, 4);
             bomb.HeldBomb().Position = FixedPosition<RoomPixels>.FromWhole(Place);
             (SamusProjectileSystem shots, _) = ShotAt(SamusBeamCombination.Power);
@@ -120,6 +120,8 @@ internal static class EnemyHitBurstVerification
         silver.Bind(EnemyDefinitionId.PirateSilverNinja, RoomEnemyDefinitionLookup.Get(EnemyDefinitionId.PirateSilverNinja));
         RoomEnemyPlace gold = enemies.Places.InUpdateOrder[1];
         gold.Bind(EnemyDefinitionId.PirateGoldNinja, RoomEnemyDefinitionLookup.Get(EnemyDefinitionId.PirateGoldNinja));
+        // Each Ninja is the species the population load builds (#2554).
+        enemies.SetUpAsPopulated(silver, gold);
         foreach ((RoomEnemyPlace pirate, EnemyReaction reaction, bool shows) in new[]
         {
             (silver, EnemyReaction.OrdinaryShot, true),
@@ -212,7 +214,7 @@ internal static class EnemyHitBurstVerification
             colours.LayOverBeams(SamusShades.CrystalFlashBubble[2]);
         }));
         cases.Add(("the Hyper Beam cycle", SamusBeamCombination.Power, colours => colours.LayOverBeams(SamusShades.HyperBeamCycle[3])));
-        cases.Add(("the death whiteout", SamusBeamCombination.Wave, colours => colours.ShowBeams(SamusShades.DeathWhiteout(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Death.SamusWhiteoutShade>([typeof(int)], new object?[] { 5 })))));
+        cases.Add(("the death whiteout", SamusBeamCombination.Wave, colours => colours.ShowBeams(SamusShades.DeathWhiteout(new global::SuperMetroid.Core.Samus.Death.SamusWhiteoutShade(5)))));
         var shownBy = new Dictionary<string, RgbColor[]>(StringComparer.Ordinal);
         foreach ((string name, SamusBeamCombination equipped, Action<SamusColours> lay) in cases)
         {
@@ -298,7 +300,7 @@ internal static class EnemyHitBurstVerification
 
     /// <summary>The live bursts of <paramref name="enemies"/>' room.</summary>
     private static RoomEffectActor[] Bursts(RoomEnemySystem enemies) =>
-        [.. enemies.EffectActors.Live.Where(spawned => spawned.Kind == RoomEffectActorKind.HitBurst)];
+        [.. enemies.EffectActors.Live.Where(spawned => spawned.Shows(RoomEffectActorKind.HitBurst))];
 
     /// <summary>A dud flash at <see cref="Place"/>, as a shot an enemy part shrugs off leaves.</summary>
     private static RoomEffectActor SpawnDud(RoomEnemySystem enemies)
@@ -315,6 +317,9 @@ internal static class EnemyHitBurstVerification
             definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
         place.Bind(id, definition);
+        // The enemy reacts to shots as the species the population load builds (#2554); the check then stands it where it
+        // asks, in the state it asks for.
+        enemies.SetUpAsPopulated(place);
         place.Position = FixedPosition<RoomPixels>.FromWhole(Place);
         place.Radius = definition.Radius;
         place.Health = health;

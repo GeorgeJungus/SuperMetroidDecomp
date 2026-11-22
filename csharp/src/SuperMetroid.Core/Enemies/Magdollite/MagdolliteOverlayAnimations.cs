@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Enemies.Magdollite;
 /// <see cref="EnemyFrameId"/> and each cue is a <see cref="MagdolliteOverlayCue"/> with the values it acts on, which only the
 /// overlay carries out.
 /// </summary>
-internal static class MagdolliteOverlayAnimations
+internal static partial class MagdolliteOverlayAnimations
 {
     /// <summary>Every segment's beats.</summary>
     internal static AnimationSegments<MagdolliteOverlaySegment, EnemyFrameId, MagdolliteOverlayCue> Segments { get; } = new(
@@ -75,8 +75,6 @@ internal static class MagdolliteOverlayAnimations
         [P.PillarCap] = new([Segments.Whole(P.PillarCap)], AnimationEnd.Holds),
     };
 
-    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
-    internal static Animation<MagdolliteOverlaySegment> StartingWith(MagdolliteOverlaySegment segment) => StartingAt[segment];
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
     private static AnimationBeat<EnemyFrameId, MagdolliteOverlayCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, MagdolliteOverlayCue>.Frame(frame, duration);

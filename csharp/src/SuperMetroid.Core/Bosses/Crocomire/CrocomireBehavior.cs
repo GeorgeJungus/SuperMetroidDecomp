@@ -8,10 +8,10 @@ namespace SuperMetroid.Core.Bosses.Crocomire;
 
 /// <summary>The Crocomire species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class CrocomireBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class CrocomireBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
-
     /// <inheritdoc/>
+    [field: NonSerialized]
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Crocomire];
 
     /// <summary>
@@ -30,9 +30,18 @@ internal sealed class CrocomireBehavior : IEnemySpecies, IEnemySpawnFactory<Enem
     public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common)
     {
         var body = new CrocomireBodyEntity(this, occupant, place, common, _bossArtwork);
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.CrocomireTongue, (tongue, _, tonguePlace, tongueCommon) =>
-            EnemyOccupant.Running(new CrocomireTongueEntity(this, tongue, tonguePlace, tongueCommon, body.Encounter)));
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.CrocomireTongue, new TongueJoining(this, body.Encounter).CreateTongue);
         return EnemyOccupant.Running(body);
+    }
+
+    /// <summary>The creation his body offers his tongue (#2554): the tongue joining the encounter his body began.</summary>
+    /// <param name="species">The Crocomire species owner.</param>
+    /// <param name="encounter">The encounter his body began.</param>
+    private sealed partial class TongueJoining(CrocomireBehavior species, CrocomireEnemyState encounter)
+    {
+        /// <summary>His tongue, joining his encounter.</summary>
+        internal EnemyOccupant CreateTongue(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new CrocomireTongueEntity(species, occupant, place, common, encounter));
     }
 
     /// <summary>Where his body offers his tongue the creation that builds it joining his encounter.</summary>
@@ -41,7 +50,7 @@ internal sealed class CrocomireBehavior : IEnemySpecies, IEnemySpawnFactory<Enem
     /// <summary>Accesses the active room, enemy places, and shared RNG.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Crocomire's body layer: where it is placed, the canvas his death assembles it on, the tongue placed with it and the acid smoke drawn with it.</summary>
-    private CrocomireBodyLayer BodyLayer { get; }
+    internal CrocomireBodyLayer BodyLayer { get; }
 
     /// <summary>Crocomire's setup, its body and tongue animations and their cues, and the invisible wall that holds Samus back.</summary>
     internal CrocomireFight Fight { get; }
@@ -53,17 +62,15 @@ internal sealed class CrocomireBehavior : IEnemySpecies, IEnemySpawnFactory<Enem
     internal CrocomireCombat Combat { get; }
 
     /// <summary>The bridge giving way under Crocomire: its fragments, the sink into the acid, the rise and the final sink.</summary>
-    private CrocomireBridgeCollapse BridgeCollapse { get; }
+    internal CrocomireBridgeCollapse BridgeCollapse { get; }
 
     /// <summary>Crocomire melting in the acid: the melt images and the dissolve passes.</summary>
-    private CrocomireMelting Melting { get; }
+    internal CrocomireMelting Melting { get; }
 
     /// <summary>Crocomire's skeleton: waiting behind the wall, breaking through, its arc and collapse, and the fight's end.</summary>
-    private CrocomireSkeleton Skeleton { get; }
+    internal CrocomireSkeleton Skeleton { get; }
     /// <summary>The session's installed boss artwork.</summary>
     private readonly BossArtworkBinding _bossArtwork;
-
-
 
     /// <summary>Connects Crocomire AI to room collision, rendering, projectiles, and boss-status owners.</summary>
     internal CrocomireBehavior(CrocomireBehaviorDependencies dependencies)
@@ -81,7 +88,7 @@ internal sealed class CrocomireBehavior : IEnemySpecies, IEnemySpawnFactory<Enem
     }
 
     /// <summary>Runs Crocomire's main AI for one update: the fight, or the stage of his death he is at.</summary>
-    private void RunCrocomireMain(
+    internal void RunCrocomireMain(
         RoomEnemyOccupant crocomire, CrocomireEnemyState state,
         SamusState samus,
         PseudoScrewCharge pseudoScrew,
@@ -117,81 +124,54 @@ internal sealed class CrocomireBehavior : IEnemySpecies, IEnemySpawnFactory<Enem
     /// </summary>
     private void RunCrocomireDeathSequence(CrocomireEnemyState state, SamusState samus, Position16<RoomPixels> camera)
     {
-        switch (state.DeathStage.Entry)
-        {
-            case CrocomireDeathStage.SinkThroughBridge:
-                BridgeCollapse.SpawnNextCrocomireBridgeFragment(state.Death);
-                BridgeCollapse.RunCrocomireSinkingComposite(state, CrocomireBodyInAcid.Whole, camera);
-                return;
-            case CrocomireDeathStage.Sink sink:
-                BridgeCollapse.RunCrocomireSinkingComposite(state, sink.Body, camera);
-                return;
-            case CrocomireDeathStage.SubmergedPause pause:
-                BridgeCollapse.RunCrocomireSubmergedRest(state, pause.Body);
-                return;
-            case CrocomireDeathStage.Rise rise:
-                BridgeCollapse.RunCrocomireRisingComposite(state, rise.Body);
-                return;
-            case CrocomireDeathStage.ShowMeltImage show:
-                Melting.ShowCrocomireMeltImage(state, show.Picture);
-                return;
-            case CrocomireDeathStage.BeginMeltPass pass:
-                CrocomireMelting.BeginCrocomireMeltPass(state, pass.Picture);
-                return;
-            case CrocomireDeathStage.ShowMeltBands:
-                CrocomireMelting.ShowNextCrocomireMeltBand(state);
-                return;
-            case CrocomireDeathStage.PauseOneUpdate:
-                state.AdvanceDeathStage();
-                return;
-            case CrocomireDeathStage.StartDissolve dissolve:
-                Access.RequestCrocomireSound(dissolve.Cry);
-                CrocomireMelting.BeginCrocomireMelting(state);
-                return;
-            case CrocomireDeathStage.Dissolve:
-                Melting.RunCrocomireMelting(state);
-                return;
-            case CrocomireDeathStage.ClearMeltImage:
-                CrocomireMelting.FinishCrocomireMeltingPass(state);
-                return;
-            case CrocomireDeathStage.FinalSink:
-                BridgeCollapse.RunCrocomireFinalSink(state, camera);
-                return;
-            case CrocomireDeathStage.FlowDownRiver:
-                CrocomireSkeleton.RunCrocomireSkeletonRiver(state);
-                return;
-            case CrocomireDeathStage.WaitForSamusAtWall:
-                Skeleton.RunCrocomireWaitBehindWall(state, samus);
-                return;
-            case CrocomireDeathStage.RumbleHiddenWall:
-                Skeleton.RunCrocomireWallRumble(state);
-                return;
-            case CrocomireDeathStage.BreakSpikeWall:
-                Skeleton.RunCrocomireSkeletonRevealAndWallBreak(state);
-                return;
-            case CrocomireDeathStage.DelaySkeletonFall:
-                CrocomireSkeleton.RunCrocomireWallBreakDelay(state);
-                return;
-            case CrocomireDeathStage.ArcSkeletonIntoArena:
-                Skeleton.RunCrocomireSkeletonArc(state);
-                return;
-            case CrocomireDeathStage.CollapseSkeleton:
-                Skeleton.RunCrocomireSkeletonCollapse(state, samus);
-                return;
-            case CrocomireDeathStage.ClearWallAndOpenScrolls:
-                Skeleton.FinishCrocomireArenaScrolls(state);
-                return;
-            case CrocomireDeathStage.PublishDefeatAndRestoreMusic:
-                Skeleton.CompleteCrocomireBoss(state);
-                return;
-            case CrocomireDeathStage.InertCorpse:
-                return;
-            case CrocomireDeathStage.Fighting:
-                throw new InvalidDataException("Crocomire's death sequence runs before its bridge collapse began.");
-            default:
-                throw new InvalidOperationException($"Crocomire's death has no step for {state.DeathStage}.");
-        }
+        state.DeathStage.Entry.React(RunCrocomireDeathSequenceReactions, new RunCrocomireDeathSequenceContext(state, camera, samus, this));
     }
+
+    /// <summary>What <see cref="RunCrocomireDeathSequence"/> does on each <see cref="CrocomireDeathStage"/>, built once (#2553).</summary>
+    private static CrocomireDeathStageReactions<RunCrocomireDeathSequenceContext> RunCrocomireDeathSequenceReactions { get; } = new(
+        Fighting: static (_, _) =>
+        {
+            throw new InvalidDataException("Crocomire's death sequence runs before its bridge collapse began.");
+        },
+        SinkThroughBridge: static (_, context) =>
+        {
+            context.Owner.BridgeCollapse.SpawnNextCrocomireBridgeFragment(context.State.Death);
+            context.Owner.BridgeCollapse.RunCrocomireSinkingComposite(context.State, CrocomireBodyInAcid.Whole, context.Camera);
+        },
+        Sink: static (sink, context) => context.Owner.BridgeCollapse.RunCrocomireSinkingComposite(context.State, sink.Body, context.Camera),
+        SubmergedPause: static (pause, context) => context.Owner.BridgeCollapse.RunCrocomireSubmergedRest(context.State, pause.Body),
+        Rise: static (rise, context) => context.Owner.BridgeCollapse.RunCrocomireRisingComposite(context.State, rise.Body),
+        ShowMeltImage: static (show, context) => context.Owner.Melting.ShowCrocomireMeltImage(context.State, show.Picture),
+        BeginMeltPass: static (pass, context) => CrocomireMelting.BeginCrocomireMeltPass(context.State, pass.Picture),
+        ShowMeltBands: static (_, context) => CrocomireMelting.ShowNextCrocomireMeltBand(context.State),
+        PauseOneUpdate: static (_, context) => context.State.AdvanceDeathStage(),
+        StartDissolve: static (dissolve, context) =>
+        {
+            context.Owner.Access.RequestCrocomireSound(dissolve.Cry);
+            CrocomireMelting.BeginCrocomireMelting(context.State);
+        },
+        Dissolve: static (_, context) => context.Owner.Melting.RunCrocomireMelting(context.State),
+        ClearMeltImage: static (_, context) => CrocomireMelting.FinishCrocomireMeltingPass(context.State),
+        FinalSink: static (_, context) => context.Owner.BridgeCollapse.RunCrocomireFinalSink(context.State, context.Camera),
+        FlowDownRiver: static (_, context) => CrocomireSkeleton.RunCrocomireSkeletonRiver(context.State),
+        WaitForSamusAtWall: static (_, context) => context.Owner.Skeleton.RunCrocomireWaitBehindWall(context.State, context.Samus),
+        RumbleHiddenWall: static (_, context) => context.Owner.Skeleton.RunCrocomireWallRumble(context.State),
+        BreakSpikeWall: static (_, context) => context.Owner.Skeleton.RunCrocomireSkeletonRevealAndWallBreak(context.State),
+        DelaySkeletonFall: static (_, context) => CrocomireSkeleton.RunCrocomireWallBreakDelay(context.State),
+        ArcSkeletonIntoArena: static (_, context) => context.Owner.Skeleton.RunCrocomireSkeletonArc(context.State),
+        CollapseSkeleton: static (_, context) => context.Owner.Skeleton.RunCrocomireSkeletonCollapse(context.State, context.Samus),
+        ClearWallAndOpenScrolls: static (_, context) => context.Owner.Skeleton.FinishCrocomireArenaScrolls(context.State),
+        PublishDefeatAndRestoreMusic: static (_, context) => context.Owner.Skeleton.CompleteCrocomireBoss(context.State),
+        InertCorpse: static (_, _) =>
+        {
+        });
+
+    /// <summary>What the cases read besides the case (#2553), handed to them so they are built once.</summary>
+    /// <param name="State">The state the cases read.</param>
+    /// <param name="Camera">The camera the cases read.</param>
+    /// <param name="Samus">The samus the cases read.</param>
+    /// <param name="Owner">The <see cref="CrocomireBehavior"/> reacting.</param>
+    private readonly partial record struct RunCrocomireDeathSequenceContext(CrocomireEnemyState State, Position16<RoomPixels> Camera, SamusState Samus, CrocomireBehavior Owner);
 
     /// <summary>Advances Crocomire's typed animation.</summary>
     internal void AdvanceCrocomireTypedAnimation(RoomEnemyPlace place, CrocomireEnemyState crocomireEnemyState, EnemyAnimationCueContext context)

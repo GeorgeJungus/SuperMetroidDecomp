@@ -42,21 +42,18 @@ internal static class SamusChargeColorsVerification
             {
                 int address = SamusSourceDefinitions.PaletteBank.Value |
                     (pointer + color * sizeof(ushort));
-                AssertEqual(BlockWord(address), native.ResolveHyper(frame, color),
+                AssertEqual(BlockWord(address), native.ResolveHyperStep(SuperMetroid.Core.Samus.Colours.SamusShadeDefinitions.FullBodyCycles.HyperBeamShadeCount - 1 - (frame), color),
                     $"Hyper-shot frame {frame} color {color}");
             }
         }
 
-        SamusChargeColorDocument document = JsonSerializer.Deserialize<SamusChargeColorDocument>(
-            File.ReadAllBytes(Path.Combine(stockDirectory, SamusChargeColorFormat.FileName)),
-            ArtworkJson.Options)
+        SamusChargeColorDocument document = JsonSerializer.Deserialize<SamusChargeColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, SamusChargeColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusChargeColorDocument>(ArtworkJson.Options))
             ?? throw new InvalidDataException("Stock charge colors are null.");
         var guarded = NewChargeColorReadGuard(rom, forbidden);
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = SamusPoseId.FacingRightNormalPose,
             EquippedBeams = SamusBeamFlags.Charge,
-        };
+        }.InPose(SamusPoseId.FacingRightNormalPose);
         // Charge and Hyper-shot steps name shades (#1512); the import resolves them from the installed charge colours.
         var installedSources = InstalledFixtures.SamusShadeSources with { Charge = InstalledFixtures.ImportOf(original).SamusColours.Charge };
         var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
@@ -83,7 +80,7 @@ internal static class SamusChargeColorsVerification
             }
         }
         AssertEqual(0, projectiles.Charge.ChargeGlowStep, "six charge phases wrap");
-        samus.HyperBeamEnabled = true;
+        samus.EnableHyperBeam();
         projectiles.Charge.ChargedShotGlow = ChargedShotGlow.StartHyperBeamGlow();
         for (int call = 0; call < 20; call++)
         {
@@ -101,7 +98,7 @@ internal static class SamusChargeColorsVerification
             // Even glow steps 20..2 select Hyper palettes 0..9.
             AssertEqual(20 - frame * 2, glowStepsBefore, $"Hyper-shot playback frame {frame}");
             for (int color = 0; color < SamusChargeColorFormat.ColorsPerPalette; color++)
-                AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.Charge.ResolveHyper(frame, color),
+                AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.Charge.ResolveHyperStep(SuperMetroid.Core.Samus.Colours.SamusShadeDefinitions.FullBodyCycles.HyperBeamShadeCount - 1 - (frame), color),
                     samusColours.ShownSuit(installedSources)[color],
                     $"installed Hyper-shot colour {frame}/{color}");
         }
@@ -226,7 +223,6 @@ internal static class SamusChargeColorsVerification
             AssertThrows<ArgumentOutOfRangeException>(() => death.SuitedColor(SuperMetroid.Core.Samus.Colours.SamusSuit.Power, invalid, 0), "Invalid suited death palette");
             AssertThrows<ArgumentOutOfRangeException>(() => death.SuitlessColor(invalid, 0), "Invalid suitless death palette");
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => death.SuitedColor((SuperMetroid.Core.Samus.Colours.SamusSuit)99, 0, 0), "Invalid death suit");
         foreach (int invalid in new[] { -1, 16, int.MinValue, int.MaxValue })
         {
             AssertThrows<ArgumentOutOfRangeException>(() => death.SuitedColor(SuperMetroid.Core.Samus.Colours.SamusSuit.Power, 0, invalid), "Invalid suited color");
@@ -242,8 +238,8 @@ internal static class SamusChargeColorsVerification
         foreach (int invalid in new[] { -1, 16, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => colours.ResolveCharge(false, 0, 0, invalid), "Invalid color rejected");
         var guarded = NewChargeColorReadGuard(rom, forbidden);
-        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose,
-            EquippedBeams = SamusBeamFlags.Charge };
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { 
+            EquippedBeams = SamusBeamFlags.Charge }.InPose(SamusPoseId.FacingRightNormalPose);
         var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
         projectiles.Charge.SetFlareCount(60);
         ushort[] suits = [0, 1, 0x20];

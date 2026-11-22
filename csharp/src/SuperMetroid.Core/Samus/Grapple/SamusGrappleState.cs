@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Grapple;
 /// <summary>
 /// Samus's grapple beam: its phase, anchor, rope, swing, flare and the release that ends it.
 /// </summary>
-public sealed class SamusGrappleState
+public sealed partial class SamusGrappleState
 {
     /// <summary>Starts an inactive grapple whose flare, swing pictures and rope draw from <paramref name="artwork"/>.</summary>
     internal SamusGrappleState(SamusArtworkBinding artwork) => Artwork = Ensure.NotNull(artwork);
@@ -185,7 +185,7 @@ public sealed class SamusGrappleState
     /// The grapple's flare (#2396): the main flare's animation, which the flare restarts at the main flare's loop when
     /// fired and plays on from there, and which teardown clears; it always shows a picture.
     /// </summary>
-    internal SamusGrappleFlare Flare { get; } = new();
+    internal ChargeFlarePlay<MainFlareSegment, MainFlarePicture> Flare { get; } = ChargeFlarePlays.MainFlare();
 
     /// <summary>
     /// The endpoint's animation (#1627, #2388): its pictures, over and over; a fresh beam starts

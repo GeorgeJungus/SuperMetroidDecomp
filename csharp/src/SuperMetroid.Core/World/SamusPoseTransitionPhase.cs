@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.World;
 /// interruptions, the collision transitions, the input transition the input phase selected or the momentum response
 /// chosen when her input chooses no new pose, and the pose-history commit.
 /// </summary>
-internal sealed class SamusPoseTransitionPhase
+internal sealed partial class SamusPoseTransitionPhase
 {
 
     /// <summary>Supplies the held and newly pressed controller buttons to Samus's frame phases.</summary>
@@ -37,8 +37,11 @@ internal sealed class SamusPoseTransitionPhase
         _clock = dependencies.Clock;
         _options = dependencies.Options;
         _player = dependencies.Player;
-        _setups = new SamusPoseSetupSteps(_playerActions, _clock, () => _options.MoonwalkEnabled);
+        _setups = new SamusPoseSetupSteps(_playerActions, _clock, MoonwalkEnabled);
     }
+
+    /// <summary>Whether the player's options let her moonwalk.</summary>
+    private bool MoonwalkEnabled() => _options.MoonwalkEnabled;
 
     /// <summary>Applies post-movement pose and animation transitions after the frame's selected movement mode.</summary>
     internal void Apply(SamusControlFrame frame, SamusState samus, SamusTerrain terrain)
@@ -133,8 +136,8 @@ internal sealed class SamusPoseTransitionPhase
         if (!transitionApplied && frame.GrappleMovement is { PendingDropPose: SamusPoseId dropPose })
         {
             SamusAerialPoseTransitions.ApplyGrappleDropTransition(samus,
-                terrain.Level,
-                dropPose, _clock.Counter, terrain.RoomObjects);
+                terrain,
+                dropPose, _clock.Counter);
             transitionApplied = TakeInterruption();
         }
 
@@ -189,11 +192,10 @@ internal sealed class SamusPoseTransitionPhase
         // the armed bomb jump rather than an early speculative pose change.
         if (!transitionApplied && samus.HasNoKnockback &&
             SamusPoseMetadata.TrySetupPublishedBombJump(samus,
-                terrain.Level,
+                terrain,
                 _freeze.TimeIsFrozen,
                 _clock.Counter,
-                _playerActions.NewlyPressed,
-                terrain.RoomObjects))
+                _playerActions.NewlyPressed))
         {
             transitionApplied = TakeInterruption();
         }
@@ -271,7 +273,7 @@ internal sealed class SamusPoseTransitionPhase
         if (!transitionApplied &&
             frame.BombJumpMovement is { FellWithoutFloor: true })
         {
-            SamusPosturePoseTransitions.ApplyBombJumpFallingPose(samus);
+            SamusPosturePoseTransitions.ApplyBombJumpFallingPose(samus, terrain, _clock.Counter);
             _player.ClearProspectivePoses();
             transitionApplied = true;
         }
@@ -302,10 +304,9 @@ internal sealed class SamusPoseTransitionPhase
                     : _player.ProspectiveSamusFallbackPose;
             _player.ProspectiveSamusWallCollisionPose =
                 SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(samus,
-                    terrain.Level,
+                    terrain,
                     prospectiveRunningPose,
-                    currentRunHitWall,
-                    terrain.RoomObjects);
+                    currentRunHitWall);
         }
 
         if (!transitionApplied &&
@@ -350,7 +351,7 @@ internal sealed class SamusPoseTransitionPhase
         if (!transitionApplied &&
             frame.AerialMovement is { WallJumpTriggered: true })
         {
-            SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus, terrain.Level, _clock.Counter, terrain.RoomObjects);
+            SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus, terrain, _clock.Counter);
             transitionApplied = true;
         }
 
@@ -370,27 +371,28 @@ internal sealed class SamusPoseTransitionPhase
         // spin landing from the movement type that executed this frame, then settling
         // the accepted landing clears both velocity axes. This ordinary prospective pose
         // is lower priority than the animation's pending transition pose above.
+        // A turning pose turns rather than lands: only a pose holding its aim lands, keeping it. Among the poses that move
+        // through the air, the turning ones are exactly the jumping and falling turns.
         if (!transitionApplied &&
             frame.AerialMovement is { Landed: true } &&
-            !SamusPoseMetadata.IsAerialTurnPose(frame.PoseAtFrameStart))
+            SamusPoseMetadata.ReadAim(frame.PoseAtFrameStart) is SamusPoseAim.ISteady sourceAim)
         {
             if (SamusPoseMetadata.IsCompactAerialPose(frame.PoseAtFrameStart))
             {
                 SamusPoseTransitions.ApplyCompactAerialLanding(samus,
-                    terrain.Level,
-                    _clock.Counter,
-                    terrain.RoomObjects);
+                    terrain,
+                    _clock.Counter);
             }
             else
             {
                 bool wasSpinning = SamusPoseMetadata.IsSpinJumpPose(frame.PoseAtFrameStart) ||
                     SamusPoseMetadata.IsWallJumpPose(frame.PoseAtFrameStart);
                 SamusPoseTransitions.ApplyAerialLandingInRoom(samus,
-                    terrain.Level,
+                    sourceAim,
+                    terrain,
                     wasSpinning,
                     _playerActions.Current,
-                    _clock.Counter,
-                    terrain.RoomObjects);
+                    _clock.Counter);
             }
             transitionApplied = true;
         }
@@ -407,10 +409,9 @@ internal sealed class SamusPoseTransitionPhase
                 { Vertical.IsUnobstructedDownwardMovement: true } &&
             SamusPoseMetadata.WalksOffFloor(frame.PoseAtMovement))
         {
-            SamusPoseId fallingPose = SamusPoseTransitions.SelectFallingPoseForCurrentAim(samus);
             SamusPoseTransitions.ApplyWalkedOffFloorTransition(samus,
-                terrain.Level,
-                fallingPose, _clock.Counter, terrain.RoomObjects);
+                terrain,
+                _clock.Counter);
             transitionApplied = true;
         }
 

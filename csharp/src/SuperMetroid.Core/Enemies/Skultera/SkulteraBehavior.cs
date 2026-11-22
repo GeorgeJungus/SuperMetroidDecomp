@@ -6,8 +6,9 @@ namespace SuperMetroid.Core.Enemies.Skultera;
 
 /// <summary>The Skultera species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class SkulteraBehavior : IEnemySpecies, IEnemySpawnFactory<SkulteraSpawnSettings>
+internal sealed partial class SkulteraBehavior : IEnemySpecies, IEnemySpawnFactory<SkulteraSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Skultera];
 
@@ -23,23 +24,19 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemySpawnFactory<Skult
         _terrain = terrain;
     }
 
+    /// <summary>What <see cref="ApplySkulteraCue"/> does for each <see cref="SkulteraCueKind"/> member, each member's own arm.</summary>
+    private static IdentityTable<SkulteraCueKind, Action<SkulteraEnemyState>> ApplySkulteraCueForSkulteraCueKind => field ??= new(new Dictionary<SkulteraCueKind, Action<SkulteraEnemyState>>
+    {
+        // Turns rest immediately after finishing (#2450): the cue moves the Skultera into its finished turn, which main AI
+        // consumes on the following update, starting the steady swim.
+        [SkulteraCueKind.FinishTurn] = static state => state.Action = SkulteraAction.TurnFinished,
+    });
+
     /// <summary>Carries out one cue of Skultera's animations.</summary>
     private static void ApplySkulteraCue(SkulteraEnemyState state, SkulteraCue cue)
     {
-        switch (cue.Kind)
-        {
-            case SkulteraCueKind.FinishTurn:
-                // Turns rest immediately after finishing (#2450). Main AI starts the steady swim on the following
-                // update.
-                if (state.Action != SkulteraAction.Turning)
-                    throw new InvalidOperationException($"A Skultera's turn finished while it was {state.Action}.");
-                state.Action = SkulteraAction.TurnFinished;
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(SkulteraCueKind)} {cue.Kind}.");
-        }
+        ApplySkulteraCueForSkulteraCueKind[cue.Kind](state);
     }
-
 
     /// <summary>Initializes the Skultera.</summary>
     /// <returns>The state the enemy holds from its setup.</returns>
@@ -57,26 +54,21 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemySpawnFactory<Skult
         return state;
     }
 
+    /// <summary>What <see cref="RunSkulteraMain"/> does for each <see cref="SkulteraAction"/> member, each member's own arm.</summary>
+    private IdentityTable<SkulteraAction, Action<SkulteraSpawnSettings, RoomEnemyPlace, SkulteraEnemyState, RoomLevelData>> RunSkulteraMainForSkulteraAction => field ??= new(new Dictionary<SkulteraAction, Action<SkulteraSpawnSettings, RoomEnemyPlace, SkulteraEnemyState, RoomLevelData>>
+    {
+        [SkulteraAction.Swimming] = (settings, place, state, level) => SwimSkultera(settings, place, state, level, state.Heading),
+        [SkulteraAction.Turning] = (_, place, state, level) => { },
+        [SkulteraAction.TurnFinished] = (_, place, state, level) => FinishSkulteraTurn(place, state, state.Heading),
+    });
+
     /// <summary>Runs the Skultera's main AI.</summary>
     private void RunSkulteraMain(
         SkulteraSpawnSettings skulteraSpawnSettings, RoomEnemyPlace place,
         SkulteraEnemyState state,
         RoomLevelData level)
     {
-        switch (state.Action)
-        {
-            case SkulteraAction.Swimming:
-                SwimSkultera(skulteraSpawnSettings, place, state, level, state.Heading);
-                return;
-            case SkulteraAction.Turning:
-                return;
-            case SkulteraAction.TurnFinished:
-                FinishSkulteraTurn(place, state, state.Heading);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Skultera has no behaviour for action {state.Action}.");
-        }
+        RunSkulteraMainForSkulteraAction[state.Action](skulteraSpawnSettings, place, state, level);
     }
 
     /// <summary>Runs the mirrored swimming actions.</summary>
@@ -116,7 +108,7 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemySpawnFactory<Skult
     }
 
     /// <summary>Switches swimming AI, swimming toward <paramref name="swimming"/>, to its opposite-facing turn animation after a terrain collision.</summary>
-    private static void BeginSkulteraTurn(
+    internal static void BeginSkulteraTurn(
         RoomEnemyPlace place,
         SkulteraEnemyState state,
         HorizontalDirection swimming)
@@ -132,7 +124,7 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemySpawnFactory<Skult
     /// The swimming displacement of the Skultera in <paramref name="place"/> toward <paramref name="direction"/>: its
     /// spawn speed, reversed leftward (#2278).
     /// </summary>
-    private static SignedSixteenSixteen SwimVelocity(SkulteraSpawnSettings skulteraSpawnSettings, HorizontalDirection direction)
+    internal static SignedSixteenSixteen SwimVelocity(SkulteraSpawnSettings skulteraSpawnSettings, HorizontalDirection direction)
     {
         SignedSixteenSixteen speed = skulteraSpawnSettings.Speed;
         return speed.Toward(direction);

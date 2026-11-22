@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.Torizo;
-using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms;
@@ -14,7 +13,7 @@ namespace SuperMetroid.Core.World;
 /// enemies and its room-object system both, so the enemies are built before the room objects that reach them.
 /// </summary>
 [RoomLifetime]
-internal sealed class RoomObjectsReachedByEnemies
+internal sealed partial class RoomObjectsReachedByEnemies
 {
     /// <summary>Builds the room's shared room-object places and sounds and the room objects its enemies reach.</summary>
     /// <param name="samus">Samus as room objects see her.</param>

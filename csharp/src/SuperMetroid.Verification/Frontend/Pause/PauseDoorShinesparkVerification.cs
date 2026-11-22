@@ -57,12 +57,12 @@ internal static class PauseDoorShinesparkVerification
             var samus = runtime.Player.Samus;
             samus.Control.Unlock();
             samus.Health = 999;
-            samus.Pose = SamusPoseId.FacingRightNormalPose;
+            samus.ChangePoseKeepingAnimation(SamusPoseId.FacingRightNormalPose);
             SamusPoseMetadata.RefreshCollisionRadii(samus);
             SamusPresentation.InitializeAnimation(samus);
             samus.Shinespark.TryStoreFromSpeedBooster(SamusSpeedBoostCounter.AtFullStage);
             samus.Shinespark.BeginWindup(samus);
-            samus.Shinespark.BeginDirectionalLaunch(samus, SamusPoseId.ShinesparkHorizontalRightPose);
+            samus.Shinespark.BeginDirectionalLaunch(samus, ShinesparkLaunchFixtures.Of(SamusPoseId.ShinesparkHorizontalRightPose));
             samus.CommitPoseHistory();
             samus.Position = samus.Position.WithWhole(new(128, 128));
             game.Session.Enter(SuperMetroidGameState.MainGameplay);
@@ -72,7 +72,7 @@ internal static class PauseDoorShinesparkVerification
             if (scenario.Brightening)
                 game.Session.Enter(PauseStep.BrighteningGameplay);
             // The pause's fade keeps its step delay with no update left to wait, so the next update steps.
-            game.Session.screenFade.Show(DisplayBrightness.StepsAbove(scenario.Brightening ? (scenario.Terminal ? 14 : 5) : (scenario.Terminal ? 1 : 15)));
+            game.Session.screenFade.Show(DisplayBrightness.Black.Brighter(scenario.Brightening ? (scenario.Terminal ? 14 : 5) : (scenario.Terminal ? 1 : 15)));
             game.Session.screenFade.SetCadence(SuperMetroid.Core.Frontend.Pause.PauseFadeTiming.WaitBeforeEachStep, 0);
             // Put the leading edge immediately before the door for the next real mover call.
             samus.Position = samus.Position.WithWholeX((ushort)(160 - samus.Kinematics.Radius.X - 1));

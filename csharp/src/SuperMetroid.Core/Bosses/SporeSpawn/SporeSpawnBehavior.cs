@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
 /// <summary>The Spore Spawn species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
     private readonly EnemyPassEvents _passEvents;
@@ -37,7 +37,6 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
     /// <summary>Receives Spore Spawn's sounds.</summary>
     private readonly EnemyAudioQueue _audio;
 
-
     /// <summary>Captures the room and combat systems used by boss and spore behavior.</summary>
     internal SporeSpawnBehavior(SporeSpawnBehaviorDependencies dependencies)
     {
@@ -51,6 +50,8 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
         _deathsAndDrops = dependencies.DeathsAndDrops;
         _presentation = dependencies.Presentation;
         _cameraFloor = dependencies.CameraFloor;
+        Spore = new SporeSpawnSporeBehavior(dependencies.DeathsAndDrops);
+        Spawner = new SporeSpawnSpawnerBehavior(dependencies.Room, dependencies.Projectiles, Spore);
     }
 
     /// <summary>The room camera's floor, which his live fight holds at his arena's top (#2243).</summary>
@@ -102,36 +103,22 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
         return state;
     }
 
+    /// <summary>What <see cref="RunSporeSpawnMain"/> does for each <see cref="SporeSpawnMovement"/> member, each member's own arm.</summary>
+    private IdentityTable<SporeSpawnMovement, Action<RoomEnemyPlace, SporeSpawnEnemyState>> RunSporeSpawnMainForSporeSpawnMovement => field ??= new(new Dictionary<SporeSpawnMovement, Action<RoomEnemyPlace, SporeSpawnEnemyState>>
+    {
+        [SporeSpawnMovement.Idle] = (body, state) => { },
+        [SporeSpawnMovement.Descending] = (body, state) => RunSporeSpawnDescent(body, state),
+        [SporeSpawnMovement.Moving] = (body, state) => RunSporeSpawnMovement(body, state),
+        [SporeSpawnMovement.SetupDeath] = (body, state) => SetupSporeSpawnDeathVelocity(body, state),
+        [SporeSpawnMovement.Dying] = (body, state) => RunSporeSpawnDying(body, state),
+    });
+
     /// <summary>Runs Spore Spawn's movement for one update.</summary>
     private void RunSporeSpawnMain(
         RoomEnemyPlace body,
         SporeSpawnEnemyState state)
     {
-        switch (state.Movement)
-        {
-            case SporeSpawnMovement.Idle:
-                return;
-
-            case SporeSpawnMovement.Descending:
-                RunSporeSpawnDescent(body, state);
-                return;
-
-            case SporeSpawnMovement.Moving:
-                RunSporeSpawnMovement(body, state);
-                return;
-
-            case SporeSpawnMovement.SetupDeath:
-                SetupSporeSpawnDeathVelocity(body, state);
-                return;
-
-            case SporeSpawnMovement.Dying:
-                RunSporeSpawnDying(body, state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Spore Spawn has no behaviour for movement {state.Movement}.");
-        }
+        RunSporeSpawnMainForSporeSpawnMovement[state.Movement](body, state);
     }
 
     /// <summary>Runs Spore Spawn's descent into the room.</summary>
@@ -262,27 +249,24 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
 
     /// <summary>Routes accepted bomb hits on <paramref name="body"/> through his encounter's post-damage response.</summary>
     /// <param name="body">His body, whose encounter the response acts on.</param>
-    internal EnemyBombReaction SporeSpawnBombReactionOf(SporeSpawnEntity body)
+    internal static EnemyBombReaction SporeSpawnBombReactionOf(SporeSpawnEntity body)
     {
         Ensure.NotNull(body);
         return new()
         {
             RunsGenericDeath = false,
-            AfterCommon = c => ResolveSporeSpawnShotAfterCommon(c.Enemy, body.Encounter),
+            AfterCommon = body.ResolveShotAfterCommon,
         };
     }
 
     /// <summary>A spore (#1760, #2410): it drifts from its spawn, and a shot one bursts, harmless, then drops and deletes itself.</summary>
-    private SporeSpawnSporeBehavior Spore => field ??= new SporeSpawnSporeBehavior(_deathsAndDrops);
+    internal SporeSpawnSporeBehavior Spore { get; }
 
     /// <summary>A ceiling spore spawner (#1760, #2410): it releases spores on its random cadence, and a shot one restarts closed.</summary>
-    private SporeSpawnSpawnerBehavior Spawner => field ??= new SporeSpawnSpawnerBehavior(_room, _projectiles, Spore);
+    internal SporeSpawnSpawnerBehavior Spawner { get; }
 
-    /// <summary>
-    /// A link of Spore Spawn's stalk (#1760): it holds still, and a shot one restarts its pose. Its pose raises no event; the
-    /// family's cue owner its animations are bound to is the spawners' (#2571).
-    /// </summary>
-    private EnemyProjectileBehavior Stalk => field ??= new EnemyProjectileBehavior(shot: () => new SporeSpawnProjectileAnimation(Spawner, SporeSpawnProjectileSegment.Stalk));
+    /// <summary>The links of his stalk (#1760): each holds still, and a shot one restarts its pose.</summary>
+    internal SporeSpawnStalkBehavior Stalk => field ??= new SporeSpawnStalkBehavior(Spawner);
 
     /// <summary>Runs SporeSpawn's main AI with the encounter his <paramref name="place"/> holds.</summary>
     internal void RunSporeSpawnMainAi(RoomEnemyPlace place, SporeSpawnEnemyState state) => RunSporeSpawnMain(place, state);
@@ -320,26 +304,34 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
         Ensure.NotNull(body);
         return new()
         {
-            AfterSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                // His frames' hitboxes meet a shot with his shell's dud or his core's own reaction.
-                if (c.HitboxShot == EnemyReaction.DudShot)
-                {
-                    c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
-                    _projectiles.CreateEnemyProjectileDudShot(c.Shot);
-                    return true;
-                }
-                if (!SporeSpawnAcceptsProjectile(c.ProjectileType))
-                {
-                    // The shot has struck the vulnerable core, whose shot reaction rejects it before common damage.
-                    c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
-                    return true;
-                }
-                return false;
-            },
+            AfterSuperMissileQuake = ReactToSporeSpawnHitboxShot,
             Lethal = EnemyShotLethal.SpeciesOwned,
-            AfterCommon = c => ResolveSporeSpawnShotAfterCommon(c.Enemy, body.Encounter),
+            AfterCommon = body.ResolveShotAfterCommon,
         };
+    }
+
+    /// <summary>
+    /// Meets a shot with his shell's dud or his core's own reaction, after the Super Missile quake: a dud flashes, and his
+    /// core rejects a weapon it does not accept before the common damage.
+    /// </summary>
+    /// <param name="c">The shot meeting his body.</param>
+    /// <returns>Whether his own reaction took the shot.</returns>
+    private bool ReactToSporeSpawnHitboxShot(in EnemyShotContext c)
+    {
+        // His frames' hitboxes meet a shot with his shell's dud or his core's own reaction.
+        if (c.HitboxShot == EnemyReaction.DudShot)
+        {
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            _projectiles.CreateEnemyProjectileDudShot(c.Shot);
+            return true;
+        }
+        if (!SporeSpawnAcceptsProjectile(c.ProjectileType))
+        {
+            // The shot has struck the vulnerable core, whose shot reaction rejects it before common damage.
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -369,7 +361,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
     /// Resolves the rest of a shot or bomb on Spore Spawn's <paramref name="body"/>, of encounter <paramref name="state"/>,
     /// after the common reaction: while his hurt flash shows he reacts as to a hit.
     /// </summary>
-    private void ResolveSporeSpawnShotAfterCommon(RoomEnemyPlace body, SporeSpawnEnemyState state)
+    internal void ResolveSporeSpawnShotAfterCommon(RoomEnemyPlace body, SporeSpawnEnemyState state)
     {
         // He reacts to whatever strikes his core while he flashes hurt, by this hit or by an earlier one whose flash still
         // shows: a bomb, which does him no damage, still sets him swaying inside a missile's flash.
@@ -428,7 +420,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
     /// Deletes every enemy projectile but his stalk's links, as his death does: the stalk survives for the death animation
     /// (#1932).
     /// </summary>
-    private void DeleteProjectilesButStalk(SporeSpawnEnemyState state)
+    internal void DeleteProjectilesButStalk(SporeSpawnEnemyState state)
     {
         foreach (EnemyProjectile projectile in _projectiles.EnemyProjectiles)
         {
@@ -437,54 +429,53 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
         }
     }
 
+    /// <summary>What <see cref="ApplySporeSpawnCue"/> does for each <see cref="SporeSpawnCueKind"/> member, each member's own arm.</summary>
+    private IdentityTable<SporeSpawnCueKind, Action<RoomEnemyPlace, SporeSpawnEnemyState, SamusState>> ApplySporeSpawnCueForSporeSpawnCueKind => field ??= new(new Dictionary<SporeSpawnCueKind, Action<RoomEnemyPlace, SporeSpawnEnemyState, SamusState>>
+    {
+        [SporeSpawnCueKind.WidenSway] = (body, state, samus) => state.SwayRadius = state.SwayRadius.Widened(),
+        [SporeSpawnCueKind.ReopenToHits] = (body, state, samus) => state.Damaged = false,
+        [SporeSpawnCueKind.Harden] = (body, state, samus) =>
+        {
+            body.Position = body.Position.WithWhole(new(SporeSpawnArenaDefinitions.CentreX, SporeSpawnArenaDefinitions.CentreY));
+            body.Contact = body.Contact.Replace(EnemyContact.IgnoresSamus, EnemyContact.SolidToSamus);
+            body.Processing = body.Processing.With(EnemyProcessing.Animates);
+        },
+        [SporeSpawnCueKind.RequestDeathDrops] = (body, state, samus) => RequestSporeSpawnDeathDrops(samus),
+        [SporeSpawnCueKind.SpawnHardeningDust] = (body, state, samus) => SpawnSporeSpawnHardeningDust(body),
+        [SporeSpawnCueKind.SpawnDyingExplosion] = (body, state, samus) => SpawnSporeSpawnDyingExplosion(body),
+    });
+
     /// <summary>Carries out one cue of Spore Spawn's body animation.</summary>
     internal void ApplySporeSpawnCue(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnCue cue, SamusState samus)
     {
-        switch (cue)
-        {
-            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.WidenSway }:
-                state.SwayRadius = state.SwayRadius.Widened();
-                return;
-            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.ReopenToHits }:
-                state.Damaged = false;
-                return;
-            case SporeSpawnCue.SetSway setSway:
-                state.SwayRadius = setSway.Radius;
-                state.SwayStep = setSway.Step;
-                return;
-            case SporeSpawnCue.SetSporeGeneration setSporeGeneration:
-                state.SporeGenerationSuppressed = setSporeGeneration.SporeGenerationSuppressed;
-                return;
-            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.Harden }:
-                body.Position = body.Position.WithWhole(new(SporeSpawnArenaDefinitions.CentreX, SporeSpawnArenaDefinitions.CentreY));
-                body.Contact = body.Contact.Replace(EnemyContact.IgnoresSamus, EnemyContact.SolidToSamus);
-                body.Processing = body.Processing.With(EnemyProcessing.Animates);
-                return;
-            case SporeSpawnCue.QueueSound queueSound:
-                RequestSporeSpawnSound(queueSound.Sound);
-                return;
-            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.RequestDeathDrops }:
-                RequestSporeSpawnDeathDrops(samus);
-                return;
-            case SporeSpawnCue.SetMovement setMovement:
-                state.Movement = setMovement.Movement;
-                return;
-            case SporeSpawnCue.ShowDeathShade showDeathShade:
-                ShowSporeSpawnDeathShade(body, state, showDeathShade.DeathShadeStep);
-                return;
-            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.SpawnHardeningDust }:
-                SpawnSporeSpawnHardeningDust(body);
-                return;
-            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.SpawnDyingExplosion }:
-                SpawnSporeSpawnDyingExplosion(body);
-                return;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(SporeSpawnCueKind)} {cue}.");
-        }
+        cue.React(ApplySporeSpawnCueReactions, new ApplySporeSpawnCueContext(body, state, samus, this));
     }
 
+    /// <summary>What <see cref="ApplySporeSpawnCue"/> does on each <see cref="SporeSpawnCue"/>, built once (#2553).</summary>
+    private static SporeSpawnCueReactions<ApplySporeSpawnCueContext> ApplySporeSpawnCueReactions { get; } = new(
+        ShowDeathShade: static (showDeathShade, context) => ShowSporeSpawnDeathShade(context.Body, context.State, showDeathShade.DeathShadeStep),
+        QueueSound: static (queueSound, context) => context.Owner.RequestSporeSpawnSound(queueSound.Sound),
+        SetMovement: static (setMovement, context) => context.State.Movement = setMovement.Movement,
+        SetSway: static (setSway, context) =>
+        {
+            context.State.SwayRadius = setSway.Radius;
+            context.State.SwayStep = setSway.Step;
+        },
+        SetSporeGeneration: static (setSporeGeneration, context) => context.State.SporeGenerationSuppressed = setSporeGeneration.SporeGenerationSuppressed,
+        Signal: static (signal, context) =>
+        {
+            context.Owner.ApplySporeSpawnCueForSporeSpawnCueKind[signal.Kind](context.Body, context.State, context.Samus);
+        });
+
+    /// <summary>What the cases read besides the case (#2553), handed to them so they are built once.</summary>
+    /// <param name="Body">The body the cases read.</param>
+    /// <param name="State">The state the cases read.</param>
+    /// <param name="Samus">The samus the cases read.</param>
+    /// <param name="Owner">The <see cref="SporeSpawnBehavior"/> reacting.</param>
+    private readonly partial record struct ApplySporeSpawnCueContext(RoomEnemyPlace Body, SporeSpawnEnemyState State, SamusState Samus, SporeSpawnBehavior Owner);
+
     /// <summary>Shows <paramref name="band"/>'s colours of <paramref name="state"/> on his <paramref name="body"/>.</summary>
-    private static void ShowSporeSpawnHealthShade(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnHealthBand band)
+    internal static void ShowSporeSpawnHealthShade(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnHealthBand band)
     {
         state.Colours.ShowHealth(band);
         body.Shading = state.Colours.Sprites;
@@ -494,7 +485,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
     /// Shows step <paramref name="step"/> of his death fade over his body, the room's level and its background (#1512),
     /// as the import's shades of it.
     /// </summary>
-    private static void ShowSporeSpawnDeathShade(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnDeathFadeStep step)
+    internal static void ShowSporeSpawnDeathShade(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnDeathFadeStep step)
     {
         state.Colours.ShowDeath(step);
         body.Shading = state.Colours.Sprites;
@@ -535,25 +526,23 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
             yScatter: SporeSpawnRandomDefinitions.DropY,
             samus: samus);
     /// <summary>Spawns the stalk link <paramref name="link"/> from his body and returns it, or none when the pool is full (#1932).</summary>
-    private SporeSpawnStalkLink? SpawnSporeSpawnStalk(RoomEnemyOccupant occupant, RoomEnemyPlace body, SporeSpawnStalkLinkDefinition link)
+    internal SporeSpawnStalkLink? SpawnSporeSpawnStalk(RoomEnemyOccupant occupant, RoomEnemyPlace body, SporeSpawnStalkLinkDefinition link)
     {
         if (_projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.SporeSpawnStalk, Stalk,
-                SpriteGraphics.SpawnedBy(occupant, body.Shading)) is not { } stalk)
+                SpriteGraphics.SpawnedBy(occupant, body.Shading), Stalk.Pose()) is not { } stalk)
             return null;
 
-        stalk.StartAnimation(new SporeSpawnProjectileAnimation(Spawner, SporeSpawnProjectileSegment.Stalk));
         stalk.Position = stalk.Position.WithWhole(body.Position.Whole + link.SpawnOffset);
         return new(link.Place, stalk);
     }
 
     /// <summary>Spawns the ceiling spore emitter at <paramref name="emitter"/> for <paramref name="state"/>'s fight and runs its setup.</summary>
-    private void SpawnSporeSpawnSpawner(RoomEnemyOccupant occupant, RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnEmitter emitter)
+    internal void SpawnSporeSpawnSpawner(RoomEnemyOccupant occupant, RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnEmitter emitter)
     {
-        EnemyProjectile? spawner = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.SporeSpawnSpawner, Spawner, SpriteGraphics.SpawnedBy(occupant, body.Shading));
+        EnemyProjectile? spawner = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.SporeSpawnSpawner, Spawner, SpriteGraphics.SpawnedBy(occupant, body.Shading), new SporeSpawnCeilingAnimation(Spawner, SporeSpawnCeilingSegment.SpawnerClosed));
         if (spawner is null)
             return;
 
-        spawner.StartAnimation(new SporeSpawnProjectileAnimation(Spawner, SporeSpawnProjectileSegment.SpawnerClosed));
         spawner.Position = spawner.Position.WithWhole(emitter.Place);
         Spawner.Emitters.Start(spawner, new SporeSpawnEmitterState(state, emitter.Drift));
     }

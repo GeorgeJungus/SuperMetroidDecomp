@@ -1,5 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Bosses.Kraid;
@@ -20,11 +19,18 @@ namespace SuperMetroid.Verification.Runtime;
 /// </summary>
 internal static class DefinitionIndexVerification
 {
-    /// <summary>Catalogs a runtime standing in Landing Site reaches nothing of: bosses, cinematics and the ending.</summary>
+    /// <summary>
+    /// Catalogs a runtime standing in Landing Site reaches nothing of: bosses, cinematics and the ending. The trail
+    /// placements (<see cref="ProjectileTrailPlacementDefinitions"/>) are not among them (#2605): since 4105dddf04 the
+    /// catalog holds its frame sets as arrays of <see cref="SamusProjectileFrameId"/>, and the runtime lets an array of
+    /// ints, or of any enum stored as an int, be assigned to one. So a capture asks the catalog about each such array the
+    /// state holds (Landing Site's sound libraries, enemy identities, areas, story events, scroll states and ints), and
+    /// indexes it. It holds none of them, so the capture still names no member of it.
+    /// </summary>
     private static readonly Type[] LandingSiteUnreachedCatalogs =
     [
         typeof(KraidAnimations), typeof(MotherBrainAnimations), typeof(PhantoonAnimations), typeof(DraygonAnimations),
-        typeof(EndingCreditsPhaseGroups), typeof(CeresDestructionPhaseGroups), typeof(ProjectileTrailPlacementDefinitions),
+        typeof(EndingCreditsPhaseGroups), typeof(CeresDestructionPhaseGroups),
     ];
 
     /// <summary>
@@ -42,22 +48,22 @@ internal static class DefinitionIndexVerification
         runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
         object[] content = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BoundContent;
 
-        var capturing = new DefinitionObjects();
+        var capturing = new DefinitionObjects(StateGraphTypes.Shared);
         byte[] captured = GraphDigestVerification.SerializeGraphThrough(runtime, capturing, content);
         DefinitionCatalog[] indexed = Indexed(capturing);
         Console.WriteLine($"Definition index: a Landing Site runtime's first capture indexes {indexed.Length} of {capturing.Catalogs.Count} catalogs.");
         AssertTrue(indexed.Length < capturing.Catalogs.Count, "a Landing Site capture leaves catalogs it reaches nothing of unindexed");
         foreach (Type unreached in LandingSiteUnreachedCatalogs)
         {
-            AssertTrue(capturing.Catalogs.Any(catalog => catalog.Type == unreached), $"{unreached.Name} is a catalog of static members");
-            AssertTrue(indexed.All(catalog => catalog.Type != unreached), $"a Landing Site capture does not index {unreached.Name}");
+            AssertTrue(capturing.Catalogs.Any(catalog => TypeNameOf(catalog) == unreached.FullName), $"{unreached.Name} is a catalog of static members");
+            AssertTrue(indexed.All(catalog => TypeNameOf(catalog) != unreached.FullName), $"a Landing Site capture does not index {unreached.Name}");
         }
 
-        var restoring = new DefinitionObjects();
+        var restoring = new DefinitionObjects(StateGraphTypes.Shared);
         SuperMetroidRuntime restored = GraphDigestVerification.RestoreGraphThrough<SuperMetroidRuntime>(captured, restoring, content);
         AssertTrue(ReferenceEquals(RoomDefinitions.LandingSite, restored.Room.LoadedRoom.Definition),
             "the restored runtime stands in the catalog's own Landing Site");
-        AssertTrue(Indexed(restoring).All(catalog => indexed.Any(captured => captured.Type == catalog.Type)),
+        AssertTrue(Indexed(restoring).All(catalog => indexed.Any(captured => captured.Prefix == catalog.Prefix)),
             "a restore indexes only catalogs its capture named members of");
         Console.WriteLine("Definition index: the Landing Site capture restores to the catalog's own room.");
     }
@@ -83,17 +89,24 @@ internal static class DefinitionIndexVerification
 
     /// <summary>Whether <paramref name="catalog"/>'s type lies in one of <paramref name="namespaces"/> or a namespace within one.</summary>
     private static bool InNamespaces(DefinitionCatalog catalog, string[] namespaces) =>
-        catalog.Type.Namespace is { } name && namespaces.Any(root => name == root || name.StartsWith(root + ".", StringComparison.Ordinal));
+        NamespaceOf(catalog) is { } name && namespaces.Any(root => name == root || name.StartsWith(root + ".", StringComparison.Ordinal));
+
+    /// <summary>The full name of the type whose static members <paramref name="catalog"/> holds: its prefix before the separator.</summary>
+    private static string TypeNameOf(DefinitionCatalog catalog) => catalog.Prefix[..^DefinitionCatalog.MemberSeparator.Length];
+
+    /// <summary>The namespace of the type whose static members <paramref name="catalog"/> holds, or none for the global namespace.</summary>
+    private static string? NamespaceOf(DefinitionCatalog catalog) =>
+        TypeNameOf(catalog).Split('+')[0] is var outer && outer.LastIndexOf('.') is var dot and >= 0 ? outer[..dot] : null;
 
     /// <summary>
     /// #1716: the index asks a catalog about an object whenever the catalog exposes one of the object's type, so a capture
     /// names every catalog member a game can reach by its path. Every object each catalog <paramref name="covered"/> selects
-    /// exposes, walked as <see cref="DefinitionExposure"/> describes, is of a type whose candidates include that catalog.
-    /// Reading the members runs the catalogs' initializers, so the catalogs are checked in three groups.
+    /// exposes, walked as its type's generated members hand it to a debugger state (#2602), is of a type whose candidates
+    /// include that catalog. Reading the members runs the catalogs' initializers, so the catalogs are checked in three groups.
     /// </summary>
     private static void VerifyCandidatesCoverExposedMembers(string group, Func<DefinitionCatalog, bool> covered)
     {
-        var definitions = new DefinitionObjects();
+        var definitions = new DefinitionObjects(StateGraphTypes.Shared);
         var candidates = new Dictionary<Type, HashSet<DefinitionCatalog>>();
         int exposedObjects = 0, coveredCatalogs = 0;
         foreach (DefinitionCatalog catalog in definitions.Catalogs.Where(covered))
@@ -104,10 +117,10 @@ internal static class DefinitionIndexVerification
                 exposedObjects++;
                 Type type = exposed.GetType();
                 if (!candidates.TryGetValue(type, out HashSet<DefinitionCatalog>? asked))
-                    candidates.Add(type, asked = [.. definitions.Candidates(type)]);
+                    candidates.Add(type, asked = [.. definitions.Candidates(exposed)]);
                 if (!asked.Contains(catalog))
                     throw new InvalidOperationException(
-                        $"Verification failed: {catalog.Type.FullName} exposes a {type.FullName}, but the index does not ask it about objects of that type.");
+                        $"Verification failed: {TypeNameOf(catalog)} exposes a {type.FullName}, but the index does not ask it about objects of that type.");
             }
         }
         AssertTrue(coveredCatalogs > 0, $"the {group} catalogs are found");
@@ -119,25 +132,24 @@ internal static class DefinitionIndexVerification
         [.. definitions.Catalogs.Where(catalog => catalog.BuiltGraph is not null)];
 
     /// <summary>
-    /// Every object other than a string that <paramref name="catalog"/>'s members expose: each member's object; what a
-    /// type of the game's assembly or a value type holds in its fields; an array's elements; and what another assembly's
-    /// class exposes: the elements it enumerates and its comparers, a lazily loaded part's value once loaded, or the
-    /// fields declared with one of its type arguments.
+    /// Every object other than a string that <paramref name="catalog"/>'s members expose: each member's object, and every
+    /// object a debugger state reaches from it through each type's generated members: a field's value, an element, a
+    /// dictionary entry's key or value, a loaded part's value, a value type walked through to what it holds.
     /// </summary>
-    [ReflectionAudit("the definition index check walks what each catalog's members expose, field by field")]
     private static List<object> Exposed(DefinitionCatalog catalog)
     {
         var exposed = new List<object>();
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<object>();
-        foreach (FieldInfo member in catalog.Members)
-            if (member.GetValue(null) is { } root)
+        foreach (StateGraphCatalogMember member in catalog.Members)
+            if (member.Read() is { } root)
                 pending.Push(root);
+        var held = new HeldObjects(pending);
         while (pending.Count > 0)
         {
             object value = pending.Pop();
             Type type = value.GetType();
-            if (value is string or Pointer || type.IsPrimitive || type.IsEnum)
+            if (value is string or Delegate or Type || type.IsPrimitive || type.IsEnum)
                 continue;
             if (!type.IsValueType)
             {
@@ -145,83 +157,36 @@ internal static class DefinitionIndexVerification
                     continue;
                 exposed.Add(value);
             }
-            if (value is Delegate or MemberInfo)
-                continue;
-            foreach (object held in Held(value, type, catalog.Type.Assembly))
-                pending.Push(held);
+            StateGraphTypes.Shared.For(value).Visit(value, held);
         }
         return exposed;
     }
 
-    /// <summary>The objects <paramref name="value"/> of <paramref name="type"/> exposes, as <see cref="Exposed"/> describes.</summary>
-    [ReflectionAudit("the definition index check walks what each catalog's members expose, field by field")]
-    private static IEnumerable<object> Held(object value, Type type, Assembly game)
+    /// <summary>Collects every value an object hands a debugger state's walk.</summary>
+    /// <param name="pending">Receives the values.</param>
+    private sealed class HeldObjects(Stack<object> pending) : IStateGraphChildren
     {
-        if (value is Array array)
+        /// <inheritdoc/>
+        public void Child(StateGraphField field, object? value)
         {
-            // An array of values holding no reference exposes nothing but values.
-            if (!HoldsReferences(Ensure.NotNull(type.GetElementType())))
-                yield break;
-            foreach (object? element in array)
-                if (element is not null)
-                    yield return element;
-            yield break;
+            if (value is not null)
+                pending.Push(value);
         }
-        if (type.Assembly == game || type.IsValueType)
+
+        /// <inheritdoc/>
+        public void Element(int index, object? value)
         {
-            foreach (FieldInfo field in Fields(type))
-                if (!field.FieldType.IsPointer && field.GetValue(value) is { } held)
-                    yield return held;
-            yield break;
+            if (value is not null)
+                pending.Push(value);
         }
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Lazy<>))
+
+        /// <inheritdoc/>
+        public void Part(string step, object? value)
         {
-            if (type.GetProperty(nameof(Lazy<object>.IsValueCreated))?.GetValue(value) is true &&
-                type.GetProperty(nameof(Lazy<object>.Value))?.GetValue(value) is { } loaded)
-                yield return loaded;
-            yield break;
+            if (value is not null)
+                pending.Push(value);
         }
-        if (value is System.Collections.IEnumerable elements)
-        {
-            foreach (object? element in elements)
-                if (element is not null)
-                    yield return element;
-            foreach (string comparer in (string[])["Comparer", "KeyComparer", "ValueComparer"])
-                if (type.GetProperty(comparer, BindingFlags.Instance | BindingFlags.Public) is { } property &&
-                    property.GetIndexParameters().Length == 0 && property.GetValue(value) is { } held)
-                    yield return held;
-            yield break;
-        }
-        Type[] arguments = type.IsGenericType ? type.GetGenericArguments() : [];
-        foreach (FieldInfo field in Fields(type))
-            if (arguments.Contains(field.FieldType) && field.GetValue(value) is { } held)
-                yield return held;
     }
-
-    /// <summary>Every instance field of <paramref name="type"/> and its bases, read once per type.</summary>
-    [ReflectionAudit("the definition index check walks what each catalog's members expose, field by field")]
-    private static FieldInfo[] Fields(Type type)
-    {
-        if (fields.TryGetValue(type, out FieldInfo[]? known))
-            return known;
-        var declaredFields = new List<FieldInfo>();
-        for (Type? current = type; current is not null; current = current.BaseType)
-            declaredFields.AddRange(current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
-        FieldInfo[] all = [.. declaredFields];
-        fields.Add(type, all);
-        return all;
-    }
-
-    /// <summary>Each type's instance fields, as <see cref="Fields"/> reads them.</summary>
-    private static readonly Dictionary<Type, FieldInfo[]> fields = [];
-
-    /// <summary>Whether values of <paramref name="type"/> can hold a reference; a reference type always can.</summary>
-    [ReflectionAudit("the definition index check skips arrays of values that hold no reference")]
-    private static bool HoldsReferences(Type type) => !type.IsValueType ||
-        (typeof(System.Runtime.CompilerServices.RuntimeHelpers)
-            .GetMethod(nameof(System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences))
-            ?? throw new InvalidOperationException("The runtime cannot tell which types hold references."))
-            .MakeGenericMethod(type).Invoke(null, null) is true;
 
     /// <summary>Runs the definition index checks.</summary>
     [VerificationCommand("--definition-index")]

@@ -30,7 +30,7 @@ internal static class SquareSlopeDefinitionsVerification
     private const byte NativeSolidBit = 0x80;
 
     /// <summary>The quadrant a native table's byte describes: bit zero the right half, bit one the bottom half.</summary>
-    private static SquareSlopeQuadrant NativeQuadrant(int index) => global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Movement.SquareSlopeQuadrant>([typeof(global::SuperMetroid.Core.Samus.Movement.SquareSlopeColumnHalf), typeof(global::SuperMetroid.Core.Samus.Movement.SquareSlopeRowHalf)], new object?[] { SquareSlopeQuadrant.ColumnOfHalf(index & 1), SquareSlopeQuadrant.RowOfHalf((index >> 1) & 1) });
+    private static SquareSlopeQuadrant NativeQuadrant(int index) => new global::SuperMetroid.Core.Samus.Movement.SquareSlopeQuadrant(SquareSlopeQuadrant.ColumnOfHalf(index & 1), SquareSlopeQuadrant.RowOfHalf((index >> 1) & 1));
 
     /// <summary>Whether the shape and quadrant the native index names are solid.</summary>
     private static bool SolidAtNativeIndex(int index) => SquareSlopes.IsSolid(NativeShapeOrder[index / 4], NativeQuadrant(index));
@@ -48,14 +48,13 @@ internal static class SquareSlopeDefinitionsVerification
         {
             var behavior = RoomBlockBehaviorCodec.Decode(shape);
             if (shape < NativeShapeOrder.Length)
-                AssertEqual(NativeShapeOrder[shape], SquareSlopes.ShapeOf(behavior), $"square slope shape {shape}");
+                AssertEqual((SquareSlopeShape?)NativeShapeOrder[shape], behavior.Slope.Shape.SquareQuarters, $"square slope shape {shape}");
             else
-                AssertThrows<ArgumentOutOfRangeException>(() => SquareSlopes.ShapeOf(behavior),
-                    $"non-square slope shape {shape} has no square quadrants");
+                AssertTrue(behavior.Slope.Shape.SquareQuarters is null, $"non-square slope shape {shape} has no square quadrants");
         }
 
         var missile = new Func<RoomCollisionBlock, SamusProjectileOccupant, bool>(ProjectileMotion.MissileSlopePointReaction);
-        var bus = NewSlopeHeightNoReadBus();
+        _ = NewSlopeHeightNoReadBus();
         var projectile = new SamusProjectile(0);
         SamusProjectileOccupant held = projectile.Occupy(SamusProjectileType.Of(SamusProjectileFamily.Missile), SamusProjectileDamage.Read(SamusProjectileKind.Missile));
         int cases = 0;

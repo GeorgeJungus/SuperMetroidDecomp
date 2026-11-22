@@ -9,7 +9,7 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Core.Samus.Grapple;
 
 /// <summary>Swinging from a grapple point: the pendulum's angle, rope length and gravity, Samus's position and launch, and swing collision.</summary>
-public static class SamusGrappleSwing
+public static partial class SamusGrappleSwing
 {
     /// <summary>Places Samus at the pendulum body position and updates rope art, flare, and slow-scroll state.</summary>
     internal static void PositionSamusFromPendulum(
@@ -296,12 +296,9 @@ public static class SamusGrappleSwing
         // A turning swing is never at rest here: a still one returned above.
         int stepDirection = Math.Sign(combined.FractionsOfStep);
 
-        // At the maximum velocity this loop executes at most five times. Keep an
-        // explicit one-turn guard anyway: it documents the cyclic angle domain and turns a
-        // future corrupt state into a diagnostic rather than an infinite loop.
-        for (int angleSteps = 0;
-             lastSafeStep != targetStep && angleSteps < RotationAngle.StepsPerTurn;
-             angleSteps++)
+        // The walk steps the way the swing turns toward its target, which the cyclic angle reaches within one turn; at the
+        // maximum velocity it takes at most five steps.
+        while (lastSafeStep != targetStep)
         {
             TrigonometryAngle candidateStep = lastSafeStep.TurnedBySteps(stepDirection);
             GrappleSwingCollisionResult collision = ProbeSwingingBody(
@@ -339,9 +336,6 @@ public static class SamusGrappleSwing
 
             lastSafeStep = candidateStep;
         }
-
-        if (lastSafeStep != targetStep)
-            throw new InvalidDataException("Grapple angle sweep exceeded one full revolution.");
 
         // No sampled angle collided, so preserve the full fine target, clear the special
         // angle rest, age the kick window, and damp the extra velocity. Every one of
@@ -421,6 +415,53 @@ public static class SamusGrappleSwing
     private static int BiasedWithinBlock(int anchor, UnitComponent ropeComponent) =>
         RoomGridConversions.BlockStart(anchor) + (ropeComponent.IsNegative ? GrappleBeamDefinitions.Swing.AnchorBiasTowardNegative : GrappleBeamDefinitions.Swing.AnchorBiasTowardPositive);
 
+    /// <summary>What <see cref="IsSwingCollision"/> comes to for each <see cref="RoomCollisionType"/> member, each member's own arm.</summary>
+    private static IdentityTable<RoomCollisionType, Func<SamusState, RoomCollisionBlock, bool>> IsSwingCollisionForRoomCollisionType => field ??= new(new Dictionary<RoomCollisionType, Func<SamusState, RoomCollisionBlock, bool>>
+    {
+        // The swing step intentionally treats shootable/bombable air as air;
+        // unlike a firing endpoint, body contact does not spawn their room objects.
+        [RoomCollisionType.Air] = static (samus, block) => false,
+        [RoomCollisionType.SpecialAir] = static (samus, block) => false,
+        [RoomCollisionType.ShootableAir] = static (samus, block) => false,
+        [RoomCollisionType.UnrevealedAir] = static (samus, block) => false,
+        [RoomCollisionType.BombableAir] = static (samus, block) => false,
+        [RoomCollisionType.SpikeAir] = static (samus, block) =>
+        {
+            // Spike air is harmless to the swing except damaging spike air, which queues
+            // its light damage. It never collides, but it still starts the common
+            // spike invulnerability and knockback (SpikeHazardDefinitions.InvincibilityFrames,
+            // SpikeHazardDefinitions.KnockbackFrames). The timer
+            // check must precede the behaviour lookup so a second radial probe in this
+            // same sweep cannot queue damage again.
+            ApplySwingSpikeDamage(samus, block.Behavior.Spike, block: SwingSpikeBlock.Plain);
+            return false;
+        },
+        // Slopes are unconditional collision in this grapple-specific step.
+        [RoomCollisionType.Slope] = static (samus, block) => true,
+        [RoomCollisionType.SolidBlock] = static (samus, block) => true,
+        [RoomCollisionType.DoorBlock] = static (samus, block) => true,
+        [RoomCollisionType.SpecialBlock] = static (samus, block) => true,
+        [RoomCollisionType.ShootableBlock] = static (samus, block) => true,
+        [RoomCollisionType.GrappleBlock] = static (samus, block) => true,
+        [RoomCollisionType.BombableBlock] = static (samus, block) => true,
+        [RoomCollisionType.SpikeBlock] = static (samus, block) =>
+        {
+            // The solid spike reaction always reports collision. Before reporting it, it applies
+            // the heavy spike's damage or the light spike's; every other spike deals
+            // none.
+            ApplySwingSpikeDamage(samus, block.Behavior.Spike, block: SwingSpikeBlock.Solid);
+            return true;
+        },
+        [RoomCollisionType.HorizontalExtension] = static (samus, block) => IsSwingCollisionForRoomCollisionTypeHorizontalExtension(samus, block),
+        [RoomCollisionType.VerticalExtension] = static (samus, block) => IsSwingCollisionForRoomCollisionTypeHorizontalExtension(samus, block),
+    });
+
+    /// <summary>What <see cref="IsSwingCollisionForRoomCollisionType"/> does for <see cref="RoomCollisionType.HorizontalExtension"/>, <see cref="RoomCollisionType.VerticalExtension"/>.</summary>
+    private static bool IsSwingCollisionForRoomCollisionTypeHorizontalExtension(SamusState samus, RoomCollisionBlock block)
+    {
+        throw new InvalidOperationException($"Continuing block {block.Position} reached the grapple's swing in place of the block it stands for.");
+    }
+
 /// <summary>Resolves grapple swing collision through block extensions, including damaging spike reactions.</summary>
     private static bool IsSwingCollision(
         RoomLevelData level,
@@ -436,80 +477,13 @@ public static class SamusGrappleSwing
         // edge-solid block (ContinuedBlocks); an extension that ends its chain behaves as air.
         if (level.GrappleBlockStoodFor(block) is not { } stoodFor)
             return false;
-        return stoodFor.Kind.Read(new SwingReader(samus));
-    }
-
-    /// <summary>
-    /// Whether the whole block a swinging rope's probe reaches stops the swing (#2554), with the spike damage it deals.
-    /// Slopes are unconditional collision in this grapple-specific step, and the swing step intentionally treats shootable
-    /// and bombable air as air: unlike a firing endpoint, body contact does not spawn their room objects.
-    /// </summary>
-    /// <param name="samus">Samus, whom a damaging spike hurts.</param>
-    private sealed class SwingReader(SamusState samus) : IWholeBlockReader<bool>
-    {
-        /// <inheritdoc/>
-        public bool Air() => false;
-
-        /// <inheritdoc/>
-        public bool SpecialAir(SpecialAirReaction reaction) => false;
-
-        /// <inheritdoc/>
-        public bool ShootableAir(ShootableReaction reaction) => false;
-
-        /// <inheritdoc/>
-        public bool UnrevealedAir() => false;
-
-        /// <inheritdoc/>
-        public bool BombableAir(BombableReaction reaction) => false;
-
-        /// <inheritdoc/>
-        public bool SpikeAir(SpikeReaction reaction)
-        {
-            // Spike air is harmless to the swing except damaging spike air, which queues
-            // its light damage. It never collides, but it still starts the common
-            // spike invulnerability and knockback (SpikeHazardDefinitions.InvincibilityFrames,
-            // SpikeHazardDefinitions.KnockbackFrames). The timer
-            // check must precede the behaviour lookup so a second radial probe in this
-            // same sweep cannot queue damage again.
-            ApplySwingSpikeDamage(samus, reaction, block: SwingSpikeBlock.Plain);
-            return false;
-        }
-
-        /// <inheritdoc/>
-        public bool Slope() => true;
-
-        /// <inheritdoc/>
-        public bool SolidBlock() => true;
-
-        /// <inheritdoc/>
-        public bool DoorBlock() => true;
-
-        /// <inheritdoc/>
-        public bool SpecialBlock(SpecialBlockReaction reaction) => true;
-
-        /// <inheritdoc/>
-        public bool ShootableBlock(ShootableReaction reaction) => true;
-
-        /// <inheritdoc/>
-        public bool GrappleBlock(GrappleReaction reaction) => true;
-
-        /// <inheritdoc/>
-        public bool BombableBlock(BombableReaction reaction) => true;
-
-        /// <inheritdoc/>
-        public bool SpikeBlock(SpikeReaction reaction)
-        {
-            // The solid spike reaction always reports collision. Before reporting it, it applies
-            // the heavy spike's damage or the light spike's; every other spike deals
-            // none.
-            ApplySwingSpikeDamage(samus, reaction, block: SwingSpikeBlock.Solid);
-            return true;
-        }
+        block = stoodFor.Block;
+        return IsSwingCollisionForRoomCollisionType[block.CollisionType](samus, block);
     }
 
 /// <summary>Rechecks the stored endpoint through the firing step and retains the connection while the block there stops the beam.</summary>
     internal static bool IsStillConnectedToSupportedBlock(
-        SamusTerrain terrain,
+        RoomTerrain terrain,
         SamusState samus,
         SamusGrappleState grapple)
     {
@@ -517,22 +491,21 @@ public static class SamusGrappleSwing
         // only whether the block stops the beam. A persistent anchor, revealed or unrevealed by the X-ray scope, therefore stays connected; replacing
         // it with air disconnects. Room-object-producing dynamic blocks retain their explicit stop.
         GrappleBlockReaction reaction = SamusGrappleMovement.ReactAtEndpoint(
-            terrain.Level,
+            terrain,
             samus,
-            grapple.Anchor,
-            terrain.RoomObjects);
+            grapple.Anchor);
         return reaction.Collides();
     }
 
 /// <summary>Applies behaviour-specific spike damage once per invincibility window and starts knockback.</summary>
     private static void ApplySwingSpikeDamage(
         SamusState samus,
-        SpikeReaction reaction,
+        SpikeReaction? reaction,
         SwingSpikeBlock block)
     {
         // Both steps return immediately while the invincibility timer is nonzero. This shared guard is observable
         // because one sweep can sample the same damaging block once for each of its points, yet only its first sample may publish
-        // damage. Every reaction other than the damaging ones deals none.
+        // damage. Every reaction other than the damaging ones, and a spike with no reaction, deals none.
         if (!samus.InvincibilityTimer.IsZero)
             return;
 
@@ -540,7 +513,7 @@ public static class SamusGrappleSwing
         IReadOnlyDictionary<SpikeReaction, int> damages = block == SwingSpikeBlock.Solid
             ? SamusGrappleSpikeDefinitions.SolidBlockSwingDamage
             : SamusGrappleSpikeDefinitions.PlainBlockSwingDamage;
-        if (!damages.TryGetValue(reaction, out int damage))
+        if (reaction is not { } spike || !damages.TryGetValue(spike, out int damage))
             return;
 
         samus.PeriodicDamage.Accumulate(EnergyAmount.FromEnergy(damage));
@@ -553,5 +526,5 @@ public static class SamusGrappleSwing
     /// rounded toward negative values, so an odd negative velocity rebounds one 256th of a step faster than the odd
     /// positive velocity of the same size.
     /// </summary>
-    private static AngularSpeed ReversedAtHalfSpeed(AngularSpeed velocity) => -velocity.HalvedRoundingDown();
+    internal static AngularSpeed ReversedAtHalfSpeed(AngularSpeed velocity) => -velocity.HalvedRoundingDown();
 }

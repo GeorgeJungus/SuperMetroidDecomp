@@ -12,8 +12,9 @@ namespace SuperMetroid.Core.Areas.Tourian;
 /// eyes and greys the released statues show. Only the statue room builds one, with that room (#2382, #2426).
 /// </summary>
 [RoomLifetime]
-internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawnFactory<TourianEntranceStatueSpawnSettings>, IGameplayShadingSource
+internal sealed partial class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawnFactory<TourianEntranceStatueSpawnSettings>, IGameplayShadingSource
 {
+
     /// <inheritdoc/>
     /// <remarks>Only the statue room can place these.</remarks>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.TourianStatue];
@@ -61,7 +62,7 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawn
     /// the last eye glow a released boss lit, and each released statue's blacked-out eyes and grey. The scene's
     /// placements and every projectile of the scene show it alike.
     /// </summary>
-    private PictureShading SceneShading { get; set; } = PictureShading.Standard;
+    internal PictureShading SceneShading { get; set; } = PictureShading.Standard;
 
     /// <summary>The graphics a statue scene projectile spawns with: the shared sheet in the scene's look.</summary>
     internal SpriteGraphics SceneGraphics => SpriteGraphics.SharedIn(SceneShading);
@@ -141,7 +142,6 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawn
         _sceneProjectiles.Add(projectile);
     }
 
-
     /// <summary>
     /// Initializes one of the statue scene's three placements (#2014): the first spawns the scene's decorations, and each
     /// shows the scene's entrance look until it leaves its place.
@@ -173,12 +173,11 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawn
         Position16<RoomPixels> position,
         DecorationBehavior decorations)
     {
-        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind, decorations, graphics: SceneGraphics);
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind, decorations, graphics: SceneGraphics, new TourianStatueProjectileAnimation(decorations, start));
         if (projectile is null)
             return;
 
         HoldSceneProjectile(projectile);
-        projectile.StartAnimation(new TourianStatueProjectileAnimation(decorations, start));
         projectile.Position = projectile.Position.WithWhole(position);
         // The decoration stays tied to its authored spawn point as the statue descends.
         projectile.Anchor = position;
@@ -191,12 +190,12 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawn
     /// The behaviour of the statue's base decoration, Ridley and Phantoon (#1760, #2382): their spawner starts their
     /// animations, and they follow the statue room's statue down.
     /// </summary>
-    private DecorationBehavior Decorations { get; }
+    internal DecorationBehavior Decorations { get; }
 
     /// <summary>A decoration: it follows the statue's reveal and descent, and settles at its place.</summary>
     /// <param name="statue">The statues' shared animation state, whose rest finishes the statue's sinking.</param>
     /// <param name="statueRoom">The statue room, which says how far the statue has sunk.</param>
-    internal sealed class DecorationBehavior(TourianStatueAnimation statue, ITourianStatueRoom statueRoom)
+    internal sealed partial class DecorationBehavior(TourianStatueAnimation statue, ITourianStatueRoom statueRoom)
         : TourianStatueProjectileBehavior<TourianStatueDecorationMotion>(TourianStatueDecorationMotion.Settled)
     {
         /// <summary>The base decoration's animation starts it following the statue's reveal.</summary>
@@ -204,18 +203,17 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawn
         private protected override void FollowReveal(EnemyProjectile projectile) =>
             projectile.StartMotion(this, TourianStatueDecorationMotion.FollowingReveal);
 
+        /// <summary>What <c>Move</c> does for each <see cref="TourianStatueDecorationMotion"/> member, each member's own arm.</summary>
+        private IdentityTable<TourianStatueDecorationMotion, Action<EnemyProjectileMotionContext>> MoveForTourianStatueDecorationMotion => field ??= new(new Dictionary<TourianStatueDecorationMotion, Action<EnemyProjectileMotionContext>>
+        {
+            [TourianStatueDecorationMotion.FollowingReveal] = context => PositionTourianEntranceStatueProjectile(context.Projectile),
+            [TourianStatueDecorationMotion.Settled] = context => PositionTourianEntranceStatueProjectile(context.Projectile),
+        });
+
         /// <inheritdoc/>
         internal override void Move(EnemyProjectileMotionContext context, TourianStatueDecorationMotion motion)
         {
-            switch (motion)
-            {
-                case TourianStatueDecorationMotion.FollowingReveal:
-                case TourianStatueDecorationMotion.Settled:
-                    PositionTourianEntranceStatueProjectile(context.Projectile);
-                    break;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(TourianStatueDecorationMotion)} {motion}.");
-            }
+            MoveForTourianStatueDecorationMotion[motion](context);
         }
 
         /// <summary>Follows the statue down as it sinks and, for the base decoration, marks the sinking finished once the statues rest.</summary>

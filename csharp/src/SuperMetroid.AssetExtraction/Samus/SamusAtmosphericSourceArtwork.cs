@@ -12,7 +12,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// Types four, six, and seven share the same retail list. Type two has a null retail
 /// pointer and deliberately remains on the mutable-address-space path.
 /// </remarks>
-public sealed class SamusAtmosphericSourceArtwork
+public sealed partial class SamusAtmosphericSourceArtwork
 {
     /// <summary>Holds both installed four-frame appearance lists whole, without retaining caller arrays.</summary>
     /// <param name="footstepSplash">Four type-one footstep appearances in animation-frame order, corresponding to $90:8C0F.</param>
@@ -30,25 +30,10 @@ public sealed class SamusAtmosphericSourceArtwork
         LavaAndDust = [.. lavaAndDust];
     }
 
-    /// <summary>SHA-256 of both selected atmospheric appearance lists.</summary>
-    /// <remarks>
-    /// The hash keeps the name of the runtime catalog that once held these lists, so an unchanged installation keeps its
-    /// identity.
-    /// </remarks>
-    public string ContentIdentity => SelectedPresentationHash.Create("InstalledSamusAtmosphericArtwork.v2", content =>
-    {
-        content.Append("type one", FootstepSplash.Count);
-        foreach (SpritePart part in FootstepSplash)
-            part.AppendIdentity(content);
-        content.Append("shared type four", LavaAndDust.Count);
-        foreach (SpritePart part in LavaAndDust)
-            part.AppendIdentity(content);
-    });
-
     /// <summary>Immutable four-frame view of AtmosphericGraphics_SpriteTileNumberAttributes_1_Footstep ($90:8C0F), indexed by frame 0..3.</summary>
-    public IReadOnlyList<SpritePart> FootstepSplash { get; }
+    private IReadOnlyList<SpritePart> FootstepSplash { get; }
     /// <summary>Immutable four-frame view of AtmosphericGraphics_SpriteTileNumberAttribute_4_6_7_LavaDust ($90:8C17), shared by types 4, 6, and 7.</summary>
-    public IReadOnlyList<SpritePart> LavaAndDust { get; }
+    private IReadOnlyList<SpritePart> LavaAndDust { get; }
 
     /// <summary>Resolves one single-piece appearance: character, palette, depth and mirroring.</summary>
     /// <param name="pictures">The effect's pictures.</param>

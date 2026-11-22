@@ -71,8 +71,9 @@ developer's checkout, with its own `bin`/`obj` and its own `temp\`), `config.jso
    The process prints each step to the log, with how long it took and how many files it changed, and writes what the
    steps did (the counts, paths, summaries, retired fields, removed reviews and problems the commit message is made of)
    to `cleanup-outcome.json`. A fix is always applied (#2599), so there are no unfixed sites to write. A failure to
-   load the solution or the analyzers, a bad command line, or a fixer that offers no fix or throws (a defect of that
-   fixer) fails it, with the full exception on standard error, as each step's own process failed the run before.
+   load the solution or the analyzers, a bad command line, or a fixer that throws (a defect of that fixer) fails it,
+   with the full exception on standard error, as each step's own process failed the run before. A finding its fixer
+   offers no fix for gets the runner's own fix ("The runner's own fixes", below).
 3. **Nothing changed:** the run ends quietly. A change outside `csharp/` and `docs/` fails the run.
 4. **Build once:** `pwsh -File tools/build.ps1 csharp/SuperMetroid.Full.slnx`. When the loop changed the code, the runner starts
    this build as soon as the loop ends and writes the inventories while it runs, since the inventories write only
@@ -166,9 +167,10 @@ projects' Debug references, which `run.ps1` builds first. A fixer resolves every
 #2599). When a finding's fix needs a choice the fixer cannot make, the fixer applies it all the same and the code it
 leaves does not compile, or fails a build rule, at that site: the build fails there, the cleanup commits and pushes it
 as `Cleanup (does not build)`, and the developer makes the choice. No fixer declines a finding, no site is skipped or
-recorded as unfixed, and the runner catches nothing a fixer throws. A fixer that offers no fix, has no fix-all,
-produces no usable change or throws is a defect of that fixer, not a site to leave: the run fails with the full
-exception, and the fixer is fixed. What each fixer does where a choice was needed:
+recorded as unfixed, and the runner catches nothing a fixer throws. Where a fixer offers no fix for a finding, the
+runner supplies one (below). A fixer that has no fix-all, produces an unusable change or throws is a defect of that
+fixer, not a site to leave: the run fails with the full exception, and the fixer is fixed. What each fixer does where a
+choice was needed:
 
 - SME6400 keeps in the file the type it is named after (its name compared without case) and moves the others, the
   file's first type when the reported one is the file's. A moved type takes the `#define`, `#nullable` and `#pragma
@@ -176,6 +178,12 @@ exception, and the fixer is fixed. What each fixer does where a choice was neede
   re-indented. When the file it belongs in exists, it goes into that file beside its code, deleting nothing. Two types
   that both belong in the file (`Pair` and `Pair<T>` in `Pair.cs`) get an `#error` naming both. A file-local type
   moves, and its references fail the build.
+
+That `#error` leaves the finding in place, since both types stay in the file. A fix whose only change is to add lines
+its file already holds has been applied before, by this run or an earlier one: the runner records "leaves its finding in
+place: the fix stands as applied" as a problem and goes on to the file's next rule, instead of adding the same `#error`
+again on every pass (as it did once #2607 stopped leaving the files of a project with compiler errors alone) and on every
+later run.
 - SME6401 renames a file whose name differs only in case (`objectcharacterplacement.cs`, which a file system that
   ignores case holds as the same file): the runner deletes it before it creates the new name, and the loop takes the
   old name out of git's index. When another file has the name, the type goes into it, as SME6400's does.
@@ -189,6 +197,25 @@ exception, and the fixer is fixed. What each fixer does where a choice was neede
   left reading no instance data is reported by CA1822.
 
 A dead store or initializer whose value could have an effect keeps its evaluation as `_ = value;`.
+
+**The runner's own fixes** (`RunnerFixes`, #2611). The owner's rule for the cleanup, verbatim: "when a fix cant be
+applied without breaking the code, the job should BREAK THE FUCKING CODE". Roslyn's code-style fixers are not the
+repository's to change, and some offer no fix for a shape their analyzer reports: the cleanup of 418ca79935 stopped on
+`CSharpRemoveUnusedValuesCodeFixProvider offers no fix for IDE0059` at a foreach variable (`RoomScrollGrid`, where #2553
+had left a loop header without its body). So the runner offers every finding to its fixer, and every finding the fixer
+offers no fix for, or whose fix-all produces none or changes nothing, gets the runner's own fix in that pass; the fixer
+fixes the others in a later pass. Every rule the cleanup handles therefore has a fix the runner applies:
+
+- IDE0059 at a foreach iteration variable (which nothing can write, so nothing reads its value): a loop with a body to
+  run keeps it, once per element as before, and the variable becomes the discard name `_`, which the rule never reports;
+  a `nameof` of the old name fails the build there. A loop with nothing to run (an empty block or `;`) is removed, its
+  collection kept as `_ = collection;` unless reading it has no effect (a local, parameter, field or constant), and a
+  loop that was another statement's body leaves `{ }`.
+- IDE0005 reported without the hidden finding the code-style fixer fixes from: the usings the finding covers are
+  removed, as the fixer removes them.
+- Every other finding: an `#error` line above its line, naming the rule and the finding. The build fails there and the
+  cleanup commits it as `Cleanup (does not build)`; the next pass would add the same line, which the runner records as a
+  fix that stands as applied (above). `IDE0059.foreach` holds the foreach shapes.
 
 A dead-code fix (CS0414, IDE0052, IDE0051, CA1823, CS0169, CS0219) takes out with the code it removes every parameter
 only that code read (`UnreadParameters`), since IDE0060, an unused parameter, is a build error: the cleanup of e4ce9514eb
@@ -221,7 +248,7 @@ while it binds. The runner reads it from the compilation's own diagnostics, with
 options like any other, and applies the repository's fixer for it. Such a rule is also absent from `WarningsAsErrors`
 in `csharp/Directory.Build.props`; since the compiler computes it during binding anyway, `none` saves the build its
 reporting, not its analysis. A project that compiled when the run started and has compiler errors after a pass is
-recorded as a problem, naming them; its files are left alone from then on and the run goes on.
+recorded as a problem, naming them; its findings are fixed all the same and the run goes on.
 
 Roslyn skips an analyzer only when every rule it reports is off. A repository analyzer that reported a moved rule
 beside one that stays an error would still run in every build, so a moved rule gets an analyzer of its own: SME6391 is
@@ -249,11 +276,18 @@ one configuration (Debug), so a suppression whose range or member holds code ano
 inactive `#if` branch) is kept.
 
 It is a runner rather than `dotnet format` because of shared files. A file compiled into several projects
-(`csharp/test-support` through `.projitems`, or a `<Compile Link>`) is edited only where every project compiling it
-reports the same finding at the same place, and not at all while one of them has a compiler error. Where the projects
-disagree about a file's unused usings, only the usings all of them report are removed. `dotnet format` judges a shared
-file from one project and would remove usings another project needs. Disagreeing findings are left and counted in the
-commit body.
+(`csharp/test-support` through `.projitems`, or a `<Compile Link>`) is decided from every project that compiles it and
+reports the rule there (one without the rule's analyzer, or outside the rule's scope, has no say): a finding is code
+none of them needs, so a rule's findings in the file are those every one of them reports at the same place. A finding
+only some of them report is code another of them needs, and no finding. Where their unused usings differ, as where
+DesktopVerification, IntegrationVerification and RenderVerification have global usings of `SuperMetroid.Core.Audio`,
+`.Compatibility` and `.Spatial` that Verification lacks, the usings all of them report are removed and the others are
+usings a project needs. `dotnet format` judges a shared file from one project and would remove usings another project
+needs. A project with compiler errors decides like any other, and its fix is applied all the same (#2607): the build
+then fails there, and the cleanup commits it as `Cleanup (does not build)`. No finding is held back and no commit says
+that any was left: until #2607, findings in a shared file that not every project reported, and every finding in a file
+of a project that did not compile, were left in place and counted in the commit body ("Left in files compiled by several
+projects that do not all report them, or by a project that does not compile: IDE0005 240").
 
 The runner repeats its analysis until a pass finds nothing (one rule per file per pass, since other spans go stale
 once a file changes). A file that returns to an earlier text, or more than 20 passes, stops the loop: the run keeps
@@ -272,11 +306,10 @@ made each fixer bind a new compilation of its project, file after file. The comp
 several files runs while the pass goes on, and its problems are recorded in their place when the pass ends.
 
 A fix may change several files, such as IDE0032 deleting a field in one part of a partial type and rewriting its
-property in another. The runner accepts it when every file it changes is compiled by analyzed projects that have no
-compiler errors (otherwise its findings are kept and counted), and when no other fix in the same pass touched one of
-those files (otherwise it waits for the next pass, since its spans would be stale). Every project compiling one of
-its files that no longer compiles afterwards is recorded as a problem naming the fix, and the fix is kept. The cycle and pass checks cover every
-changed file, and the summary lists them all.
+property in another. The runner applies it unless another fix in the same pass touched one of those files, when it
+waits for the next pass, since its spans would be stale; whether the projects compiling its files compile does not
+matter. Every project compiling one of its files that does not compile afterwards is recorded as a problem naming the
+fix, and the fix stays applied. The cycle and pass checks cover every changed file, and the summary lists them all.
 
 A fix may also add, rename or delete files: SME6400 moves a type into a new file, SME6401 renames a file after its type,
 and SME6360 merges a type's hand-written parts into one and deletes the files it empties. The runner adds a new file to
@@ -319,6 +352,19 @@ file and a file of top-level statements; `SME6400.breaking` a file-local type an
 constructor's type body, a write through a receiver with effects left as written, an assignment used with the field's
 type, and a virtual method's parameter taken out with its signature; `IDE0052.unread-parameter` (above) a member left reading no
 instance data.
+
+The fixtures of #2607 hold the two kinds of finding the runner used to leave and count: `IDE0005.shared` a file two
+projects compile, one of which imports a namespace globally (`Fixture.csproj` and `Other/Other.csproj`, as
+DesktopVerification and Verification share test-support): the using neither needs goes, and the using only the other
+needs stays, as no finding; `IDE0005.does-not-compile` a project with a compiler error whose unnecessary using goes all
+the same, its build failing on the error (CS0029). A fixture may hold several projects; every project's `bin/` and
+`obj/` are left out of the comparison.
+
+The fixture of #2611, `IDE0059.foreach`, holds foreach variables nothing reads, which the code-style fixer offers no fix
+for: the loop header #2553 left in `RoomScrollGrid` over the statement after it, and a loop announcing each element,
+each keeping its body under the discard name `_`; loops with nothing to run over a parameter, a field and a local,
+removed with their lines; one over a call's result, kept as `_ = Values();`; and one that is an `if`'s body, leaving
+`{ }`. The unused-value analyzer does not report a foreach variable whose body updates a local (a counting loop).
 
 `tools/cleanup/prune-fixtures/<name>/` confirms the dead-code prune the same way: `input/` is a small repository whose
 `csharp/Fixture.slnx` lists projects named like the shipped, host and verification projects (the reachability audit
@@ -419,13 +465,57 @@ stand behind the compared one. Each fixture keeps every file as written, and eac
 `positional-base-argument` holds the shape of the failure at 0ea41f339b (#2599): the prune retired the dead property of
 `KraidColours.BandShade(PictureShade Shade) : BodyShown(Shade)` by deleting its positional parameter, which the base call
 reads as a constructor parameter, and the tree no longer built (CS0103). When every positional property of the record is
-dead and only the base call reads parameters, the record loses its parameter list and gets a constructor taking the
-parameters read, under constructor-parameter names, with their documentation, and passing them to its base: `BandShade`
-becomes `record BandShade : BodyShown` with `BandShade(Tint shade) : base(shade)`. Otherwise the parameter goes anyway
-and the build fails at each read, where moving the code that reads it into a constructor is the developer's choice: the
-fixture's `Glow(Tint Level)`, whose property initializer reads `Level`, loses it, and the build fails there (CS0103). An
-argument passed to a removed parameter whose evaluation calls code or writes state stays as written, so the call fails
-to compile there instead of the effect silently going with it.
+dead and only the base call and its members' initializers read parameters, the record loses its parameter list and gets
+a constructor taking the parameters read, under constructor-parameter names, with their documentation, passing them to
+its base and giving its members their initial values: `BandShade` becomes `record BandShade : BodyShown` with
+`BandShade(Tint shade) : base(shade)`, and `Glow(Tint Level)`, whose property initializer reads `Level`, becomes `Glow(Tint
+level) : base((Tint?)null)` assigning `Strength = level`. The initializers move into the constructor's body, all of them
+and in order, only where running them after the base constructor changes nothing: a record with no base record, or
+initializers that call no code and write no state. Otherwise a parameter the record reads is never deleted (#2611): its
+dead property stays. `positional-initializer-read` holds the shape of the failure at 418ca79935: the prune deleted
+`TitleFloorSceneDefinition`'s `startingZoom`, whose property was dead but which the initializer of the live `Zoom` read,
+and neither the initializer nor the four constructions compiled (CS0103, CS1729). The fixture's `SceneDefinition` keeps
+its parameter list as written (the prune prints `Kept ... startingZoom`), and `Fade(int start)`, whose only property is
+dead, becomes a record whose constructor sets both its properties.
+
+An argument passed to a removed parameter whose evaluation calls code or writes state stays as written, so the call fails
+to compile there instead of the effect silently going with it. An argument removed with its parameter can leave a
+parameter of its caller unread, and IDE0060 is a build error: at 418ca79935 the dead `Direction` of
+`KiHunterAcidSpitCue.Launch` and `SpacePirateProjectileCue` left the `facing` and `direction` parameters of the
+animations building them unread. Such a parameter goes too, with its `param` documentation (a `paramref` to it becomes
+its name as code text) and the argument every call passes it, up the callers; one whose method something else decides
+the signature of, or a `ref`, `out`, `in`, `params` or primary-constructor parameter, stays and IDE0060 reports it.
+`unread-caller-parameter` holds that shape, and its check reading the removed property fails to build (CS1061).
+
+`constructor-state-writer` holds the shape of the other failure at 418ca79935: `UnsupportedGameStateException`'s only
+constructor was called only by a check, while the game's error reporter matched the type and read its
+`BehaviorIdentity`; the prune removed the constructor, and the property it alone set no longer compiled (CS8618). A type
+is decided consistently (`ConstructorStateWriters` in `csharp/src/SuperMetroid.ReachabilityAudit/Analysis`): an instance
+field or automatic property with no initializer that code reads keeps the constructors that write it while no
+constructor that writes it is reached. The fixture keeps `UnsupportedState` whole, and removes `Note`'s second
+constructor, which only a check calls, since the constructor the game calls also sets its text (CS1729 in the check).
+
+`nameof-of-removed` holds the third: `RidleyPogoTailAction` took its steps' names through `nameof` of
+`RidleyTailAction.Stab` and three more members nothing else read, and the prune removed them (CS0103). A `nameof` of a
+removed declaration becomes the text it produced, which is what it meant at run time.
+
+The enum-default fixtures hold the shape of the failures at f4af8a1aca and 0ea41f339b (#2608): the prune removed
+`SamusPresentationMode.Gameplay` and `LiquidMotionStage.AwaitingFirstPass` as unreferenced enum members, though every new
+presentation's mode and every new liquid motion's stage held them as their default, unnamed; with the names gone a
+debugger state holding either could not be restored ("value 0 is not a defined member"). An enum's zero member is the
+value of storage that starts at its type's default, so the audit counts it as referenced wherever one does
+(`EnumDefaults` in `csharp/src/SuperMetroid.ReachabilityAudit/Analysis`): a field or automatic property of the enum
+without an initializer, or of a struct instance, which `default` holds at zero whatever its initializer; a struct's
+primary constructor parameter; a parameter marked `[Optional]` alone; an array of the enum created without an initializer,
+cleared or resized; and a `default`, a zero, a cast of zero or a `new E()` converted to the enum. A removed member never
+renumbers the members after it: each implicitly valued member after it gets its value written out. Each fixture failed on
+the tool before:
+
+- `enum-held-default`: a presentation's automatic property and a liquid motion's struct field hold their enums' zero
+  members, which nothing names (the shapes of the two failures). Both stay; an unused member between `Gameplay` and
+  `Cinematic` goes, and `Cinematic` keeps its value as `Cinematic = 2`.
+- `enum-unnamed-default`: the zero members are held only by expressions: a new array of facings, a lock set back to
+  `default` and a speed an optional parameter declares as `default`, which a call leaves out. Nothing is removed.
 
 A value typed `object` names no type, so what is compared through it is not followed. A `with` expression copies a
 record without comparing it, and a pattern names each value it tests (a property pattern by name, a positional one

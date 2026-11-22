@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Samus.Hud;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -24,7 +23,7 @@ namespace SuperMetroid.Core.Samus.Grapple;
 /// Grapple's narrower test of being submerged and its persistent environment-selected
 /// release are kept apart from ordinary aerial movement.
 /// </remarks>
-public static class SamusGrappleMovement
+public static partial class SamusGrappleMovement
 {
     /// <summary>
     /// Fires the grapple beam (cancelling it when it cannot fire), stopping immediately
@@ -103,19 +102,18 @@ public static class SamusGrappleMovement
     /// Advances the extending grapple beam: its test against enemies, then its block collision.
     /// </summary>
     internal static GrappleMovementResult StepFiring(
-        RoomLevelData level,
+        RoomTerrain terrain,
         SamusState samus,
         GameplayAction controllerInput,
-        ISamusRoomObjects roomObjects,
         Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
     {
-        Ensure.NotNull(level);
+        Ensure.NotNull(terrain);
         Ensure.NotNull(samus);
         SamusGrappleState grapple = samus.Grapple;
         if (grapple.Phase != GrapplePhase.Firing)
             throw new InvalidOperationException("Grapple firing is not active.");
 
-        if (HandleFiringPoseChange(level, samus, controllerInput) is { } poseChange)
+        if (HandleFiringPoseChange(terrain.Level, samus, controllerInput) is { } poseChange)
             return poseChange;
 
         // Finishing the connection clamps the camera's previous position after
@@ -136,36 +134,27 @@ public static class SamusGrappleMovement
         // enemy's grapple reaction: the reactions that stop the beam or connect it act here, while Kill and no
         // interaction let it go on to the room's blocks, exactly like an endpoint that catches no enemy.
         if (enemyCollision(grapple.Anchor) is { } enemy)
-        switch (enemy.Reaction)
         {
-            case GrappleEnemyReaction.Attach:
-            case GrappleEnemyReaction.AttachWithoutInvincibility:
-            case GrappleEnemyReaction.AttachAndParalyze:
+            GrappleEnemyReaction enemyReaction = enemy.Reaction;
+            if (enemyReaction is GrappleEnemyReaction.Attach or GrappleEnemyReaction.AttachWithoutInvincibility or GrappleEnemyReaction.AttachAndParalyze)
+            {
                 grapple.Anchor = enemy.Anchor;
                 return ConnectAcceptedFiringCore(
                     samus,
                     grapple,
                     previousPosition,
                     GrappleAnchorKind.Enemy);
-
-            case GrappleEnemyReaction.Cancel:
-                return QueueFiringCancellation(grapple);
-
-            case GrappleEnemyReaction.HurtSamus:
+            }
+            if (enemyReaction == GrappleEnemyReaction.HurtSamus)
+            {
                 ApplyGrappleEnemyDamage(
                     samus,
                     controllerInput,
                     enemy.EnemyDamage);
+            }
+            if (enemyReaction is GrappleEnemyReaction.Cancel or GrappleEnemyReaction.HurtSamus)
                 return QueueFiringCancellation(grapple);
             // Kill and no interaction go on to the room's blocks, as if the enemy were not there.
-            case GrappleEnemyReaction.None:
-            case GrappleEnemyReaction.Kill:
-                break;
-            // The collision never reports an enemy with no reaction to the beam: reaching one fails there.
-            case GrappleEnemyReaction.Unreactive:
-                throw new InvalidOperationException("The grapple collision reported an enemy with no reaction to the beam.");
-            default:
-                throw new InvalidOperationException($"Undefined GrappleEnemyReaction {enemy.Reaction}.");
         }
 
         // The rope moves its end in four equal substeps, probing after each; each keeps parts of the
@@ -181,10 +170,9 @@ public static class SamusGrappleMovement
             PublishFiringGeometry(samus, grapple);
 
             GrappleBlockReaction reaction = ReactAtEndpoint(
-                level,
+                terrain,
                 samus,
-                grapple.Anchor,
-                roomObjects);
+                grapple.Anchor);
             finalReaction = reaction;
             if (reaction != GrappleBlockReaction.Connects)
                 continue;
@@ -238,7 +226,7 @@ public static class SamusGrappleMovement
     /// a fresh press of Up or Down adjusts the rope's length.
     /// A release or drop leaves its pose for the frame's pose update to commit.
     /// </summary>
-    internal static GrappleMovementResult Step(SamusTerrain terrain, SamusState samus, GameplayAction controllerInput, GameplayAction newlyPressedInput, Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
+    internal static GrappleMovementResult Step(RoomTerrain terrain, SamusState samus, GameplayAction controllerInput, GameplayAction newlyPressedInput, Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
     {
         Ensure.NotNull(terrain.Level);
         Ensure.NotNull(samus);
@@ -316,7 +304,7 @@ public static class SamusGrappleMovement
 
     /// <summary>Holds the connected pose while Shoot and the stored block or enemy support the endpoint; otherwise queues cancellation.</summary>
     private static GrappleMovementResult StepLocked(
-        SamusTerrain terrain,
+        RoomTerrain terrain,
         SamusState samus,
         GameplayAction controllerInput,
         Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
@@ -350,7 +338,7 @@ public static class SamusGrappleMovement
     /// (<see cref="SamusGrappleState.ValidatedAnchor"/>): an enemy anchor is lost, a block anchor holds while a grapple
     /// block still stops the beam, and an anchor nothing checks always holds.
     /// </summary>
-    private static bool IsValidatedAnchorHeld(SamusTerrain terrain, SamusState samus, SamusGrappleState grapple) =>
+    private static bool IsValidatedAnchorHeld(RoomTerrain terrain, SamusState samus, SamusGrappleState grapple) =>
         grapple.ValidatedAnchor switch
         {
             null => true,
@@ -403,7 +391,7 @@ public static class SamusGrappleMovement
 
     /// <summary>Keeps the wall-contact pose attached until Shoot or anchor support ends, then opens the wall-jump window.</summary>
     private static GrappleMovementResult StepWallGrab(
-        SamusTerrain terrain,
+        RoomTerrain terrain,
         SamusState samus,
         GameplayAction controllerInput,
         Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
@@ -428,7 +416,7 @@ public static class SamusGrappleMovement
 
     /// <summary>During the release window, accepts a fresh Jump only when the wall-jump probe finds a wall or solid enemy.</summary>
     private static GrappleMovementResult StepWallGrabRelease(
-        SamusTerrain terrain,
+        RoomTerrain terrain,
         SamusState samus,
         GameplayAction newlyPressedInput)
     {
@@ -455,10 +443,9 @@ public static class SamusGrappleMovement
             SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left) ? HorizontalDirection.Left : HorizontalDirection.Right));
         // A bomb block the probe breaks starts its reaction through the room's objects, as any other contact does (#1582).
         BlockMoveResult wall = SamusBlockCollision.ProbeWallHorizontal(
-            terrain.Level,
+            terrain,
             samus.Kinematics, samus, samus.Pose,
-            signedProbe,
-            terrain.RoomObjects);
+            signedProbe);
         bool jumpNew = (newlyPressedInput & GameplayAction.Jump) != GameplayAction.None;
         if (wall.Collided && jumpNew)
         {
@@ -516,7 +503,7 @@ public static class SamusGrappleMovement
     }
 
     /// <summary>Chooses the fall pose from shot direction and body radius, with standing exceptions for both swinging poses.</summary>
-    private static SamusPoseId SelectDroppedPose(SamusState samus)
+    internal static SamusPoseId SelectDroppedPose(SamusState samus)
     {
         // The swinging poses ignore the shot direction and always fall to ordinary
         // standing, even though their live collision radius is compact.
@@ -537,7 +524,7 @@ public static class SamusGrappleMovement
     }
 
     /// <summary>Applies an exact special-angle connection, including its pose and bounded camera displacement.</summary>
-    private static bool TryHandleSpecialAngle(
+    internal static bool TryHandleSpecialAngle(
         SamusState samus,
         SamusGrappleState grapple,
         Position16<RoomPixels> previousPosition,
@@ -552,20 +539,11 @@ public static class SamusGrappleMovement
             if (special.Angle != grapple.Angle)
                 continue;
 
-            GrappleConnectionKind kind = special.Kind;
-            GrapplePhase phase = kind switch
-            {
-                GrappleConnectionKind.LockedInPlace => GrapplePhase.ConnectedLocked,
-                GrappleConnectionKind.WallGrab => GrapplePhase.WallGrab,
-                GrappleConnectionKind.Swinging => throw new InvalidDataException(
-                    $"Grapple special connection {special} names the swinging connection."),
-                _ => throw new InvalidOperationException($"The grapple has no connection {kind}."),
-            };
+            GrapplePhase phase = special.Phase;
 
-            samus.Pose = special.Pose;
             samus.Position = samus.Position.WithWhole(grapple.Anchor + special.SamusOffset);
+            samus.ChangePose(special.Pose);
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            SamusPresentation.InitializeAnimation(samus);
             grapple.Phase = phase;
             grapple.WallJumpTimer = UpdateCountdown.Ended();
             grapple.ScrollCameraOrdinarily(); // Connecting returns the camera to its ordinary scroll.
@@ -624,43 +602,23 @@ public static class SamusGrappleMovement
     }
 
     /// <summary>
-    /// Resolves the endpoint block and extensions, including room-object effects, into what the block does to the beam:
-    /// lets it pass, stops it, or connects it.
+    /// What a whole block at the grapple beam's endpoint does to the beam (#2554): its kind calls the member for its case,
+    /// handing a reacting kind's member the reaction the block carries.
     /// </summary>
-    internal static GrappleBlockReaction ReactAtEndpoint(
-        RoomLevelData level,
-        SamusState samus,
-        Position16<RoomPixels> endpoint,
-        ISamusRoomObjects roomObjects)
-    {
-        RoomCollisionBlock block = level.GetCollisionBlockOrEdgeSolid(endpoint.ToRoomBlock());
-        if (block.Position is null)
-        {
-            // The edge-solid block outside the room reacts as an ordinary solid endpoint: it stops
-            // the beam without connecting, which queues grapple cancellation.
-            return GrappleBlockReaction.Solid;
-        }
-
-        // The block an extension stands for reacts in its stead, and one that leads outside the grid reads the edge-solid
-        // block (ContinuedBlocks); an extension that ends its chain behaves as air, which lets the beam pass.
-        if (level.GrappleBlockStoodFor(block) is not { } stoodFor)
-            return GrappleBlockReaction.Passes;
-        block = stoodFor.Block;
-        return stoodFor.Kind.Read(new EndpointReader(level, samus, roomObjects, block));
-    }
-
-    /// <summary>
-    /// What the whole block at the grapple beam's endpoint does to the beam (#2554), with the room-object reactions it sets
-    /// off: each kind answers whether the beam passes, stops or connects. Air, spike air, special air and unrevealed air let
-    /// the beam pass: it remains live. Slopes and the solid, door and special blocks stop the beam without connecting, which
-    /// makes the firing step queue cancellation rather than establish a rope.
-    /// </summary>
-    /// <param name="level">The room's terrain.</param>
-    /// <param name="samus">Samus, whom a grappled turret spike damages.</param>
-    /// <param name="roomObjects">The room's objects the endpoint's reactions wake or spawn.</param>
-    /// <param name="block">The block the endpoint reached, where a reaction to it takes place.</param>
-    private sealed class EndpointReader(RoomLevelData level, SamusState samus, ISamusRoomObjects roomObjects, RoomCollisionBlock block)
-        : IWholeBlockReader<GrappleBlockReaction>
+    /// <remarks>
+    /// Air, spike air, special air and unrevealed air let the beam pass: it remains live. Slopes and the solid kinds stop
+    /// the beam without connecting, which makes the firing step queue cancellation rather than establish a rope. A shootable
+    /// block's reaction is the same as ordinary projectiles'. Grapple owns no projectile family, so weapon-gated reactions
+    /// reject it while the eight any-weapon breaks retain their unconditional block animation. The block's collision kind,
+    /// not the room-object setup, decides whether the beam stops: shootable air lets it pass and a shootable block stops it.
+    /// Blue caps react like breakable blocks but spawn door room objects. Grapple, which is no shot, bypasses the blue door
+    /// setup's power-bomb rejection; the ordinary opening owner supplies all four cap blocks, timing, collision changes, and
+    /// sound.
+    /// </remarks>
+    /// <param name="terrain">The room's terrain, whose room objects the block's reaction can spawn.</param>
+    /// <param name="samus">Samus, whose periodic damage a latching spike adds to.</param>
+    /// <param name="block">The block the beam's endpoint stands for.</param>
+    private sealed partial class EndpointReaction(RoomTerrain terrain, SamusState samus, RoomCollisionBlock block) : IWholeBlockReader<GrappleBlockReaction>
     {
         /// <inheritdoc/>
         public GrappleBlockReaction Air() => GrappleBlockReaction.Passes;
@@ -709,114 +667,87 @@ public static class SamusGrappleMovement
         {
             switch (reaction)
             {
-                // A rejecting reaction lets the beam through. The anchors spawn the persistent grapple
-                // room object, whose setup connects the beam.
-                // The persistent room object has no level mutation, so this result is complete.
+                // A rejecting reaction lets the beam through.
                 case GrappleReaction.Rejected:
                     return GrappleBlockReaction.Passes;
+                // The anchors spawn the persistent grapple room object, whose setup connects the beam. The persistent room
+                // object has no level mutation, so this result is complete.
                 case GrappleReaction.Anchor:
                 case GrappleReaction.UnrevealedAnchor:
                     return GrappleBlockReaction.Connects;
-
                 // Respawning and permanent breakable anchors spawn the breakable grapple room objects. Their setup
-                // synchronously saves the complete terrain block and clears its grapple reaction before connecting
-                // the beam; the new room object runs its first timed step later in this same gameplay frame.
+                // synchronously saves the complete terrain block and clears its grapple reaction before connecting the
+                // beam; the new room object runs its first timed step later in this same gameplay frame.
                 case GrappleReaction.RespawningBreakableAnchor:
                 case GrappleReaction.PermanentBreakableAnchor:
-                    if (!roomObjects.BlockReactions.TrySpawnBreakableGrappleBlock(level, block.At, block.Behavior))
-                    {
-                        throw new InvalidOperationException(
-                            "Every room object is in use during reaction acquisition.");
-                    }
+                    if (!terrain.RoomObjects.BlockReactions.TrySpawnBreakableGrappleBlock(terrain.Level, block.At, block.Behavior))
+                        throw new InvalidOperationException("Every room object is in use during grapple acquisition.");
                     return GrappleBlockReaction.Connects;
                 default:
-                    throw new InvalidOperationException($"Undefined {nameof(GrappleReaction)} {reaction}.");
+                    throw new InvalidDataException($"Undefined {nameof(GrappleReaction)} {reaction} at {block.Position}.");
             }
         }
 
         /// <inheritdoc/>
-        public GrappleBlockReaction ShootableAir(ShootableReaction reaction) => Shot(GrappleBlockReaction.Passes);
-
-        /// <inheritdoc/>
-        public GrappleBlockReaction ShootableBlock(ShootableReaction reaction) => Shot(GrappleBlockReaction.Solid);
-
-        /// <inheritdoc/>
-        public GrappleBlockReaction BombableAir(BombableReaction reaction)
+        /// <remarks>Shootable air lets the beam pass.</remarks>
+        public GrappleBlockReaction ShootableAir(ShootableReaction reaction)
         {
-            // The bombable-air setup immediately deletes its provisional
-            // room object, because the grapple is no projectile. The beam passes.
+            ShootableTable.SetOff(terrain, block, BlockStrike.GrappleTouch.Instance, solidBlock: false);
             return GrappleBlockReaction.Passes;
         }
 
         /// <inheritdoc/>
-        public GrappleBlockReaction BombableBlock(BombableReaction reaction)
+        /// <remarks>A shootable block stops the beam.</remarks>
+        public GrappleBlockReaction ShootableBlock(ShootableReaction reaction)
         {
-            // The solid twin performs the same rejected setup but independently
-            // reports the block solid to the beam from its collision reaction.
+            ShootableTable.SetOff(terrain, block, BlockStrike.GrappleTouch.Instance, solidBlock: true);
             return GrappleBlockReaction.Solid;
         }
 
-        /// <summary>
-        /// What shootable air or a shootable block at the endpoint does to the beam, after the room-object reaction the
-        /// grapple's touch sets off.
-        /// </summary>
-        /// <param name="leavesBeam">
-        /// What the block's collision kind does to the beam: shootable air lets it pass and a shootable block stops it.
-        /// </param>
-        private GrappleBlockReaction Shot(GrappleBlockReaction leavesBeam)
+        /// <inheritdoc/>
+        /// <remarks>
+        /// The bombable-air setup immediately deletes its provisional room object, because the grapple is no projectile.
+        /// The beam passes.
+        /// </remarks>
+        public GrappleBlockReaction BombableAir(BombableReaction reaction) => GrappleBlockReaction.Passes;
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// The solid twin performs the same rejected setup but independently reports the block solid to the beam from its
+        /// collision reaction.
+        /// </remarks>
+        public GrappleBlockReaction BombableBlock(BombableReaction reaction) => GrappleBlockReaction.Solid;
+    }
+
+    /// <summary>
+    /// Resolves the endpoint block and extensions, including room-object effects, into what the block does to the beam:
+    /// lets it pass, stops it, or connects it.
+    /// </summary>
+    internal static GrappleBlockReaction ReactAtEndpoint(
+        RoomTerrain terrain,
+        SamusState samus,
+        Position16<RoomPixels> endpoint)
+    {
+        RoomCollisionBlock block = terrain.Level.GetCollisionBlockOrEdgeSolid(endpoint.ToRoomBlock());
+        if (block.Position is null)
         {
-            // The shootable block reactions are the same as ordinary
-            // projectiles'. Grapple owns no projectile family, so weapon-gated
-            // reactions reject it while the eight any-weapon breaks retain their unconditional block
-            // animation. The block's collision kind, not the room-object setup, decides whether
-            // the beam stops: shootable air lets it pass and a shootable block stops it.
-            // Blue caps react like breakable blocks but
-            // spawn door room objects. Grapple, which is no shot, bypasses the
-            // blue door setup's power-bomb rejection; the ordinary opening owner
-            // supplies all four cap blocks, timing, collision changes, and sound.
-            if (block.Behavior.TryGetDownwardGateTrigger(out _))
-                roomObjects.Gates.SpawnDownwardGateTrigger(level, block.At, block.Behavior, BlockStrike.GrappleTouch.Instance);
-            else if (block.Behavior.TryGetBlueDoorOrientation(out _))
-                roomObjects.DoorObjects.SpawnBlueDoorOpening(level, block.At, block.Behavior, BlockStrike.GrappleTouch.Instance);
-            else if (block.Behavior.Shootable == ShootableReaction.ResidentObjectTrigger)
-            {
-                // A shot-triggered block also reacts to the grapple: its resident actor hears of a hit with no
-                // weapon, and decides itself whether to refuse the hit or wake up.
-                // A block no object holds any more (the already-broken n00b tube's origin) takes the
-                // touch and nothing happens.
-                roomObjects.ProjectileTriggers.NotifyResidentProjectileHit(block.At, BlockStrike.GrappleTouch.Instance);
-            }
-            else if (block.Behavior.Shootable == ShootableReaction.CollectibleTrigger)
-                roomObjects.CollectibleObjects.NotifyCollectibleProjectileHit(block.At);
-            else
-            {
-                try
-                {
-                    roomObjects.BlockReactions.TrySpawnProjectileShotBlock(
-                        level,
-                        block.At,
-                        block.Behavior,
-                        BlockStrike.GrappleTouch.Instance,
-                        solidBlock: leavesBeam == GrappleBlockReaction.Solid);
-                }
-                catch (UnsupportedShotBlockReactionException error)
-                {
-                    throw new UnsupportedGameStateException(
-                        $"grapple-shootable/type-{block.CollisionType}/behaviour-{block.Behavior.Shootable}",
-                        $"Grapple shootable reaction type {block.CollisionType}/behaviour ({block.Behavior}) " +
-                        $"at block {block.Position} has no grapple reaction.",
-                        error);
-                }
-            }
-            return leavesBeam;
+            // The edge-solid block outside the room reacts as an ordinary solid endpoint: it stops
+            // the beam without connecting, which queues grapple cancellation.
+            return GrappleBlockReaction.Solid;
         }
+
+        // The block an extension stands for reacts in its stead, and one that leads outside the grid reads the edge-solid
+        // block (ContinuedBlocks); an extension that ends its chain behaves as air, which lets the beam pass.
+        if (terrain.Level.GrappleBlockStoodFor(block) is not { } stoodFor)
+            return GrappleBlockReaction.Passes;
+        return stoodFor.Kind.Read(new EndpointReaction(terrain, samus, stoodFor.Block));
     }
 
     /// <summary>
     /// Commits attachment, selecting the movement-specific pose and either locked or swinging handling; the pose itself
     /// is left pending for the frame's pose update (<see cref="ApplyPendingConnectionPose"/>).
     /// </summary>
-    private static GrappleMovementResult ConnectAcceptedFiringCore(
+    internal static GrappleMovementResult ConnectAcceptedFiringCore(
         SamusState samus,
         SamusGrappleState grapple,
         Position16<RoomPixels> previousPosition,
@@ -902,9 +833,8 @@ public static class SamusGrappleMovement
         Ensure.NotNull(samus);
         SamusGrappleState grapple = samus.Grapple;
 
-        samus.Pose = pending.Pose;
+        samus.ChangePose(pending.Pose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus);
 
         if (pending.Kind is GrappleConnectionKind.Swinging)
         {
@@ -953,7 +883,7 @@ public static class SamusGrappleMovement
     /// Recomputes a firing beam's rope start and flare from Samus's final pose and position, the rope start at her
     /// projectile height and the flare at her picture's art origin.
     /// </summary>
-    private static void RefreshFiringOrigins(
+    internal static void RefreshFiringOrigins(
         SamusState samus,
         SamusGrappleState grapple)
     {
@@ -1030,7 +960,7 @@ public static class SamusGrappleMovement
 
     /// <summary>Reads the installed presentation offset for the current shot direction and running state.</summary>
     internal static Offset16<RoomPixels> ReadFlareOrigin(SamusGrappleState grapple, SamusProjectileDirection direction, bool running) =>
-        grapple.Artwork.GrappleFlarePlacement.Resolve(running, new SamusFlareAim.AtMuzzle(direction));
+        grapple.Artwork.GrappleFlarePlacement.AtMuzzle(running, direction);
 
     /// <summary>
     /// Completes the one-frame cancellation phase entered from firing: the stop sound, the ejection, the fallback
@@ -1063,9 +993,8 @@ public static class SamusGrappleMovement
                     $"Connected grapple pose {samus.Pose} has no cancellation fallback.");
             }
 
-            samus.Pose = fallback;
+            samus.ChangePose(fallback);
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            SamusPresentation.InitializeAnimation(samus);
             samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
             samus.HorizontalSpeed.BaseSpeed = default;
             samus.HorizontalSpeed.ExtraRunSpeed = default;
@@ -1098,7 +1027,7 @@ public static class SamusGrappleMovement
     }
 
     /// <summary>Changes Samus's pose as she fires the grapple beam, before the grapple's phase runs.</summary>
-    private static GrappleMovementResult? HandleFiringPoseChange(
+    internal static GrappleMovementResult? HandleFiringPoseChange(
         RoomLevelData level, SamusState samus, GameplayAction controllerInput)
     {
         var grapple = samus.Grapple;
@@ -1155,9 +1084,8 @@ public static class SamusGrappleMovement
     /// <summary>Commits the release pose and its radius and animation.</summary>
     internal static void ApplyReleasePose(SamusState samus, SamusPoseId releasePose)
     {
-        samus.Pose = releasePose;
+        samus.ChangePose(releasePose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus);
     }
 
     /// <summary>Resets grapple-owned movement and rendering state so a later shot cannot inherit connection state.</summary>

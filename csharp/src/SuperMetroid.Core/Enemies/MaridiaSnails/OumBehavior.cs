@@ -8,8 +8,9 @@ namespace SuperMetroid.Core.Enemies.MaridiaSnails;
 
 /// <summary>The Oum species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Oum];
 
@@ -51,6 +52,17 @@ internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
         return state;
     }
 
+    /// <summary>What <see cref="RunOumMain"/> does for each <see cref="OumAction"/> member, each member's own arm.</summary>
+    private IdentityTable<OumAction, Action<RoomEnemyPlace, OumEnemyState, SamusState, RoomLevelData, HorizontalDirection?>> RunOumMainForOumAction => field ??= new(new Dictionary<OumAction, Action<RoomEnemyPlace, OumEnemyState, SamusState, RoomLevelData, HorizontalDirection?>>
+    {
+        [OumAction.Idle] = (place, state, samus, level, pushSide) => RunOumIdle(place, state, samus, level),
+        [OumAction.Rolling] = (place, state, samus, level, pushSide) => RunOumRolling(place, state, samus, level, pushSide),
+        [OumAction.Attacking] = (place, state, samus, level, pushSide) =>
+        {
+        },
+        [OumAction.AttackFinished] = (place, state, samus, level, pushSide) => RollOumAfterAttack(place, state),
+    });
+
     /// <summary>
     /// Runs the Oum's main behaviour and actions. Ordering is exact: proximity and
     /// previous positions, behavior, Samus carrying, then the input-derived stop flag. The side of Samus pushing it and its
@@ -66,23 +78,7 @@ internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
         HorizontalDirection? pushSide = OumPushSide(place, samus);
         Position16<RoomPixels> previousPosition = place.Position.Whole;
 
-        switch (state.Action)
-        {
-            case OumAction.Idle:
-                RunOumIdle(place, state, samus, level);
-                break;
-            case OumAction.Rolling:
-                RunOumRolling(place, state, samus, level, pushSide);
-                break;
-            case OumAction.Attacking:
-                break;
-            case OumAction.AttackFinished:
-                RollOumAfterAttack(place, state);
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Maridia Large Snail has no behaviour for action {state.Action}.");
-        }
+        RunOumMainForOumAction[state.Action](place, state, samus, level, pushSide);
 
         CarrySamusWithOum(place, state, samus, previousPosition, pushSide);
         UpdateOumInputStop(place, state, controllerInput, previousPosition, pushSide);
@@ -172,58 +168,57 @@ internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
         state.Action = OumAction.Rolling;
     }
 
+    /// <summary>What <see cref="RunOumBounce"/> does for each <see cref="OumBouncePhase"/> member, each member's own arm.</summary>
+    private IdentityTable<OumBouncePhase, Action<RoomEnemyPlace, OumEnemyState, RoomLevelData>> RunOumBounceForOumBouncePhase => field ??= new(new Dictionary<OumBouncePhase, Action<RoomEnemyPlace, OumEnemyState, RoomLevelData>>
+    {
+        [OumBouncePhase.Falling] = (place, state, level) =>
+        {
+            // Falling holds the place at its fastest fall place.
+            state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Min(
+                state.YSpeedCurvePlace + OumMotionDefinitions.BounceAcceleration,
+                OumMotionDefinitions.FastestFallPlace);
+
+            if (!_terrain.MoveEnemyVertically(
+                    level,
+                    place,
+                    state.YSpeedCurvePlace.Speed.Positive))
+            {
+                return;
+            }
+
+            state.RemainingBounces--;
+            // An impact that leaves the place below the start ends the bounces; the negative place is kept.
+            state.YSpeedCurvePlace -= OumMotionDefinitions.ImpactCurveLoss;
+            if (state.YSpeedCurvePlace.IsNegative)
+                state.RemainingBounces = 0;
+            state.BouncePhase = OumBouncePhase.Rising;
+        },
+        [OumBouncePhase.Rising] = (place, state, level) =>
+        {
+            state.YSpeedCurvePlace -= OumMotionDefinitions.BounceAcceleration;
+            if (state.YSpeedCurvePlace.IsNegative)
+            {
+                state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+                state.BouncePhase = OumBouncePhase.Falling;
+                return;
+            }
+
+            // The rising half moves at the same curve mark's speed upward; the place lies at or past the curve's start
+            // here, so its whole marks are that mark.
+            _terrain.MoveEnemyVertically(
+                level,
+                place,
+                state.YSpeedCurvePlace.Speed.Negative);
+        },
+    });
+
     /// <summary>Alternates quadratic-speed fall and rise phases, moving the place back after each impact.</summary>
     private void RunOumBounce(
         RoomEnemyPlace place,
         OumEnemyState state,
         RoomLevelData level)
     {
-        switch (state.BouncePhase)
-        {
-            case OumBouncePhase.Falling:
-                // Falling holds the place at its fastest fall place.
-                state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Min(
-                    state.YSpeedCurvePlace + OumMotionDefinitions.BounceAcceleration,
-                    OumMotionDefinitions.FastestFallPlace);
-
-                if (!_terrain.MoveEnemyVertically(
-                        level,
-                        place,
-                        state.YSpeedCurvePlace.Speed.Positive))
-                {
-                    return;
-                }
-
-                state.RemainingBounces--;
-                // An impact that leaves the place below the start ends the bounces; the negative place is kept.
-                state.YSpeedCurvePlace -= OumMotionDefinitions.ImpactCurveLoss;
-                if (state.YSpeedCurvePlace.IsNegative)
-                    state.RemainingBounces = 0;
-                state.BouncePhase = OumBouncePhase.Rising;
-                return;
-
-            case OumBouncePhase.Rising:
-                state.YSpeedCurvePlace -= OumMotionDefinitions.BounceAcceleration;
-                if (state.YSpeedCurvePlace.IsNegative)
-                {
-                    state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
-                    state.BouncePhase = OumBouncePhase.Falling;
-                    return;
-                }
-
-                // The rising half moves at the same curve mark's speed upward; the place lies at or past the curve's start
-                // here, so its whole marks are that mark.
-                _terrain.MoveEnemyVertically(
-                    level,
-                    place,
-                    state.YSpeedCurvePlace.Speed.Negative);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Maridia Large Snail has no behaviour for bounce phase " +
-                    $"{state.BouncePhase}.");
-        }
+        RunOumBounceForOumBouncePhase[state.BouncePhase](place, state, level);
     }
 
     /// <summary>Temporarily extends the collision probe toward Samus, then retracts it after wall resolution.</summary>
@@ -335,28 +330,24 @@ internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
         place.Position = place.Position.WithWholeX(previousPosition.X);
     }
 
+    /// <summary>What <see cref="ApplyOumCue"/> does for each <see cref="OumCueKind"/> member, each member's own arm.</summary>
+    private IdentityTable<OumCueKind, Action<OumEnemyState>> ApplyOumCueForOumCueKind => field ??= new(new Dictionary<OumCueKind, Action<OumEnemyState>>
+    {
+        [OumCueKind.PlaySplash] = state => _audio.QueueEnemySound(EnemySoundEffectDefinitions.OumSplashSound, priority: SoundRequestPriority.Normal),
+        [OumCueKind.FinishAttack] = state =>
+        {
+            if (state.Action != OumAction.Attacking)
+                throw new InvalidOperationException($"Oum's attack finished while it was {state.Action}.");
+            state.Action = OumAction.AttackFinished;
+        },
+        [OumCueKind.AllowAttackRotation] = state => state.AttackAllowsRotation = true,
+        [OumCueKind.DisallowAttackRotation] = state => state.AttackAllowsRotation = false,
+    });
+
     /// <summary>Carries out one cue of Oum's animations: the splash sound, attack completion and the attack-rotation window.</summary>
     private void ApplyOumCue(OumEnemyState state, OumCue cue)
     {
-        switch (cue.Kind)
-        {
-            case OumCueKind.PlaySplash:
-                _audio.QueueEnemySound(EnemySoundEffectDefinitions.OumSplashSound, priority: SoundRequestPriority.Normal);
-                break;
-            case OumCueKind.FinishAttack:
-                if (state.Action != OumAction.Attacking)
-                    throw new InvalidOperationException($"Oum's attack finished while it was {state.Action}.");
-                state.Action = OumAction.AttackFinished;
-                break;
-            case OumCueKind.AllowAttackRotation:
-                state.AttackAllowsRotation = true;
-                break;
-            case OumCueKind.DisallowAttackRotation:
-                state.AttackAllowsRotation = false;
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(OumCueKind)} {cue.Kind}.");
-        }
+        ApplyOumCueForOumCueKind[cue.Kind](state);
     }
 
     /// <summary>The roll Oum shows: facing as it faced when the roll began, forwards or, after a wall, backwards.</summary>
@@ -373,7 +364,7 @@ internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
     /// still shows its spawn idle it counts as playing the right-facing idle, and its first start of another animation, the
     /// left-facing idle included, starts it afresh (<see cref="OumEnemyState.ShowsSpawnIdle"/>).
     /// </summary>
-    private static void StartOumAnimation(
+    internal static void StartOumAnimation(
         RoomEnemyPlace place,
         OumEnemyState state,
         OumSegment segment)
@@ -406,16 +397,23 @@ internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
     }
 
     /// <summary>
-    /// Plays the Oum's shot sound after the common shot damage, for damaging, freezing, and zero-damage vulnerability
+    /// Plays the Oum's shot sound after a bomb's common damage, for damaging, freezing, and zero-damage vulnerability
     /// results alike.
     /// </summary>
-    private void ResolveOumShotAfterCommon() =>
+    private void ResolveOumShotAfterCommon(EnemyBombHitContext context) =>
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.OumShotSound, priority: SoundRequestPriority.Normal);
+
+    /// <summary>
+    /// Plays the Oum's shot sound after a shot's common damage, for damaging, freezing, and zero-damage vulnerability
+    /// results alike.
+    /// </summary>
+    private void ResolveOumShotAfterCommon(EnemyShotHitContext context) =>
         _audio.QueueEnemySound(EnemySoundEffectDefinitions.OumShotSound, priority: SoundRequestPriority.Normal);
 
     /// <summary>Publishes Oum's shot sound after common bomb damage.</summary>
     internal EnemyBombReaction OumBombReaction => field ??= new()
     {
-        AfterCommon = _ => ResolveOumShotAfterCommon(),
+        AfterCommon = ResolveOumShotAfterCommon,
     };
 
     /// <summary>Runs the Oum's main AI.</summary>
@@ -442,27 +440,35 @@ internal sealed class OumBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawn
     /// <summary>A hit on the protected shell does nothing; only a vulnerable hitbox takes common damage.</summary>
     internal EnemyShotReaction OumShotReaction => field ??= new()
     {
-        AfterSuperMissileQuake = (in EnemyShotContext c) =>
-        {
-            if (!c.UsesFrameHitboxes)
-                throw new InvalidDataException("Maridia Large Snail's shots no longer meet its frames' hitboxes.");
-            if (c.HitboxShot == EnemyReaction.Ignore)
-            {
-                // Frame-hitbox collision marks the projectile, and nothing more happens: the protected shell
-                // takes no shot damage, makes no impact, plays no shot sound and has no vulnerability.
-                c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
-                return true;
-            }
-            if (c.HitboxShot != OumReactions.Shot)
-            {
-                throw new InvalidDataException(
-                    $"Maridia Large Snail has no response to shot reaction " +
-                    $"{c.HitboxShot}.");
-            }
-            return false;
-        },
-        AfterCommon = _ => ResolveOumShotAfterCommon(),
+        AfterSuperMissileQuake = ReactToShellShot,
+        AfterCommon = ResolveOumShotAfterCommon,
     };
+
+    /// <summary>
+    /// Takes a shot meeting the Oum's protected shell after the Super Missile quake: it only marks the projectile. Its
+    /// vulnerable hitbox goes on to the common damage.
+    /// </summary>
+    /// <param name="c">The shot meeting the Oum.</param>
+    /// <returns>Whether the shell took the shot.</returns>
+    private static bool ReactToShellShot(in EnemyShotContext c)
+    {
+        if (!c.UsesFrameHitboxes)
+            throw new InvalidDataException("Maridia Large Snail's shots no longer meet its frames' hitboxes.");
+        if (c.HitboxShot == EnemyReaction.Ignore)
+        {
+            // Frame-hitbox collision marks the projectile, and nothing more happens: the protected shell
+            // takes no shot damage, makes no impact, plays no shot sound and has no vulnerability.
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            return true;
+        }
+        if (c.HitboxShot != OumReactions.Shot)
+        {
+            throw new InvalidDataException(
+                $"Maridia Large Snail has no response to shot reaction " +
+                $"{c.HitboxShot}.");
+        }
+        return false;
+    }
 
     /// <summary>Reacts to Samus touching a damaging or non-damaging Oum hitbox, each with its own push.</summary>
     internal void ReactToOumTouch(EnemyTouchContext context)

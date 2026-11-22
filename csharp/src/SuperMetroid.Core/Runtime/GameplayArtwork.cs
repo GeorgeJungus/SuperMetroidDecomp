@@ -20,8 +20,7 @@ namespace SuperMetroid.Core.Runtime;
 /// The runtime never
 /// sees the frontend's cinematic and ending catalogs.
 /// </summary>
-[ArchitectureReview("context-bag", "The installed artwork set a gameplay runtime is built over, as one value; every member is an immutable artwork catalog, not a service.")]
-internal sealed record GameplayArtwork
+internal sealed partial record GameplayArtwork
 {
     /// <summary>The installed content of the screens, scenes and HUD (#2203): the area maps, the menus, the title, the opening and ending text and the scenes' colours.</summary>
     public required IGameplayPresentationContent ScreenContent { get; init; }
@@ -78,7 +77,7 @@ internal sealed record GameplayArtwork
     public required EnemyOverreadServices EnemyOverreads { get; init; }
 
     /// <summary>Where the beam's charge flare is drawn from Samus in each pose.</summary>
-    public required ChargeFlarePlacements ChargeFlarePlacement { get; init; }
+    public required BeamFlarePlacements ChargeFlarePlacement { get; init; }
 
     /// <summary>The grapple flare's standing and running offsets.</summary>
     public required ChargeFlarePlacements GrappleFlarePlacement { get; init; }

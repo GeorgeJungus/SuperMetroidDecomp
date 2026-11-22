@@ -10,12 +10,13 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>The Mother Brain species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<MotherBrainEnemyState, MotherBrainTubeSpawnSettings>
+internal sealed partial class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<MotherBrainEnemyState, MotherBrainTubeSpawnSettings>
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
     private readonly EnemyPassEvents _passEvents;
 
     /// <summary>A tube of her fake death, which joins the encounter whose fake death drops it (#2146, #2218).</summary>
+    [field: NonSerialized]
     public EnemyOccupant CreateJoining(RoomEnemyOccupant occupant, MotherBrainTubeSpawnSettings settings, RoomEnemyPlace place,
         EnemyCommonParticipation common, MotherBrainEnemyState encounter) =>
         EnemyOccupant.Running(new MotherBrainTubesEntity(this, occupant, place, common, settings, encounter));
@@ -48,9 +49,18 @@ internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<
     internal MotherBrainEnemyState BeginEncounter(RoomEnemyOccupant body, RoomWarning zebesWarning)
     {
         MotherBrainEnemyState state = Body.InitializeMotherBrainBody(body, zebesWarning);
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.MotherBrainHead, (occupant, _, place, common) =>
-            EnemyOccupant.Running(new MotherBrainHeadEntity(this, occupant, place, common, state)));
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.MotherBrainHead, new HeadJoining(this, state).CreateHead);
         return state;
+    }
+
+    /// <summary>The creation her body offers her head (#2554): the head joining the encounter her body began.</summary>
+    /// <param name="species">Mother Brain's species owner.</param>
+    /// <param name="encounter">The encounter her body began.</param>
+    private sealed partial class HeadJoining(MotherBrainBehavior species, MotherBrainEnemyState encounter)
+    {
+        /// <summary>Her head, joining her encounter.</summary>
+        internal EnemyOccupant CreateHead(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(MotherBrainHeadEntity.SetUp(species, occupant, place, common, encounter));
     }
     /// <summary>Mother Brain's projectiles: bombs, onion rings, drool, lasers, hand beams, turret shots and the tank's glass.</summary>
     internal MotherBrainProjectiles Projectiles { get; }
@@ -68,20 +78,18 @@ internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<
     internal MotherBrainFakeDeath FakeDeath { get; }
 
     /// <summary>Mother Brain rising into her second form: its graphics, brain setup, the rise and the menacing head shake.</summary>
-    private MotherBrainAscent Ascent { get; }
+    internal MotherBrainAscent Ascent { get; }
 
     /// <summary>Mother Brain's second-phase attacks: choosing one, the bomb walk, the lasers and the hand beam.</summary>
     internal MotherBrainAttacks Attacks { get; }
 
     /// <summary>Mother Brain's rainbow beam, its colours, and her death.</summary>
-    private MotherBrainRainbowAndDeath RainbowAndDeath { get; }
+    internal MotherBrainRainbowAndDeath RainbowAndDeath { get; }
 
     /// <summary>Mother Brain's hitboxes and touch, and what Samus's weapons do to her head and body.</summary>
     internal MotherBrainCombat Combat { get; }
     /// <summary>The session's installed boss artwork.</summary>
     private readonly BossArtworkBinding _bossArtwork;
-
-
 
     /// <summary>Binds the encounter's room services while keeping one state owner for body and head.</summary>
     internal MotherBrainBehavior(MotherBrainBehaviorDependencies dependencies)
@@ -102,8 +110,6 @@ internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<
         Attacks = new MotherBrainAttacks(_room);
         Combat = new MotherBrainCombat(_room, dependencies.Projectiles, dependencies.Audio, dependencies.Collision);
     }
-
-
 
     /// <summary>Runs her room flash, her body's stage and her contact with Samus.</summary>
     internal void RunMotherBrainBodyMain(
@@ -132,100 +138,83 @@ internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<
         SamusState samus,
         SamusBombProjectileSystem samusBombs)
     {
-        switch (state.Stage)
+        if (state.RainbowBeamSequence is { } lateFight)
         {
-            case MotherBrainBodyStage.Glass:
-                Body.RunMotherBrainFirstPhase(state, samus);
-                return;
-            case MotherBrainBodyStage.FakeDeathDescent:
-                RunMotherBrainFakeDeath(state, samus);
-                return;
-            case MotherBrainBodyStage.FakeDeathAscent:
-                RunMotherBrainAscent(state);
-                return;
-            case MotherBrainBodyStage.Phase2Fight:
-                RunMotherBrainPhase2Fight(state, samus);
-                return;
-            // The stages from the rainbow beam on are her late fight's, which runs them from the update it begins (#2560): only
-            // the late fight's beginning enters them.
-            case MotherBrainBodyStage.RainbowBeam:
-            case MotherBrainBodyStage.FinishingSamusOff:
-            case MotherBrainBodyStage.DrainedByBaby:
-            case MotherBrainBodyStage.Reviving:
-            case MotherBrainBodyStage.Phase3Fight:
-            case MotherBrainBodyStage.Dying:
-                if (state.RainbowBeamSequence is { } lateFight)
-                    RainbowAndDeath.RunLiveMotherBrainRainbowBeam(lateFight, samus, state.Body.FrameCounter, samusBombs);
-                return;
-            default:
-                throw new InvalidDataException($"Mother Brain's body has no behaviour for its {state.Stage} stage.");
+            RainbowAndDeath.RunLiveMotherBrainRainbowBeam(lateFight, samus, state.Body.FrameCounter, samusBombs);
+            return;
+        }
+        // Before her late fight her body runs one of its own stages.
+        if (state.Stage == MotherBrainBodyStage.Glass)
+            Body.RunMotherBrainFirstPhase(state, samus);
+        else if (state.Stage == MotherBrainBodyStage.FakeDeathDescent)
+            RunMotherBrainFakeDeath(state, samus);
+        else if (state.Stage == MotherBrainBodyStage.FakeDeathAscent)
+            RunMotherBrainAscent(state);
+        else
+        {
+            // The remaining member, MotherBrainBodyStage.Phase2Fight.
+            RunMotherBrainPhase2Fight(state, samus);
         }
     }
 
-    /// <summary>Runs the phase of her fake death's descent her body is in, after her first phase ends.</summary>
-    private void RunMotherBrainFakeDeath(MotherBrainEnemyState state, SamusState samus)
+    /// <summary>What <see cref="RunMotherBrainFakeDeath"/> does for each <see cref="MotherBrainDescentPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<MotherBrainDescentPhase, Action<MotherBrainEnemyState, SamusState>> RunMotherBrainFakeDeathForMotherBrainDescentPhase => field ??= new(new Dictionary<MotherBrainDescentPhase, Action<MotherBrainEnemyState, SamusState>>
     {
-        switch (state.DescentPhase)
+        [MotherBrainDescentPhase.InitialPause] = (state, samus) =>
         {
-            case MotherBrainDescentPhase.InitialPause:
-                // The fake death's start begins the pause before the lock, whose first update is this same update.
-                state.DescentPhase = MotherBrainDescentPhase.PauseBeforeLock;
-                state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforeLockUpdates);
-                RunMotherBrainPauseBeforeLock(state, samus);
+            // The fake death's start begins the pause before the lock, whose first update is this same update.
+            state.DescentPhase = MotherBrainDescentPhase.PauseBeforeLock;
+            state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforeLockUpdates);
+            RunMotherBrainPauseBeforeLock(state, samus);
+        },
+        [MotherBrainDescentPhase.PauseBeforeLock] = (state, samus) => RunMotherBrainPauseBeforeLock(state, samus),
+        [MotherBrainDescentPhase.PauseBeforeMusic] = (state, samus) =>
+        {
+            if (!state.PhaseTimer.StepRunsOut())
+                return;
+            _motherBrainEncounter.RequestMusic(MusicRequest.Stop, MusicQueueDelay.Shortest);
+            _motherBrainEncounter.RequestMusic(MusicRequest.LoadDataSet(MusicDataSet.MotherBrain), MusicQueueDelay.Shortest);
+            state.DescentPhase = MotherBrainDescentPhase.PauseBeforeUnlock;
+            state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforeUnlockUpdates);
+            RunMotherBrainFakeDeath(state, samus);
+        },
+        [MotherBrainDescentPhase.PauseBeforeUnlock] = (state, samus) =>
+        {
+            if (!state.PhaseTimer.StepRunsOut())
+                return;
+            // Samus's control returns to normal.
+            samus.Control.Unlock();
+            state.DescentPhase = MotherBrainDescentPhase.PauseBeforeFlash;
+            state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforeFlashUpdates);
+            RunMotherBrainFakeDeath(state, samus);
+        },
+        [MotherBrainDescentPhase.PauseBeforeFlash] = (state, samus) =>
+        {
+            if (!state.PhaseTimer.StepRunsOut())
                 return;
 
-            case MotherBrainDescentPhase.PauseBeforeLock:
-                RunMotherBrainPauseBeforeLock(state, samus);
-                return;
+            // The fake-death flash starts the looping room flash, drains the room's acid,
+            // arms the head's independent tube sequence, and clears both fade timers.
+            state.RoomFlash = MotherBrainRoomFlashAnimations.Starting();
+            _passEvents.Publish(new MotherBrainAcidChange(MotherBrainRoomFxDefinitions.AcidDrains));
+            state.TubeCollapse = MotherBrainTubeCollapseProgress.Start;
+            state.TubeCollapseTimer.LastFor(1);
+            state.DescentPhase = MotherBrainDescentPhase.FadeToGray;
+            state.FakeDeathGreying.StartAfter(1);
+            Access.RequestMotherBrainObject(MotherBrainTubeCollapseDefinitions.CeilingBlock.Block, MotherBrainTubeCollapseDefinitions.CeilingBlock.RoomObject);
+        },
+        [MotherBrainDescentPhase.FadeToGray] = (state, samus) => FakeDeath.RunMotherBrainFadeToGray(state),
+        [MotherBrainDescentPhase.CollapseTubes] = (state, samus) =>
+        {
+            FakeDeath.RunMotherBrainTubeCollapse(state);
+            FakeDeath.RunMotherBrainFakeDeathExplosion(state);
+        },
+    });
 
-            case MotherBrainDescentPhase.PauseBeforeMusic:
-                if (!state.PhaseTimer.StepRunsOut())
-                    return;
-                _motherBrainEncounter.RequestMusic(MusicRequest.Stop, MusicQueueDelay.Shortest);
-                _motherBrainEncounter.RequestMusic(MusicRequest.LoadDataSet(MusicDataSet.MotherBrain), MusicQueueDelay.Shortest);
-                state.DescentPhase = MotherBrainDescentPhase.PauseBeforeUnlock;
-                state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforeUnlockUpdates);
-                RunMotherBrainFakeDeath(state, samus);
-                return;
-
-            case MotherBrainDescentPhase.PauseBeforeUnlock:
-                if (!state.PhaseTimer.StepRunsOut())
-                    return;
-                // Samus's control returns to normal.
-                samus.Control.Unlock();
-                state.DescentPhase = MotherBrainDescentPhase.PauseBeforeFlash;
-                state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforeFlashUpdates);
-                RunMotherBrainFakeDeath(state, samus);
-                return;
-
-            case MotherBrainDescentPhase.PauseBeforeFlash:
-                if (!state.PhaseTimer.StepRunsOut())
-                    return;
-
-                // The fake-death flash starts the looping room flash, drains the room's acid,
-                // arms the head's independent tube sequence, and clears both fade timers.
-                state.RoomFlash = MotherBrainRoomFlashAnimations.Starting();
-                _passEvents.Publish(new MotherBrainAcidChange(MotherBrainRoomFxDefinitions.AcidDrains));
-                state.TubeCollapse = MotherBrainTubeCollapseProgress.Start;
-                state.TubeCollapseTimer.LastFor(1);
-                state.DescentPhase = MotherBrainDescentPhase.FadeToGray;
-                state.FakeDeathGreying.StartAfter(1);
-                Access.RequestMotherBrainObject(MotherBrainTubeCollapseDefinitions.CeilingBlock.Block, MotherBrainTubeCollapseDefinitions.CeilingBlock.RoomObject);
-                return;
-
-            case MotherBrainDescentPhase.FadeToGray:
-                FakeDeath.RunMotherBrainFadeToGray(state);
-                return;
-
-            case MotherBrainDescentPhase.CollapseTubes:
-                FakeDeath.RunMotherBrainTubeCollapse(state);
-                FakeDeath.RunMotherBrainFakeDeathExplosion(state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Mother Brain's fake death's descent has no behaviour for phase {state.DescentPhase}.");
-        }
+    /// <summary>Runs the phase of her fake death's descent her body is in, after her first phase ends.</summary>
+    internal void RunMotherBrainFakeDeath(MotherBrainEnemyState state, SamusState samus)
+    {
+        RunMotherBrainFakeDeathForMotherBrainDescentPhase[state.DescentPhase](state, samus);
     }
 
     /// <summary>Waits through the fake-death pause before control is locked for the next phase.</summary>
@@ -250,7 +239,7 @@ internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<
     /// Runs one update of Mother Brain's room flash, while it runs: it plays on through its images, looping
     /// (<see cref="MotherBrainRoomFlashAnimations"/>), and her room shows the image it stands on.
     /// </summary>
-    private static void RunMotherBrainRoomFlash(MotherBrainEnemyState state)
+    internal static void RunMotherBrainRoomFlash(MotherBrainEnemyState state)
     {
         if (state.RoomFlash is not { } flash)
             return;
@@ -259,49 +248,51 @@ internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<
         state.Colours.ShowRoomFlash(flash.Showing);
     }
 
+    /// <summary>What <see cref="RunMotherBrainAscent"/> does for each <see cref="MotherBrainAscentPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<MotherBrainAscentPhase, Action<MotherBrainEnemyState>> RunMotherBrainAscentForMotherBrainAscentPhase => field ??= new(new Dictionary<MotherBrainAscentPhase, Action<MotherBrainEnemyState>>
+    {
+        [MotherBrainAscentPhase.DrawMural] = state => FakeDeath.DrawNextMuralRows(state),
+        [MotherBrainAscentPhase.SetupPhase2Graphics] = MotherBrainAscent.SetupMotherBrainPhaseTwoGraphics,
+        [MotherBrainAscentPhase.SetupPhase2Brain] = state => MotherBrainAscent.SetupMotherBrainPhaseTwoBrain(state),
+        [MotherBrainAscentPhase.PauseForSuspense] = state => MotherBrainAscent.PauseBeforeMotherBrainRises(state),
+        [MotherBrainAscentPhase.PrepareForRising] = state => MotherBrainAscent.PrepareMotherBrainForRising(state),
+        [MotherBrainAscentPhase.WaitBeforePause] = state => MotherBrainAscent.WaitBeforeMotherBrainAscentPause(state),
+        [MotherBrainAscentPhase.ContinuePausing] = state => MotherBrainAscent.ContinueMotherBrainAscentPause(state),
+        [MotherBrainAscentPhase.StartMusicAndEarthquake] = state => Ascent.StartMotherBrainAscent(state),
+        [MotherBrainAscentPhase.RaiseMotherBrain] = state => Ascent.RaiseMotherBrain(state),
+        [MotherBrainAscentPhase.WaitUntilUncrouched] = state => MotherBrainAscent.WaitForMotherBrainToFinishUncrouching(state),
+        [MotherBrainAscentPhase.TransitionFromGray] = state => MotherBrainFakeDeath.TransitionMotherBrainFromGray(state),
+    });
+
     /// <summary>Runs the phase of her rise out of the fake death her body is in, from the mural to her colours' return.</summary>
     private void RunMotherBrainAscent(MotherBrainEnemyState state)
     {
-        switch (state.AscentPhase)
-        {
-            case MotherBrainAscentPhase.DrawMural:
-                FakeDeath.DrawNextMuralRows(state);
-                return;
-            case MotherBrainAscentPhase.SetupPhase2Graphics:
-                MotherBrainAscent.SetupMotherBrainPhaseTwoGraphics(state);
-                return;
-            case MotherBrainAscentPhase.SetupPhase2Brain:
-                MotherBrainAscent.SetupMotherBrainPhaseTwoBrain(state);
-                return;
-            case MotherBrainAscentPhase.PauseForSuspense:
-                MotherBrainAscent.PauseBeforeMotherBrainRises(state);
-                return;
-            case MotherBrainAscentPhase.PrepareForRising:
-                MotherBrainAscent.PrepareMotherBrainForRising(state);
-                return;
-            case MotherBrainAscentPhase.WaitBeforePause:
-                MotherBrainAscent.WaitBeforeMotherBrainAscentPause(state);
-                return;
-            case MotherBrainAscentPhase.ContinuePausing:
-                MotherBrainAscent.ContinueMotherBrainAscentPause(state);
-                return;
-            case MotherBrainAscentPhase.StartMusicAndEarthquake:
-                Ascent.StartMotherBrainAscent(state);
-                return;
-            case MotherBrainAscentPhase.RaiseMotherBrain:
-                Ascent.RaiseMotherBrain(state);
-                return;
-            case MotherBrainAscentPhase.WaitUntilUncrouched:
-                MotherBrainAscent.WaitForMotherBrainToFinishUncrouching(state);
-                return;
-            case MotherBrainAscentPhase.TransitionFromGray:
-                MotherBrainFakeDeath.TransitionMotherBrainFromGray(state);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Mother Brain's rise has no behaviour for phase {state.AscentPhase}.");
-        }
+        RunMotherBrainAscentForMotherBrainAscentPhase[state.AscentPhase](state);
     }
+
+    /// <summary>What <see cref="RunMotherBrainPhase2Fight"/> does for each <see cref="MotherBrainPhase2FightPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<MotherBrainPhase2FightPhase, Action<MotherBrainEnemyState, SamusState>> RunMotherBrainPhase2FightForMotherBrainPhase2FightPhase => field ??= new(new Dictionary<MotherBrainPhase2FightPhase, Action<MotherBrainEnemyState, SamusState>>
+    {
+        [MotherBrainPhase2FightPhase.StretchingShakeHead] = (state, samus) => MotherBrainAscent.ShakeMotherBrainHeadMenacingly(state),
+        [MotherBrainPhase2FightPhase.StretchingBringHeadUp] = (state, samus) => MotherBrainAscent.BringMotherBrainHeadBackUp(state),
+        [MotherBrainPhase2FightPhase.StretchingFinish] = (state, samus) => MotherBrainAscent.FinishMotherBrainStretching(state),
+        [MotherBrainPhase2FightPhase.Thinking] = (state, samus) => Attacks.RunMotherBrainSecondPhaseThinking(state),
+        [MotherBrainPhase2FightPhase.TryAttack] = (state, samus) => Attacks.RunMotherBrainSecondPhaseTryAttack(state, samus),
+        [MotherBrainPhase2FightPhase.BombDecideWalking] = (state, samus) => Attacks.DecideMotherBrainBombWalking(state),
+        [MotherBrainPhase2FightPhase.BombWalkingBackwards] = (state, samus) => Attacks.ContinueMotherBrainBombWalk(state),
+        [MotherBrainPhase2FightPhase.BombCrouch] = (state, samus) => MotherBrainAttacks.CrouchMotherBrainForBomb(state),
+        [MotherBrainPhase2FightPhase.BombFired] = (state, samus) => MotherBrainAttacks.WaitAfterMotherBrainBomb(state),
+        [MotherBrainPhase2FightPhase.BombStandUp] = (state, samus) => MotherBrainAttacks.StandMotherBrainAfterBomb(state),
+        [MotherBrainPhase2FightPhase.LaserPositionHeadQuickly] = (state, samus) =>
+        {
+            MotherBrainAttacks.PositionMotherBrainHeadQuicklyForLaser(
+                state,
+                samus);
+        },
+        [MotherBrainPhase2FightPhase.LaserPositionHeadSlowlyAndFire] = (state, samus) => MotherBrainAttacks.PositionMotherBrainHeadSlowlyAndFireLaser(state),
+        [MotherBrainPhase2FightPhase.LaserFinishAttack] = (state, samus) => Attacks.FinishMotherBrainLaserAttack(state),
+        [MotherBrainPhase2FightPhase.HandBeam] = (state, samus) => MotherBrainAttacks.RunMotherBrainHandBeamAttack(state),
+    });
 
     /// <summary>
     /// Runs the phase of her second phase's fight her body is in, from her stretch to her attacks, until her health first
@@ -309,55 +300,6 @@ internal sealed class MotherBrainBehavior : IEnemySpecies, IEnemyJoiningFactory<
     /// </summary>
     private void RunMotherBrainPhase2Fight(MotherBrainEnemyState state, SamusState samus)
     {
-        switch (state.Phase2FightPhase)
-        {
-            case MotherBrainPhase2FightPhase.StretchingShakeHead:
-                MotherBrainAscent.ShakeMotherBrainHeadMenacingly(state);
-                return;
-            case MotherBrainPhase2FightPhase.StretchingBringHeadUp:
-                MotherBrainAscent.BringMotherBrainHeadBackUp(state);
-                return;
-            case MotherBrainPhase2FightPhase.StretchingFinish:
-                MotherBrainAscent.FinishMotherBrainStretching(state);
-                return;
-            case MotherBrainPhase2FightPhase.Thinking:
-                Attacks.RunMotherBrainSecondPhaseThinking(state);
-                return;
-            case MotherBrainPhase2FightPhase.TryAttack:
-                Attacks.RunMotherBrainSecondPhaseTryAttack(state, samus);
-                return;
-            case MotherBrainPhase2FightPhase.BombDecideWalking:
-                Attacks.DecideMotherBrainBombWalking(state);
-                return;
-            case MotherBrainPhase2FightPhase.BombWalkingBackwards:
-                Attacks.ContinueMotherBrainBombWalk(state);
-                return;
-            case MotherBrainPhase2FightPhase.BombCrouch:
-                MotherBrainAttacks.CrouchMotherBrainForBomb(state);
-                return;
-            case MotherBrainPhase2FightPhase.BombFired:
-                MotherBrainAttacks.WaitAfterMotherBrainBomb(state);
-                return;
-            case MotherBrainPhase2FightPhase.BombStandUp:
-                MotherBrainAttacks.StandMotherBrainAfterBomb(state);
-                return;
-            case MotherBrainPhase2FightPhase.LaserPositionHeadQuickly:
-                MotherBrainAttacks.PositionMotherBrainHeadQuicklyForLaser(
-                    state,
-                    samus);
-                return;
-            case MotherBrainPhase2FightPhase.LaserPositionHeadSlowlyAndFire:
-                MotherBrainAttacks.PositionMotherBrainHeadSlowlyAndFireLaser(state);
-                return;
-            case MotherBrainPhase2FightPhase.LaserFinishAttack:
-                Attacks.FinishMotherBrainLaserAttack(state);
-                return;
-            case MotherBrainPhase2FightPhase.HandBeam:
-                MotherBrainAttacks.RunMotherBrainHandBeamAttack(state);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Mother Brain's second-phase fight has no behaviour for phase {state.Phase2FightPhase}.");
-        }
+        RunMotherBrainPhase2FightForMotherBrainPhase2FightPhase[state.Phase2FightPhase](state, samus);
     }
 }

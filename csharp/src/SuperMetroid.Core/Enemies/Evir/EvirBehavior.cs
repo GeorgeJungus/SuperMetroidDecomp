@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Enemies.Evir;
 
 /// <summary>The Evir species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed partial class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <summary>
     /// An Evir's body, which only the room's population load places, facing the loading Samus: it offers the arms and spit
@@ -14,6 +14,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     /// body's definition; only their placement tells them apart. Arms or a spit no body offered are refused.
     /// </summary>
     /// <param name="registrar">The room's registry being composed.</param>
+    [field: NonSerialized]
     public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
         Ensure.NotNull(registrar).Loads<EvirSpawnSettings>([EnemyDefinitionId.Evir], CreateBody);
@@ -29,13 +30,30 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
             throw new InvalidDataException($"Evir arms in enemy place {Ensure.NotNull(place).Ordinal} are listed with no body before them.");
         _lenders.Lend(place, settings);
         var body = new EvirBodyEntity(this, occupant, place, common, surroundings, settings);
-        _partOffers.OfferLoaded<EvirSpawnSettings>(EnemyDefinitionId.Evir, (later, laterSettings, laterPlace, laterCommon, laterSurroundings) =>
-            laterSettings.Part == EvirBodyPart.Arms
-                ? CreateArms(later, laterSettings, laterPlace, laterCommon, place)
-                : CreateBody(later, laterSettings, laterPlace, laterCommon, laterSurroundings));
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.EvirProjectile, (spit, _, spitPlace, spitCommon) =>
-            EnemyOccupant.Running(new EvirSpitEntity(this, spit, spitPlace, spitCommon, place)));
+        var following = new BodyFollowing(this, place);
+        _partOffers.OfferLoaded<EvirSpawnSettings>(EnemyDefinitionId.Evir, following.CreateLater);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.EvirProjectile, following.CreateSpit);
         return EnemyOccupant.Running(body);
+    }
+
+    /// <summary>
+    /// The creations a body offers the arms and spit its room lists after it (#2554): each following the body; a later body
+    /// is built as any body is.
+    /// </summary>
+    /// <param name="species">The Evir species owner.</param>
+    /// <param name="body">The body's place, which its arms and spit follow.</param>
+    private sealed partial class BodyFollowing(EvirBehavior species, RoomEnemyPlace body)
+    {
+        /// <summary>A later entry: the body's arms, or another body.</summary>
+        internal EnemyOccupant CreateLater(RoomEnemyOccupant occupant, EvirSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+            EnemyPopulationSurroundings surroundings) =>
+            settings.Part == EvirBodyPart.Arms
+                ? species.CreateArms(occupant, settings, place, common, body)
+                : species.CreateBody(occupant, settings, place, common, surroundings);
+
+        /// <summary>The body's spit.</summary>
+        internal EnemyOccupant CreateSpit(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new EvirSpitEntity(species, occupant, place, common, body));
     }
 
     /// <summary>An Evir's arms, following <paramref name="body"/>, whose placement's period a later body may take on.</summary>
@@ -69,26 +87,19 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
         _collision = collision;
     }
 
+    /// <summary>What <see cref="ApplyEvirCue"/> does for each <see cref="EvirCueKind"/> member, each member's own arm.</summary>
+    private IdentityTable<EvirCueKind, Action<EvirSpitState>> ApplyEvirCueForEvirCueKind => field ??= new(new Dictionary<EvirCueKind, Action<EvirSpitState>>
+    {
+        [EvirCueKind.PlaySpitSound] = state => QueueEvirSpitSound(),
+        [EvirCueKind.SetInitialRegenerationOffset] = state => SetInitialEvirRegenerationOffset(state),
+        [EvirCueKind.AdvanceRegenerationOffset] = state => AdvanceEvirRegenerationOffset(state),
+        [EvirCueKind.FinishRegeneration] = state => FinishEvirRegeneration(state),
+    });
+
     /// <summary>Carries out one cue of the Evir spit's animations: the spit sound and the regeneration steps.</summary>
     private void ApplyEvirCue(EvirSpitState state, EvirCue cue)
     {
-        switch (cue.Kind)
-        {
-            case EvirCueKind.PlaySpitSound:
-                QueueEvirSpitSound();
-                break;
-            case EvirCueKind.SetInitialRegenerationOffset:
-                SetInitialEvirRegenerationOffset(state);
-                break;
-            case EvirCueKind.AdvanceRegenerationOffset:
-                AdvanceEvirRegenerationOffset(state);
-                break;
-            case EvirCueKind.FinishRegeneration:
-                FinishEvirRegeneration(state);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(EvirCueKind)} {cue.Kind}.");
-        }
+        ApplyEvirCueForEvirCueKind[cue.Kind](state);
     }
 
     /// <summary>Initializes an Evir's arms.</summary>
@@ -129,7 +140,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     /// direction-change period of the Evir body or arms placed there, which the species' factory lends it from the part's
     /// own settings as it builds the part (#2554).
     /// </summary>
-    private sealed class PlaceLender : IEvirHalfCycleLender<RoomEnemyPlace>
+    private sealed partial class PlaceLender : IEvirHalfCycleLender<RoomEnemyPlace>
     {
         /// <summary>The direction-change period each Evir body and arms the room has placed carries, by its place.</summary>
         private readonly Dictionary<RoomEnemyPlace, int> _periods = [];
@@ -206,6 +217,14 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
         }
     }
 
+    /// <summary>What <see cref="RunEvirProjectileMain"/> does for each <see cref="EvirSpitAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<EvirSpitAction, Action<RoomEnemyPlace, EvirSpitState, Position16<RoomPixels>>> RunEvirProjectileMainForEvirSpitAction => field ??= new(new Dictionary<EvirSpitAction, Action<RoomEnemyPlace, EvirSpitState, Position16<RoomPixels>>>
+    {
+        [EvirSpitAction.Idle] = static (place, state, camera) => ResetEvirProjectilePosition(place, state),
+        [EvirSpitAction.Moving] = static (place, state, camera) => RunMovingEvirProjectile(place, state, camera),
+        [EvirSpitAction.Regenerating] = static (place, state, camera) => RunRegeneratingEvirProjectile(place, state),
+    });
+
     /// <summary>Runs idle attachment, aimed flight or regeneration after selecting its animation.</summary>
     private static void RunEvirProjectileMain(
         RoomEnemyPlace place,
@@ -235,21 +254,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
             }
         }
 
-        switch (state.Action)
-        {
-            case EvirSpitAction.Idle:
-                ResetEvirProjectilePosition(place, state);
-                break;
-            case EvirSpitAction.Moving:
-                RunMovingEvirProjectile(place, state, camera);
-                break;
-            case EvirSpitAction.Regenerating:
-                RunRegeneratingEvirProjectile(place, state);
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Evir projectile has no behaviour for action {state.Action}.");
-        }
+        RunEvirProjectileMainForEvirSpitAction[state.Action](place, state, camera);
     }
 
     /// <summary>Selects left or right body artwork from Samus's signed horizontal side.</summary>
@@ -416,7 +421,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     /// only the body, whose followers are its arms and spit; a power bomb also hits the intangible arms, whose followers
     /// are their spit and the next enemy.
     /// </summary>
-    private static void ResolveEvirCombatAfterCommon(RoomEnemyPlace actor, IReadOnlyList<RoomEnemyPlace> followers)
+    internal static void ResolveEvirCombatAfterCommon(RoomEnemyPlace actor, IReadOnlyList<RoomEnemyPlace> followers)
     {
         RoomEnemyPlace firstRelative = followers[0];
         RoomEnemyPlace secondRelative = followers[1];
@@ -447,13 +452,16 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
         }
     }
 
+
+
+
     /// <summary>
     /// Finishes a bomb's hit on an Evir part as its other reactions do after the common damage, on
-    /// <paramref name="followers"/>, the enemies its follow-up reaches.
+    /// the enemies its follow-up reaches (<paramref name="afterCommon"/>, the part's own method).
     /// </summary>
-    internal static EnemyBombReaction EvirBombReaction(IReadOnlyList<RoomEnemyPlace> followers) => new()
+    internal static EnemyBombReaction EvirBombReaction(Action<EnemyBombHitContext> afterCommon) => new()
     {
-        AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy, followers),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>Runs an Evir body's main AI: it bobs and turns.</summary>
@@ -497,21 +505,21 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>A Power Bomb's hit on an Evir's body or arms, finished as its other reactions finish.</summary>
-    /// <param name="followers">The enemies the struck part's follow-up reaches.</param>
-    internal static EnemyPowerBombReaction EvirPowerBombReaction(IReadOnlyList<RoomEnemyPlace> followers) => new()
+    /// <param name="afterCommon">The part's own method carrying the hit on to the enemies its follow-up reaches.</param>
+    internal static EnemyPowerBombReaction EvirPowerBombReaction(EnemyPowerBombStage afterCommon) => new()
     {
         // Touch and shot collision skip the arms, which are intangible, but a Power Bomb's blast does not. Both body and arms therefore finish with the same follow-up, which reaches the enemy after
         // them in the room's list.
-        AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy, followers),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>Copies accepted body-shot freeze state to arms and attached spit after common damage.</summary>
-    /// <param name="followers">The enemies the struck body's follow-up reaches.</param>
-    internal static EnemyShotReaction EvirShotReaction(IReadOnlyList<RoomEnemyPlace> followers) => new()
+    /// <param name="afterCommon">The body's own method carrying the hit on to the enemies its follow-up reaches.</param>
+    internal static EnemyShotReaction EvirShotReaction(Action<EnemyShotHitContext> afterCommon) => new()
     {
         // After every accepted shot's common damage, ice that froze the body included, the body passes its frozen
         // time to its arms and its attached (idle) spit.
-        AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy, followers),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>Runs common body contact and then Evir's own combat follow-up.</summary>

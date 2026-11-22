@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// inherits: the pre-elevator hall reads it as its first wait for falling debris (<see cref="ShaftTurnSetsDebrisWait"/>).
 /// </remarks>
 [RoomLifetime]
-public sealed class CeresElevatorShaftRoomMainState
+public sealed partial class CeresElevatorShaftRoomMainState
 {
     /// <summary>The last tilt of the forward sweep, one step short of the full clockwise tilt; the turn reverses after it.</summary>
     private static readonly CeresShaftTilt LastForwardTilt = CeresShaftTilt.FullClockwise.OneStepAnticlockwise;
@@ -26,19 +26,19 @@ public sealed class CeresElevatorShaftRoomMainState
     /// The further updates the shaft holds its tilt, the update that turned it to the tilt being the first it holds it; the
     /// update after the hold is over turns it.
     /// </summary>
-    private UpdateCountdown Hold { get; } = UpdateCountdown.Lasting(CeresShaftRotationDefinitions.LevelHoldFrames);
+    internal UpdateCountdown Hold { get; } = UpdateCountdown.Lasting(CeresShaftRotationDefinitions.LevelHoldFrames);
 
     /// <summary>
     /// The tilt the shaft turns to next (#1895): from the full anticlockwise tilt through the full clockwise one. It selects
     /// how long the shaft holds the tilt.
     /// </summary>
-    private CeresShaftTilt Tilt { get; set; }
+    internal CeresShaftTilt Tilt { get; set; }
 
     /// <summary>
     /// Which way the turn is sweeping: forward, clockwise, from the full anticlockwise tilt to one step short of the full
     /// clockwise one; backward from the full clockwise tilt to one step short of the full anticlockwise one.
     /// </summary>
-    private CeresShaftSweep Sweep { get; set; }
+    internal CeresShaftSweep Sweep { get; set; }
 
     /// <summary>The hand-over the shaft leaves each turn step in for the following room's main.</summary>
     private readonly ShaftTurnSetsDebrisWait _handOver;
@@ -88,11 +88,10 @@ public sealed class CeresElevatorShaftRoomMainState
             // animation, and locks out the player; the wait before Samus leaves Ceres is the game state's, which reads
             // the departure this requests.
             bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-            samus.Pose = facingLeft
+            samus.ChangePose(facingLeft
                 ? SamusPoseId.FacingLeftNormalPose
-                : SamusPoseId.FacingRightNormalPose;
+                : SamusPoseId.FacingRightNormalPose);
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            SamusPresentation.InitializeAnimation(samus);
             samus.Control.LockOutPlayer();
         }
 
@@ -110,22 +109,20 @@ public sealed class CeresElevatorShaftRoomMainState
         // The forward sweep turns clockwise one step at a time; after its last tilt the turn reverses at the full
         // clockwise tilt. The backward sweep turns back until its last tilt hands over to the forward sweep at the full
         // anticlockwise tilt, which the backward sweep itself never shows.
-        switch (Sweep)
+        if (Sweep == CeresShaftSweep.Backward)
         {
-            case CeresShaftSweep.Backward:
-                if (Tilt == LastBackwardTilt)
-                    Sweep = CeresShaftSweep.Forward;
-                Tilt = Tilt.OneStepAnticlockwise;
-                break;
-            case CeresShaftSweep.Forward when Tilt == LastForwardTilt:
-                Sweep = CeresShaftSweep.Backward;
-                Tilt = CeresShaftTilt.FullClockwise;
-                break;
-            case CeresShaftSweep.Forward:
-                Tilt = Tilt.OneStepClockwise;
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(CeresShaftSweep)} {Sweep}.");
+            if (Tilt == LastBackwardTilt)
+                Sweep = CeresShaftSweep.Forward;
+            Tilt = Tilt.OneStepAnticlockwise;
+        }
+        else if (Tilt == LastForwardTilt)
+        {
+            Sweep = CeresShaftSweep.Backward;
+            Tilt = CeresShaftTilt.FullClockwise;
+        }
+        else
+        {
+            Tilt = Tilt.OneStepClockwise;
         }
         LeaveTurnStep();
 

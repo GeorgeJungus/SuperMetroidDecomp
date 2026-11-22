@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
 using SuperMetroid.Verification.Harness;
@@ -23,13 +22,13 @@ internal static class MotherBrainMouthLaserDamageVerification
     /// <summary>Plays her brain's laser attack until it fires and checks the laser carries her body's damage.</summary>
     internal static void VerifyMotherBrainMouthLaserDamage()
     {
-        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
-        RoomEnemyPlace bodyPlace = enemies.Places.InUpdateOrder[0];
-        bodyPlace.Bind(EnemyDefinitionId.MotherBrainBody, EnemyDefinitionFixtures.Blank with { Damage = BodyDamage });
-        RoomEnemyPlace brainPlace = enemies.Places.InUpdateOrder[1];
-        brainPlace.Bind(EnemyDefinitionId.MotherBrainHead, EnemyDefinitionFixtures.Blank with { Damage = BrainDamage });
-        var state = new MotherBrainEnemyState(bodyPlace.HeldOccupant(), brainPlace, new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
-        enemies.MotherBrainEncounter.BeginAsSetUp(state);
+        var enemies = EnemySystemFixtures.New(MotherBrainBrainDraws.Session(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+        // Her room's definitions give her body and her brain damages unlike each other's, and her room's population builds
+        // each from its definition, her glass set up first; the encounter is the one her body's setup began.
+        AuthoredEnemyDefinitions definitions = AuthoredEnemyDefinitions.Of(enemies);
+        definitions.Author(EnemyDefinitionId.MotherBrainBody, RoomEnemyDefinitionLookup.Get(EnemyDefinitionId.MotherBrainBody) with { Damage = BodyDamage });
+        definitions.Author(EnemyDefinitionId.MotherBrainHead, RoomEnemyDefinitionLookup.Get(EnemyDefinitionId.MotherBrainHead) with { Damage = BrainDamage });
+        MotherBrainEnemyState state = MotherBrainPlacement.PlaceMotherBrain(enemies, RoomEnemyFrameFixtures.StandaloneSamus());
         MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.Laser);
 
         int draws = MotherBrainAnimations.HeadSegments.Beats(MotherBrainHeadSegment.Laser)
@@ -37,7 +36,7 @@ internal static class MotherBrainMouthLaserDamageVerification
         EnemyProjectile? laser = null;
         for (int draw = 0; draw < draws && laser is null; draw++)
         {
-            enemies.MotherBrainBehavior.Head.AdvanceMotherBrainBrain(state, samus: RoomEnemyFrameFixtures.StandaloneSamus());
+            enemies.DrawMotherBrainBrain(state, samus: RoomEnemyFrameFixtures.StandaloneSamus());
             laser = enemies.Projectiles.EnemyProjectiles.SingleOrDefault(projectile => projectile.IsActive && projectile.Kind == RoomEnemyProjectileKind.PirateMotherBrainLaser);
         }
 

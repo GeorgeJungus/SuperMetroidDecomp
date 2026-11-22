@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// definition holds it, and it takes its own step through the update that runs her movement, so no table of handlers keyed
 /// by movement type is looked up.
 /// </summary>
-internal sealed class SamusPoseMovement
+internal sealed partial class SamusPoseMovement
 {
     /// <summary>The movement's name, for diagnostics.</summary>
     private readonly string _name;
@@ -43,11 +43,17 @@ internal sealed class SamusPoseMovement
     /// <summary>The turn in the air.</summary>
     internal static SamusPoseMovement TurningInAir { get; } = new(nameof(TurningInAir), steps => steps.StepTurningInAir());
 
-    /// <summary>The Morph Ball's and the Spring Ball's movement on the ground.</summary>
-    internal static SamusPoseMovement MorphBallGrounded { get; } = new(nameof(MorphBallGrounded), steps => steps.StepMorphBallGrounded());
+    /// <summary>The Morph Ball's movement on the ground.</summary>
+    internal static SamusPoseMovement MorphBallGrounded { get; } = new(nameof(MorphBallGrounded), steps => steps.StepBallGrounded(SamusMovement.MorphBallGround));
 
-    /// <summary>The Morph Ball's and the Spring Ball's fall.</summary>
-    internal static SamusPoseMovement MorphBallFalling { get; } = new(nameof(MorphBallFalling), steps => steps.StepMorphBallFalling());
+    /// <summary>The Spring Ball's movement on the ground.</summary>
+    internal static SamusPoseMovement SpringBallGrounded { get; } = new(nameof(SpringBallGrounded), steps => steps.StepBallGrounded(SamusMovement.SpringBallGround));
+
+    /// <summary>The Morph Ball's fall.</summary>
+    internal static SamusPoseMovement MorphBallFalling { get; } = new(nameof(MorphBallFalling), steps => steps.StepBallFalling(SamusMovement.MorphBallFalling));
+
+    /// <summary>The Spring Ball's fall.</summary>
+    internal static SamusPoseMovement SpringBallFalling { get; } = new(nameof(SpringBallFalling), steps => steps.StepBallFalling(SamusMovement.SpringBallFalling));
 
     /// <summary>The Spring Ball's jump.</summary>
     internal static SamusPoseMovement SpringBallInAir { get; } = new(nameof(SpringBallInAir), steps => steps.StepSpringBallInAir());
@@ -84,6 +90,14 @@ internal sealed class SamusPoseMovement
 
     /// <summary>The glitch-ball knockback's movement once its knockback ends: Samus holds still in it (#1535).</summary>
     internal static SamusPoseMovement GlitchBallKnockbackHold { get; } = new(nameof(GlitchBallKnockbackHold), steps => steps.HoldStill());
+
+    /// <summary>
+    /// The movement of a movement type whose poses' movement its own mover owns (#2554): grappling's and the compact
+    /// airborne poses' movers and the special movement type's, which the movement phase runs before it would run a pose's
+    /// normal movement, so a pose reaching this movement is corrupt pose state.
+    /// </summary>
+    internal static SamusPoseMovement OwnedByItsMover { get; } = new(nameof(OwnedByItsMover), static _ =>
+        throw new InvalidDataException("A pose whose movement its own mover owns reached the pose's normal movement."));
 
     /// <summary>Takes the movement's step on one update.</summary>
     /// <param name="steps">The update's steps against the loaded room.</param>

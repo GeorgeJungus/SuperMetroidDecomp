@@ -8,10 +8,10 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>The Draygon species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DraygonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class DraygonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
-
     /// <inheritdoc/>
+    [field: NonSerialized]
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.DraygonBody];
 
     /// <summary>
@@ -40,13 +40,29 @@ internal sealed class DraygonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyS
     internal DraygonEnemyState BeginDraygon(RoomEnemyOccupant body)
     {
         DraygonEnemyState state = Parts.InitializeDraygonBody(body);
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.DraygonEye, (occupant, _, place, common) =>
-            EnemyOccupant.Running(new DraygonEyeEntity(this, occupant, place, common, _bossArtwork, state)));
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.DraygonTail, (occupant, _, place, common) =>
-            EnemyOccupant.Running(new DraygonTailEntity(this, occupant, place, common, _bossArtwork, state)));
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.DraygonArms, (occupant, _, place, common) =>
-            EnemyOccupant.Running(new DraygonArmsEntity(this, occupant, place, common, _bossArtwork, state)));
+        var joining = new PartJoining(this, state);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.DraygonEye, joining.CreateEye);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.DraygonTail, joining.CreateTail);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.DraygonArms, joining.CreateArms);
         return state;
+    }
+
+    /// <summary>The creations his body offers his eye, tail and arms (#2554): each joining the encounter his body began.</summary>
+    /// <param name="species">The Draygon species owner.</param>
+    /// <param name="encounter">The encounter his body began.</param>
+    private sealed partial class PartJoining(DraygonBehavior species, DraygonEnemyState encounter)
+    {
+        /// <summary>His eye, joining his encounter.</summary>
+        internal EnemyOccupant CreateEye(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new DraygonEyeEntity(species, occupant, place, common, species._bossArtwork, encounter));
+
+        /// <summary>His tail, joining his encounter.</summary>
+        internal EnemyOccupant CreateTail(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new DraygonTailEntity(species, occupant, place, common, species._bossArtwork, encounter));
+
+        /// <summary>His arms, joining his encounter.</summary>
+        internal EnemyOccupant CreateArms(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new DraygonArmsEntity(species, occupant, place, common, species._bossArtwork, encounter));
     }
 
     /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
@@ -57,7 +73,7 @@ internal sealed class DraygonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyS
     internal DraygonParts Parts { get; }
 
     /// <summary>The wall turrets' firing cadence during Draygon's fight.</summary>
-    private DraygonTurrets Turrets { get; }
+    internal DraygonTurrets Turrets { get; }
 
     /// <summary>Draygon's entrance: the opening delay and its dance.</summary>
     internal DraygonIntro Intro { get; }
@@ -72,7 +88,7 @@ internal sealed class DraygonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyS
     internal DraygonGoop Goop { get; }
 
     /// <summary>The goop and turret shots as projectiles.</summary>
-    private DraygonShots Shots { get; }
+    internal DraygonShots Shots { get; }
 
     /// <summary>Draygon grabbing Samus: the chase, the spiral carry, the tail whips and the release.</summary>
     internal DraygonGrab Grab { get; }
@@ -84,8 +100,6 @@ internal sealed class DraygonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyS
     internal DraygonCombat Combat { get; }
     /// <summary>The session's installed boss artwork.</summary>
     private readonly BossArtworkBinding _bossArtwork;
-
-
 
     /// <summary>Binds the encounter's room, projectile, presentation, and interaction owners.</summary>
     internal DraygonBehavior(DraygonBehaviorDependencies dependencies)
@@ -132,7 +146,7 @@ internal sealed class DraygonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyS
     /// <param name="Direction">The way the swoop travels; rightward adds its velocity to X.</param>
     /// <param name="ArmsNearApex">The arms animation started as the path nears its lowest point.</param>
     /// <param name="ArmsIdle">The arms animation restored as the ascent passes the same point.</param>
-    internal sealed record DraygonSwoopSide(HorizontalDirection Direction, DraygonSegment ArmsNearApex, DraygonSegment ArmsIdle);
+    internal sealed partial record DraygonSwoopSide(HorizontalDirection Direction, DraygonSegment ArmsNearApex, DraygonSegment ArmsIdle);
 
     /// <summary>The swoop from the left edge to the right.</summary>
     internal static readonly DraygonSwoopSide RightSwoop = new(HorizontalDirection.Right, DraygonSegment.ArmsFacingRightNearSwoopApex,

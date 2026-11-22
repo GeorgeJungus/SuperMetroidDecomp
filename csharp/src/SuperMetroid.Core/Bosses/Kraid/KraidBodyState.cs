@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 /// next ceiling rock and the rocks' wait of his rise through the floor.
 /// </summary>
 [ArchitectureReview("back-reference", "A part of Kraid's encounter (#2218): the encounter owns this part's state for the room and the part reads the encounter it joined at setup, so the two share one lifetime.")]
-public sealed class KraidBodyState : KraidPartState
+public sealed partial class KraidBodyState : KraidPartState
 {
     /// <summary>Makes the body of <paramref name="kraid"/>'s encounter.</summary>
     /// <param name="kraid">The encounter the body is part of.</param>
@@ -21,9 +21,6 @@ public sealed class KraidBodyState : KraidPartState
     /// sunk death in a room he was found defeated in.
     /// </summary>
     public KraidStageRun Run { get; internal set; } = new KraidStageRun.Rising(KraidRisePhase.RestrictSamusToFirstScreen);
-
-    /// <summary>The name of the stage the body is in.</summary>
-    public KraidBodyStage Stage => Run.Stage;
 
     /// <summary>
     /// Whether Kraid fights (#1452, #1737): his fight and growth. Only then does his body's touch hurt Samus and a mouth hit

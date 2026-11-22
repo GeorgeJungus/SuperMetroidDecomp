@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Rooms;
@@ -10,7 +9,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>Firing beams, missiles and the Hyper Beam: charge cancellation, spawn position and velocity, the interaction-immunity timer, and the charged and combo launch paths.</summary>
 [RoomLifetime]
-internal sealed class BeamFiring
+internal sealed partial class BeamFiring
 {
     /// <summary>Tracks held Shoot duration, charge effects, the charge flare and Hyper Beam glow.</summary>
     private readonly BeamChargeState _charge;
@@ -59,12 +58,11 @@ internal sealed class BeamFiring
 
     /// <summary>Handles held Shoot, release, pose-transition release, Hyper Beam, and special attack timing.</summary>
     internal BeamFiringResult? HandleBeamInput(
-        RoomLevelData level,
+        SamusTerrain terrain,
         SamusState samus,
         GameplayAction controllerInput,
         GameplayAction controllerNewInput,
-        SamusBombProjectileSystem samusBombs,
-        ISamusRoomObjects roomObjects)
+        SamusBombProjectileSystem samusBombs)
     {
         const GameplayAction shoot = GameplayAction.Shoot;
         _charge.PreviousCharge = _charge.Level;
@@ -74,7 +72,7 @@ internal sealed class BeamFiring
         if (samus.HyperBeamEnabled)
         {
             SoundEffectId? sound = (controllerInput & shoot) != GameplayAction.None
-                ? TryFireHyperBeam(level, samus, samusBombs, roomObjects)?.Sound
+                ? TryFireHyperBeam(terrain, samus, samusBombs)?.Sound
                 : null;
             return BeamFiringResult.Of(sound, SoundRequestPriority.Essential);
         }
@@ -87,11 +85,10 @@ internal sealed class BeamFiring
             _charge.ClearFlare();
             SoundEffectId? sound = held
                 ? TryFireBeam(
-                    level,
+                    terrain,
                     samus,
                     controllerNewInput,
                     samusBombs,
-                    roomObjects,
                     charged: false)?.Sound
                 : null;
             return BeamFiringResult.Of(sound, SoundRequestPriority.Essential);
@@ -108,11 +105,10 @@ internal sealed class BeamFiring
             _charge.ClearCount();
             _charge.ClearFlare();
             return CompleteBeamRelease(samus, TryFireBeam(
-                level,
+                terrain,
                 samus,
                 controllerNewInput,
                 samusBombs,
-                roomObjects,
                 charged: forcedChargedRelease));
         }
 
@@ -128,11 +124,10 @@ internal sealed class BeamFiring
                 {
                     _charge.ClearFlare();
                     SoundEffectId? sound = TryFireBeam(
-                        level,
+                        terrain,
                         samus,
                         controllerNewInput,
                         samusBombs,
-                        roomObjects,
                         charged: false)?.Sound;
                     return BeamFiringResult.Of(sound, SoundRequestPriority.Essential);
                 }
@@ -165,11 +160,10 @@ internal sealed class BeamFiring
         _charge.ClearCount();
         _charge.ClearFlare();
         return CompleteBeamRelease(samus, TryFireBeam(
-            level,
+            terrain,
             samus,
             controllerNewInput,
             samusBombs,
-            roomObjects,
             charged: releaseCharged));
     }
 
@@ -195,16 +189,15 @@ internal sealed class BeamFiring
         if (!_charge.PreviousCharge.HasCharged(BeamChargeDefinitions.ChargeSoundStartCounter))
             return null;
         samus.ChargingSound.Cancel();
-        return new BeamFiringResult(SamusSound.Silence, SoundRequestPriority.Essential);
+        return new BeamFiringResult(SamusSoundStop.Any, SoundRequestPriority.Essential);
     }
 
     /// <summary>Attempts allocation and muzzle setup for an ordinary or charged beam shot.</summary>
-    private BeamShot? TryFireBeam(
-        RoomLevelData level,
+    internal BeamShot? TryFireBeam(
+        SamusTerrain terrain,
         SamusState samus,
         GameplayAction controllerNewInput,
         SamusBombProjectileSystem samusBombs,
-        ISamusRoomObjects roomObjects,
         bool charged)
     {
         const GameplayAction shoot = GameplayAction.Shoot;
@@ -287,29 +280,25 @@ internal sealed class BeamFiring
         // initial speed. This is what lets a muzzle already overlapping a door cap trigger
         // its shot reaction instead of moving its leading edge beyond the cap.
         bool initialImpact = _terrainCollision.RunInitialBeamCollision(
-            level,
+            terrain,
             held,
-            roomObjects,
             waveBeam: beamType.HasWave);
         if (!initialImpact)
         {
             // The shot's behaviour starts only after muzzle collision, and each combination names its own, the Spazer
             // and Plasma ones included, apart from the Wave component. A Spazer and Plasma combination whose shots'
             // effect lies outside the emulation scope limit (UnauthoredBeamShotBehaviors) is refused here (#1500).
-            SamusShotBehavior behavior = SamusBeamShotBehaviors.Resolve(charged, beamType);
-            behavior.AdmitFiring();
-            held.Install(behavior);
+            SamusBeamShotBehaviors.Resolve(charged, beamType).Fire(held);
             InitializePowerBeamVelocity(samus.ProjectileInheritance, held, _unauthoredFiring);
         }
         return new BeamShot(sound);
     }
 
     /// <summary>Allocates charged-Plasma art with Hyper damage, Wave collision, and the Hyper Beam's cooldown (<see cref="SamusProjectileCooldownDefinitions.HyperBeamShot"/>).</summary>
-    private BeamShot? TryFireHyperBeam(
-        RoomLevelData level,
+    internal BeamShot? TryFireHyperBeam(
+        SamusTerrain terrain,
         SamusState samus,
-        SamusBombProjectileSystem samusBombs,
-        ISamusRoomObjects roomObjects)
+        SamusBombProjectileSystem samusBombs)
     {
         // Admission is shared with normal beams: a full shot count and a running cooldown reject firing before any
         // projectile is created.
@@ -354,9 +343,8 @@ internal sealed class BeamFiring
         // shootable-block reactions but, like every Wave family, is not stopped by solid blocks and
         // survives to receive its normal movement state.
         _ = _terrainCollision.RunInitialBeamCollision(
-            level,
+            terrain,
             held,
-            roomObjects,
             waveBeam: true);
         held.Install(SamusShotBehaviors.HyperBeam);
         InitializePowerBeamVelocity(samus.ProjectileInheritance, held, _unauthoredFiring);
@@ -411,7 +399,7 @@ internal sealed class BeamFiring
         // The selected HUD item chose the missile family above; the family selects the projectile kind, whose damage the
         // missile deals.
         SamusProjectileType firedType = SamusProjectileType.Of(isSuperMissile ? SamusProjectileFamily.SuperMissile : SamusProjectileFamily.Missile);
-        SamusProjectileKind kind = SamusProjectileSelection.NonBeam(firedType.Family);
+        SamusProjectileKind kind = SamusProjectileSelection.Missile(isSuperMissile);
         SamusProjectileOccupant held = _pool.Occupy(place, firedType, SamusProjectileDamage.Read(kind));
         held.Direction = aim;
 
@@ -514,7 +502,7 @@ internal sealed class BeamFiring
     /// The launch velocity of a shot fired in <paramref name="direction"/> at <paramref name="baseSpeed"/>, in pixels
     /// per update: the base speed along the direction plus the motion it inherits from Samus.
     /// </summary>
-    private static PixelVelocity<RoomPixels> LaunchVelocity(
+    internal static PixelVelocity<RoomPixels> LaunchVelocity(
         ProjectileLaunchInheritance inheritance,
         SamusProjectileDirection direction,
         SignedEightEight baseSpeed)
@@ -544,7 +532,7 @@ internal sealed class BeamFiring
     /// firing a beam or a missile sets it, and it is counted down to none once each gameplay update, after Samus and the
     /// enemies have moved.
     /// </summary>
-    internal UpdateCountdown InteractionImmunity { private get; set; } = UpdateCountdown.Ended();
+    internal UpdateCountdown InteractionImmunity { get; set; } = UpdateCountdown.Ended();
 
     /// <summary>Whether a shot just fired keeps Samus from interacting with her own projectiles.</summary>
     public bool SuppressesInteraction => InteractionImmunity.IsRunning;

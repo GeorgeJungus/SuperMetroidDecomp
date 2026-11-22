@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Enemies.Magdollite;
 /// The Magdollite head's idle, submerge and emerge animations (#641, #2554). Each frame shows a <see cref="EnemyFrameId"/>
 /// and each cue is a <see cref="MagdolliteHeadCue"/> with the values it acts on, which only the head carries out.
 /// </summary>
-internal static class MagdolliteHeadAnimations
+internal static partial class MagdolliteHeadAnimations
 {
     /// <summary>Every segment's beats.</summary>
     internal static AnimationSegments<MagdolliteHeadSegment, EnemyFrameId, MagdolliteHeadCue> Segments { get; } = new(
@@ -131,8 +131,6 @@ internal static class MagdolliteHeadAnimations
         [P.RightEmerge] = new([Segments.Whole(P.RightEmerge), Segments.Repeated(P.RightLowerPillar, PillarTravel), Segments.Whole(P.RightSurfacing)], AnimationEnd.Holds),
     };
 
-    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
-    internal static Animation<MagdolliteHeadSegment> StartingWith(MagdolliteHeadSegment segment) => StartingAt[segment];
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
     private static AnimationBeat<EnemyFrameId, MagdolliteHeadCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, MagdolliteHeadCue>.Frame(frame, duration);

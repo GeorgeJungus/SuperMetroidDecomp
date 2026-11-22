@@ -5,8 +5,9 @@ namespace SuperMetroid.Core.Enemies.Sbug;
 
 /// <summary>The Sbug species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class SbugBehavior : IEnemySpecies, IEnemySpawnFactory<SbugSpawnSettings>
+internal sealed partial class SbugBehavior : IEnemySpecies, IEnemySpawnFactory<SbugSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Sbug];
 
@@ -27,7 +28,7 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemySpawnFactory<SbugSpawn
     /// The leg along the Sbug's spawn heading, which its forward movement takes: the placement's speed along the heading
     /// (<see cref="EnemyMath.VelocityAlong"/>).
     /// </summary>
-    private static SbugLeg ForwardLeg(SbugSpawnSettings settings)
+    internal static SbugLeg ForwardLeg(SbugSpawnSettings settings)
     {
         FixedVector<RoomPixels> velocity = EnemyMath.VelocityAlong(settings.InitialAngle.ToTrigonometryAngle(), settings.Speed);
         return new(velocity.X, velocity.Y, SbugMovement.FacingOf(settings.InitialAngle));
@@ -44,40 +45,27 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemySpawnFactory<SbugSpawn
         return new(x, y, SbugMovement.FacingOf(heading));
     }
 
-    /// <summary>Runs an Sbug for one update through all of its actions.</summary>
-    private static void RunSbugMain(SbugSpawnSettings sbugSpawnSettings, RoomEnemyPlace place, SbugEnemyState state, SamusState samus)
+    /// <summary>What <see cref="RunSbugMain"/> does for each <see cref="SbugAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<SbugAction, Action<SbugSpawnSettings, RoomEnemyPlace, SamusState, SbugEnemyState>> RunSbugMainForSbugAction => field ??= new(new Dictionary<SbugAction, Action<SbugSpawnSettings, RoomEnemyPlace, SamusState, SbugEnemyState>>
     {
-        switch (state.Action)
+        [SbugAction.WaitForSamus] = static (settings, place, samus, state) => RunSbugWait(settings, place, state, samus),
+        // An activation only changes the bug's action, which takes its update; it moves from the next update.
+        [SbugAction.ActivateMoveForward] = static (_, place, samus, state) => state.Action = SbugAction.MoveForward,
+        [SbugAction.ActivateZigZag] = static (_, place, samus, state) => state.Action = SbugAction.ZigZag,
+        [SbugAction.ActivateMoveForwardThenWait] = static (_, place, samus, state) =>
         {
-            case SbugAction.WaitForSamus:
-                RunSbugWait(sbugSpawnSettings, place, state, samus);
-                return;
+            state.MovementTimer = UpdateCountdown.For(SbugMovementDefinitions.LegDuration);
+            state.Action = SbugAction.MoveForwardThenWait;
+        },
+        [SbugAction.MoveForward] = static (settings, place, samus, state) => AddSbugVelocity(place, ForwardLeg(settings)),
+        [SbugAction.ZigZag] = static (settings, place, samus, state) => RunSbugZigZag(settings, place, state),
+        [SbugAction.MoveForwardThenWait] = static (settings, place, samus, state) => RunSbugForwardThenWait(settings, place, state),
+    });
 
-            // An activation only changes the bug's action, which takes its update; it moves from the next update.
-            case SbugAction.ActivateMoveForward:
-                state.Action = SbugAction.MoveForward;
-                return;
-            case SbugAction.ActivateZigZag:
-                state.Action = SbugAction.ZigZag;
-                return;
-            case SbugAction.ActivateMoveForwardThenWait:
-                state.MovementTimer = UpdateCountdown.For(SbugMovementDefinitions.LegDuration);
-                state.Action = SbugAction.MoveForwardThenWait;
-                return;
-
-            case SbugAction.MoveForward:
-                AddSbugVelocity(place, ForwardLeg(sbugSpawnSettings));
-                return;
-            case SbugAction.ZigZag:
-                RunSbugZigZag(sbugSpawnSettings, place, state);
-                return;
-            case SbugAction.MoveForwardThenWait:
-                RunSbugForwardThenWait(sbugSpawnSettings, place, state);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Sbug has no behaviour for action {state.Action}.");
-        }
+    /// <summary>Runs an Sbug for one update through all of its actions.</summary>
+    internal static void RunSbugMain(SbugSpawnSettings sbugSpawnSettings, RoomEnemyPlace place, SbugEnemyState state, SamusState samus)
+    {
+        RunSbugMainForSbugAction[state.Action](sbugSpawnSettings, place, samus, state);
     }
 
     /// <summary>Arms the population-selected behavior only when Samus enters its square trigger region.</summary>
@@ -143,7 +131,7 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemySpawnFactory<SbugSpawn
     /// The side speed along one axis: the short circle product (<see cref="ShortCircleProduct"/>) of the angle turned by
     /// <paramref name="phase"/> at the Sbug's speed, every authored one below five.
     /// </summary>
-    private static SignedSixteenSixteen CalculateSignedSbugComponent(TrigonometryAngle angle, int speed, TrigonometryAngle phase) =>
+    internal static SignedSixteenSixteen CalculateSignedSbugComponent(TrigonometryAngle angle, int speed, TrigonometryAngle phase) =>
         EnemyMath.CircleSine(angle + phase, speed);
 
     /// <summary>Restarts the selected animation only when its facing animation differs from the one playing (#2145).</summary>
@@ -155,9 +143,8 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemySpawnFactory<SbugSpawn
 
     /// <summary>Advances Sbug's typed animation.</summary>
     internal static void AdvanceSbugTypedAnimation(RoomEnemyPlace place, SbugEnemyState sbugEnemyState) =>
-        EnemyAnimationPlayback.Advance(place, sbugEnemyState, SbugAnimations.Segments,
-            static (SbugEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => throw new InvalidOperationException($"Sbug's cue-free animation raised {cue}."));
+        EnemyAnimationPlayback.AdvanceSilently(place, sbugEnemyState, SbugAnimations.Segments,
+            static (SbugEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback);
 
     /// <summary>Runs Sbug's main AI.</summary>
     internal static void RunSbugMainAi(SbugSpawnSettings sbugSpawnSettings, RoomEnemyPlace place, SbugEnemyState sbugEnemyState, IEnemyAiFrame frame) => RunSbugMain(sbugSpawnSettings, place, sbugEnemyState, frame.Samus);

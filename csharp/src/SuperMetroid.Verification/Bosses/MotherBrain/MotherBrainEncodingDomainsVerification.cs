@@ -216,9 +216,9 @@ internal static class MotherBrainEncodingDomainsVerification
     private static void VerifySnapshotPlacesBodyArea()
     {
         static MotherBrainEnemyState At(MotherBrainForm form) => new(
-            SuperMetroid.Core.Enemies.RoomEnemyPlaceOccupantAccess.BoundFor(new SuperMetroid.Core.Enemies.RoomEnemyPlace(0, SuperMetroid.Core.Enemies.StandaloneFixtureSpecies.Registry.Common,
+            SuperMetroid.Core.Enemies.RoomEnemyPlaceOccupantAccess.BoundFor(new SuperMetroid.Core.Enemies.RoomEnemyPlace(0,
                 new SuperMetroid.Core.Compatibility.RemovedEnemyLeftovers<SuperMetroid.Core.Enemies.IEnemyEntity>()), SuperMetroid.Core.Enemies.EnemyDefinitionId.MotherBrainBody),
-            new SuperMetroid.Core.Enemies.RoomEnemyPlace(1, SuperMetroid.Core.Enemies.EnemyPlaceFixtures.Registry.Common,
+            new SuperMetroid.Core.Enemies.RoomEnemyPlace(1,
                 new SuperMetroid.Core.Compatibility.RemovedEnemyLeftovers<SuperMetroid.Core.Enemies.IEnemyEntity>()),
             new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()) { Form = form };
         MotherBrainEnemyState glass = At(MotherBrainForm.Glass);
@@ -234,15 +234,15 @@ internal static class MotherBrainEncodingDomainsVerification
         AssertEqual(MotherBrainBodyPlacement.FollowsBody, NativeSnapshotMotherBrainImport.BodyPlacementOf(rising),
             "her rise places her body's area with her");
         MotherBrainEnemyState phaseTwo = At(MotherBrainForm.SecondPhase);
-        phaseTwo.RainbowPhase = MotherBrainRainbowPhase.ExtendNeck;
+        phaseTwo.BeginLateFight().State.RainbowPhase = MotherBrainRainbowPhase.ExtendNeck;
         AssertEqual(MotherBrainBodyPlacement.FollowsBody, NativeSnapshotMotherBrainImport.BodyPlacementOf(phaseTwo),
             "a mid-phase-two snapshot places her body's area with her");
         MotherBrainEnemyState escaping = At(MotherBrainForm.ThirdPhase);
-        escaping.DeathPhase = MotherBrainDeathPhase.StartEscape;
+        escaping.BeginLateFight().State.DeathPhase = MotherBrainDeathPhase.StartEscape;
         AssertEqual(MotherBrainBodyPlacement.FollowsBody, NativeSnapshotMotherBrainImport.BodyPlacementOf(escaping),
             "her body's area stays with her until her escape's start shows the warning");
         MotherBrainEnemyState typing = At(MotherBrainForm.ThirdPhase);
-        typing.DeathPhase = MotherBrainDeathPhase.TypeOutZebesEscapeText;
+        typing.BeginLateFight().State.DeathPhase = MotherBrainDeathPhase.TypeOutZebesEscapeText;
         AssertEqual(MotherBrainBodyPlacement.AtRoomCorner, NativeSnapshotMotherBrainImport.BodyPlacementOf(typing),
             "the escape warning's typing lies at the room's corner");
     }

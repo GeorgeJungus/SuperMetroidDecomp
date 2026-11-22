@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Frontend;
 
 /// <summary>Going through a door: reaching it, beginning the transition, then loading and showing the next room.</summary>
 /// <param name="session">The frontend session the sequence runs against.</param>
-internal sealed class DoorTransitionGameSequence(FrontendSession session) : IGameplayPhase
+internal sealed partial class DoorTransitionGameSequence(FrontendSession session) : IGameplayPhase
 {
     /// <inheritdoc/>
     public SuperMetroidGameState State => SuperMetroidGameState.DoorTransition;
@@ -38,24 +38,22 @@ internal sealed class DoorTransitionGameSequence(FrontendSession session) : IGam
     /// <inheritdoc/>
     public bool IsWaitingOutDisplayFrame => false;
 
+    /// <summary>What <c>Step</c> does for each <see cref="DoorTransitionStep"/> member, each member's own arm.</summary>
+    private IdentityTable<DoorTransitionStep, Action<ControllerButton, LoadedGameplay>> StepForDoorTransitionStep => field ??= new(new Dictionary<DoorTransitionStep, Action<ControllerButton, LoadedGameplay>>
+    {
+        [DoorTransitionStep.EnteringDoor] = (controllerInput, live) =>
+        {
+            if (StepEnteringDoor(controllerInput, live))
+                BeginTransition(controllerInput, live);
+        },
+        [DoorTransitionStep.BeginningTransition] = (controllerInput, live) => BeginTransition(controllerInput, live),
+        [DoorTransitionStep.Transitioning] = (controllerInput, live) => StepTransition(controllerInput, live),
+    });
+
     /// <inheritdoc/>
     public void Step(ControllerButton controllerInput, LoadedGameplay live)
     {
-        switch (session.DoorTransitionStep)
-        {
-            case DoorTransitionStep.EnteringDoor:
-                if (StepEnteringDoor(controllerInput, live))
-                    BeginTransition(controllerInput, live);
-                break;
-            case DoorTransitionStep.BeginningTransition:
-                BeginTransition(controllerInput, live);
-                break;
-            case DoorTransitionStep.Transitioning:
-                StepTransition(controllerInput, live);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(DoorTransitionStep)} {session.DoorTransitionStep}.");
-        }
+        StepForDoorTransitionStep[session.DoorTransitionStep](controllerInput, live);
     }
 
     /// <summary>
@@ -97,7 +95,7 @@ internal sealed class DoorTransitionGameSequence(FrontendSession session) : IGam
         SamusState doorSamus = live.Runtime.Player.Samus;
         live.Runtime.DoorTransition.DrawDoorTransitionActors(enemyProjectiles: DoorTransitionEnemyProjectiles.Held, live.Room, doorSamus);
         // The door queues Samus's door-entry sound stop, then queues
-        // the enemy library's silence so movement/charge loops terminate rather than leaking
+        // the enemy library's stop of any sound so movement/charge loops terminate rather than leaking
         // into the next room.
         SamusMovementType doorMovementType = SamusPoseMetadata.ReadMovementType(doorSamus);
         // A live power-bomb explosion turns all three sound requests away, so no sound is left waiting for the door to
@@ -105,17 +103,17 @@ internal sealed class DoorTransitionGameSequence(FrontendSession session) : IGam
         if (doorMovementType is
             SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
         {
-            session.audio.QueueSound(SamusSound.SpinJumpEnd,
+            session.audio.QueueSound(SamusSoundStop.SpinJump,
                 priority: SoundRequestPriority.Essential);
         }
         // The door's spin-sound check tests whether Shoot is held.
         else if (!live.Runtime.PlayerActions.Current.HasAny(GameplayAction.Shoot) &&
             !live.Runtime.BeamCharge.HasCharged(BeamChargeDefinitions.ChargeSoundStartCounter))
         {
-            session.audio.QueueSound(SamusSound.Silence,
+            session.audio.QueueSound(SamusSoundStop.Any,
                 priority: SoundRequestPriority.Essential);
         }
-        session.audio.QueueSound(EnemySound.Silence,
+        session.audio.QueueSound(EnemySoundStop.Any,
             priority: SoundRequestPriority.Essential);
         // The door's music step follows both entry cancellations, not precedes them. Entering an ordinary door begins the
         // transition in the same update, and the beginning enters the room loading before returning, so the beginning never
@@ -128,7 +126,7 @@ internal sealed class DoorTransitionGameSequence(FrontendSession session) : IGam
     {
         session.doorTransition.Step(live.Runtime, live.Room, session.audio, controllerInput, session.RoomLoadProgress);
         session.display.PublishGameplay(live);
-        if (session.doorTransition.Phase == DoorTransitionPhase.Complete)
+        if (session.doorTransition.Phase is DoorTransitionPhase.Complete)
         {
             // The door forces full brightness before the destination fade-in, so a door
             // taken mid-pause-fade still leaves the screen fully lit.

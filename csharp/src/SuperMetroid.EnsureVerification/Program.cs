@@ -50,6 +50,11 @@ internal static class Program
                 WholeImageFixtureInLoopAnalyzerTests.VerifyWholeImageFixtureInLoopAnalyzer();
                 return 0;
             }
+            if (args is ["--game-reflection"])
+            {
+                GameReflectionAnalyzerTests.VerifyGameReflectionAnalyzer();
+                return 0;
+            }
             // Every suite runs even after one fails, so a single run reports every failure in full.
             AnalyzerSuite[] suites =
             [
@@ -101,10 +106,10 @@ internal static class Program
                 new AnalyzerSuite(nameof(MagnitudeAndSignAnalyzerTests.VerifyMagnitudeAndSignAnalyzer), MagnitudeAndSignAnalyzerTests.VerifyMagnitudeAndSignAnalyzer),
                 new AnalyzerSuite(nameof(SharedPhaseContractAnalyzerTests.VerifySharedPhaseContractAnalyzer), SharedPhaseContractAnalyzerTests.VerifySharedPhaseContractAnalyzer),
                 new AnalyzerSuite(nameof(UnreadResultAnalyzerTests.VerifyUnreadResultAnalyzer), UnreadResultAnalyzerTests.VerifyUnreadResultAnalyzer),
+                new AnalyzerSuite(nameof(ImpossibleGuardAnalyzerTests.VerifyImpossibleGuardAnalyzer), ImpossibleGuardAnalyzerTests.VerifyImpossibleGuardAnalyzer),
                 new AnalyzerSuite(nameof(CatalogDecisionAnalyzerTests.VerifyCatalogDecisionAnalyzer), CatalogDecisionAnalyzerTests.VerifyCatalogDecisionAnalyzer),
                 new AnalyzerSuite(nameof(RepeatedDefinitionStructureAnalyzerTests.VerifyRepeatedDefinitionStructureAnalyzer), RepeatedDefinitionStructureAnalyzerTests.VerifyRepeatedDefinitionStructureAnalyzer),
                 new AnalyzerSuite(nameof(InlineDefinitionDataAnalyzerTests.VerifyInlineDefinitionDataAnalyzer), InlineDefinitionDataAnalyzerTests.VerifyInlineDefinitionDataAnalyzer),
-                new AnalyzerSuite(nameof(PrivateStateMemberAnalyzerTests.VerifyPrivateStateMemberAnalyzer), PrivateStateMemberAnalyzerTests.VerifyPrivateStateMemberAnalyzer),
                 new AnalyzerSuite(nameof(ListPositionAnalyzerTests.VerifyListPositionAnalyzer), ListPositionAnalyzerTests.VerifyListPositionAnalyzer),
                 new AnalyzerSuite(nameof(ParallelListAnalyzerTests.VerifyParallelListAnalyzer), ParallelListAnalyzerTests.VerifyParallelListAnalyzer),
                 new AnalyzerSuite(nameof(ClosedChoiceAsBoolAnalyzerTests.VerifyClosedChoiceAsBoolAnalyzer), ClosedChoiceAsBoolAnalyzerTests.VerifyClosedChoiceAsBoolAnalyzer),
@@ -129,6 +134,8 @@ internal static class Program
                 new AnalyzerSuite(nameof(RoomLifetimeAnalyzerTests.VerifyRoomLifetimeAnalyzer), RoomLifetimeAnalyzerTests.VerifyRoomLifetimeAnalyzer),
                 new AnalyzerSuite(nameof(RoomPointerAnalyzerTests.VerifyRoomPointerAnalyzer), RoomPointerAnalyzerTests.VerifyRoomPointerAnalyzer),
                 new AnalyzerSuite(nameof(VerifyOwnedReflectionAnalyzer), VerifyOwnedReflectionAnalyzer),
+                new AnalyzerSuite(nameof(GameReflectionAnalyzerTests.VerifyGameReflectionAnalyzer), GameReflectionAnalyzerTests.VerifyGameReflectionAnalyzer),
+                new AnalyzerSuite(nameof(StateGraphGeneratorTests.VerifyStateGraphGeneratorLeavesOutLazyCaches), StateGraphGeneratorTests.VerifyStateGraphGeneratorLeavesOutLazyCaches),
                 new AnalyzerSuite(nameof(VerifyParameterContracts), VerifyParameterContracts),
                 new AnalyzerSuite(nameof(VerifyEnsureCallsAndCodeFix), VerifyEnsureCallsAndCodeFix),
                 new AnalyzerSuite(nameof(VerifyWordReadAnalyzer), VerifyWordReadAnalyzer),

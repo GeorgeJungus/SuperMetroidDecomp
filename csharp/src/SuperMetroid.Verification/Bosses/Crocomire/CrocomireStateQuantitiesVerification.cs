@@ -7,7 +7,6 @@ using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core.Enemies.BossBodies;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
@@ -122,7 +121,7 @@ internal static class CrocomireStateQuantitiesVerification
     {
         (RoomEnemySystem enemies, CrocomireEnemyState state) = NewCrocomire();
         RoomEnemyPlace body = state.Body;
-        global::SuperMetroid.Core.PrivateState.Set(state, "DeathStage", CrocomireDeathStages.Nth<CrocomireDeathStage.Sink>(1));
+        state.DeathStage = CrocomireDeathStages.Nth<CrocomireDeathStage.Sink>(1);
         state.VerticalAcceleration = SignedSixteenSixteen.FromParts(0, acceleration);
         state.VerticalSpeed = SignedEightEight.FromTwoHundredFiftySixthsOfPixel(speed);
         // The subposition word's high byte is the carried vertical fraction; the low byte is the cartridge's alone.
@@ -131,7 +130,7 @@ internal static class CrocomireStateQuantitiesVerification
         for (int frame = 0; frame < 400; frame++)
         {
             bool moving = NativeSinkStep(ref acceleration, ref speed, ref subposition, ref y);
-            enemies.CrocomireBehavior.BridgeCollapse.RunCrocomireSink(state, default);
+            CrocomireBridgeCollapse.RunCrocomireSink(state, default);
             if (!moving)
             {
                 AssertEqual(CrocomireDeathStages.Nth<CrocomireDeathStage.SubmergedPause>(2), state.DeathStage, $"{name}: ends on the native frame");
@@ -160,7 +159,7 @@ internal static class CrocomireStateQuantitiesVerification
     {
         (_, CrocomireEnemyState state) = NewCrocomire();
         RoomEnemyPlace body = state.Body;
-        global::SuperMetroid.Core.PrivateState.Set(state, "DeathStage", CrocomireDeathStages.Nth<CrocomireDeathStage.Rise>(1));
+        state.DeathStage = CrocomireDeathStages.Nth<CrocomireDeathStage.Rise>(1);
         state.VerticalAcceleration = SignedSixteenSixteen.FromParts(0, acceleration);
         state.VerticalSpeed = SignedEightEight.FromTwoHundredFiftySixthsOfPixel(speed);
         // The subposition word's high byte is the carried vertical fraction; the low byte is the cartridge's alone.
@@ -265,7 +264,7 @@ internal static class CrocomireStateQuantitiesVerification
         FixedPosition<RoomPixels> position = body.Position;
         int delay = 40;
         death.SkeletonFallWait.LastFor(delay);
-        global::SuperMetroid.Core.PrivateState.Set(state, "DeathStage", CrocomireDeathStages.Only<CrocomireDeathStage.DelaySkeletonFall>());
+        state.DeathStage = CrocomireDeathStages.Only<CrocomireDeathStage.DelaySkeletonFall>();
 
         // The drift right of the broken wall, while the skeleton is left of X 224.
         for (int frame = 1; frame <= delay; frame++)
@@ -375,9 +374,9 @@ internal static class CrocomireStateQuantitiesVerification
                 $"the acid's sound on update {update} of his death");
         }
 
-        global::SuperMetroid.Core.PrivateState.Set(state, "DeathStage", CrocomireDeathStages.Nth<CrocomireDeathStage.Sink>(1));
+        state.DeathStage = CrocomireDeathStages.Nth<CrocomireDeathStage.Sink>(1);
         body.Position = body.Position.WithWholeY(CrocomireBridgeCollapseDefinitions.SunkenY);
-        enemies.CrocomireBehavior.BridgeCollapse.RunCrocomireSink(state, default);
+        CrocomireBridgeCollapse.RunCrocomireSink(state, default);
         AssertEqual(CrocomireDeathStages.Nth<CrocomireDeathStage.SubmergedPause>(2), state.DeathStage, "the sink ends at the acid's floor");
         for (int update = 1; update <= 48; update++)
         {
@@ -388,21 +387,17 @@ internal static class CrocomireStateQuantitiesVerification
         AssertEqual(CrocomireDeathStages.Nth<CrocomireDeathStage.Rise>(2), state.DeathStage, "he starts to rise on the pause's 49th update");
     }
 
-    /// <summary>Creates a Crocomire body with its encounter and death state in a fresh enemy system.</summary>
+    /// <summary>
+    /// Creates Crocomire in a fresh enemy system, placed as his room's population places him (<see cref="CrocomirePlacement"/>):
+    /// his setup builds his encounter and death state and attaches the body his sink hides (#1446, #1466, #1515).
+    /// </summary>
     private static NewCrocomireResult NewCrocomire()
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new VerificationRoomEnemyServices(null));
-        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
-        body.Bind(EnemyDefinitionId.Crocomire, body.KeptDefinition);
-        body.Position = body.Position.WithWhole(new(576, 144));
         enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(new SnesVram()));
-        var state = new CrocomireEnemyState(body.HeldOccupant(), body, enemies.Places.InUpdateOrder[1]);
-        body.SetSpeciesState(state);
-        state.JoinFixtureTongue(enemies.Places.InUpdateOrder[1]);
-        // Crocomire's initialisation attaches the body his sink hides (#1446, #1466, #1515).
-        BossBodyCanvasFixtures.AttachCrocomire(enemies, InstalledFixtures.BossBodySheets);
         enemies.VerificationServices().ReadRandom = () => ushort.MaxValue;
         enemies.VerificationServices().NextRandom = () => ushort.MaxValue;
+        CrocomireEnemyState state = CrocomirePlacement.PlaceCrocomire(enemies, new(576, 144));
         return new NewCrocomireResult(enemies, state);
     }
 

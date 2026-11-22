@@ -3,8 +3,9 @@ namespace SuperMetroid.Core.Enemies.Hibashi;
 
 /// <summary>The Hibashi species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<HibashiSpawnSettings>
+internal sealed partial class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<HibashiSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Hibashi];
 
@@ -26,24 +27,32 @@ internal sealed class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<Hibash
         _audio = audio;
     }
 
+    /// <summary>What <see cref="ApplyHibashiCue"/> does for each <see cref="HibashiCueKind"/> member, each member's own arm.</summary>
+    private IdentityTable<HibashiCueKind, Action<RoomEnemyPlace, HibashiEnemyState>> ApplyHibashiCueForHibashiCueKind => field ??= new(new Dictionary<HibashiCueKind, Action<RoomEnemyPlace, HibashiEnemyState>>
+    {
+        [HibashiCueKind.PlayEruptionSound] = (_, _) => PlayHibashiEruptionSound(),
+        [HibashiCueKind.FinishActivity] = FinishHibashiActivity,
+    });
+
     /// <summary>Carries out one cue of the Hibashi's eruption: its sound, an eruption frame's hitbox, or finishing.</summary>
     private void ApplyHibashiCue(RoomEnemyPlace place, HibashiEnemyState hibashiEnemyState, HibashiCue cue)
     {
-        switch (cue)
-        {
-            case HibashiCue.Signal { Kind: HibashiCueKind.PlayEruptionSound }:
-                PlayHibashiEruptionSound();
-                break;
-            case HibashiCue.EruptionStep step:
-                ApplyHibashiEruptionStep(hibashiEnemyState, step.Step);
-                break;
-            case HibashiCue.Signal { Kind: HibashiCueKind.FinishActivity }:
-                FinishHibashiActivity(place, hibashiEnemyState);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined Hibashi cue {cue}.");
-        }
+        cue.React(ApplyHibashiCueReactions, new ApplyHibashiCueContext(place, hibashiEnemyState, this));
     }
+
+    /// <summary>What <see cref="ApplyHibashiCue"/> does on each <see cref="HibashiCue"/>, built once (#2553).</summary>
+    private static HibashiCueReactions<ApplyHibashiCueContext> ApplyHibashiCueReactions { get; } = new(
+        EruptionStep: static (step, context) => ApplyHibashiEruptionStep(context.State, step.Step),
+        Signal: static (signal, context) =>
+        {
+            context.Owner.ApplyHibashiCueForHibashiCueKind[signal.Kind](context.Place, context.State);
+        });
+
+    /// <summary>What the cases read besides the case (#2553), handed to them so they are built once.</summary>
+    /// <param name="Place">The place the cases read.</param>
+    /// <param name="State">The flame's state the cases read.</param>
+    /// <param name="Owner">The <see cref="HibashiBehavior"/> reacting.</param>
+    private readonly partial record struct ApplyHibashiCueContext(RoomEnemyPlace Place, HibashiEnemyState State, HibashiBehavior Owner);
 
     /// <summary>Initializes the collision part, which holds the one-frame hitbox animation.</summary>
     /// <returns>The state the collision part holds from its setup.</returns>
@@ -72,26 +81,18 @@ internal sealed class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<Hibash
         return state;
     }
 
+    /// <summary>What <see cref="RunHibashiMain"/> does for each <see cref="HibashiAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<HibashiAction, Action<HibashiFlameSpawnSettings, RoomEnemyPlace, HibashiEnemyState>> RunHibashiMainForHibashiAction => field ??= new(new Dictionary<HibashiAction, Action<HibashiFlameSpawnSettings, RoomEnemyPlace, HibashiEnemyState>>
+    {
+        [HibashiAction.Inactive] = (_, place, state) => RunHibashiInactive(place, state),
+        [HibashiAction.Active] = (_, place, state) => { },
+        [HibashiAction.Finished] = (settings, place, state) => RestHibashi(settings, state),
+    });
+
     /// <summary>Runs the Hibashi's main AI.</summary>
     private static void RunHibashiMain(HibashiFlameSpawnSettings hibashiFlameSpawnSettings, RoomEnemyPlace place, HibashiEnemyState state)
     {
-        switch (state.Action)
-        {
-            case HibashiAction.Inactive:
-                RunHibashiInactive(place, state);
-                return;
-
-            case HibashiAction.Active:
-                return;
-
-            case HibashiAction.Finished:
-                RestHibashi(hibashiFlameSpawnSettings, state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Hibashi has no behaviour for action {state.Action}.");
-        }
+        RunHibashiMainForHibashiAction[state.Action](hibashiFlameSpawnSettings, place, state);
     }
 
     /// <summary>Runs the inactive Hibashi.</summary>
@@ -115,7 +116,7 @@ internal sealed class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<Hibash
     /// Rests the flame whose eruption has finished, which hid it: its wait restarts at its placement's inactive time and the
     /// update it runs out on (#2340).
     /// </summary>
-    private static void RestHibashi(HibashiFlameSpawnSettings hibashiFlameSpawnSettings, HibashiEnemyState state)
+    internal static void RestHibashi(HibashiFlameSpawnSettings hibashiFlameSpawnSettings, HibashiEnemyState state)
     {
         state.InactiveTimer = UpdateCountdown.For(hibashiFlameSpawnSettings.InactiveTime + EnemyWaitDefinitions.RunOutUpdate);
         state.Action = HibashiAction.Inactive;
@@ -132,7 +133,7 @@ internal sealed class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<Hibash
     /// Runs a rising cue: moves the collision part to the step's height above the spawn and gives it the step's
     /// half-height, and the first step its half-width.
     /// </summary>
-    private static void ApplyHibashiEruptionStep(HibashiEnemyState state, HibashiEruptionStep step)
+    internal static void ApplyHibashiEruptionStep(HibashiEnemyState state, HibashiEruptionStep step)
     {
         RoomEnemyPlace hitbox = state.Hitbox;
         hitbox.Position = hitbox.Position.WithWholeY(state.SpawnY - step.YOffset);
@@ -145,13 +146,10 @@ internal sealed class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<Hibash
     /// Animation cue: finishes the eruption (#2439). The flame hides at its spawn height, its hitbox stops touching anything,
     /// and it has finished: its next update rests it.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The flame is not erupting.</exception>
     private static void FinishHibashiActivity(RoomEnemyPlace flame, HibashiEnemyState state)
     {
         RoomEnemyPlace hitbox = state.Hitbox;
 
-        if (state.Action != HibashiAction.Active)
-            throw new InvalidOperationException($"A Hibashi's eruption finished while it was {state.Action}.");
         state.Action = HibashiAction.Finished;
         hitbox.Radius = new(0, 0);
         flame.Position = flame.Position.WithWholeY(state.SpawnY);

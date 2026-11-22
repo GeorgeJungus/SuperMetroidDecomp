@@ -10,8 +10,9 @@ namespace SuperMetroid.Core.Enemies.Corpses;
 
 /// <summary>The dead Torizo species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.CorpseTorizo];
 
@@ -61,8 +62,30 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
         return state;
     }
 
+    /// <summary>What <see cref="RunDeadTorizoMain"/> does for each <see cref="CorpsePhase"/> member, each member's own arm.</summary>
+    private IdentityTable<CorpsePhase, Action<RoomEnemyPlace, SamusState, DeadTorizoEnemyState>> RunDeadTorizoMainForDeadTorizoPhase => field ??= new(new Dictionary<CorpsePhase, Action<RoomEnemyPlace, SamusState, DeadTorizoEnemyState>>
+    {
+        [CorpsePhase.Waiting] = WaitToRot,
+        [CorpsePhase.PreRotDelay] = WaitToRot,
+        [CorpsePhase.Rotting] = (place, samus, state) => RunDeadTorizoRotting(place, state),
+        [CorpsePhase.Finished] = (place, samus, state) =>
+        {
+        },
+    });
+
+    /// <summary>
+    /// Waits for Samus's touch and then the delay before the corpse rots; the update its delay runs out on, the corpse
+    /// already rots.
+    /// </summary>
+    private void WaitToRot(RoomEnemyPlace place, SamusState samus, DeadTorizoEnemyState state)
+    {
+        state.Phase = CorpseRotWait.Step(state.Phase, place, samus, state.PreRotDelay);
+        if (state.Phase == CorpsePhase.Rotting)
+            RunDeadTorizoRotting(place, state);
+    }
+
     /// <summary>Runs the dead Torizo's main AI.</summary>
-    private void RunDeadTorizoMain(RoomEnemyPlace place, DeadTorizoEnemyState state, SamusState samus)
+    internal void RunDeadTorizoMain(RoomEnemyPlace place, DeadTorizoEnemyState state, SamusState samus)
     {
 
         // The custom detector remains enabled while the intact corpse is solid. Rotting
@@ -73,29 +96,8 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
             TriggerDeadTorizoRotting(place, state);
         }
 
-        switch (state.Phase)
-        {
-            case CorpsePhase.Waiting:
-            case CorpsePhase.PreRotDelay:
-                // The update its delay runs out on, the corpse already rots.
-                state.Phase = CorpseRotWait.Step(state.Phase, place, samus, state.PreRotDelay);
-                if (state.Phase == CorpsePhase.Rotting)
-                    RunDeadTorizoRotting(place, state);
-                break;
-
-            case CorpsePhase.Rotting:
-                RunDeadTorizoRotting(place, state);
-                break;
-
-            case CorpsePhase.Finished:
-                break;
-
-            default:
-                throw new InvalidDataException(
-                    $"Dead Torizo has no behaviour for phase {state.Phase}.");
-        }
+        RunDeadTorizoMainForDeadTorizoPhase[state.Phase](place, samus, state);
     }
-
 
     /// <summary>Advances the corpse's fall and runs one rot update of its schedule.</summary>
     private void RunDeadTorizoRotting(RoomEnemyPlace place, DeadTorizoEnemyState state)
@@ -109,14 +111,14 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
     }
 
     /// <summary>The rest of the corpse's shot and touch reactions.</summary>
-    private static void TriggerDeadTorizoRotting(RoomEnemyPlace place, DeadTorizoEnemyState state)
+    internal static void TriggerDeadTorizoRotting(RoomEnemyPlace place, DeadTorizoEnemyState state)
     {
         place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
         state.Phase = CorpsePhase.Rotting;
     }
 
     /// <summary>The corpse's power bomb reaction.</summary>
-    private static void TriggerDeadTorizoPowerBomb(RoomEnemyPlace place, DeadTorizoEnemyState deadTorizoEnemyState)
+    internal static void TriggerDeadTorizoPowerBomb(RoomEnemyPlace place, DeadTorizoEnemyState deadTorizoEnemyState)
     {
         if (!place.Contact.HasAny(EnemyContact.IgnoresSamus))
             TriggerDeadTorizoRotting(place, deadTorizoEnemyState);
@@ -168,7 +170,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
     /// own rot forms it. Each run of rot updates one more line of sand falls, from the heap's last row up, until all the
     /// heap's lines have fallen; the intact corpse has none.
     /// </summary>
-    private static CorpseRotRows ShownSand(DeadTorizoEnemyState state)
+    internal static CorpseRotRows ShownSand(DeadTorizoEnemyState state)
     {
         int lines = state.SandForming.Age / DeadTorizoCorpseDefinitions.RotUpdatesPerSandLine;
         return CorpseRotRows.Showing(DeadTorizoCorpseDefinitions.SandRowCount, row => row >= DeadTorizoCorpseDefinitions.SandRowCount - lines);
@@ -203,8 +205,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
         if (!place.AnimationClock.Expire())
             return;
         AnimationPlayback<DeadTorizoSegment> playback = state.Playback;
-        EnemyAnimationPlayback.Play(place, DeadTorizoAnimations.Segments, ref playback,
-            static cue => throw new InvalidOperationException($"A cue-free dead Torizo animation raised {cue}."));
+        EnemyAnimationPlayback.PlaySilently(place, DeadTorizoAnimations.Segments, ref playback);
         state.Playback = playback;
     }
 
@@ -215,23 +216,18 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<Ene
     }
 
     /// <summary>Starts corpse rotting on a power bomb without common damage handling.</summary>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyPowerBombReaction DeadTorizoPowerBombReaction(DeadTorizoEnemyState state) => new()
+    /// <param name="startsRot">The corpse's own method starting its rot.</param>
+    internal static EnemyPowerBombReaction DeadTorizoPowerBombReaction(EnemyPowerBombStage startsRot) => new()
     {
-        ReplacesCommon = c => TriggerDeadTorizoPowerBomb(c.Enemy, state),
+        ReplacesCommon = startsRot,
     };
 
     /// <summary>Marks projectile collision and starts rotting without impact animation or health loss.</summary>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyShotReaction DeadTorizoShotReaction(DeadTorizoEnemyState state) => new()
+    /// <param name="marksShotAndRots">The corpse's own method marking the shot and starting its rot.</param>
+    internal static EnemyShotReaction DeadTorizoShotReaction(EnemyShotStage marksShotAndRots) => new()
     {
         // A shot is marked as having hit the corpse, deals no damage and makes no explosion, and starts the rot.
-        BeforeSuperMissileQuake = (in EnemyShotContext c) =>
-        {
-            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
-            TriggerDeadTorizoRotting(c.Enemy, state);
-            return true;
-        },
+        BeforeSuperMissileQuake = marksShotAndRots,
     };
 
     /// <summary>Starts the corpse rotting when Samus touches it.</summary>

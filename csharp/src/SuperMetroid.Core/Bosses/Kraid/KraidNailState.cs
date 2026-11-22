@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 /// its last launch took, which its sibling reads.
 /// </summary>
 [ArchitectureReview("back-reference", "A part of Kraid's encounter (#2218): the encounter owns this part's state for the room and the part reads the encounter it joined at setup, so the two share one lifetime.")]
-public sealed class KraidNailState : KraidAnimatedPartState
+public sealed partial class KraidNailState : KraidAnimatedPartState
 {
     /// <summary>Makes a fingernail of <paramref name="kraid"/>'s encounter.</summary>
     /// <param name="kraid">The encounter the fingernail is part of.</param>
@@ -17,8 +17,10 @@ public sealed class KraidNailState : KraidAnimatedPartState
         : base(kraid, place, KraidPartSegment.NailLoop) => SiblingPlace = Ensure.NotNull(sibling);
 
     /// <summary>
-    /// The place his other fingernail occupies (#2298), whose last launch this one's reads in that place, whatever the
-    /// place holds.
+    /// His other fingernail as this one's launch reads it in its place (#2298), whatever the place holds
+    /// (<see cref="RoomEnemyPlace.FoundEntity"/>): the state it is attached as, the <see cref="KraidPartState"/> every
+    /// Kraid part is attached as, or null when the place reads as holding none, as a killed sibling's cleared place does.
+    /// Only his other fingernail joins that place, so a part found there is a fingernail.
     /// </summary>
     internal RoomEnemyPlace SiblingPlace { get; }
 

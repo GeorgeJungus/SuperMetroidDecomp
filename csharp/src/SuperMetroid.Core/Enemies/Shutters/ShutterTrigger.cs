@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Enemies.Shutters;
 /// starting at once, and a shot's reaction once or every time. Each carries only what it reads.
 /// </summary>
 /// <param name="Mode">The kind of trigger.</param>
-public abstract record ShutterTrigger(ShutterTriggerMode Mode)
+public abstract partial record ShutterTrigger(ShutterTriggerMode Mode)
 {
     /// <summary>The shutter starts at once.</summary>
     public static ShutterTrigger Immediate { get; } = new Plain(ShutterTriggerMode.Immediate);
@@ -16,15 +16,34 @@ public abstract record ShutterTrigger(ShutterTriggerMode Mode)
     /// <summary>A shot starts the shutter every time.</summary>
     public static ShutterTrigger RepeatableReaction { get; } = new Plain(ShutterTriggerMode.RepeatableReaction);
 
+    /// <summary>What <paramref name="cases"/> makes of this trigger, through the case it is (#2553).</summary>
+    /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
+    /// <typeparam name="TResult">What the trigger is made into.</typeparam>
+    /// <param name="cases">What each case is made into.</param>
+    /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
+    internal abstract TResult Match<TContext, TResult>(ShutterTriggerCases<TContext, TResult> cases, TContext context);
+
     /// <summary>A timer starts the shutter.</summary>
     /// <param name="Wait">The updates it waits.</param>
-    public sealed record Timer(int Wait) : ShutterTrigger(ShutterTriggerMode.Timer);
+    public sealed partial record Timer(int Wait) : ShutterTrigger(ShutterTriggerMode.Timer)
+    {
+        /// <inheritdoc/>
+        internal override TResult Match<TContext, TResult>(ShutterTriggerCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Timer(this, context);
+    }
 
     /// <summary>Samus coming near starts the shutter.</summary>
     /// <param name="Distance">The horizontal distance in pixels Samus must come within.</param>
-    public sealed record HorizontalProximity(int Distance) : ShutterTrigger(ShutterTriggerMode.HorizontalProximity);
+    public sealed partial record HorizontalProximity(int Distance) : ShutterTrigger(ShutterTriggerMode.HorizontalProximity)
+    {
+        /// <inheritdoc/>
+        internal override TResult Match<TContext, TResult>(ShutterTriggerCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).HorizontalProximity(this, context);
+    }
 
     /// <summary>A trigger that reads no wait or distance.</summary>
     /// <param name="Mode">The kind of trigger.</param>
-    private sealed record Plain(ShutterTriggerMode Mode) : ShutterTrigger(Mode);
+    private sealed partial record Plain(ShutterTriggerMode Mode) : ShutterTrigger(Mode)
+    {
+        /// <inheritdoc/>
+        internal override TResult Match<TContext, TResult>(ShutterTriggerCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Plain(this, context);
+    }
 }

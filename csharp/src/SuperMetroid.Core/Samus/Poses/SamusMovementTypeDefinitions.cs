@@ -32,10 +32,10 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// the normal jump takes its fallback's aim and slows down; every other movement sets nothing up.</item>
 /// </list>
 /// </summary>
-internal static class SamusMovementTypeDefinitions
+internal static partial class SamusMovementTypeDefinitions
 {
     /// <summary>Each movement type's definition.</summary>
-    internal static IReadOnlyDictionary<Move, SamusMovementTypeDefinition> Movements { get; } = new Dictionary<Move, SamusMovementTypeDefinition>
+    internal static IdentityTable<Move, SamusMovementTypeDefinition> Movements { get; } = new(new Dictionary<Move, SamusMovementTypeDefinition>
     {
         [Move.Standing] = new(Response.Stop, Bomb.ForwardJumpUnlessTimeFrozen, Xray.Standing, Splash.GroundedPair,
             Firing.Fires, Selection.Standard, Knockback.Upright, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.Standing),
@@ -60,7 +60,7 @@ internal static class SamusMovementTypeDefinitions
         [Move.Knockback] = new(Response.Stop, Bomb.KeepPose, Xray.Disallowed, Splash.Diving,
             Firing.Cancelled, Selection.Jump, Knockback.Refused, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.KnockbackEnding),
         [Move.CompactAirborne] = new(Response.KillXSpeed, Bomb.ForwardJump, Xray.Disallowed, Splash.Diving,
-            Firing.Cancelled, Selection.Jump, Knockback.Upright, Setup.KeepsMomentum),
+            Firing.Cancelled, Selection.Jump, Knockback.Upright, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.OwnedByItsMover),
         [Move.TurningOnGround] = new(Response.Stop, Bomb.TurnedDown, Xray.Disallowed, Splash.GroundedPair,
             Firing.Cancelled, Selection.Turning, Knockback.Refused, Setup.StopTurn, PoseMovement: SamusPoseMovement.TurningOnGround),
         [Move.PostureTransition] = new(Response.Stop, Bomb.TurnedDown, Xray.Disallowed, Splash.GroundedPair,
@@ -68,17 +68,17 @@ internal static class SamusMovementTypeDefinitions
         [Move.Moonwalking] = new(Response.Stop, Bomb.ForwardJump, Xray.Disallowed, Splash.GroundedPair,
             Firing.Fires, Selection.Standard, Knockback.Upright, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.Moonwalking),
         [Move.SpringBallGround] = new(Response.KillXSpeed, Bomb.KeepPose, Xray.Disallowed, Splash.GroundedPair,
-            Firing.Cancelled, Selection.MorphBall, Knockback.Ball, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.MorphBallGrounded),
+            Firing.Cancelled, Selection.MorphBall, Knockback.Ball, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.SpringBallGrounded),
         [Move.SpringBallInAir] = new(Response.KillXSpeed, Bomb.KeepPose, Xray.Disallowed, Splash.Diving,
             Firing.Cancelled, Selection.MorphBall, Knockback.Ball, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.SpringBallInAir),
         [Move.SpringBallFalling] = new(Response.KillXSpeed, Bomb.KeepPose, Xray.Disallowed, Splash.Diving,
-            Firing.Cancelled, Selection.MorphBall, Knockback.Ball, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.MorphBallFalling),
+            Firing.Cancelled, Selection.MorphBall, Knockback.Ball, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.SpringBallFalling),
         [Move.WallJumping] = new(Response.KillXSpeed, Bomb.ForwardJump, Xray.Disallowed, Splash.Diving,
             Firing.Cancelled, Selection.Jump, Knockback.Upright, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.WallJump, SilencesItemSelection: true),
         [Move.RanIntoWall] = new(Response.Stop, Bomb.ForwardJump, Xray.Standing, Splash.GroundedPair,
             Firing.Fires, Selection.Standard, Knockback.Upright, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.RanIntoWall),
         [Move.Grappling] = new(Response.KillXSpeed, Bomb.ForwardJump, Xray.Disallowed, Splash.Diving,
-            Firing.Fires, Selection.Grapple, Knockback.Refused, Setup.KeepsMomentum),
+            Firing.Fires, Selection.Grapple, Knockback.Refused, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.OwnedByItsMover),
         [Move.TurningRisingOrAimedCrouched] = new(Response.Stop, Bomb.TurnedDown, Xray.Disallowed, Splash.Diving,
             Firing.Cancelled, Selection.Turning, Knockback.Refused, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.TurningRisingOrAimedCrouched),
         [Move.TurningWhileFalling] = new(Response.Stop, Bomb.TurnedDown, Xray.Disallowed, Splash.Diving,
@@ -88,6 +88,6 @@ internal static class SamusMovementTypeDefinitions
         [Move.DraygonHeld] = new(Response.Stop, Bomb.TurnedDown, Xray.Disallowed, Splash.Diving,
             Firing.Fires, Selection.DraygonHeld, Knockback.Refused, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.DraygonHeld),
         [Move.Special] = new(Response.Stop, Bomb.TurnedDown, Xray.Disallowed, Splash.Diving,
-            Firing.Cancelled, Selection.Jump, Knockback.Refused, Setup.KeepsMomentum),
-    };
+            Firing.Cancelled, Selection.Jump, Knockback.Refused, Setup.KeepsMomentum, PoseMovement: SamusPoseMovement.OwnedByItsMover),
+    });
 }

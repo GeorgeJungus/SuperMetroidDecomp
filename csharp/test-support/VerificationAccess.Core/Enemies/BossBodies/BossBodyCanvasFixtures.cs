@@ -19,18 +19,8 @@ internal static class BossBodyCanvasFixtures
     {
         enemies.BossArtworkBinding.BodySheets = sheets;
         var body = new BossBodyParts(owner);
-        enemies.Presentation.AttachBossBody(body);
+        enemies.Presentation.AttachBossBody(UnplacedBossBody.Showing(body));
         return body;
-    }
-
-    /// <summary>
-    /// Binds <paramref name="sheets"/> to <paramref name="enemies"/> and gives Crocomire the body his initialization
-    /// attaches, showing nothing; his death state is his encounter's own.
-    /// </summary>
-    internal static void AttachCrocomire(RoomEnemySystem enemies, BossBodySheets sheets)
-    {
-        enemies.BossArtworkBinding.BodySheets = sheets;
-        enemies.Presentation.AttachBossBody(new BossBodyParts(BossBodyOwner.Crocomire));
     }
 
     /// <summary>
@@ -46,7 +36,7 @@ internal static class BossBodyCanvasFixtures
         {
             if (parts.Any(part.Holds))
             {
-                enemies.Presentation.AttachBossBody(new BossBodyParts(owner));
+                enemies.Presentation.AttachBossBody(UnplacedBossBody.Showing(new BossBodyParts(owner)));
                 return;
             }
         }

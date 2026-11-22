@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus;
@@ -14,8 +13,9 @@ namespace SuperMetroid.Core.Enemies.YappingMaws;
 
 /// <summary>The Yapping Maw species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<YappingMawSpawnSettings>
+internal sealed partial class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<YappingMawSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.YappingMaw];
 
@@ -41,21 +41,30 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
         _scrollCap = scrollCap;
     }
 
+    /// <summary>What <see cref="ApplyYappingMawCue"/> does for each <see cref="YappingMawCueKind"/> member, each member's own arm.</summary>
+    private IdentityTable<YappingMawCueKind, Action<YappingMawEnemyState>> ApplyYappingMawCueForYappingMawCueKind => field ??= new(new Dictionary<YappingMawCueKind, Action<YappingMawEnemyState>>
+    {
+        [YappingMawCueKind.PlayBiteSound] = state => PlayYappingMawAttackSound(state),
+    });
+
     /// <summary>Carries out one cue of the Yapping Maw's animations: holding a grabbed Samus at a mouth offset, or the bite sound.</summary>
     private void ApplyYappingMawCue(YappingMawEnemyState state, YappingMawCue cue)
     {
-        switch (cue)
-        {
-            case YappingMawCue.HoldSamus hold:
-                SetYappingMawHeldOffset(state, hold.Aim);
-                break;
-            case YappingMawCue.Signal { Kind: YappingMawCueKind.PlayBiteSound }:
-                PlayYappingMawAttackSound(state);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined Yapping Maw cue {cue}.");
-        }
+        cue.React(ApplyYappingMawCueReactions, new ApplyYappingMawCueContext(state, this));
     }
+
+    /// <summary>What <see cref="ApplyYappingMawCue"/> does on each <see cref="YappingMawCue"/>, built once (#2553).</summary>
+    private static YappingMawCueReactions<ApplyYappingMawCueContext> ApplyYappingMawCueReactions { get; } = new(
+        HoldSamus: static (hold, context) => SetYappingMawHeldOffset(context.State, hold.Aim),
+        Signal: static (signal, context) =>
+        {
+            context.Owner.ApplyYappingMawCueForYappingMawCueKind[signal.Kind](context.State);
+        });
+
+    /// <summary>What the cases read besides the case (#2553), handed to them so they are built once.</summary>
+    /// <param name="State">The state the cases read.</param>
+    /// <param name="Owner">The <see cref="YappingMawBehavior"/> reacting.</param>
+    private readonly partial record struct ApplyYappingMawCueContext(YappingMawEnemyState State, YappingMawBehavior Owner);
 
     /// <summary>Initializes the Yapping Maw.</summary>
     /// <returns>The state the enemy holds from its setup.</returns>
@@ -67,11 +76,11 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
         {
             // A full pool spawns no body, and the link shows nothing.
             if (_projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.YappingMawBody,
-                    EnemyProjectileBehavior.Still, SpriteGraphics.SpawnedBy(occupant, place.Shading)) is not { } body)
+                    EnemyProjectileBehavior.Still, SpriteGraphics.SpawnedBy(occupant, place.Shading),
+                    new YappingMawBodyProjectileAnimation(YappingMawReach.Of(yappingMawSpawnSettings.Attack).Body)) is not { } body)
                 continue;
 
             body.Position = body.Position.WithWhole(place.Position.Whole);
-            body.InstallAnimation(new YappingMawBodyProjectileAnimation(YappingMawReach.Of(yappingMawSpawnSettings.Attack).Body));
             bodies[link] = body;
         }
 
@@ -93,6 +102,15 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
         return state;
     }
 
+    /// <summary>What <see cref="RunYappingMawMain"/> does for each <see cref="YappingMawAction"/> member, each member's own arm.</summary>
+    private IdentityTable<YappingMawAction, Action<YappingMawSpawnSettings, RoomEnemyPlace, YappingMawEnemyState, SamusState>> RunYappingMawMainForYappingMawAction => field ??= new(new Dictionary<YappingMawAction, Action<YappingMawSpawnSettings, RoomEnemyPlace, YappingMawEnemyState, SamusState>>
+    {
+        [YappingMawAction.WaitingForSamus] = (settings, place, state, samus) => WaitForSamusWithYappingMaw(settings, state, samus),
+        [YappingMawAction.BeginExtension] = (_, place, state, samus) => BeginYappingMawExtension(place, state),
+        [YappingMawAction.ExtendingOrRetracting] = (settings, place, state, samus) => AdvanceYappingMawExtension(settings, place, state, samus),
+        [YappingMawAction.RetractedDelay] = (_, place, state, samus) => WaitAfterYappingMawRetraction(place, state, samus),
+    });
+
     /// <summary>Runs the Maw's main behaviour, then places its four links.</summary>
     private void RunYappingMawMain(
         YappingMawSpawnSettings yappingMawSpawnSettings, RoomEnemyPlace place,
@@ -103,24 +121,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
         state.GrabCooldown = state.GrabCooldown.Counted();
         state.IsOffScreen = IsYappingMawPointOffScreen(place, camera);
 
-        switch (state.Action)
-        {
-            case YappingMawAction.WaitingForSamus:
-                WaitForSamusWithYappingMaw(yappingMawSpawnSettings, state, samus);
-                break;
-            case YappingMawAction.BeginExtension:
-                BeginYappingMawExtension(place, state);
-                break;
-            case YappingMawAction.ExtendingOrRetracting:
-                AdvanceYappingMawExtension(yappingMawSpawnSettings, place, state, samus);
-                break;
-            case YappingMawAction.RetractedDelay:
-                WaitAfterYappingMawRetraction(place, state, samus);
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Yapping Maw has no behaviour for action {state.Action}.");
-        }
+        RunYappingMawMainForYappingMawAction[state.Action](yappingMawSpawnSettings, place, state, samus);
 
         // The mouth owns the final point. The four body links own the root, quarter, half and three-quarter points of
         // the tongue; they do nothing of their own but show their picture where the Maw places them each update.
@@ -161,7 +162,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
     }
 
     /// <summary>Runs the one-frame setup action.</summary>
-    private static void BeginYappingMawExtension(RoomEnemyPlace place, YappingMawEnemyState state)
+    internal static void BeginYappingMawExtension(RoomEnemyPlace place, YappingMawEnemyState state)
     {
         state.Extension = YappingMawCurl.None;
         state.SpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
@@ -186,7 +187,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
     /// extension only runs while the curl is 0 through <see cref="YappingMawAttackDefinitions.LargestCurl"/>: setup starts it at zero, the
     /// clamp caps it, and the update that carries it negative leaves the extension; a curl outside that range is refused.
     /// </summary>
-    private static int BendStepOf(int curl) => Ensure.BetweenInclusive(0, YappingMawAttackDefinitions.LargestCurl.WholeUnits, curl) / YappingMawAttackDefinitions.CurlPerBendStep;
+    internal static int BendStepOf(int curl) => Ensure.BetweenInclusive(0, YappingMawAttackDefinitions.LargestCurl.WholeUnits, curl) / YappingMawAttackDefinitions.CurlPerBendStep;
 
     /// <summary>Runs the curved four-link solver and state transition.</summary>
     private void AdvanceYappingMawExtension(
@@ -262,7 +263,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
     }
 
     /// <summary>Adds the current quadratic speed to the curl, carrying the fraction, then advances its place along the curve.</summary>
-    private static void AddYappingMawQuadraticSpeed(YappingMawEnemyState state)
+    internal static void AddYappingMawQuadraticSpeed(YappingMawEnemyState state)
     {
         state.Extension = state.Extension.MovedBy(state.CurlPhase.CurlChange(state.SpeedCurvePlace.Speed.Speed));
         state.SpeedCurvePlace += QuadraticSpeedCurvePlace.OneMark;
@@ -306,11 +307,10 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
             if (movement is SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
             {
                 // She stands facing the way she faced, with the standing pose's collision radii and animation.
-                samus.Pose = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
+                samus.ChangePose(SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
                     ? SamusPoseId.FacingLeftNormalPose
-                    : SamusPoseId.FacingRightNormalPose;
+                    : SamusPoseId.FacingRightNormalPose);
                 SamusPoseMetadata.RefreshCollisionRadii(samus);
-                SamusPresentation.InitializeAnimation(samus);
                 samus.CommitPoseHistory();
             }
         }
@@ -332,11 +332,12 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
         samus.Control.LockOutPlayer();
     }
 
+
     /// <summary>
     /// Runs after a hit's common damage on the Maw it struck. Ice releases a living Maw's captive; death additionally
     /// destroys all four body-link projectiles and the root effect actor, which the killed Maw's state still names.
     /// </summary>
-    private static void ResolveYappingMawShotAfterCommon(
+    internal static void ResolveYappingMawShotAfterCommon(
         RoomEnemyPlace place,
         YappingMawEnemyState state,
         SamusState samus)
@@ -397,7 +398,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
     }
 
     /// <summary>Holds a grabbed Samus at the mouth offset of <paramref name="aim"/>, as the hold cue asks.</summary>
-    private static void SetYappingMawHeldOffset(
+    internal static void SetYappingMawHeldOffset(
         YappingMawEnemyState state,
         YappingMawAim aim)
     {
@@ -454,11 +455,11 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
     /// Which of the eight aims the bearing <paramref name="aim"/> points in: eight equal sectors in the aims' clockwise
     /// order from up, each centred on its direction, so the aim is turned on half a sector before its sector is read.
     /// </summary>
-    private static YappingMawAim AimOf(TrigonometryAngle aim) => YappingMawAnimationDefinitions.Aims.At(
+    internal static YappingMawAim AimOf(TrigonometryAngle aim) => YappingMawAnimationDefinitions.Aims.At(
         Array.IndexOf(TrigonometryAngle.DirectionsClockwise, aim.NearestDirection()));
 
     /// <summary>X is the Y offset a quarter turn behind.</summary>
-    private static int CalculateYappingMawX(TrigonometryAngle angle, int length) =>
+    internal static int CalculateYappingMawX(TrigonometryAngle angle, int length) =>
         CalculateYappingMawY(angle - TrigonometryAngle.QuarterTurn, length);
 
     /// <summary>
@@ -468,15 +469,15 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
     /// (<see cref="UnitComponent.ReachRoundedDownToPixelPairsOf"/>), so a point on the negative side short of a pair lies a
     /// whole pair further out (#1620, #2453); its consumers wrap it onto the room's axis.
     /// </summary>
-    private static int CalculateYappingMawY(TrigonometryAngle angle, int length) =>
+    internal static int CalculateYappingMawY(TrigonometryAngle angle, int length) =>
         // The game samples the angle reflected below zero, whose sine is this angle's sine reversed.
         UnitComponent.CoarseFineSineOf(angle).Reversed.ReachRoundedDownToPixelPairsOf(ShortCircleProduct.RadiusInUse(length));
 
     /// <summary>Routes bomb hits through the Maw's shared shot reaction.</summary>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyBombReaction YappingMawBombReaction(YappingMawEnemyState state) => new()
+    /// <param name="afterCommon">The enemy's own method releasing its captive or cleaning up its death.</param>
+    internal static EnemyBombReaction YappingMawBombReaction(Action<EnemyBombHitContext> afterCommon) => new()
     {
-        AfterCommon = c => ResolveYappingMawShotAfterCommon(c.Enemy, state, c.Samus),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>Runs YappingMaw's main AI.</summary>
@@ -500,10 +501,10 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemySpawnFactory<Yap
             });
 
     /// <summary>Handles frozen release and death cleanup after common shot damage.</summary>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyShotReaction YappingMawShotReaction(YappingMawEnemyState state) => new()
+    /// <param name="afterCommon">The enemy's own method releasing its captive or cleaning up its death.</param>
+    internal static EnemyShotReaction YappingMawShotReaction(Action<EnemyShotHitContext> afterCommon) => new()
     {
-        AfterCommon = c => ResolveYappingMawShotAfterCommon(c.Enemy, state, c.Samus),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>Runs contact as a grab that locks Samus without ordinary touch damage.</summary>

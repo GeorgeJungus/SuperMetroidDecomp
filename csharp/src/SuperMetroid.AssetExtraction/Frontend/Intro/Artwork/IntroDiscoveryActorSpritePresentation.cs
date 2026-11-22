@@ -7,7 +7,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 /// <summary>Editable SR388 egg and baby OAM art; animation and motion remain compiled.</summary>
-public sealed class IntroDiscoveryActorSpritePresentation : ICinematicSpriteFrames
+public sealed partial class IntroDiscoveryActorSpritePresentation : ICinematicSpriteFrames
 {
     /// <summary>Validated egg, remnant, and baby compositions keyed by the poses that show them.</summary>
     private readonly Dictionary<CinematicSpritePose, SpriteComposition> frames;
@@ -17,9 +17,6 @@ public sealed class IntroDiscoveryActorSpritePresentation : ICinematicSpriteFram
 
     /// <inheritdoc/>
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
-
-    /// <summary>Canonical identity of all selected decoded visual frames, preserving ordered OAM parts.</summary>
-    public string ContentIdentity => CinematicSpriteArtwork.ContentIdentity(nameof(IntroDiscoveryActorSpritePresentation), frames);
 
     /// <summary>Retains the compiled nineteen-frame selection after JSON validation.</summary>
     private IntroDiscoveryActorSpritePresentation(Dictionary<CinematicSpritePose, SpriteComposition> frames) =>
@@ -56,8 +53,7 @@ public sealed class IntroDiscoveryActorSpritePresentation : ICinematicSpriteFram
     public static void Write(Stream json, IntroDiscoveryActorSpriteDocument document)
     {
         Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document,
-            ArtworkJson.Options);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroDiscoveryActorSpriteDocument>(ArtworkJson.Options));
         json.Write(bytes);
     }
 }

@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Enemies.Projectiles;
 /// </summary>
 /// <typeparam name="TSegment">The family's segment identity.</typeparam>
 /// <typeparam name="TEvent">The family's events.</typeparam>
-internal abstract class EnemyProjectileCueRunner<TSegment, TEvent>
+internal abstract partial class EnemyProjectileCueRunner<TSegment, TEvent>
     where TSegment : struct
     where TEvent : notnull
 {
@@ -24,7 +24,7 @@ internal abstract class EnemyProjectileCueRunner<TSegment, TEvent>
     /// next play resumes.
     /// </summary>
     /// <typeparam name="TFrame">The family's frame identity.</typeparam>
-    internal abstract AnimationShown<TSegment, TFrame> PlayToNextFrame<TFrame>(AnimationSegments<TSegment, TFrame, TEvent> segments,
+    internal abstract IUnpausedHidingAnimationShown<TSegment, TFrame> PlayToNextFrame<TFrame>(IUnpausedAnimationPlay<TSegment, TFrame, TEvent> segments,
         EnemyProjectileCueContext context, ref Animation<TSegment> animation, ref AnimationPlace place)
         where TFrame : struct;
 
@@ -37,12 +37,12 @@ internal abstract class EnemyProjectileCueRunner<TSegment, TEvent>
 
     /// <summary>Hands each event to a cue owner that runs on.</summary>
     /// <param name="owner">The family's cue owner.</param>
-    private sealed class ByOwner(IEnemyProjectileCues<TEvent> owner) : EnemyProjectileCueRunner<TSegment, TEvent>
+    private sealed partial class ByOwner(IEnemyProjectileCues<TEvent> owner) : EnemyProjectileCueRunner<TSegment, TEvent>
     {
         /// <inheritdoc/>
-        internal override AnimationShown<TSegment, TFrame> PlayToNextFrame<TFrame>(AnimationSegments<TSegment, TFrame, TEvent> segments,
+        internal override IUnpausedHidingAnimationShown<TSegment, TFrame> PlayToNextFrame<TFrame>(IUnpausedAnimationPlay<TSegment, TFrame, TEvent> segments,
             EnemyProjectileCueContext context, ref Animation<TSegment> animation, ref AnimationPlace place) =>
-            Ensure.NotNull(segments).PlayToNextFrame(ref animation, ref place, cue =>
+            Ensure.NotNull(segments).PlayToNextFrame(ref animation, ref place, (cue, _) =>
             {
                 owner.RunCue(context, cue);
                 return null;
@@ -51,10 +51,10 @@ internal abstract class EnemyProjectileCueRunner<TSegment, TEvent>
 
     /// <summary>Hands each event to a cue owner that may continue the play elsewhere.</summary>
     /// <param name="owner">The family's cue owner.</param>
-    private sealed class ByBranchingOwner(IEnemyProjectileBranchingCues<TSegment, TEvent> owner) : EnemyProjectileCueRunner<TSegment, TEvent>
+    private sealed partial class ByBranchingOwner(IEnemyProjectileBranchingCues<TSegment, TEvent> owner) : EnemyProjectileCueRunner<TSegment, TEvent>
     {
         /// <inheritdoc/>
-        internal override AnimationShown<TSegment, TFrame> PlayToNextFrame<TFrame>(AnimationSegments<TSegment, TFrame, TEvent> segments,
+        internal override IUnpausedHidingAnimationShown<TSegment, TFrame> PlayToNextFrame<TFrame>(IUnpausedAnimationPlay<TSegment, TFrame, TEvent> segments,
             EnemyProjectileCueContext context, ref Animation<TSegment> animation, ref AnimationPlace place) =>
             Ensure.NotNull(segments).PlayToNextFrame(ref animation, ref place, (cue, pastCue) => owner.RunCue(context, cue, pastCue));
     }

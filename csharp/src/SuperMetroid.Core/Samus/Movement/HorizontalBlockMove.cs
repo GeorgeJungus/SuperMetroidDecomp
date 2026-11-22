@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>One horizontal block move: the displacement and which collision side effects it publishes (#633).</summary>
-public sealed record HorizontalBlockMove
+public sealed partial record HorizontalBlockMove
 {
     /// <summary>Signed horizontal displacement; negative moves Samus left, and zero or more moves or probes her
     /// rightward.</summary>
@@ -25,5 +25,5 @@ public sealed record HorizontalBlockMove
     /// direction, even for no displacement, while the displacement's sign still selects the side entered (none enters on
     /// the right). Null probes in the displacement's own direction and skips the probe for no displacement.
     /// </summary>
-    public SamusCollisionDirection? CollisionMovementDirection { get; init; } = null;
+    public HorizontalDirection? CollisionMovementDirection { get; init; } = null;
 }

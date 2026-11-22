@@ -14,19 +14,19 @@ namespace SuperMetroid.Core.Audio;
 /// states are game state, so the host plays only what the queues release and invents no
 /// gameplay-specific sounds.
 /// </remarks>
-public sealed class AudioQueues
+public sealed partial class AudioQueues
 {
     /// <summary>
     /// The music requests waiting on the music queue, oldest first, each with its delay. The request the queue fetched
     /// stays first until it has played. No path holds more requests than the game's queue keeps without filling it,
     /// so the queue never refuses or overwrites one (#1692).
     /// </summary>
-    private readonly Queue<QueuedMusic> Music = new();
+    internal readonly Queue<QueuedMusic> Music = new();
     /// <summary>Each sound library's own queue of waiting requests.</summary>
-    private readonly Dictionary<SoundEffectLibrary, SoundQueue> SoundQueues =
-        SoundEffectLibraries.InQueueOrder.ToDictionary(library => library, _ => new SoundQueue());
+    internal readonly IdentityTable<SoundEffectLibrary, SoundQueue> SoundQueues =
+        new(SoundEffectLibraries.InQueueOrder.ToDictionary(library => library, _ => new SoundQueue()));
     /// <summary>The request cycle each sound queue runs with its library, injected by the session's composition root.</summary>
-    private readonly SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId> SoundHandshakes;
+    internal readonly SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId> SoundHandshakes;
 
     /// <summary>The sound each of the three sound queues last asked its library for, as an acknowledgement of it, or none.</summary>
     internal SoundAcknowledgements<SoundEffectLibrary, SoundEffectId> SentSoundRequests => SoundHandshakes.Requests;
@@ -37,7 +37,7 @@ public sealed class AudioQueues
     /// The request the music queue fetched and is waiting out the delay of, or none when its next pass fetches the
     /// next request from the queue.
     /// </summary>
-    private FetchedMusicRequest? FetchedMusic { get; set; }
+    internal FetchedMusicRequest? FetchedMusic { get; set; }
     /// <summary>
     /// The sound-queue passes, <see cref="AudioQueueDefinitions.MusicChangeSoundDowntimePasses"/> from a music change, for
     /// which the change withdraws every library's sound request: counted once on each pass it withdraws them.
@@ -67,10 +67,10 @@ public sealed class AudioQueues
     /// The music data set the songs are asked of: the one most recently loaded by a dispatched request, and from power-on
     /// until the first set loads <see cref="AudioQueueDefinitions.PowerOnDataSet"/>.
     /// </summary>
-    private MusicDataSet DataSet { get; set; } = AudioQueueDefinitions.PowerOnDataSet;
+    internal MusicDataSet DataSet { get; set; } = AudioQueueDefinitions.PowerOnDataSet;
 
     /// <summary>The track most recently played, or null after a stop or a data set change.</summary>
-    private MusicTrack? PlayingTrack { get; set; }
+    internal MusicTrack? PlayingTrack { get; set; }
 
     /// <summary>
     /// What phases waiting for the music to settle read: true while the music queue holds any request, including the one
@@ -217,14 +217,7 @@ public sealed class AudioQueues
     /// Whether a room's track choice is queued: never for an inherited track, always for a
     /// silenced room, and for a played song or area theme when the data set changes or it is not playing.
     /// </summary>
-    private bool RoomTrackQueues(RoomMusicTrack track, bool dataSetDiffers) => track switch
-    {
-        RoomMusicTrack.Inherit => false,
-        RoomMusicTrack.Silence => true,
-        RoomMusicTrack.Play play => dataSetDiffers || play.Track != PlayingTrack,
-        RoomMusicTrack.PlayAreaTheme => dataSetDiffers || AreaThemeDefinitions.Themes[DataSet] != PlayingTrack,
-        _ => throw new InvalidDataException($"Unknown room music track {track}."),
-    };
+    private bool RoomTrackQueues(RoomMusicTrack track, bool dataSetDiffers) => track.Queues(new RoomMusicEntry(dataSetDiffers, PlayingTrack, DataSet));
 
     /// <summary>
     /// Runs the shared permanent-item music sequence.
@@ -252,15 +245,15 @@ public sealed class AudioQueues
     }
 
     /// <summary>
-    /// Silences all three sound libraries by queueing each one's silence request at <paramref name="priority"/>, in library
+    /// Silences all three sound libraries by queueing each one's stop of any sound at <paramref name="priority"/>, in library
     /// order: pausing asks at normal priority, and the sequences that leave gameplay (the Ceres departure, death, the
     /// ending's liftoff and the time-up) at essential priority, which no waiting request refuses.
     /// </summary>
     public void QueueCancelSoundEffects(SoundRequestPriority priority)
     {
-        QueueSound(SamusSound.Silence, priority);
-        QueueSound(EnemySound.Silence, priority);
-        QueueSound(RoomSound.Silence, priority);
+        QueueSound(SamusSoundStop.Any, priority);
+        QueueSound(EnemySoundStop.Any, priority);
+        QueueSound(RoomSoundStop.Any, priority);
     }
 
     /// <summary>Queues <paramref name="request"/> and returns what the queue did with it (see the overload taking the request's parts).</summary>
@@ -279,15 +272,10 @@ public sealed class AudioQueues
     /// <exception cref="InvalidOperationException"><paramref name="soundEffect"/> is the default identity, which names no sound.</exception>
     public SoundQueueAdmission QueueSound(SoundEffectId soundEffect, SoundRequestPriority priority)
     {
-        SoundQueue queue = QueueOf(soundEffect.Library);
-        SoundQueueAdmission admission = SoundQueueAdmission.For(queue.Count, priority);
-        if (!admission.Joins(new SoundSuppression(_gameplay.DoorTransitionDisablesSounds, _gameplay.AttractDemoPlaying, _gameplay.PowerBombExploding)))
-            return admission;
-
         // Every priority turns a request away once the queue holds its most (SoundQueueAdmission.MaximumOccupancy), so
         // an admitted request always finds room.
-        queue.Add(soundEffect);
-        return admission;
+        return QueueOf(soundEffect.Library).Admit(soundEffect, priority,
+            new SoundSuppression(_gameplay.DoorTransitionDisablesSounds, _gameplay.AttractDemoPlaying, _gameplay.PowerBombExploding));
     }
 
     /// <summary>
@@ -347,12 +335,7 @@ public sealed class AudioQueues
                 return;
             }
 
-            PlayingTrack = pending.Request switch
-            {
-                MusicRequest.PlayTrack play => play.Track,
-                MusicRequest.StopMusic => null,
-                _ => throw new InvalidDataException($"Unknown music request {pending.Request}."),
-            };
+            PlayingTrack = pending.Request.TrackPlayed;
             requests.Add(AudioRequest.ForTrack(PlayingTrack));
             Music.Dequeue();
             _soundDowntime.Restart(AudioQueueDefinitions.MusicChangeSoundDowntimePasses);
@@ -380,6 +363,17 @@ public sealed class AudioQueues
             HandleSoundEffectQueue(library, acknowledgements[library], requests);
     }
 
+    /// <summary>What <see cref="HandleSoundEffectQueue"/> does for each <see cref="SoundRequestHandshakes{TLibrary, TSound}.HandshakeStep"/> member, each member's own arm.</summary>
+    private IdentityTable<SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep, Action<SoundEffectLibrary, List<AudioRequest>>> HandleSoundEffectQueueForHandshakeStep => field ??= new(new Dictionary<SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep, Action<SoundEffectLibrary, List<AudioRequest>>>
+    {
+        [SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.Wait] = (library, requests) =>
+        {
+        },
+        [SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.RequestNext] = (library, requests) => SendNextSound(library, requests),
+        [SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.RepeatRequest] = (library, requests) => requests.Add(AudioRequest.ForSound(library, SoundHandshakes.Awaited(library)?.Sound)),
+        [SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.Withdraw] = (library, requests) => requests.Add(new AudioRequest.ClearSoundRequest(library)),
+    });
+
     /// <summary>Runs one pass of <paramref name="library"/>'s request cycle and does what the pass asks of its queue.</summary>
     private void HandleSoundEffectQueue(
         SoundEffectLibrary library,
@@ -387,26 +381,7 @@ public sealed class AudioQueues
         List<AudioRequest> requests)
     {
         SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep step = SoundHandshakes.Advance(library, acknowledgement);
-        switch (step)
-        {
-            case SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.Wait:
-                break;
-
-            case SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.RequestNext:
-                SendNextSound(library, requests);
-                break;
-
-            case SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.RepeatRequest:
-                requests.Add(AudioRequest.ForSound(library, SoundHandshakes.Awaited(library)?.Sound));
-                break;
-
-            case SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.HandshakeStep.Withdraw:
-                requests.Add(new AudioRequest.ClearSoundRequest(library));
-                break;
-
-            default:
-                throw new InvalidDataException($"Sound library {library}'s request cycle asked for unknown step {step}.");
-        }
+        HandleSoundEffectQueueForHandshakeStep[step](library, requests);
     }
 
     /// <summary>Takes <paramref name="library"/>'s oldest waiting request, if one waits, asks the library for it, and starts awaiting its acceptance.</summary>
@@ -420,9 +395,5 @@ public sealed class AudioQueues
     }
 
     /// <summary>The queue of <paramref name="library"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="library"/> is not a sound library.</exception>
-    private SoundQueue QueueOf(SoundEffectLibrary library) =>
-        SoundQueues.TryGetValue(library, out SoundQueue? queue)
-            ? queue
-            : throw new ArgumentOutOfRangeException(nameof(library), library, "Unknown sound-effect library.");
+    private SoundQueue QueueOf(SoundEffectLibrary library) => SoundQueues[library];
 }

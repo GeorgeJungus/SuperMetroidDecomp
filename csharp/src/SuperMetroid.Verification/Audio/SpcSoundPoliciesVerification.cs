@@ -22,7 +22,7 @@ internal static class SpcSoundPoliciesVerification
         byte Read(int address) => rom.ReadCartridgeByte(0xcf6c08 + address);
         int Word(int address) => LittleEndianBytes.Word(Read(address), Read(address + 1));
         Action<SuperMetroid.Core.Audio.SoundEffectLibrary, ManagedSpcSoundLibrary, string> applyPolicy = SpcSoundLibraries.ConfigureSoundLibrary;
-        SuperMetroid.Core.Audio.SoundEffectLibrary soundLibrary = SuperMetroid.AssetExtraction.Audio.SoundLibraryNumbers.FromDriverIndex(library);
+        SuperMetroid.Core.Audio.SoundEffectLibrary soundLibrary = SuperMetroid.AssetExtraction.Audio.SoundDriverLibraryPlaces.At(library);
         byte NativeNumber(string key) => soundLibrary switch
         {
             SuperMetroid.Core.Audio.SoundEffectLibrary.Samus => SpcSoundPolicyCodecConstants.NativeNumber(SpcSoundPolicyCodec.Parse(SpcSoundPolicyCodec.Library1Keys, key, soundLibrary)),
@@ -98,7 +98,5 @@ internal static class SpcSoundPoliciesVerification
         }
         foreach (int invalid in new[] { int.MinValue, -1, 0, count + 1, 256, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.PolicyKey(soundLibrary, invalid), "unsupported sound command");
-        AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.PolicyKey((SuperMetroid.Core.Audio.SoundEffectLibrary)99, 1), "unsupported library");
-        AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.VoiceCount((SuperMetroid.Core.Audio.SoundEffectLibrary)99, "OneVoiceLowPriority"), "unsupported voice-count library");
     }
 }

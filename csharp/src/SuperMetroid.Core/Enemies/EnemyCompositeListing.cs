@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Enemies;
 /// follow-up, the gunship pad's borrowed height) read the places after and before an enemy here too.
 /// </summary>
 [EncodingOwner("a room population's listing of its enemies: the members of a multipart enemy together, and the places after and before an enemy")]
-internal static class EnemyCompositeListing
+internal static partial class EnemyCompositeListing
 {
     /// <summary>The member of <paramref name="self"/>'s composite that plays <paramref name="role"/>.</summary>
     /// <param name="enemies">The room's enemy places.</param>
@@ -49,26 +49,6 @@ internal static class EnemyCompositeListing
         }
         return [.. members];
     }
-
-    /// <summary>
-    /// The member listed right before <paramref name="self"/> in its composite, or null for the composite's first member,
-    /// which has none.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The composite does not name <paramref name="selfRole"/> once.</exception>
-    /// <exception cref="InvalidDataException">The population lists no enemy where the partner belongs.</exception>
-    internal static RoomEnemyPlace? MemberBefore<TRole>(this EnemyPlaces enemies, RoomEnemyPlace self, EnemyComposite<TRole> composite, TRole selfRole)
-        where TRole : notnull =>
-        OnlyPlaceOf(composite, selfRole) == 0 ? null : RequireListed(enemies, self, -1, selfRole);
-
-    /// <summary>
-    /// The member listed right after <paramref name="self"/> in its composite, or null for the composite's last member,
-    /// which has none.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The composite does not name <paramref name="selfRole"/> once.</exception>
-    /// <exception cref="InvalidDataException">The population lists no enemy where the partner belongs.</exception>
-    internal static RoomEnemyPlace? MemberAfter<TRole>(this EnemyPlaces enemies, RoomEnemyPlace self, EnemyComposite<TRole> composite, TRole selfRole)
-        where TRole : notnull =>
-        OnlyPlaceOf(composite, selfRole) == composite.ListedRoles.Count - 1 ? null : RequireListed(enemies, self, 1, selfRole);
 
     /// <summary>
     /// The enemies the room lists after <paramref name="enemy"/>, by how many places after it, one or more, for a rule that

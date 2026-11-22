@@ -1,9 +1,7 @@
-using System.Collections.Frozen;
-
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>The beam speeds and beam/missile acceleration definitions.</summary>
-internal static class SamusProjectileMotionDefinitions
+internal static partial class SamusProjectileMotionDefinitions
 {
     /// <summary>
     /// The horizontal and vertical speed every beam combination launches at: four pixels an update.
@@ -38,8 +36,7 @@ internal static class SamusProjectileMotionDefinitions
     /// Super Missile the most, a diagonal gaining a little less on each axis than a cardinal direction. Both vertical
     /// directions of a side accelerate alike.
     /// </summary>
-    internal static readonly FrozenDictionary<SamusProjectileDirection, SamusDirectionAccelerations> Accelerations =
-        new Dictionary<SamusProjectileDirection, SamusDirectionAccelerations>
+    internal static readonly IdentityTable<SamusProjectileDirection, SamusDirectionAccelerations> Accelerations = new(new Dictionary<SamusProjectileDirection, SamusDirectionAccelerations>
         {
             [SamusProjectileDirection.UpFacingRight] = new(
                 new PixelVelocity<RoomPixels>(SignedEightEight.Zero, SignedEightEight.FromPixelFraction(-1, 16)),
@@ -81,5 +78,5 @@ internal static class SamusProjectileMotionDefinitions
                 new PixelVelocity<RoomPixels>(SignedEightEight.Zero, SignedEightEight.FromPixelFraction(-1, 16)),
                 new PixelVelocity<RoomPixels>(SignedEightEight.Zero, SignedEightEight.FromPixelFraction(-1, 4)),
                 new PixelVelocity<RoomPixels>(SignedEightEight.Zero, SignedEightEight.FromPixels(-1))),
-        }.ToFrozenDictionary();
+        });
 }

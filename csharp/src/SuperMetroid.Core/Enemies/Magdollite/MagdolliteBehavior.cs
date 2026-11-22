@@ -9,8 +9,9 @@ namespace SuperMetroid.Core.Enemies.Magdollite;
 
 /// <summary>The Magdollite species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<MagdolliteSpawnSettings>, IRoomGlow
+internal sealed partial class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<MagdolliteSpawnSettings>, IRoomGlow
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Magdollite];
 
@@ -26,15 +27,28 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         if (settings is not MagdolliteHeadSpawnSettings headSettings)
             throw new InvalidDataException($"A Magdollite {settings} in enemy place {Ensure.NotNull(place).Ordinal} is listed with no head before it.");
         var head = new MagdolliteHeadEntity(this, occupant, place, common, surroundings, headSettings);
-        MagdollitePartners partners = head.Partners;
-        _partOffers.OfferLoaded<MagdolliteSpawnSettings>(EnemyDefinitionId.Magdollite, (part, partSettings, partPlace, partCommon, partSurroundings) => partSettings switch
-        {
-            MagdolliteHeadSpawnSettings => CreateLoaded(part, partSettings, partPlace, partCommon, partSurroundings),
-            MagdolliteBodySpawnSettings => EnemyOccupant.Running(new MagdolliteBodyEntity(this, part, JoiningPart(partPlace, partners.Composite.Body, "body"), partCommon, partners)),
-            MagdolliteOverlaySpawnSettings => EnemyOccupant.Running(new MagdolliteOverlayEntity(this, part, JoiningOverlay(partPlace, partners), partCommon, partners)),
-            var unknown => throw new InvalidOperationException($"Undefined Magdollite part {unknown}."),
-        });
+        _partOffers.OfferLoaded<MagdolliteSpawnSettings>(EnemyDefinitionId.Magdollite, new PartJoining(this, head.Partners).CreateLater);
         return EnemyOccupant.Running(head);
+    }
+
+    /// <summary>
+    /// The creation a head offers the body and overlay its room lists right after it (#2554): each in the head's Magdollite;
+    /// a later head is built as any head is.
+    /// </summary>
+    /// <param name="species">The Magdollite species owner.</param>
+    /// <param name="partners">The head's Magdollite, which a later body or overlay joins.</param>
+    private sealed partial class PartJoining(MagdolliteBehavior species, MagdollitePartners partners)
+    {
+        /// <summary>A later entry: the body or overlay in the head's Magdollite, or another head.</summary>
+        /// <exception cref="InvalidOperationException">The settings name no Magdollite part.</exception>
+        internal EnemyOccupant CreateLater(RoomEnemyOccupant occupant, MagdolliteSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+            EnemyPopulationSurroundings surroundings) => settings switch
+        {
+            MagdolliteHeadSpawnSettings => species.CreateLoaded(occupant, settings, place, common, surroundings),
+            MagdolliteBodySpawnSettings => EnemyOccupant.Running(new MagdolliteBodyEntity(species, occupant, JoiningPart(place, partners.Composite.Body, "body"), common, partners)),
+            MagdolliteOverlaySpawnSettings => EnemyOccupant.Running(new MagdolliteOverlayEntity(species, occupant, JoiningOverlay(place, partners), common, partners)),
+            var unknown => throw new InvalidOperationException($"Undefined Magdollite part {unknown}."),
+        };
     }
 
     /// <summary>Where a head offers the body and overlay listed after it the creation that builds each in its Magdollite.</summary>
@@ -102,7 +116,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
     internal bool GlowRuns { get; private set; }
 
     /// <summary>The lava glow every Magdollite in the room, and the lava they throw, shows now (#1512).</summary>
-    private PictureShading Glow => PictureShading.Shaded(MagdolliteShades.Glow(_glow.Showing));
+    internal PictureShading Glow => PictureShading.Shaded(MagdolliteShades.Glow(_glow.Showing));
 
     /// <summary>
     /// The two enemies, at most, the part in <paramref name="place"/>'s follow-up to a hit reaches
@@ -198,82 +212,55 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         return state;
     }
 
+    /// <summary>What <see cref="RunMagdolliteHead"/> does for each <see cref="MagdolliteHeadAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<MagdolliteHeadAction, Action<MagdolliteHeadSpawnSettings, RoomEnemyPlace, MagdolliteHeadState, MagdollitePartners, SamusState>> RunMagdolliteHeadForMagdolliteHeadAction => field ??= new(new Dictionary<MagdolliteHeadAction, Action<MagdolliteHeadSpawnSettings, RoomEnemyPlace, MagdolliteHeadState, MagdollitePartners, SamusState>>
+    {
+        [MagdolliteHeadAction.Waiting] = (settings, place, state, partners, samus) => RunMagdolliteHeadWaiting(settings, place, state, partners, samus),
+        [MagdolliteHeadAction.WaitingForAttackAnimation] = (_, _, _, _, _) => { },
+        [MagdolliteHeadAction.WaitingForBodyLanding] = (_, _, _, _, _) => { },
+        [MagdolliteHeadAction.WaitingForReturnAnimation] = (_, _, _, _, _) => { },
+        [MagdolliteHeadAction.Submerged] = (_, _, state, partners, _) => ReleaseMagdolliteArm(state, partners),
+        [MagdolliteHeadAction.ArmLanded] = (_, place, state, _, samus) => EmergeMagdolliteHead(place, state, samus),
+        [MagdolliteHeadAction.Surfaced] = (_, place, state, _, samus) => IdleMagdolliteHead(place, state, samus),
+    });
+
     /// <summary>Runs the head's current action.</summary>
     internal static void RunMagdolliteHead(MagdolliteHeadSpawnSettings magdolliteHeadSpawnSettings, RoomEnemyPlace place, MagdolliteHeadState state, MagdollitePartners partners, SamusState samus)
     {
-        switch (state.Action)
-        {
-            case MagdolliteHeadAction.Waiting:
-                RunMagdolliteHeadWaiting(magdolliteHeadSpawnSettings, place, state, partners, samus);
-                return;
-            case MagdolliteHeadAction.WaitingForAttackAnimation:
-            case MagdolliteHeadAction.WaitingForBodyLanding:
-            case MagdolliteHeadAction.WaitingForReturnAnimation:
-                return;
-            case MagdolliteHeadAction.Submerged:
-                ReleaseMagdolliteArm(state, partners);
-                return;
-            case MagdolliteHeadAction.ArmLanded:
-                EmergeMagdolliteHead(place, state, samus);
-                return;
-            case MagdolliteHeadAction.Surfaced:
-                IdleMagdolliteHead(place, state, samus);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Magdollite head has no behaviour for action {state.Action}.");
-        }
+        RunMagdolliteHeadForMagdolliteHeadAction[state.Action](magdolliteHeadSpawnSettings, place, state, partners, samus);
     }
+
+    /// <summary>What <see cref="RunMagdolliteBody"/> does for each <see cref="MagdolliteBodyAction"/> member, each member's own arm.</summary>
+    private IdentityTable<MagdolliteBodyAction, Action<RoomEnemyPlace, MagdolliteBodyState, MagdollitePartners, SamusState>> RunMagdolliteBodyForMagdolliteBodyAction => field ??= new(new Dictionary<MagdolliteBodyAction, Action<RoomEnemyPlace, MagdolliteBodyState, MagdollitePartners, SamusState>>
+    {
+        [MagdolliteBodyAction.Dormant] = (_, _, _, _) => { },
+        [MagdolliteBodyAction.Released] = (place, state, _, _) => StartMagdolliteBodyRise(place, state),
+        [MagdolliteBodyAction.Rising] = (place, state, partners, samus) => RunMagdolliteBodyRising(place, state, partners, samus),
+        [MagdolliteBodyAction.HoldingAtApex] = (_, _, _, _) => { },
+        [MagdolliteBodyAction.Falling] = (place, state, partners, _) => RunMagdolliteBodyFalling(place, state, partners),
+    });
 
     /// <summary>Runs the rising body's current action.</summary>
     internal void RunMagdolliteBody(RoomEnemyPlace place, MagdolliteBodyState state, MagdollitePartners partners, SamusState samus)
     {
-        switch (state.Action)
-        {
-            case MagdolliteBodyAction.Dormant:
-                return;
-            case MagdolliteBodyAction.Released:
-                StartMagdolliteBodyRise(place, state);
-                return;
-            case MagdolliteBodyAction.Rising:
-                RunMagdolliteBodyRising(place, state, partners, samus);
-                return;
-            case MagdolliteBodyAction.HoldingAtApex:
-                return;
-            case MagdolliteBodyAction.Falling:
-                RunMagdolliteBodyFalling(place, state, partners);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Magdollite body has no behaviour for action {state.Action}.");
-        }
+        RunMagdolliteBodyForMagdolliteBodyAction[state.Action](place, state, partners, samus);
     }
+
+    /// <summary>What <see cref="RunMagdolliteOverlay"/> does for each <see cref="MagdolliteOverlayAction"/> member, each member's own arm.</summary>
+    private static IdentityTable<MagdolliteOverlayAction, Action<RoomEnemyPlace, MagdolliteOverlayState, MagdollitePartners, SamusState>> RunMagdolliteOverlayForMagdolliteOverlayAction => field ??= new(new Dictionary<MagdolliteOverlayAction, Action<RoomEnemyPlace, MagdolliteOverlayState, MagdollitePartners, SamusState>>
+    {
+        [MagdolliteOverlayAction.WaitingForAttack] = (_, state, partners, _) => RunMagdolliteOverlayWaiting(state, partners),
+        [MagdolliteOverlayAction.WaitingForThrowAnimation] = (place, _, partners, _) => UpdateMagdolliteHeadRadius(place, partners),
+        [MagdolliteOverlayAction.Thrown] = (place, state, partners, _) => FinishMagdolliteOverlayThrow(place, state, partners),
+        [MagdolliteOverlayAction.TrackingRisingBody] = (place, state, partners, samus) => RunMagdolliteOverlayTrackingRise(place, state, partners, samus),
+        [MagdolliteOverlayAction.TrackingFallingBody] = (place, state, partners, _) => RunMagdolliteOverlayTrackingFall(place, state, partners),
+    });
 
     /// <summary>Counts down the attack cooldown and runs the tracking overlay's current action.</summary>
     internal static void RunMagdolliteOverlay(RoomEnemyPlace place, MagdolliteOverlayState state, MagdollitePartners partners, SamusState samus)
     {
         state.AttackCooldown.Step();
-        switch (state.Action)
-        {
-            case MagdolliteOverlayAction.WaitingForAttack:
-                RunMagdolliteOverlayWaiting(state, partners);
-                return;
-            case MagdolliteOverlayAction.WaitingForThrowAnimation:
-                UpdateMagdolliteHeadRadius(place, partners);
-                return;
-            case MagdolliteOverlayAction.Thrown:
-                FinishMagdolliteOverlayThrow(place, state, partners);
-                return;
-            case MagdolliteOverlayAction.TrackingRisingBody:
-                RunMagdolliteOverlayTrackingRise(place, state, partners, samus);
-                return;
-            case MagdolliteOverlayAction.TrackingFallingBody:
-                RunMagdolliteOverlayTrackingFall(place, state, partners);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Magdollite overlay has no behaviour for action {state.Action}.");
-        }
+        RunMagdolliteOverlayForMagdolliteOverlayAction[state.Action](place, state, partners, samus);
     }
 
     /// <summary>Tracks Samus while idle and begins submerging when the overlay cooldown expires within the head's horizontal range.</summary>
@@ -285,8 +272,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
     {
         HorizontalDirection samusSide = SamusSide(samus, head);
         StartMagdolliteAnimation(head, state, samusSide == HorizontalDirection.Right ? MagdolliteHeadSegment.RightIdle : MagdolliteHeadSegment.LeftIdle);
-
-        (_, _, RoomEnemyPlace overlay) = partners.Composite;
+        (_, _, _) = partners.Composite;
         MagdolliteOverlayState overlayState = partners.OverlayState;
         if (overlayState.AttackCooldown.IsRunning)
             return;
@@ -305,7 +291,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         MagdolliteHeadState state,
         MagdollitePartners partners)
     {
-        (_, RoomEnemyPlace body, _) = partners.Composite;
+        (_, _, _) = partners.Composite;
         partners.BodyState.Release();
         state.Action = MagdolliteHeadAction.WaitingForBodyLanding;
     }
@@ -342,7 +328,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
     }
 
     /// <summary>Rises using the preceding head's velocity, advances growth phases at their thresholds, and stops at the apex or above Samus.</summary>
-    private void RunMagdolliteBodyRising(
+    internal void RunMagdolliteBodyRising(
         RoomEnemyPlace body,
         MagdolliteBodyState state,
         MagdollitePartners partners,
@@ -378,12 +364,12 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
     }
 
     /// <summary>Retraces the body's growth phases and, landing at its origin, lets the head emerge.</summary>
-    private static void RunMagdolliteBodyFalling(
+    internal static void RunMagdolliteBodyFalling(
         RoomEnemyPlace body,
         MagdolliteBodyState state,
         MagdollitePartners partners)
     {
-        (RoomEnemyPlace head, _, _) = partners.Composite;
+        (_, _, _) = partners.Composite;
         MagdolliteHeadState headState = partners.HeadState;
         state.RiseDisplacementY += AddMagdolliteY(body, partners.HeadRise.Speed);
 
@@ -409,7 +395,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         MagdolliteOverlayState state,
         MagdollitePartners partners)
     {
-        (RoomEnemyPlace head, _, _) = partners.Composite;
+        (_, _, _) = partners.Composite;
         if (partners.HeadState.IsSubmerging)
             state.Action = MagdolliteOverlayAction.TrackingRisingBody;
     }
@@ -420,7 +406,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         MagdolliteOverlayState state,
         MagdollitePartners partners)
     {
-        (_, RoomEnemyPlace body, _) = partners.Composite;
+        (_, _, _) = partners.Composite;
         MagdolliteBodyState bodyState = partners.BodyState;
         StartMagdolliteAnimation(overlay, state, MagdolliteOverlaySegment.PillarCap);
         bodyState.Action = MagdolliteBodyAction.Falling;
@@ -430,7 +416,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
     }
 
     /// <summary>Positions the overlay over each rising body phase, then starts its Samus-facing throw at the apex.</summary>
-    private static void RunMagdolliteOverlayTrackingRise(
+    internal static void RunMagdolliteOverlayTrackingRise(
         RoomEnemyPlace overlay,
         MagdolliteOverlayState state,
         MagdollitePartners partners,
@@ -460,7 +446,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         MagdolliteOverlayState state,
         MagdollitePartners partners)
     {
-        (RoomEnemyPlace head, RoomEnemyPlace body, _) = partners.Composite;
+        (_, RoomEnemyPlace body, _) = partners.Composite;
         MagdolliteHeadState headState = partners.HeadState;
         MagdolliteBodyState bodyState = partners.BodyState;
         if (headState.Action == MagdolliteHeadAction.Waiting)
@@ -504,15 +490,15 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
 
     /// <summary>Starts <paramref name="segment"/>'s animation only when it differs from the one the head plays (#2145).</summary>
     private static void StartMagdolliteAnimation(RoomEnemyPlace place, MagdolliteHeadState state, MagdolliteHeadSegment segment) =>
-        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, MagdolliteHeadAnimations.StartingWith(segment));
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, MagdolliteHeadAnimations.StartingAt[segment]);
 
     /// <summary>Starts <paramref name="segment"/>'s animation only when it differs from the one the body plays (#2145).</summary>
     private static void StartMagdolliteAnimation(RoomEnemyPlace place, MagdolliteBodyState state, MagdolliteBodySegment segment) =>
-        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, MagdolliteBodyAnimations.StartingWith(segment));
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, MagdolliteBodyAnimations.StartingAt[segment]);
 
     /// <summary>Starts <paramref name="segment"/>'s animation only when it differs from the one the overlay plays (#2145).</summary>
     private static void StartMagdolliteAnimation(RoomEnemyPlace place, MagdolliteOverlayState state, MagdolliteOverlaySegment segment) =>
-        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, MagdolliteOverlayAnimations.StartingWith(segment));
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, MagdolliteOverlayAnimations.StartingAt[segment]);
 
     /// <summary>
     /// Counts down the room's lava glow once a Magdollite has started it, after the enemies' update; when the frame's
@@ -646,7 +632,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
     /// Passes a struck part's fate to the two enemies listed after it, once any hit's ordinary damage is done: a part
     /// killed deletes them, and a frozen part freezes them for as long.
     /// </summary>
-    private static void ResolveMagdolliteCombatAfterCommon(RoomEnemyPlace current, IReadOnlyList<RoomEnemyPlace> recipients)
+    internal static void ResolveMagdolliteCombatAfterCommon(RoomEnemyPlace current, IReadOnlyList<RoomEnemyPlace> recipients)
     {
         // The follow-up reaches the two enemies listed after the part that was hit (FollowUpAfterStruckPart): a power
         // bomb also kills the rising body and the tracking overlay, whose follow-ups reach the enemies listed after the
@@ -668,26 +654,42 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
     }
 
     /// <summary>Magdollite's reaction to a bomb: after its ordinary damage, the struck part's fate passes to the enemies listed after it.</summary>
-    /// <param name="recipients">The enemies the struck part's follow-up reaches.</param>
-    internal static EnemyBombReaction MagdolliteBombReaction(IReadOnlyList<RoomEnemyPlace> recipients) => new()
+    /// <param name="part">The part the reaction is built for, whose own method passes its fate on.</param>
+    internal static EnemyBombReaction MagdolliteBombReaction(MagdollitePartEntity part) => new()
     {
-        AfterCommon = c => ResolveMagdolliteCombatAfterCommon(c.Enemy, recipients),
+        AfterCommon = Ensure.NotNull(part).PassFateOn,
     };
 
     /// <summary>Magdollite's thrown lava (#1760).</summary>
-    private LavaBehavior Lava => field ??= new LavaBehavior(_deathsAndDrops);
+    internal LavaBehavior Lava => field ??= new LavaBehavior(_deathsAndDrops);
 
     /// <summary>
     /// Thrown lava: it flies sideways until it leaves the view, handles its animations' cues, and a shot ball runs its
     /// typed shot animation, the animation its definition names.
     /// </summary>
     /// <param name="deathsAndDrops">The drops a shot ball leaves.</param>
-    internal sealed class LavaBehavior(EnemyDeathsAndDrops deathsAndDrops) : SingleMotionProjectileBehavior(
-        context => FlyMagdolliteLava(context.Projectile, context.Camera)), IEnemyProjectileCues<MagdolliteLavaCue>
+    internal sealed partial class LavaBehavior(EnemyDeathsAndDrops deathsAndDrops) : SingleMotionProjectileBehavior(FlyLava),
+        IEnemyProjectileCues<MagdolliteLavaCue>
     {
+        /// <summary>Flies thrown lava sideways until it leaves the view.</summary>
+        private static void FlyLava(EnemyProjectileMotionContext context) => FlyMagdolliteLava(context.Projectile, context.Camera);
+
         /// <inheritdoc/>
         internal override EnemyProjectileAnimation ShotAnimation() => new MagdolliteLavaAnimation(this, MagdolliteLavaSegment.Shot);
 
+        /// <summary>What <see cref="RunCue"/> does for each <see cref="MagdolliteLavaCueKind"/> member, each member's own arm.</summary>
+        private IdentityTable<MagdolliteLavaCueKind, Action<EnemyProjectileCueContext, EnemyProjectile>> RunCueForMagdolliteLavaCueKind => field ??= new(new Dictionary<MagdolliteLavaCueKind, Action<EnemyProjectileCueContext, EnemyProjectile>>
+        {
+            [MagdolliteLavaCueKind.Delete] = (context, projectile) => projectile.Delete(),
+            [MagdolliteLavaCueKind.SpawnDrops] = (context, projectile) =>
+            {
+                // The shot animation's drop step: the ball leaves Magdollite's drop.
+                deathsAndDrops.SpawnEnemyDropFromDefinition(
+                    projectile.Position.Whole,
+                    EnemyDefinitionId.Magdollite,
+                    context.Samus);
+            },
+        });
         /// <inheritdoc/>
         /// <remarks>Thrown lava glows with the Magdollites, whatever Magdollite threw it.</remarks>
         internal override bool ShowsThrowersGlow => true;
@@ -696,21 +698,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         public void RunCue(EnemyProjectileCueContext context, MagdolliteLavaCue cue)
         {
             EnemyProjectile projectile = context.Projectile;
-            switch (cue.Kind)
-            {
-                case MagdolliteLavaCueKind.Delete:
-                    projectile.Delete();
-                    break;
-                case MagdolliteLavaCueKind.SpawnDrops:
-                    // The shot animation's drop step: the ball leaves Magdollite's drop.
-                    deathsAndDrops.SpawnEnemyDropFromDefinition(
-                        projectile.Position.Whole,
-                        EnemyDefinitionId.Magdollite,
-                        context.Samus);
-                    break;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(MagdolliteLavaCueKind)} {cue.Kind}.");
-            }
+            RunCueForMagdolliteLavaCueKind[cue.Kind](context, projectile);
         }
     }
 
@@ -733,17 +721,17 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
             (state, cue) => ApplyMagdolliteOverlayCue(occupant, place, state, cue, context.Camera));
 
     /// <summary>Propagates common power-bomb death and freezing effects to the composite's following parts.</summary>
-    /// <param name="recipients">The enemies the struck part's follow-up reaches.</param>
-    internal static EnemyPowerBombReaction MagdollitePowerBombReaction(IReadOnlyList<RoomEnemyPlace> recipients) => new()
+    /// <param name="part">The part the reaction is built for, whose own method passes its fate on.</param>
+    internal static EnemyPowerBombReaction MagdollitePowerBombReaction(MagdollitePartEntity part) => new()
     {
-        AfterCommon = c => ResolveMagdolliteCombatAfterCommon(c.Enemy, recipients),
+        AfterCommon = Ensure.NotNull(part).PassFateOn,
     };
 
     /// <summary>Propagates common shot death and freezing effects to the composite's following parts.</summary>
-    /// <param name="recipients">The enemies the struck part's follow-up reaches.</param>
-    internal static EnemyShotReaction MagdolliteShotReaction(IReadOnlyList<RoomEnemyPlace> recipients) => new()
+    /// <param name="part">The part the reaction is built for, whose own method passes its fate on.</param>
+    internal static EnemyShotReaction MagdolliteShotReaction(MagdollitePartEntity part) => new()
     {
-        AfterCommon = c => ResolveMagdolliteCombatAfterCommon(c.Enemy, recipients),
+        AfterCommon = Ensure.NotNull(part).PassFateOn,
     };
 
     /// <summary>Applies normal Samus contact damage before mirroring the enemy's death or freeze state.</summary>
@@ -760,9 +748,9 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         samus.Position.X.Whole < part.Position.X.Whole ? HorizontalDirection.Left : HorizontalDirection.Right;
 
     /// <summary>Spawns and initializes a Magdollite lava ball thrown <paramref name="thrown"/>.</summary>
-    private void SpawnMagdolliteLava(RoomEnemyOccupant occupant, RoomEnemyPlace source, HorizontalDirection thrown)
+    internal void SpawnMagdolliteLava(RoomEnemyOccupant occupant, RoomEnemyPlace source, HorizontalDirection thrown)
     {
-        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.LavaThrownByMagdollite, Lava, SpriteGraphics.SpawnedBy(occupant, source.Shading));
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.LavaThrownByMagdollite, Lava, SpriteGraphics.SpawnedBy(occupant, source.Shading), new MagdolliteLavaAnimation(Lava, thrown == HorizontalDirection.Right ? MagdolliteLavaSegment.Right : MagdolliteLavaSegment.Left));
         if (projectile is null)
             return;
 
@@ -773,7 +761,6 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyLoadedFactory<Ma
         projectile.Velocity = new(
             MagdolliteMotionDefinitions.LavaThrowSpeed.Toward(thrown),
             SignedEightEight.Zero);
-        projectile.InstallAnimation(new MagdolliteLavaAnimation(Lava, thrown == HorizontalDirection.Right ? MagdolliteLavaSegment.Right : MagdolliteLavaSegment.Left));
     }
 
     /// <summary>Flies the lava one update: it flies sideways at its speed until it leaves the view.</summary>

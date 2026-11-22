@@ -40,7 +40,7 @@ internal static class DoorEntryShotBindingVerification
             var samus = runtime.Player.Samus;
             samus.Control.LockOutPlayer();
             game.AdoptRuntime(runtime);
-            global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+            game.Session.LastAudioRoomState = (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State);
             game.Session.Enter(SuperMetroidGameState.MainGameplay);
 
             var level = runtime.Room.LoadedLevelData;
@@ -56,16 +56,17 @@ internal static class DoorEntryShotBindingVerification
             AssertTrue(selected, "the Ceres start room has an exit");
             var audio = game.AudioForVerification;
             SoundRequestsMark start = audio.MarkSoundRequestsForVerification(SoundEffectLibrary.Samus);
-            game.Session.Enter(DoorTransitionStep.EnteringDoor);
+            // The game enters the transition through the door Samus's collision entered, as it does when she reaches it.
+            game.Session.EnterDoor(runtime.EnteredDoor ?? throw new InvalidOperationException("Samus's collision entered no door."));
             game.Step(held);
 
-            AssertEqual(DoorTransitionPhase.WaitForSoundQueues, game.DoorTransitionPhaseForVerification,
+            AssertEqual(new DoorTransitionPhase.Running.WaitForSoundQueues(), game.DoorTransitionPhaseForVerification,
                 "the entry frame begins the door sound wait");
             IReadOnlyList<SoundEffectId> queued = audio.SoundsQueuedSinceForVerification(start);
             AssertEqual(cancels, queued.Count != 0,
                 $"physical {held} with shot bound to Y {(cancels ? "queues" : "does not queue")} the library-one cancel");
             if (cancels)
-                AssertEqual<SoundEffectId>(SamusSound.Silence, queued[0],
+                AssertEqual<SoundEffectId>(SamusSoundStop.Any, queued[0],
                     "the queued library-one request is the cancel");
         }
         Console.WriteLine("Door entry shot binding: the library-one cancel follows the shot binding, not physical X.");

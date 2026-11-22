@@ -23,7 +23,7 @@ namespace SuperMetroid.Core.Frontend.Ending;
 /// on which was shown last.
 /// </remarks>
 [RoomScopeBoundary("The ending's colours own the ending's colour effects for the cinematic's lifetime; no gameplay room is loaded during it.")]
-internal sealed class EndingColours
+internal sealed partial class EndingColours
 {
     /// <summary>The order the restoring loads' shades lie in, which lists every load once (#2543).</summary>
     private static readonly IReadOnlyList<EndingColourLoad> LoadLayers = Ensure.EveryMemberOnce(EndingShadeLayeringDefinitions.Loads);
@@ -59,15 +59,12 @@ internal sealed class EndingColours
     internal ColourEffectSystem ColourEffects { get; private set; } = ColourEffectSystem.ForScreen();
 
     /// <summary>
-    /// Shows the installed colours <paramref name="load"/>, a scene's whole screen of colours, which starts that scene with
-    /// <paramref name="backdrop"/> as its backdrop: nothing shown before it shows any more.
+    /// Shows the installed colours of scene <paramref name="sceneLoad"/>, its whole screen of colours, which starts that
+    /// scene with <paramref name="backdrop"/> as its backdrop: nothing shown before it shows any more.
     /// </summary>
-    /// <exception cref="ArgumentException">The load restores colours within a scene.</exception>
-    internal void StartScene(EndingColourLoad load, RgbColor backdrop)
+    internal void StartScene(EndingColourLoad sceneLoad, RgbColor backdrop)
     {
-        if (!StartsScene(load))
-            throw new ArgumentException($"The ending's {load} load restores colours within its scene and starts none.", nameof(load));
-        scene = load;
+        scene = sceneLoad;
         sceneBackdrop = backdrop;
         restored.Clear();
         restoredColourEffects.Clear();
@@ -77,18 +74,13 @@ internal sealed class EndingColours
     }
 
     /// <summary>
-    /// Shows the installed colours <paramref name="load"/>, a load within a scene, which restores some of its colours and
-    /// ends the effects in them.
+    /// Shows the installed colours <paramref name="load"/> restores within the running scene, which shows no backdrop of its
+    /// own, and ends the effects in them.
     /// </summary>
-    /// <exception cref="ArgumentException">The load is a scene's whole screen of colours.</exception>
     /// <exception cref="InvalidOperationException">The load restores colours a running colour effect still animates.</exception>
     internal void Restore(EndingColourLoad load)
     {
-        if (StartsScene(load))
-            throw new ArgumentException($"The ending's {load} load starts a scene and restores nothing within one.", nameof(load));
-        EndingRestoredEffects restores = EndingColourOwnerDefinitions.Restores.TryGetValue(load, out EndingRestoredEffects? listed)
-            ? listed
-            : throw new InvalidDataException($"The ending's {load} load lists nothing it restores.");
+        EndingRestoredEffects restores = EndingColourOwnerDefinitions.Restores[load];
         foreach (EndingFade fade in restores.Fades)
             fades.Remove(fade);
         foreach (ColourEffectColours colours in restores.ColourEffects)
@@ -139,7 +131,7 @@ internal sealed class EndingColours
     }
 
     /// <summary>Every shade the running scene shows now, in the order the scenes bring them in, whoever each is authored for.</summary>
-    private IReadOnlyList<PictureShade> Shades
+    internal IReadOnlyList<PictureShade> Shades
     {
         get
         {
@@ -211,8 +203,6 @@ internal sealed class EndingColours
         return new PictureShading(shades.ToImmutable(), []);
     }
 
-    /// <summary>Whether <paramref name="load"/> is a scene's whole screen of colours, which starts that scene.</summary>
-    private static bool StartsScene(EndingColourLoad load) => EndingColourLoadDefinitions.StartingScenes.Contains(load);
 
     /// <summary>The backdrop colour <paramref name="flash"/> shows while the scene shows it, or none.</summary>
     private RgbColor? FlashBackdrop(EndingFlash flash) => flashes.TryGetValue(flash, out RgbColor? backdrop) ? backdrop : null;

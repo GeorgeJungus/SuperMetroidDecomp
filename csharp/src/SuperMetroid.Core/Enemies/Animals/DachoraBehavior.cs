@@ -10,8 +10,9 @@ namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>The Dachora species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<DachoraSpawnSettings>
+internal sealed partial class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<DachoraSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Dachora];
 
@@ -25,11 +26,26 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
         if (Ensure.NotNull(settings).Role == DachoraRole.SpeedBoostEcho)
             return EnemyOccupant.Running(new DachoraEchoEntity(occupant, place, common, settings));
         var body = new DachoraEntity(this, occupant, place, common, settings);
-        _partOffers.Offer<DachoraSpawnSettings>(EnemyDefinitionId.Dachora, (later, laterSettings, laterPlace, laterCommon) =>
-            laterSettings.Role == DachoraRole.SpeedBoostEcho
-                ? EnemyOccupant.Running(body.State.Echoes.Join(new DachoraEchoEntity(later, laterPlace, laterCommon, laterSettings)))
-                : Create(later, laterSettings, laterPlace, laterCommon));
+        _partOffers.Offer<DachoraSpawnSettings>(EnemyDefinitionId.Dachora, new TrailJoining(this, body.State.Echoes).CreateLater);
         return EnemyOccupant.Running(body);
+    }
+
+    /// <summary>
+    /// The creation a body offers the entries its room lists after it (#2554): an echo joins the body's trail; another body
+    /// is built as any body is.
+    /// </summary>
+    /// <param name="species">The Dachora species owner.</param>
+    /// <param name="echoes">
+    /// The trail of the body later echoes join. The joining holds what the creation reads, not the body's entity, so a restore of the game's state never rebuilds
+    /// that entity from inside its own offer.
+    /// </param>
+    private sealed partial class TrailJoining(DachoraBehavior species, DachoraEchoTrail echoes)
+    {
+        /// <summary>A later entry: an echo joining the body's trail, or another body.</summary>
+        internal EnemyOccupant CreateLater(RoomEnemyOccupant occupant, DachoraSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            settings.Role == DachoraRole.SpeedBoostEcho
+                ? EnemyOccupant.Running(echoes.Join(new DachoraEchoEntity(occupant, place, common, settings)))
+                : species.Create(occupant, settings, place, common);
     }
 
     /// <summary>Probes floors, walls, and ceiling during the run and shinespark arc.</summary>
@@ -89,6 +105,18 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
         place.AnimationClock.Restart();
     }
 
+    /// <summary>What <see cref="RunDachoraMain"/> does for each <see cref="DachoraAction"/> member, each member's own arm.</summary>
+    private IdentityTable<DachoraAction, Action<RoomEnemyPlace, DachoraEnemyState, SamusState, RoomLevelData>> RunDachoraMainForDachoraAction => field ??= new(new Dictionary<DachoraAction, Action<RoomEnemyPlace, DachoraEnemyState, SamusState, RoomLevelData>>
+    {
+        [DachoraAction.WaitingForSamus] = (place, state, samus, level) => RunDachoraWaiting(place, state, samus, level),
+        [DachoraAction.BlinkingBeforeRun] = (place, state, samus, level) => RunDachoraBlinking(place, state),
+        [DachoraAction.RunningLeft] = (place, state, samus, level) => RunDachoraLeft(place, state, level),
+        [DachoraAction.RunningRight] = (place, state, samus, level) => RunDachoraRight(place, state, level),
+        [DachoraAction.ChargingShinespark] = (place, state, samus, level) => RunDachoraCharging(place, state),
+        [DachoraAction.Shinesparking] = (place, state, samus, level) => RunDachoraShinespark(place, state, samus, level),
+        [DachoraAction.Falling] = (place, state, samus, level) => RunDachoraFalling(place, state, samus, level),
+    });
+
     /// <summary>Runs the Dachora body's current action.</summary>
     private void RunDachoraMain(
         RoomEnemyPlace place,
@@ -96,33 +124,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
         SamusState samus,
         RoomLevelData level)
     {
-        switch (state.Action)
-        {
-            case DachoraAction.WaitingForSamus:
-                RunDachoraWaiting(place, state, samus, level);
-                break;
-            case DachoraAction.BlinkingBeforeRun:
-                RunDachoraBlinking(place, state);
-                break;
-            case DachoraAction.RunningLeft:
-                RunDachoraLeft(place, state, level);
-                break;
-            case DachoraAction.RunningRight:
-                RunDachoraRight(place, state, level);
-                break;
-            case DachoraAction.ChargingShinespark:
-                RunDachoraCharging(place, state);
-                break;
-            case DachoraAction.Shinesparking:
-                RunDachoraShinespark(place, state, samus, level);
-                break;
-            case DachoraAction.Falling:
-                RunDachoraFalling(place, state, samus, level);
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Dachora has no behaviour for action {state.Action}.");
-        }
+        RunDachoraMainForDachoraAction[state.Action](place, state, samus, level);
     }
 
     /// <summary>Waits for Samus, including the one-pixel floor probe before proximity.</summary>
@@ -229,7 +231,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
     /// speed glow's cycle (DachoraGlowCycle): once its last frame is reached, the game shows that brightest
     /// speed glow frame again at each step instead of wrapping to frame zero.
     /// </summary>
-    private SignedSixteenSixteen AccelerateDachora(
+    internal SignedSixteenSixteen AccelerateDachora(
         RoomEnemyPlace place,
         DachoraEnemyState state,
         RoomLevelData level)
@@ -278,9 +280,9 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
         StartDachoraAnimation(place, state, DachoraSegment.EchoRight);
         state.Action = DachoraAction.Shinesparking;
 
-        IReadOnlyList<DachoraEchoEntity> echoes = state.Echoes.Joined;
+        IReadOnlyList<DachoraTrailEcho> echoes = state.Echoes.Joined;
         state.TrailTimer = UpdateCountdown.Ended();
-        foreach (DachoraEchoEntity echo in echoes)
+        foreach (DachoraTrailEcho echo in echoes)
             echo.State.Lifetime = UpdateCountdown.Ended();
         state.VerticalAcceleration = SignedSixteenSixteen.Zero;
         place.Position = place.Position.WithWholeY(place.Position.Y.Whole - DachoraMotionDefinitions.ChargeCrouchDepth);
@@ -289,7 +291,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
         DachoraSegment echoList = state.Facing == HorizontalDirection.Right
             ? DachoraSegment.EchoRight
             : DachoraSegment.EchoLeft;
-        foreach (DachoraEchoEntity echo in echoes)
+        foreach (DachoraTrailEcho echo in echoes)
             echo.State.Playback = StartedDachoraAnimation(echo.Place, echoList);
     }
 
@@ -361,7 +363,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
     /// <summary>Spaces the body's trail of echoes, each new echo taking the first free one (#2147).</summary>
     private static void UpdateDachoraEchoPositions(RoomEnemyPlace body, DachoraEnemyState state)
     {
-        IReadOnlyList<DachoraEchoEntity> echoes = state.Echoes.Joined;
+        IReadOnlyList<DachoraTrailEcho> echoes = state.Echoes.Joined;
         if (state.TrailTimer.IsRunning)
         {
             state.TrailTimer.Count();
@@ -404,7 +406,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
     }
 
     /// <summary>Runs the shine glow.</summary>
-    private static void StepDachoraShineGlow(RoomEnemyPlace place, DachoraEnemyState state)
+    internal static void StepDachoraShineGlow(RoomEnemyPlace place, DachoraEnemyState state)
     {
         ShowDachoraColours(place, DachoraColourPhase.Shine, state.GlowFrame);
         state.AdvanceShineGlow();
@@ -415,10 +417,10 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
     /// glow, which the import pre-coloured its pictures in. Only the Dachora shows it (#1544).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The phase has no such frame.</exception>
-    private static void ShowDachoraColours(
+    internal static void ShowDachoraColours(
         RoomEnemyPlace place, DachoraColourPhase phase, int frame)
     {
-        int lastFrame = Ensure.Listed(DachoraColorDefinitions.PhaseFrameCounts, phase) - 1;
+        int lastFrame = DachoraColorDefinitions.PhaseFrameCounts[phase] - 1;
         place.Shading = PictureShading.Shaded(DachoraShades.Of(phase, Ensure.BetweenInclusive(0, lastFrame, frame)));
     }
 
@@ -461,15 +463,13 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<Dachor
 
     /// <summary>Advances the Dachora body's cue-free typed animation.</summary>
     internal static void AdvanceDachoraTypedAnimation(RoomEnemyPlace place, DachoraEnemyState dachoraEnemyState) =>
-        EnemyAnimationPlayback.Advance(place, dachoraEnemyState, DachoraAnimations.Segments,
-            static (DachoraEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => throw new InvalidOperationException($"A cue-free Dachora animation raised {cue}."));
+        EnemyAnimationPlayback.AdvanceSilently(place, dachoraEnemyState, DachoraAnimations.Segments,
+            static (DachoraEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback);
 
     /// <summary>Advances a speed-boost echo's cue-free typed animation.</summary>
     internal static void AdvanceDachoraEchoTypedAnimation(RoomEnemyPlace place, DachoraEchoState dachoraEchoState) =>
-        EnemyAnimationPlayback.Advance(place, dachoraEchoState, DachoraAnimations.Segments,
-            static (DachoraEchoState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => throw new InvalidOperationException($"A cue-free Dachora echo animation raised {cue}."));
+        EnemyAnimationPlayback.AdvanceSilently(place, dachoraEchoState, DachoraAnimations.Segments,
+            static (DachoraEchoState state) => state.Playback, static (state, playback) => state.Playback = playback);
 
     /// <summary>Runs a speed-boost echo's main AI, which needs only the frame counter's parity.</summary>
     internal static void RunDachoraEchoMainAi(RoomEnemyPlace place, DachoraEchoState dachoraEchoState, IEnemyAiFrame frame) =>

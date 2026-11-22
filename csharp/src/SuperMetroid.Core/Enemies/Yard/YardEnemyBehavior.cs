@@ -8,14 +8,14 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies.Yard;
 
 /// <summary>The Yard species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<YardSpawnSettings>
+internal sealed partial class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<YardSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Yard];
 
@@ -58,42 +58,67 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     /// <param name="cue">The cue to perform.</param>
     /// <param name="playing">Where the play stands just past the cue.</param>
     private AnimationContinuation<YardSegment>? ApplyYardCue(
-        RoomEnemyPlace place, YardEnemyState state, YardCue cue, AnimationPlayback<YardSegment> playing)
-    {
-        switch (cue)
+        RoomEnemyPlace place, YardEnemyState state, YardCue cue, AnimationPlayback<YardSegment> playing) =>
+        cue.Match(ApplyYardCueCases, new ApplyYardCueContext(place, state, playing, this));
+
+    /// <summary>What <see cref="ApplyYardCue"/> does on each <see cref="YardCue"/>, built once (#2553).</summary>
+    private static YardCueCases<ApplyYardCueContext, AnimationContinuation<YardSegment>?> ApplyYardCueCases { get; } = new(
+            MoveBy: static (moveBy, context) =>
+            {
+                context.Place.Position += moveBy.Offset;
+                return null;
+            },
+            SetDirection: static (setDirection, context) =>
+            {
+                context.State.Direction = setDirection.Direction;
+                context.State.AirborneFacingDirection = YardDirections.ForDirection(context.State.Direction).AirborneFacingDirection;
+                return null;
+            },
+            SetHidingAnimation: static (setHidingAnimation, context) =>
+            {
+                context.State.HidingAnimation = setHidingAnimation.OptionalTarget;
+                return null;
+            },
+            BeginCrawling: static (beginCrawling, context) =>
+            {
+                context.State.Motion = YardMotion.Crawling;
+                context.State.Crawl = beginCrawling.Crawl;
+                return null;
+            },
+            BeginFlight: static (beginFlight, context) =>
+            {
+                context.State.Motion = new YardMotion.Airborne(beginFlight.Landing);
+                return null;
+            },
+            Signal: static (signal, context) => context.Owner.YardSignals[signal.Kind](context.State, context.Playing));
+
+    /// <summary>What the cases read besides the case (#2553), handed to them so they are built once.</summary>
+    /// <param name="Place">The Yard.</param>
+    /// <param name="State">The Yard's state.</param>
+    /// <param name="Playing">Where the play stands just past the cue.</param>
+    /// <param name="Owner">The <see cref="YardEnemyBehavior"/> reacting.</param>
+    private readonly partial record struct ApplyYardCueContext(RoomEnemyPlace Place, YardEnemyState State, AnimationPlayback<YardSegment> Playing, YardEnemyBehavior Owner);
+
+    /// <summary>What each of the Yard's signals does, and the animation it continues at, or null to run on.</summary>
+    private IdentityTable<YardCueKind, Func<YardEnemyState, AnimationPlayback<YardSegment>, AnimationContinuation<YardSegment>?>> YardSignals => field ??=
+        new(new Dictionary<YardCueKind, Func<YardEnemyState, AnimationPlayback<YardSegment>, AnimationContinuation<YardSegment>?>>
         {
-            case YardCue.Signal { Kind: YardCueKind.BeginTurn }:
-                // The Yard holds still while it turns the corner; the turn's animation begins its next crawl.
+            // The Yard holds still while it turns the corner; the turn's animation begins its next crawl.
+            [YardCueKind.BeginTurn] = static (state, _) =>
+            {
                 state.Motion = YardMotion.HoldingStill;
                 return null;
-            case YardCue.BeginCrawling beginCrawling:
-                state.Motion = YardMotion.Crawling;
-                state.Crawl = beginCrawling.Crawl;
-                return null;
-            case YardCue.Signal { Kind: YardCueKind.BeginHiding }:
+            },
+            [YardCueKind.BeginHiding] = static (state, _) =>
+            {
                 state.Motion = YardMotion.Hiding;
                 return null;
-            case YardCue.BeginFlight beginFlight:
-                state.Motion = new YardMotion.Airborne(beginFlight.Landing);
-                return null;
-            case YardCue.SetHidingAnimation setHidingAnimation:
-                state.HidingAnimation = setHidingAnimation.OptionalTarget;
-                return null;
-            case YardCue.SetDirection setDirection:
-                state.Direction = setDirection.Direction;
-                state.AirborneFacingDirection = YardDirections.ForDirection(state.Direction).AirborneFacingDirection;
-                return null;
-            case YardCue.MoveBy moveBy:
-                place.Position += moveBy.Offset;
-                return null;
-            case YardCue.Signal { Kind: YardCueKind.ShellClosedUpdateEnds }:
-                if (state.Behavior != YardBehavior.Hiding && !YardDecisions.HoldsShellClosedAgain.IsTakenBy(_room.Random.Generate()))
-                    return null;
-                return HoldShellClosedAgain(playing);
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(YardCueKind)} {cue}.");
-        }
-    }
+            },
+            [YardCueKind.ShellClosedUpdateEnds] = (state, playing) =>
+                state.Behavior != YardBehavior.Hiding && !YardDecisions.HoldsShellClosedAgain.IsTakenBy(_room.Random.Generate())
+                    ? null
+                    : HoldShellClosedAgain(playing),
+        });
 
     /// <summary>
     /// Holds the Yard's shell closed for another update (#2180): the phase its closed shell and the cue ending that update
@@ -131,7 +156,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     /// Sets the Yard's crawl velocity for <paramref name="direction"/>: each axis takes its current crawl speed, or that
     /// speed reversed.
     /// </summary>
-    private static void SetYardCrawlingVelocities(YardEnemyState state, YardDirection direction) =>
+    internal static void SetYardCrawlingVelocities(YardEnemyState state, YardDirection direction) =>
         state.CrawlingVelocity = YardCrawlVelocity.Apply(state.CrawlSpeed, direction);
 
     /// <summary>Runs the Yard's main AI.</summary>
@@ -251,7 +276,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     }
 
     /// <summary>Moves Yard along its wall or floor, probes the turn lookahead, and detaches if the supporting surface ends.</summary>
-    private void RunYardCrawlingMovement(
+    internal void RunYardCrawlingMovement(
         RoomEnemyPlace place,
         YardEnemyState state,
         RoomLevelData level)
@@ -277,8 +302,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
 
         if (!surfaceCollision)
         {
-            state.ConsecutiveTurnCounter++;
-            if (state.ConsecutiveTurnCounter >= YardEnemyState.MissedProbesBeforeFalling)
+            if (state.MissedSurfaceTooOften())
             {
                 DropYard(place, state);
                 return;
@@ -295,7 +319,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
             return;
         }
 
-        state.ConsecutiveTurnCounter = 0;
+        state.ResetMissedProbes();
         if (movesVertically)
         {
             bool slopeAdjusted = EnemyTerrain.AlignEnemyYWithNonSquareSlopeAndReportAdjustment(level, place);
@@ -356,7 +380,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     }
 
     /// <summary>Runs the common detach path.</summary>
-    private static void DropYard(RoomEnemyPlace place, YardEnemyState state)
+    internal static void DropYard(RoomEnemyPlace place, YardEnemyState state)
     {
         if (state.Behavior == YardBehavior.Dropped)
             return;
@@ -415,7 +439,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     private static void LandYard(RoomEnemyPlace place, YardEnemyState state, SamusState samus, YardMotion.Airborne flight)
     {
         state.AirborneVelocity = FixedVector<RoomPixels>.Zero;
-        state.ConsecutiveTurnCounter = 0;
+        state.ResetMissedProbes();
         state.SuppressTurns();
 
         // A dropped Yard lands with the animation its flight holds; an aggressive one faces Samus and lands with the one
@@ -476,7 +500,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     }
 
     /// <summary>Reverses Yard's crawl direction and associated graphics, properties, and velocities unless it is hidden or holding still.</summary>
-    private static void TurnYardAround(YardEnemyState state)
+    internal static void TurnYardAround(YardEnemyState state)
     {
         if (state.Behavior == YardBehavior.Hiding ||
             state.Movement == YardMovement.HoldingStill)
@@ -500,7 +524,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     /// Runs the running/airborne kick setup: the shell flies sideways at the camera's last measure of Samus's movement,
     /// reversed when she faces left, and upward at the speed that measure's whole pixels select.
     /// </summary>
-    private static void KickYardIntoAir(
+    internal static void KickYardIntoAir(
         RoomEnemyPlace place,
         YardEnemyState state,
         SamusState samus,
@@ -520,7 +544,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     }
 
     /// <summary>Runs ordinary-beam launch setup.</summary>
-    private static void ShootYardIntoAir(
+    internal static void ShootYardIntoAir(
         RoomEnemyPlace place,
         YardEnemyState state,
         SamusState samus)
@@ -587,7 +611,7 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     /// disposal has already happened in the shared projectile pass; this method owns only
     /// the actor's launch and observable sound event.
     /// </summary>
-    private void ResolveYardBeamLaunch(
+    internal void ResolveYardBeamLaunch(
         RoomEnemyPlace place,
         YardEnemyState state,
         SamusState samus)
@@ -615,19 +639,13 @@ internal sealed class YardEnemyBehavior : IEnemySpecies, IEnemySpawnFactory<Yard
     }
 
     /// <summary>Kicks a struck Yard's shell into the air, or lets a bomb's or a power bomb's vulnerability damage run.</summary>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal EnemyShotReaction YardShotReaction(YardEnemyState state) => new()
+    /// <param name="kicksShell">The Yard's own method kicking its shell into the air.</param>
+    internal static EnemyShotReaction YardShotReaction(EnemyShotStage kicksShell) => new()
     {
         AdmitsBombFamilies = true,
         // A bomb or a power bomb deals the Yard its vulnerability damage; every other shot that strikes it only kicks
         // the shell into the air, after the shot's impact.
-        BeforeVulnerability = (in EnemyShotContext c) =>
-        {
-            if (c.Family is SamusProjectileFamily.PowerBomb or SamusProjectileFamily.Bomb)
-                return false;
-            ResolveYardBeamLaunch(c.Enemy, state, c.Samus);
-            return true;
-        },
+        BeforeVulnerability = kicksShell,
     };
 
     /// <summary>Runs Yard's touch reaction, including its facing-dependent shell response.</summary>

@@ -6,8 +6,9 @@ namespace SuperMetroid.Core.Enemies.Waver;
 
 /// <summary>The Waver species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class WaverBehavior : IEnemySpecies, IEnemySpawnFactory<WaverSpawnSettings>
+internal sealed partial class WaverBehavior : IEnemySpecies, IEnemySpawnFactory<WaverSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Waver];
 
@@ -23,21 +24,18 @@ internal sealed class WaverBehavior : IEnemySpecies, IEnemySpawnFactory<WaverSpa
         _terrain = terrain;
     }
 
+    /// <summary>What <see cref="ApplyWaverCue"/> does for each <see cref="WaverCueKind"/> member, each member's own arm.</summary>
+    private static IdentityTable<WaverCueKind, Action<WaverEnemyState>> ApplyWaverCueForWaverCueKind => field ??= new(new Dictionary<WaverCueKind, Action<WaverEnemyState>>
+    {
+        // The four-frame spin hands its completion back to main AI rather than going on to the steady animation itself
+        // (#2450): the cue moves the Waver into its finished spin, which main AI consumes.
+        [WaverCueKind.FinishSpin] = static state => state.Action = WaverAction.SpinFinished,
+    });
+
     /// <summary>Carries out Waver's one animation cue.</summary>
     private static void ApplyWaverCue(WaverEnemyState state, WaverCue cue)
     {
-        switch (cue.Kind)
-        {
-            case WaverCueKind.FinishSpin:
-                // The four-frame spin hands its completion back to main AI rather than
-                // going on to the steady animation itself (#2450).
-                if (state.Action != WaverAction.Spinning)
-                    throw new InvalidOperationException($"A Waver's spin finished while it was {state.Action}.");
-                state.Action = WaverAction.SpinFinished;
-                return;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(WaverCueKind)} {cue.Kind}.");
-        }
+        ApplyWaverCueForWaverCueKind[cue.Kind](state);
     }
 
     /// <summary>Initializes the Waver.</summary>
@@ -109,7 +107,7 @@ internal sealed class WaverBehavior : IEnemySpecies, IEnemySpawnFactory<WaverSpa
     /// Starts a changed facing or spin animation and restarts its frame timer (#2145); the Waver spins while a spin plays
     /// and glides while a steady pose shows (#2450).
     /// </summary>
-    private static void SetWaverAnimation(RoomEnemyPlace place, WaverEnemyState state, WaverSegment segment)
+    internal static void SetWaverAnimation(RoomEnemyPlace place, WaverEnemyState state, WaverSegment segment)
     {
         state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, WaverAnimations.StartingWith(segment));
         state.Action = WaverAnimationChoices.IsSpin(segment) ? WaverAction.Spinning : WaverAction.Gliding;

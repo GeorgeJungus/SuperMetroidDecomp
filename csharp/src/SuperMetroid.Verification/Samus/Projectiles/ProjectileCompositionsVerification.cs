@@ -73,7 +73,7 @@ internal static class ProjectileCompositionsVerification
         if (!compositionOnly)
             VerifyIntroProjectileArtwork(drawnId);
 
-        void Reject(ProjectileSpriteDocument bad) => AssertThrows<InvalidDataException>(() => InstalledProjectileSprites.Load(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(bad, options))), "Malformed composition rejected");
+        void Reject(ProjectileSpriteDocument bad) => AssertThrows<InvalidDataException>(() => InstalledProjectileSprites.Load(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(bad, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.ProjectileSpriteDocument>(options)))), "Malformed composition rejected");
         Reject(document with { Version = ProjectileSpriteDefinitions.Version + 1 });
         foreach (var badPart in new[] { original with { Palette = null }, original with { TileColumn = 16 }, original with { TileRow = 32 }, original with { OffsetX = 256 }, original with { OffsetY = -129 }, original with { Size = 32 } })
         {
@@ -98,7 +98,7 @@ internal static class ProjectileCompositionsVerification
         JsonSerializerOptions options)
     {
         AssertEqual(ProjectileSpriteDefinitions.All.Count, document.Frames.Count, "one installed composition per distinct composition");
-        AssertEqual(document.Frames.Count, document.Frames.Values.Select(parts => JsonSerializer.Serialize(parts, options)).Distinct().Count(),
+        AssertEqual(document.Frames.Count, document.Frames.Values.Select(parts => JsonSerializer.Serialize(parts, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Artwork.SpriteVisualPart[]>(options))).Distinct().Count(),
             "no two installed compositions hold the same parts");
         AssertEqual(ProjectileSpriteNative.Projectile(0xed9e), ProjectileSpriteNative.Projectile(0xedca),
             "charged Ice's two stored crosses are one composition");
@@ -157,14 +157,22 @@ internal static class ProjectileCompositionsVerification
             SamusBeamCombination pictured = CombinationShowing(id) ?? throw new InvalidOperationException($"No beam combination's sheet holds composition ${id:X4}.");
             var shots = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
             var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+            // Each place is taken first: the shot and the bomb hold what a check stages, never their places (#2560). A bomb
+            // place holds only a bomb or a Power Bomb (#2558), so the bomb is staged for those types alone.
+            SamusProjectileType projectileType = SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(type);
             var shot = shots.Shots[0];
+            shot.Occupy(projectileType, 123);
             shot.HeldShot().Animation = ProjectileFixturePlaybacks.Active(); shot.SpritemapPointer = id;
-            shot.Occupy(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(type), 123); shot.HeldShot().PicturedBeams = pictured; shot.HeldShot().Position = shot.Position.WithWhole(new(coordinate, coordinate));
+            shot.HeldShot().PicturedBeams = pictured; shot.HeldShot().Position = shot.Position.WithWhole(new(coordinate, coordinate));
             shot.HeldShot().Radius = shot.Radius.WithX(7).WithY(9);
             var bomb = bombs.Bombs[0];
-            bomb.HeldBomb().Animation = ProjectileFixturePlaybacks.Active(); bomb.SpritemapPointer = id;
-            bomb.OccupyAsPlaced(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(type)); bomb.HeldBomb().PicturedBeams = pictured; bomb.HeldBomb().Position = bomb.Position.WithWhole(new(coordinate, coordinate));
-            bomb.HeldBomb().Fuse = UpdateCountdown.For(1);
+            if (projectileType.Family is SamusProjectileFamily.Bomb or SamusProjectileFamily.PowerBomb)
+            {
+                bomb.OccupyAsPlaced(projectileType);
+                bomb.HeldBomb().Animation = ProjectileFixturePlaybacks.Active(); bomb.SpritemapPointer = id;
+                bomb.HeldBomb().PicturedBeams = pictured; bomb.HeldBomb().Position = bomb.Position.WithWhole(new(coordinate, coordinate));
+                bomb.HeldBomb().Fuse = UpdateCountdown.For(1);
+            }
             {
                 var native = new SpriteFrameBuffer(); var extracted = new SpriteFrameBuffer();
                 native.BeginFrame(); extracted.BeginFrame();

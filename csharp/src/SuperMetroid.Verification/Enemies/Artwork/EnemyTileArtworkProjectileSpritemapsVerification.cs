@@ -287,7 +287,7 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
             "n00b-tube flicker instruction uses installed OAM without visual ROM reads");
 
         var installedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0)) };
-        var installedArrival = new CeresElevatorArrivalState(installedSamus);
+        var installedArrival = new CeresElevatorArrivalState(installedSamus.Position.Whole);
         for (int frame = 0; frame < 3; frame++)
         {
             installedArrival.Step(installedSamus);
@@ -317,26 +317,24 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
         var incompleteCurrent = document.Frames
             .Where(entry => entry.Key != "skree_debris")
             .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-        byte[] invalidCurrentJson = JsonSerializer.SerializeToUtf8Bytes(
-            new EnemyProjectileSpritemapDocument
+        byte[] invalidCurrentJson = JsonSerializer.SerializeToUtf8Bytes(new EnemyProjectileSpritemapDocument
             {
                 Version = EnemyProjectileSpritemapDocuments.Version,
                 Frames = incompleteCurrent,
                 ProgramFrames = document.ProgramFrames,
-            }, CamelCaseJson);
+            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument>(CamelCaseJson));
         AssertThrows<InvalidDataException>(
             () => EnemyProjectileSpritemapDocuments.Load(new MemoryStream(invalidCurrentJson)),
             "current projectile compositions cannot silently omit Skree debris");
         var incompleteProgramFrames = (document.ProgramFrames ?? throw new InvalidOperationException("Verification requires document.ProgramFrames."))
             .Where(entry => entry.Key != omittedProgramFrame.Name)
             .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-        byte[] invalidProgramJson = JsonSerializer.SerializeToUtf8Bytes(
-            new EnemyProjectileSpritemapDocument
+        byte[] invalidProgramJson = JsonSerializer.SerializeToUtf8Bytes(new EnemyProjectileSpritemapDocument
             {
                 Version = EnemyProjectileSpritemapDocuments.Version,
                 Frames = document.Frames,
                 ProgramFrames = incompleteProgramFrames,
-            }, CamelCaseJson);
+            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument>(CamelCaseJson));
         AssertThrows<InvalidDataException>(
             () => EnemyProjectileSpritemapDocuments.Load(new MemoryStream(invalidProgramJson)),
             "current projectile compositions cannot silently omit a shared program frame");
@@ -580,9 +578,8 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
         // The frame drawn from the loaded set's sheets under the spawner's graphics.
         static OamBuffer DrawSpawnerFrame(RoomEnemySystem enemies, EnemyProjectileFrameId frame, SpriteGraphics graphics)
         {
-            EnemyProjectile slot = enemies.OccupyProjectile(0, RoomEnemyProjectileKind.DustOrExplosion);
             // Spawned as production spawns a projectile: its kind, the behaviour bound to it and its graphics together.
-            FamilyProjectileStarts.Initialize(enemies, slot, RoomEnemyProjectileKind.DustOrExplosion, graphics);
+            EnemyProjectile slot = FamilyProjectileStarts.Spawn(enemies, RoomEnemyProjectileKind.DustOrExplosion, graphics);
             slot.Position = slot.Position.WithWhole(new(128, 96));
             slot.Frame = frame;
             var oam = new OamBuffer();
@@ -619,10 +616,9 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
         static RoomEnemySystem PresentedSystem(ImportEnemyArtwork artwork, EnemyProjectileFrameId frame, RoomEnemyProjectileKind kind)
         {
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses);
-            EnemyProjectile slot = enemies.OccupyProjectile(0, kind);
             // It draws from the sheets a set spawning it composes from this artwork, under the graphics that spawn gives it,
             // and is spawned as production spawns it: its kind, the behaviour bound to it and those graphics together.
-            FamilyProjectileStarts.Initialize(enemies, slot, kind, SpawnedObjectFixtures.LoadSetSpawning(enemies, frame, SpawnedGraphics));
+            EnemyProjectile slot = FamilyProjectileStarts.Spawn(enemies, kind, SpawnedObjectFixtures.LoadSetSpawning(enemies, frame, SpawnedGraphics));
             slot.Position = slot.Position.WithWhole(new(128, 96));
             // As the typed runner does when it shows the program frame.
             slot.Frame = frame;
@@ -643,8 +639,8 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses);
             // The shard is spawned as the tube's spawner spawns it, bound to the tube pieces' behaviour that carries out its
             // cues (#1760). The first shard's animation opens on its flying loop, whose first beat is the reflecting flicker.
-            EnemyProjectile slot = FamilyProjectileStarts.Spawn(enemies, 0, RoomEnemyProjectileKind.NoobTubeShard, SpawnedGraphics);
-            enemies.NoobTubeBehavior.TubePieces.Pieces.Start(slot, new NoobTubeDebrisState(column: 128));
+            EnemyProjectile slot = FamilyProjectileStarts.Spawn(enemies, RoomEnemyProjectileKind.NoobTubeShard, SpawnedGraphics);
+            ((NoobTubeBehavior.NoobTubeProjectileBehavior)slot.Behavior).Pieces.Start(slot, new NoobTubeDebrisState(column: 128));
             slot.Position = slot.Position.WithWhole(new(128, 96));
             enemies.Projectiles.AdvanceEnemyProjectileAnimations(slot, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
             // It draws from the sheets a set spawning it composes from this artwork.

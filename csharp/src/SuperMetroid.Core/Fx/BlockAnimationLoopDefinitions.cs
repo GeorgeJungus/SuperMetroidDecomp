@@ -16,7 +16,7 @@ namespace SuperMetroid.Core.Fx;
 /// idle 1 and on, in the order it shows them. What each frame pictures is installed artwork, which asset extraction
 /// pictures under the frame's name; this catalog owns only each loop's frames, their durations and its start.
 /// </remarks>
-public static class BlockAnimationLoopDefinitions
+public static partial class BlockAnimationLoopDefinitions
 {
     /// <summary>The idle loops, by animation, each the one segment its animation loops through (<see cref="BlockAnimationLoops"/>).</summary>
     internal static readonly FrozenDictionary<BlockAnimation, AnimationBeat<ArtworkFrame, NoAnimationCue>[]> IdleLoops =
@@ -55,12 +55,11 @@ public static class BlockAnimationLoopDefinitions
     };
 
     /// <summary>The treadmill animation a Wrecked Ship entrance door starts for each belt direction.</summary>
-    internal static readonly IReadOnlyDictionary<WreckedShipTreadmillDirection, BlockAnimation> TreadmillAnimations =
-        new Dictionary<WreckedShipTreadmillDirection, BlockAnimation>
+    internal static readonly IdentityTable<WreckedShipTreadmillDirection, BlockAnimation> TreadmillAnimations = new(new Dictionary<WreckedShipTreadmillDirection, BlockAnimation>
     {
         [WreckedShipTreadmillDirection.Rightwards] = BlockAnimation.WreckedShipTreadmillRightwards,
         [WreckedShipTreadmillDirection.Leftwards] = BlockAnimation.WreckedShipTreadmillLeftwards,
-    };
+    });
 
     /// <summary>
     /// An idle loop of <paramref name="animation"/>'s first <paramref name="frames"/> idle frames, "idle 0" on, each shown for

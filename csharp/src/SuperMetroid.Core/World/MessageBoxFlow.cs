@@ -15,7 +15,7 @@ namespace SuperMetroid.Core.World;
 /// persistence and suit transformation that follow a box closing, and the sounds a box's updates make outside gameplay's
 /// own requests.
 /// </summary>
-internal sealed class MessageBoxFlow
+internal sealed partial class MessageBoxFlow
 {
     /// <summary>Provides gameplay freeze state for HUD counter refresh after a box closes.</summary>
     private readonly GameplayTimeFreeze _freeze;
@@ -47,9 +47,6 @@ internal sealed class MessageBoxFlow
     /// gunship's entrance pad opening as its prompt returns.
     /// </summary>
     private readonly List<SoundRequest> _sounds = [];
-
-    /// <summary>Whether an outcome waits for the open message box to close.</summary>
-    internal bool HasPendingOutcome => _awaitingClose is not null;
 
     /// <summary>Holds <paramref name="outcome"/> until the message box it opens with closes.</summary>
     /// <exception cref="InvalidDataException">Another outcome already waits: two message boxes opened at once.</exception>
@@ -109,19 +106,11 @@ internal sealed class MessageBoxFlow
                     $"The message box closed with {answer.Choice}, but what waited on it ('{outcome}') waits for no answer."),
             };
         }
-        switch (outcome)
-        {
-            case MessageBoxOutcome.GunshipSaveAnswer or MessageBoxOutcome.SaveConfirmation:
-                throw new InvalidDataException($"{outcome} waited for an answer its message box closed without.");
-            case MessageBoxOutcome.SaveCompletion completion:
-                room.RoomObjects.Stations.CompleteSaveStation(completion.Station);
-                break;
-            case MessageBoxOutcome.SuitTransformation:
-            case null:
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined message-box outcome {outcome}.");
-        }
+        // A suit's transformation, and a box nothing waited on, have nothing to finish here.
+        if (outcome is MessageBoxOutcome.GunshipSaveAnswer or MessageBoxOutcome.SaveConfirmation)
+            throw new InvalidDataException($"{outcome} waited for an answer its message box closed without.");
+        if (outcome is MessageBoxOutcome.SaveCompletion completion)
+            room.RoomObjects.Stations.CompleteSaveStation(completion.Station);
 
         room.RoomObjects.CollectibleObjects.CompleteCollectibleMessage(room.LevelData);
         // The resumed update shows the new inventory itself; otherwise the close refreshes the HUD here.

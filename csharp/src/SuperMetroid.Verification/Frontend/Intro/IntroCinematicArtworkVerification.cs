@@ -161,21 +161,19 @@ internal static class IntroCinematicArtworkVerification
             }
             string paletteStockPath = Path.Combine(importData, IntroCinematicPaletteFile.FileName);
             IntroCinematicPaletteDocument paletteDocument =
-                JsonSerializer.Deserialize<IntroCinematicPaletteDocument>(
-                    File.ReadAllBytes(paletteStockPath),
-                    CaseInsensitiveJson)
+                JsonSerializer.Deserialize<IntroCinematicPaletteDocument>(File.ReadAllBytes(paletteStockPath), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicPaletteDocument>(CaseInsensitiveJson))
                 ?? throw new InvalidDataException("Extracted opening palette is empty.");
             AssertThrows<InvalidDataException>(() => IntroCinematicPaletteFile.Read(
                 new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(paletteDocument with
                 {
                     Colors = paletteDocument.Colors.Take(255).ToArray(),
-                }))), "opening palette rejects a truncated color table");
+                }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicPaletteDocument>()))), "opening palette rejects a truncated color table");
             AssertThrows<InvalidDataException>(() => IntroCinematicPaletteFile.Read(
                 new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(paletteDocument with
                 {
                     Colors = paletteDocument.Colors.Select((color, index) =>
                         index == 1 ? color with { Red = 32 } : color).ToArray(),
-                }))), "opening palette rejects out-of-range RGB5 channels");
+                }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicPaletteDocument>()))), "opening palette rejects out-of-range RGB5 channels");
             byte[] stockPalette = File.ReadAllBytes(paletteStockPath);
             File.WriteAllBytes(paletteStockPath, [0]);
             AssertThrows<InvalidDataException>(() => IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, importData),
@@ -191,9 +189,7 @@ internal static class IntroCinematicArtworkVerification
             string finalLineStockPath = Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
                 SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroFinalLineTilemapFormat.FileName);
             IntroFinalLineTilemapDocument finalLineDocument =
-                JsonSerializer.Deserialize<IntroFinalLineTilemapDocument>(
-                    File.ReadAllBytes(finalLineStockPath),
-                    CaseInsensitiveJson)
+                JsonSerializer.Deserialize<IntroFinalLineTilemapDocument>(File.ReadAllBytes(finalLineStockPath), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroFinalLineTilemapDocument>(CaseInsensitiveJson))
                 ?? throw new InvalidDataException("Extracted final-line map is empty.");
             var nativeFinalLineState = CreateRetailIntroFixture();
             var stockFinalLineState = CreateRetailIntroFixture(characterArtwork: stock);
@@ -206,7 +202,7 @@ internal static class IntroCinematicArtworkVerification
                 new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(finalLineDocument with
                 {
                     Cells = finalLineDocument.Cells.Take(127).ToArray(),
-                }))), "final-line map rejects a truncated tilemap");
+                }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroFinalLineTilemapDocument>()))), "final-line map rejects a truncated tilemap");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "installed final-line map never rereads its cartridge source");
 
@@ -290,9 +286,10 @@ internal static class IntroCinematicArtworkVerification
         installedState.SetupFirstIllustratedPage();
         ((nativeState.CurrentNarration ?? throw new InvalidOperationException("Verification requires nativeState.objects."))).Step(0);
         ((installedState.CurrentNarration ?? throw new InvalidOperationException("Verification requires installedState.objects."))).Step(0);
-        var nativeOam = nativeState.PrepareIllustratedPageSprites().FinalizedAsOam();
-        var installedOam = installedState.PrepareIllustratedPageSprites().FinalizedAsOam();
-        AssertTrue(installedOam.ImageEquals(nativeOam),
+        // The illustrated page's scene draws the caret (#2554).
+        PlacedSpritePart[] nativeParts = PlacedSpritePart.Of(nativeState.ComposeScene().SpriteDraws);
+        PlacedSpritePart[] installedParts = PlacedSpritePart.Of(installedState.ComposeScene().SpriteDraws);
+        AssertTrue(nativeParts.Length > 0 && installedParts.SequenceEqual(nativeParts),
             "installed illustrated page draws caret without cartridge spritemap reads");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "installed caret art avoids the native OAM composition source");
@@ -322,12 +319,16 @@ internal static class IntroCinematicArtworkVerification
     {
         RoomCollisionType[] native = VerifyIntroMotherBrainCollisionSource(bus);
         var guarded = NewIntroArtworkSourceReadGuard(bus);
-        var state = CreateRetailIntroFixture(characterArtwork: stock);
-        state.SetupFirstIllustratedPage();
-        state.SetupMotherBrainFlashback();
-        var level = state.CurrentFlashbackLevel ?? throw new InvalidOperationException("Verification requires level.");
+        var audio = AudioQueues.Standalone();
+        var state = CreateRetailIntroFixture(audio, characterArtwork: stock);
+        // The intro runs to the flashback's setup, which builds its room from the installed collision (#2554).
+        _ = state.StepToMotherBrainFlashback(audio);
+        RoomCollisionType[] installed = PlainTerrainCollision.Of(
+            new Extent16<RoomBlocks>(IntroMotherBrainCollisionDefinitions.Columns, IntroMotherBrainCollisionDefinitions.RoomRows),
+            IntroMotherBrainCollision.CreateCollision());
+        AssertTrue(installed.Length >= native.Length, "the flashback's installed collision covers the decoded original");
         for (int index = 0; index < native.Length; index++)
-            AssertEqual(native[index], level.GetCollisionBlockByIndex(index).Terrain.Collision,
+            AssertEqual(native[index], installed[index],
                 $"Mother Brain flashback collision block {index} matches the decoded original without ROM reads");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "flashback setup never rereads the physical level source");
@@ -397,8 +398,7 @@ internal static class IntroCinematicArtworkVerification
                 File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroMotherBrainExplosionSpriteFormat.FileName)),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroMotherBrainExplosions);
-        var explosions = new IntroMotherBrainExplosionSystem();
-        explosions.SpawnFourthHitExplosions();
+        var explosions = IntroMotherBrainExplosionSystem.SpawnFourthHitExplosions();
         explosions.Step(crossfadeFinishing: false);
         var stockOam = ScreenSpritesFixtures.Blank();
         stockOam.BeginFrame();

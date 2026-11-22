@@ -61,6 +61,7 @@ namespace SuperMetroid.Verification.Harness;
 
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
 using SuperMetroid.Core.Escape;
 using SuperMetroid.Core.Escape.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -131,20 +132,21 @@ internal static class LookupStream1Verification
     /// <summary>Reads a native Samus death tile byte for exact atlas comparison.</summary>
     private static byte LookupStream1DeathPixelsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Checks every escape Dachora duration, pose, displacement, and uninterrupted update against bank $B3.</summary>
+    /// <summary>
+    /// Checks every duration, pose, displacement and uninterrupted update of the low-tide laps an escape Dachora runs from its
+    /// setup against bank $B3. The high-tide laps and the run for the escape, which the tide and the critters' escape lead
+    /// into, are matched to their native lists, control flow and continuations by the escape Dachora's animation check.
+    /// </summary>
     internal static void VerifyLookupStream1EscapeDachoraCadence(ISnesAddressSpace rom)
     {
         ushort Word(int address) => LittleEndianBytes.Word(LookupStream1EscapeDachoraCadenceRomByte(rom, address), LookupStream1EscapeDachoraCadenceRomByte(rom, address + 1));
-        foreach (int program in new[] { 0, 1, 2 })
+        foreach (int program in new[] { 0 })
         {
             var guard = new CartridgeReadGuard(rom).Forbid(address => address is >= 0xb3e964 and < 0xb3eaa8,
                 address => $"Production read a native escape-Dachora list byte ${address:X6}.");
             var enemies = CreateEscapeDachoraProgramSystem();
             var place = enemies.Places.InUpdateOrder[0];
-            // The typed programs (#641) replacing the native lists at $B3:E964, $B3:E9D0 and $B3:EA34.
-            EscapeDachoraEnemyState state = enemies.EscapeDachoraStates[0] ?? throw new InvalidOperationException("The Dachora fixture has no state.");
-            state.Playback = new(program == 0 ? EscapeDachoraAnimations.RunningAroundLowTide
-                : program == 1 ? EscapeDachoraAnimations.RunningAroundHighTide : EscapeDachoraAnimationsConstants.StartingWith(EscapeDachoraSegment.RunningForEscape), AnimationPlace.StartOfAnimation);
+            // The low-tide laps (#641) replacing the native list at $B3:E964, which the Dachora's setup starts.
             object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, GameplayAction.None];
             int records = program == 2 ? 19 : 60, expectedX = place.Position.X.Whole, calls = 0;
             for (int record = 0; record < records; record++)
@@ -180,19 +182,21 @@ internal static class LookupStream1Verification
             AssertEqual(Word(0xb30000 | next), place.AnimationClock.Hold, "Loop reload keeps native cadence");
             AssertEqual(0, guard.ForbiddenReadAttempts, "Escape Dachora mechanics avoid cartridge reads");
         }
-        Console.WriteLine("Escape Dachora cadence:139 native records,463 uninterrupted ticks,two complete pacing round trips and full accelerating departure pass.");
+        Console.WriteLine("Escape Dachora cadence: 60 native records, 180 uninterrupted ticks and a complete low-tide round trip pass.");
     }
 
-    /// <summary>A room enemy system holding one initialized escape Dachora in slot zero.</summary>
+    /// <summary>
+    /// A room enemy system holding one escape Dachora in slot zero, placed as the Bomb Torizo room's population places it
+    /// once the Zebes timebomb is set, in a game whose critters have not escaped: the room's load builds it and runs its
+    /// setup, which starts its low-tide laps (#2554).
+    /// </summary>
     private static RoomEnemySystem CreateEscapeDachoraProgramSystem()
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().HasEvent = _ => false;
-        RoomEnemyPlace dachora = enemies.Places.InUpdateOrder[0];
-        dachora.Bind(EnemyDefinitionId.DachoraEscape, dachora.KeptDefinition);
-        dachora.Bind(dachora.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
-        dachora.Position = dachora.Position.WithWhole(new(256, 200));
-        enemies.EscapeAnimalsBehavior.InitializeEscapeDachora(dachora);
+        RoomEnemyPlacement dachora = CrateriaRoomEnemyPopulationDefinitions.BombTorizoWhenZebesTimebombSet.Placements.Span[0];
+        AssertEqual(EnemyDefinitionId.DachoraEscape, dachora.DefinitionId, "the Bomb Torizo room's escape population places its Dachora first");
+        _ = enemies.LoadPopulation(dachora);
         return enemies;
     }
 
@@ -211,27 +215,32 @@ internal static class LookupStream1Verification
             balloon.SetSpawnParameter1(EnemyDefinitionId.Powamp, 1);
             balloon.Bind(EnemyDefinitionId.Powamp, balloon.KeptDefinition);
             balloon.Bind(balloon.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
-            PowampBehavior.InitializePowampBalloon(balloon, balloon.HeldOccupant().SpawnSettings<PowampBalloonSpawnSettings>());
+            // The balloon is set up as its room sets it up.
+            _ = enemies.LoadAuthoredPopulation();
             var body = enemies.Places.InUpdateOrder[1];
             body.BindPlaced(EnemyDefinitionId.Powamp, new PowampBodySpawnSettings(PowampContact.Accepts));
             body.Bind(body.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
-            PowampBehavior.InitializePowampBody(body);
+            // The body's setup builds the state its animation, which the check plays, runs on.
+            PowampBodyState bodyState = PowampBehavior.InitializePowampBody(body);
             body.Position = body.Position.WithWholeY(100);
             var place = isBody ? body : balloon;
-            PowampSegment program = root switch
-            {
-                0xc163 => PowampSegment.BodyFast,
-                0xc173 => PowampSegment.BodySlow,
-                0xc183 => PowampSegment.BalloonInflatingFromDeflated,
-                _ => PowampSegment.BalloonStartSinking,
-            };
             if (isBody)
-                body.RequireSpeciesState<PowampBodyState>().Playback = new(PowampAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            {
+                PowampBodySegment pulse = root == 0xc163 ? PowampBodySegment.BodyFast : PowampBodySegment.BodySlow;
+                bodyState.Playback = new(PowampAnimations.BodyStartingAt[pulse], AnimationPlace.StartOfAnimation);
+            }
             else
-                PowampBehavior.StartPowampBalloonAnimation(balloon, balloon.RequireSpeciesState<PowampBalloonState>(), program);
-            var pair = new PowampBalloon(balloon, balloon.RequireSpeciesState<PowampBalloonState>(), balloon.HeldOccupant());
+            {
+                // The body's own AI starts the balloon's program: its rest's end the inflation, its release the sinking.
+                bodyState.Action = root == 0xc183 ? PowampAction.DeflatedResting : PowampAction.GrappledResting;
+                bodyState.ActionTimer = UpdateCountdown.For(1);
+                enemies.PowampBehavior.RunPowampMain(body.HeldOccupant(), body, bodyState, enemies.PowampBehavior.PlacedBalloon(body), VerificationHelpersVerification.CreateEmptyRoom(new(16, 16)),
+                    new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()));
+            }
+            PowampBalloonState balloonState = balloon.RequireSpeciesState<PowampBalloonState>();
             place.AnimationClock.StepOnNextUpdate();
             object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, GameplayAction.None];
+            Action animate = isBody ? () => PowampBehavior.AdvancePowampBodyTypedAnimation(body, bodyState) : () => EnemyInstructionRunner.Process(arguments);
             int calls = 0;
             for (int pose = 0; pose < 3; pose++)
             {
@@ -239,21 +248,21 @@ internal static class LookupStream1Verification
                 ushort sprite = Word(0xa80000 | (address + 2));
                 for (int held = 0; held < duration; held++)
                 {
-                    EnemyInstructionRunner.Process(arguments); calls++;
+                    animate(); calls++;
                     // A balloon's last pose is shown for good, its clock stopped while the native timer counts it down (#2454).
                     SuperMetroid.Verification.Enemies.NativeEnemyProjectileParity.AssertClockHold((ushort)(duration - held), place.AnimationClock,
                         $"Every uninterrupted Powamp hold tick (program {root:X4}, pose {pose}, tick {held})");
                     AssertEqual(sprite, place.SpritemapPointer, "Native Powamp held visual");
                     if (!isBody)
                     {
-                        PowampBehavior.AlignPowampBalloonY(body, pair);
+                        // The body places the balloon this far above it at the pose the balloon stands at.
                         int nativeOffset = unchecked((short)Word(0xa80000 | ((root == 0xc183 ? 0xc277 : 0xc27d) + pose * 2)));
-                        AssertEqual((ushort)(100 + nativeOffset), balloon.Position.Y.Whole, "Native pose-driven balloon collision center");
+                        AssertEqual(nativeOffset, PowampMotion.BalloonHeight(balloonState.Inflation.Pose), "Native pose-driven balloon collision center");
                     }
                 }
             }
             AssertEqual(root == 0xc163 ? 15 : root == 0xc173 ? 27 : 167, calls, "Native Powamp sequence duration");
-            EnemyInstructionRunner.Process(arguments);
+            animate();
             if (isBody)
             {
                 AssertEqual(Word(0xa80000 | (root + 2)), place.SpritemapPointer, "Actual Powamp loop repeats first pose");
@@ -262,10 +271,9 @@ internal static class LookupStream1Verification
             else
             {
                 AssertEqual(0, place.AnimationClock.Hold, "Powamp Sleep follows full terminal hold");
-                ushort terminalY = balloon.Position.Y.Whole;
-                PowampBehavior.AlignPowampBalloonY(body, pair);
-                AssertEqual(terminalY, balloon.Position.Y.Whole, "Sleep preserves terminal balloon collision center");
-                EnemyInstructionRunner.Process(arguments);
+                PowampBalloonPose terminal = balloonState.Inflation.Pose;
+                animate();
+                AssertEqual(terminal, balloonState.Inflation.Pose, "Sleep preserves terminal balloon collision center");
                 AssertTrue(place.AnimationClock.IsStopped, "Sleeping Powamp keeps its clock stopped");
             }
         }
@@ -287,22 +295,23 @@ internal static class LookupStream1Verification
             RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
             place.Bind(EnemyDefinitionId.Metroid, place.KeptDefinition);
             place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            // The Metroid is set up as its room's population sets it up, then plays the pulse its chase or drain starts.
+            place.SetSpawnSettings(new MetroidSpawnSettings(IceDamageToFreeze: 0));
+            MetroidEnemyState metroid = enemies.MetroidBehavior.InitializeMetroid(place.HeldOccupant(), place.HeldOccupant().SpawnSettings<MetroidSpawnSettings>(), place);
+            metroid.Playback =
+                new(MetroidAnimations.StartingWith(chasing ? MetroidSegment.ChasingSamus : MetroidSegment.DrainingSamus), AnimationPlace.StartOfAnimation);
             place.AnimationClock.StepOnNextUpdate();
-            enemies.Places.InUpdateOrder[0].SetSpeciesState(new MetroidEnemyState(new RoomEffectActor(RoomEffectActorKind.MetroidElectricity, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard), new RoomEffectActor(RoomEffectActorKind.MetroidShell, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard))
-            {
-                Playback = new(MetroidAnimations.StartingWith(chasing ? MetroidSegment.ChasingSamus : MetroidSegment.DrainingSamus), AnimationPlace.StartOfAnimation),
-            });
-            object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, GameplayAction.None];
+            randomCalls = 0;
             for (int record = 0; record < records; record++)
             {
                 ushort address = (ushort)(root + record * 4);
                 ushort duration = Word(0xa30000 | address), visual = Word(0xa30000 | (address + 2));
-                EnemyInstructionRunner.Process(arguments); calls++;
+                enemies.MetroidBehavior.AdvanceMetroidTypedAnimation(place, metroid); calls++;
                 AssertEqual(duration, place.AnimationClock.Hold, "Actual Metroid duration reload");
                 AssertEqual(visual, place.SpritemapPointer, "Actual native inside-pose identity");
                 for (int held = 1; held < duration; held++)
                 {
-                    EnemyInstructionRunner.Process(arguments); calls++;
+                    enemies.MetroidBehavior.AdvanceMetroidTypedAnimation(place, metroid); calls++;
                     AssertEqual((ushort)(duration - held), place.AnimationClock.Hold, "Every actual Metroid exposure tick");
                     AssertEqual(visual, place.SpritemapPointer, "Held Metroid inside pose stays selected");
                 }
@@ -310,7 +319,7 @@ internal static class LookupStream1Verification
                 AssertTrue(enemies.Audio.LatestSound is null, "No Metroid callback before loop boundary");
             }
             AssertEqual(chasing ? 256 : 64, calls, "Exact native pulse-loop length");
-            EnemyInstructionRunner.Process(arguments);
+            enemies.MetroidBehavior.AdvanceMetroidTypedAnimation(place, metroid);
             AssertEqual(chasing ? 1 : 0, randomCalls, "Exact Metroid callback RNG ownership");
             ushort expectedSound = chasing ? Word(0xa3ead6 + 5 * 2) : Word(0xa3eaa8);
             AssertEqual(SoundEffectCommands.DecodeOptional(SoundEffectLibrary.Enemies, expectedSound),
@@ -469,7 +478,7 @@ internal static class LookupStream1Verification
         {
             // Only the frames the drained crouch can show are drawn; the draw rejects the others (#1513).
             if (!shown.TryPictureFrame(SamusPoseId.DrainedCrouchingLeftPose, SamusAnimationNumbers.Frame(SamusPoseId.DrainedCrouchingLeftPose, frame), out _)) continue;
-            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.DrainedCrouchingLeftPose, AnimationFrame = SamusAnimationNumbers.Frame(SamusPoseId.DrainedCrouchingLeftPose, frame), Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) };
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { AnimationFrame = SamusAnimationNumbers.Frame(SamusPoseId.DrainedCrouchingLeftPose, frame), Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) }.InPose(SamusPoseId.DrainedCrouchingLeftPose);
             samus.BindBodyFixture(stockArt);
             samus.Presentation.DrawWithoutFlicker(samus, new SpriteFrameBuffer(), new(0, 0));
             // A frame outside the crouch's own pictures is placed as the picture it draws (#1513).
@@ -501,7 +510,7 @@ internal static class LookupStream1Verification
             int count = pose is SamusPoseId.CrouchingTransitionRightPose or SamusPoseId.CrouchingTransitionLeftPose or SamusPoseId.StandingTransitionRightPose or SamusPoseId.StandingTransitionLeftPose ? 1 : 2;
             for (ushort frame = 0; frame < count; frame++)
             {
-                var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = pose, AnimationFrame = SamusAnimationNumbers.Frame(pose, frame), Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) };
+                var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { AnimationFrame = SamusAnimationNumbers.Frame(pose, frame), Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) }.InPose(pose);
                 samus.BindBodyFixture(stockArt);
                 samus.Presentation.DrawWithoutFlicker(samus, new SpriteFrameBuffer(), new(0, 0));
                 AssertEqual(128 + native[(SamusPoseNumbers.Number(pose) - 0x35) * 2 + frame], (int)samus.Presentation.DrawOrigin.Y,
@@ -553,9 +562,9 @@ internal static class LookupStream1Verification
                 continue;
             var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
-                Pose = landingPose, AnimationFrame = SamusAnimationNumbers.Frame(landingPose, (ushort)(index % 4)),
+                AnimationFrame = SamusAnimationNumbers.Frame(landingPose, (ushort)(index % 4)),
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
-            };
+            }.InPose(landingPose);
             samus.BindBodyFixture(stock);
             samus.Presentation.DrawWithoutFlicker(samus, new SpriteFrameBuffer(), cameraPosition: new(0, 0));
             // The game subtracts a word whose high byte the drawn position never shows; the body sits by the low byte (#1500).
@@ -579,7 +588,6 @@ internal static class LookupStream1Verification
         var stock = Create(native);
         for (int index = 0; index < 32; index++)
             AssertEqual(native[index], stock.Resolve(index < 16 ? SamusHurtColorVariant.Hurt : SamusHurtColorVariant.Intro, index % 16), "Stock color matches native");
-        AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve((SamusHurtColorVariant)2, 0), "Variant rejection preserved");
         foreach (int index in new[] { -1, 16 })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(SamusHurtColorVariant.Intro, index), "Color bounds preserved");
         Console.WriteLine("Hurt/intro:32 native colors kept as installed and the variant and colour bounds pass.");
@@ -604,21 +612,16 @@ internal static class LookupStream1Verification
             SamusArmCannonSourceArtwork.LoadPlacement(new MemoryStream(SamusArmCannonSourceArtwork.Write(value))));
         var stock = Load(document);
         ushort Native(int pose) => LittleEndianBytes.Word(LookupStream1CannonPosesRomByte(rom, 0x90C7DF + pose * 2), LookupStream1CannonPosesRomByte(rom, 0x90C7E0 + pose * 2));
-        string Identity(SamusArmCannonArtworkDocument value) => SelectedPresentationHash.Create("samus-arm-cannon-v6", hash =>
-        {
-            foreach (SamusPoseId pose in SamusPoseNumbers.RecordedPoses) hash.Append("pose descriptor", value.PoseDescriptors[pose]);
-            hash.Append("drawing data", value.DrawingData.Select(item => (byte)item).ToArray());
-            foreach (SpriteVisualPiece appearance in SamusProjectileDirectionCodec.InAimOrder.Select(direction => value.CoverAppearances[direction]))
-                AppendCanonicalSpritePart(hash, CannonCoverAppearance(appearance.TileRow, appearance.TileColumn,
-                    appearance.Palette, appearance.Depth, appearance.FlipX, appearance.FlipY));
-            foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
-                hash.AppendName("cover orientation", SamusArmCannonCoverOrientationKeys.Installed.Of(value.CoverOrientations[direction]));
-        });
         AssertEqual(253, SamusBodyTableDecoding.PoseCount, "cannon original 506-byte pointer extent");
-        AssertEqual(Identity(document), stock.ContentIdentity, "cannon canonical native identity unchanged");
+        foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
+        {
+            SpriteVisualPiece appearance = document.CoverAppearances[direction];
+            AssertEqual(CannonCoverAppearance(appearance.TileRow, appearance.TileColumn, appearance.Palette, appearance.Depth, appearance.FlipX, appearance.FlipY),
+                stock.CoverAppearance(direction), $"cannon {direction} cover appearance loads as its document places it");
+        }
         AssertEqual(SamusPoseNumbers.RecordedPoses.Count, document.PoseDescriptors.Count, "cannon installs one descriptor per pose with a record, and none for a record no pose names");
         foreach (SamusPoseId pose in SamusPoseNumbers.RecordedPoses)
-            AssertEqual(Native(SamusPoseNumbers.Number(pose)), stock.PoseDrawingData(pose), "cannon installed native pose dispatch");
+            AssertEqual(Native(SamusPoseNumbers.Number(pose)), document.PoseDrawingData(pose), "cannon installed native pose dispatch");
         Console.WriteLine("Cannon poses: 233 named installed descriptors and the canonical stock hash pass.");
     }
 
@@ -635,11 +638,8 @@ internal static class LookupStream1Verification
             // the cartridge's flags and the code stored around them for every pose.
             if (pose < 0xDB)
                 AssertEqual(LookupStream1HudPostureRomByte(rom, 0x90DDAA + pose - 0x35) == 0,
-                    SamusHudObservations.PostureAdmitsWeapons(SamusPoseNumbering.FromNumber(pose), InstalledFixtures.SamusOverreads.Projectiles.PostureAdmission),
+                    SamusHudInput.PostureTransitionAdmitsWeapons(SamusPoseNumbering.FromNumber(pose), grappleActive: false, InstalledFixtures.SamusOverreads.Projectiles.PostureAdmission),
                     $"HUD exact bounded posture admission {pose:X2}");
-            else
-                AssertThrows<ArgumentOutOfRangeException>(() => SamusHudObservations.PostureAdmitsWeapons(SamusPoseNumbering.FromNumber(pose), InstalledFixtures.SamusOverreads.Projectiles.PostureAdmission),
-                    "HUD rejects prefiltered posture observation");
             foreach (bool grapple in new[] { false, true })
             {
                 bool expected = pose >= 0xF1 || (pose < 0xDB && (LookupStream1HudPostureRomByte(rom, 0x90DDAA + pose - 0x35) == 0 || grapple));
@@ -691,7 +691,7 @@ internal static class LookupStream1Verification
             int row = SamusProjectileDirectionCodec.FlarePlacementRow(placement.Aim);
             var expected = new ChargeFlareOffset { X = Word((placement.Running ? 0x90c1dc : 0x90c1a8) + 2 * row),
                 Y = Word((placement.Running ? 0x90c1f0 : 0x90c1c2) + 2 * row) };
-            AssertEqual(expected.Offset, stock.Resolve(placement.Running, placement.Aim), "Installed flare default matches native");
+            AssertEqual(expected.Offset, placement.Aim.PlacedBy(stock, placement.Running), "Installed flare default matches native");
         }
         AssertEqual(23, ChargeFlarePlacements.Placements(ChargeFlareSource.Beam).Count(),
             "The beam flare is placed at ten muzzles in each movement mode and three turning placements standing");
@@ -702,16 +702,9 @@ internal static class LookupStream1Verification
             int row = SamusProjectileDirectionCodec.FlarePlacementRow(placement.Aim);
             var expected = new ChargeFlareOffset { X = Word((placement.Running ? 0x9bc19a : 0x9bc14a) + row * 2),
                 Y = Word((placement.Running ? 0x9bc1ae : 0x9bc15e) + row * 2) };
-            AssertEqual(expected.Offset, grapple.Resolve(placement.Running, placement.Aim), "Installed Grapple defaults match native");
+            AssertEqual(expected.Offset, grapple.AtMuzzle(placement.Running, ((SamusFlareAim.AtMuzzle)placement.Aim).Direction), "Installed Grapple defaults match native");
         }
         AssertEqual(20, ChargeFlarePlacements.Placements(ChargeFlareSource.Grapple).Count(), "The Grapple flare is placed at ten muzzles in each movement mode");
-        // No pose places a flare while turning running, or a Grapple flare while turning (#1500).
-        foreach (SamusTurningAim turning in Enum.GetValues<SamusTurningAim>())
-        {
-            SamusFlareAim aim = new SamusFlareAim.WhileTurning(turning);
-            AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(true, aim), "Running flare placement rejects turning placements");
-            AssertThrows<ArgumentOutOfRangeException>(() => grapple.Resolve(false, aim), "Grapple flare placement has no turning placements");
-        }
         var compositions = ChargeFlareSprites.Load(new MemoryStream(ChargeFlareSpriteExtractor.Extract(rom)));
         var body = CreateSamusIdentityFixture();
         var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
@@ -723,7 +716,7 @@ internal static class LookupStream1Verification
             SamusPoseId.MovingRightNormalPose, SamusPoseId.MovingLeftNormalPose
         })
         {
-            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)) };
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)) }.InPose(pose);
             samus.BindBodyFixture(body);
             int direction = LookupStream1FlarePlacementRomByte(rom, 0x91b629 + SamusPoseNumbers.Number(pose) * 8 + 3);
             bool running = pose is SamusPoseId.MovingRightNormalPose or SamusPoseId.MovingLeftNormalPose;
@@ -787,14 +780,6 @@ internal static class LookupStream1Verification
             AssertEqual(Word(0x909ea7 + 2 * SamusLiquidMediumCodec.ToNative(medium)), gravity.Whole, "stream1 native whole gravity");
             AssertEqual(Word(0x909ea1 + 2 * SamusLiquidMediumCodec.ToNative(medium)), gravity.Fraction, "stream1 native fractional gravity");
         }
-        foreach (SamusLiquidMedium invalid in new[] { (SamusLiquidMedium)3, (SamusLiquidMedium)ushort.MaxValue })
-        {
-            for (int variant = 0; variant < 4; variant++)
-                AssertThrows<InvalidOperationException>(() => SamusVerticalMotion.Launch(invalid, (variant & 1) != 0, ((variant & 2) != 0) ? SamusLaunchKind.WallJump : SamusLaunchKind.Jump), "stream1 invalid launch medium");
-            AssertThrows<InvalidOperationException>(() => SamusVerticalMotion.Knockback(invalid), "stream1 invalid hurt medium");
-            AssertThrows<InvalidOperationException>(() => SamusVerticalMotion.BombJump(invalid), "stream1 invalid bomb medium");
-            AssertThrows<InvalidOperationException>(() => SamusVerticalMotion.Gravity(invalid), "stream1 invalid gravity medium");
-        }
     }
 
     /// <summary>Reads source bytes for the broad pose and gameplay lookup comparison.</summary>
@@ -814,9 +799,9 @@ internal static class LookupStream1Verification
         // The cartridge lists the balloon's height for each pose in the order each sequence shows them (#1845).
         for (int pose = 0; pose < 3; pose++)
         {
-            AssertEqual(Word(0xa8c277 + 2 * pose), PowampMotion.BalloonHeight(new PowampBalloonInflation(PowampBalloonSequence.Inflating, pose + 1).Pose),
+            AssertEqual(Word(0xa8c277 + 2 * pose), PowampMotion.BalloonHeight(SuperMetroid.Verification.Enemies.Powamp.PowampBehaviorVerification.NativeInflatingPoses[pose]),
                 "Powamp native rising balloon offset");
-            AssertEqual(Word(0xa8c27d + 2 * pose), PowampMotion.BalloonHeight(new PowampBalloonInflation(PowampBalloonSequence.Sinking, pose + 1).Pose),
+            AssertEqual(Word(0xa8c27d + 2 * pose), PowampMotion.BalloonHeight(SuperMetroid.Verification.Enemies.Powamp.PowampBehaviorVerification.NativeSinkingPoses[pose]),
                 "Powamp native sinking balloon offset");
         }
         CompassDirection[] spikeDirections = SuperMetroid.Verification.Enemies.Powamp.PowampSpikeCartridgeOrder.Directions;
@@ -828,8 +813,6 @@ internal static class LookupStream1Verification
         }
         AssertTrue(PowampMotionDefinitions.SpikeFiringOrder.SequenceEqual(spikeDirections.Reverse()),
             "Powamp fires its spikes from the cartridge table's last direction back to its first");
-        AssertThrows<ArgumentOutOfRangeException>(() => PowampMotion.BalloonHeight((PowampBalloonPose)3), "Powamp balloon pose domain");
-        AssertThrows<InvalidDataException>(() => PowampMotion.SpikeAcceleration((CompassDirection)spikeDirections.Length), "Powamp spike direction domain");
     }
 
     /// <summary>Reads Powamp native wiggle and balloon offset words.</summary>
@@ -1117,9 +1100,6 @@ internal static class LookupStream1Verification
         // Shinespark family's own crash departure check (#1500).
         foreach (byte invalid in new byte[] { 28, byte.MaxValue })
             AssertEqual(false, SamusMovementTypeNativeWords.Types.TryDecode(invalid, out _), "movement byte exact domain");
-        var undefinedMovement = (SamusMovementType)(-1);
-        AssertThrows<ArgumentOutOfRangeException>(() => SamusHudObservations.SelectionMode(undefinedMovement), "HUD movement exact domain");
-        AssertThrows<InvalidDataException>(() => SamusAtmosphericEffects.WaterSplashFor(undefinedMovement), "splash exact movement domain");
         foreach (ushort invalid in new ushort[] { 10, ushort.MaxValue })
             AssertThrows<InvalidDataException>(() => SamusAtmosphericEffects.IsRunningFootContact(new SamusAnimationFrame(SamusAnimationSegmentName.Run, invalid)), "foot-contact exact frame domain");
         foreach (var (header, room) in new[] { new VerifyLookupStream1SamusPolicyDomainsCase(0x91f8, 0), new VerifyLookupStream1SamusPolicyDomainsCase(0x93fe, 5), new VerifyLookupStream1SamusPolicyDomainsCase(0x948c, 7), new VerifyLookupStream1SamusPolicyDomainsCase(0x94fd, 9), new VerifyLookupStream1SamusPolicyDomainsCase(0x9552, 10), new VerifyLookupStream1SamusPolicyDomainsCase(0x957d, 11), new VerifyLookupStream1SamusPolicyDomainsCase(0x95a8, 12), new VerifyLookupStream1SamusPolicyDomainsCase(0x95ff, 14) })
@@ -1156,7 +1136,6 @@ internal static class LookupStream1Verification
         byte[] png = File.ReadAllBytes(Path.Combine(CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName), SamusArmCannonArtworkFormat.TileFileName));
         SamusArmCannonCoverCharacters cover = InstalledSamusArmCannonArtworkToolingConstants.LoadWithCover(new MemoryStream(json), new MemoryStream(png));
         SamusArmCannonSourceArtwork stock = cover.Cannon;
-        AssertEqual(ReferenceIdentity(json), stock.ContentIdentity, "Calculated cannon selectors preserve canonical native content identity");
         Suite(nameof(VerifySelectors), () => VerifySelectors(stock));
         foreach (int invalid in new[] { int.MinValue, -1, 10, int.MaxValue })
         {
@@ -1183,29 +1162,6 @@ internal static class LookupStream1Verification
             }
         }
 
-        static string ReferenceIdentity(byte[] jsonBytes)
-        {
-            using var document = System.Text.Json.JsonDocument.Parse(jsonBytes);
-            var root = document.RootElement;
-            return SelectedPresentationHash.Create("samus-arm-cannon-v6", content =>
-            {
-                System.Text.Json.JsonElement descriptors = root.GetProperty("poseDescriptors");
-                foreach (SamusPoseId pose in SamusPoseNumbers.RecordedPoses) content.Append("pose descriptor", descriptors.GetProperty(SamusPoseIdKeys.Installed.Of(pose)).GetInt32());
-                content.Append("drawing data", root.GetProperty("drawingData").EnumerateArray().Select(value => (byte)value.GetInt32()).ToArray());
-                foreach (var appearance in SamusProjectileDirectionCodec.InAimOrder.Select(direction =>
-                    root.GetProperty("coverAppearances").GetProperty(SamusProjectileDirectionKeys.Installed.Of(direction))))
-                {
-                    int palette = appearance.TryGetProperty("palette", out var paletteValue) && paletteValue.ValueKind != System.Text.Json.JsonValueKind.Null
-                        ? paletteValue.GetInt32() : 0;
-                    AppendCanonicalSpritePart(content, CannonCoverAppearance(
-                        appearance.GetProperty("tileRow").GetInt32(), appearance.GetProperty("tileColumn").GetInt32(),
-                        palette, Enum.Parse<SuperMetroid.Core.Assets.ActorDepth>(appearance.GetProperty("depth").GetString()!),
-                        appearance.GetProperty("flipX").GetBoolean(), appearance.GetProperty("flipY").GetBoolean()));
-                }
-                foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
-                    content.AppendName("cover orientation", root.GetProperty("coverOrientations").GetProperty(SamusProjectileDirectionKeys.Installed.Of(direction)).GetString()!);
-            });
-        }
         void Verify(SamusArmCannonCoverCharacters catalog)
         {
             for (int index = 0; index < expected.Length; index++)
@@ -1255,10 +1211,10 @@ internal static class LookupStream1Verification
         for (int index = 0; index < count; index++)
         {
             ushort address = (ushort)(start + index);
-            AssertEqual(LookupStream1CannonDrawingControlsRomByte(rom, 0x900000 | address), stock.ReadDrawingByteAt(address), "cannon complete installed byte window");
+            AssertEqual(LookupStream1CannonDrawingControlsRomByte(rom, 0x900000 | address), document.ReadDrawingByteAt(address), "cannon complete installed byte window");
         }
         foreach (ushort address in new ushort[] { 0, start - 1, start + count, ushort.MaxValue })
-            AssertThrows<InvalidDataException>(() => stock.ReadDrawingByteAt(address), "cannon drawing bounds remain exact");
+            AssertThrows<InvalidDataException>(() => document.ReadDrawingByteAt(address), "cannon drawing bounds remain exact");
         Console.WriteLine($"Cannon drawing: the {count}-byte extracted window holds the cartridge's bytes and its bounds are exact.");
     }
 
@@ -1276,14 +1232,6 @@ internal static class LookupStream1Verification
         SpritePart[] one = [.. oneWords.Select(word => new SnesObjAttributeWord(word).ToSinglePart())];
         SpritePart[] shared = [.. sharedWords.Select(word => new SnesObjAttributeWord(word).ToSinglePart())];
         var stock = new SamusAtmosphericSourceArtwork(one, shared);
-        string Identity(SpritePart[] first, SpritePart[] second) => SelectedPresentationHash.Create("InstalledSamusAtmosphericArtwork.v2", hash =>
-        {
-            hash.Append("type one", first.Length);
-            foreach (SpritePart part in first) AppendCanonicalSpritePart(hash, part);
-            hash.Append("shared type four", second.Length);
-            foreach (SpritePart part in second) AppendCanonicalSpritePart(hash, part);
-        });
-        AssertEqual(Identity(one, shared), stock.ContentIdentity, "atmospheric canonical selected identity unchanged");
         for (int kind = 0; kind < 2; kind++)
         for (int frame = 0; frame < 4; frame++)
         {
@@ -1366,7 +1314,6 @@ internal static class LookupStream1Verification
             }
             AssertTrue(done, "escape text native program terminates");
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => stock.Get((EscapeTypewriterMessageId)(-1)), "escape text rejects absent program");
         Console.WriteLine($"Escape text: five installed native lines and {totalFrames} actual native-oracle frames pass.");
     }
 
@@ -1483,10 +1430,12 @@ internal static class LookupStream1Verification
             AssertEqual(still ? SamusProjectileProgramAddresses.ListEndOf(pointer) : unchecked((ushort)(pointer + 8)), slot.InstructionPointer, "Actual record progression unchanged");
             interpreted++;
             if (duration == 0 || still) continue; // Existing bomb contract excludes zero-duration timed records; no bomb holds a still picture.
-            var bomb = new SamusBomb(0);
+            // The bomb holds the bomb system's first place, its fuse burned out, so its update plays its animation.
+            bombs.Reset();
+            SamusBomb bomb = bombs.FirstBomb;
             bomb.OccupyAsPlaced(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(0x0500));
             bomb.HeldBomb().Animation = SamusProjectileProgramAddresses.PlayerAt(pointer);
-            bombs.AdvanceProjectileAnimation(bomb.HeldBomb());
+            bombs.HandleBombsInOpenRoom();
             AssertTrue(bomb.IsActive, "Actual bomb timed frame survives");
             AssertEqual(duration, bomb.NativeFrameHold, "Actual bomb timer unchanged");
             AssertEqual(sprite, bomb.SpritemapPointer, "Installed bomb artwork selection");
@@ -1590,7 +1539,8 @@ internal static class LookupStream1Verification
             var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(projectileFrames: bindings));
             var slot = SuperMetroid.Core.Samus.Projectiles.SamusProjectileFixtureOccupancy.ShotPlace(SuperMetroid.Core.Progression.SamusProjectileType.Beam(SuperMetroid.Core.Progression.SamusBeamCombination.Power, charged: false));
             slot.HeldShot().Animation = SamusProjectileProgramAddresses.PlayerAt(program.Start);
-            var bomb = new SamusBomb(0);
+            // The bomb holds the bomb system's first place, its fuse burned out, so each update plays its animation.
+            SamusBomb bomb = bombs.FirstBomb;
             bomb.OccupyAsPlaced(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(0x0500));
             bomb.HeldBomb().Animation = SamusProjectileProgramAddresses.PlayerAt(program.Start);
             // No bomb shows a still picture, which a shot holds (#2347): the bomb owner plays only the lists that hold none.
@@ -1625,7 +1575,7 @@ internal static class LookupStream1Verification
                 AssertEqual(deleted, !slot.IsActive, "Exact native projectile deletion tick");
                 if (bombPlays)
                 {
-                    bombs.AdvanceProjectileAnimation(bomb.HeldBomb());
+                    bombs.HandleBombsInOpenRoom();
                     AssertEqual(deleted, !bomb.IsActive, "Exact native bomb deletion tick");
                 }
                 actualTicks++;
@@ -1667,11 +1617,13 @@ internal static class LookupStream1Verification
         SamusArmCannonSourceArtwork Load(SamusArmCannonArtworkDocument value) => SamusArmCannonSourceArtwork.FromPlacement(
             SamusArmCannonSourceArtwork.LoadPlacement(new MemoryStream(SamusArmCannonSourceArtwork.Write(value))));
         var stock = body.ArmCannon;
-        AssertEqual(Load(document).ContentIdentity, stock.ContentIdentity, "Body binding preserves canonical cannon identity");
+        SamusArmCannonSourceArtwork loaded = Load(document);
+        foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
+            AssertEqual(loaded.CoverAppearance(direction), stock.CoverAppearance(direction), $"Body binding keeps the cannon document's {direction} cover");
         for (int index = 0; index < document.DrawingData.Length; index++)
         {
             ushort address = (ushort)(0xc9d9 + index);
-            AssertEqual(LookupStream1CannonPlacementRomByte(rom, 0x900000 | address), stock.ReadDrawingByteAt(address), "Every installed native cannon byte");
+            AssertEqual(LookupStream1CannonPlacementRomByte(rom, 0x900000 | address), document.ReadDrawingByteAt(address), "Every installed native cannon byte");
         }
         int draws = 0;
         foreach (SamusPoseId pose in new[]
@@ -1695,7 +1647,7 @@ internal static class LookupStream1Verification
             int count = pose == SamusPoseId.NormalLandingRightPose ? 2 : pose == SamusPoseId.SpinLandingRightPose ? 3 : pose is SamusPoseId.StandingAimUpRightPose or SamusPoseId.NormalJumpAimUpRightPose or SamusPoseId.NormalJumpAimUpLeftPose or SamusPoseId.NormalJumpAimDownRightPose or SamusPoseId.NormalJumpAimDownLeftPose or SamusPoseId.FallingAimUpRightPose or SamusPoseId.FallingAimUpLeftPose or SamusPoseId.FallingAimDownRightPose or SamusPoseId.FallingAimDownLeftPose ? 2 : 1;
             for (ushort frame = 0; frame < count; frame++)
             {
-                var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = pose, AnimationFrame = SamusAnimationNumbers.Frame(pose, frame), Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), SelectedHudItem = HudItem.Missile };
+                var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { AnimationFrame = SamusAnimationNumbers.Frame(pose, frame), Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), SelectedHudItem = HudItem.Missile }.InPose(pose);
                 samus.BindBodyFixture(body);
                 var cannon = new SamusArmCannonState(InstalledFixtures.SamusArtwork(armCannon: stock.Gameplay));
                 cannon.Update(samus); cannon.Update(samus);

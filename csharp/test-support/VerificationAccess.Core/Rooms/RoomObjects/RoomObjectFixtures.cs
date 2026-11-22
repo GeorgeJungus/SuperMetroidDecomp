@@ -5,6 +5,7 @@ using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.Rooms.RoomObjects;
@@ -30,6 +31,27 @@ internal static class RoomObjectFixtures
     /// </summary>
     private static readonly ConditionalWeakTable<RoomObjectSystem, RoomObjectVisuals>[] visualsByFixture =
         [.. Enumerable.Range(0, 64).Select(_ => new ConditionalWeakTable<RoomObjectSystem, RoomObjectVisuals>())];
+
+    /// <summary>
+    /// The room objects each fixture's enemies reach (Bomb Torizo's hand, Mother Brain's glass), as the room loader hands
+    /// them to the room's enemies, kept in tables chosen as <see cref="visualsByFixture"/>'s are.
+    /// </summary>
+    private static readonly ConditionalWeakTable<RoomObjectSystem, RoomObjectsReachedByEnemies>[] reachedByFixture =
+        [.. Enumerable.Range(0, 64).Select(_ => new ConditionalWeakTable<RoomObjectSystem, RoomObjectsReachedByEnemies>())];
+
+    /// <summary>The table that keeps the room objects <paramref name="fixture"/>'s enemies reach.</summary>
+    private static ConditionalWeakTable<RoomObjectSystem, RoomObjectsReachedByEnemies> ReachedTable(RoomObjectSystem fixture) =>
+        reachedByFixture[(RuntimeHelpers.GetHashCode(fixture) & int.MaxValue) % reachedByFixture.Length];
+
+    /// <summary>
+    /// The room objects <paramref name="fixture"/>'s enemies reach, as the room's enemy services reach them: a check reads
+    /// Bomb Torizo's hand and counts head shots on Mother Brain's glass there, as her head and his AI do.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The system was not built by these fixtures.</exception>
+    internal static RoomObjectsReachedByEnemies ReachedByEnemiesOf(RoomObjectSystem fixture) =>
+        ReachedTable(fixture).TryGetValue(fixture, out RoomObjectsReachedByEnemies? reached)
+            ? reached
+            : throw new InvalidOperationException("The PLM system was not built by RoomObjectFixtures.");
 
     /// <summary>The table that keeps <paramref name="fixture"/>'s artwork.</summary>
     private static ConditionalWeakTable<RoomObjectSystem, RoomObjectVisuals> VisualsTable(RoomObjectSystem fixture) =>
@@ -62,18 +84,34 @@ internal static class RoomObjectFixtures
     internal static RoomObjectSystem Unbound(RoomObjectArtwork artwork)
     {
         var visuals = new RoomObjectVisuals(artwork);
-        var room = (RoomObjectRoom)RuntimeHelpers.GetUninitializedObject(typeof(RoomObjectRoom));
-        var services = (RoomObjectServices)RuntimeHelpers.GetUninitializedObject(typeof(RoomObjectServices));
-        var roomObjects = new RoomObjectSystem(room, services, ReachedByEnemies(services), visuals, new CollectibleBlockPairs(), ShotCapClosing(), UnspawnedThrows);
+        // Services no room installed: each fails, or holds a fixture's own flags, where a family reaches it.
+        var services = new RoomObjectServices
+        {
+            Samus = FixtureRoomSamus.Uninstalled, Bosses = new FixtureAreaBossFlags(), Events = new FixtureEventFlags(),
+            RoomFx = new FixtureRoomObjectFx(), Earthquake = new FixtureRoomEarthquake(), Enemies = new FixtureObjectEnemyEffects(),
+        };
+        RoomObjectsReachedByEnemies reached = ReachedByEnemies(services);
+        var roomObjects = new RoomObjectSystem(NoRoom, services, reached, visuals, new CollectibleBlockPairs(), ShotCapClosing(), UnspawnedThrows);
         VisualsTable(roomObjects).Add(roomObjects, visuals);
+        ReachedTable(roomObjects).Add(roomObjects, reached);
         return roomObjects;
     }
 
     /// <summary>
-    /// Where a fixture's thrown projectiles would spawn: a fixture has no enemy projectiles, so a thrown projectile that
-    /// spawns fails there; checks read the step's thrown requests instead.
+    /// The room an unbound system stands in: one block of air in Crateria, with a fresh session's shared state. A family
+    /// that reads the room it stands in reads this one; a check that needs a room binds the system to it.
     /// </summary>
-    private static readonly RoomObjectThrownProjectileSpawners UnspawnedThrows = new(new NoEnemyProjectiles(), new NoEnemyProjectiles());
+    private static RoomObjectRoom NoRoom => new(
+        new RoomLevelData(new(1, 1), new RoomLevelPlanes(new RoomTerrainBlock[1], new RoomBlockBehavior[1], new RoomBlockAppearance[1]),
+            RoomLevelData.NothingBeyondGrid(), []),
+        new SharedGameState(new Compatibility.SharedRandom()), AreaId.Crateria);
+
+    /// <summary>
+    /// Where a fixture's thrown projectiles would spawn: a fixture has no enemy projectiles, so a thrown projectile that
+    /// spawns fails there; checks read the step's thrown requests instead, and a check that sets a thrower up by hand hands
+    /// it these.
+    /// </summary>
+    internal static readonly RoomObjectThrownProjectileSpawners UnspawnedThrows = new(new NoEnemyProjectiles(), new NoEnemyProjectiles());
 
     /// <summary>A fixture's absent enemy projectiles, which fail any thrown projectile's spawn.</summary>
     private sealed class NoEnemyProjectiles : SuperMetroid.Core.Bosses.MotherBrain.IMotherBrainGlassShardSpawner,
@@ -100,8 +138,10 @@ internal static class RoomObjectFixtures
     internal static RoomObjectSystem Bound(RoomObjectRoom room, RoomObjectServices services, RoomObjectSystem fixture)
     {
         RoomObjectVisuals visuals = VisualsOf(fixture);
-        var roomObjects = new RoomObjectSystem(room, services, ReachedByEnemies(services), visuals, new CollectibleBlockPairs(), ShotCapClosing(), UnspawnedThrows);
+        RoomObjectsReachedByEnemies reached = ReachedByEnemies(services);
+        var roomObjects = new RoomObjectSystem(room, services, reached, visuals, new CollectibleBlockPairs(), ShotCapClosing(), UnspawnedThrows);
         VisualsTable(roomObjects).Add(roomObjects, visuals);
+        ReachedTable(roomObjects).Add(roomObjects, reached);
         return roomObjects;
     }
 

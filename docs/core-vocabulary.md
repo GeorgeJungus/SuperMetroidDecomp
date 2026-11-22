@@ -1037,6 +1037,19 @@ shows, never for the hitbox or depth its record carried (`PhantoonBody`, whose h
 `PhantoonBodyHitArea`), and data is never reached through another thing's identity (a shot flame drops from
 `ShotFlameDropChances`, not through his eye's enemy definition).
 
+SME6489 (#2602) keeps reflection out of the game's code. Every project the analyzer runs on is covered: the game, its
+tools, test-support and every verification project; only the code-analysis tooling that needs reflection by its nature
+(the analyzer and its code fixes, the architecture and reachability audits) is not. No code uses a `System.Reflection`
+type or member, or an API whose signature carries one (`Type.GetProperty`, `Delegate.Method`, `typeof(T).Assembly`); a
+method of `Type` or a property of it that yields another type or member (`Type.GetType` by name, `MakeGenericType`,
+`IsAssignableFrom`, `BaseType`); `Activator`; an uninitialized object; `Delegate.DynamicInvoke`; `TypeDescriptor`;
+`dynamic`; or an `[UnsafeAccessor]`. System.Text.Json serializes only through source-generated contexts: a
+`JsonSerializer` or `HttpClient` JSON call is given a generated `JsonTypeInfo`, and nothing uses
+`DefaultJsonTypeInfoResolver`. A type's name, `typeof`, `nameof`, an enum's values, an applied attribute and the JSON
+document model are not reflection. Nothing excuses a site: a check that needs a member the game uses calls it, internal
+and visible to the verification assemblies; a member only checks would read is deleted and the check drives the game; a
+walk of an object graph, a registry of commands or a serializer is written or generated as code that names what it reaches.
+
 SME6472 (#2575) keeps definition data in domain catalogs. Outside a catalog file, Core builds no value of a Core type
 wholly from constants with a nonzero numeric literal among them (`new Offset16<RoomPixels>(1, 0)`,
 `SignedSixteenSixteen.FromWholePixels(1)`, `UpdateCountdown.Lasting(1)`) and passes no nonzero numeric literal by name
@@ -1106,6 +1119,20 @@ returns null on every path returns nothing (a cue handler whose cues never start
 `AdvanceApplyingCues`), and a method takes no parameter it discards (`_`). A result some caller reads is the operation's
 report, which another caller may leave unread; the `Ensure` guards return the value they checked, and a method a
 delegate refers to, an override and an interface implementation keep their contract's shape.
+
+SME6481 (#2553) keeps Core from checking a state its types and data rule out. Outside an `[EncodingOwner]` type Core
+calls no `Enum.IsDefined` on an enum value: SME6450 leaves no way to make a value that names no member outside the
+codecs, and the codecs only yield members. No lookup that can miss (`TryGetValue`, `ContainsKey`, `GetValueOrDefault`,
+`Ensure.Listed`) reads a field or property whose initializer is a dictionary naming every member of its enum key; a
+catalog with a value for every member is an `IdentityTable<TIdentity, TValue>`, which checks once when it is built that
+every member has its value and is read by member with no guard (`SamusPoseDefinitions.Poses[pose]`,
+`KraidMouthHitboxDefinitions.Rectangles[shape]`). No downcast whose failure throws (`x is T t ? t : throw`,
+`if (x is not T t) throw`, `x as T ?? throw`) narrows a closed hierarchy, one whose every constructor is private or
+private protected: the value is typed as the case the code needs, or the hierarchy answers the question itself. The rest
+of the shape is the same decision without a detector: an animation that raises no event plays through the silent
+playback (`EnemyAnimationPlayback.AdvanceSilently`, `PlaySilently`) with no cue handler; a switch whose every member has
+an arm has no throwing default, and a switch expression whose arms are data reads an `IdentityTable`. A guard on input
+from outside the program, an installed file, a save or the controller, is not impossible and stays.
 
 `Tilemap` is matched as the one word the cartridge's sources spell. A room layer named as the destination engine names
 it, `TileMap` or `TileMapLayer`, is the two words `Tile` and `Map` and stays the game's own, as does `MapTiles`; so does

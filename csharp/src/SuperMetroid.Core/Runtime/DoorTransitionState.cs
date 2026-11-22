@@ -22,7 +22,7 @@ namespace SuperMetroid.Core.Runtime;
 /// <see cref="DoorDestinationSetupWait"/>'s, and how far loading has progressed on each scroll update is
 /// <see cref="IRoomLoadProgress"/>'s.
 /// </remarks>
-internal sealed class DoorTransitionState
+internal sealed partial class DoorTransitionState
 {
     /// <summary>
     /// The transition under way, which <see cref="Begin"/> creates with everything it holds and its last fade step
@@ -34,23 +34,23 @@ internal sealed class DoorTransitionState
     public DoorTransitionPhase Phase => stage.Phase;
 
     /// <summary>Gets whether the transition has begun and has not yet completed.</summary>
-    private bool IsActive => stage is OrdinaryDoorTransition or OpeningDoorTransition;
+    internal bool IsActive => stage is OrdinaryDoorTransition or OpeningDoorTransition;
 
     /// <summary>
     /// Whether the next update continues the destination's load from the update before, which began it on
-    /// <see cref="DoorTransitionPhase.LoadDestinationRoom"/> and runs on through the door's scroll to Samus's doorway
+    /// <see cref="DoorTransitionPhase.Running.LoadDestinationRoom"/> and runs on through the door's scroll to Samus's doorway
     /// alignment as one step: such an update starts without the update's music processing while the transition's sounds
     /// are disabled.
     /// </summary>
     public bool ContinuesDestinationLoad =>
-        Phase is DoorTransitionPhase.WaitForDoorOpeningScroll or DoorTransitionPhase.AlignSamusWithDoorway;
+        Phase is DoorTransitionPhase.Running.WaitForDoorOpeningScroll or DoorTransitionPhase.Running.AlignSamusWithDoorway;
 
     /// <summary>
     /// Whether the next update leaves the destination's load still running when it ends, which it does from the load's
     /// first update through the door's scroll: such an update ends without the update's sound processing.
     /// </summary>
     public bool LeavesDestinationLoadRunning =>
-        Phase is DoorTransitionPhase.LoadDestinationRoom or DoorTransitionPhase.WaitForDoorOpeningScroll;
+        Phase is DoorTransitionPhase.Running.LoadDestinationRoom or DoorTransitionPhase.Running.WaitForDoorOpeningScroll;
 
     /// <summary>Samus has entered <paramref name="door"/>: the next transition to begin goes through it.</summary>
     /// <param name="door">The door the game decided the transition with.</param>
@@ -114,9 +114,9 @@ internal sealed class DoorTransitionState
 
         // The haze steps before the stage's work: the two fades name their fade, and every other update steps it plainly.
         CeresHazeState? haze = loaded.CeresHaze;
-        if (stage.Phase == DoorTransitionPhase.FadeInDestinationRoom)
+        if (stage.Phase is DoorTransitionPhase.Running.FadeInDestinationRoom)
             haze?.StepWhileRoomFadesIn();
-        else if (stage.Phase == DoorTransitionPhase.FadeOutSourceRoom)
+        else if (stage.Phase is DoorTransitionPhase.Running.FadeOutSourceRoom)
             haze?.StepWhileRoomFadesOut();
         else
             haze?.Step();
@@ -137,15 +137,15 @@ internal sealed class DoorTransitionState
     private void StepToDestination(OrdinaryDoorTransition transition, SuperMetroidRuntime runtime, RoomScope loaded, AudioQueues audio,
         ControllerButton controllerInput, IRoomLoadProgress loaderProgress, SamusState samus)
     {
-        switch (transition.Phase)
+        switch (transition.RunningPhase)
         {
-            case DoorTransitionPhase.WaitForSoundQueues:
+            case DoorTransitionPhase.Running.WaitForSoundQueues:
                 runtime.DoorTransition.RunDoorSoundWaitFrame(controllerInput, loaded, samus);
                 if (!audio.HasQueuedSounds)
-                    transition.Enter(DoorTransitionPhase.FadeOutSourceRoom);
+                    transition.Enter(new DoorTransitionPhase.Running.FadeOutSourceRoom());
                 break;
 
-            case DoorTransitionPhase.FadeOutSourceRoom:
+            case DoorTransitionPhase.Running.FadeOutSourceRoom:
                 runtime.FrameBoundary.BeginAcceptedFrame(controllerInput);
                 // Each colour step is one update, with its own effects and random draw.
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
@@ -154,7 +154,7 @@ internal sealed class DoorTransitionState
                     runtime.DoorFade.Darken();
                     runtime.Sprites.BeginFrame();
                     runtime.Sprites.FinalizeFrame();
-                    transition.Enter(DoorTransitionPhase.BeginDoorDisplay);
+                    transition.Enter(new DoorTransitionPhase.Running.BeginDoorDisplay());
                 }
                 else
                 {
@@ -162,53 +162,53 @@ internal sealed class DoorTransitionState
                 }
                 break;
 
-            case DoorTransitionPhase.BeginDoorDisplay:
+            case DoorTransitionPhase.Running.BeginDoorDisplay:
                 // The door was captured by Begin; this update keeps its own frame, after
                 // which the liquid wave and statue descent stop and the door's display takes over the screen.
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 runtime.LiquidWaveAndStatueDescentOrder.StopForDoorLoading();
                 runtime.RoomLoader.BeginDoorTransitionDisplay(transition.SourceIsolated, transition.DestinationIsolated);
-                transition.Enter(DoorTransitionPhase.AlignSourceCamera);
+                transition.Enter(new DoorTransitionPhase.Running.AlignSourceCamera());
                 break;
 
-            case DoorTransitionPhase.AlignSourceCamera:
+            case DoorTransitionPhase.Running.AlignSourceCamera:
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 if (runtime.RoomLoader.AlignDoorCameraOnePixel(transition.Door, loaded))
                 {
                     transition.DestinationSetupWait = UpdateCountdown.Lasting(DoorDestinationSetupWait.Updates);
-                    transition.Enter(DoorTransitionPhase.DestinationSetupWait);
+                    transition.Enter(new DoorTransitionPhase.Running.DestinationSetupWait());
                 }
                 break;
 
-            case DoorTransitionPhase.DestinationSetupWait:
+            case DoorTransitionPhase.Running.DestinationSetupWait:
                 // The destination's setup happens at once in its load; its wait's updates are
                 // still whole updates of the transition, each with its own random draw.
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 if (transition.DestinationSetupWait.Count())
-                    transition.Enter(DoorTransitionPhase.MoveToDoorScrollStart);
+                    transition.Enter(new DoorTransitionPhase.Running.MoveToDoorScrollStart());
                 break;
 
-            case DoorTransitionPhase.MoveToDoorScrollStart:
+            case DoorTransitionPhase.Running.MoveToDoorScrollStart:
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 // The door's scroll starts from where Samus stands once the fade's updates have moved her, before the
                 // scroll's first movement moves her again; that movement happens once, here.
                 transition.SourceSamus = samus.Position;
                 runtime.RoomLoader.ApplyDoorScrollingSetupMovement(transition.Door, loaded);
-                transition.Enter(DoorTransitionPhase.PlaceSamusInDestination);
+                transition.Enter(new DoorTransitionPhase.Running.PlaceSamusInDestination());
                 break;
 
-            case DoorTransitionPhase.PlaceSamusInDestination:
+            case DoorTransitionPhase.Running.PlaceSamusInDestination:
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 runtime.RoomLoader.PlaceSamusForDestinationLoading(transition.Door, loaded);
-                transition.Enter(DoorTransitionPhase.LoadDestinationRoom);
+                transition.Enter(new DoorTransitionPhase.Running.LoadDestinationRoom());
                 break;
 
-            case DoorTransitionPhase.LoadDestinationRoom:
+            case DoorTransitionPhase.Running.LoadDestinationRoom:
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 // This update sets up the destination's enemy graphics, music, projectiles, block animations,
@@ -243,15 +243,6 @@ internal sealed class DoorTransitionState
                 stage = new OpeningDoorTransition(scroll, fadeIn);
                 break;
 
-            case DoorTransitionPhase.Inactive:
-            case DoorTransitionPhase.WaitForDoorOpeningScroll:
-            case DoorTransitionPhase.AlignSamusWithDoorway:
-            case DoorTransitionPhase.StepDestinationBlockAnimations:
-            case DoorTransitionPhase.WaitForMusicQueue:
-            case DoorTransitionPhase.FinishDoorOpeningScroll:
-            case DoorTransitionPhase.DrawFirstDestinationFrame:
-            case DoorTransitionPhase.FadeInDestinationRoom:
-            case DoorTransitionPhase.Complete:
             default:
                 throw new InvalidOperationException($"Door transition phase {transition.Phase} does not run before the destination loads.");
         }
@@ -261,9 +252,9 @@ internal sealed class DoorTransitionState
     private void StepScrollingIn(OpeningDoorTransition transition, SuperMetroidRuntime runtime, RoomScope loaded, AudioQueues audio,
         ControllerButton controllerInput, IRoomLoadProgress loaderProgress, SamusState samus)
     {
-        switch (transition.Phase)
+        switch (transition.RunningPhase)
         {
-            case DoorTransitionPhase.WaitForDoorOpeningScroll:
+            case DoorTransitionPhase.Running.WaitForDoorOpeningScroll:
                 // Every update finishes an empty sprite frame even while the transition
                 // only waits on the door's scroll, so no faded enemy of the room left behind shows over the moving
                 // destination doorway.
@@ -275,35 +266,35 @@ internal sealed class DoorTransitionState
                     // room state here; deferring them to the first ordinary gameplay frame
                     // exposes the room as it was before they ran.
                     runtime.Player.Colours.ShowVisor(SuperMetroid.Core.Samus.Colours.SamusShades.DoorCompletionVisor);
-                    runtime.DoorFade.DoorOpened();
+                    runtime.DoorFade.DoorOpened(transition.FadeSteps);
                     RoomObjectFramePhase.RunRoomObjectsForDoor(loaded, samus);
-                    transition.Enter(DoorTransitionPhase.AlignSamusWithDoorway);
+                    transition.Enter(new DoorTransitionPhase.Running.AlignSamusWithDoorway());
                 }
                 break;
 
-            case DoorTransitionPhase.AlignSamusWithDoorway:
+            case DoorTransitionPhase.Running.AlignSamusWithDoorway:
                 // The transition waits one update after the room objects run. This continues the
                 // same update's work, so it aligns X without another random draw.
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.RoomLoader.AlignSamusAfterDoorLoading(transition.Scroll);
-                transition.Enter(DoorTransitionPhase.StepDestinationBlockAnimations);
+                transition.Enter(new DoorTransitionPhase.Running.StepDestinationBlockAnimations());
                 break;
 
-            case DoorTransitionPhase.StepDestinationBlockAnimations:
+            case DoorTransitionPhase.Running.StepDestinationBlockAnimations:
                 // LoadRoom already initialized the destination's block animations; the
                 // transition gives them one explicit step before polling the music queue.
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 loaded.StepBlockAnimations(samus, runtime.System);
-                transition.Enter(DoorTransitionPhase.WaitForMusicQueue);
+                transition.Enter(new DoorTransitionPhase.Running.WaitForMusicQueue());
                 break;
 
-            case DoorTransitionPhase.WaitForMusicQueue:
+            case DoorTransitionPhase.Running.WaitForMusicQueue:
                 runtime.RunBlankGameplayFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 if (!audio.HasQueuedMusic)
                 {
-                    transition.Enter(DoorTransitionPhase.FinishDoorOpeningScroll);
+                    transition.Enter(new DoorTransitionPhase.Running.FinishDoorOpeningScroll());
                     // The destination's music track is selected here, before the final
                     // Samus nudge and colour fade, not during room creation.
                     if (!runtime.AttractDemo.IsAttractDemo)
@@ -313,7 +304,7 @@ internal sealed class DoorTransitionState
                 }
                 break;
 
-            case DoorTransitionPhase.FinishDoorOpeningScroll:
+            case DoorTransitionPhase.Running.FinishDoorOpeningScroll:
                 runtime.FrameBoundary.BeginAcceptedFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 // Samus's nudges off the screen's edges and an elevator door's control setup apply only once the
@@ -321,18 +312,18 @@ internal sealed class DoorTransitionState
                 runtime.RoomLoader.FinishDoorOpeningScroll(transition.Scroll, loaded);
                 runtime.RoomLoader.EndDoorTransitionDisplay();
                 // This update ends here; the first destination fade starts on the next.
-                transition.Enter(DoorTransitionPhase.DrawFirstDestinationFrame);
+                transition.Enter(new DoorTransitionPhase.Running.DrawFirstDestinationFrame());
                 break;
 
-            case DoorTransitionPhase.DrawFirstDestinationFrame:
-            case DoorTransitionPhase.FadeInDestinationRoom:
+            case DoorTransitionPhase.Running.DrawFirstDestinationFrame:
+            case DoorTransitionPhase.Running.FadeInDestinationRoom:
                 runtime.FrameBoundary.BeginAcceptedFrame(controllerInput);
                 runtime.DoorTransition.AdvanceEffectsAndRandom(loaded, samus);
                 // Every fade step runs the block animations, then the enemy and draw owners,
                 // without Samus's movement and animation or the camera's scrolling.
                 loaded.StepBlockAnimations(samus, runtime.System);
                 runtime.DoorTransition.DrawDoorTransitionActors(enemyProjectiles: DoorTransitionEnemyProjectiles.Run, loaded, samus);
-                transition.Enter(DoorTransitionPhase.FadeInDestinationRoom);
+                transition.Enter(new DoorTransitionPhase.Running.FadeInDestinationRoom());
                 // The destination fades in toward the colours its owners show, which enemy scripts running
                 // during the fade change as their typed colour state changes (#1512).
                 if (transition.FadeSteps.Step())
@@ -353,16 +344,6 @@ internal sealed class DoorTransitionState
                 }
                 break;
 
-            case DoorTransitionPhase.Inactive:
-            case DoorTransitionPhase.WaitForSoundQueues:
-            case DoorTransitionPhase.FadeOutSourceRoom:
-            case DoorTransitionPhase.BeginDoorDisplay:
-            case DoorTransitionPhase.AlignSourceCamera:
-            case DoorTransitionPhase.DestinationSetupWait:
-            case DoorTransitionPhase.MoveToDoorScrollStart:
-            case DoorTransitionPhase.PlaceSamusInDestination:
-            case DoorTransitionPhase.LoadDestinationRoom:
-            case DoorTransitionPhase.Complete:
             default:
                 throw new InvalidOperationException($"Door transition phase {transition.Phase} does not run once the destination has loaded.");
         }

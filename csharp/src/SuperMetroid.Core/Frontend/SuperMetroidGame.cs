@@ -1,4 +1,3 @@
-using SuperMetroid.Core.World;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
@@ -18,7 +17,7 @@ namespace SuperMetroid.Core.Frontend;
 /// Every sequence owns its own steps, logic and display, and a transition always names the sequence and step it enters,
 /// so an undefined step stops the game with its name instead of continuing somewhere arbitrary.
 /// </remarks>
-public sealed class SuperMetroidGame
+public sealed partial class SuperMetroidGame
 {
     /// <summary>The state and owners every phase runs against (<see cref="FrontendSession"/>).</summary>
     internal FrontendSession Session { get; }
@@ -42,44 +41,29 @@ public sealed class SuperMetroidGame
 
     /// <summary>
     /// Creates a reset-state session, reading the selected save slot and fixing the power-on save check's outcome
-    /// (<see cref="Compatibility.PowerOnEarthquakeSoundDelay"/>) before any update runs.
-    /// </summary>
-    /// <param name="saves">The saves the session owns; the host loads them and persists them on <see cref="SavesChanged"/>.</param>
-    /// <param name="audioOutput">What the session's audio produces for its host.</param>
-    /// <param name="artwork">The installed catalogs the game draws from.</param>
-    /// <param name="assists">The assists the session plays under, or <see langword="null"/> for the unassisted game.</param>
-    public SuperMetroidGame(
-        SaveSlotStore saves,
-        GameAudioOutput audioOutput,
-        GameArtwork artwork,
-        GameplayAssists? assists = null)
-        : this(saves, assists, SuperMetroidGameHostServices.Default, new SharedRandom(), audioOutput, artwork)
-    {
-    }
-
-    /// <summary>
-    /// Creates the game-state loop with host-supplied timing and display policies: a host may supply its own timing
-    /// or keep the display it shows while it reads the game's state.
+    /// (<see cref="Compatibility.PowerOnEarthquakeSoundDelay"/>) before any update runs. Every host composes its game
+    /// through <see cref="GameSessionComposer.Create"/>, which passes the game's own timing and a session random of its own.
     /// </summary>
     /// <remarks>
     /// Frontend screens are always rendered because their state machines own their own compositors; only
     /// gameplay updates publish through <see cref="SuperMetroidGameHostServices.GameplayFrames"/>.
     /// </remarks>
-    /// <param name="saves">The saves the session owns.</param>
+    /// <param name="saves">The saves the session owns; the host loads them and persists them on <see cref="SavesChanged"/>.</param>
     /// <param name="assists">The assists the session plays under, or <see langword="null"/> for the unassisted game.</param>
-    /// <param name="hostServices">The compatibility services and display policy.</param>
+    /// <param name="hostServices">The compatibility services and display policy: <see cref="SuperMetroidGameHostServices.Default"/>
+    /// for a host on the game's own timing, or the timing a recorded session ran with.</param>
     /// <param name="random">The session's random number generator, which the frontend and every gameplay runtime share.</param>
-    /// <param name="audioOutput">What the session's audio produces for its host.</param>
+    /// <param name="audioClips">The installed clips the session's audio mixes for its host.</param>
     /// <param name="artwork">The installed catalogs the game draws from.</param>
     internal SuperMetroidGame(
         SaveSlotStore saves,
         GameplayAssists? assists,
         SuperMetroidGameHostServices hostServices,
         SharedRandom random,
-        GameAudioOutput audioOutput,
+        ClipAudioLibrary audioClips,
         GameArtwork artwork)
     {
-        Session = new FrontendSession(saves, assists, hostServices, random, audioOutput, artwork);
+        Session = new FrontendSession(saves, assists, hostServices, random, audioClips, artwork);
     }
 
     /// <summary>The session's saves, which the host persists after <see cref="SavesChanged"/>.</summary>
@@ -97,12 +81,12 @@ public sealed class SuperMetroidGame
 
     /// <summary>
     /// Copies the last update's interleaved stereo samples (<see cref="AudioSession.PcmSamplesPerFrame"/>) into host-owned
-    /// storage: the game's sound mixed from the clips it was built with, or silence from a muted game.
+    /// storage: the game's sound mixed from the clips it was built with.
     /// </summary>
     /// <remarks>
     /// The output is presentation only. Each update advances the session's sound acceptance clock and its sound-effect
-    /// acknowledgements whatever the output, so gameplay is identical with audio enabled, disabled, or without an output
-    /// device.
+    /// acknowledgements whether or not a host copies the sound, so gameplay is identical with audio enabled, disabled, or
+    /// without an output device.
     /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="destination"/> holds fewer than one update's samples.</exception>
     public void CopyAudioFrame(Span<short> destination) => Session.audioSession.CopyFrame(destination);
@@ -145,7 +129,7 @@ public sealed class SuperMetroidGame
     }
 
     /// <summary>Runs one update and returns its status.</summary>
-    private FrontendFrame Step(ControllerButton controllerInput)
+    internal FrontendFrame Step(ControllerButton controllerInput)
     {
         // The sound queues read whether the door transition has disabled sound effects from the door's phase itself as each
         // request is made (#2499); the phase's audio here chooses only the update's own audio processing.
@@ -281,7 +265,6 @@ public sealed class SuperMetroidGame
                 Pose = samus.Pose,
                 AnimationFrame = samus.AnimationFrameName,
                 AnimationFramesRemaining = samus.AnimationFrameTimer.RemainingFrames,
-                AnimatedPose = samus.AnimatedPose,
                 Position = samus.Position.Whole,
                 HeldActions = runtime.PlayerActions.Current,
                 NewlyPressedActions = runtime.PlayerActions.NewlyPressed,
@@ -314,14 +297,14 @@ public sealed class SuperMetroidGame
     /// True when the current phase's step is waiting out a frame of the display, so the next update finishes it instead
     /// of starting a new update of the phase (<see cref="DisplayFrameWaitContinuation"/>).
     /// </summary>
-    private bool PhaseIsWaitingOutDisplayFrame => Session.RunningPhase.IsWaitingOutDisplayFrame;
+    internal bool PhaseIsWaitingOutDisplayFrame => Session.RunningPhase.IsWaitingOutDisplayFrame;
 
     /// <summary>
     /// Advances the random generator once per update through the title, file selection and
     /// loading. These phases run once per update and do not run gameplay, which advances it
     /// itself. Saves keep no copy of the generator.
     /// </summary>
-    private void AdvanceMenuRandom(IGamePhase phase, PhaseGameplay gameplay)
+    internal void AdvanceMenuRandom(IGamePhase phase, PhaseGameplay gameplay)
     {
         Ensure.NotNull(phase);
         switch (phase.RandomStep)

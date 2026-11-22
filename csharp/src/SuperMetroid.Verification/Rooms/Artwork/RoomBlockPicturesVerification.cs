@@ -309,7 +309,10 @@ internal static class RoomBlockPicturesVerification
     {
         SuperMetroidRuntime runtime = LoadRoom(room);
         runtime.StepFrame(0);
-        WrittenPictureSheet sheet = (runtime.Room.Scope?.Warnings ?? throw new InvalidOperationException($"{room.Name} has no written pictures.")).WithBackground.Sheet;
+        // The room's warnings show from its tileset's written picture sheet, as its load takes it.
+        LoadedRoomAssets assets = RoomScopeOf(runtime).Assets;
+        WrittenPictureSheet sheet = assets.Pictures.Written.TryGetValue(assets.Tileset, out WrittenPictureSheet? written) ? written
+            : throw new InvalidOperationException($"{room.Name} has no written pictures.");
         ReadOnlySpan<byte> vram = runtime.ComposedVram();
         var typewriter = new EscapeTypewriterState(runtime.BossArtwork.EscapeTypewriterPresentation.Get(EscapeTypewriterMessageId.Zebes));
         // The typewriter types each glyph's picture by name (#1466); the overlay is checked against the tiles it typed.
@@ -355,7 +358,7 @@ internal static class RoomBlockPicturesVerification
     {
         SuperMetroidRuntime runtime = LoadRoom(room);
         runtime.StepFrame(0);
-        BossBodySheet sheet = global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Bosses.Artwork.BossArtworkBinding, global::SuperMetroid.Core.Enemies.BossBodies.BossBodySheets>(runtime.BossArtwork, "BodySheets").Of(owner);
+        BossBodySheet sheet = runtime.BossArtwork.Body(owner);
         BossSourceArtwork bosses = InstalledFixtures.BossArtwork;
         byte[] loaded = runtime.ComposedVram();
         // A frame pictured under a room animation's frames (Crocomire's melt states, #1513) shows those frames' characters
@@ -470,7 +473,9 @@ internal static class RoomBlockPicturesVerification
                     int expected = word.PaletteIndex * 4 + colour;
                     if (ShownRow(shownArtwork, cellY + y, transferPixels) is not ({ } shownPage, int row))
                         continue;
-                    var at = new Position16<ImagePixels>((cellX + x) % (shownPage.Size ?? throw new InvalidOperationException($"{room.Name}: an effect picture installs neither part.")).X, row);
+                    if (!shownPage.ShowsSomething(out Extent16<ImagePixels> shownSize))
+                        throw new InvalidOperationException($"{room.Name}: an effect picture installs neither part.");
+                    var at = new Position16<ImagePixels>((cellX + x) % shownSize.X, row);
                     // The message names the character's picture, which costs a lookup, so it is built only for a failing pixel.
                     if (!PaintsTwoBitInPart(shownPage, at, expected, word.PaletteIndex * 4, word.HasPriority))
                     {

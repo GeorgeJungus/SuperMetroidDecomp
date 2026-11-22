@@ -13,7 +13,7 @@ using SamusFramesBeyondAnimation = SuperMetroid.Core.Compatibility.FramesBeyondA
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Validates an installed overread document and builds the Samus overread services from it (#1474).</summary>
-internal static class SamusOverreadServicesReader
+internal static partial class SamusOverreadServicesReader
 {
     /// <summary>Every story event by its name.</summary>
     private static readonly IReadOnlyDictionary<string, StoryEvent> StoryEventsByName =
@@ -71,6 +71,8 @@ internal static class SamusOverreadServicesReader
             document.AnimationReadsPast;
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> landings =
             document.AnimationPlaceLandings;
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> delaysRead =
+            document.AnimationDelaysRead;
         IReadOnlyList<SamusPoseAnimation> animations = SamusAnimationDelayDefinitions.All;
         if (cueValueSteps.Count != animations.Count)
             throw new InvalidDataException($"Samus overread file holds cue-value steps for {cueValueSteps.Count} animations, not {animations.Count}.");
@@ -78,6 +80,8 @@ internal static class SamusOverreadServicesReader
             throw new InvalidDataException($"Samus overread file holds frames after cues for {framesAfterCues.Count} animations, not {animations.Count}.");
         if (readsPast.Count != animations.Count)
             throw new InvalidDataException($"Samus overread file holds reads past {readsPast.Count} animations, not {animations.Count}.");
+        if (delaysRead.Count != animations.Count)
+            throw new InvalidDataException($"Samus overread file holds delays read for {delaysRead.Count} animations, not {animations.Count}.");
         var animationCueValues = new Dictionary<SamusAnimationName, IReadOnlyDictionary<SamusAnimationFrame, SamusPoseAnimationStep>>();
         foreach (SamusPoseAnimation animation in animations)
         {
@@ -132,7 +136,20 @@ internal static class SamusOverreadServicesReader
         }
         if (landings.Count != places.Count)
             throw new InvalidDataException($"Samus overread file holds landings of {landings.Count} places, not {places.Count}.");
-        return new SamusFramesBeyondAnimation(animationCueValues, animationFramesAfterCues, animationReads, places);
+        var animationDelaysRead = new Dictionary<SamusAnimationName, IReadOnlyDictionary<SamusAnimationFrame, int>>();
+        foreach (SamusPoseAnimation animation in animations)
+        {
+            if (!delaysRead.TryGetValue(SamusAnimationNameKeys.Installed.Of(animation.Name), out IReadOnlyDictionary<string, int>? ticks))
+                throw new InvalidDataException($"Samus overread file has no delays read for the {animation.Name} animation.");
+            animationDelaysRead.Add(animation.Name, ticks.ToDictionary(
+                pair => animation.TryDelayAt(animation.FrameNamed(pair.Key)) is null
+                    ? animation.FrameNamed(pair.Key)
+                    : throw new InvalidDataException($"Samus overread file reads a delay at '{pair.Key}' of the {animation.Name} animation, which holds one of its own."),
+                pair => pair.Value is >= 0 and <= byte.MaxValue
+                    ? pair.Value
+                    : throw new InvalidDataException($"Samus overread file reads delay {pair.Value} at '{pair.Key}' of the {animation.Name} animation, which no byte holds.")));
+        }
+        return new SamusFramesBeyondAnimation(animationCueValues, animationFramesAfterCues, animationReads, places, animationDelaysRead);
     }
 
     /// <summary>
@@ -227,7 +244,7 @@ internal static class SamusOverreadServicesReader
     /// The overwrite names something the game does not have, names a member twice, leaves on a member it does not decide,
     /// or leaves a Zebetite count the game cannot hold.
     /// </exception>
-    private static ProgressionOverwrite? Overwrite(SamusOverreadDocument.Overwrite? overwrite) => overwrite is null
+    private static ProgressionOverwrite? Overwrite(SamusOverreadDocument.Overwrite? absent) => absent is not { } overwrite
         ? null
         : new ProgressionOverwrite(
             Decided(overwrite.Events, StoryEventsByName, "SpaceTime story event"),

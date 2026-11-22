@@ -168,9 +168,8 @@ internal static class SamusVisorColorsVerification
     {
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Pose = SamusPoseId.FacingRightNormalPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)),
-        };
+        }.InPose(SamusPoseId.FacingRightNormalPose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         AssertTrue(samus.Xray.TryBeginAndActivate(samus, SamusMovementType.Standing, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay, PowerBombExplosionActive = false, ProjectileCooldownTimer = 0, BombCounter = 0 }),
@@ -181,9 +180,7 @@ internal static class SamusVisorColorsVerification
     /// <summary>Checks that the visor colour codec rejects out-of-range colours.</summary>
     internal static void VerifySamusVisorColorsRejectMalformedDocuments(string stock)
     {
-        SamusVisorColorDocument document = JsonSerializer.Deserialize<SamusVisorColorDocument>(
-            File.ReadAllBytes(Path.Combine(stock, SamusVisorColorFile.FileName)),
-            ArtworkJson.Options)
+        SamusVisorColorDocument document = JsonSerializer.Deserialize<SamusVisorColorDocument>(File.ReadAllBytes(Path.Combine(stock, SamusVisorColorFile.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusVisorColorDocument>(ArtworkJson.Options))
             ?? throw new InvalidDataException("Stock Samus visor color document is null.");
         AssertThrows<InvalidDataException>(() => SamusVisorColorFile.Read(new MemoryStream(SamusVisorColorFile.Write(document with
         {

@@ -100,6 +100,33 @@ internal sealed class DefinitionPruner
                     taken.AddRange(defaultSection.Statements);
                 return taken;
             }
+            // A factory's creations name each definition's own creation (#2553): only the definition's entry runs.
+            case InitializerExpressionSyntax initializer when UnitScanner.IsCreate(_unit, _context.Behaviour) && initializer.Expressions.Count > 0
+                && initializer.Expressions.All(entry => entry is AssignmentExpressionSyntax { Left: ImplicitElementAccessSyntax { ArgumentList.Arguments: [_] } }):
+            {
+                DispatchConstant? definition = DispatchConstant.Of(_context.Definition);
+                var taken = new List<SyntaxNode>();
+                foreach (AssignmentExpressionSyntax entry in initializer.Expressions.Cast<AssignmentExpressionSyntax>())
+                {
+                    ExpressionSyntax key = ((ImplicitElementAccessSyntax)entry.Left).ArgumentList.Arguments[0].Expression;
+                    if (Equal(Value(key), definition) != false)
+                        taken.Add(entry.Right);
+                }
+                return taken;
+            }
+            // A factory's creations name the definitions each builds (#2554): a registrar's Spawns or Loads names the
+            // definitions its creation builds, a part offer the one part its creation builds. Under another definition the
+            // call runs only those names, never the creation, unless the creation offers that definition's own, as Mama
+            // Turtle's creation offers her babies theirs.
+            case InvocationExpressionSyntax { ArgumentList.Arguments: [var named, var creation, ..] } invocation
+                when _model.IsFactoryCode(_unit, _context.Behaviour) && CreationNames(invocation, named) is { } names:
+                return names.Any(name => Equal(name, DispatchConstant.Of(_context.Definition)) != false) || OffersOwnDefinition(creation)
+                    ? null
+                    : [invocation.Expression, named];
+            // Under a definition one of the factory's part offers builds, a block making that offer runs only the statements
+            // making it (#2554): the part is built by the creation it is offered, not by the code building whoever offers it.
+            case BlockSyntax block when _model.IsFactoryCode(_unit, _context.Behaviour) && block.Statements.Any(OffersOwnDefinition):
+                return [.. block.Statements.Where(OffersOwnDefinition)];
             case ConditionalExpressionSyntax conditional when Truth(conditional.Condition) is { } truth:
                 return [conditional.Condition, truth ? conditional.WhenTrue : conditional.WhenFalse];
             case IfStatementSyntax ifStatement when Truth(ifStatement.Condition) is { } truth:
@@ -262,7 +289,13 @@ internal sealed class DefinitionPruner
         {
             IParameterSymbol { ContainingSymbol: IMethodSymbol owner } =>
                 (owner.MethodKind == MethodKind.Constructor && InEntityChain(owner.ContainingType))
-                || UnitScanner.IsCreate(Unit.Member(owner.OriginalDefinition), _context.Behaviour),
+                || _model.IsFactoryCode(Unit.Member(owner.OriginalDefinition), _context.Behaviour)
+                // A creation in the factory's creations (#2553) is handed the factory's own slot.
+                || (owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol { AssociatedSymbol: IPropertySymbol creations } }
+                    && UnitScanner.IsCreate(Unit.Member(creations.OriginalDefinition), _context.Behaviour))
+                // So is a creation the factory hands the registrar or offers a part (#2554).
+                || (owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol creating }
+                    && _model.IsFactoryCode(Unit.Member(creating.OriginalDefinition), _context.Behaviour)),
             _ => InEntityChain(symbol!.ContainingType),
         };
     }
@@ -277,6 +310,64 @@ internal sealed class DefinitionPruner
         }
         return false;
     }
+
+    /// <summary>The registrar's creation calls, which name the definitions their creation builds.</summary>
+    private static readonly string[] RegistrarCreationCalls = ["Spawns", "Loads"];
+
+    /// <summary>The part offers, which name the one part their creation builds.</summary>
+    private static readonly string[] PartOfferCalls = ["Offer", "OfferLoaded"];
+
+    /// <summary>
+    /// The definitions <paramref name="invocation"/>, a registrar's creation call or a part offer, names in its first
+    /// argument <paramref name="named"/>, each as a constant or unknown (null); null for any other call, or one whose
+    /// definitions are no list written in place nor one constant.
+    /// </summary>
+    private IReadOnlyList<DispatchConstant?>? CreationNames(InvocationExpressionSyntax invocation, ArgumentSyntax named)
+    {
+        if (_semantic.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { ContainingType.Name: var owner, Name: var name } method || !_model.IsSource(method))
+            return null;
+        if (owner == "EnemySpeciesRegistrar" && RegistrarCreationCalls.Contains(name) && named.Expression is CollectionExpressionSyntax list)
+            return [.. list.Elements.Select(element => element is ExpressionElementSyntax { Expression: var definition } ? Value(definition) : null)];
+        if (owner == "EnemyPartOffers" && PartOfferCalls.Contains(name))
+            return [Value(named.Expression)];
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="node"/> makes a part offer naming the dispatched definition, or holds code that does.</summary>
+    private bool OffersOwnDefinition(SyntaxNode node) => OffersOwnDefinition(node, _semantic, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
+
+    /// <summary>
+    /// Whether <paramref name="node"/>, which <paramref name="semantic"/> binds, makes a part offer naming the dispatched
+    /// definition or holds code that does, a creation it names included: a creation handed on as a method group offers what
+    /// its body offers (#2554: <c>Spawns([MamaTurtle], CreateMama)</c>, whose body offers her babies theirs). Each creation
+    /// is read once (<paramref name="read"/>).
+    /// </summary>
+    private bool OffersOwnDefinition(SyntaxNode node, SemanticModel semantic, HashSet<IMethodSymbol> read)
+    {
+        foreach (SyntaxNode descendant in node.DescendantNodesAndSelf())
+        {
+            if (descendant is InvocationExpressionSyntax { ArgumentList.Arguments: [var named, _, ..] } invocation
+                && semantic.GetSymbolInfo(invocation).Symbol is IMethodSymbol { ContainingType.Name: "EnemyPartOffers", Name: var name } method
+                && _model.IsSource(method) && PartOfferCalls.Contains(name)
+                && Equal(semantic == _semantic ? Value(named.Expression) : MemberValue(semantic, named.Expression), DispatchConstant.Of(_context.Definition)) == true)
+                return true;
+            if (descendant is not ExpressionSyntax expression
+                || semantic.GetSymbolInfo(expression).Symbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary } creation
+                || !_model.IsFactoryCode(Unit.Member(creation.OriginalDefinition), _context.Behaviour)
+                || !read.Add(creation.OriginalDefinition))
+                continue;
+            foreach (SyntaxReference declaration in creation.OriginalDefinition.DeclaringSyntaxReferences)
+            {
+                if (OffersOwnDefinition(declaration.GetSyntax(), _model.ModelOf(declaration.SyntaxTree), read))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>The enum member <paramref name="expression"/>, which <paramref name="semantic"/> binds, names, or null.</summary>
+    private static DispatchConstant? MemberValue(SemanticModel semantic, ExpressionSyntax expression) =>
+        semantic.GetSymbolInfo(expression).Symbol is IFieldSymbol member ? DispatchConstant.Of(member) : null;
 
     /// <summary>Whether two constants are the same value, or null when either is unknown.</summary>
     private static bool? Equal(DispatchConstant? left, DispatchConstant? right) =>

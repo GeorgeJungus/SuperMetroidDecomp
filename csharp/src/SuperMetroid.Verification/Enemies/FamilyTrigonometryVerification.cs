@@ -88,7 +88,7 @@ internal static class FamilyTrigonometryVerification
         {
             uint initial = bullOrigins[heading / 256];
             int angle = heading % 256;
-            var bull = new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>());
+            var bull = new RoomEnemyPlace(0, new RemovedEnemyLeftovers<IEnemyEntity>());
             var bullState = new BullEnemyState(previous: null, BullAction.MovementDelay);
             for (int speed = 0; speed <= 2880; speed++)
             {
@@ -121,19 +121,21 @@ internal static class FamilyTrigonometryVerification
             // The leading saw starts the chain the second segment joins (#2452); the second segment finds the saw it
             // orbits as production places it, right after the saw.
             previous.SetSpawnParameter2(EnemyDefinitionId.Shaktool, 0);
-            previous.SetUpAsPlaced();
             segment.Bind(EnemyDefinitionId.Shaktool, segment.KeptDefinition);
             segment.SetSpawnParameter2(EnemyDefinitionId.Shaktool, 2);
-            segment.SetUpAsPlaced();
-            var segmentState = new ShaktoolSegmentState();
-            Action<RoomEnemyPlace, ShaktoolSegmentState> place = enemies.ShaktoolBehavior.PositionShaktoolAroundPreviousSegment;
+            // Both are set up in the chain the check holds (ShaktoolChainHolding), which steers the second's orbit while its
+            // own entity runs its main AI, placing it on its orbit around the saw before it; with no angular speed of its own
+            // its orbit then stays where it was.
+            ShaktoolSegmentState segmentState = enemies.HoldShaktoolChain().Segments[1].State;
+            segmentState.AngularVelocity = RotationAngle.Zero;
+            IEnemyAiFrame frame = PlacedEnemyAccess.AiFrame(RoomEnemyFrameFixtures.StandaloneSamus());
             int firstAngle = block * AnglesPerBlock;
             foreach (uint initial in origins)
             for (int angle = firstAngle; angle < firstAngle + AnglesPerBlock; angle++)
             {
                 previous.Position = new(SixteenSixteenWords.ToCoordinate(initial), SixteenSixteenWords.ToCoordinate(initial));
                 segmentState.OrbitAngle = RotationAngleConstants.FromRaw((ushort)angle);
-                place(segment, segmentState);
+                segment.RunMainAi(frame);
                 uint expectedX = unchecked(initial + (uint)EightEightOracle.ToSixteenSixteen(orbit[RotationAngleConstants.FromRaw(unchecked((ushort)angle)).ToTrigonometryAngle().RawValue + 64]));
                 uint expectedY = unchecked(initial + (uint)EightEightOracle.ToSixteenSixteen(orbit[RotationAngleConstants.FromRaw(unchecked((ushort)angle)).ToTrigonometryAngle().RawValue]));
                 if (segment.Position.X != SixteenSixteenWords.ToCoordinate(expectedX) ||

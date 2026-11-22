@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 /// <see cref="LeftBeamStartFromLastShot"/>'s, and, for a beam fired with every place held over the shot in the last place,
 /// the count that shot leaves (<see cref="BeamFiredOverLastShot"/>).
 /// </summary>
-public sealed class SamusProjectile
+public sealed partial class SamusProjectile
 {
     /// <summary>Creates the free <paramref name="place"/> of the shot pool.</summary>
     internal SamusProjectile(int place) => Place = place;
@@ -123,13 +123,9 @@ public sealed class SamusProjectile
     /// ignition speed, link place, departure angle or carried fuse that kind keeps. A beam, the Hyper Beam's shot and their
     /// explosions keep no kind state and carry their fuse; a missile's explosion keeps its missile's.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The projectile keeps an undefined ignition.</exception>
-    internal BeamFiredOverLastShot.ReplacedShot AsReplacedByBeam => Occupant switch
-    {
-        null => new BeamFiredOverLastShot.ReplacedShot.FreePlace(),
-        { KindState: { } state } => state.ReplacedByBeam,
-        { } held => new BeamFiredOverLastShot.ReplacedShot.Beam(held.BeamFuse.UpdatesLeft),
-    };
+    internal BeamFiredOverLastShot.ReplacedShot AsReplacedByBeam => Occupant is not { } held ? new BeamFiredOverLastShot.ReplacedShot.FreePlace()
+        : held.KindState is { } kind ? kind.ReplacedByBeam
+        : new BeamFiredOverLastShot.ReplacedShot.Beam(held.BeamFuse.UpdatesLeft);
 
     /// <summary>Whether a projectile holds the place with an animation to play, which marks it drawn and updated.</summary>
     public bool IsActive => Occupant is { IsAnimated: true };

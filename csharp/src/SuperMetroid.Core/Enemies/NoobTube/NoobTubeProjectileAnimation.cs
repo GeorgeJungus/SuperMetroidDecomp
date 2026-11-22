@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Enemies.NoobTube;
 /// A n00b tube piece's typed animation: the crack's or a bubble's, which start at their segments, or a glass shard's, which
 /// its spawn starts by the shard (<see cref="NoobTubeProjectileAnimations.ShardAnimations"/>, #2044).
 /// </summary>
-internal sealed class NoobTubeProjectileAnimation
+internal sealed partial class NoobTubeProjectileAnimation
     : EnemyProjectileTypedAnimation<NoobTubeProjectileSegment, NoobTubeProjectileFrame, NoobTubeProjectileCue>
 {
     /// <summary>Whether the animation shows its mirrored frames, which its owner sets as the shard's flicker reflects it.</summary>
@@ -27,7 +27,7 @@ internal sealed class NoobTubeProjectileAnimation
         NoobTubeBehavior.NoobTubeProjectileBehavior owner, Animation<NoobTubeProjectileSegment> animation, NoobTubeShardMirroring mirroring)
         : base(animation.Phases[0].Segment, animation, new PieceCues(Ensure.NotNull(owner), mirroring)) => _mirroring = mirroring;
     /// <inheritdoc/>
-    private protected override AnimationSegments<NoobTubeProjectileSegment, NoobTubeProjectileFrame, NoobTubeProjectileCue> Segments => NoobTubeProjectileAnimations.Segments;
+    private protected override IUnpausedAnimationPlay<NoobTubeProjectileSegment, NoobTubeProjectileFrame, NoobTubeProjectileCue> Segments => NoobTubeProjectileAnimations.Segments;
 
     /// <inheritdoc/>
     private protected override EnemyProjectileFrameId Present(NoobTubeProjectileFrame frame) =>
@@ -42,14 +42,14 @@ internal sealed class NoobTubeProjectileAnimation
     /// <summary>Hands each event the piece's animation raises to the tube pieces' behaviour with the animation's mirroring.</summary>
     /// <param name="owner">The tube pieces' behaviour.</param>
     /// <param name="mirroring">The animation's mirroring.</param>
-    private sealed class PieceCues(NoobTubeBehavior.NoobTubeProjectileBehavior owner, NoobTubeShardMirroring mirroring)
+    private sealed partial class PieceCues(NoobTubeBehavior.NoobTubeProjectileBehavior owner, NoobTubeShardMirroring mirroring)
         : EnemyProjectileCueRunner<NoobTubeProjectileSegment, NoobTubeProjectileCue>
     {
         /// <inheritdoc/>
-        internal override AnimationShown<NoobTubeProjectileSegment, TFrame> PlayToNextFrame<TFrame>(
-            AnimationSegments<NoobTubeProjectileSegment, TFrame, NoobTubeProjectileCue> segments, EnemyProjectileCueContext context,
+        internal override IUnpausedHidingAnimationShown<NoobTubeProjectileSegment, TFrame> PlayToNextFrame<TFrame>(
+            IUnpausedAnimationPlay<NoobTubeProjectileSegment, TFrame, NoobTubeProjectileCue> segments, EnemyProjectileCueContext context,
             ref Animation<NoobTubeProjectileSegment> animation, ref AnimationPlace place) =>
-            Ensure.NotNull(segments).PlayToNextFrame(ref animation, ref place, cue =>
+            Ensure.NotNull(segments).PlayToNextFrame(ref animation, ref place, (cue, _) =>
             {
                 owner.RunCue(context, cue, mirroring);
                 return null;

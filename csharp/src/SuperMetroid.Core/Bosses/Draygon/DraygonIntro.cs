@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>Draygon's entrance: the opening delay and its dance.</summary>
 [RoomLifetime]
-internal sealed class DraygonIntro
+internal sealed partial class DraygonIntro
 {
     /// <summary>Allocates breath bubbles, death smoke, and burial Evir sprites.</summary>
     private readonly RoomEffectActors _effectActors;
@@ -73,18 +73,10 @@ internal sealed class DraygonIntro
         // The dance moves the Evirs it spawned, in the order they spawned, each once it has waited out its start delay.
         foreach (DraygonIntroDancer dancer in state.IntroDancers)
         {
-            RoomEffectActor sprite = dancer.Sprite;
-            int step = state.IntroStage.Age - dancer.StartDelay;
-            if (step < 0 || !sprite.IsActive)
+            if (state.IntroStage.Age < dancer.StartDelay || !dancer.Sprite.IsActive)
                 continue;
 
-            if (DraygonIntroDance.HasDanced(step))
-            {
-                sprite.End();
-                continue;
-            }
-
-            sprite.Position += DraygonIntroDance.Move(step);
+            dancer.Step();
         }
 
         state.IntroStage.Count();

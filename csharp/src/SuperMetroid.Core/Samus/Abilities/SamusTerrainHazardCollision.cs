@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// top points during the input phase, before movement. Keeping both checks
 /// here prevents their similar damage values from erasing that timing distinction.
 /// </remarks>
-public static class SamusTerrainHazardCollision
+public static partial class SamusTerrainHazardCollision
 {
     /// <summary>
     /// Runs the damaging subset of Samus's inside-block detection and
@@ -40,30 +40,23 @@ public static class SamusTerrainHazardCollision
     /// <summary>Applies the solid spike reactions after a solid spike block of <paramref name="level"/> is contacted.</summary>
     /// <param name="level">The room's level, whose heavy spikes may be harmless.</param>
     /// <param name="samus">Samus, whom a damaging spike hurts.</param>
-    /// <param name="spike">The reaction the contacted spike block carries.</param>
+    /// <param name="block">The contacted spike block.</param>
     internal static void ApplySolidSpikeCollision(
         RoomLevelData level,
         SamusState samus,
-        SpikeReaction spike)
+        RoomCollisionBlock block)
     {
         if (!samus.InvincibilityTimer.IsZero)
             return;
 
-        // Every other spike-block reaction is harmless.
-        if (!SpikeHazardDefinitions.DamagingSpikeBlocks.TryGetValue(spike, out SpikeBlockBehavior behavior))
+        // Every other spike-block reaction, and a spike with no reaction, is harmless.
+        if (block.Behavior.Spike is not { } spike ||
+            !SpikeHazardDefinitions.DamagingSpikeBlocks.TryGetValue(spike, out SpikeBlockBehavior behavior))
             return;
         // Heavy spikes are harmless in a level whose heavy spikes do no damage.
         if (behavior == SpikeBlockBehavior.Heavy && !level.HeavySpikesDamage)
             return;
-        int damage = behavior switch
-        {
-            SpikeBlockBehavior.Heavy => SpikeHazardDefinitions.HeavySpikeDamage,
-            SpikeBlockBehavior.Light =>
-                SpikeHazardDefinitions.LightSpikeDamage,
-            _ => throw new InvalidOperationException($"Undefined SpikeBlockBehavior {behavior}."),
-        };
-
-        PublishDamage(samus, damage);
+        PublishDamage(samus, behavior == SpikeBlockBehavior.Light ? SpikeHazardDefinitions.LightSpikeDamage : SpikeHazardDefinitions.HeavySpikeDamage);
     }
 
     /// <summary>Tests one input-phase body sample for damaging spike-air, restoring normal-air speed selection before the invincibility and contact-damage gates.</summary>
@@ -73,7 +66,7 @@ public static class SamusTerrainHazardCollision
         Position16<RoomPixels> point)
     {
         RoomCollisionBlock block = level.GetCollisionBlockOrEdgeSolid(point.ToRoomBlock());
-        if (block.Position is null || !level.TryReachBlockStoodFor(ref block, out _))
+        if (block.Position is null || !level.TryReachBlockStoodFor(ref block))
             return;
         if (block.CollisionType != RoomCollisionType.SpikeAir ||
             block.Behavior != SpikeHazardDefinitions.DamagingSpikeAirBehavior)

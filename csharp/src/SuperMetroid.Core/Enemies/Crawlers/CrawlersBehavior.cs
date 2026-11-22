@@ -10,28 +10,43 @@ namespace SuperMetroid.Core.Enemies.Crawlers;
 
 /// <summary>The Crawlers species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed partial class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <summary>
     /// A crawler set up in its animation family that crawls by the shared crawl: Sciser, Zero and Viola each in their own,
     /// Zeela, Sova and both Zoomers in the shared family; or an orange Zoomer (#2146).
     /// </summary>
     /// <param name="registrar">The room's registry being composed.</param>
+    [field: NonSerialized]
     public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
-        Ensure.NotNull(registrar).Spawns<CrawlerSpawnSettings>([EnemyDefinitionId.Sciser], (occupant, settings, place, common) =>
-            EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Sciser, settings)));
-        registrar.Spawns<CrawlerSpawnSettings>([EnemyDefinitionId.Zero], (occupant, settings, place, common) =>
-            EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Zero, settings)));
-        registrar.Spawns<ViolaSpawnSettings>([EnemyDefinitionId.Viola], (occupant, settings, place, common) =>
-            EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Viola, OnBlockSide(settings))));
+        Ensure.NotNull(registrar).Spawns<CrawlerSpawnSettings>([EnemyDefinitionId.Sciser], CreateSciser);
+        registrar.Spawns<CrawlerSpawnSettings>([EnemyDefinitionId.Zero], CreateZero);
+        registrar.Spawns<ViolaSpawnSettings>([EnemyDefinitionId.Viola], CreateViola);
         registrar.Spawns<CrawlerSpawnSettings>(
-            [EnemyDefinitionId.Zeela, EnemyDefinitionId.Sova, EnemyDefinitionId.Zoomer, EnemyDefinitionId.ArmoredZoomer],
-            (occupant, settings, place, common) =>
-                EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Shared, settings)));
-        registrar.Spawns<OrangeZoomerSpawnSettings>([EnemyDefinitionId.OrangeZoomer], (occupant, settings, place, common) =>
-            EnemyOccupant.Running(new OrangeZoomerEntity(this, occupant, place, common, settings)));
+            [EnemyDefinitionId.Zeela, EnemyDefinitionId.Sova, EnemyDefinitionId.Zoomer, EnemyDefinitionId.ArmoredZoomer], CreateSharedCrawler);
+        registrar.Spawns<OrangeZoomerSpawnSettings>([EnemyDefinitionId.OrangeZoomer], CreateOrangeZoomer);
     }
+
+    /// <summary>A Sciser, crawling in its own animation family.</summary>
+    private EnemyOccupant CreateSciser(RoomEnemyOccupant occupant, CrawlerSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Sciser, settings));
+
+    /// <summary>A Zero, crawling in its own animation family.</summary>
+    private EnemyOccupant CreateZero(RoomEnemyOccupant occupant, CrawlerSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Zero, settings));
+
+    /// <summary>A Viola, crawling in its own animation family along the side of the block it is placed against.</summary>
+    private EnemyOccupant CreateViola(RoomEnemyOccupant occupant, ViolaSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Viola, OnBlockSide(settings)));
+
+    /// <summary>A Zeela, Sova or Zoomer, crawling in the shared animation family.</summary>
+    private EnemyOccupant CreateSharedCrawler(RoomEnemyOccupant occupant, CrawlerSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Shared, settings));
+
+    /// <summary>An orange Zoomer.</summary>
+    private EnemyOccupant CreateOrangeZoomer(RoomEnemyOccupant occupant, OrangeZoomerSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new OrangeZoomerEntity(this, occupant, place, common, settings));
 
     /// <summary>
     /// A Viola's settings as a crawler's: it starts crawling along the side of the block it is placed against, at its
@@ -56,7 +71,7 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
     /// The crawl a crawler on its surface takes: along a side wall it crawls vertically, along a floor or ceiling
     /// horizontally; its entity decides how, the orange Zoomer by its own pursuit.
     /// </summary>
-    private static CrawlerAction CrawlActionOn(CrawlerEnemyState state) => state.Surface switch
+    internal static CrawlerAction CrawlActionOn(CrawlerEnemyState state) => state.Surface switch
     {
         CrawlerSurfaceOrientation.OnLeftWall or CrawlerSurfaceOrientation.OnRightWall => CrawlerAction.CrawlingVertically,
         CrawlerSurfaceOrientation.OnCeiling or CrawlerSurfaceOrientation.OnFloor => CrawlerAction.CrawlingHorizontally,
@@ -113,7 +128,7 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <param name="crawlSpeed">The crawl speed on both axes, or none to keep <paramref name="velocity"/>.</param>
     /// <param name="velocity">The velocity kept when there is no crawl speed.</param>
     /// <returns>The reset velocity: <paramref name="velocity"/> or the crawl speed on both axes, signed by the block side.</returns>
-    private static PixelVelocity<RoomPixels> ResetCrawlerVelocities(
+    internal static PixelVelocity<RoomPixels> ResetCrawlerVelocities(
         CrawlerSurfaceOrientation blockSide, SignedEightEight? crawlSpeed, PixelVelocity<RoomPixels> velocity)
     {
         if (crawlSpeed is SignedEightEight speed)
@@ -152,6 +167,15 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
         return state;
     }
 
+    /// <summary>What <see cref="RunOrangeZoomerMain"/> does for each <see cref="CrawlerAction"/> member, each member's own arm.</summary>
+    private IdentityTable<CrawlerAction, Action<RoomEnemyPlace, SamusState, RoomLevelData, CrawlerEnemyState>> RunOrangeZoomerMainForCrawlerAction => field ??= new(new Dictionary<CrawlerAction, Action<RoomEnemyPlace, SamusState, RoomLevelData, CrawlerEnemyState>>
+    {
+        [CrawlerAction.Settling] = (place, samus, level, state) => state.Action = CrawlActionOn(state),
+        [CrawlerAction.CrawlingVertically] = (place, samus, level, state) => RunCrawlerVertical(place, state, level, samus),
+        [CrawlerAction.CrawlingHorizontally] = (place, samus, level, state) => RunCrawlerHorizontal(place, state, level, samus),
+        [CrawlerAction.Falling] = (place, samus, level, state) => RunCrawlerFalling(place, state, level),
+    });
+
     /// <summary>
     /// Runs the orange Zoomer, which crawls as the other crawlers do except that, while attached, it reverses its
     /// tangent to pursue Samus and falls off during a Super Missile wall-impact earthquake.
@@ -161,24 +185,7 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
         SamusState samus,
         RoomLevelData level)
     {
-        switch (state.Action)
-        {
-            case CrawlerAction.Settling:
-                state.Action = CrawlActionOn(state);
-                return;
-            case CrawlerAction.CrawlingVertically:
-                RunCrawlerVertical(place, state, level, samus);
-                return;
-            case CrawlerAction.CrawlingHorizontally:
-                RunCrawlerHorizontal(place, state, level, samus);
-                return;
-            case CrawlerAction.Falling:
-                RunCrawlerFalling(place, state, level);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"OrangeZoomer has no behaviour for action {state.Action}.");
-        }
+        RunOrangeZoomerMainForCrawlerAction[state.Action](place, samus, level, state);
     }
 
     /// <summary>Changes an attached orange Zoomer to falling during the Super Missile earthquake.</summary>
@@ -188,27 +195,19 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
             BeginCrawlerFall(state);
     }
 
+    /// <summary>What <see cref="RunCrawlerMain"/> does for each <see cref="CrawlerAction"/> member, each member's own arm.</summary>
+    private IdentityTable<CrawlerAction, Action<RoomEnemyPlace, RoomLevelData, CrawlerEnemyState>> RunCrawlerMainForCrawlerAction => field ??= new(new Dictionary<CrawlerAction, Action<RoomEnemyPlace, RoomLevelData, CrawlerEnemyState>>
+    {
+        [CrawlerAction.Settling] = (place, level, state) => state.Action = CrawlActionOn(state),
+        [CrawlerAction.CrawlingVertically] = (place, level, state) => RunCrawlerVertical(place, state, level, pursued: null),
+        [CrawlerAction.Falling] = (place, level, state) => RunCrawlerFalling(place, state, level),
+        [CrawlerAction.CrawlingHorizontally] = (place, level, state) => RunCrawlerHorizontal(place, state, level, pursued: null),
+    });
+
     /// <summary>Runs shared crawler main AI.</summary>
     private void RunCrawlerMain(RoomEnemyPlace place, CrawlerEnemyState state, RoomLevelData level)
     {
-        switch (state.Action)
-        {
-            case CrawlerAction.Settling:
-                state.Action = CrawlActionOn(state);
-                return;
-            case CrawlerAction.CrawlingVertically:
-                RunCrawlerVertical(place, state, level, pursued: null);
-                return;
-            case CrawlerAction.Falling:
-                RunCrawlerFalling(place, state, level);
-                return;
-            case CrawlerAction.CrawlingHorizontally:
-                RunCrawlerHorizontal(place, state, level, pursued: null);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Crawler has no behaviour for action {state.Action}.");
-        }
+        RunCrawlerMainForCrawlerAction[state.Action](place, level, state);
     }
 
     /// <summary>
@@ -327,7 +326,7 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Turns a crawler off a wall onto the floor or ceiling its vertical tangent leads to.</summary>
-    private static void SetCrawlerVerticalSurfaceAnimation(
+    internal static void SetCrawlerVerticalSurfaceAnimation(
         RoomEnemyPlace place,
         CrawlerEnemyState state)
     {
@@ -338,7 +337,7 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Turns a crawler off a floor or ceiling onto the wall its horizontal tangent leads to.</summary>
-    private static void SetCrawlerHorizontalSurfaceAnimation(
+    internal static void SetCrawlerHorizontalSurfaceAnimation(
         RoomEnemyPlace place,
         CrawlerEnemyState state)
     {
@@ -410,7 +409,6 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Runs the crawlers' surface animations (#641).</summary>
     internal static void AdvanceCrawlerTypedAnimation(RoomEnemyPlace place, CrawlerEnemyState crawlerEnemyState) =>
-        EnemyAnimationPlayback.Advance(place, crawlerEnemyState, CrawlerAnimations.Segments,
-            static (CrawlerEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => throw new InvalidOperationException($"A cue-free crawler animation raised {cue}."));
+        EnemyAnimationPlayback.AdvanceSilently(place, crawlerEnemyState, CrawlerAnimations.Segments,
+            static (CrawlerEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback);
 }

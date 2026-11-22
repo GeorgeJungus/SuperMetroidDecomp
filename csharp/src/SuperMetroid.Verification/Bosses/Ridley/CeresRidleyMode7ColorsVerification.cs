@@ -43,9 +43,7 @@ internal static class CeresRidleyMode7ColorsVerification
         }
 
         CeresRidleyMode7ColorDocument document =
-            JsonSerializer.Deserialize<CeresRidleyMode7ColorDocument>(
-                File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyFloorColorFormat.FileName)),
-                ArtworkJson.Options)
+            JsonSerializer.Deserialize<CeresRidleyMode7ColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyFloorColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorDocument>(ArtworkJson.Options))
             ?? throw new InvalidDataException("Stock Ceres Mode-7 colors are null.");
         var enemies = SuperMetroid.Verification.Harness.EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(),
             SuperMetroid.Core.World.RoomEnemyCompatibilityFixtures.ForNewRoom());
@@ -56,9 +54,9 @@ internal static class CeresRidleyMode7ColorsVerification
         CeresEscape escape = enemies.CeresEscape;
         Action<FloorZoom> select = escape.ShowFloorZoom;
         var visited = new HashSet<int>();
-        for (int index = 0; index < CeresRidleyGetawayCurve.Duration; index++)
+        for (int index = 0; index < CeresRidleyGetawayCurve.Steps.Count; index++)
         {
-            FloorZoom zoom = CeresRidleyGetawayCurve.ZoomAt(index);
+            FloorZoom zoom = CeresRidleyGetawayCurve.Steps[index].Zoom;
             int row = LittleEndianBytes.HighByte(zoom.TwoHundredFiftySixths);
             visited.Add(row);
             select(zoom);

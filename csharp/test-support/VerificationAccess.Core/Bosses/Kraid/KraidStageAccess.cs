@@ -109,7 +109,12 @@ internal static class KraidStageAccess
                 if (state.BodyState.Run is KraidStageRun.Risen risen)
                     risen.Head.Playback = value ?? throw new InvalidOperationException("A risen Kraid's head always plays an animation.");
                 else if (value is { } playback)
-                    namedHeads.AddOrUpdate(state.BodyState, new KraidRisenHead(playback));
+                {
+                    // His rise's last update makes his head selecting the roar; the named animation stands in its place.
+                    KraidRisenHead named = KraidRisenHead.SelectingRoar();
+                    named.Playback = playback;
+                    namedHeads.AddOrUpdate(state.BodyState, named);
+                }
                 else
                     namedHeads.Remove(state.BodyState);
             }
@@ -119,6 +124,28 @@ internal static class KraidStageAccess
         /// <exception cref="InvalidOperationException">He has not risen.</exception>
         internal KraidRisenHead RisenHead => state.BodyState.Run is KraidStageRun.Risen risen ? risen.Head
             : throw new InvalidOperationException($"Kraid's body is {state.BodyState.Run.GetType().Name}, which holds no head animation.");
+    }
+
+    /// <summary>The head's animation as a check plays it on the head the check's Kraid plays.</summary>
+    /// <param name="head">Kraid's head.</param>
+    extension(KraidHead head)
+    {
+        /// <summary>
+        /// Plays the head on to its next pose as the update its hold runs out on plays it
+        /// (<see cref="KraidHead.AdvanceKraidHeadAnimationToItsEnd"/>): on the head he holds once risen, or the one the check
+        /// named before. Whether it showed a pose, holding it for its duration, or reached its segment's end and holds there.
+        /// </summary>
+        /// <param name="state">Kraid's state, whose head's hold runs out on this update.</param>
+        internal KraidHeadAnimationResult PlayToNextPose(KraidEnemyState state)
+        {
+            KraidRisenHead played = HeadFor(state.BodyState);
+            if (state.BodyState.Run is not KraidStageRun.Risen)
+                namedHeads.AddOrUpdate(state.BodyState, played);
+            state.HeadHold.LastFor(1);
+            return head.AdvanceKraidHeadAnimationToItsEnd(state, played)
+                ? KraidHeadAnimationResult.AnimationEnded
+                : KraidHeadAnimationResult.PoseShown;
+        }
     }
 
     /// <summary>The head a stage after his rise starts with.</summary>
@@ -131,16 +158,4 @@ internal static class KraidStageAccess
     private static InvalidOperationException NotIn(KraidBodyState body, KraidBodyStage stage) =>
         new($"Kraid's body is {body.Run.GetType().Name}, not {stage}.");
 
-    /// <summary>The stages' phase runs a check drives with the stage the body is in.</summary>
-    /// <param name="rise">His rise.</param>
-    extension(KraidRise rise)
-    {
-        /// <summary>Runs his growth's phase in the growth he is in.</summary>
-        internal void RunKraidGrowthPhase(Enemies.RoomEnemyPlace body, KraidEnemyState state) =>
-            rise.RunKraidGrowthPhase(body, state, (KraidStageRun.Growing)state.BodyState.Run);
-
-        /// <summary>Runs his rise's phase in the rise he is in.</summary>
-        internal void RunKraidRisePhase(Enemies.RoomEnemyPlace body, KraidEnemyState state, Samus.SamusState samus) =>
-            rise.RunKraidRisePhase(body, state, (KraidStageRun.Rising)state.BodyState.Run, samus);
-    }
 }

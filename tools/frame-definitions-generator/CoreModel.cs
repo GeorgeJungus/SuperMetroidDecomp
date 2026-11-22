@@ -56,6 +56,18 @@ internal sealed class CoreModel
     private readonly HashSet<INamedTypeSymbol> _families = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<INamedTypeSymbol, Behaviour> _behaviours = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> _creationContexts = new(SymbolEqualityComparer.Default);
+
+    /// <summary>For each type, the static methods of its own that construct it: the factories its callers build it through.</summary>
+    private readonly Dictionary<INamedTypeSymbol, HashSet<IMethodSymbol>> _selfFactories = new(SymbolEqualityComparer.Default);
+    /// <summary>
+    /// For each type the species composition constructs, the types whose construction there it is handed to, each
+    /// construction's own receivers in turn; null once one construction of it is handed anywhere else (a member of the
+    /// composition, a call, a conditional), which leaves it the composition's shared code.
+    /// </summary>
+    private readonly Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>?> _compositionHandoffs = new(SymbolEqualityComparer.Default);
+
+    /// <summary>The attribute marking the one composition that builds the room's species and hands each its collaborators.</summary>
+    private readonly INamedTypeSymbol _speciesComposition;
     private readonly Dictionary<INamedTypeSymbol, IReadOnlySet<INamedTypeSymbol>?> _owners = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<ISymbol, List<ISymbol>> _dispatch = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IFieldSymbol, INamedTypeSymbol> _starts = new(SymbolEqualityComparer.Default);
@@ -89,12 +101,15 @@ internal sealed class CoreModel
         SpawnedObjectOwner = SingleType("SpawnedObjectOwner");
         RoomEnemyPlace = SingleType("RoomEnemyPlace");
         RoomEnemyOccupant = SingleType("RoomEnemyOccupant");
-        AnimationSegments = SingleType("AnimationSegments", arity: 3);
+        EnemyOccupant = SingleType("EnemyOccupant");
+        AnimationSegmentPlay = SingleType("AnimationSegmentPlay", arity: 5);
+        IdentityTable = SingleType("IdentityTable", arity: 2);
         _entity = SingleType("IEnemyEntity");
         INamedTypeSymbol factory = SingleType("IEnemyEntityFactory");
         INamedTypeSymbol timelineAnimation = SingleType("EnemyProjectileTimelineAnimation", arity: 3);
         TimelineAnimation = timelineAnimation;
         _projectileBehaviour = SingleType("EnemyProjectileBehavior");
+        _speciesComposition = SingleType("SpeciesCompositionAttribute");
         foreach (string name in TableNames)
             _tables.Add(SingleType(name));
         foreach (string name in MemberSpawnerTypeNames)
@@ -115,13 +130,19 @@ internal sealed class CoreModel
         }
         Behaviours = [.. _behaviours.Values.OrderBy(b => b.Path, StringComparer.Ordinal)];
         CheckDistinct();
-        foreach (SyntaxTree tree in Compilation.SyntaxTrees)
+        foreach (SyntaxTree tree in AuthoredTrees)
             ReadTree(tree);
         BuildDispatch();
     }
 
     /// <summary>The Core compilation.</summary>
     public Compilation Compilation { get; }
+
+    /// <summary>
+    /// The compilation's trees the game's authors wrote: not the members the compiler writes for debugger states (#2602),
+    /// whose restore constructors and registrations make no frame.
+    /// </summary>
+    public IEnumerable<SyntaxTree> AuthoredTrees => Compilation.SyntaxTrees.Where(tree => !tree.FilePath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The Core project directory.</summary>
     public string Directory { get; }
@@ -171,8 +192,46 @@ internal sealed class CoreModel
     /// <summary>The enemy holding a place, which carries its definition (#2558).</summary>
     public INamedTypeSymbol RoomEnemyOccupant { get; }
 
-    /// <summary>The segments a family's typed animations declare, each segment's beats showing frames and raising cues.</summary>
-    public INamedTypeSymbol AnimationSegments { get; }
+    /// <summary>What an enemy's creation builds for its place: its entity and the setup and main AI it runs.</summary>
+    public INamedTypeSymbol EnemyOccupant { get; }
+
+    /// <summary>
+    /// Whether <paramref name="unit"/> is <paramref name="behaviour"/>'s factory code: its entity factory
+    /// (<see cref="UnitScanner.IsCreate"/>), or one of the creations that factory hands the registrar or offers a part, each a
+    /// named method building one enemy from its occupant and place (#2554: <c>Spawns([EtecoonEscape], CreateEtecoon)</c>,
+    /// <c>Offer(BabyTurtle, new FamilyJoining(...).CreateBaby)</c>), declared by the behaviour or a type nested in it. A
+    /// creation is dispatch code: it runs for the definitions the registrar call or the offer handing it names, and the
+    /// entity it constructs is theirs.
+    /// </summary>
+    public bool IsFactoryCode(Unit unit, Behaviour behaviour) => UnitScanner.IsCreate(unit, behaviour) || IsCreation(unit, behaviour);
+
+    /// <summary>Whether <paramref name="unit"/> is a creation of <paramref name="behaviour"/> (see <see cref="IsFactoryCode"/>).</summary>
+    private bool IsCreation(Unit unit, Behaviour behaviour)
+    {
+        if (unit is not { Kind: UnitKind.Member, Symbol: IMethodSymbol { MethodKind: MethodKind.Ordinary } method }
+            || !SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, EnemyOccupant)
+            || !method.Parameters.Any(parameter => SymbolEqualityComparer.Default.Equals(parameter.Type.OriginalDefinition, RoomEnemyOccupant))
+            || !method.Parameters.Any(parameter => SymbolEqualityComparer.Default.Equals(parameter.Type.OriginalDefinition, RoomEnemyPlace)))
+            return false;
+        for (INamedTypeSymbol? type = method.ContainingType; type is not null; type = type.ContainingType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, behaviour.Type))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The play of the segments a family's typed animations declare, each segment's beats showing frames and raising cues: the
+    /// base of a pausing family's and an unpausing family's segments alike (#2553).
+    /// </summary>
+    public INamedTypeSymbol AnimationSegmentPlay { get; }
+
+    /// <summary>The table holding a value for every member of an identity, which Core dispatches through (#2553).</summary>
+    public INamedTypeSymbol IdentityTable { get; }
+
+    /// <summary>Whether <paramref name="type"/> is a family's segments: a pausing or an unpausing family's (#2553).</summary>
+    public bool IsAnimationSegmentsType(INamedTypeSymbol type) => DerivesFrom(type, AnimationSegmentPlay);
 
     /// <summary>
     /// The base every projectile program family derives from (#1600), whose type arguments are its segment, frame and event
@@ -210,10 +269,15 @@ internal sealed class CoreModel
     /// <summary>Whether <paramref name="member"/> is a property or field holding a family's segments: an <c>AnimationSegments</c>.</summary>
     private bool IsAnimationSegments(ISymbol member) =>
         (member switch { IPropertySymbol property => property.Type, IFieldSymbol field => field.Type, _ => null })
-            is INamedTypeSymbol type && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, AnimationSegments);
+            is INamedTypeSymbol type && IsAnimationSegmentsType(type);
 
     /// <summary>The programs motion handlers restart only the objects of some kinds in, read once (#1854, #1843).</summary>
     public KindRestarts KindRestarts => _kindRestarts ??= new KindRestarts(this);
+
+    /// <summary>Core's dispatch through identity tables, each entry running only for its key (#2553).</summary>
+    public IdentityTableDispatch Dispatch => _tableDispatch ??= new IdentityTableDispatch(this);
+
+    private IdentityTableDispatch? _tableDispatch;
 
     private KindRestarts? _kindRestarts;
 
@@ -421,7 +485,7 @@ internal sealed class CoreModel
             return known;
         bool constructor = definition.MethodKind == MethodKind.Constructor;
         var sites = new List<CallSite>();
-        foreach (SyntaxTree tree in Compilation.SyntaxTrees)
+        foreach (SyntaxTree tree in AuthoredTrees)
         {
             SemanticModel? semantic = null;
             foreach (SyntaxNode node in tree.GetRoot().DescendantNodes())
@@ -469,6 +533,8 @@ internal sealed class CoreModel
     /// </summary>
     private Unit? CallerOf(SemanticModel semantic, SyntaxNode node)
     {
+        if (node is ExpressionSyntax expression && ConstructedMember(semantic, expression) is { } constructed)
+            return Unit.Member(constructed);
         foreach (SyntaxNode ancestor in node.Ancestors())
         {
             ISymbol? declared = ancestor switch
@@ -507,7 +573,7 @@ internal sealed class CoreModel
             return known;
         var parameters = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
         var pending = new Queue<IParameterSymbol>();
-        foreach (IMethodSymbol constructor in family.OriginalDefinition.InstanceConstructors)
+        foreach (IMethodSymbol constructor in GameConstructors.Of(family.OriginalDefinition))
         {
             if (ProgramParameterOf(constructor, family) is { } program)
                 Pass(constructor, program);
@@ -732,6 +798,55 @@ internal sealed class CoreModel
         return IsSource(definition) ? definition : null;
     }
 
+    /// <summary>
+    /// The member of its own type a constructor assigns <paramref name="creation"/>, a projectile behaviour's construction,
+    /// to straight away (<c>Spark = new(…)</c>, an instance field or data property of the constructor's type), or null
+    /// (#2554). Such a construction is the member's code, as a getter building the behaviour on first read was: the code
+    /// reading the member spawns with it and reaches it, and the constructor, which code outside the member's readers runs
+    /// (a combat component the shared enemy composition builds), does not.
+    /// </summary>
+    public ISymbol? ConstructedMember(SemanticModel semantic, ExpressionSyntax creation)
+    {
+        if (creation is not BaseObjectCreationExpressionSyntax
+            || creation.Parent is not AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment
+            || assignment.Right != creation || assignment.Parent is not ExpressionStatementSyntax
+            || creation.FirstAncestorOrSelf<ConstructorDeclarationSyntax>() is not { } constructorDeclaration
+            || creation.Ancestors().TakeWhile(ancestor => ancestor != constructorDeclaration).Any(ancestor => ancestor is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+            || semantic.GetDeclaredSymbol(constructorDeclaration) is not { IsStatic: false } constructor
+            || semantic.GetSymbolInfo(creation).Symbol is not IMethodSymbol { ContainingType: var created } || !IsProjectileBehaviour(created))
+        {
+            return null;
+        }
+        ISymbol? member = semantic.GetSymbolInfo(assignment.Left).Symbol switch
+        {
+            IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field when IsSource(field) => field.OriginalDefinition,
+            IPropertySymbol { IsStatic: false } property when NormalizeProperty(property) is { } normalized && IsDataProperty(normalized) => normalized,
+            _ => null,
+        };
+        return member is not null && SymbolEqualityComparer.Default.Equals(member.ContainingType.OriginalDefinition, constructor.ContainingType.OriginalDefinition)
+            ? member
+            : null;
+    }
+
+    /// <summary>The constructions <paramref name="member"/>'s type's constructors assign straight to it (<see cref="ConstructedMember"/>).</summary>
+    public IEnumerable<ExpressionSyntax> ConstructionsAssignedTo(ISymbol member)
+    {
+        foreach (IMethodSymbol constructor in GameConstructors.Of(member.ContainingType))
+        {
+            foreach (SyntaxReference reference in constructor.DeclaringSyntaxReferences.Where(reference => !GameConstructors.IsCompilerWritten(reference)))
+            {
+                if (reference.GetSyntax() is not ConstructorDeclarationSyntax declaration)
+                    continue;
+                SemanticModel semantic = ModelOf(declaration.SyntaxTree);
+                foreach (BaseObjectCreationExpressionSyntax creation in declaration.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
+                {
+                    if (SymbolEqualityComparer.Default.Equals(ConstructedMember(semantic, creation), member))
+                        yield return creation;
+                }
+            }
+        }
+    }
+
     /// <summary>Whether <paramref name="property"/> is data: an auto-property or one with an initializer.</summary>
     public static bool IsDataProperty(IPropertySymbol property) =>
         property.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).OfType<PropertyDeclarationSyntax>().Any(declaration =>
@@ -846,21 +961,78 @@ internal sealed class CoreModel
         return false;
     }
 
+    /// <summary>Registrar calls that name the definitions a species creates (<c>EnemySpeciesRegistrar</c>).</summary>
+    private static readonly string[] RegistrarCreations = ["Spawns", "Loads", "Joins"];
+
+    /// <summary>
+    /// The collection expressions naming the definitions <paramref name="type"/> creates: its Definitions property's
+    /// initializer, or the definition lists its OfferCreations hands the registrar, each written in place or held by a
+    /// property or field initialized with one.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The type names its definitions neither way, or in a form this generator cannot read.</exception>
+    private List<CollectionExpressionSyntax> DefinitionCollections(INamedTypeSymbol type)
+    {
+        var declared = type.GetMembers("Definitions").OfType<IPropertySymbol>().Where(p => !p.IsStatic).ToList();
+        var collections = new List<CollectionExpressionSyntax>();
+        // A species that declares its own definitions may still hand the registrar the parts that join them (Joins).
+        if (declared is [{ DeclaringSyntaxReferences: [var reference] }])
+        {
+            collections.Add(reference.GetSyntax() is PropertyDeclarationSyntax { Initializer.Value: CollectionExpressionSyntax collection }
+                ? collection
+                : throw new InvalidDataException($"{type.ToDisplayString()}.Definitions is not initialized with a collection expression."));
+        }
+        foreach (IMethodSymbol offer in type.GetMembers("OfferCreations").OfType<IMethodSymbol>())
+        {
+            foreach (SyntaxReference syntax in offer.DeclaringSyntaxReferences)
+            {
+                SemanticModel model = ModelOf(syntax.SyntaxTree);
+                foreach (InvocationExpressionSyntax call in syntax.GetSyntax().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    string? called = call.Expression switch
+                    {
+                        MemberAccessExpressionSyntax { Name.Identifier.Text: var name } => name,
+                        _ => null,
+                    };
+                    if (called is null || !RegistrarCreations.Contains(called) || call.ArgumentList.Arguments.Count == 0)
+                        continue;
+                    // The species' own Definitions, handed on, are already read.
+                    if (declared is [var own] && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(call.ArgumentList.Arguments[0].Expression).Symbol, own))
+                        continue;
+                    collections.Add(DefinitionList(model, call.ArgumentList.Arguments[0].Expression, type));
+                }
+            }
+        }
+        return collections.Count != 0
+            ? collections
+            : throw new InvalidDataException($"{type.ToDisplayString()} creates enemies but names its definitions neither in a Definitions property nor in its OfferCreations.");
+    }
+
+    /// <summary>The collection expression <paramref name="argument"/> is, or the one the property or field it names is initialized with.</summary>
+    /// <exception cref="InvalidDataException">The argument is neither.</exception>
+    private static CollectionExpressionSyntax DefinitionList(SemanticModel model, ExpressionSyntax argument, INamedTypeSymbol type)
+    {
+        if (argument is CollectionExpressionSyntax collection)
+            return collection;
+        SyntaxNode? declaration = model.GetSymbolInfo(argument).Symbol?.DeclaringSyntaxReferences is [var held] ? held.GetSyntax() : null;
+        return declaration switch
+        {
+            PropertyDeclarationSyntax { Initializer.Value: CollectionExpressionSyntax initializer } => initializer,
+            VariableDeclaratorSyntax { Initializer.Value: CollectionExpressionSyntax initializer } => initializer,
+            _ => throw new InvalidDataException($"{type.ToDisplayString()}.OfferCreations hands the registrar definitions this generator cannot read: {argument}"),
+        };
+    }
+
     /// <summary>Reads the definitions <paramref name="type"/> declares, directly or through a parts table's keys.</summary>
     private Behaviour ReadBehaviour(INamedTypeSymbol type)
     {
-        var declared = type.GetMembers("Definitions").OfType<IPropertySymbol>().Where(p => !p.IsStatic).ToList();
-        if (declared is not [{ DeclaringSyntaxReferences: [var reference] }])
-            throw new InvalidDataException($"{type.ToDisplayString()} creates enemies but does not declare one Definitions property.");
-        if (reference.GetSyntax() is not PropertyDeclarationSyntax { Initializer.Value: CollectionExpressionSyntax collection })
-            throw new InvalidDataException($"{type.ToDisplayString()}.Definitions is not initialized with a collection expression.");
-        SemanticModel model = ModelOf(collection.SyntaxTree);
+        List<CollectionExpressionSyntax> collections = DefinitionCollections(type);
         var names = new List<string>();
         var parts = new Dictionary<string, IFieldSymbol>(StringComparer.Ordinal);
         var entries = new Dictionary<string, ExpressionSyntax>(StringComparer.Ordinal);
         ISymbol? partsTable = null;
-        foreach (CollectionElementSyntax element in collection.Elements)
+        foreach (CollectionElementSyntax element in collections.SelectMany(collection => collection.Elements))
         {
+            SemanticModel model = ModelOf(element.SyntaxTree);
             switch (element)
             {
                 case ExpressionElementSyntax { Expression: var expression }:
@@ -869,7 +1041,7 @@ internal sealed class CoreModel
                 case SpreadElementSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "Keys", Expression: var table } }:
                     ISymbol? tableSymbol = model.GetSymbolInfo(table).Symbol;
                     if (partsTable is not null)
-                        throw new InvalidDataException($"{type.ToDisplayString()}.Definitions spreads more than one parts table.");
+                        throw new InvalidDataException($"{type.ToDisplayString()}.Creations spreads more than one parts table.");
                     partsTable = tableSymbol?.OriginalDefinition;
                     foreach ((string key, IFieldSymbol? part, ExpressionSyntax value) in PartsTableKeys(tableSymbol, type))
                     {
@@ -880,13 +1052,13 @@ internal sealed class CoreModel
                     }
                     break;
                 default:
-                    throw new InvalidDataException($"{type.ToDisplayString()}.Definitions has an element this generator cannot read: {element}");
+                    throw new InvalidDataException($"{type.ToDisplayString()}.Creations has an element this generator cannot read: {element}");
             }
         }
         if (names.Count == 0)
             throw new InvalidDataException($"{type.ToDisplayString()} declares no definitions.");
         string family = Regex.Replace(type.Name, "(Behavior|Factory)$", "");
-        return new Behaviour(type, family, RelativePath(collection.SyntaxTree), names, partsTable, parts, entries);
+        return new Behaviour(type, family, RelativePath(collections[0].SyntaxTree), names, partsTable, parts, entries);
     }
 
     /// <summary>The EnemyDefinitionId member <paramref name="expression"/> names.</summary>
@@ -965,12 +1137,114 @@ internal sealed class CoreModel
                     if (!_creationContexts.TryGetValue(key2, out List<INamedTypeSymbol>? contexts))
                         _creationContexts.Add(key2, contexts = []);
                     contexts.Add(contextType.OriginalDefinition);
+                    if (SymbolEqualityComparer.Default.Equals(contextType.OriginalDefinition, key2)
+                        && node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is { } factory
+                        && model.GetDeclaredSymbol(factory) is { IsStatic: true } factoryMethod)
+                    {
+                        if (!_selfFactories.TryGetValue(key2, out HashSet<IMethodSymbol>? factories))
+                            _selfFactories.Add(key2, factories = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
+                        factories.Add(factoryMethod.OriginalDefinition);
+                    }
+                    if (IsSpeciesComposition(contextType))
+                        RecordCompositionHandoff(model, creation, key2);
                     // A family constructed in code, not by a typed-start entry its kind names, must be spawned by some code.
                     if (_families.Contains(key2) && !node.Ancestors().Any(_startEntries.Contains))
                         _constructedFamilies.Add(key2);
                     break;
             }
         }
+    }
+
+    /// <summary>Whether <paramref name="type"/> is the species composition (<c>[SpeciesComposition]</c>).</summary>
+    private bool IsSpeciesComposition(INamedTypeSymbol type) =>
+        type.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, _speciesComposition));
+
+    /// <summary>
+    /// Records whom the species composition hands its construction of <paramref name="created"/> to (#2554): a
+    /// construction held in a local is handed to every construction the local is an argument or initializer value of; any
+    /// other construction to the construction it is itself an argument or initializer value of. A construction handed
+    /// anywhere else leaves <paramref name="created"/> the composition's shared code.
+    /// </summary>
+    private void RecordCompositionHandoff(SemanticModel model, BaseObjectCreationExpressionSyntax creation, INamedTypeSymbol created)
+    {
+        List<INamedTypeSymbol>? receivers = CompositionReceivers(model, creation);
+        if (!_compositionHandoffs.TryGetValue(created, out List<INamedTypeSymbol>? known))
+            _compositionHandoffs.Add(created, receivers);
+        else if (known is not null)
+        {
+            if (receivers is null)
+                _compositionHandoffs[created] = null;
+            else
+                known.AddRange(receivers);
+        }
+    }
+
+    /// <summary>The constructions the composition hands <paramref name="creation"/> to, or null when it hands it elsewhere too.</summary>
+    private List<INamedTypeSymbol>? CompositionReceivers(SemanticModel model, BaseObjectCreationExpressionSyntax creation)
+    {
+        if (creation.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }
+            && model.GetDeclaredSymbol(declarator) is ILocalSymbol local)
+        {
+            BlockSyntax scope = declarator.FirstAncestorOrSelf<BlockSyntax>()
+                ?? throw new InvalidDataException($"{RelativePath(creation.SyntaxTree)}: local {local.Name} is declared outside a block.");
+            var receivers = new List<INamedTypeSymbol>();
+            foreach (IdentifierNameSyntax use in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+            {
+                if (use.Identifier.ValueText != local.Name || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(use).Symbol, local))
+                    continue;
+                if (ReceivingConstruction(model, use) is not { } receiver)
+                    return null;
+                receivers.Add(receiver);
+            }
+            return receivers.Count == 0 ? null : receivers;
+        }
+        return ReceivingConstruction(model, creation) is { } direct ? [direct] : null;
+    }
+
+    /// <summary>
+    /// The type whose construction takes <paramref name="value"/> as an argument or as an initializer's value; null for a
+    /// value used any other way.
+    /// </summary>
+    private INamedTypeSymbol? ReceivingConstruction(SemanticModel model, ExpressionSyntax value)
+    {
+        BaseObjectCreationExpressionSyntax? receiver = value.Parent switch
+        {
+            ArgumentSyntax { Parent: ArgumentListSyntax { Parent: BaseObjectCreationExpressionSyntax construction } } => construction,
+            AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax { Parent: BaseObjectCreationExpressionSyntax construction } } assignment
+                when assignment.Right == value => construction,
+            _ => null,
+        };
+        return receiver is not null && model.GetSymbolInfo(receiver).Symbol is IMethodSymbol { ContainingType: { } received } && IsSource(received)
+            ? received.OriginalDefinition
+            : null;
+    }
+
+    /// <summary>
+    /// The one behaviour whose code <paramref name="type"/> is because the species composition, its only constructor,
+    /// hands every construction of it only to that behaviour's code (#2554: Phantoon's combat and Kraid's encounter access,
+    /// projectiles and combat, which the composition builds and passes in as it builds Crocomire's access); null otherwise.
+    /// It is that behaviour's code as it was while the behaviour constructed it itself.
+    /// </summary>
+    private INamedTypeSymbol? CompositionHandedOwner(INamedTypeSymbol type)
+    {
+        if (!_creationContexts.TryGetValue(type, out List<INamedTypeSymbol>? sites) || sites.Count == 0
+            || !sites.All(IsSpeciesComposition)
+            || !_compositionHandoffs.TryGetValue(type, out List<INamedTypeSymbol>? receivers) || receivers is not { Count: > 0 })
+            return null;
+        _owners.Add(type, Resolving);
+        var owners = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        bool resolved = true;
+        foreach (INamedTypeSymbol receiver in receivers)
+        {
+            if (ResolveOwners(receiver) is not { Count: > 0 } receiverOwners || ReferenceEquals(receiverOwners, Resolving))
+            {
+                resolved = false;
+                break;
+            }
+            owners.UnionWith(receiverOwners);
+        }
+        _owners.Remove(type);
+        return resolved && owners.Count == 1 ? owners.First() : null;
     }
 
     /// <summary>Records a typed-start entry: <paramref name="kind"/> starts the family its lambda constructs.</summary>
@@ -1003,11 +1277,36 @@ internal sealed class CoreModel
             _owners.Add(type, own);
             return own;
         }
+        if (SpeciesOwners(type) is { } placing)
+        {
+            _owners.Add(type, placing);
+            return placing;
+        }
+        if (CompositionHandedOwner(type) is { } handedOwner)
+        {
+            var handed = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default) { handedOwner };
+            _owners.Add(type, handed);
+            return handed;
+        }
         var contexts = new List<INamedTypeSymbol>();
         if (_creationContexts.TryGetValue(type, out List<INamedTypeSymbol>? sites))
             contexts.AddRange(sites);
         if (type.ContainingType is { } container)
             contexts.Add(container.OriginalDefinition);
+        // A type its own static factory builds (#2554: an entity's SetUp running its species' setup and constructing it) is
+        // built where that factory is called: its callers' code is the code constructing it, as the behaviour constructing
+        // the entity directly was. A call outside every member is shared code.
+        bool calledOutsideMembers = false;
+        foreach (IMethodSymbol factory in _selfFactories.GetValueOrDefault(type) ?? [])
+        {
+            foreach (CallSite site in CallSites(factory))
+            {
+                if (site.Caller is { } caller)
+                    contexts.Add(caller.Type.OriginalDefinition);
+                else
+                    calledOutsideMembers = true;
+            }
+        }
         _owners.Add(type, Resolving);
         // A base never constructed itself, outside every type, whose derived types are all one behaviour's code is that
         // behaviour's code split across types (#2146: CrocomireEntity under the body's and the tongue's entities), as a
@@ -1017,6 +1316,17 @@ internal sealed class CoreModel
             var single = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default) { derivedOwner };
             _owners[type] = single;
             return single;
+        }
+        // An entity base of one species family, whose derived entities, all in its own namespace, are all behaviours' code,
+        // is theirs (#2554: RidleyEntity under Norfair Ridley's entity and Ceres Ridley's, each placed by a factory of its
+        // own): dispatch into it is the engine running whichever enemy holds the place, never another behaviour's code. A
+        // base every family's entities derive from, as the common participation, stays shared.
+        if (contexts.Count == 0 && IsEntityType(type) && DerivedTypes.TryGetValue(type, out List<INamedTypeSymbol>? family)
+            && family.All(derivedType => SymbolEqualityComparer.Default.Equals(derivedType.ContainingNamespace, type.ContainingNamespace))
+            && DerivedOwners(type) is { } derivedOwners)
+        {
+            _owners[type] = derivedOwners;
+            return derivedOwners;
         }
         HashSet<INamedTypeSymbol>? owners = new(SymbolEqualityComparer.Default);
         bool contributed = false;
@@ -1035,7 +1345,7 @@ internal sealed class CoreModel
             owners.UnionWith(contextOwners);
             contributed = true;
         }
-        IReadOnlySet<INamedTypeSymbol>? result = owners is not null && contributed ? owners : null;
+        IReadOnlySet<INamedTypeSymbol>? result = owners is not null && contributed && !calledOutsideMembers ? owners : null;
         _owners[type] = result;
         return result;
     }
@@ -1046,20 +1356,7 @@ internal sealed class CoreModel
     /// </summary>
     private INamedTypeSymbol? SingleDerivedOwner(INamedTypeSymbol type)
     {
-        if (_derived is null)
-        {
-            _derived = new Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
-            foreach (INamedTypeSymbol candidate in Types)
-            {
-                if (candidate.BaseType is { } baseType && IsSource(baseType.OriginalDefinition))
-                {
-                    if (!_derived.TryGetValue(baseType.OriginalDefinition, out List<INamedTypeSymbol>? derived))
-                        _derived.Add(baseType.OriginalDefinition, derived = []);
-                    derived.Add(candidate.OriginalDefinition);
-                }
-            }
-        }
-        if (!_derived.TryGetValue(type, out List<INamedTypeSymbol>? derivedTypes))
+        if (!DerivedTypes.TryGetValue(type, out List<INamedTypeSymbol>? derivedTypes))
             return null;
         INamedTypeSymbol? owner = null;
         foreach (INamedTypeSymbol derivedType in derivedTypes)
@@ -1076,7 +1373,95 @@ internal sealed class CoreModel
     }
 
     /// <summary>Every Core type deriving directly from each Core class, built on first use.</summary>
+    private Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> DerivedTypes
+    {
+        get
+        {
+            if (_derived is null)
+            {
+                _derived = new Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
+                foreach (INamedTypeSymbol candidate in Types)
+                {
+                    if (candidate.BaseType is { } baseType && IsSource(baseType.OriginalDefinition))
+                    {
+                        if (!_derived.TryGetValue(baseType.OriginalDefinition, out List<INamedTypeSymbol>? derived))
+                            _derived.Add(baseType.OriginalDefinition, derived = []);
+                        derived.Add(candidate.OriginalDefinition);
+                    }
+                }
+            }
+            return _derived;
+        }
+    }
+
+    /// <summary>Every Core type deriving directly from each Core class (<see cref="DerivedTypes"/>), once built.</summary>
     private Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>? _derived;
+
+    /// <summary>
+    /// The behaviours whose code the types deriving directly from <paramref name="type"/> are, together; null when no type
+    /// derives from it, or one is shared code or still being resolved.
+    /// </summary>
+    private HashSet<INamedTypeSymbol>? DerivedOwners(INamedTypeSymbol type)
+    {
+        if (!DerivedTypes.TryGetValue(type, out List<INamedTypeSymbol>? derivedTypes))
+            return null;
+        var owners = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (INamedTypeSymbol derivedType in derivedTypes)
+        {
+            // The marker of a type still being resolved is empty, so it, like shared code, gives no owners.
+            if (ResolveOwners(derivedType) is not { Count: > 0 } derivedOwners)
+                return null;
+            owners.UnionWith(derivedOwners);
+        }
+        return owners;
+    }
+
+    /// <summary>
+    /// The behaviours whose code a species is when factories of its own place its enemies (#2554): a type behaviours are
+    /// handed at their construction, which the enemy entities are handed too, as their species, as Mother Brain's species is
+    /// handed to her body's factory and to her parts' entities. It is those behaviours' code, as it was while the species
+    /// placed its enemies itself, never shared code every walk's dispatch reaches; null for any other type.
+    /// </summary>
+    private IReadOnlySet<INamedTypeSymbol>? SpeciesOwners(INamedTypeSymbol type)
+    {
+        if (_speciesOwners is null)
+        {
+            var handedTo = new Dictionary<INamedTypeSymbol, HashSet<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
+            foreach (INamedTypeSymbol behaviour in _behaviours.Keys)
+            {
+                foreach (IParameterSymbol parameter in behaviour.InstanceConstructors.SelectMany(constructor => constructor.Parameters))
+                {
+                    if (parameter.Type is not INamedTypeSymbol handed || !IsSource(handed.OriginalDefinition))
+                        continue;
+                    if (!handedTo.TryGetValue(handed.OriginalDefinition, out HashSet<INamedTypeSymbol>? behaviours))
+                        handedTo.Add(handed.OriginalDefinition, behaviours = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
+                    behaviours.Add(behaviour);
+                }
+            }
+            // An entity is handed its species first, before its occupant, place and anything else it is built with.
+            var entitySpecies = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            foreach (INamedTypeSymbol candidate in Types)
+            {
+                if (!candidate.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, _entity)))
+                    continue;
+                foreach (IMethodSymbol constructor in candidate.InstanceConstructors)
+                {
+                    if (constructor.Parameters is [{ Type: INamedTypeSymbol species }, ..])
+                        entitySpecies.Add(species.OriginalDefinition);
+                }
+            }
+            _speciesOwners = new Dictionary<INamedTypeSymbol, IReadOnlySet<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
+            foreach ((INamedTypeSymbol species, HashSet<INamedTypeSymbol> behaviours) in handedTo)
+            {
+                if (entitySpecies.Contains(species) && !_behaviours.ContainsKey(species))
+                    _speciesOwners.Add(species, behaviours);
+            }
+        }
+        return _speciesOwners.TryGetValue(type, out IReadOnlySet<INamedTypeSymbol>? owners) ? owners : null;
+    }
+
+    /// <summary>Each species factories of its own place, with those factories (<see cref="SpeciesOwners"/>), built on first use.</summary>
+    private Dictionary<INamedTypeSymbol, IReadOnlySet<INamedTypeSymbol>>? _speciesOwners;
 
     /// <summary>Indexes, for every Core interface and overridable member, the Core members implementing or overriding it.</summary>
     private void BuildDispatch()

@@ -27,7 +27,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 /// page, and the colour transition into the Mother Brain gameplay flashback.
 /// </remarks>
 [RoomScopeBoundary("A cinematic scene that owns its own flashback level, Samus projectiles and colour effects for the scene's lifetime; no gameplay room is loaded.")]
-public sealed class IntroCinematicState : IFrontendScreen
+public sealed partial class IntroCinematicState : IFrontendScreen
 {
     /// <inheritdoc/>
     void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork)
@@ -49,7 +49,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     }
 
     /// <summary>Binds the installed sprite sheets the flashbacks' Samus and projectiles draw from.</summary>
-    private void BindSpriteSheets(InstalledSpriteSheets sheets)
+    internal void BindSpriteSheets(InstalledSpriteSheets sheets)
     {
         SceneSheets = Ensure.NotNull(sheets);
         projectileSheets = ProjectileSheets.IntroFlashbacks(sheets);
@@ -71,7 +71,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     public required UnauthoredBoostCadence UnauthoredBoostCadence { get; init; }
 
     /// <summary>The opening's installed backdrops and the Ceres scenes' placements (#1616).</summary>
-    private IntroCinematicArtwork CharacterArtwork { get; set; }
+    internal IntroCinematicArtwork CharacterArtwork { get; set; }
     /// <summary>The installed Samus artwork the flashbacks' Samus draws from, rebound with the host's artwork.</summary>
     private readonly SamusArtworkBinding flashbackSamusArtwork;
     /// <summary>
@@ -96,7 +96,7 @@ public sealed class IntroCinematicState : IFrontendScreen
         }
     }
     /// <summary>Binds the opening's installed backdrops and the Ceres scenes' placements when the game is bound to its installed content.</summary>
-    private void BindCharacterArtwork(IntroCinematicArtwork value)
+    internal void BindCharacterArtwork(IntroCinematicArtwork value)
     {
         CharacterArtwork = Ensure.NotNull(value);
         CurrentCeresFlight?.BindArtwork(value.CeresFlight);
@@ -114,13 +114,13 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// <summary>Owns queued cinematic music and sound effects when installed.</summary>
     private readonly AudioQueues audio;
     /// <summary>The narration text the intro shows across narration and flashback scenes (#1467).</summary>
-    private readonly IntroNarrationText narrationText = new();
+    internal readonly IntroNarrationText narrationText = new();
     /// <summary>The cinematic actors' sprites over the intro sprite page (#1358).</summary>
     internal readonly ScreenSprites screenSprites;
     /// <summary>Tracks the current physical button edges alongside scripted demo input.</summary>
     private readonly ControllerInputState controller = new();
     /// <summary>Runs ordinary beam projectiles during gameplay-style flashbacks.</summary>
-    private readonly SamusProjectileSystem flashbackProjectiles;
+    internal readonly SamusProjectileSystem flashbackProjectiles;
     /// <summary>The installed services reproducing Samus's glitch reads, handed to the flashbacks' Samus and projectiles.</summary>
     private readonly SamusOverreadServices samusOverreads;
     /// <summary>The installed steps the egg's shell fragments fall by past their gravity curve, handed to the discovery scene.</summary>
@@ -134,7 +134,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// </summary>
     private readonly GameplaySoundRequests flashbackAudioRequests;
     /// <summary>Persistent narration actor and the caret that moves along the text of illustrated pages.</summary>
-    private IntroNarrationActors? CurrentNarration { get; set; }
+    internal IntroNarrationActors? CurrentNarration { get; private set; }
     /// <summary>Applies the selected Japanese subtitle treatment to narration pages.</summary>
     private readonly IntroJapaneseSubtitles subtitles;
     /// <summary>
@@ -151,20 +151,20 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// The opening's colour effects (#1733): the old Mother Brain fight's background lights, from the end of the crossfade
     /// into the fight until page two's crossfade recolours the room.
     /// </summary>
-    private ColourEffectSystem ColourEffects { get; set; } = ColourEffectSystem.ForScreen();
+    internal ColourEffectSystem ColourEffects { get; set; } = ColourEffectSystem.ForScreen();
     /// <summary>
     /// The Mother Brain flashback while it runs, from its setup until the discovery's setup carries its Samus on and
     /// releases it; none outside it.
     /// </summary>
-    private IntroMotherBrainFlashback? MotherBrainFlashback { get; set; }
+    internal IntroMotherBrainFlashback? MotherBrainFlashback { get; set; }
     /// <summary>How the Mother Brain flashback shows Samus: the flashback shows her, and deleting Mother Brain hides her.</summary>
     private IntroSamusDisplay flashbackSamusDisplay;
     /// <summary>Egg and baby actors in the SR388 discovery flashback.</summary>
-    private IntroBabyDiscoveryState? CurrentBabyDiscovery { get; set; }
+    internal IntroBabyDiscoveryState? CurrentBabyDiscovery { get; set; }
     /// <summary>Laboratory actors shared by delivery and examination scenes.</summary>
     internal IntroScientistCutsceneState? CurrentScientistCutscene { get; private set; }
     /// <summary>Final SPACE COLONY flight sequence after the narrated pages.</summary>
-    private IntroCeresFlightState? CurrentCeresFlight { get; set; }
+    internal IntroCeresFlightState? CurrentCeresFlight { get; private set; }
     /// <summary>
     /// What the running crossfade did on this update (#1980), or null on an update no crossfade runs: the actors the
     /// crossfade's finish ends react to it after the cinematic phase has advanced it.
@@ -241,7 +241,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// <see cref="IntroCinematicPhase.PageAwaitingInput"/> and <see cref="IntroCinematicPhase.PageCrossfade"/> show, and
     /// the one the illustration it turned to has followed.
     /// </summary>
-    private IntroNarrationPageId Page { get; set; } = IntroNarrationPageDefinitions.FirstPage;
+    internal IntroNarrationPageId Page { get; set; } = IntroNarrationPageDefinitions.FirstPage;
 
     /// <summary>True when the SPACE COLONY caption and its final fade have completed.</summary>
     public bool CeresFlightFinished => CurrentCeresFlight?.Finished ?? false;
@@ -415,7 +415,7 @@ public sealed class IntroCinematicState : IFrontendScreen
                 StartFinalPage(finalPage.Narration);
                 break;
 
-            case IntroCinematicStep.IntroFadeOut fadingOut:
+            case IntroCinematicStep.IntroFadeOut:
                 // The intro's end fades out and finishes once the screen is black.
                 if (fade.Darken())
                 {
@@ -475,7 +475,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// </summary>
     /// <param name="flashback">The running flashback.</param>
     /// <param name="explosionsExistedBeforeThisFrame">Whether her fourth hit spawned the explosions before this update.</param>
-    private void StepMotherBrainFlashbackActors(IntroMotherBrainFlashback flashback, bool explosionsExistedBeforeThisFrame)
+    internal void StepMotherBrainFlashbackActors(IntroMotherBrainFlashback flashback, bool explosionsExistedBeforeThisFrame)
     {
         // The cinematic step runs Samus's input and movement phases, ahead of the sprite pass, only while the intro shows her.
         if (flashbackSamusDisplay != IntroSamusDisplay.Hidden)
@@ -504,15 +504,12 @@ public sealed class IntroCinematicState : IFrontendScreen
             flashbackSamusDisplay = IntroSamusDisplay.Hidden;
         if (motherBrain.TakeMissileHit(flashbackProjectiles.EnemyImpacts, flashbackBombProjectiles))
         {
-            var explosions = new IntroMotherBrainExplosionSystem();
-            flashback.Explosions = explosions;
-            explosions.SpawnFourthHitExplosions();
+            flashback.Explosions = IntroMotherBrainExplosionSystem.SpawnFourthHitExplosions();
         }
 
         flashback.Rinkas.Step(
             flashback.Samus,
-            motherBrainExploding: motherBrain.ExplosionStarted,
-            explosionsAllocated: flashback.Explosions is not null);
+            motherBrainExploding: motherBrain.ExplosionStarted);
 
         // Mother Brain's sprite steps last, so one spawned on this update shows its first frame on the
         // same update as the first page's input transition.
@@ -541,7 +538,6 @@ public sealed class IntroCinematicState : IFrontendScreen
         var samus = new SamusState(flashbackAudioRequests, samusOverreads.FramesBeyondAnimation, UnauthoredBoostCadence,
             SamusCompatibility.ForNewSamus(), flashbackProjectiles.Charge, flashbackSamusArtwork)
         {
-            Pose = SamusPoseId.FacingLeftNormalPose,
             Position = FixedPosition<RoomPixels>.FromWhole(IntroCinematicDefinitions.Flashback.SamusPosition),
             SelectedHudItem = HudItem.Missile,
             Missiles = IntroCinematicDefinitions.Flashback.Missiles,
@@ -550,22 +546,23 @@ public sealed class IntroCinematicState : IFrontendScreen
         // Samus's shared frame phases read the active cinematic phase to select
         // intro colour restoration and suppress gameplay-only sounds.
         samus.Presentation.PresentInCinematic();
+        samus.ChangePose(SamusPoseId.FacingLeftNormalPose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus);
         samus.CommitPoseHistory();
         var motherBrain = new IntroMotherBrainSpriteState();
         var rinkas = new IntroRinkaSystem();
 
         // The flashback's collision room is built from its own terrain blocks, so the
         // visual room page never stands in for the collision contract.
-        RoomLevelData level = CreateMotherBrainLevel();
+        PlainTerrain terrain = CreateMotherBrainTerrain();
         var progression = new SharedGameState(Random);
         flashbackProjectiles.Reset();
         var demoInput = new DemoInputState();
         demoInput.Clear();
         demoInput.Enable();
-        demoInput.Load(DemoInputRecordingId.IntroMotherBrainFlashback);
-        MotherBrainFlashback = new IntroMotherBrainFlashback(samus, motherBrain, rinkas, level, progression, demoInput);
+        var flashback = new IntroMotherBrainFlashback(samus, motherBrain, rinkas, terrain, progression, demoInput);
+        demoInput.Load(DemoSignallingRecordingId.IntroMotherBrainFlashback, () => HandleMotherBrainDemoCue(flashback));
+        MotherBrainFlashback = flashback;
         // Samus is processed, and drawn ahead of the cinematic actors.
         flashbackSamusDisplay = IntroSamusDisplay.InFrontOfActors;
 
@@ -652,7 +649,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// <summary>Replaces the Mother Brain flashback with the discovery scene: the SR388 egg and baby.</summary>
     /// <param name="narration">The narration actors the pages run with.</param>
     /// <param name="flashback">The Mother Brain flashback the discovery replaces, whose Samus it carries on.</param>
-    private void SetupBabyDiscoveryCrossfade(IntroNarrationActors narration, IntroMotherBrainFlashback flashback)
+    internal void SetupBabyDiscoveryCrossfade(IntroNarrationActors narration, IntroMotherBrainFlashback flashback)
     {
         Ensure.NotNull(narration);
         Ensure.NotNull(flashback);
@@ -679,7 +676,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// <summary>Reuses the text-to-gameplay fade before showing the SR388 discovery room alone.</summary>
     /// <param name="narration">The narration actors the pages run with.</param>
     /// <param name="discovery">The discovery scene the crossfade shows.</param>
-    private void StepBabyDiscoveryCrossfade(IntroNarrationActors narration, IntroBabyDiscoveryState discovery)
+    internal void StepBabyDiscoveryCrossfade(IntroNarrationActors narration, IntroBabyDiscoveryState discovery)
     {
         if (!AdvanceCrossfade())
             return;
@@ -781,18 +778,18 @@ public sealed class IntroCinematicState : IFrontendScreen
 
     /// <summary>Runs the scripted Samus gameplay, projectiles, collisions, and colour updates for the Mother Brain flashback.</summary>
     /// <param name="flashback">The running flashback.</param>
-    private void StepMotherBrainDemo(IntroMotherBrainFlashback flashback)
+    internal void StepMotherBrainDemo(IntroMotherBrainFlashback flashback)
     {
         DemoInputState demoInput = flashback.DemoInput;
         SamusState samus = flashback.Samus;
-        demoInput.Step(cue => HandleMotherBrainDemoCue(flashback, cue));
+        demoInput.Step();
 
         // The HUD and projectile step counts down the shared firing cooldown before
         // Samus's shots update. Standing facing left she cannot place bombs, but the cooldown
         // still decides when a missile may fire.
-        flashbackBombProjectiles.StepFrame(new SamusTerrain { Level = flashback.Level, RoomObjects = IntroCollisionRoomObjects.Instance }, samus, demoInput.Held, demoInput.NewlyPressed);
+        flashbackBombProjectiles.StepFrame(flashback.Terrain, samus, demoInput.Held, demoInput.NewlyPressed);
         // A missile's firing sound joins the frontend's queues as the shot fires.
-        flashbackProjectiles.StepFrame(new SamusTerrain { Level = flashback.Level, RoomObjects = IntroCollisionRoomObjects.Instance }, samus, new ProjectileButtonInput { ControllerInput = demoInput.Held, ControllerNewInput = demoInput.NewlyPressed, ControllerPreviousNewInput = demoInput.PublishedPreviousNewlyPressed }, cameraPosition: Position16<RoomPixels>.Zero, samusBombs: flashbackBombProjectiles, progression: flashback.Progression);
+        flashbackProjectiles.StepFrame(flashback.Terrain, samus, new ProjectileButtonInput { ControllerInput = demoInput.Held, ControllerNewInput = demoInput.NewlyPressed, ControllerPreviousNewInput = demoInput.PublishedPreviousNewlyPressed }, cameraPosition: Position16<RoomPixels>.Zero, samusBombs: flashbackBombProjectiles, progression: flashback.Progression);
 
         // Both the demo and locked movement modes end by resetting the
         // movement and pose-change state, so a later missile inherits only the
@@ -808,7 +805,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     private void StepMotherBrainFlashbackSamus(IntroMotherBrainFlashback flashback)
     {
         SamusState samus = flashback.Samus;
-        RoomLevelData level = flashback.Level;
+        PlainTerrain terrain = flashback.Terrain;
         DemoInputState flashbackInput = flashback.DemoInput;
         GameplayAction demoInput = flashbackInput.Held;
 
@@ -820,48 +817,47 @@ public sealed class IntroCinematicState : IFrontendScreen
         BlockMoveResult? hurtEndingProbe = null;
         bool transitionAccepted = false;
         bool groundedDemoStepped = false;
-        if (samus.KnockbackActive)
+        if (samus.Knockback is SamusKnockback.Moving knockback)
         {
             // The intro demo's movement phase runs the knockback movement that owns Samus. Its shared
             // vertical calculation now carries the Rinka knockback's arc through its apex.
-            SamusKnockbackMovement.Step(level, samus, frameCounter, IntroCollisionRoomObjects.Instance);
+            SamusKnockbackMovement.Step(terrain, samus, knockback, frameCounter);
         }
         else if (SamusPoseMetadata.IsKnockbackPose(samus.Pose))
         {
-            hurtEndingProbe = SamusGroundedMovement.StepKnockbackEnding(
-                level, samus, frameCounter, IntroCollisionRoomObjects.Instance);
+            hurtEndingProbe = SamusGroundedMovement.RunNoSpeedCalculationGroundingProbe(
+                terrain, samus, frameCounter);
         }
         else if (flashbackInput.Enabled &&
             (SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose)))
         {
             // The demo's later run/jump records use the same input/movement order as the
             // discovery scene. This coordinator already animates and commits its pose.
-            IntroSamusDemoMovement.StepGroundedLeft(level, samus, demoInput,
+            IntroSamusDemoMovement.StepGroundedLeft(terrain, samus, demoInput,
                 flashbackInput.NewlyPressed, frameCounter, Random);
             groundedDemoStepped = true;
         }
         else if (samus.Pose == SamusPoseId.SpinJumpLeftPose)
         {
-            fallingMovement = SamusAerialMovement.StepSpinJump(level, samus,
-                demoInput, frameCounter, flashbackInput.NewlyPressed, IntroCollisionRoomObjects.Instance);
+            fallingMovement = SamusAerialMovement.StepSpinJump(SamusMovement.SpinJumping, terrain, samus,
+                demoInput, frameCounter, flashbackInput.NewlyPressed);
         }
         else if (SamusPoseMetadata.IsLeftFacingNormalJumpPose(samus.Pose))
         {
-            fallingMovement = SamusAerialMovement.StepNormalJump(level, samus,
-                demoInput, frameCounter, IntroCollisionRoomObjects.Instance);
+            fallingMovement = SamusAerialMovement.StepNormalJump(SamusMovement.NormalJumping, terrain, samus,
+                demoInput, frameCounter);
         }
         else if (SamusPoseTraits.IsIn(samus.Pose, SamusPoseFamily.PlainFallingOnly))
         {
             // When knockback ends humanoid knockback it selects the right or left falling pose and restores
             // normal movement. The following frames therefore run Samus's ordinary fall until the room's
             // collision reports the laboratory floor.
-            fallingMovement = SamusAerialMovement.StepFalling(
+            fallingMovement = SamusAerialMovement.StepFalling(SamusMovement.Falling,
 
-                level,
+                terrain,
                 samus,
                 demoInput,
-                frameCounter,
-                IntroCollisionRoomObjects.Instance);
+                frameCounter);
         }
 
         // Intro-demo state is not an animation shortcut. The intro demo's movement phase advances the same
@@ -879,23 +875,24 @@ public sealed class IntroCinematicState : IFrontendScreen
 
         if (!animationTransitionApplied && hurtEndingProbe is { IsUnobstructedDownwardMovement: true })
         {
-            SamusPoseTransitions.ApplyWalkedOffFloorTransition(samus, level, SamusPoseTransitions.SelectFallingPoseForCurrentAim(samus), frameCounter, IntroCollisionRoomObjects.Instance);
+            SamusPoseTransitions.ApplyWalkedOffFloorTransition(samus, terrain, frameCounter);
             animationTransitionApplied = transitionAccepted = true;
         }
 
         // Samus's ordinary update resolves a downward collision only after animation.
         // Apply the shared landing transition here so pose, radii, feet alignment, and the
         // next animation all come from the same landing implementation as gameplay.
-        if (!animationTransitionApplied && fallingMovement is { Landed: true })
+        if (!animationTransitionApplied && fallingMovement is { Landed: true } && SamusPoseMetadata.ReadAim(samus) is SamusPoseAim.ISteady sourceAim)
         {
-            SamusPoseTransitions.ApplyAerialLanding(samus, wasSpinning: samus.Pose == SamusPoseId.SpinJumpLeftPose, demoInput);
+            SamusPoseTransitions.ApplyAerialLanding(samus, sourceAim, wasSpinning: samus.Pose == SamusPoseId.SpinJumpLeftPose, demoInput);
             transitionAccepted = true;
         }
 
         // The intro demo's movement phase consumes the knockback timer the first Rinka's hit published on the
         // preceding cinematic-sprite pass. Keeping this after animation matches Samus's update during the intro demo:
         // the hit frame finishes its standing animation before the knockback start installs the knockback pose.
-        if (samus.KnockbackPending)
+        if (samus.Knockback is SamusKnockback.NoKnockback &&
+            samus.KnockbackHold.IsRunning)
         {
             SamusKnockbackMovement.Start(samus, demoInput, KnockbackLaunch.FromHurtState(samus), poseCollision: null);
             transitionAccepted = true;
@@ -918,24 +915,21 @@ public sealed class IntroCinematicState : IFrontendScreen
     }
 
     /// <summary>Runs the Mother Brain demo's end step, freezing input after its prescribed Samus pose change.</summary>
-    private static void HandleMotherBrainDemoCue(IntroMotherBrainFlashback flashback, DemoInputCue cue)
+    /// <remarks>The flashback's recording runs it as its signal (<see cref="DemoInputCue.EndIntroMotherBrainFlashback"/>).</remarks>
+    private static void HandleMotherBrainDemoCue(IntroMotherBrainFlashback flashback)
     {
-        if (cue != DemoInputCue.EndIntroMotherBrainFlashback)
-            throw new InvalidOperationException($"The Mother Brain flashback demo handles no {cue} cue.");
-
         // The flashback's end stops the demo on this update, with Samus standing facing left and her pose and its
         // animation started afresh; she shows standing through the rest of Mother Brain's explosions.
         SamusState samus = flashback.Samus;
-        samus.Pose = SamusPoseId.FacingLeftNormalPose;
-        SamusPoseMetadata.RefreshCollisionRadii(samus);
         // A Samus already standing facing left keeps her running animation.
-        SamusPresentation.SetAnimationFrameIfPoseChanged(samus);
+        samus.ChangePoseRestartingIfChanged(SamusPoseId.FacingLeftNormalPose);
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
         samus.CommitPoseHistory();
         flashback.DemoInput.Disable();
     }
 
-    /// <summary>Builds the flashback's room: collision only, which the flashback's own pictures show.</summary>
-    private static RoomLevelData CreateMotherBrainLevel() => RoomLevelData.CollisionOnly(
+    /// <summary>Builds the flashback's room: a plain terrain, which the flashback's own pictures show.</summary>
+    private static PlainTerrain CreateMotherBrainTerrain() => new(
         new Extent16<RoomBlocks>(IntroMotherBrainCollisionDefinitions.Columns, IntroMotherBrainCollisionDefinitions.RoomRows),
         IntroMotherBrainCollision.CreateCollision());
 
@@ -952,7 +946,7 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// Prepares Mother Brain's sprites once per display; trail drawing advances state, so a captured frame cannot be redrawn through this path.
     /// </summary>
     /// <param name="flashback">The running flashback.</param>
-    private SpriteFrameBuffer PrepareMotherBrainSprites(IntroMotherBrainFlashback flashback)
+    internal SpriteFrameBuffer PrepareMotherBrainSprites(IntroMotherBrainFlashback flashback)
     {
         // Both direct rendering and detached capture enter here once per display.
         var sprites = new SpriteFrameBuffer();
@@ -1040,7 +1034,7 @@ public sealed class IntroCinematicState : IFrontendScreen
 
     /// <summary>Collects the persistent caret, the Japanese text's next-page arrow and illustrated-page cinematic actors in display order.</summary>
     /// <param name="narration">The narration actors the pages run with.</param>
-    private SpriteFrameBuffer PrepareIllustratedPageSprites(IntroNarrationActors narration)
+    internal SpriteFrameBuffer PrepareIllustratedPageSprites(IntroNarrationActors narration)
     {
         Ensure.NotNull(narration);
         var sprites = new SpriteFrameBuffer();
@@ -1065,9 +1059,8 @@ public sealed class IntroCinematicState : IFrontendScreen
         return sprites;
     }
 
-
     /// <summary>Builds the portrait page, clears optional Japanese glyphs, and seeds progressive narration and caret state.</summary>
-    private void SetupFirstIllustratedPage()
+    internal void SetupFirstIllustratedPage()
     {
         // The pages show blank text rows over the installed final line, drawn with the Japanese glyphs blanked (#1467).
         narrationText.ClearText();
@@ -1092,12 +1085,11 @@ public sealed class IntroCinematicState : IFrontendScreen
     /// <summary>Clears the narration's text rows.</summary>
     private void ClearVisibleNarrationText() => narrationText.ClearText();
 
-
     /// <summary>
     /// The Mother Brain room's shading: the crossfade's, with the record the fight's background lights last showed laid
     /// over it while they run (#1733).
     /// </summary>
-    private PictureShading FightRoomShading =>
+    internal PictureShading FightRoomShading =>
         ColourEffects.FrameOf(ColourEffectColours.OldMotherBrainBackgroundLights) is { } lights
             ? crossfade.SceneShading.With(ColourEffectShades.Of(ColourEffectColours.OldMotherBrainBackgroundLights, lights))
             : crossfade.SceneShading;
@@ -1149,7 +1141,6 @@ public sealed class IntroCinematicState : IFrontendScreen
         }, fade.Level);
     }
 
-
     /// <summary>
     /// The colour the opening shows where nothing is drawn (#1512): the installed backdrop at the narration's level, as the
     /// backdrop fades with the narration.
@@ -1191,5 +1182,4 @@ public sealed class IntroCinematicState : IFrontendScreen
 
     /// <summary>The installed sheets the scene pictures are drawn from.</summary>
     private InstalledSpriteSheets SceneSheets { get; set; }
-
 }

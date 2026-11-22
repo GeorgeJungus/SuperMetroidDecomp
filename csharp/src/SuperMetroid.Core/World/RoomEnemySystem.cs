@@ -5,7 +5,6 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.Phantoon;
@@ -14,7 +13,6 @@ using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Enemies.SaveStation;
 using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
@@ -40,28 +38,28 @@ namespace SuperMetroid.Core.World;
 /// Baby Metroid's victim) are compatibility services that read the places in order. A compacted list would lose those.
 /// </remarks>
 [RoomLifetime]
-public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
+public sealed partial class RoomEnemySystem : IEnemyDisplaySources
 {
     /// <summary>The enemies' draw phase: the live enemies the enemy pass queues to draw, and the frames each one shows.</summary>
     internal EnemyDrawList Drawing { get; }
 
     /// <summary>Advances each animating enemy's animation and shows the frames the bosses show on their bodies.</summary>
-    private EnemyAnimationPlayer AnimationPlayer { get; }
+    internal EnemyAnimationPlayer AnimationPlayer { get; }
 
     /// <summary>Places the room's enemy population in the room's enemy places when the room loads, with its kill quota.</summary>
     internal EnemyPopulationLoader PopulationLoader { get; }
 
     /// <summary>Chooses the enemies the enemy pass runs this update: those near enough the screen, in their places' order.</summary>
-    private EnemyProcessingWindow ProcessingWindow { get; }
+    internal EnemyProcessingWindow ProcessingWindow { get; }
 
     /// <summary>Puts populations into places and runs their AI.</summary>
     internal EnemyLifecycle Lifecycle { get; }
 
     /// <summary>Caps how fast the camera follows Samus while an enemy carries her.</summary>
-    private SamusScrollCap ScrollCap { get; }
+    internal SamusScrollCap ScrollCap { get; }
 
     /// <summary>The room's liquid, which the room's enemies raise or lower.</summary>
-    private EnemyRoomFx RoomFx { get; }
+    internal EnemyRoomFx RoomFx { get; }
 
     /// <summary>What the room's enemies tell the rest of the game: the kills, the boss present, the room's darkness and whether a door transition holds them.</summary>
     internal EnemyRoomStatus RoomStatus { get; }
@@ -70,16 +68,19 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
     /// The encounters of the room's bosses the room itself reads (#2194), which each attaches as its body sets up: the
     /// room's main, display and colours read them here, never through a boss's species.
     /// </summary>
-    private RoomBossEncounters BossEncounters { get; } = new();
+    internal RoomBossEncounters BossEncounters { get; } = new();
 
     /// <summary>Samus's touches, shots, bombs and power bombs against the room's enemies, and the enemies' reactions to them.</summary>
     internal EnemyCollision Collision { get; }
 
+    /// <summary>The room's enemy collision, which every species' shared participation reads once the system is built.</summary>
+    private EnemyCollision CollisionOfRoom() => Collision;
+
     /// <summary>Enemy deaths and their drops: the death explosions, the scattered pickups and Samus collecting them.</summary>
-    private EnemyDeathsAndDrops DeathsAndDrops { get; }
+    internal EnemyDeathsAndDrops DeathsAndDrops { get; }
 
     /// <summary>What the current enemy pass reads: the random number, the frame counter and whether time is frozen.</summary>
-    private EnemyFrameContext FrameContext { get; }
+    internal EnemyFrameContext FrameContext { get; }
 
     /// <summary>How the room's enemies look: the room's appearance, the boss body layer and the shading each draw shows.</summary>
     internal EnemyPresentation Presentation { get; }
@@ -91,10 +92,10 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
     internal RoomCameraDistance CameraDistance { get; } = new();
 
     /// <summary>The room camera's floor, which a boss's live fight holds (#2243).</summary>
-    private RoomCameraFloor CameraFloor { get; } = new();
+    internal RoomCameraFloor CameraFloor { get; } = new();
 
     /// <summary>The grapple beam's grip on enemies: which enemy its tip latches on to, and what a grappled enemy does.</summary>
-    private GrappleBehavior GrappleBehavior { get; }
+    internal GrappleBehavior GrappleBehavior { get; }
 
     /// <summary>The room's earthquake, which every enemy, room object and effect that shakes the room starts or sustains.</summary>
     internal RoomEarthquake Earthquake { get; }
@@ -103,13 +104,13 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
     /// The room's species as their composition built them (#2571): the contracts the phases iterate and the capabilities
     /// through which the rest of the game reaches the enemies.
     /// </summary>
-    private RoomEnemySpecies SpeciesComposition { get; }
+    internal RoomEnemySpecies SpeciesComposition { get; }
 
     /// <summary>The species registry that binds each installed occupant's entity.</summary>
-    internal EnemySpeciesRegistry Species => SpeciesComposition.Registry;
+    private EnemySpeciesRegistry Species => SpeciesComposition.Registry;
 
     /// <summary>The loaded room's enemy definitions, services and artwork, shared with the composed owners.</summary>
-    private EnemyRoomBinding Room { get; }
+    internal EnemyRoomBinding Room { get; }
 
     /// <summary>
     /// Rebinds the room's active escape typewriters to the host's current escape-warning text, after the host binds new
@@ -128,7 +129,7 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
     }
 
     /// <summary>The room's effect actors.</summary>
-    private RoomEffectActors EffectActors { get; }
+    internal RoomEffectActors EffectActors { get; }
 
     /// <summary>
     /// Whether a Puyo striking a ceiling turns back: told of the room's draws, the charge flare's and the HUD's redraws,
@@ -264,7 +265,7 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
     internal IGrappleTargets GrappleTargets => GrappleBehavior;
 
     /// <summary>The events the enemies have published since the current pass or the room's load began, in publication order.</summary>
-    private EnemyPassEvents PassEvents { get; } = new();
+    internal EnemyPassEvents PassEvents { get; } = new();
 
     /// <inheritdoc/>
     public EnemyFrameResult LastEnemyFrame => new(PassEvents.Published);
@@ -290,10 +291,11 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
         FrameContext = new EnemyFrameContext(session);
         Presentation = new EnemyPresentation(session, Ensure.NotNull(dependencies.Looks), compatibility.FadeStepCount);
         BossPresentation = new BossPresentation(Presentation, BossArtworkBinding);
+        var common = new EnemyCommonParticipation(CollisionOfRoom);
         Places = new EnemyPlaces();
         Audio = new EnemyAudioQueue(session.AudioRequests);
         ProcessingWindow = new EnemyProcessingWindow(FrameContext, Places);
-        Lifecycle = new EnemyLifecycle(Room, Places, ProcessingWindow);
+        Lifecycle = new EnemyLifecycle(Room, Places, ProcessingWindow, common);
         PopulationLoader = new EnemyPopulationLoader(Room, RoomStatus, Places, Lifecycle);
         Earthquake = Ensure.NotNull(dependencies.Earthquake);
         PuyoCeilingTurn = compatibility.PuyoCeilingTurn;
@@ -305,7 +307,7 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
         GrappleBehavior = new GrappleBehavior(Lifecycle, DeathsAndDrops);
         SpeciesComposition = new RoomEnemySpecies(new RoomEnemySpeciesDependencies
         {
-            Session = session, Room = Room, Places = Places, Lifecycle = Lifecycle, Audio = Audio, Projectiles = Projectiles,
+            Session = session, Room = Room, Places = Places, Common = common, Lifecycle = Lifecycle, Audio = Audio, Projectiles = Projectiles,
             EffectActors = EffectActors, Collision = Collision, DeathsAndDrops = DeathsAndDrops, Terrain = Terrain,
             Earthquake = Earthquake, PassEvents = PassEvents, FrameContext = FrameContext, Presentation = Presentation,
             BossPresentation = BossPresentation, BossArtworkBinding = BossArtworkBinding, BossEncounters = BossEncounters,
@@ -318,7 +320,6 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
         });
         AnimationPlayer = new EnemyAnimationPlayer(Presentation);
         Drawing = new EnemyDrawList(new EnemyDrawListDependencies { LateDraws = SpeciesComposition.LateDraws, FrameContext = FrameContext, AnimationPlayer = AnimationPlayer, Presentation = Presentation, Room = Room, PuyoCeilingTurn = PuyoCeilingTurn });
-        Places.InstallPlaces(Species);
     }
 
     /// <summary>
@@ -338,7 +339,7 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
     internal BossPresentation BossPresentation { get; }
 
     /// <summary>The bosses' installed artwork, read through the session's binding.</summary>
-    private BossArtworkBinding BossArtworkBinding { get; }
+    internal BossArtworkBinding BossArtworkBinding { get; }
     /// <summary>Whether <see cref="Load"/> has loaded this room's population; a room loads it once.</summary>
     private bool _populationLoaded;
 
@@ -548,7 +549,7 @@ public sealed class RoomEnemySystem : IEnemyFrameResults, IEnemyDisplaySources
     /// Shakes the solid or frozen enemy Samus's latest wall jump launched from, as the enemy pass does before any enemy
     /// updates. While no enemy place is filled the request waits.
     /// </summary>
-    private void ShakeWallJumpLaunchEnemy(SamusState samus)
+    internal void ShakeWallJumpLaunchEnemy(SamusState samus)
     {
         if (Places.EnemyCount == 0 || samus.Kinematics.WallJumpLaunch.Take() is not { } launchedFrom)
             return;

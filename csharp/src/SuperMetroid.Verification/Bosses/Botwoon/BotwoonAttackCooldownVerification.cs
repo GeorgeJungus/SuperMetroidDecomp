@@ -126,22 +126,23 @@ internal static class BotwoonAttackCooldownVerification
         new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
 
     /// <summary>
-    /// A head in slot zero bound as Botwoon, away from every hole, with its thirteen body segments spawned by the
-    /// production spawner and its health palette complete so the update reads no artwork.
+    /// A head in slot zero bound as Botwoon, away from every hole, set up as the room's spawn sets him up, his thirteen
+    /// body segments with him, and his health palette complete so the update reads no artwork.
     /// </summary>
     private static NewBotwoonHeadResult NewBotwoon()
     {
-        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(),
+            definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 0;
-        RoomEnemyPlace head = enemies.Places.InUpdateOrder[0];
-        head.Bind(EnemyDefinitionId.Botwoon, head.KeptDefinition);
-        head.Position = head.Position.WithWhole(new(1000, 1000));
-        var state = new BotwoonEnemyState
-        {
-            HealthBand = BotwoonHealthBandDefinitions.BelowEighth,
-        };
-        state.HoldBody(enemies.BotwoonBehavior.SpawnBotwoonBody(head.HeldOccupant(), head, state));
-        head.SetSpeciesState(state);
+        // Botwoon is alive: his room's population sets him up, and his setup builds the state his main AI runs on and
+        // spawns his body; the check then stands him clear of his holes, past his first action.
+        enemies.VerificationServices().IsAreaMiniBossDefeated = () => false;
+        RoomEnemyPlace head = enemies.LoadPopulation(PopulationPlacementAccess.Entry(EnemyDefinitionId.Botwoon, new Position16<RoomPixels>(1000, 1000)))[0];
+        BotwoonEnemyState state = head.EntityOf<BotwoonEntity>().State;
+        state.HealthBand = BotwoonHealthBandDefinitions.BelowEighth;
+        state.InsideHole = false;
+        state.PreviousInsideHole = false;
+        state.InitialAction = false;
         return new NewBotwoonHeadResult(enemies, head, state);
     }
 

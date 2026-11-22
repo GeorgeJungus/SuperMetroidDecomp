@@ -7,7 +7,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 /// <summary>Editable egg-fragment and slime OAM art, without physical motion rules.</summary>
-public sealed class IntroEggEffectSpritePresentation : ICinematicSpriteFrames
+public sealed partial class IntroEggEffectSpritePresentation : ICinematicSpriteFrames
 {
     /// <summary>Compiled shell and slime OAM compositions keyed by the poses that show them.</summary>
     private readonly Dictionary<CinematicSpritePose, SpriteComposition> frames;
@@ -17,9 +17,6 @@ public sealed class IntroEggEffectSpritePresentation : ICinematicSpriteFrames
 
     /// <inheritdoc/>
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
-
-    /// <summary>Canonical identity of all selected decoded visual frames, preserving ordered OAM parts.</summary>
-    public string ContentIdentity => CinematicSpriteArtwork.ContentIdentity(nameof(IntroEggEffectSpritePresentation), frames);
 
     /// <summary>Retains the validated eleven-frame set after authoring arrays have been copied.</summary>
     private IntroEggEffectSpritePresentation(Dictionary<CinematicSpritePose, SpriteComposition> frames) =>
@@ -60,8 +57,7 @@ public sealed class IntroEggEffectSpritePresentation : ICinematicSpriteFrames
     public static void Write(Stream json, IntroEggEffectSpriteDocument document)
     {
         Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document,
-            ArtworkJson.Options);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroEggEffectSpriteDocument>(ArtworkJson.Options));
         json.Write(bytes);
     }
 }

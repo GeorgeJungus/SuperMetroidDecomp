@@ -27,7 +27,7 @@
 // A compiler warning in the group (CS0168, ...) has no analyzer: the compiler reports it while it binds. The runner
 // reads it from the compilation's own diagnostics, with the rule enabled in the per-file options as above, and applies
 // the repository's fixer for it. A project that compiled when the run started and has compiler errors after a pass
-// is recorded as a problem, naming the errors, and its files are left alone from then on; the run goes on.
+// is recorded as a problem, naming the errors; its findings are fixed all the same, and the run goes on.
 //
 // IDE0079 (unnecessary suppression) has no command-line analyzer either. When it is requested, the runner runs, with
 // the whole cleanup group enabled in its scope and suppressed diagnostics reported, every analyzer that reports an id one
@@ -35,17 +35,18 @@
 // warning disable code and [SuppressMessage] that suppressed nothing (UnnecessarySuppressions). Only a suppression of a
 // rule enabled in its file is judged; one of an unknown or disabled rule is left alone.
 //
-// A file compiled into several projects (test-support through .projitems, or a <Compile Link>) is edited only where
-// every project compiling it reports the same finding at the same place, and not at all while any of them has a
-// compiler error, because a semantic model with errors reads needed code as unnecessary. Where the projects disagree
-// about a file's unnecessary usings, only the usings every project reports are removed; other disagreeing findings
-// are left and counted as kept.
+// A file compiled into several projects (test-support through .projitems, or a <Compile Link>) is decided from every
+// project that compiles it and reports the rule there (FilePlan): a finding is code no such project needs, so it is a
+// finding when every one of them reports it at the same place. An unused using one of them needs is no finding: where
+// the projects' unnecessary usings differ (one has a global using the others lack), the usings every one of them
+// reports are removed and the others are needed code. A project with compiler errors decides like any other, and its
+// fix is applied all the same (#2607): the build then fails, and the cleanup commits it as "Cleanup (does not build)".
+// No finding is held back.
 //
 // A fix may change several files (a field and its property in different parts of a partial type), and may add,
-// rename or delete files (SME6400, SME6401, SME6360). It is applied once every file it changes belongs to an
-// analyzed project that compiles; until then its findings are kept, and a fix touching a file another fix of the same
-// pass touched waits for the next pass. A project compiling a file of such a fix that no longer compiles after it is
-// recorded as a problem naming the fix, and the fix is kept. An added file joins every project that compiles the file its finding is in; when the files are
+// rename or delete files (SME6400, SME6401, SME6360). A fix touching a file another fix of the same pass touched
+// waits for the next pass. A project compiling a file of such a fix that does not compile after it is recorded as a
+// problem naming the fix, and the fix stays applied. An added file joins every project that compiles the file its finding is in; when the files are
 // written, the explicit source lists (.projitems and <Compile Include> items) follow the files created and deleted
 // (ProjectLists). A rename that changes only the case of a file's name is the same file on a file system that ignores
 // case: it is deleted before it is created, and the cleanup loop tells git the index's old name is gone.
@@ -57,9 +58,12 @@
 //
 // The owner's rule (2026-11-15, #2599): a fix is always applied, and when it cannot be applied without breaking the
 // code, it breaks the code; the build then fails at that site and the cleanup commits it as it is. Nothing is left
-// unfixed: no site is skipped or recorded as unfixed, and no fixer's failure is caught. A fixer that offers no fix,
-// has no fix-all, produces no usable change or throws is a defect of that fixer, and fails the run with its full
-// exception (written to standard error, nonzero exit); so does a fix the runner cannot apply.
+// unfixed: no site is skipped or recorded as unfixed, and no fixer's failure is caught. Where a fixer offers no fix for
+// a finding, or its fix-all produces none or changes nothing, the runner applies its own (RunnerFixes, #2611): a foreach
+// variable nothing reads (IDE0059) becomes the discard name or its empty loop goes, unused usings are removed, and any
+// other finding gets an #error line that breaks the build at its site. A fixer that has no fix-all, produces an
+// unusable change or throws is a defect of that fixer, and fails the run with its full exception (written to standard
+// error, nonzero exit); so does a fix the runner cannot apply.
 //
 // Usage: dotnet run tools/cleanup/CodeFixRunner.cs -- <solution.slnx | project.csproj> <summary.json> <rule,rule,...> [--dry-run]
 // --dry-run prints every finding with all its locations and writes nothing.
@@ -190,8 +194,13 @@ internal static class WorkspaceLoad
         if (failures.Count > 0)
             throw new InvalidOperationException("Workspace load failed:\n" + string.Join('\n', failures));
         var ordered = await OpeningOrder(loaded.Projects, listed);
+        // Every analyzer and generator the projects reference loads from memory, so the build the cleanup runs while the
+        // workspace lives can rewrite them (#2614).
+        InMemoryAnalyzerLoader analyzers = InMemoryAnalyzerLoader.Shared;
+        ordered = [.. ordered.Select(project => project.WithAnalyzerReferences([.. project.AnalyzerReferences.Select(analyzers.Take)]))];
         var workspace = new AdhocWorkspace(MSBuildMefHostServices.DefaultServices);
-        workspace.AddSolution(SolutionInfo.Create(loaded.Id, loaded.Version, loaded.FilePath, ordered, loaded.AnalyzerReferences));
+        workspace.AddSolution(SolutionInfo.Create(loaded.Id, loaded.Version, loaded.FilePath, ordered,
+            [.. loaded.AnalyzerReferences.Select(analyzers.Take)]));
         return workspace;
     }
 
@@ -279,9 +288,8 @@ internal sealed record ProjectItems(List<string> Compile, List<string> ProjectRe
 
 /// <summary>What the cleanup's fix and prune loop and its inventories did, for tools/cleanup/run.ps1's commit message.</summary>
 /// <param name="CodeFixes">Sites fixed per rule over every code-fix step.</param>
-/// <param name="Kept">Findings per rule the last code-fix step left in files compiled by several projects that do not
-/// all report them, or by a project that does not compile.</param>
-/// <param name="ProjectsWithCompilerErrors">Projects a code-fix step found with compiler errors, whose files it left alone.</param>
+/// <param name="ProjectsWithCompilerErrors">Projects a code-fix step found with compiler errors; their findings were
+/// fixed all the same.</param>
 /// <param name="Problems">Every problem the run carried on past, in order.</param>
 /// <param name="FixedPaths">Repository-relative paths the code-fix steps changed.</param>
 /// <param name="PrunedPaths">Paths the dead-code prunes changed.</param>
@@ -296,7 +304,6 @@ internal sealed record ProjectItems(List<string> Compile, List<string> ProjectRe
 /// (its full output is the build log it leaves in the temporary folder), or null when it was not built.</param>
 internal sealed record CleanupOutcome(
     SortedDictionary<string, int> CodeFixes,
-    SortedDictionary<string, int> Kept,
     List<string> ProjectsWithCompilerErrors,
     List<string> Problems,
     List<string> FixedPaths,
@@ -326,9 +333,9 @@ internal sealed record CleanupStep(int? Number, string Kind, double Seconds, int
 /// </summary>
 /// <remarks>The owner's rulings (2026-11-15, #2599): a fix is always applied, breaking the code if it must, and the
 /// cleanup commits what it has. A failed prune, review prune or inventory step, steps that do not settle and steps that
-/// undo each other are each recorded as a problem and the run goes on. A fixer that offers no fix or throws is a defect
-/// of that fixer, never a site left unfixed, and fails the run, as a failure to load the solution or the analyzers, or
-/// an unusable command line, does.</remarks>
+/// undo each other are each recorded as a problem and the run goes on. A finding its fixer offers no fix for gets the
+/// runner's own (<see cref="RunnerFixes"/>, #2611). A fixer that throws is a defect of that fixer, never a site left
+/// unfixed, and fails the run, as a failure to load the solution or the analyzers, or an unusable command line, does.</remarks>
 internal sealed class CleanupLoop(string solutionPath, string artifacts, string[] rules, string pruneCategories, string prunePrefix,
     string pruneDestination, int maxRounds)
 {
@@ -347,7 +354,6 @@ internal sealed class CleanupLoop(string solutionPath, string artifacts, string[
         string root = WorkspaceLoad.RepositoryRoot(solutionPath);
         var git = new Git(root);
         var codeFixes = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        var kept = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var broken = new SortedSet<string>(StringComparer.Ordinal);
         var problems = new List<string>();
         var fixedPaths = new SortedSet<string>(StringComparer.Ordinal);
@@ -406,9 +412,8 @@ internal sealed class CleanupLoop(string solutionPath, string artifacts, string[
                     JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
                 foreach (var (rule, count) in summary.Fixed)
                     codeFixes[rule] = codeFixes.GetValueOrDefault(rule) + count;
-                kept = summary.Kept;
                 if (summary.ProjectsWithCompilerErrors.Count > 0)
-                    Console.WriteLine($"projects with compiler errors, whose files were left alone: {string.Join(", ", summary.ProjectsWithCompilerErrors)}");
+                    Console.WriteLine($"projects with compiler errors, whose findings were fixed all the same: {string.Join(", ", summary.ProjectsWithCompilerErrors)}");
                 broken.UnionWith(summary.ProjectsWithCompilerErrors);
                 // A file renamed only in case keeps its old name in an index that ignores case until git is told it is gone.
                 git.Untrack(summary.RenamedCase);
@@ -501,7 +506,7 @@ internal sealed class CleanupLoop(string solutionPath, string artifacts, string[
             if (final != inventoried || changedByBuild.Count > 0)
                 throw new InvalidOperationException($"The build changed the tree, which tools/build.ps1 never does: {string.Join(", ", changedByBuild)}");
         }
-        return new CleanupOutcome(codeFixes, kept, [.. broken], problems, [.. fixedPaths], [.. prunedPaths], prunedSummaries,
+        return new CleanupOutcome(codeFixes, [.. broken], problems, [.. fixedPaths], [.. prunedPaths], prunedSummaries,
             retiredFields, [.. reviewPaths], staleReviews, inventoryPaths, final, steps, built?.Exit);
     }
 
@@ -797,45 +802,51 @@ internal sealed class ConsoleCapture : IDisposable
     }
 }
 
-/// <summary>What one run fixed and left, for the cleanup's log and commit message.</summary>
+/// <summary>What one run fixed, for the cleanup's log and commit message. Every finding is fixed (#2599, #2607), so
+/// there is nothing left to count.</summary>
 /// <param name="Passes">The analysis passes run, the last of which found nothing to apply.</param>
 /// <param name="Fixed">Sites fixed per rule; for unused usings, the using directives removed.</param>
-/// <param name="Kept">Findings per rule left unapplied: in files compiled by several projects that do not all report
-/// them, or whose fix changes a file that a project with compiler errors compiles.</param>
 /// <param name="ChangedFiles">Repository-relative paths of the files written, created or deleted, project lists included.</param>
-/// <param name="ProjectsWithCompilerErrors">Projects whose findings were not used because they do not compile.</param>
+/// <param name="ProjectsWithCompilerErrors">Projects that had compiler errors in a pass; their findings were fixed all
+/// the same.</param>
 /// <param name="Problems">What went wrong in the run as a whole and was carried on past: fixes that left a project with
-/// compiler errors (they are kept, the owner's rule: a fix breaks the code rather than leave a site unfixed), fixes that
-/// cycle, and passes that did not converge.</param>
+/// compiler errors (they stay applied, the owner's rule: a fix breaks the code rather than leave a site unfixed), fixes
+/// that cycle, and passes that did not converge.</param>
 /// <param name="RenamedCase">Repository-relative paths of files renamed only in case, by their old names.</param>
 internal sealed record CleanupSummary(
     int Passes,
     SortedDictionary<string, int> Fixed,
-    SortedDictionary<string, int> Kept,
     List<string> ChangedFiles,
     List<string> ProjectsWithCompilerErrors,
     List<string> Problems,
     List<string> RenamedCase);
 
-/// <summary>One project's analysis: whether it compiles, and its findings of the requested rules by file.</summary>
+/// <summary>One project's analysis: whether it compiles, its findings of the requested rules by file, and where it
+/// reports each rule at all.</summary>
 /// <param name="Project">The analyzed project.</param>
 /// <param name="CompilerErrors">The compiler errors, empty when it compiles.</param>
 /// <param name="Findings">The unsuppressed findings of the requested rules, by file path.</param>
 /// <param name="FixerOnly">Hidden findings an analyzer reports only for a rule's fixer to fix, by file path.</param>
+/// <param name="Scope">Where the project's configuration enables each requested rule.</param>
+/// <param name="Reportable">The requested rules something in the project reports: an analyzer it loads, the compiler or
+/// the runner.</param>
 internal sealed record ProjectAnalysis(Project Project, List<Diagnostic> CompilerErrors, Dictionary<string, List<Diagnostic>> Findings,
-    Dictionary<string, List<Diagnostic>> FixerOnly);
+    Dictionary<string, List<Diagnostic>> FixerOnly, RuleScope Scope, IReadOnlySet<string> Reportable)
+{
+    /// <summary>Whether the project reports the rule in the file at all, so that its silence there means the code is
+    /// needed: a project without the rule's analyzer, or outside the rule's scope, has no say about it.</summary>
+    public bool Reports(string path, string rule) => Reportable.Contains(rule) && Scope.IsEnabled(path, rule);
+
+    /// <summary>The project's findings of one rule in one file.</summary>
+    public List<Diagnostic> FindingsOf(string path, string rule) =>
+        Findings.TryGetValue(path, out var list) ? [.. list.Where(d => d.Id == rule)] : [];
+}
 
 /// <summary>One accepted fix: the solution after it and every file it changed.</summary>
 /// <param name="Solution">The solution with the fix applied in every project that compiles a changed file.</param>
 /// <param name="Paths">The full paths of the files the fix changed, added or removed.</param>
 /// <param name="Origins">Each added file's path, with the path of the file whose finding added it.</param>
 internal sealed record FileFix(Solution Solution, List<string> Paths, Dictionary<string, string> Origins);
-
-/// <summary>Whether a computed fix is applied now, left for the next pass, or kept unapplied.</summary>
-/// <param name="Fix">The accepted fix, or null when it is not applied in this pass.</param>
-/// <param name="Kept">Whether the findings are kept (a project compiling a changed file does not compile) rather
-/// than retried in the next pass.</param>
-internal sealed record FixDecision(FileFix? Fix, bool Kept);
 
 /// <summary>The fix a file's plan holds: the first rule in <c>RuleOrder</c> with agreed findings in it, those findings
 /// and the solution its fixer produced for them.</summary>
@@ -916,11 +927,11 @@ internal sealed class SolutionFixer
     private const string UnnecessarySuppression = "IDE0079";
 
     /// <summary>The unused-using rule, which reports one finding per file covering every unnecessary using.</summary>
-    private const string UnusedUsing = "IDE0005";
+    internal const string UnusedUsing = "IDE0005";
 
     /// <summary>The hidden finding the unused-using analyzer reports beside IDE0005 for its fixer, which fixes that id
     /// rather than IDE0005 itself.</summary>
-    private const string UnusedUsingFixable = "RemoveUnnecessaryImportsFixable";
+    internal const string UnusedUsingFixable = "RemoveUnnecessaryImportsFixable";
 
     private readonly HashSet<string> _rules;
     private readonly bool _dryRun;
@@ -932,6 +943,9 @@ internal sealed class SolutionFixer
 
     /// <summary>The repository-relative old paths of the files the run renamed only in case.</summary>
     private readonly List<string> _renamedCase = [];
+
+    /// <summary>The files and rules whose standing fixes have been recorded as a problem, each once.</summary>
+    private readonly HashSet<string> _reportedStanding = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Creates a fixer for the rules to fix in the repository at <paramref name="root"/>.</summary>
     public SolutionFixer(string root, string[] rules, bool dryRun)
@@ -951,7 +965,6 @@ internal sealed class SolutionFixer
     {
         Solution solution = original;
         var fixedCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        var keptCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var history = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var analyses = new Dictionary<ProjectId, ProjectAnalysis>();
         var changedSinceAnalysis = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -978,15 +991,14 @@ internal sealed class SolutionFixer
                 compiledAtStart.UnionWith(analyses.Values.Where(a => a.CompilerErrors.Count == 0).Select(a => a.Project.Id));
             foreach (ProjectAnalysis newlyBroken in analyses.Values.Where(a =>
                          a.CompilerErrors.Count > 0 && compiledAtStart.Contains(a.Project.Id) && brokenByFixes.Add(a.Project.Id)))
-                Problem($"The fixes of pass {pass - 1} left {newlyBroken.Project.Name} with compiler errors (kept; its files are left " +
-                    "alone from now on):\n" + string.Join('\n', newlyBroken.CompilerErrors.Take(20)));
+                Problem($"The fixes of pass {pass - 1} left {newlyBroken.Project.Name} with compiler errors (they stay applied, and " +
+                    "its findings are fixed all the same):\n" + string.Join('\n', newlyBroken.CompilerErrors.Take(20)));
             broken.UnionWith(analyses.Values.Where(a => a.CompilerErrors.Count > 0).Select(a => a.Project.Name));
             if (_dryRun)
             {
                 PrintFindings(analyses.Values);
-                return (solution, new CleanupSummary(pass, fixedCounts, keptCounts, [], [.. broken], [.. _problems], []));
+                return (solution, new CleanupSummary(pass, fixedCounts, [], [.. broken], [.. _problems], []));
             }
-            var passKept = new SortedDictionary<string, int>(StringComparer.Ordinal);
             var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool cycled = false;
             int applied = 0;
@@ -994,12 +1006,18 @@ internal sealed class SolutionFixer
                 .Order(StringComparer.OrdinalIgnoreCase).ToList();
             Solution analyzed = solution;
             var plans = await PlanAsync(analyzed, paths, analyses);
+            foreach (string path in paths)
+            {
+                foreach (string rule in plans[path].Standing.Where(rule => _reportedStanding.Add($"{rule} {path}")))
+                    Problem($"The {rule} fix for {Relative(path)} leaves its finding in place: the fix stands as applied, breaking " +
+                        "the code there, and it is not applied again.");
+            }
             _passProblems = [];
             foreach (string path in paths)
             {
                 if (touched.Contains(path))
                     continue;
-                FileFix? fix = await FixFileAsync(solution, analyzed, path, plans[path], analyses, fixedCounts, passKept, touched);
+                FileFix? fix = await FixFileAsync(solution, analyzed, path, plans[path], fixedCounts, touched);
                 if (fix is null)
                     continue;
                 solution = fix.Solution;
@@ -1030,18 +1048,14 @@ internal sealed class SolutionFixer
                 foreach (string problem in await problems)
                     Problem(problem);
             }
-            Console.WriteLine($"pass {pass}: fixed {applied} files; kept {Format(passKept)} (analysis {analysisSeconds:F0} s, fixes {passWatch.Elapsed.TotalSeconds - analysisSeconds:F0} s)");
+            Console.WriteLine($"pass {pass}: fixed {applied} files (analysis {analysisSeconds:F0} s, fixes {passWatch.Elapsed.TotalSeconds - analysisSeconds:F0} s)");
             if (applied == 0 || cycled)
-            {
-                foreach (var (rule, count) in passKept)
-                    keptCounts[rule] = count;
                 break;
-            }
         }
         var changed = await WriteAsync(original, solution, origins);
-        Console.WriteLine($"fixed {Format(fixedCounts)} in {changed.Count} files after {pass} passes; kept {Format(keptCounts)}"
+        Console.WriteLine($"fixed {Format(fixedCounts)} in {changed.Count} files after {pass} passes"
             + (broken.Count > 0 ? $"; projects with compiler errors: {string.Join(", ", broken)}" : ""));
-        return (solution, new CleanupSummary(pass, fixedCounts, keptCounts, changed, [.. broken], [.. _problems], [.. _renamedCase]));
+        return (solution, new CleanupSummary(pass, fixedCounts, changed, [.. broken], [.. _problems], [.. _renamedCase]));
     }
 
     /// <summary>The problems of the pass applying its fixes, in the order they arise; null outside that loop.</summary>
@@ -1230,19 +1244,38 @@ internal sealed class SolutionFixer
             }
         }
         log.Add($"  analyzed {project.Name} in {watch.Elapsed.TotalSeconds:F0} s: {findings.Values.Sum(l => l.Count)} findings"
-            + (errors.Count > 0 ? $", {errors.Count} compiler errors (its files are left alone)" : ""));
-        return (new ProjectAnalysis(project, errors, findings, fixable), log);
+            + (errors.Count > 0 ? $", {errors.Count} compiler errors (its findings are fixed all the same)" : ""));
+        var reportable = _rules.Where(rule => !outside.Contains(rule)).ToHashSet(StringComparer.Ordinal);
+        return (new ProjectAnalysis(project, errors, findings, fixable, scope, reportable), log);
     }
 
     /// <summary>
-    /// What one file's fix will be computed from: the projects compiling it, what each reports, the findings they agree
-    /// on, the document of the first, and the fix of the first rule in order with agreed findings, which is always
-    /// applied. The fixes are computed for every file at once, on all processors, from the solution the pass analyzed.
-    /// Each pass fixes at most one rule per file and a fix that would change a file another fix of the pass changed waits
-    /// for the next pass, so the file a fix is computed for holds the same text as in that solution when the fix is applied.
+    /// What one file's fix will be computed from. A file is decided from every project that compiles it and reports the
+    /// rule there (<see cref="ProjectAnalysis.Reports"/>), compiler errors or not (#2607): a finding is code none of them
+    /// needs, so a rule's findings in the file are those every one of them reports at the same place, and a finding only
+    /// some of them report is code another of them needs, not a finding. The plan holds the fix of the first rule in
+    /// order with such findings, computed in the first of those projects that compiles (or the first of them), and that
+    /// fix is always applied. Without one, it holds what each project reporting unused usings in the file reports, when
+    /// there are several: their unnecessary usings can differ (one has a global using the others lack), and the usings
+    /// every one of them reports are removed. The fixes are computed for every file at once, on all processors, from the
+    /// solution the pass analyzed. Each pass fixes at most one rule per file and a fix that would change a file another
+    /// fix of the pass changed waits for the next pass, so the file a fix is computed for holds the same text as in that
+    /// solution when the fix is applied.
+    /// <para>
+    /// A fix that breaks the code where it needs a choice can leave its own finding in place: SME6400's <c>#error</c> for
+    /// two types that both belong in one file keeps both types there. Fixing that finding again would only add the same
+    /// <c>#error</c> again, and did, once a pass until the passes ran out, once #2607 stopped leaving the files of a project
+    /// with compiler errors alone. So a fix whose only change is to add lines its file already holds (<see cref="Repeats"/>)
+    /// has been applied before, by this run or an earlier one: its break stands, and the plan goes on to the next rule.
+    /// </para>
     /// </summary>
-    private sealed record FilePlan(List<ProjectAnalysis> Compilers, List<List<Diagnostic>> Reported, HashSet<string> Agreed,
-        Document? Document, PlannedFix? Fix);
+    /// <param name="Document">The file's document in the project the fix is computed in.</param>
+    /// <param name="Fix">The fix of the first rule with findings, or null when no rule has any.</param>
+    /// <param name="UnusedUsings">Without a fix, each project reporting unused usings in the file with what it reports,
+    /// when there are several; otherwise empty.</param>
+    /// <param name="Standing">The rules, before the planned one, whose fixes in the file have been applied before and
+    /// left their findings in place: their breaks stand.</param>
+    private sealed record FilePlan(Document Document, PlannedFix? Fix, List<List<Diagnostic>> UnusedUsings, List<string> Standing);
 
     /// <summary>Plans every file of the pass, on all processors; the plans are used in path order.</summary>
     private async Task<Dictionary<string, FilePlan>> PlanAsync(Solution solution, List<string> paths, Dictionary<ProjectId, ProjectAnalysis> analyses)
@@ -1251,27 +1284,81 @@ internal sealed class SolutionFixer
         return paths.Select((path, index) => (path, plans[index])).ToDictionary(entry => entry.path, entry => entry.Item2, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>One file's plan (<see cref="FilePlan"/>); a file a project with compiler errors compiles has no document.</summary>
+    /// <summary>One file's plan (<see cref="FilePlan"/>).</summary>
     private async Task<FilePlan> PlanFileAsync(Solution solution, string path, Dictionary<ProjectId, ProjectAnalysis> analyses)
     {
         var compilers = solution.GetDocumentIdsWithFilePath(path)
             .Select(id => analyses[id.ProjectId]).OrderBy(a => a.Project.Name, StringComparer.Ordinal).ToList();
-        var reported = compilers.Select(a => a.Findings.GetValueOrDefault(path) ?? []).ToList();
-        var agreed = reported.Select(l => l.Select(Key).ToHashSet(StringComparer.Ordinal))
-            .Aggregate((left, right) => { left.IntersectWith(right); return left; });
-        if (compilers.Any(a => a.CompilerErrors.Count > 0))
-            return new FilePlan(compilers, reported, agreed, null, null);
-        ProjectAnalysis chosen = compilers[0];
-        Document document = solution.GetDocument(solution.GetDocumentIdsWithFilePath(path).Single(id => id.ProjectId == chosen.Project.Id))!;
+        if (compilers.Count == 0)
+            throw new InvalidOperationException($"{Relative(path)} has findings, but no project of the solution compiles it.");
+        Document DocumentIn(ProjectAnalysis project) =>
+            solution.GetDocument(solution.GetDocumentIdsWithFilePath(path).Single(id => id.ProjectId == project.Project.Id))!;
+        // The fix is computed in a project that compiles where there is one, since a fixer binds the code it rewrites.
+        static ProjectAnalysis Chosen(List<ProjectAnalysis> deciders) => deciders.FirstOrDefault(a => a.CompilerErrors.Count == 0) ?? deciders[0];
+        var standing = new List<string>();
         foreach (CleanupRule cleanupRule in RuleOrder)
         {
-            var diagnostics = reported[0].Where(d => d.Id == cleanupRule.Id && agreed.Contains(Key(d))).ToList();
-            if (diagnostics.Count > 0)
-                return new FilePlan(compilers, reported, agreed, document,
-                    new PlannedFix(cleanupRule.Id, diagnostics, await FixOfAsync(document, chosen, cleanupRule, diagnostics)));
+            if (!_rules.Contains(cleanupRule.Id))
+                continue;
+            var deciders = compilers.Where(a => a.Reports(path, cleanupRule.Id)).ToList();
+            if (deciders.Count == 0)
+                continue;
+            var agreed = deciders.Select(a => a.FindingsOf(path, cleanupRule.Id).Select(Key).ToHashSet(StringComparer.Ordinal))
+                .Aggregate((left, right) => { left.IntersectWith(right); return left; });
+            if (agreed.Count == 0)
+                continue;
+            ProjectAnalysis chosen = Chosen(deciders);
+            Document document = DocumentIn(chosen);
+            var diagnostics = chosen.FindingsOf(path, cleanupRule.Id).Where(d => agreed.Contains(Key(d))).ToList();
+            Solution changed = await FixOfAsync(document, chosen, cleanupRule, diagnostics);
+            if (await RepeatsAsync(solution, changed))
+            {
+                standing.Add(cleanupRule.Id);
+                continue;
+            }
+            return new FilePlan(document, new PlannedFix(cleanupRule.Id, diagnostics, changed), [], standing);
         }
-        return new FilePlan(compilers, reported, agreed, document, null);
+        var usingDeciders = compilers.Where(a => a.Reports(path, UnusedUsing)).ToList();
+        return new FilePlan(DocumentIn(Chosen(usingDeciders.Count > 0 ? usingDeciders : compilers)), null,
+            usingDeciders.Count > 1 ? [.. usingDeciders.Select(a => a.FindingsOf(path, UnusedUsing))] : [], standing);
     }
+
+    /// <summary>
+    /// Whether a fix has been applied before (<see cref="FilePlan"/>): it adds or removes no file, removes no line, and
+    /// every line it adds is a line its file already holds, so all it would do is repeat a break the file shows already.
+    /// </summary>
+    private static async Task<bool> RepeatsAsync(Solution analyzed, Solution changed)
+    {
+        SolutionChanges changes = changed.GetChanges(analyzed);
+        bool repeats = false;
+        foreach (ProjectChanges project in changes.GetProjectChanges())
+        {
+            if (project.GetAddedDocuments().Any() || project.GetRemovedDocuments().Any())
+                return false;
+            foreach (DocumentId id in project.GetChangedDocuments())
+            {
+                var before = Lines(await analyzed.GetDocument(id)!.GetTextAsync());
+                var after = Lines(await changed.GetDocument(id)!.GetTextAsync());
+                var held = before.ToHashSet(StringComparer.Ordinal);
+                var remaining = before.GroupBy(line => line, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+                var added = new List<string>();
+                foreach (string line in after)
+                {
+                    if (remaining.TryGetValue(line, out int count) && count > 0)
+                        remaining[line] = count - 1;
+                    else
+                        added.Add(line);
+                }
+                if (remaining.Values.Any(count => count > 0) || added.Count == 0 || !added.All(held.Contains))
+                    return false;
+                repeats = true;
+            }
+        }
+        return repeats;
+    }
+
+    /// <summary>A text's lines, without their line breaks.</summary>
+    private static List<string> Lines(SourceText text) => [.. text.Lines.Select(line => line.ToString())];
 
     /// <summary>The fixer's fix of one rule's agreed findings in a document.</summary>
     private async Task<Solution> FixOfAsync(Document document, ProjectAnalysis chosen, CleanupRule cleanupRule, List<Diagnostic> diagnostics)
@@ -1279,70 +1366,59 @@ internal sealed class SolutionFixer
         string path = document.FilePath!;
         if (cleanupRule.Id != UnusedUsing)
             return await ApplyFixAllAsync(document, cleanupRule, cleanupRule.Id, diagnostics);
-        return chosen.FixerOnly.GetValueOrDefault(path) is { } fixable
-            ? await ApplyFixAllAsync(document, cleanupRule, UnusedUsingFixable, fixable)
-            : throw new InvalidOperationException($"{Relative(path)} reports {UnusedUsing} without {UnusedUsingFixable} in {chosen.Project.Name}, " +
-                "so the code-style fixer has nothing to fix it from.");
+        if (chosen.FixerOnly.GetValueOrDefault(path) is { } fixable)
+            return await ApplyFixAllAsync(document, cleanupRule, UnusedUsingFixable, fixable);
+        // The code-style fixer fixes only the hidden finding it is reported with; without one it has nothing to fix from,
+        // so the runner removes the usings the findings cover itself (#2611).
+        Console.WriteLine($"  {Relative(path)} reports {UnusedUsing} without {UnusedUsingFixable} in {chosen.Project.Name}; " +
+            "the runner removes the usings its findings cover");
+        return WithText(document.Project.Solution, path, RemoveLines(await document.GetTextAsync(), UsingLines(diagnostics), path));
     }
 
-    /// <summary>Applies one rule's agreed fixes to one file, or returns null when nothing in it may be fixed in this
-    /// pass: a fix that would change a file another fix of this pass changed waits for the next pass. The fix comes from
-    /// the file's plan, computed from <paramref name="analyzed"/>, and is applied to <paramref name="solution"/>, which
-    /// holds the fixes applied before it in this pass.</summary>
+    /// <summary>Applies one rule's fixes to one file, or returns null when it has nothing to fix in this pass: no
+    /// findings (<see cref="FilePlan"/>), or a fix that would change a file another fix of this pass changed, which
+    /// waits for the next pass. The fix comes from the file's plan, computed from <paramref name="analyzed"/>, and is
+    /// applied to <paramref name="solution"/>, which holds the fixes applied before it in this pass.</summary>
     private async Task<FileFix?> FixFileAsync(Solution solution, Solution analyzed, string path, FilePlan plan,
-        Dictionary<ProjectId, ProjectAnalysis> analyses, SortedDictionary<string, int> fixedCounts, SortedDictionary<string, int> kept,
-        HashSet<string> touched)
+        SortedDictionary<string, int> fixedCounts, HashSet<string> touched)
     {
-        var (compilers, reported, agreed, planned, planFix) = plan;
-        if (planned is not { } document)
-        {
-            Count(kept, reported.SelectMany(l => l).DistinctBy(Key));
-            return null;
-        }
-        Count(kept, reported.SelectMany(l => l).Where(d => !agreed.Contains(Key(d))).DistinctBy(Key));
+        var (document, planFix, unusedUsings, _) = plan;
         if (planFix is { Rule: var rule, Diagnostics: var diagnostics, Changed: var changed })
         {
             // The fix is always applied, now or in a later pass; it is never skipped.
-            FixDecision decision = await AcceptAsync(solution, analyzed, changed, document, rule, analyses, touched);
-            if (decision.Fix is not { } fix)
-            {
-                if (decision.Kept)
-                    Count(kept, diagnostics);
+            if (await AcceptAsync(solution, analyzed, changed, document, rule, touched) is not { } fix)
                 return null;
-            }
             int count = rule == UnusedUsing
                 ? CountUsings(await document.GetTextAsync()) - CountUsings(await RequiredTextAsync(fix.Solution, path))
                 : diagnostics.Count;
             fixedCounts[rule] = fixedCounts.GetValueOrDefault(rule) + count;
             return fix;
         }
-        if (compilers.Count > 1)
-        {
-            // The projects disagree on the file's unused usings: remove only the usings every one of them reports.
-            var lines = reported.Select(l => UsingLines(l.Where(d => d.Id == UnusedUsing)))
-                .Aggregate((left, right) => { left.IntersectWith(right); return left; });
-            if (lines.Count == 0)
-                return null;
-            SourceText text = await document.GetTextAsync();
-            fixedCounts[UnusedUsing] = fixedCounts.GetValueOrDefault(UnusedUsing) + lines.Count;
-            return new FileFix(WithText(solution, path, RemoveLines(text, lines, path)), [path], new());
-        }
-        return null;
+        if (unusedUsings.Count == 0)
+            return null;
+        // The projects' unnecessary usings differ: the usings every one of them reports are removed, and each other one
+        // is a using some project needs.
+        var lines = unusedUsings.Select(UsingLines).Aggregate((left, right) => { left.IntersectWith(right); return left; });
+        if (lines.Count == 0)
+            return null;
+        SourceText text = await document.GetTextAsync();
+        fixedCounts[UnusedUsing] = fixedCounts.GetValueOrDefault(UnusedUsing) + lines.Count;
+        return new FileFix(WithText(solution, path, RemoveLines(text, lines, path)), [path], new());
     }
 
     /// <summary>
-    /// Decides whether a fix computed in one project may be applied, and applies it to every project that compiles
-    /// a file it changed. A fix of one file's text is always accepted. A fix of several files, or one that adds or
-    /// removes files, is accepted only when every file it changes or removes, and the file its finding is in, is
-    /// compiled by analyzed projects without compiler errors (otherwise its findings are kept) and when no other fix of
-    /// this pass touched one of its files (otherwise it waits for the next pass); a project compiling one of its files
-    /// that no longer compiles afterwards is recorded as a problem and the fix is kept (the owner's ruling, 2026-11-15:
-    /// commit broken code rather than fail). An added file joins every project that compiles the finding's file; it must
-    /// not exist yet, unless the fix removes it under a name that differs only in case. A fix that changes anything but
-    /// source documents, or changes nothing, is a defect of its fixer and fails the run.
+    /// Applies a fix computed in one project to every project that compiles a file it changed, now, or returns null when
+    /// it must wait for the next pass. A fix of one file's text is always applied now. A fix of several files, or one
+    /// that adds or removes files, waits when another fix of this pass touched one of its files, since its spans would
+    /// be stale; otherwise it is applied, whether or not the projects compiling its files compile (#2607), and a project
+    /// compiling one of its files that does not compile afterwards is recorded as a problem, the fix staying applied (the
+    /// owner's ruling, 2026-11-15: commit broken code rather than fail). An added file joins every project that compiles
+    /// the finding's file; it must not exist yet, unless the fix removes it under a name that differs only in case. A fix
+    /// that changes anything but source documents, changes a file no project compiles, or changes nothing, is a defect of
+    /// its fixer and fails the run.
     /// </summary>
-    private async Task<FixDecision> AcceptAsync(Solution solution, Solution analyzed, Solution changed, Document document, string rule,
-        Dictionary<ProjectId, ProjectAnalysis> analyses, HashSet<string> touched)
+    private async Task<FileFix?> AcceptAsync(Solution solution, Solution analyzed, Solution changed, Document document, string rule,
+        HashSet<string> touched)
     {
         string source = document.FilePath!;
         string fix = $"The {rule} fix for {Relative(source)}";
@@ -1396,18 +1472,15 @@ internal sealed class SolutionFixer
                 throw Defect($"{fix} adds {Relative(path)}, which exists already.");
         }
         if (added.Count == 0 && removed.Count == 0 && texts.Count == 1 && texts.ContainsKey(source))
-            return new FixDecision(new FileFix(WithText(solution, source, texts[source]), [source], new()), false);
+            return new FileFix(WithText(solution, source, texts[source]), [source], new());
 
         var paths = texts.Keys.Concat(added.Keys).Concat(removed).ToList();
         if (paths.Any(touched.Contains))
-            return new FixDecision(null, false);
+            return null;
         foreach (string path in texts.Keys.Concat(removed).Append(source))
         {
-            var ids = solution.GetDocumentIdsWithFilePath(path);
-            if (ids.IsEmpty)
+            if (solution.GetDocumentIdsWithFilePath(path).IsEmpty)
                 throw Defect($"{fix} changed {Relative(path)}, which no project of the solution compiles.");
-            if (ids.Any(id => !analyses.TryGetValue(id.ProjectId, out var analysis) || analysis.CompilerErrors.Count > 0))
-                return new FixDecision(null, true);
         }
         var sourceProjects = solution.GetDocumentIdsWithFilePath(source).Select(id => id.ProjectId).ToList();
         var affected = paths.SelectMany(path => solution.GetDocumentIdsWithFilePath(path)).Select(id => id.ProjectId)
@@ -1431,14 +1504,14 @@ internal sealed class SolutionFixer
         // in their place when the pass ends.
         Solution checkedSolution = result;
         _passProblems!.Add(Task.Run(() => CompilerErrorProblemsAsync(checkedSolution, affected, fix)));
-        return new FixDecision(new FileFix(result, paths, added.Keys.ToDictionary(path => path, _ => source, StringComparer.Ordinal)), false);
+        return new FileFix(result, paths, added.Keys.ToDictionary(path => path, _ => source, StringComparer.Ordinal));
     }
 
     /// <summary>A fix the runner cannot apply: a defect of its fixer, which fails the run (#2599).</summary>
     private static InvalidOperationException Defect(string reason) => new(reason + " A fix is always applied, so this is a defect of the fixer.");
 
-    /// <summary>A problem for each project with a compiler error in the given solution; the fix is kept (the owner's
-    /// ruling, 2026-11-15: commit broken code rather than fail).</summary>
+    /// <summary>A problem for each project with a compiler error in the given solution; the fix stays applied (the
+    /// owner's ruling, 2026-11-15: commit broken code rather than fail).</summary>
     private static async Task<List<string>> CompilerErrorProblemsAsync(Solution solution, IEnumerable<ProjectId> projects, string fix)
     {
         var problems = new List<string>();
@@ -1447,12 +1520,12 @@ internal sealed class SolutionFixer
             Project project = solution.GetProject(id)!;
             if (await project.GetCompilationAsync() is not { } compilation)
             {
-                problems.Add($"{fix} leaves {project.Name} with no compilation; the fix is kept.");
+                problems.Add($"{fix} leaves {project.Name} with no compilation; the fix stays applied.");
                 continue;
             }
             var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             if (errors.Count > 0)
-                problems.Add($"{fix} leaves {project.Name} with compiler errors; the fix is kept:\n" + string.Join('\n', errors.Take(20)));
+                problems.Add($"{fix} leaves {project.Name} with compiler errors; the fix stays applied:\n" + string.Join('\n', errors.Take(20)));
         }
         return problems;
     }
@@ -1476,8 +1549,10 @@ internal sealed class SolutionFixer
     /// <summary>Runs the rule's fixer, for the diagnostic id it fixes, over exactly the given findings of one document
     /// and returns the solution it produces, which may change other documents too.</summary>
     /// <remarks>The owner's rule (#2599): a fix is always applied, breaking the code if it must, and nothing is left
-    /// unfixed. A fixer that offers no fix, has no fix-all, produces no usable change or throws is a defect of that
-    /// fixer: nothing here is caught, and the run fails with the full exception.</remarks>
+    /// unfixed. Where the fixer offers no fix for a finding, or its fix-all produces none or changes nothing, the runner
+    /// applies its own (<see cref="RunnerFixes"/>, #2611): the run never stops on a finding and never skips one. A fixer
+    /// that has no fix-all, produces an unusable change or throws is a defect of that fixer: nothing here is caught, and
+    /// the run fails with the full exception.</remarks>
     private async Task<Solution> ApplyFixAllAsync(Document document, CleanupRule cleanupRule, string rule, List<Diagnostic> diagnostics)
     {
         var providers = FixersFor(document.Project, cleanupRule.Fixer, rule);
@@ -1485,21 +1560,49 @@ internal sealed class SolutionFixer
             throw new InvalidOperationException(
                 $"{rule} has {providers.Count} {cleanupRule.Fixer} code fix providers in {document.Project.Name}; expected exactly one.");
         CodeFixProvider provider = providers[0];
-        var actions = new List<CodeAction>();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostics[0], (action, _) => actions.Add(action), CancellationToken.None));
-        if (actions.Count == 0)
-            throw Defect($"{provider.GetType().Name} offers no fix for {rule} at {Describe(diagnostics[0])}.");
+        string fixer = provider.GetType().Name;
+        // Each finding is offered to the fixer; those it offers no fix for get the runner's own fix in this pass, and the
+        // others the fixer's in a later one, since the runner's fix changes the file.
+        var offered = new List<Diagnostic>();
+        var refused = new List<Diagnostic>();
+        string? equivalenceKey = null;
+        foreach (Diagnostic diagnostic in diagnostics)
+        {
+            var actions = new List<CodeAction>();
+            await provider.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (action, _) => actions.Add(action), CancellationToken.None));
+            if (actions.Count == 0)
+            {
+                refused.Add(diagnostic);
+                continue;
+            }
+            offered.Add(diagnostic);
+            equivalenceKey ??= actions[0].EquivalenceKey;
+        }
+        if (refused.Count > 0)
+            return await RunnerFixAsync(document, rule, refused, $"{fixer} offers no fix");
         if (provider.GetFixAllProvider() is not { } fixAll)
-            throw Defect($"{provider.GetType().Name} has no fix-all provider.");
-        var context = new FixAllContext(document, provider, FixAllScope.Document, actions[0].EquivalenceKey, [rule],
-            new FixedDiagnostics(document, diagnostics), CancellationToken.None);
+            throw Defect($"{fixer} has no fix-all provider.");
+        var context = new FixAllContext(document, provider, FixAllScope.Document, equivalenceKey, [rule],
+            new FixedDiagnostics(document, offered), CancellationToken.None);
         if (await fixAll.GetFixAsync(context) is not { } fix)
-            throw Defect($"{provider.GetType().Name} produced no fix-all action for {rule} in {Relative(document.FilePath!)}.");
+            return await RunnerFixAsync(document, rule, offered, $"{fixer}'s fix-all produces no fix");
         var operations = await fix.GetOperationsAsync(CancellationToken.None);
         var applies = operations.OfType<ApplyChangesOperation>().ToList();
-        return applies.Count == 1
-            ? applies[0].ChangedSolution
-            : throw Defect($"{provider.GetType().Name} produced {applies.Count} solution changes for {rule} in {Relative(document.FilePath!)}; expected one.");
+        if (applies.Count != 1)
+            throw Defect($"{fixer} produced {applies.Count} solution changes for {rule} in {Relative(document.FilePath!)}; expected one.");
+        Solution changed = applies[0].ChangedSolution;
+        bool changesDocuments = changed.GetChanges(document.Project.Solution).GetProjectChanges().Any(project =>
+            project.GetChangedDocuments(onlyGetDocumentsWithTextChanges: true).Any() || project.GetAddedDocuments().Any() ||
+            project.GetRemovedDocuments().Any());
+        return changesDocuments ? changed : await RunnerFixAsync(document, rule, offered, $"{fixer}'s fix changes nothing");
+    }
+
+    /// <summary>The runner's own fix of findings whose fixer fixes none of them, logged with why it was needed.</summary>
+    private async Task<Solution> RunnerFixAsync(Document document, string rule, List<Diagnostic> diagnostics, string why)
+    {
+        foreach (Diagnostic diagnostic in diagnostics)
+            Console.WriteLine($"  {why} for {rule} at {Describe(diagnostic)}; the runner applies its own");
+        return await RunnerFixes.FixAsync(document, rule, diagnostics);
     }
 
     /// <summary>The code fix providers for a rule, from the fixer assemblies of the given source the project's fixes
@@ -1551,11 +1654,15 @@ internal sealed class SolutionFixer
         _ => throw new ArgumentOutOfRangeException(nameof(source), source, "Unknown fixer source."),
     };
 
-    /// <summary>Every exported code fix provider for the language in one fixer assembly, constructed once.</summary>
+    /// <summary>
+    /// Every exported code fix provider for the language in one fixer assembly, constructed once. The assembly and the
+    /// dependencies beside it are read into memory (<see cref="InMemoryAnalyzerLoader"/>), so no file of theirs stays
+    /// open: the build the cleanup runs while this process lives rewrites the repository analyzer and its code fixes (#2614).
+    /// </summary>
     private static List<CodeFixProvider> LoadProviders(string path, string language)
     {
         var providers = new List<CodeFixProvider>();
-        foreach (Type type in Assembly.LoadFrom(path).GetTypes())
+        foreach (Type type in InMemoryAnalyzerLoader.Shared.LoadFromPath(path).GetTypes())
         {
             if (type.IsAbstract || !typeof(CodeFixProvider).IsAssignableFrom(type)
                 || type.GetCustomAttribute<ExportCodeFixProviderAttribute>() is not { } export
@@ -1645,7 +1752,7 @@ internal sealed class SolutionFixer
     }
 
     /// <summary>The solution with a file's text replaced in every project that compiles it.</summary>
-    private static Solution WithText(Solution solution, string path, SourceText text)
+    internal static Solution WithText(Solution solution, string path, SourceText text)
     {
         foreach (DocumentId id in solution.GetDocumentIdsWithFilePath(path))
             solution = solution.WithDocumentText(id, text);
@@ -1653,7 +1760,7 @@ internal sealed class SolutionFixer
     }
 
     /// <summary>The 1-based lines of the using directives an unused-using finding covers.</summary>
-    private static HashSet<int> UsingLines(IEnumerable<Diagnostic> diagnostics)
+    internal static HashSet<int> UsingLines(IEnumerable<Diagnostic> diagnostics)
     {
         var lines = new HashSet<int>();
         foreach (Diagnostic diagnostic in diagnostics)
@@ -1670,7 +1777,7 @@ internal sealed class SolutionFixer
     }
 
     /// <summary>The text with the given 1-based lines removed; each must hold exactly one using directive.</summary>
-    private static SourceText RemoveLines(SourceText text, HashSet<int> lines, string path)
+    internal static SourceText RemoveLines(SourceText text, HashSet<int> lines, string path)
     {
         var changes = new List<TextChange>();
         foreach (int line in lines.Order())
@@ -1693,13 +1800,6 @@ internal sealed class SolutionFixer
     private static string Key(Diagnostic diagnostic) =>
         diagnostic.Id + "@" + string.Join(";", diagnostic.AdditionalLocations.Prepend(diagnostic.Location)
             .Select(l => $"{l.SourceSpan.Start}+{l.SourceSpan.Length}"));
-
-    /// <summary>Adds findings to per-rule counts.</summary>
-    private static void Count(SortedDictionary<string, int> counts, IEnumerable<Diagnostic> diagnostics)
-    {
-        foreach (Diagnostic diagnostic in diagnostics)
-            counts[diagnostic.Id] = counts.GetValueOrDefault(diagnostic.Id) + 1;
-    }
 
     /// <summary>Prints every finding with its locations, for --dry-run.</summary>
     private void PrintFindings(IEnumerable<ProjectAnalysis> analyses)
@@ -2207,6 +2307,107 @@ internal static class ProjectLists
     }
 }
 
+/// <summary>
+/// Loads the analyzers, source generators and code fixes the runner runs from their bytes, so no file of theirs stays open
+/// while this process lives: the build the cleanup runs in it rewrites the repository analyzer and its code fixes (#2614,
+/// MSB3021/MSB3027). The workspace's own loader maps each analyzer file it loads, which holds it until the process ends.
+/// Each directory's assemblies share a load context of their own; a dependency binds to the one beside the assembly that
+/// needs it, or else to one any analyzer reference names (a language's analyzers depend on their shared assembly a
+/// directory up); an assembly the host resolves itself (Roslyn's, the framework's and the runner's own) is the host's, so
+/// the analyzers share its types.
+/// </summary>
+internal sealed class InMemoryAnalyzerLoader : IAnalyzerAssemblyLoader
+{
+    /// <summary>The one loader the runner's workspace and fixers share.</summary>
+    public static InMemoryAnalyzerLoader Shared { get; } = new();
+
+    /// <summary>The simple names of the assemblies the host resolves itself: those its trusted platform list names.</summary>
+    private static readonly HashSet<string> HostAssemblies =
+        [.. ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(Path.GetFileNameWithoutExtension).OfType<string>()];
+
+    /// <summary>The load context of each directory analyzers are loaded from, by full path.</summary>
+    private readonly ConcurrentDictionary<string, DirectoryContext> contexts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The path of each assembly an analyzer reference names, loaded or a dependency, by simple name.</summary>
+    private readonly ConcurrentDictionary<string, string> located = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
+    public void AddDependencyLocation(string fullPath) => Locate(fullPath);
+
+    /// <inheritdoc />
+    public Assembly LoadFromPath(string fullPath) => ContextOf(Locate(fullPath)).FromPath(Path.GetFullPath(fullPath));
+
+    /// <summary>Records where the assembly at <paramref name="fullPath"/> is; returns its full path.</summary>
+    private string Locate(string fullPath)
+    {
+        string full = Path.GetFullPath(fullPath);
+        located.TryAdd(Path.GetFileNameWithoutExtension(full), full);
+        return full;
+    }
+
+    /// <summary>The load context of the directory holding <paramref name="fullPath"/>.</summary>
+    private DirectoryContext ContextOf(string fullPath)
+    {
+        string directory = Path.GetDirectoryName(fullPath)
+            ?? throw new ArgumentException($"{fullPath} has no directory.", nameof(fullPath));
+        return contexts.GetOrAdd(directory, directory => new DirectoryContext(directory, this));
+    }
+
+    /// <summary>
+    /// The assembly named <paramref name="name"/> an analyzer reference located outside <paramref name="directory"/>,
+    /// loaded in its own directory's context; none when no reference names it.
+    /// </summary>
+    private Assembly? LocatedElsewhere(string name, string directory) =>
+        located.TryGetValue(name, out string? path) && !string.Equals(Path.GetDirectoryName(path), directory, StringComparison.OrdinalIgnoreCase)
+            ? ContextOf(path).FromPath(path)
+            : null;
+
+    /// <summary>
+    /// <paramref name="reference"/> loading through this loader; a reference that is not a file is kept as it is.
+    /// </summary>
+    public AnalyzerReference Take(AnalyzerReference reference) =>
+        reference is AnalyzerFileReference file
+            ? references.GetOrAdd(Path.GetFullPath(file.FullPath), fullPath => new AnalyzerFileReference(fullPath, this))
+            : reference;
+
+    /// <summary>The one reference of each analyzer file, by full path, which every project referencing it shares.</summary>
+    private readonly ConcurrentDictionary<string, AnalyzerFileReference> references = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The assemblies of one directory, each read from its bytes once.</summary>
+    /// <param name="directory">The directory.</param>
+    /// <param name="loader">The loader, which knows the assemblies other directories hold.</param>
+    private sealed class DirectoryContext(string directory, InMemoryAnalyzerLoader loader) : System.Runtime.Loader.AssemblyLoadContext($"analyzers {directory}")
+    {
+        /// <summary>Each assembly read, by full path.</summary>
+        private readonly Dictionary<string, Assembly> loaded = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The assembly at <paramref name="fullPath"/>, read into memory once; the file is closed once it is read.</summary>
+        public Assembly FromPath(string fullPath)
+        {
+            lock (loaded)
+            {
+                if (loaded.TryGetValue(fullPath, out Assembly? assembly))
+                    return assembly;
+                using var image = new MemoryStream(File.ReadAllBytes(fullPath));
+                assembly = LoadFromStream(image);
+                loaded[fullPath] = assembly;
+                return assembly;
+            }
+        }
+
+        /// <inheritdoc />
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (assemblyName.Name is not { } name || HostAssemblies.Contains(name) ||
+                Default.Assemblies.Any(held => string.Equals(held.GetName().Name, name, StringComparison.OrdinalIgnoreCase)))
+                return null;
+            string candidate = Path.Combine(directory, $"{name}.dll");
+            return File.Exists(candidate) ? FromPath(candidate) : loader.LocatedElsewhere(name, directory);
+        }
+    }
+}
+
 /// <summary>Hands a fix-all exactly the findings chosen for one document, and nothing else.</summary>
 internal sealed class FixedDiagnostics(Document document, List<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
 {
@@ -2221,4 +2422,124 @@ internal sealed class FixedDiagnostics(Document document, List<Diagnostic> diagn
     /// <summary>The chosen findings when asked for the chosen document's project.</summary>
     public override Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) =>
         Task.FromResult<IEnumerable<Diagnostic>>(project.Id == document.Project.Id ? diagnostics : []);
+}
+
+/// <summary>
+/// The runner's own fixes, for findings whose fixer offers none, or whose fix-all produces none or changes nothing
+/// (#2611). The owner's rule for the cleanup: "when a fix cant be applied without breaking the code, the job should BREAK
+/// THE FUCKING CODE". Nothing is skipped and nothing is recorded as unfixed: a shape the runner knows gets its fix, and
+/// every other finding gets an <c>#error</c> line above it naming the rule and the finding, so the build fails at that
+/// site, the cleanup commits it as "Cleanup (does not build)" and the developer makes the choice no fixer could. The next
+/// pass would add the same line again, which the runner sees as a fix that stands as applied (<c>RepeatsAsync</c>).
+/// </summary>
+internal static class RunnerFixes
+{
+    /// <summary>The unused-value rule, whose code-style fixer offers no fix for a foreach iteration variable.</summary>
+    private const string UnusedValue = "IDE0059";
+
+    /// <summary>The solution with the runner's fix of the given findings of one rule in one document.</summary>
+    public static async Task<Solution> FixAsync(Document document, string rule, List<Diagnostic> diagnostics)
+    {
+        string path = document.FilePath!;
+        SourceText text = await document.GetTextAsync();
+        // An unused using's fix removes the usings the finding covers, as the code-style fixer's does.
+        if (rule is SolutionFixer.UnusedUsing or SolutionFixer.UnusedUsingFixable)
+            return SolutionFixer.WithText(document.Project.Solution, path,
+                SolutionFixer.RemoveLines(text, SolutionFixer.UsingLines(diagnostics), path));
+        SyntaxNode root = (await document.GetSyntaxRootAsync())!;
+        SemanticModel model = (await document.GetSemanticModelAsync())!;
+        var changes = new List<TextChange>();
+        var erroredLines = new HashSet<int>();
+        foreach (Diagnostic diagnostic in diagnostics)
+        {
+            if (rule == UnusedValue && UnreadIterationVariable(root, diagnostic) is { } loop)
+            {
+                changes.Add(IterationVariableFix(loop, model, text));
+                continue;
+            }
+            TextLine line = text.Lines.GetLineFromPosition(diagnostic.Location.SourceSpan.Start);
+            if (erroredLines.Add(line.LineNumber))
+                changes.Add(ErrorLine(text, line, rule, diagnostic));
+        }
+        changes.Sort((left, right) => left.Span.Start != right.Span.Start
+            ? left.Span.Start.CompareTo(right.Span.Start)
+            : left.Span.Length.CompareTo(right.Span.Length));
+        for (int index = 1; index < changes.Count; index++)
+        {
+            if (changes[index].Span.Start < changes[index - 1].Span.End)
+                throw new InvalidOperationException($"The runner's {rule} fixes for {path} overlap at {changes[index].Span}.");
+        }
+        return SolutionFixer.WithText(document.Project.Solution, path, text.WithChanges(changes));
+    }
+
+    /// <summary>The foreach loop whose iteration variable a finding reports, or null for any other finding.</summary>
+    private static ForEachStatementSyntax? UnreadIterationVariable(SyntaxNode root, Diagnostic diagnostic)
+    {
+        SyntaxToken token = root.FindToken(diagnostic.Location.SourceSpan.Start);
+        return token.Parent is ForEachStatementSyntax loop && loop.Identifier == token ? loop : null;
+    }
+
+    /// <summary>
+    /// The fix of a foreach loop whose iteration variable nothing reads. A foreach variable cannot be written, so nothing
+    /// in the body uses its value. A loop with a body to run keeps it, running once per element as before, and its
+    /// variable becomes the discard name <c>_</c>, which the unused-value rule never reports; a <c>nameof</c> still naming
+    /// the old name fails the build there. A loop with nothing to run (an empty block or an empty statement) is removed:
+    /// its collection's evaluation stays as <c>_ = collection;</c> unless reading it has no effect (a local, parameter,
+    /// field or constant), and a loop that was another statement's body leaves an empty block.
+    /// </summary>
+    private static TextChange IterationVariableFix(ForEachStatementSyntax loop, SemanticModel model, SourceText text)
+    {
+        if (loop.Statement is not (EmptyStatementSyntax or BlockSyntax { Statements.Count: 0 }))
+            return new TextChange(loop.Identifier.Span, "_");
+        string kept = ReadsWithoutEffect(loop.Expression, model) ? "" : $"_ = {loop.Expression.WithoutTrivia()};";
+        if (loop.Parent is not (BlockSyntax or SwitchSectionSyntax or GlobalStatementSyntax))
+            return new TextChange(loop.Span, kept.Length == 0 ? "{ }" : kept);
+        return kept.Length > 0 ? new TextChange(loop.Span, kept) : new TextChange(WholeLines(loop, text), "");
+    }
+
+    /// <summary>Whether evaluating an expression only reads a local, a parameter, a field or a constant.</summary>
+    private static bool ReadsWithoutEffect(ExpressionSyntax expression, SemanticModel model)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+            expression = parenthesized.Expression;
+        if (expression is not (IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax or IdentifierNameSyntax }))
+            return false;
+        if (expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver }
+            && model.GetSymbolInfo(receiver).Symbol is not (INamedTypeSymbol or INamespaceSymbol))
+            return false;
+        return model.GetSymbolInfo(expression).Symbol is ILocalSymbol or IParameterSymbol or IFieldSymbol;
+    }
+
+    /// <summary>The span of a statement with its whole lines, when nothing else shares them; otherwise its own span.</summary>
+    private static TextSpan WholeLines(SyntaxNode statement, SourceText text)
+    {
+        TextLine first = text.Lines.GetLineFromPosition(statement.SpanStart);
+        TextLine last = text.Lines.GetLineFromPosition(statement.Span.End);
+        bool alone = string.IsNullOrWhiteSpace(text.ToString(TextSpan.FromBounds(first.Start, statement.SpanStart)))
+            && string.IsNullOrWhiteSpace(text.ToString(TextSpan.FromBounds(statement.Span.End, last.End)));
+        return alone ? TextSpan.FromBounds(first.Start, last.EndIncludingLineBreak) : statement.Span;
+    }
+
+    /// <summary>An <c>#error</c> line above a finding's line, with its indentation, naming the rule and the finding.</summary>
+    private static TextChange ErrorLine(SourceText text, TextLine line, string rule, Diagnostic diagnostic)
+    {
+        string content = line.ToString();
+        string indent = content[..(content.Length - content.TrimStart().Length)];
+        string message = string.Join(' ', diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return new TextChange(new TextSpan(line.Start, 0),
+            $"{indent}#error {rule}: {message} No fixer offers a fix here; the cleanup applies this break (#2611).{LineBreak(text, line)}");
+    }
+
+    /// <summary>The line break a line ends with, or else the text's first line break, or else CRLF.</summary>
+    private static string LineBreak(SourceText text, TextLine line)
+    {
+        foreach (TextLine candidate in new[] { line }.Concat(text.Lines))
+        {
+            string lineBreak = text.ToString(TextSpan.FromBounds(candidate.End, candidate.EndIncludingLineBreak));
+            if (lineBreak.Length > 0)
+                return lineBreak;
+        }
+        return "\r\n";
+    }
 }

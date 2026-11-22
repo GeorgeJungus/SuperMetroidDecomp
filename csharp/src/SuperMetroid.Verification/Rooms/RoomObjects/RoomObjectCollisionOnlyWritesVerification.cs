@@ -14,7 +14,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.World;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Rooms.RoomObjects;
 
@@ -84,7 +83,8 @@ internal static class RoomObjectCollisionOnlyWritesVerification
         kept.Check("Mother Brain's glass", Solid, [glass], level =>
         {
             RoomObjectSystem roomObjects = RoomObjectFixtures.Unbound();
-            roomObjects.MotherBrainGlass.SetupMotherBrainGlass(level, PlaceAt(roomObjects, glass));
+            RoomObjectFixtures.ReachedByEnemiesOf(roomObjects).MotherBrainGlass.SetupMotherBrainGlass(level, PlaceAt(roomObjects, glass),
+                RoomObjectFixtures.UnspawnedThrows.GlassShards);
         });
         var wall = new Position16<RoomBlocks>(8, 2);
         kept.Check("the Shitroid's wall", Solid, [.. Enumerable.Range(0, 10).Select(row => wall + new Offset16<RoomBlocks>(0, row))],
@@ -119,7 +119,8 @@ internal static class RoomObjectCollisionOnlyWritesVerification
             ChozoStatueHandTrigger statueHand = SuperMetroid.Verification.Enemies.Chozo.ChozoStatueHandFixtures.Placed(ChozoStatueSite.WreckedShip, out ChozoStatueState statue);
             roomObjects.ChozoStatue.SpawnChozoStatueHand(level, new(hand, ChozoStatueHandObject.WreckedShip), statueHand);
             roomObjects.ChozoStatue.NotifyChozoStatueHandCollision(level, hand, samus, SamusPoseId.MorphBallGroundRightPose, movingDown: true);
-            AssertEqual(ChozoStatuePhase.HandTriggeredBeforeWaiting, statue.Phase, "the morphed Samus landing on the hand wakes the statue");
+            AssertEqual(ChozoStatuePhase.HandTriggered, statue.Phase.AfterWaitStarts,
+                "the morphed Samus landing on the hand wakes the statue: the start of its wait starts its activation");
         });
         kept.Check("the Wrecked Ship hand's setup", Solid, [hand], level =>
             RoomObjectFixtures.Unbound().ChozoStatue.SpawnChozoStatueHand(level, new(hand, ChozoStatueHandObject.WreckedShip),
@@ -144,7 +145,7 @@ internal static class RoomObjectCollisionOnlyWritesVerification
         {
             RoomBlockBehavior behavior = RoomBlockBehavior.Reacting(ShootableReaction.PermanentBreak1x1);
             level.SetBehavior(block, behavior);
-            AssertTrue(RoomObjectFixtures.Unbound().BlockReactions.TrySpawnProjectileShotBlock(level, block, behavior, BlockStrike.GrappleTouch.Instance,
+            AssertTrue(RoomObjectFixtures.Unbound().BlockReactions.TrySpawnProjectileShotBlock(level, block, ShotBlockReactions.ShotBlocks[behavior.Shootable], BlockStrike.GrappleTouch.Instance,
                 solidBlock: true), "the break takes a place");
         });
         var plant = new Position16<RoomBlocks>(1, 1);

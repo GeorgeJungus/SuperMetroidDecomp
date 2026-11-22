@@ -138,7 +138,7 @@ internal static class BotwoonNavigationDefinitionsVerification
             ushort pointer = ReadRomWord(rom, 0xb3e150 + offset);
             short direction = (short)ReadRomWord(rom, 0xb3e152 + offset);
             BotwoonPathWalk walk = WalkOf(offset / RecordBytes);
-            BotwoonPathPosition start = BotwoonPathCodec.Locate(cartridge, direction < 0 ? pointer - BackwardRewindBytes : pointer);
+            var start = BotwoonPathCodec.Locate(cartridge, direction < 0 ? pointer - BackwardRewindBytes : pointer);
             AssertEqual(start.Path, TablePosition(walk.Path), "Botwoon native descriptor path");
             AssertEqual(start.Step, walk.FirstStep, "Botwoon native descriptor first step");
         }

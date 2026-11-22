@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 /// once over a facing's poses (#2465): his whips and his fake whip lash out shifting his body's picture, his flail lashes
 /// with it still, and every lash recoils and swings back the same way.
 /// </summary>
-internal static class DraygonAnimations
+internal static partial class DraygonAnimations
 {
     /// <summary>Every body, eye, tail and arms segment's beats.</summary>
     internal static AnimationSegments<DraygonSegment, EnemyFrameId, DraygonCue> Segments { get; } = new(
@@ -156,7 +156,7 @@ internal static class DraygonAnimations
     });
 
     /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
-    private static Dictionary<DraygonSegment, Animation<DraygonSegment>> StartingAt { get; } = new Dictionary<DraygonSegment, Animation<DraygonSegment>>
+    internal static Dictionary<DraygonSegment, Animation<DraygonSegment>> StartingAt { get; } = new Dictionary<DraygonSegment, Animation<DraygonSegment>>
     {
         [P.Rest] = new([], AnimationEnd.Holds),
         [P.BodyFacingLeftReset] = new([Segments.Whole(P.BodyFacingLeftReset)], AnimationEnd.Holds),
@@ -197,22 +197,6 @@ internal static class DraygonAnimations
         [P.TailFacingRightIdle] = Animation<DraygonSegment>.Looping([Segments.Whole(P.TailFacingRightIdle)]),
         [P.TailFacingRightWhip] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.TailFacingRightWhip)], [Segments.Whole(P.TailFacingRightIdle)]),
         [P.TailFacingRightFlail] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.TailFacingRightFlail)], [Segments.Whole(P.TailFacingRightIdle)]),
-    };
-
-    /// <summary>
-    /// The look his eye takes facing each way toward each straight direction Samus lies nearest (#2557): up, right, down or
-    /// left, each facing's own.
-    /// </summary>
-    internal static IReadOnlyDictionary<DraygonEyeLook, DraygonSegment> EyeLooks { get; } = new Dictionary<DraygonEyeLook, DraygonSegment>
-    {
-        [new(HorizontalDirection.Left, CompassDirection.Up)] = P.EyeFacingLeftLookingUp,
-        [new(HorizontalDirection.Left, CompassDirection.Right)] = P.EyeFacingLeftLookingRight,
-        [new(HorizontalDirection.Left, CompassDirection.Down)] = P.EyeFacingLeftLookingDown,
-        [new(HorizontalDirection.Left, CompassDirection.Left)] = P.EyeFacingLeftLookingLeft,
-        [new(HorizontalDirection.Right, CompassDirection.Up)] = P.EyeFacingRightLookingUp,
-        [new(HorizontalDirection.Right, CompassDirection.Right)] = P.EyeFacingRightLookingRight,
-        [new(HorizontalDirection.Right, CompassDirection.Down)] = P.EyeFacingRightLookingDown,
-        [new(HorizontalDirection.Right, CompassDirection.Left)] = P.EyeFacingRightLookingLeft,
     };
 
     /// <summary>The animation that starts at <paramref name="segment"/>.</summary>

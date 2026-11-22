@@ -17,7 +17,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// and moves her, spends Samus's energy, times her waits, plays her animations and holds Samus itself.
 /// </remarks>
 [ArchitectureReview("back-reference", "Mother Brain's late fight (#2471): her encounter begins and owns it for the rest of the room once her phase-two health runs out, and its phases read and write that encounter in place (#2209), so the two share one lifetime.")]
-public sealed class MotherBrainRainbowBeamAttackSequence
+public sealed partial class MotherBrainRainbowBeamAttackSequence
 {
     /// <summary>Owns the forced Samus movement during beam capture and the later drain sequence.</summary>
     private readonly MotherBrainRainbowBeamSamusMovement _movement = new();
@@ -31,13 +31,13 @@ public sealed class MotherBrainRainbowBeamAttackSequence
     internal MotherBrainFinishSamusOffPhases FinishSamusOff { get; }
 
     /// <summary>Mother Brain drained by the Baby Metroid: taken aback, firing back, running out, retreating and turning gray.</summary>
-    private MotherBrainDrainedByBabyPhases DrainedByBaby { get; }
+    internal MotherBrainDrainedByBabyPhases DrainedByBaby { get; }
 
     /// <summary>Mother Brain reviving and killing the Baby Metroid: signs of life, waking, walking up and the attacks on the baby.</summary>
     internal MotherBrainRevivalPhases Revival { get; }
 
     /// <summary>Mother Brain's third phase: recovering, setting up and fighting Samus after the baby cutscene.</summary>
-    private MotherBrainThirdPhaseFight ThirdPhaseFight { get; }
+    internal MotherBrainThirdPhaseFight ThirdPhaseFight { get; }
 
     /// <summary>Mother Brain's final death and the escape it starts: explosions, the fades, the corpse, the escape text, timer and door.</summary>
     internal MotherBrainThirdPhaseDeath ThirdPhaseDeath { get; }
@@ -107,7 +107,7 @@ public sealed class MotherBrainRainbowBeamAttackSequence
     /// </summary>
     public void InterruptFinalBeamForBabyDrain()
     {
-        Encounter.DrainedPhase = MotherBrainDrainedPhase.TakenAback;
+        State.DrainedPhase = MotherBrainDrainedPhase.TakenAback;
         State.RainbowBeamSoundPlaying = true; // The Baby's drain counts as her beam's sound playing.
     }
 
@@ -116,14 +116,14 @@ public sealed class MotherBrainRainbowBeamAttackSequence
     /// stand-up to finish, until the Baby's flight sets the attack off.
     /// </summary>
     public void PrepareForFinalBabyMetroidAttack() =>
-        Encounter.RevivalPhase = MotherBrainRevivalPhase.PrepareForFinalBabyAttack;
+        State.RevivalPhase = MotherBrainRevivalPhase.PrepareForFinalBabyAttack;
 
     /// <summary>
     /// The Baby sets off Mother Brain's final attack on it: her head plays one last four-ring volley, and her body then holds
     /// still.
     /// </summary>
     public void ExecuteFinalBabyMetroidAttack() =>
-        Encounter.RevivalPhase = MotherBrainRevivalPhase.ExecuteFinalBabyAttack;
+        State.RevivalPhase = MotherBrainRevivalPhase.ExecuteFinalBabyAttack;
 
     /// <summary>
     /// Counts one more four-ring attack of her head's on the Baby, up to the most it counts
@@ -141,7 +141,7 @@ public sealed class MotherBrainRainbowBeamAttackSequence
     /// </summary>
     public void BeginPhase3RecoveryFromBabyCutscene()
     {
-        Encounter.Phase3FightPhase = MotherBrainPhase3FightPhase.RecoverMakeSomeDistance;
+        State.Phase3FightPhase = MotherBrainPhase3FightPhase.RecoverMakeSomeDistance;
 
         // The Baby is gone, so her head's attack choice no longer counts it as come.
         State.BabyMetroidSpawned = false;
@@ -176,6 +176,21 @@ public sealed class MotherBrainRainbowBeamAttackSequence
         State.RequestWalkBackward(targetX, MotherBrainWalkSpeed.ReallyFast);
     }
 
+    /// <summary>
+    /// What each stage of the late fight runs on an update (#2553): true when it moves on into the next stage, which the
+    /// same update runs.
+    /// </summary>
+    private static IdentityTable<MotherBrainLateFightStage, Func<MotherBrainRainbowBeamAttackSequence, SamusState, RainbowBeamAttackFrame, MotherBrainRainbowBeamStepRequests, bool>> StageRuns { get; } = new(
+        new Dictionary<MotherBrainLateFightStage, Func<MotherBrainRainbowBeamAttackSequence, SamusState, RainbowBeamAttackFrame, MotherBrainRainbowBeamStepRequests, bool>>
+        {
+            [MotherBrainLateFightStage.RainbowBeam] = static (fight, samus, frame, requests) => fight.RainbowAttack.Run(samus, frame, requests),
+            [MotherBrainLateFightStage.FinishingSamusOff] = static (fight, samus, frame, requests) => fight.FinishSamusOff.Run(samus, frame, requests),
+            [MotherBrainLateFightStage.DrainedByBaby] = static (fight, _, _, requests) => fight.DrainedByBaby.Run(requests),
+            [MotherBrainLateFightStage.Reviving] = static (fight, _, frame, requests) => fight.Revival.Run(frame, requests),
+            [MotherBrainLateFightStage.Phase3Fight] = static (fight, _, frame, _) => fight.ThirdPhaseFight.Run(frame),
+            [MotherBrainLateFightStage.Dying] = static (fight, _, frame, requests) => fight.ThirdPhaseDeath.Run(frame, requests),
+        });
+
     /// <summary>Executes one update through the current Mother Brain body phase.</summary>
     public MotherBrainRainbowBeamAttackStepResult Step(SamusState samus, RainbowBeamAttackFrame frame)
     {
@@ -185,18 +200,7 @@ public sealed class MotherBrainRainbowBeamAttackSequence
         bool handsOver;
         do
         {
-            handsOver = Encounter.Stage switch
-            {
-                MotherBrainBodyStage.RainbowBeam => RainbowAttack.Run(samus, frame, requests),
-                MotherBrainBodyStage.FinishingSamusOff => FinishSamusOff.Run(samus, frame, requests),
-                MotherBrainBodyStage.DrainedByBaby => DrainedByBaby.Run(requests),
-                MotherBrainBodyStage.Reviving => Revival.Run(frame, requests),
-                MotherBrainBodyStage.Phase3Fight => ThirdPhaseFight.Run(frame),
-                MotherBrainBodyStage.Dying => ThirdPhaseDeath.Run(frame, requests),
-                // The sequence runs only the rainbow beam and the stages after it; her earlier stages run apart from it.
-                MotherBrainBodyStage.Glass or MotherBrainBodyStage.FakeDeathDescent or MotherBrainBodyStage.FakeDeathAscent or MotherBrainBodyStage.Phase2Fight or _ =>
-                    throw new InvalidOperationException($"The late fight does not run Mother Brain's {Encounter.Stage} stage."),
-            };
+            handsOver = StageRuns[State.Stage](this, samus, frame, requests);
         }
         while (handsOver);
 

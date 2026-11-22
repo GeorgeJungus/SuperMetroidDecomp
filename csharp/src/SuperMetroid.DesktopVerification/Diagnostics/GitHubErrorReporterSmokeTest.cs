@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
@@ -33,7 +32,7 @@ public static class GitHubErrorReporterSmokeTest
 
         string repeatedFingerprint;
         string duplicateFingerprint;
-        using (var reporter = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Desktop.Diagnostics.GitHubErrorReporter>([typeof(string), typeof(global::SuperMetroid.Desktop.Diagnostics.IGitHubIssueClient)], new object?[] { "owner/private-repository", client }))
+        using (var reporter = new global::SuperMetroid.Desktop.Diagnostics.GitHubErrorReporter("owner/private-repository", client))
         {
             var context = new GitHubErrorContext(
                 "smoke-test frame boundary",
@@ -109,12 +108,12 @@ public static class GitHubErrorReporterSmokeTest
         var random = new SharedRandom();
         var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), hostServices: SuperMetroidGameHostServices.Default, random: random);
         var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay, random: random, audio: game.AudioForVerification);
-        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.MovingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)) };
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)) }.InPose(SamusPoseId.MovingRightNormalPose);
         runtime.Player.Samus = samus;
-        PrivateState.Set(samus.Drained, nameof(SamusDrainedState.GetUpCheck), DrainedGetUpCheck.UnableToStand);
+        samus.Drained.GetUpCheck = DrainedGetUpCheck.UnableToStand;
         SamusPresentation.SetAnimationFrameFromMovementOwner(samus, samus.AnimationFrameNumbered(8), 1);
-        PrivateState.Set(samus.LiquidPhysics, nameof(SamusLiquidPhysicsState.FxType), RoomFxType.Acid);
-        global::SuperMetroid.Core.PrivateState.Set(samus.LiquidPhysics, "Surface", new global::SuperMetroid.Core.Samus.Movement.SamusLiquidSurface.LavaOrAcid(100));
+        samus.LiquidPhysics.FxType = RoomFxType.Acid;
+        samus.LiquidPhysics.Surface = new global::SuperMetroid.Core.Samus.Movement.SamusLiquidSurface.LavaOrAcid(100);
         game.AdoptRuntime(runtime);
         GameplaySnapshot beforeSnapshot = game.CaptureGameplaySnapshot();
         string before = GameplayFrameFailureDiagnostics.Describe(beforeSnapshot);
@@ -140,7 +139,7 @@ public static class GitHubErrorReporterSmokeTest
     {
         var recovery = new AudioFrameRecovery();
         var client = new RecordingIssueClient();
-        using var reporter = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Desktop.Diagnostics.GitHubErrorReporter>([typeof(string), typeof(global::SuperMetroid.Desktop.Diagnostics.IGitHubIssueClient)], new object?[] { "owner/private-repository", client });
+        using var reporter = new global::SuperMetroid.Desktop.Diagnostics.GitHubErrorReporter("owner/private-repository", client);
         var context = new GitHubErrorContext("audio rendering/submission after completed gameplay frame");
         int completedFrames = 0;
         for (int frame = 0; frame < 3; frame++)

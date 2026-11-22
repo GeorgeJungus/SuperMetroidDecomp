@@ -48,7 +48,7 @@ internal static class ReleasedSamusFallsOffDraygonVerification
         SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.EquippedItems |= SamusEquipmentFlags.ScrewAttack;
-        samus.Pose = SamusPoseId.ScrewAttackRightPose;
+        samus.ChangePoseKeepingAnimation(SamusPoseId.ScrewAttackRightPose);
         // EnemyMain reads the body attack the previous frame's spin movement set.
         samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.ScrewAttack;
         // Inside the upper body's touch boxes, in thin water with no floor below.
@@ -59,7 +59,7 @@ internal static class ReleasedSamusFallsOffDraygonVerification
         runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0, 0x0100));
         runtime.StepFrame(0);
 
-        AssertEqual(DraygonPhase.Dying, draygon.Phase, "touching the dead Draygon runs its death reaction");
+        AssertEqual(DraygonPhaseSteps.Dying(), draygon.Step, "touching the dead Draygon runs its death reaction");
         AssertEqual(SamusPoseId.FallingRightPose, samus.Pose,
             "the released Samus walks off thin water and falls in the same frame");
         Console.WriteLine("  Released Samus falls: a mid-frame Draygon release still detects the missing floor.");

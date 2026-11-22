@@ -13,8 +13,9 @@ namespace SuperMetroid.Core.Enemies.Metroids;
 
 /// <summary>The Metroid species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<MetroidSpawnSettings>
+internal sealed partial class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<MetroidSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Metroid];
 
@@ -45,22 +46,25 @@ internal sealed class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<Metroi
         _deathsAndDrops = deathsAndDrops;
     }
 
+    /// <summary>What <see cref="ApplyMetroidCue"/> does for each <see cref="MetroidCueKind"/> member, each member's own arm.</summary>
+    private IdentityTable<MetroidCueKind, Action> ApplyMetroidCueForMetroidCueKind => field ??= new(new Dictionary<MetroidCueKind, Action>
+    {
+        [MetroidCueKind.PlayDrainingSound] = () =>
+        {
+            // The attached loop emits the Metroid's animation sound.
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.MetroidAnimationSoundEffect, priority: SoundRequestPriority.Normal);
+        },
+        [MetroidCueKind.PlayRandomCry] = () =>
+        {
+            // One random number, drawn from the shared random sequence, chooses one of the eight idle cries.
+            _audio.QueueEnemySound(MetroidBehaviorDefinitions.Cry.Choose(_room.Random.Generate()), priority: SoundRequestPriority.Normal);
+        },
+    });
+
     /// <summary>Carries out one cue of the Metroid's animations: each pulse loop ends with a sound.</summary>
     private void ApplyMetroidCue(MetroidCue cue)
     {
-        switch (cue.Kind)
-        {
-            case MetroidCueKind.PlayDrainingSound:
-                // The attached loop emits the Metroid's animation sound.
-                _audio.QueueEnemySound(EnemySoundEffectDefinitions.MetroidAnimationSoundEffect, priority: SoundRequestPriority.Normal);
-                break;
-            case MetroidCueKind.PlayRandomCry:
-                // One random number, drawn from the shared random sequence, chooses one of the eight idle cries.
-                _audio.QueueEnemySound(MetroidBehaviorDefinitions.Cry.Choose(_room.Random.Generate()), priority: SoundRequestPriority.Normal);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(MetroidCueKind)} {cue.Kind}.");
-        }
+        ApplyMetroidCueForMetroidCueKind[cue.Kind]();
     }
 
     /// <summary>Initializes the Metroid.</summary>
@@ -87,28 +91,20 @@ internal sealed class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<Metroi
         return state;
     }
 
+    /// <summary>What <see cref="RunMetroidMain"/> does for each <see cref="MetroidMovement"/> member, each member's own arm.</summary>
+    private IdentityTable<MetroidMovement, Action<RoomEnemyPlace, SamusState, RoomLevelData, MetroidEnemyState, int>> RunMetroidMainForMetroidMovement => field ??= new(new Dictionary<MetroidMovement, Action<RoomEnemyPlace, SamusState, RoomLevelData, MetroidEnemyState, int>>
+    {
+        [MetroidMovement.Homing] = (place, samus, level, state, targetY) => RunMetroidHoming(place, state, samus, targetY, level),
+        [MetroidMovement.ClosingOnSamus] = (place, samus, level, state, targetY) => RunMetroidClosing(place, state, samus, targetY, level),
+        [MetroidMovement.AttachedToSamus] = (place, samus, level, state, targetY) => RunMetroidAttached(place, state, samus, targetY),
+        [MetroidMovement.PowerBombEscape] = (place, samus, level, state, targetY) => RunMetroidPowerBombEscape(place, state),
+    });
+
     /// <summary>Runs a Metroid for one update and whichever of its four movements it is in.</summary>
     private void RunMetroidMain(RoomEnemyOccupant occupant, RoomEnemyPlace place, MetroidEnemyState state, SamusState samus, RoomLevelData level)
     {
         int targetY = samus.Position.Y.Whole - MetroidBehaviorDefinitions.AimAboveSamus;
-        switch (state.Movement)
-        {
-            case MetroidMovement.Homing:
-                RunMetroidHoming(place, state, samus, targetY, level);
-                break;
-            case MetroidMovement.ClosingOnSamus:
-                RunMetroidClosing(place, state, samus, targetY, level);
-                break;
-            case MetroidMovement.AttachedToSamus:
-                RunMetroidAttached(place, state, samus, targetY);
-                break;
-            case MetroidMovement.PowerBombEscape:
-                RunMetroidPowerBombEscape(place, state);
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Metroid movement {state.Movement} is not one of its four movements.");
-        }
+        RunMetroidMainForMetroidMovement[state.Movement](place, samus, level, state, targetY);
 
         // The ordinary body shows the central picture. Both outer objects are
         // repositioned and re-enabled every update the Metroid is not frozen, right after it moves.
@@ -183,7 +179,7 @@ internal sealed class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<Metroi
     }
 
     /// <summary>Makes the escaping Metroid's next move; after its last it chases Samus.</summary>
-    private static void RunMetroidPowerBombEscape(RoomEnemyPlace place, MetroidEnemyState state)
+    internal static void RunMetroidPowerBombEscape(RoomEnemyPlace place, MetroidEnemyState state)
     {
         place.Position += MetroidReactions.EscapeDisplacement(state.EscapeMovesLeft.UpdatesLeft);
         StoreMetroidXVelocity(state, SignedSixteenSixteen.Zero);
@@ -442,10 +438,10 @@ internal sealed class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<Metroi
             });
 
     /// <summary>The Metroid Power Bomb reaction, which clears its outer body before generic death.</summary>
-    /// <param name="state">The state of the Metroid the reaction is built for.</param>
-    internal static EnemyPowerBombReaction PowerBombReaction(MetroidEnemyState state) => new()
+    /// <param name="finishesDeath">The Metroid's own method clearing its outer body.</param>
+    internal static EnemyPowerBombReaction PowerBombReaction(EnemyPowerBombStage finishesDeath) => new()
     {
-        Lethal = new EnemyPowerBombLethal.AfterStage(c => FinishMetroidDeath(state, c.Samus)),
+        Lethal = new EnemyPowerBombLethal.AfterStage(finishesDeath),
     };
 
     /// <summary>Applies frozen missile damage or unfrozen recoil and Ice accumulation once the shot has marked its
@@ -499,10 +495,10 @@ internal sealed class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<Metroi
     }
 
     /// <summary>The Metroid shot reaction, which routes ordinary projectile hits to its frozen and nonfrozen handling.</summary>
-    /// <param name="state">The state of the Metroid the reaction is built for.</param>
-    internal EnemyShotReaction ShotReaction(MetroidEnemyState state) => new()
+    /// <param name="resolvesShot">The Metroid's own method resolving the shot.</param>
+    internal static EnemyShotReaction ShotReaction(EnemyShotStage resolvesShot) => new()
     {
         AdmitsBombFamilies = true,
-        AfterSuperMissileQuake = (in EnemyShotContext c) => ResolveMetroidOrdinaryShot(c, state),
+        AfterSuperMissileQuake = resolvesShot,
     };
 }

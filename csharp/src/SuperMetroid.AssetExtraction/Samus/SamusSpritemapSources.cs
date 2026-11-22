@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Samus.Poses;
 using static SuperMetroid.AssetExtraction.Samus.SamusBodySheetDefinitions;
 using SuperMetroid.AssetExtraction.Artwork;
 
@@ -13,19 +12,19 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// decide the body halves each composition's picture shows. The import decoded them once from the cartridge's tables; the
 /// body sheet holds one whole picture per pose and picture frame, composed from them (#1585).
 /// </summary>
-public sealed class SamusSpritemapSources
+public sealed partial class SamusSpritemapSources
 {
     /// <summary>The largest number of parts one composition may hold.</summary>
     private const int MaxParts = 128;
 
     /// <summary>Validated compositions, by identity.</summary>
-    private readonly Dictionary<SamusSpritemapId, SamusSpritemapDefinition> definitions;
+    internal readonly Dictionary<SamusSpritemapId, SamusSpritemapDefinition> definitions;
     /// <summary>The composition each decoded pose half frame shows, or none for one that draws nothing.</summary>
-    private readonly Dictionary<SamusBodyHalfFrame, SamusSpritemapId?> halves;
+    internal readonly Dictionary<SamusBodyHalfFrame, SamusSpritemapId?> halves;
     /// <summary>The composition each suit-explosion sheet frame shows, or none.</summary>
-    private readonly Dictionary<string, SamusSpritemapId?> explosion;
+    internal readonly Dictionary<string, SamusSpritemapId?> explosion;
     /// <summary>The composition each diving-splash and bubbles sheet frame shows, or none.</summary>
-    private readonly Dictionary<string, SamusSpritemapId?> atmosphere;
+    internal readonly Dictionary<string, SamusSpritemapId?> atmosphere;
     /// <summary>The body halves each composition reads characters of.</summary>
     private readonly Dictionary<SamusSpritemapId, SamusBodyHalvesShown> halvesShown;
     /// <summary>Whole frames already built, by composition.</summary>
@@ -53,7 +52,7 @@ public sealed class SamusSpritemapSources
 
     /// <summary>The composition <paramref name="frame"/> shows; false only for a frame with none, which composes nothing.</summary>
     /// <exception cref="InvalidDataException">The pose half frame is not decoded.</exception>
-    private bool TryGetComposition(SamusBodyHalfFrame frame, out SamusSpritemapId composition)
+    internal bool TryGetComposition(SamusBodyHalfFrame frame, out SamusSpritemapId composition)
     {
         SamusSpritemapId? shown = halves.TryGetValue(frame, out SamusSpritemapId? decoded)
             ? decoded
@@ -90,39 +89,6 @@ public sealed class SamusSpritemapSources
 
     /// <summary>Whether <paramref name="frame"/> is a decoded pose half frame.</summary>
     internal bool Covers(SamusBodyHalfFrame frame) => halves.ContainsKey(frame);
-
-    /// <summary>SHA-256 of the compositions' parts and of every pose half frame's, explosion frame's and atmosphere frame's composition.</summary>
-    public string ContentIdentity => field ??= SelectedPresentationHash.Create("samus-spritemaps-v5", content =>
-    {
-        foreach (SamusPoseId pose in SamusPoseNumbers.RecordedPoses)
-        {
-            foreach (int frame in halves.Keys.Where(half => half.Pose == pose).Select(half => half.AnimationFrame).Distinct().Order())
-            {
-                foreach (SamusBodyHalf half in new[] { SamusBodyHalf.Top, SamusBodyHalf.Bottom })
-                {
-                    if (!halves.TryGetValue(new SamusBodyHalfFrame(pose, half, frame), out SamusSpritemapId? composition))
-                        continue;
-                    content.AppendName("pose", SamusPoseIdKeys.Installed.Of(pose));
-                    content.AppendName("half", half == SamusBodyHalf.Top ? "top" : "bottom");
-                    content.Append("frame", frame);
-                    content.AppendName("composition", composition?.Name ?? "");
-                }
-            }
-        }
-        foreach ((string frame, SamusSpritemapId? composition) in explosion.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Concat(atmosphere.OrderBy(pair => pair.Key, StringComparer.Ordinal)))
-        {
-            content.AppendName("sheet frame", frame);
-            content.AppendName("composition", composition?.Name ?? "");
-        }
-        foreach ((SamusSpritemapId composition, SamusSpritemapDefinition definition) in definitions.OrderBy(pair => pair.Key.Name, StringComparer.Ordinal))
-        {
-            content.AppendName("composition", composition.Name);
-            content.Append("part count", definition.Parts.Length);
-            foreach (SpritePart part in definition.Parts)
-                part.AppendIdentity(content);
-        }
-    });
 
     /// <summary>
     /// The composition <paramref name="halfFrame"/> shows as a whole frame; false for a frame that is not decoded or one

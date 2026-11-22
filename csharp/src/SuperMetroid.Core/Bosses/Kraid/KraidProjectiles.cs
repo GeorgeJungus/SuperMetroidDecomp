@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 
 /// <summary>Kraid's lints, nails and spat rocks.</summary>
 [RoomLifetime]
-internal sealed class KraidProjectiles
+internal sealed partial class KraidProjectiles
 {
     /// <summary>Room services used throughout the Kraid fight.</summary>
     private readonly EnemyRoomBinding _room;
@@ -90,7 +90,7 @@ internal sealed class KraidProjectiles
     /// animations' cues.
     /// </summary>
     /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
-    internal sealed class RockBehavior(KraidRockSegment? shot = null)
+    internal sealed partial class RockBehavior(KraidRockSegment? shot = null)
         : EnemyProjectileMotionBehavior<KraidRockMotion>(StartingMotions), IEnemyProjectileCues<KraidRockCue>
     {
         /// <inheritdoc/>
@@ -105,34 +105,30 @@ internal sealed class KraidProjectiles
             [RoomEnemyProjectileKind.KraidCeilingRock] = KraidRockMotion.CeilingRockFalling,
         };
 
+        /// <summary>What <c>Move</c> does for each <see cref="KraidRockMotion"/> member, each member's own arm.</summary>
+        private static IdentityTable<KraidRockMotion, Action<EnemyProjectileMotionContext>> MoveForKraidRockMotion => field ??= new(new Dictionary<KraidRockMotion, Action<EnemyProjectileMotionContext>>
+        {
+            [KraidRockMotion.Flying] = static context => FlyKraidRock(context.Projectile, context.Level),
+            [KraidRockMotion.CeilingRockFalling] = static context => DropKraidCeilingRock(context.Projectile, context.Level),
+        });
+
         /// <inheritdoc/>
         internal override void Move(EnemyProjectileMotionContext context, KraidRockMotion motion)
         {
-            switch (motion)
-            {
-                case KraidRockMotion.Flying:
-                    FlyKraidRock(context.Projectile, context.Level);
-                    break;
-                case KraidRockMotion.CeilingRockFalling:
-                    DropKraidCeilingRock(context.Projectile, context.Level);
-                    break;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(KraidRockMotion)} {motion}.");
-            }
+            MoveForKraidRockMotion[motion](context);
         }
+
+        /// <summary>What <see cref="RunCue"/> does for each <see cref="KraidRockCue"/> member, each member's own arm.</summary>
+        private static IdentityTable<KraidRockCue, Action<EnemyProjectile>> RunCueForKraidRockCue => field ??= new(new Dictionary<KraidRockCue, Action<EnemyProjectile>>
+        {
+            [KraidRockCue.StopFlyingFromNextPass] = static projectile => projectile.HoldStill(),
+        });
 
         /// <summary>Carries out a rock animation's cue: stopping its flight from the next pass.</summary>
         public void RunCue(EnemyProjectileCueContext context, KraidRockCue cue)
         {
             EnemyProjectile projectile = context.Projectile;
-            switch (cue)
-            {
-                case KraidRockCue.StopFlyingFromNextPass:
-                    projectile.HoldStill();
-                    return;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(KraidRockCue)} {cue}.");
-            }
+            RunCueForKraidRockCue[cue](projectile);
         }
     }
 
@@ -159,6 +155,27 @@ internal sealed class KraidProjectiles
         lint.Contact = lint.Contact.With(EnemyContact.IgnoresSamus);
     }
 
+    /// <summary>What <see cref="RunKraidNailMain"/> does for each <see cref="KraidNailPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<KraidNailPhase, Action<RoomEnemyPlace, KraidNailState, RoomLevelData>> RunKraidNailMainForKraidNailPhase => field ??= new(new Dictionary<KraidNailPhase, Action<RoomEnemyPlace, KraidNailState, RoomLevelData>>
+    {
+        [KraidNailPhase.WaitBeforeLaunch] = (nail, part, level) =>
+        {
+            if (part.PhaseWait.StepRunsOut())
+                part.Phase = KraidNailPhase.Initialize;
+        },
+        [KraidNailPhase.Initialize] = (nail, part, level) => InitializeKraidNailFlight(nail, part),
+        [KraidNailPhase.WaitForLint] = (nail, part, level) =>
+        {
+            if (part.Kraid.Parts.TopLint.Position.X.Whole >= KraidArenaDefinitions.SecondScreenX)
+            {
+                part.Phase = KraidNailPhase.Fire;
+                nail.Contact = nail.Contact.Without(EnemyContact.IgnoresSamus);
+                nail.Presence = nail.Presence.Without(EnemyPresence.Hidden);
+            }
+        },
+        [KraidNailPhase.Fire] = (nail, part, level) => TickKraidNailFlight(nail, part, level),
+    });
+
     /// <summary>Runs a nail's active flight or rebound phase.</summary>
     internal void RunKraidNailMain(RoomEnemyPlace nail, KraidNailState part, RoomLevelData level)
     {
@@ -168,37 +185,11 @@ internal sealed class KraidProjectiles
             return;
         }
 
-        switch (part.Phase)
-        {
-            case KraidNailPhase.WaitBeforeLaunch:
-                if (part.PhaseWait.StepRunsOut())
-                    part.Phase = KraidNailPhase.Initialize;
-                return;
-
-            case KraidNailPhase.Initialize:
-                InitializeKraidNailFlight(nail, part);
-                return;
-
-            case KraidNailPhase.WaitForLint:
-                if (part.Kraid.Parts.TopLint.Position.X.Whole >= KraidArenaDefinitions.SecondScreenX)
-                {
-                    part.Phase = KraidNailPhase.Fire;
-                    nail.Contact = nail.Contact.Without(EnemyContact.IgnoresSamus);
-                    nail.Presence = nail.Presence.Without(EnemyPresence.Hidden);
-                }
-                return;
-
-            case KraidNailPhase.Fire:
-                TickKraidNailFlight(nail, part, level);
-                return;
-
-            default:
-                throw new InvalidDataException($"Undefined {nameof(KraidNailPhase)} {part.Phase}.");
-        }
+        RunKraidNailMainForKraidNailPhase[part.Phase](nail, part, level);
     }
 
     /// <summary>Seeds a released nail's velocity, animation, and collision state.</summary>
-    private void InitializeKraidNailFlight(RoomEnemyPlace nail, KraidNailState part)
+    internal void InitializeKraidNailFlight(RoomEnemyPlace nail, KraidNailState part)
     {
         // The pair coordinates its next launch through the other actor's previous
         // velocity and spawn flag. Read that actor before overwriting this one's state.
@@ -231,7 +222,7 @@ internal sealed class KraidProjectiles
     }
 
     /// <summary>Advances nail position and terrain response for one enemy update.</summary>
-    private void TickKraidNailFlight(RoomEnemyPlace nail, KraidNailState part, RoomLevelData level)
+    internal void TickKraidNailFlight(RoomEnemyPlace nail, KraidNailState part, RoomLevelData level)
     {
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, nail, part.NailVelocity.X))
             part.NailVelocity = part.NailVelocity.WithX(ReflectKraidNailHorizontalVelocity(part.NailVelocity.X));
@@ -243,13 +234,13 @@ internal sealed class KraidProjectiles
     }
 
     /// <summary>Checks whether a nail crosses the body contour that reverses its flight.</summary>
-    private bool KraidBodyContourReflectsNail(RoomEnemyPlace nail, KraidNailState part)
+    internal bool KraidBodyContourReflectsNail(RoomEnemyPlace nail, KraidNailState part)
     {
         RoomEnemyPlace body = part.Kraid.Parts.Body;
         int relativeY = nail.Position.Y.Whole - body.Position.Y.Whole;
         // A nail above every ledge is pushed back where KraidNailPastLedges places it.
         int leftOffset = KraidNailContour.LedgeLeftOffset(relativeY) ??
-            _room.Session.BossOverreads.KraidNailPastLedges.LeftOffset(relativeY);
+            _room.Session.BossOverreads.KraidNailPastLedges.LeftOffset;
         int contourX = body.Position.X.Whole + leftOffset;
         return nail.Position.X.Whole + nail.Radius.X >= contourX &&
             part.NailVelocity.X.WholePixels >= 0;
@@ -262,34 +253,26 @@ internal sealed class KraidProjectiles
     /// </summary>
     private static SignedSixteenSixteen ReflectKraidNailHorizontalVelocity(SignedSixteenSixteen velocity) => -velocity;
 
+    /// <summary>What <see cref="RunKraidLintMain"/> does for each <see cref="KraidLintPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<KraidLintPhase, Action<RoomEnemyPlace, KraidLintState, SamusState>> RunKraidLintMainForKraidLintPhase => field ??= new(new Dictionary<KraidLintPhase, Action<RoomEnemyPlace, KraidLintState, SamusState>>
+    {
+        [KraidLintPhase.Inactive] = (lint, part, samus) => { },
+        [KraidLintPhase.AlignToKraidBeforeProducing] = (lint, part, samus) => AlignKraidLint(lint, part),
+        [KraidLintPhase.Produce] = (lint, part, samus) => ProduceKraidLint(lint, part),
+        [KraidLintPhase.Charge] = (lint, part, samus) => ChargeKraidLint(lint, part),
+        [KraidLintPhase.Fire] = (lint, part, samus) => FireKraidLint(lint, part, samus),
+    });
+
     /// <summary>Advances a lint part through idle, charge, fire, and reattachment states.</summary>
     internal void RunKraidLintMain(RoomEnemyOccupant lintOccupant, KraidLintState part, SamusState samus, PseudoScrewCharge pseudoScrew)
     {
         RoomEnemyPlace lint = lintOccupant.Place;
         ResolveKraidLintContact(lintOccupant, samus, pseudoScrew);
-        switch (part.Phase)
-        {
-            case KraidLintPhase.Inactive:
-                return;
-            case KraidLintPhase.AlignToKraidBeforeProducing:
-                AlignKraidLint(lint, part);
-                return;
-            case KraidLintPhase.Produce:
-                ProduceKraidLint(lint, part);
-                return;
-            case KraidLintPhase.Charge:
-                ChargeKraidLint(lint, part);
-                return;
-            case KraidLintPhase.Fire:
-                FireKraidLint(lint, part, samus);
-                return;
-            default:
-                throw new InvalidDataException($"Undefined {nameof(KraidLintPhase)} {part.Phase} for Kraid lint place {lint.Ordinal}.");
-        }
+        RunKraidLintMainForKraidLintPhase[part.Phase](lint, part, samus);
     }
 
     /// <summary>Places a lint at its body-relative offset while its phase wait runs, and produces it on the wait's last update.</summary>
-    private static void AlignKraidLint(RoomEnemyPlace lint, KraidLintState part)
+    internal static void AlignKraidLint(RoomEnemyPlace lint, KraidLintState part)
     {
         lint.Position = lint.Position.WithWholeX(part.Kraid.Parts.Body.Position.X.Whole - lint.Radius.X);
         if (part.PhaseWait.StepRunsOut())

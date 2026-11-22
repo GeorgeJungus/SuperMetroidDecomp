@@ -40,8 +40,7 @@ internal static class EnemyTileArtworkChozoAndTubeColorsVerification
         string file = Path.Combine(stockDirectory, ChozoAndTubeColorFormat.FileName);
         byte[] stockJson = File.ReadAllBytes(file);
         ChozoAndTubeColorDocument visual =
-            JsonSerializer.Deserialize<ChozoAndTubeColorDocument>(stockJson,
-                CaseInsensitiveJson) ??
+            JsonSerializer.Deserialize<ChozoAndTubeColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.ChozoAndTubeColorDocument>(CaseInsensitiveJson)) ??
             throw new InvalidDataException("Stock Chozo/tube color JSON is null.");
         ChozoAndTubeColorCatalog colors = native;
 
@@ -70,21 +69,22 @@ internal static class EnemyTileArtworkChozoAndTubeColorsVerification
         }
 
         void VerifyLive(ushort variant, PictureShading expectedShading, string name,
-            Action<RoomEnemySystem, RoomEnemyPlace> initialize, ChozoStatueSegment? expectedProgram)
+            Func<RoomEnemySystem, RoomEnemyPlace, ChozoStatueState> initialize, ChozoStatueSegment? expectedProgram)
         {
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);
             RoomEnemyPlace statue = enemies.Places.InUpdateOrder[0];
             statue.SetSpawnParameter2(EnemyDefinitionId.Chozo, variant);
-            initialize(enemies, statue);
+            // The statue's setup builds the state its animation runs on.
+            ChozoStatueState state = initialize(enemies, statue);
             // The import pre-colours each shade from the installed band whose words VerifyBand matched to the cartridge.
             AssertEqual(expectedShading, statue.Shading, $"live {name} shows its installed shade");
             if (expectedProgram is not null)
             {
                 AssertEqual(new AnimationPlayback<ChozoStatueSegment>(ChozoStatueAnimations.StartingWith(expectedProgram.Value), AnimationPlace.StartOfAnimation),
-                    (statue.SpeciesState<ChozoStatueState>()
-                        ?? throw new InvalidOperationException($"{name} has no statue state.")).Playback,
+                    state.Playback,
                     $"{name} keeps native animation selection");
-                AssertTrue(enemies.ChozoStatueObjectRequests.Count != 0,
+                // The native PLM request is the statue's hand, which every site asks its room for (#2562).
+                AssertTrue(enemies.PassEvents.Published.OfType<SuperMetroid.Core.Enemies.Chozo.ChozoStatueHandAsked>().Any(),
                     $"{name} still publishes its native PLM request");
             }
         }

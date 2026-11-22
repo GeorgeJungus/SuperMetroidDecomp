@@ -8,17 +8,17 @@ namespace SuperMetroid.Core.Hud;
 /// The gameplay message box's definitions (#1416, #1466, #2542): where its window shows, its waits, the window's opening
 /// steps and display durations, what each message asks the player to confirm, and which button its item panels name.
 /// </summary>
-public static class GameplayMessageBoxDefinitions
+public static partial class GameplayMessageBoxDefinitions
 {
     /// <summary>Where the message box shows on the screen.</summary>
-    public static class Layout
+    public static partial class Layout
     {
         /// <summary>The screen line the message's picture is centred on, and around which the message window expands.</summary>
         public const int WindowCenterY = 124;
     }
 
     /// <summary>Authored waits, window-animation steps, and minimum display durations.</summary>
-    public static class Timing
+    public static partial class Timing
     {
         /// <summary>The wait the gunship's saving sound plays for.</summary>
         public const int GunshipSavingSoundFrames = 160;
@@ -37,8 +37,8 @@ public static class GameplayMessageBoxDefinitions
     /// it takes input, which the save confirmations do not wait; what it asks the player to confirm; and the binding its
     /// panel names the button of.
     /// </summary>
-    public static IReadOnlyDictionary<GameplayMessageId, GameplayMessageDefinition> Messages { get; } =
-        new Dictionary<GameplayMessageId, GameplayMessageDefinition>
+    public static IdentityTable<GameplayMessageId, GameplayMessageDefinition> Messages { get; } =
+        new(new Dictionary<GameplayMessageId, GameplayMessageDefinition>
     {
         [GameplayMessageId.EnergyTank] = new(Timing.ItemMinimumDisplayFrames, GameplayMessageConfirmation.None, null),
         [GameplayMessageId.MissileTank] = new(Timing.ItemMinimumDisplayFrames, GameplayMessageConfirmation.None, GameplayMessagePanelButtonBinding.Shoot),
@@ -67,14 +67,13 @@ public static class GameplayMessageBoxDefinitions
         [GameplayMessageId.ReserveTank] = new(Timing.ItemMinimumDisplayFrames, GameplayMessageConfirmation.None, null),
         [GameplayMessageId.GravitySuit] = new(Timing.ItemMinimumDisplayFrames, GameplayMessageConfirmation.None, null),
         [GameplayMessageId.GunshipSaveConfirmation] = new(null, GameplayMessageConfirmation.SaveThenCompletionNotice, null),
-    };
+    });
 
     /// <summary>The definition of <paramref name="messageId"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="messageId"/> is no message the table lists.</exception>
-    public static GameplayMessageDefinition Message(GameplayMessageId messageId) => Ensure.Listed(Messages, messageId);
+    public static GameplayMessageDefinition Message(GameplayMessageId messageId) => Messages[messageId];
 
     /// <summary>Which button an item panel names for its action.</summary>
-    public static class Buttons
+    public static partial class Buttons
     {
         /// <summary>The buttons a panel's glyph can show, in the order a binding is tested for them.</summary>
         public static ImmutableArray<ControllerButton> GlyphOrder { get; } =

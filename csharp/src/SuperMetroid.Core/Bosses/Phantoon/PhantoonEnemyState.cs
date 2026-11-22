@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 /// and its timer, the figure-eight, the swoop, the round of vulnerability, the casual flames, the fade on his body, the
 /// wave, whether his body shows, and his death.
 /// </summary>
-public sealed class PhantoonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing
+public sealed partial class PhantoonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing
 {
     /// <inheritdoc />
     Position16<RoomPixels>? SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyPlacement => Body.Position.Whole;
@@ -28,7 +28,7 @@ public sealed class PhantoonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IB
         EyePart = new PhantoonPart(this, eye, PhantoonPartSegment.EyeClosed);
         TentaclesPart = new PhantoonPart(this, tentacles, PhantoonPartSegment.Tentacles);
         MouthPart = new PhantoonPart(this, mouth, PhantoonPartSegment.MouthInitial);
-        BodyParts = new(SuperMetroid.Core.Enemies.BossBodies.BossBodyOwner.Phantoon, this);
+        BodyParts = new(SuperMetroid.Core.Enemies.BossBodies.BossBodyOwner.Phantoon);
         CarriedParts = [MouthPart, TentaclesPart, EyePart];
     }
 
@@ -163,9 +163,9 @@ public sealed class PhantoonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IB
     /// <summary>Gets whether the final death step has published the persistent area-boss defeat flag.</summary>
     public bool BossDefeatPersisted { get; internal set; }
 
-    /// <summary>Gets the encounter's lazily created wave of his body, which advances separately from display latching.</summary>
-    public PhantoonBodyWaveEffect BodyWave => field ??= new();
+    /// <summary>Gets the encounter's wave of his body, which advances separately from display latching.</summary>
+    public PhantoonBodyWaveEffect BodyWave { get; } = new();
 
-    /// <summary>Gets the encounter's lazily created visibility effect: whether his body shows, hidden or translucent, live and as the display latched it with his body's pixelation.</summary>
-    public PhantoonBodyVisibilityEffect BodyVisibility => field ??= new();
+    /// <summary>Gets the encounter's visibility effect: whether his body shows, hidden or translucent, live and as the display latched it with his body's pixelation.</summary>
+    public PhantoonBodyVisibilityEffect BodyVisibility { get; } = new();
 }

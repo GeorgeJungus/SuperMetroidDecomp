@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// lands on the frame the import decoded for the place in that pose's animation (<see cref="SamusAnimationDelays.Land"/>). Several name a
 /// segment's end, whose next frame is the first of the segment after it.
 /// </summary>
-internal static class SamusDrainedAnimationDefinitions
+internal static partial class SamusDrainedAnimationDefinitions
 {
     /// <summary>The drained pose the get-up starts from and moves on Up: the left-facing drained crouch.</summary>
     internal const SamusPoseId GetUpPose = SamusPoseId.DrainedCrouchingLeftPose;
@@ -54,9 +54,4 @@ internal static class SamusDrainedAnimationDefinitions
     internal const int PutCrouchingTimer = 16;
     /// <summary>How many ticks standing drained Samus up holds the drained stand's first frame.</summary>
     internal const int PutStandingTimer = 16;
-    /// <summary>
-    /// The drained crouch's vertical radius, in pixels: letting drained Samus fall keeps her feet where they were as her
-    /// body takes it.
-    /// </summary>
-    internal const int CrouchingYRadius = 21;
 }

@@ -3,7 +3,7 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>What the Spazer and Plasma combinations' shots run.</summary>
-internal static class SamusBeamShotBehaviorDefinitions
+internal static partial class SamusBeamShotBehaviorDefinitions
 {
     /// <summary>
     /// What each Spazer and Plasma combination's shots do
@@ -12,15 +12,15 @@ internal static class SamusBeamShotBehaviorDefinitions
     /// live state, Samus's changing state twice and the Murder Beam's misaligned start. A shot whose effect lies
     /// outside the emulation scope limit is refused, as it is fired or as it flies (#1500).
     /// </summary>
-    internal static readonly UnauthoredBeamShotBehaviors<SamusBeamCombination, SamusShotBehavior> Unauthored = new(
-        new Dictionary<SamusBeamCombination, SamusShotBehavior>
+    internal static readonly UnauthoredBeamShotBehaviors<SamusBeamCombination, SamusShotFiring> Unauthored = new(
+        new Dictionary<SamusBeamCombination, SamusShotFiring>
         {
             [SamusBeamCombination.SpazerPlasma] = SamusShotBehaviors.UnchargedSpazerPlasma,
             [SamusBeamCombination.SpazerPlasmaWave] = SamusShotBehaviors.ChainsawPowerBomb,
             [SamusBeamCombination.SpazerPlasmaIce] = SamusShotBehaviors.Spacetime,
             [SamusBeamCombination.SpazerPlasmaIceWave] = SamusShotBehaviors.UnchargedAllBeams,
         },
-        new Dictionary<SamusBeamCombination, SamusShotBehavior>
+        new Dictionary<SamusBeamCombination, SamusShotFiring>
         {
             [SamusBeamCombination.SpazerPlasma] = SamusShotBehaviors.ChargedSpazerPlasma,
             [SamusBeamCombination.SpazerPlasmaWave] = SamusShotBehaviors.ChargedChainsaw,

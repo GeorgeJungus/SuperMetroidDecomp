@@ -8,8 +8,9 @@ namespace SuperMetroid.Core.Enemies.Skree;
 
 /// <summary>The Skree species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class SkreeBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class SkreeBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Skree];
 
@@ -42,41 +43,33 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
         return state;
     }
 
-    /// <summary>Winds up near Samus, dives when the wind-up cue is ready, then burrows after floor contact.</summary>
-    private void RunSkreeMain(RoomEnemyOccupant occupant, RoomEnemyPlace place, SkreeEnemyState state, SamusState samus, RoomLevelData level)
+    /// <summary>What <see cref="RunSkreeMain"/> does for each <see cref="SkreeAction"/> member, each member's own arm.</summary>
+    private IdentityTable<SkreeAction, Action<RoomEnemyOccupant, RoomEnemyPlace, SamusState, RoomLevelData, SkreeEnemyState>> RunSkreeMainForSkreeAction => field ??= new(new Dictionary<SkreeAction, Action<RoomEnemyOccupant, RoomEnemyPlace, SamusState, RoomLevelData, SkreeEnemyState>>
     {
-        switch (state.Action)
+        [SkreeAction.Idling] = (_, place, samus, level, state) =>
         {
-            case SkreeAction.Idling:
-                if (Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) < SkreeMotionDefinitions.WindUpDistance)
-                {
-                    StartSkreeAnimation(place, state, SkreeMetareeSegment.SkreePreparingAttack);
-                    state.Action = SkreeAction.PreparingAttack;
-                }
-                return;
+            if (Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) < SkreeMotionDefinitions.WindUpDistance)
+            {
+                StartSkreeAnimation(place, state, SkreeMetareeSegment.SkreePreparingAttack);
+                state.Action = SkreeAction.PreparingAttack;
+            }
+        },
+        [SkreeAction.PreparingAttack] = (_, place, samus, level, state) => { },
+        [SkreeAction.AttackReady] = (_, place, samus, level, state) =>
+        {
+            StartSkreeAnimation(place, state, SkreeMetareeSegment.SkreeDiving);
+            state.Action = SkreeAction.Diving;
+            // The dive screeches on the update the wind-up releases it.
+            _audio.QueueEnemySound(EnemySound.Screech, priority: SoundRequestPriority.Normal);
+        },
+        [SkreeAction.Diving] = (_, place, samus, level, state) => RunSkreeDive(place, state, samus, level),
+        [SkreeAction.Burrowing] = (occupant, place, samus, level, state) => RunSkreeBurrow(occupant, place, state),
+    });
 
-            case SkreeAction.PreparingAttack:
-                return;
-
-            case SkreeAction.AttackReady:
-                StartSkreeAnimation(place, state, SkreeMetareeSegment.SkreeDiving);
-                state.Action = SkreeAction.Diving;
-                // The dive screeches on the update the wind-up releases it.
-                _audio.QueueEnemySound(EnemySound.DiveScreech, priority: SoundRequestPriority.Normal);
-                return;
-
-            case SkreeAction.Diving:
-                RunSkreeDive(place, state, samus, level);
-                return;
-
-            case SkreeAction.Burrowing:
-                RunSkreeBurrow(occupant, place, state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Skree has no behaviour for action {state.Action}.");
-        }
+    /// <summary>Winds up near Samus, dives when the wind-up cue is ready, then burrows after floor contact.</summary>
+    internal void RunSkreeMain(RoomEnemyOccupant occupant, RoomEnemyPlace place, SkreeEnemyState state, SamusState samus, RoomLevelData level)
+    {
+        RunSkreeMainForSkreeAction[state.Action](occupant, place, samus, level, state);
     }
 
     /// <summary>Moves downward by <see cref="SkreeMotionDefinitions.DiveStep"/> and toward Samus by <see cref="SkreeMotionDefinitions.DiveDrift"/> until the downward solid-block probe starts burrowing.</summary>
@@ -118,7 +111,7 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     }
 
     /// <summary>Starts <paramref name="animation"/> unless it is the one playing, which keeps playing (#2145).</summary>
-    private static void StartSkreeAnimation(
+    internal static void StartSkreeAnimation(
         RoomEnemyPlace place,
         SkreeEnemyState state,
         SkreeMetareeSegment animation) =>
@@ -141,42 +134,51 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
             });
 
     /// <summary>
-    /// The wind-up's finishing cue (#2450): the dive is ready, and the Skree starts it on its next update.
+    /// The wind-up's finishing cue (#2450): the dive is ready, and the Skree starts it on its next update. The cue moves the
+    /// Skree into its ready phase as the game's animation sets the attack-ready flag, and the ready phase's step
+    /// consumes it, launching the dive.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The Skree is not winding up.</exception>
-    private static void ReadySkreeAttack(SkreeEnemyState state)
-    {
-        if (state.Action != SkreeAction.PreparingAttack)
-            throw new InvalidOperationException($"A Skree's dive was readied while it was {state.Action}.");
-        state.Action = SkreeAction.AttackReady;
-    }
-
+    private static void ReadySkreeAttack(SkreeEnemyState state) => state.Action = SkreeAction.AttackReady;
 
     /// <summary>Spawns Skree's four debris actors before generic death processing of a lethal shot.</summary>
     /// <remarks>The Skree's shot reaction adds its four debris actors after the shared normal shot response reports death, before the
     /// common death animation releases the enemy place.</remarks>
     /// <param name="skree">The Skree the reaction is built for, whose sheet the objects it spawns draw from.</param>
-    internal EnemyShotReaction SkreeShotReaction(RoomEnemyOccupant skree) => new()
+    internal static EnemyShotReaction SkreeShotReaction(SkreeEntity skree) => new()
     {
         // Skree's shot reaction runs the common damage without the hit burst.
         ShowsHitBurst = EnemyShotReaction.NeverShowsHitBurst,
-        Lethal = new EnemyShotLethal.AfterStage(c => SkreeMetareeParticles.SpawnBurst(_projectiles, skree, c.Enemy, SkreeMetareeParticleSegment.Skree)),
+        Lethal = new EnemyShotLethal.AfterStage(Ensure.NotNull(skree).SpawnDebris),
     };
+
+    /// <summary>Spawns <paramref name="skree"/>'s four debris actors at the place it dies in.</summary>
+    /// <param name="skree">The dying Skree, whose sheet the debris draws from.</param>
+    /// <param name="enemy">The place the Skree dies in.</param>
+    internal void SpawnSkreeDebris(RoomEnemyOccupant skree, RoomEnemyPlace enemy) =>
+        SkreeMetareeParticles.SpawnBurst(_projectiles, skree, enemy, SkreeMetareeParticleSegment.Skree);
+
+    /// <summary>
+    /// Spawns <paramref name="skree"/>'s debris and starts its ordinary death after a bomb's common damage kills it, which
+    /// starts no death for it.
+    /// </summary>
+    /// <param name="skree">The Skree the bomb struck, whose sheet the debris draws from.</param>
+    /// <param name="c">The bomb's hit.</param>
+    internal void ResolveSkreeBombAfterCommon(RoomEnemyOccupant skree, EnemyBombHitContext c)
+    {
+        if (c.Enemy.Health != 0)
+            return;
+        SkreeMetareeParticles.SpawnBurst(_projectiles, skree, c.Enemy, SkreeMetareeParticleSegment.Skree);
+        _deathsAndDrops.StartGenericEnemyDeath(c.Occupant, EnemyDeathExplosion.Small, c.Samus);
+    }
 
     /// <summary>Handles lethal bombs with Skree's particle burst and its ordinary death after the shared hit path.</summary>
     /// <remarks>Skree's bomb reaction spawns its four-piece burst and starts its death itself, after the common bomb damage,
     /// which starts no death for it. A normal bomb gives the ordinary death; only missiles give another.</remarks>
     /// <param name="skree">The Skree the reaction is built for, whose sheet the objects it spawns draw from.</param>
-    internal EnemyBombReaction SkreeBombReaction(RoomEnemyOccupant skree) => new()
+    internal static EnemyBombReaction SkreeBombReaction(SkreeEntity skree) => new()
     {
         RunsGenericDeath = false,
         ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
-        AfterCommon = c =>
-        {
-            if (c.Enemy.Health != 0)
-                return;
-            SkreeMetareeParticles.SpawnBurst(_projectiles, skree, c.Enemy, SkreeMetareeParticleSegment.Skree);
-            _deathsAndDrops.StartGenericEnemyDeath(c.Occupant, EnemyDeathExplosion.Small, c.Samus);
-        },
+        AfterCommon = Ensure.NotNull(skree).ResolveBombAfterCommon,
     };
 }

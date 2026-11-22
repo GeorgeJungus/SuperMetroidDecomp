@@ -6,14 +6,13 @@ namespace SuperMetroid.Core.Enemies.Atomic;
 
 /// <summary>The Atomic species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class AtomicBehavior : IEnemySpecies, IEnemySpawnFactory<AtomicSpawnSettings>
+internal sealed partial class AtomicBehavior : IEnemySpecies, IEnemySpawnFactory<AtomicSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Atomic];
 
     /// <inheritdoc/>
     public EnemyOccupant Create(RoomEnemyOccupant occupant, AtomicSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new AtomicEntity(occupant, place, common, settings));
-
 
     /// <summary>Initializes the Atomic.</summary>
     /// <returns>The state the enemy holds from its setup.</returns>
@@ -46,7 +45,6 @@ internal sealed class AtomicBehavior : IEnemySpecies, IEnemySpawnFactory<AtomicS
 
     /// <summary>Advances Atomic's typed animation.</summary>
     internal static void AdvanceAtomicTypedAnimation(RoomEnemyPlace place, AtomicEnemyState atomicEnemyState) =>
-        EnemyAnimationPlayback.Advance(place, atomicEnemyState, AtomicAnimations.Segments,
-            static (AtomicEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
-            static (_, cue) => throw new InvalidOperationException($"A cue-free Atomic animation raised {cue}."));
+        EnemyAnimationPlayback.AdvanceSilently(place, atomicEnemyState, AtomicAnimations.Segments,
+            static (AtomicEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback);
 }

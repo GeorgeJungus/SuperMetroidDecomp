@@ -59,7 +59,6 @@ internal static class SuperMetroidRuntimeAccess
                 Earthquake = self.Room.LoadedScope.Enemies.Earthquake,
                 Scenery = new RoomEnemyScenery(self.Room.LoadedScope.Floor, self.Room.LoadedScope.CeresElevatorShaft, self.Room.LoadedScope.TourianStatues?.Room, self.Room.LoadedScope.Warnings),
             });
-            EnemyPlaceRegistries.Register(enemies.Species);
             enemies.Load(request);
             self.Room.Adopt(self.Room.LoadedScope with { Enemies = enemies, Looks = looks });
             return enemies;
@@ -93,7 +92,6 @@ internal static class SuperMetroidRuntimeAccess
                 Earthquake = loaded.Earthquake,
                 Scenery = new RoomEnemyScenery(scope.Floor, scope.CeresElevatorShaft, scope.TourianStatues?.Room, scope.Warnings),
             });
-            EnemyPlaceRegistries.Register(enemies.Species);
             // The room load hands the scope its enemy system before loading the population, as here.
             self.Room.Adopt(scope with { Enemies = enemies, Looks = looks });
             enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(scope.Room.State.EnemyPopulation, scope.Appearance, scope.LevelData, self.Player.Samus) with { Camera = scope.Camera.PixelPosition });
@@ -111,7 +109,7 @@ internal static class SuperMetroidRuntimeAccess
             throw new InvalidOperationException("The loaded room's setup spawns no Ceres haze.");
 
         /// <summary>The loaded room's block animations: its effect's and a door's Wrecked Ship treadmill.</summary>
-        internal RoomBlockAnimations BlockAnimations => global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.World.RoomScope, global::SuperMetroid.Core.Fx.RoomBlockAnimations>(self.Room.LoadedScope, "BlockAnimations");
+        internal RoomBlockAnimations BlockAnimations => self.Room.LoadedScope.BlockAnimations;
 
         /// <summary>The loaded room's Maridia elevatube room main; the room must be the elevatube.</summary>
         internal MaridiaElevatubeRoomMainState MaridiaElevatube => self.Room.LoadedScope.MaridiaElevatube ??
@@ -230,11 +228,10 @@ internal static class SuperMetroidRuntimeAccess
         {
             self.Player.Samus = new SamusState(GameplayAudioRequests.Standalone(), self.SamusOverreads.FramesBeyondAnimation, self.UnauthoredBoostCadence, SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), self.BeamCharge, self.Artwork.SamusArtwork)
             {
-                Pose = SamusPoseId.FacingRightNormalPose,
-                AnimationFrame = SamusAnimationDelays.AnimationForPose(SamusPoseId.FacingRightNormalPose).Start,
                 Position = FixedPosition<RoomPixels>.FromWhole(position),
                 Ground = self.Room.LoadedRoom.Definition.Ground,
             };
+            self.Player.Samus.PlaceInPose(SamusPoseId.FacingRightNormalPose);
 
             SamusSuitShade.ShowPower(self.Player.Colours);
             SamusPoseMetadata.RefreshCollisionRadii(self.Player.Samus);

@@ -25,7 +25,7 @@ internal static class DownwardGateProjectileBehaviorVerification
         IImportCartridgeSource cartridge = rom;
         var guard = NativeEnemyProjectileListGuard.Forbidding(rom, DownwardGateProjectileNativeListAddresses.Extent, "downward gate");
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        EnemyProjectile gate = FamilyProjectileStarts.Spawn(enemies, 0, RoomEnemyProjectileKind.DownwardGateMoving,
+        EnemyProjectile gate = FamilyProjectileStarts.Spawn(enemies, RoomEnemyProjectileKind.DownwardGateMoving,
             SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard);
         AssertTrue(gate.Animation is DownwardGateProjectileAnimation { PlayingSegment: DownwardGateProjectileSegment.Moving }, "the moving gate starts its program");
         // The gate's spawn gives it its state; this fixture initializes the projectile directly, so it gives it here.
@@ -53,7 +53,9 @@ internal static class DownwardGateProjectileBehaviorVerification
             current = resumed;
             resumes++;
         }
-        AssertEqual(DownwardGateProjectileAnimations.NextStage.Count, resumes, "the gate passes every stage of its travel once before it deletes itself");
+        // The vanishing stage goes on to no other (it stays vanishing), so the travel passes every other stage once.
+        AssertEqual(DownwardGateProjectileAnimations.NextStage.Count(step => step.Key != step.Value), resumes,
+            "the gate passes every stage of its travel once before it deletes itself");
         AssertEqual(0, guard.ForbiddenReadAttempts, "production reads none of the gate's native list bytes");
         Console.WriteLine($"  Downward gate behavior: {resumes} resumed sleeps carry the moving and closed programs to deletion as the native list does.");
     }

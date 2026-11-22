@@ -13,10 +13,10 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// flights and cues spawn the rest of the chain this spawns.
 /// </summary>
 [RoomLifetime]
-internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFireballMotion>, IEnemyProjectileCues<RidleyFireballCue>
+internal sealed partial class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFireballMotion>, IEnemyProjectileCues<RidleyFireballCue>
 {
     /// <summary>How many afterburns each fireball and afterburn has left to raise, given as it spawns.</summary>
-    private EnemyProjectileStates<RidleyAfterburnChainState> Afterburns { get; } = new();
+    internal EnemyProjectileStates<RidleyAfterburnChainState> Afterburns { get; } = new();
 
     /// <summary>The loaded room, whose area selects Ridley's projectile damage.</summary>
     private readonly EnemyRoomBinding _room;
@@ -72,11 +72,10 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
     /// <param name="afterburns">The afterburn stages the fireball's impact spawns.</param>
     internal void SpawnRidleyFireball(RoomEnemyPlace ridley, RidleyFlightState state, int afterburns)
     {
-        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.RidleyFireball, Fireballs, FireballGraphics);
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.RidleyFireball, Fireballs, FireballGraphics, new RidleyFireballAnimation(this, RidleyFireballSegment.Fireball));
         if (projectile is null)
             return;
 
-        projectile.StartAnimation(new RidleyFireballAnimation(this, RidleyFireballSegment.Fireball));
         ApplyRidleyProjectileAreaDamage(projectile);
         projectile.Position = projectile.Position.WithWhole(Muzzle(ridley, state));
         projectile.Velocity = state.FireballVelocity;
@@ -96,12 +95,11 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
     /// <summary>Allocates the dust enemy projectile with one authored dust variant.</summary>
     internal void SpawnRidleyDust(Position16<RoomPixels> position, DustExplosionAnimation animation)
     {
-        EnemyProjectile? dust = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.DustOrExplosion, DustExplosionProjectileBehavior.Instance, graphics: SpriteGraphics.SharedStandard);
+        EnemyProjectile? dust = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.DustOrExplosion, DustExplosionProjectileBehavior.Instance, graphics: SpriteGraphics.SharedStandard, new DustExplosionProjectileAnimation(animation));
         if (dust is null)
             return;
 
         dust.Position = dust.Position.WithWhole(position);
-        dust.StartAnimation(new DustExplosionProjectileAnimation(animation));
     }
 
     /// <summary>
@@ -113,12 +111,11 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
         Position16<RoomPixels> position,
         int remaining)
     {
-        EnemyProjectile? center = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.RidleyAfterburnCenter, Fireballs, FireballGraphics);
+        // The centre's animation raises the spawn of the pair along its axis.
+        EnemyProjectile? center = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.RidleyAfterburnCenter, Fireballs, FireballGraphics, new RidleyFireballAnimation(this,
+            pairAxis == Axis.Horizontal ? RidleyFireballSegment.HorizontalCenter : RidleyFireballSegment.VerticalCenter));
         if (center is null)
             return;
-        // The centre's animation raises the spawn of the pair along its axis.
-        center.StartAnimation(new RidleyFireballAnimation(this,
-            pairAxis == Axis.Horizontal ? RidleyFireballSegment.HorizontalCenter : RidleyFireballSegment.VerticalCenter));
         center.Position = center.Position.WithWhole(position);
         // The afterburn's centre starts at rest; a new projectile otherwise keeps the velocity its place last held.
         center.Velocity = PixelVelocity<RoomPixels>.Zero;
@@ -144,15 +141,14 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
     /// Spawns a directional afterburn of <paramref name="kind"/>, horizontal or vertical, at <paramref name="source"/>,
     /// flying at <paramref name="velocity"/>, which holds the way it flies, with the afterburns its source's chain has left.
     /// </summary>
-    private void SpawnDirectionalAfterburn(
+    internal void SpawnDirectionalAfterburn(
         EnemyProjectile source,
         RoomEnemyProjectileKind kind,
         PixelVelocity<RoomPixels> velocity)
     {
-        EnemyProjectile? afterburn = _projectiles.AllocateEnemyProjectile(kind, Fireballs, FireballGraphics);
+        EnemyProjectile? afterburn = _projectiles.AllocateEnemyProjectile(kind, Fireballs, FireballGraphics, new RidleyFireballAnimation(this, RidleyFireballSegment.DirectionalAfterburn));
         if (afterburn is null)
             return;
-        afterburn.StartAnimation(new RidleyFireballAnimation(this, RidleyFireballSegment.DirectionalAfterburn));
         ApplyRidleyProjectileAreaDamage(afterburn);
         afterburn.Position = afterburn.Position.WithWhole(source.Position.Whole);
         afterburn.Velocity = velocity;
@@ -188,7 +184,7 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
     /// Ridley's fireballs, the afterburn centres they leave and the directional afterburns those spawn (#1760): their
     /// spawners start their animations, and each kind starts its own flight.
     /// </summary>
-    private RidleyProjectiles Fireballs => this;
+    internal RidleyProjectiles Fireballs => this;
 
     /// <summary>A fireball and the directional afterburns fly from their spawn; the afterburn centres hold still.</summary>
     private static readonly Dictionary<RoomEnemyProjectileKind, RidleyFireballMotion?> StartingMotions = new()
@@ -199,6 +195,28 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
         [RoomEnemyProjectileKind.RidleyAfterburnCenter] = null,
     };
 
+    /// <summary>What <c>Move</c> does for each <see cref="RidleyFireballMotion"/> member, each member's own arm.</summary>
+    private IdentityTable<RidleyFireballMotion, Action<EnemyProjectileMotionContext, EnemyProjectile>> MoveForRidleyFireballMotion => field ??= new(new Dictionary<RidleyFireballMotion, Action<EnemyProjectileMotionContext, EnemyProjectile>>
+    {
+        [RidleyFireballMotion.FireballFlying] = (context, projectile) => FlyFireball(projectile, context.Level),
+        [RidleyFireballMotion.HorizontalAfterburnFlying] = (context, projectile) =>
+        {
+            // The horizontal afterburn moves sideways through the room's blocks; only its vertical move may meet
+            // the room and end it.
+            projectile.Position = projectile.Position.AdvanceX(projectile.Velocity.X.ToSixteenSixteenDelta());
+            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, context.Level, axis: Axis.Vertical))
+                BeginAfterburnFinalAnimation(projectile);
+        },
+        [RidleyFireballMotion.VerticalAfterburnFlying] = (context, projectile) =>
+        {
+            // The vertical afterburn moves up or down through the room's blocks; only its sideways move may meet
+            // the room and end it.
+            projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
+            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, context.Level, axis: Axis.Horizontal))
+                BeginAfterburnFinalAnimation(projectile);
+        },
+    });
+
     /// <summary>
     /// Moves a fireball, afterburn centre or directional afterburn: the fireball's flight and both afterburn flights.
     /// </summary>
@@ -207,29 +225,19 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
     internal override void Move(EnemyProjectileMotionContext context, RidleyFireballMotion motion)
     {
         EnemyProjectile projectile = context.Projectile;
-        switch (motion)
-        {
-            case RidleyFireballMotion.FireballFlying:
-                FlyFireball(projectile, context.Level);
-                break;
-            case RidleyFireballMotion.HorizontalAfterburnFlying:
-                // The horizontal afterburn moves sideways through the room's blocks; only its vertical move may meet
-                // the room and end it.
-                projectile.Position = projectile.Position.AdvanceX(projectile.Velocity.X.ToSixteenSixteenDelta());
-                if (EnemyProjectileEngine.MoveProjectileAxis(projectile, context.Level, axis: Axis.Vertical))
-                    BeginAfterburnFinalAnimation(projectile);
-                break;
-            case RidleyFireballMotion.VerticalAfterburnFlying:
-                // The vertical afterburn moves up or down through the room's blocks; only its sideways move may meet
-                // the room and end it.
-                projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
-                if (EnemyProjectileEngine.MoveProjectileAxis(projectile, context.Level, axis: Axis.Horizontal))
-                    BeginAfterburnFinalAnimation(projectile);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(RidleyFireballMotion)} {motion}.");
-        }
+        MoveForRidleyFireballMotion[motion](context, projectile);
     }
+
+    /// <summary>What <see cref="RunCue"/> does for each <see cref="RidleyFireballCue"/> member, each member's own arm.</summary>
+    private IdentityTable<RidleyFireballCue, Action<EnemyProjectile>> RunCueForRidleyFireballCue => field ??= new(new Dictionary<RidleyFireballCue, Action<EnemyProjectile>>
+    {
+        [RidleyFireballCue.StopMoving] = projectile => projectile.HoldStill(),
+        [RidleyFireballCue.BeginFlight] = projectile => projectile.StartMotion(this, RidleyFireballMotion.FireballFlying),
+        [RidleyFireballCue.SpawnHorizontalAfterburns] = projectile => SpawnAfterburnPair(projectile, axis: Axis.Horizontal),
+        [RidleyFireballCue.SpawnVerticalAfterburns] = projectile => SpawnAfterburnPair(projectile, axis: Axis.Vertical),
+        [RidleyFireballCue.SpawnNextAfterburn] = projectile => SpawnNextAfterburn(projectile),
+        [RidleyFireballCue.Delete] = projectile => projectile.Delete(),
+    });
 
     /// <summary>
     /// Carries out a cue of the fireball and afterburn animations: motion, the afterburn spawns and deletion.
@@ -239,29 +247,7 @@ internal sealed class RidleyProjectiles : EnemyProjectileMotionBehavior<RidleyFi
     public void RunCue(EnemyProjectileCueContext context, RidleyFireballCue cue)
     {
         EnemyProjectile projectile = context.Projectile;
-        switch (cue)
-        {
-            case RidleyFireballCue.StopMoving:
-                projectile.HoldStill();
-                return;
-            case RidleyFireballCue.BeginFlight:
-                projectile.StartMotion(this, RidleyFireballMotion.FireballFlying);
-                return;
-            case RidleyFireballCue.SpawnHorizontalAfterburns:
-                SpawnAfterburnPair(projectile, axis: Axis.Horizontal);
-                return;
-            case RidleyFireballCue.SpawnVerticalAfterburns:
-                SpawnAfterburnPair(projectile, axis: Axis.Vertical);
-                return;
-            case RidleyFireballCue.SpawnNextAfterburn:
-                SpawnNextAfterburn(projectile);
-                return;
-            case RidleyFireballCue.Delete:
-                projectile.Delete();
-                return;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(RidleyFireballCue)} {cue}.");
-        }
+        RunCueForRidleyFireballCue[cue](projectile);
     }
 
     /// <summary>

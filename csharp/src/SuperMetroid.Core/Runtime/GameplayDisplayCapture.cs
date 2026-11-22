@@ -13,7 +13,7 @@ using SuperMetroid.Core.Enemies.BossBodies;
 namespace SuperMetroid.Core.Runtime;
 
 /// <summary>Resolution of one published gameplay display frame into the layered scene the backend draws.</summary>
-public static class GameplayDisplayCapture
+public static partial class GameplayDisplayCapture
 {
     /// <summary>
     /// Captures the full gameplay composition, including the HUD band above the room,
@@ -144,7 +144,7 @@ public static class GameplayDisplayCapture
     /// </summary>
     /// <param name="latched">The ordinary room frame the frame boundary latched.</param>
     /// <param name="live">The display inputs read as the frame ends.</param>
-    private static OrdinaryGameplayBase CaptureOrdinaryBase(OrdinaryRoomFrameLatch latched, GameplayFrameEndDisplayInputs live)
+    internal static OrdinaryGameplayBase CaptureOrdinaryBase(OrdinaryRoomFrameLatch latched, GameplayFrameEndDisplayInputs live)
     {
         Ensure.NotNull(latched);
         Ensure.NotNull(live);
@@ -250,13 +250,13 @@ public static class GameplayDisplayCapture
     /// <summary>The power bomb's live window inputs drawn in the colour the accepted frame latched.</summary>
     /// <param name="live">The display inputs read as the frame ends.</param>
     /// <param name="latched">The room's frame the frame boundary latched.</param>
-    private static PowerBombRenderSnapshot PowerBomb(GameplayFrameEndDisplayInputs live, RoomFrameLatch latched) =>
+    internal static PowerBombRenderSnapshot PowerBomb(GameplayFrameEndDisplayInputs live, RoomFrameLatch latched) =>
         live.PowerBomb with { Oval = live.PowerBomb.Oval with { Colour = latched.Tints.PowerBomb } };
 
     /// <summary>The suit pickup's live light beam drawn in the colour the accepted frame latched, or null while inactive.</summary>
     /// <param name="live">The display inputs read as the frame ends.</param>
     /// <param name="latched">The room's frame the frame boundary latched.</param>
-    private static SamusSuitPickupFlash? SuitPickup(GameplayFrameEndDisplayInputs live, RoomFrameLatch latched) =>
+    internal static SamusSuitPickupFlash? SuitPickup(GameplayFrameEndDisplayInputs live, RoomFrameLatch latched) =>
         live.SuitPickupBeam is { } beam ? new(beam, latched.Tints.SuitPickup) : null;
 
     /// <summary>
@@ -281,6 +281,20 @@ public static class GameplayDisplayCapture
         return new(new PicturedPlane(placed), camera.AsPlaneOffset());
     }
 
+    /// <summary>What <see cref="PhantoonScene"/> comes to for each <see cref="PhantoonBodyVisibility"/> member, each member's own arm.</summary>
+    private static IdentityTable<PhantoonBodyVisibility, Func<GameplaySceneLayer, GameplaySceneLayer>> PhantoonSceneForPhantoonBodyVisibility => field ??= new(new Dictionary<PhantoonBodyVisibility, Func<GameplaySceneLayer, GameplaySceneLayer>>
+    {
+        [PhantoonBodyVisibility.Shown] = static ordinary => ordinary,
+        [PhantoonBodyVisibility.Hidden] = static ordinary => new GameplaySceneLayer(ordinary.View with
+                {
+                    ShownLayers = ordinary.View.ShownLayers & ~ScreenLayers.BossBody,
+                }, ordinary.Rooms, ordinary.BackgroundLineScrolls) { BossBody = ordinary.BossBody },
+        [PhantoonBodyVisibility.Translucent] = static ordinary => new GameplaySceneLayer(ordinary.View with
+                {
+                    ShownLayers = ordinary.View.ShownLayers & ~ScreenLayers.BossBody,
+                }, ordinary.Rooms, ordinary.BackgroundLineScrolls) { BossBody = ordinary.BossBody },
+    });
+
     /// <summary>
     /// The room's scene as Phantoon's body shows on it (#1545): as the room shows it, or without the background his body
     /// shows on while he is hidden or translucent.
@@ -288,19 +302,7 @@ public static class GameplayDisplayCapture
     /// <exception cref="InvalidOperationException">His body's visibility is undefined.</exception>
     private static GameplaySceneLayer PhantoonScene(PhantoonDisplaySnapshot phantoon, GameplaySceneLayer ordinary)
     {
-        switch (phantoon.BodyVisibility)
-        {
-            case PhantoonBodyVisibility.Shown:
-                return ordinary;
-            case PhantoonBodyVisibility.Hidden:
-            case PhantoonBodyVisibility.Translucent:
-                return new GameplaySceneLayer(ordinary.View with
-                {
-                    ShownLayers = ordinary.View.ShownLayers & ~ScreenLayers.BossBody,
-                }, ordinary.Rooms, ordinary.BackgroundLineScrolls) { BossBody = ordinary.BossBody };
-            default:
-                throw new InvalidOperationException($"Undefined Phantoon body visibility {phantoon.BodyVisibility}.");
-        }
+        return PhantoonSceneForPhantoonBodyVisibility[phantoon.BodyVisibility](ordinary);
     }
 
     /// <summary>

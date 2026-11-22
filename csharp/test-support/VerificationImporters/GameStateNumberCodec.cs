@@ -19,8 +19,15 @@ internal static class GameStateNumberCodec
     /// The steps in the cartridge's numbering: how a game enters each, and whether a running game is at it. Numbers
     /// three (a no-operation entry), 28 (an unreachable entry) and 29 (a debug-build menu) name no step the game has.
     /// Samus's death animation and the Ceres departure are numbered by the step their own sequence state is on; entering
-    /// them enters the frontend's step, and the import leaves that state as the game left it.
+    /// them enters the frontend's step, and the import leaves that state as the game left it. The cartridge numbers an attract
+    /// demo's recording and its final image's hold as one step.
     /// </summary>
+    /// <summary>The number of the pause's stable menu, which runs over the menu the pause built ($0F).</summary>
+    private const int PauseMenuNumber = 15;
+
+    /// <summary>Whether <paramref name="number"/> names the pause's stable menu, which a game enters over a shown menu.</summary>
+    internal static bool NamesPauseMenu(int number) => number == PauseMenuNumber;
+
     private static readonly Numbered?[] Numbers =
     [
         new(session => session.Enter(TitleStep.Starting), session => session.IsAt(TitleStep.Starting)),
@@ -45,10 +52,10 @@ internal static class GameStateNumberCodec
         new(session => session.Enter(PauseStep.BrighteningGameplay), session => session.IsAt(PauseStep.BrighteningGameplay)),
         new(session => session.Enter(DeathSequenceStep.FinalGameplayPass), session => session.IsAt(DeathSequenceStep.FinalGameplayPass)),
         new(session => session.Enter(DeathSequenceStep.BlackingOutSurroundings), session => session.IsAt(DeathSequenceStep.BlackingOutSurroundings)),
-        new(session => session.Enter(DeathSequenceStep.WaitingForMusic), session => session.IsAt(DeathSequenceStep.WaitingForMusic)),
-        new(session => session.Enter(DeathSequenceStep.SamusDying), session => IsDying(session, SamusDeathSequencePhase.PreFlashing)),
-        new(session => session.Enter(DeathSequenceStep.SamusDying), session => IsDying(session, SamusDeathSequencePhase.Flashing)),
-        new(session => session.Enter(DeathSequenceStep.SamusDying), session => IsDying(session, SamusDeathSequencePhase.SuitExplosion)),
+        new(session => session.Enter(DeathSequenceStep.SamusDying), session => IsDying(session, new SamusDeathSequencePhase.Inactive())),
+        new(session => session.Enter(DeathSequenceStep.SamusDying), session => IsDying(session, new SamusDeathSequencePhase.Begun.PreFlashing())),
+        new(session => session.Enter(DeathSequenceStep.SamusDying), session => IsDying(session, new SamusDeathSequencePhase.Begun.Flashing())),
+        new(session => session.Enter(DeathSequenceStep.SamusDying), session => IsDying(session, new SamusDeathSequencePhase.Begun.SuitExplosion())),
         new(session => session.Enter(DeathSequenceStep.FinalBlackOut), session => session.IsAt(DeathSequenceStep.FinalBlackOut)),
         new(session => session.Enter(SuperMetroidGameState.GameOverMenu), session => session.GameState == SuperMetroidGameState.GameOverMenu),
         new(session => session.Enter(SuperMetroidGameState.ReserveTankRefill), session => session.GameState == SuperMetroidGameState.ReserveTankRefill),
@@ -67,7 +74,7 @@ internal static class GameStateNumberCodec
         new(session => session.Enter(EndingStep.Credits), session => session.IsAt(EndingStep.Credits)),
         new(session => session.Enter(AttractDemoStep.Loading), session => session.IsAt(AttractDemoStep.Loading)),
         new(session => session.Enter(AttractDemoStep.Starting), session => session.IsAt(AttractDemoStep.Starting)),
-        new(session => session.Enter(AttractDemoStep.Playing), session => session.IsAt(AttractDemoStep.Playing)),
+        new(session => session.Enter(AttractDemoStep.Playing), session => session.IsAt(AttractDemoStep.Playing) || session.IsAt(AttractDemoStep.Holding)),
         new(session => session.Enter(AttractDemoStep.Unloading), session => session.IsAt(AttractDemoStep.Unloading)),
         new(session => session.Enter(AttractDemoStep.Routing), session => session.IsAt(AttractDemoStep.Routing)),
     ];

@@ -6,8 +6,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.World.RoomStates;
 
-using SuperMetroid.Core.Rooms.Doors;
-
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
@@ -17,16 +15,25 @@ namespace SuperMetroid.Core.Frontend;
 /// <param name="session">The frontend session the sequence runs against.</param>
 /// <param name="gameplay">The main gameplay update, which runs behind the brightening at the pause's end.</param>
 /// <param name="stage">The step the pause enters at.</param>
-internal sealed class PauseGameSequence(FrontendSession session, GameplayGamePhases gameplay, PauseGameSequence.Stage stage) : IGameplayPhase
+internal sealed partial class PauseGameSequence(FrontendSession session, GameplayGamePhases gameplay, PauseGameSequence.Stage stage) : IGameplayPhase
 {
     /// <summary>The step that runs, with the pause screen it shows (#2554).</summary>
     internal Stage Current { get; private set; } = Ensure.NotNull(stage);
 
-    /// <summary>The name of the step that runs.</summary>
-    internal PauseStep CurrentStep => Current.Step;
-
     /// <inheritdoc/>
     public SuperMetroidGameState State => SuperMetroidGameState.Pause;
+
+    /// <summary>How each step of the pause advances the random generator.</summary>
+    private static IdentityTable<PauseStep, PhaseRandomStep> RandomSteps => field ??= new(new Dictionary<PauseStep, PhaseRandomStep>
+    {
+        [PauseStep.DarkeningGameplay] = PhaseRandomStep.RuntimeOwned,
+        [PauseStep.BrighteningGameplay] = PhaseRandomStep.RuntimeOwned,
+        [PauseStep.PreparingPauseScreen] = PhaseRandomStep.LiquidWaveAndStatueDescentThenAdvance,
+        [PauseStep.FadingIn] = PhaseRandomStep.Advance,
+        [PauseStep.Menu] = PhaseRandomStep.Advance,
+        [PauseStep.FadingOut] = PhaseRandomStep.Advance,
+        [PauseStep.RestoringGameplay] = PhaseRandomStep.Advance,
+    });
 
     /// <inheritdoc/>
     /// <remarks>
@@ -34,23 +41,23 @@ internal sealed class PauseGameSequence(FrontendSession session, GameplayGamePha
     /// advances the liquid wave and the statues' descent before the generator, and the generator advances once before each
     /// pause-screen step.
     /// </remarks>
-    public PhaseRandomStep RandomStep => Current.Step switch
+    public PhaseRandomStep RandomStep => RandomSteps[Current.Step];
+
+    /// <summary>How each step of the pause publishes its audio.</summary>
+    private static IdentityTable<PauseStep, GamePhaseAudio> Audios => field ??= new(new Dictionary<PauseStep, GamePhaseAudio>
     {
-        PauseStep.DarkeningGameplay or PauseStep.BrighteningGameplay => PhaseRandomStep.RuntimeOwned,
-        PauseStep.PreparingPauseScreen => PhaseRandomStep.LiquidWaveAndStatueDescentThenAdvance,
-        PauseStep.FadingIn or PauseStep.Menu or PauseStep.FadingOut or PauseStep.RestoringGameplay => PhaseRandomStep.Advance,
-        _ => throw new InvalidOperationException($"Undefined {nameof(PauseStep)} {Current.Step}."),
-    };
+        [PauseStep.DarkeningGameplay] = GamePhaseAudio.Ordinary,
+        [PauseStep.BrighteningGameplay] = GamePhaseAudio.Ordinary,
+        [PauseStep.PreparingPauseScreen] = GamePhaseAudio.PublishesHeldInputAfterPause,
+        [PauseStep.FadingIn] = GamePhaseAudio.PublishesHeldInputAfterPause,
+        [PauseStep.Menu] = GamePhaseAudio.PublishesHeldInputAfterPause,
+        [PauseStep.FadingOut] = GamePhaseAudio.PublishesHeldInputAfterPause,
+        [PauseStep.RestoringGameplay] = GamePhaseAudio.PublishesHeldInputAfterPause,
+    });
 
     /// <inheritdoc/>
     /// <remarks>Each step without gameplay publishes held input after it returns.</remarks>
-    public GamePhaseAudio Audio => Current.Step switch
-    {
-        PauseStep.DarkeningGameplay or PauseStep.BrighteningGameplay => GamePhaseAudio.Ordinary,
-        PauseStep.PreparingPauseScreen or PauseStep.FadingIn or PauseStep.Menu or PauseStep.FadingOut or
-            PauseStep.RestoringGameplay => GamePhaseAudio.PublishesHeldInputAfterPause,
-        _ => throw new InvalidOperationException($"Undefined {nameof(PauseStep)} {Current.Step}."),
-    };
+    public GamePhaseAudio Audio => Audios[Current.Step];
 
     /// <inheritdoc/>
     public string Name => Current.NameIn(session);
@@ -212,7 +219,7 @@ internal sealed class PauseGameSequence(FrontendSession session, GameplayGamePha
     }
 
     /// <summary>A step of the pause (#2554): its name and what it runs, with the pause screen the steps that show it hold.</summary>
-    internal abstract class Stage
+    internal abstract partial class Stage
     {
         /// <summary>Only the steps below derive from it.</summary>
         private protected Stage()
@@ -233,7 +240,7 @@ internal sealed class PauseGameSequence(FrontendSession session, GameplayGamePha
         internal abstract void Run(PauseGameSequence pause, ControllerButton controllerInput, LoadedGameplay live);
 
         /// <summary>A step that shows no pause screen: gameplay's darkening, the screen's preparation, gameplay's restoration and brightening.</summary>
-        internal sealed class Stateless : Stage
+        internal sealed partial class Stateless : Stage
         {
             /// <summary>Names the step.</summary>
             private readonly Func<FrontendSession, string> _name;
@@ -277,7 +284,7 @@ internal sealed class PauseGameSequence(FrontendSession session, GameplayGamePha
         }
 
         /// <summary>A step that shows the pause screen: its fade in, its map and equipment screens, its fade out.</summary>
-        internal sealed class OnScreen : Stage
+        internal sealed partial class OnScreen : Stage
         {
             /// <summary>Names the step.</summary>
             private readonly Func<FrontendSession, PauseMenuState, string> _name;

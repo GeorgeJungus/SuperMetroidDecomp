@@ -15,7 +15,7 @@ namespace SuperMetroid.Core.Runtime.Attract;
 /// Drives the attract demo: sets up its room and Samus, then substitutes the scripted input each frame and
 /// restores the player's controller afterwards.
 /// </summary>
-internal sealed class AttractDemoDriver : IAttractSamusInput
+internal sealed partial class AttractDemoDriver : IAttractSamusInput
 {
     /// <summary>Owns the scripted input and the temporary controller substitution scope.</summary>
     private readonly AttractDemoSession _attractSession;
@@ -128,23 +128,26 @@ internal sealed class AttractDemoDriver : IAttractSamusInput
         _attractSession.Input = new AttractDemoInput(scene);
     }
 
-    /// <summary>Applies scene-specific scroll, Kraid timer, or defeated-boss setup.</summary>
+    /// <summary>
+    /// Applies scene-specific scroll, Kraid timer, or defeated-boss setup to <paramref name="room"/>, the demo room the
+    /// load just built, which the setup receives rather than a table that outlives the room holds.
+    /// </summary>
+    [field: NonSerialized]
     private void ApplyAttractRoomSetup(AttractDemoRoomSetup roomSetup, RoomScope room)
     {
-        RoomEnemySystem enemies = room.Enemies;
         switch (roomSetup)
         {
             case AttractDemoRoomSetup.ChargeBeamScroll:
                 room.Camera.Scrolls.SetRoomScreen(AttractDemoDefinitions.ChargeBeamClosedScreen, RoomScrollState.Closed);
                 break;
             case AttractDemoRoomSetup.KraidTimer:
-                enemies.AttractDemoHooks.StartKraidPhaseWait(AttractDemoDefinitions.KraidPhaseWaitUpdates);
+                room.Enemies.AttractDemoHooks.StartKraidPhaseWait(AttractDemoDefinitions.KraidPhaseWaitUpdates);
                 break;
             case AttractDemoRoomSetup.DefeatedKraid:
                 _system.RecordBossesDefeated(AreaId.Brinstar, DefeatedBosses.AreaBoss);
                 break;
             default:
-                throw new InvalidOperationException($"Undefined AttractDemoRoomSetup {roomSetup}.");
+                throw new InvalidOperationException($"Undefined {nameof(AttractDemoRoomSetup)} {roomSetup}.");
         }
     }
 }

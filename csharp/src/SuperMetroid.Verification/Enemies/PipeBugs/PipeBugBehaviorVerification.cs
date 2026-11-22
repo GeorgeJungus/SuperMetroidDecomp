@@ -1,8 +1,8 @@
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.PipeBugs;
+using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.PipeBugs.Artwork;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -37,10 +37,23 @@ internal static class PipeBugBehaviorVerification
             };
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
             RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
-            Initialize(place, definition, parameter);
-            place.PipeBugPlayback = PipeBugsBehavior.StartPipeBugAnimation(place, program);
+            Action animate;
+            if (definition == EnemyDefinitionId.Geega)
+            {
+                // The yellow bug's setup builds the state its animation, which the check plays, runs on.
+                YellowPipeBugState yellow = InitializeYellow(place, parameter);
+                yellow.Playback = PipeBugsBehavior.StartPipeBugAnimation(place, program);
+                animate = () => PipeBugsBehavior.AdvanceYellowPipeBugTypedAnimation(place, yellow);
+            }
+            else
+            {
+                Initialize(enemies, place, definition, parameter);
+                place.PipeBugPlayback = PipeBugsBehavior.StartPipeBugAnimation(place, program);
+                object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
+                animate = () => EnemyInstructionRunner.Process(arguments);
+            }
             AssertEqual(EnemyInstructionRunner.ExpectedLoop(PipeBugAnimations.Segments, program, PipeBugFrameToolingDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(PipeBugAnimations.Segments, program)),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(PipeBugAnimations.Segments, program), animate),
                 $"Pipe Bug {program} loop");
         }
         Console.WriteLine("  Pipe Bug behavior: four initializers start their native loops and all sixteen loops run on time.");
@@ -55,20 +68,24 @@ internal static class PipeBugBehaviorVerification
     /// </summary>
     internal static void VerifyPipeBugStateQuantities()
     {
-        foreach ((int before, int after, bool departs) in new[] { new VerifyPipeBugStateQuantitiesCase(70, 71, false), new VerifyPipeBugStateQuantitiesCase(71, 0, true) })
+        foreach ((int waited, bool departs) in new[] { new VerifyPipeBugStateQuantitiesCase(70, false), new VerifyPipeBugStateQuantitiesCase(71, true) })
         {
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
             RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
             place.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
-            Initialize(place, EnemyDefinitionId.Gamet, 0);
+            Initialize(enemies, place, EnemyDefinitionId.Gamet, 0);
             NorfairPipeBugState state = place.RequireSpeciesState<NorfairPipeBugState>();
             state.Action = NorfairPipeBugAction.WaitForStagger;
+            // The leader's role starts its wait for its departure count; its stagger wait counts one formation update on each
+            // of its updates.
             state.Role = new NorfairPipeBugRole.Leader(StaggerTarget: 72);
-            PrivateState.Set(state, "Departure", UpdateCountdownAccess.AtAge(72, before));
-            PipeBugsBehavior.RunNorfairPipeBugMainAi(place.HeldOccupant().SpawnSettings<NorfairPipeBugSpawnSettings>(), place, place.RequireSpeciesState<NorfairPipeBugState>(), Frame(new(200, 128)));
-            AssertEqual(after, state.Departure.Age, $"Norfair Pipe Bug count after {before}");
+            NorfairPipeBugSpawnSettings settings = place.HeldOccupant().SpawnSettings<NorfairPipeBugSpawnSettings>();
+            for (int update = 0; update < waited; update++)
+                PipeBugsBehavior.RunNorfairPipeBugMainAi(settings, place, state, Frame(new(200, 128)));
+            AssertEqual(NorfairPipeBugAction.WaitForStagger, state.Action, $"Norfair Pipe Bug still waits after {waited} counted updates");
+            PipeBugsBehavior.RunNorfairPipeBugMainAi(settings, place, state, Frame(new(200, 128)));
             AssertEqual(departs ? NorfairPipeBugAction.Fly : NorfairPipeBugAction.WaitForStagger, state.Action,
-                $"Norfair Pipe Bug departs only on reaching its target (count {before})");
+                $"Norfair Pipe Bug departs only on reaching its target of 72 counted updates (update {waited + 1})");
             if (departs)
                 AssertEqual(HorizontalDirection.Right, state.FlightDirection, "Norfair Pipe Bug departs toward Samus on its right");
         }
@@ -77,7 +94,7 @@ internal static class PipeBugBehaviorVerification
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
             RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
             place.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
-            Initialize(place, EnemyDefinitionId.Zeb, 0);
+            Initialize(enemies, place, EnemyDefinitionId.Zeb, 0);
             BrinstarPipeBugState state = place.RequireSpeciesState<BrinstarPipeBugState>();
             state.Action = BrinstarPipeBugAction.WaitForSamus;
             PipeBugsBehavior.RunBrinstarPipeBugMainAi(place.HeldOccupant().SpawnSettings<BrinstarPipeBugSpawnSettings>(), place, place.RequireSpeciesState<BrinstarPipeBugState>(), Frame(new(28, 78)));
@@ -95,8 +112,7 @@ internal static class PipeBugBehaviorVerification
             RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
             place.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
             place.SetSpawnParameter2(EnemyDefinitionId.Geega, 24);
-            Initialize(place, EnemyDefinitionId.Geega, 0);
-            YellowPipeBugState state = place.RequireSpeciesState<YellowPipeBugState>();
+            YellowPipeBugState state = InitializeYellow(place, 0);
             AssertEqual(SixteenSixteenWords.ToDisplacement(onePixel + onePixel / 2), place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>().Speed, "yellow Pipe Bug speed record 24 is 1.5 pixels");
             // The arc goes the way the placement faces (#2474): parameter one's zero faces right.
             AssertEqual(HorizontalDirection.Right, place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>().Facing, "yellow Pipe Bug placement faces right");
@@ -105,7 +121,7 @@ internal static class PipeBugBehaviorVerification
             PipeBugBehaviorExpected[] expected = [new PipeBugBehaviorExpected(0, true), new PipeBugBehaviorExpected(0, false), new PipeBugBehaviorExpected(1, false)];
             for (int update = 0; update < expected.Length; update++)
             {
-                PipeBugsBehavior.RunYellowPipeBugMainAi(place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>(), place, place.RequireSpeciesState<YellowPipeBugState>(), Frame(new(200, 128)));
+                PipeBugsBehavior.RunYellowPipeBugMainAi(place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>(), place, state, Frame(new(200, 128)));
                 AssertEqual(SixteenSixteenWords.ToCoordinate(checked((uint)(128 * onePixel + (update + 1) * (onePixel + onePixel / 2)))), place.Position.X,
                     $"yellow Pipe Bug arc update {update} carries its 16.16 speed");
                 AssertEqual(QuadraticSpeedCurvePlace.FromMarks(expected[update].Counter), state.ArcCurvePlace, $"yellow Pipe Bug arc record after update {update}");
@@ -135,7 +151,7 @@ internal static class PipeBugBehaviorVerification
             var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
             RoomEnemyPlace slot = enemies.Places.InUpdateOrder[0];
             slot.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
-            Initialize(slot, EnemyDefinitionId.Gamet, 0);
+            Initialize(enemies, slot, EnemyDefinitionId.Gamet, 0);
             NorfairPipeBugState state = slot.RequireSpeciesState<NorfairPipeBugState>();
             NorfairPipeBugStagger stagger = role is NorfairPipeBugRole.Follower { Stagger: var moves } ? moves
                 : throw new InvalidOperationException("Every member but the leader staggers.");
@@ -145,7 +161,8 @@ internal static class PipeBugBehaviorVerification
             state.Action = NorfairPipeBugAction.Stagger;
             state.Role = role;
             state.RiseEndY = 128;
-            PrivateState.Set(state, "Departure", UpdateCountdown.Lasting(role.StaggerTarget));
+            // The role's assignment starts the member's wait at its target, uncounted.
+            AssertEqual(0, state.Departure.Age, $"the member staggering {offset} pixels starts uncounted");
             int updates = 0;
             while (state.Action == NorfairPipeBugAction.Stagger && updates <= stagger.Distance + 1)
             {
@@ -164,23 +181,32 @@ internal static class PipeBugBehaviorVerification
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
-        Initialize(place, definition, parameter);
+        if (definition == EnemyDefinitionId.Geega)
+            return InitializeYellow(place, parameter).Playback;
+        Initialize(enemies, place, definition, parameter);
         return place.PipeBugPlayback ?? throw new InvalidOperationException("The Pipe Bug initializer left no state.");
     }
 
+    /// <summary>Runs the yellow Pipe Bug's real initializer on <paramref name="place"/>, returning the state its setup builds.</summary>
+    private static YellowPipeBugState InitializeYellow(RoomEnemyPlace place, ushort parameter)
+    {
+        place.Bind(EnemyDefinitionId.Geega, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnParameter1(EnemyDefinitionId.Geega, parameter);
+        return PipeBugsBehavior.InitializeYellowPipeBug(place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>(), place);
+    }
+
     /// <summary>Runs <paramref name="definition"/>'s real initializer on <paramref name="place"/>.</summary>
-    private static void Initialize(RoomEnemyPlace place, EnemyDefinitionId definition, ushort parameter)
+    private static void Initialize(RoomEnemySystem enemies, RoomEnemyPlace place, EnemyDefinitionId definition, ushort parameter)
     {
         place.Bind(definition, place.KeptDefinition);
         place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         place.SetSpawnParameter1(definition, parameter);
         switch (definition)
         {
-            case EnemyDefinitionId.Zeb or EnemyDefinitionId.Zebbo:
-                PipeBugsBehavior.InitializeBrinstarPipeBug(place.HeldOccupant().SpawnSettings<BrinstarPipeBugSpawnSettings>(), place);
-                break;
-            case EnemyDefinitionId.Gamet:
-                place.SetUpAsPlaced();
+            // Each is set up as its room's population sets it up: its species builds its entity, whose setup builds its state.
+            case EnemyDefinitionId.Zeb or EnemyDefinitionId.Zebbo or EnemyDefinitionId.Gamet:
+                _ = enemies.LoadAuthoredPopulation();
                 break;
             case EnemyDefinitionId.Boyon:
             case EnemyDefinitionId.MamaTurtle:

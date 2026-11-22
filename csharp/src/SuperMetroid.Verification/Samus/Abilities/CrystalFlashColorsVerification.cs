@@ -46,9 +46,7 @@ internal static class CrystalFlashColorsVerification
                     $"Crystal Flash bubble frame {frame}, color {color} matches cartridge");
         }
 
-        CrystalFlashColorDocument document = JsonSerializer.Deserialize<CrystalFlashColorDocument>(
-            File.ReadAllBytes(Path.Combine(stockDirectory, CrystalFlashColorFile.FileName)),
-            ArtworkJson.Options)
+        CrystalFlashColorDocument document = JsonSerializer.Deserialize<CrystalFlashColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, CrystalFlashColorFile.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.CrystalFlashColorDocument>(ArtworkJson.Options))
             ?? throw new InvalidDataException("Stock Crystal Flash color JSON is null.");
         SamusState samus = StartCrystalFlash();
 
@@ -79,8 +77,7 @@ internal static class CrystalFlashColorsVerification
         PaletteRgb5 previous = document.Body[0][1];
         document.Body[0][1] = previous with { Red = 32 };
         AssertThrows<InvalidDataException>(() => CrystalFlashColorFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
-                document, ArtworkJson.Options), writable: false)),
+            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.CrystalFlashColorDocument>(ArtworkJson.Options)), writable: false)),
             "Crystal Flash colors reject out-of-range RGB5 channels");
 
         Console.WriteLine("Crystal Flash colors: 136 stock words, 100 independent body/bubble calls reach CGRAM, ROM guard and strict values pass.");
@@ -92,14 +89,13 @@ internal static class CrystalFlashColorsVerification
         {
             var started = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
-                Pose = SamusPoseId.FacingRightNormalPose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
                 Health = 1,
                 MaxHealth = 99,
                 Missiles = 10,
                 SuperMissiles = 10,
                 PowerBombs = 10,
-            };
+            }.InPose(SamusPoseId.FacingRightNormalPose);
             SamusPoseMetadata.RefreshCollisionRadii(started);
             AssertTrue(started.CrystalFlash.TryBegin(started, SamusCrystalFlashState.RequiredInput), "start real Crystal Flash palette owner");
             return started;

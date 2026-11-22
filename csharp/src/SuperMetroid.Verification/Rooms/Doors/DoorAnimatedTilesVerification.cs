@@ -52,13 +52,14 @@ internal static class DoorAnimatedTilesVerification
         AssertTrue(entry is not null, "the Tourian entrance has a door into the statue room");
 
         game.AdoptRuntime(runtime);
-        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
-        game.Session.Enter(DoorTransitionStep.EnteringDoor);
+        game.Session.LastAudioRoomState = (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State);
+        // The game enters the transition through the door Samus's collision entered, as it does when she reaches it.
+        game.Session.EnterDoor(runtime.EnteredDoor ?? throw new InvalidOperationException("Samus's collision entered no door."));
         int handlerFrames = 0;
         for (int frame = 0; frame < 2000 && game.GameState != SuperMetroidGameState.MainGameplay; frame++)
         {
-            if (game.DoorTransitionPhaseForVerification is DoorTransitionPhase.StepDestinationBlockAnimations or
-                DoorTransitionPhase.DrawFirstDestinationFrame or DoorTransitionPhase.FadeInDestinationRoom)
+            if (game.DoorTransitionPhaseForVerification is DoorTransitionPhase.Running.StepDestinationBlockAnimations or
+                DoorTransitionPhase.Running.DrawFirstDestinationFrame or DoorTransitionPhase.Running.FadeInDestinationRoom)
                 handlerFrames++;
             game.Step(0);
         }

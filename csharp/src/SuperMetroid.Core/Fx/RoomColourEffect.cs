@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Fx;
 /// frames on (#2544), and the animation it plays on the shared animation player (#2488). Its definitions are <see cref="ColourEffectAnimations"/>; the
 /// <see cref="ColourEffectSystem"/> that started it gives it its turn.
 /// </summary>
-internal sealed class RoomColourEffect
+internal sealed partial class RoomColourEffect
 {
     /// <summary>
     /// Starts <paramref name="effect"/> playing the animation of <paramref name="framesOf"/> in that effect's frames, due on
@@ -33,7 +33,7 @@ internal sealed class RoomColourEffect
     }
 
     /// <summary>The effect's animation as it plays: due on its first turn, and on each turn its shown frame's updates run out.</summary>
-    private readonly AnimationPlayer<ColourEffectSegment, int, ColourEffectCue> play;
+    internal readonly AnimationPlayer<ColourEffectSegment, int, ColourEffectCue> play;
 
     /// <summary>What the effect shows.</summary>
     internal ColourEffectId Effect { get; }
@@ -42,7 +42,7 @@ internal sealed class RoomColourEffect
     /// The effect whose frames the effect shows (#2366): its own, or, for Samus's heat shimmer, the pulse of the suit she
     /// wears, which it plays.
     /// </summary>
-    private ColourEffectId FramesOf { get; set; }
+    internal ColourEffectId FramesOf { get; set; }
 
     /// <summary>
     /// What the effect shows its frames on (#2544): the room's pictures, Samus's suit, the escape's shutters, the enemy whose
@@ -55,7 +55,7 @@ internal sealed class RoomColourEffect
     internal ColourEffectColours Colours { get; }
 
     /// <summary>The condition the effect's definition names: <see cref="ColourEffectCondition.WatchesNothing"/> for an effect that watches nothing.</summary>
-    internal ColourEffectCondition Condition { get; }
+    private ColourEffectCondition Condition { get; }
 
     /// <summary>
     /// The condition the effect checks at the start of its turn: its condition from the update after it shows its first
@@ -68,13 +68,13 @@ internal sealed class RoomColourEffect
     internal bool AnimatesColours => !Ended && Frame is not null;
 
     /// <summary>The animation the effect plays: that of the effect whose frames it shows.</summary>
-    private Animation<ColourEffectSegment> Animation => play.Playback.Animation;
+    internal Animation<ColourEffectSegment> Animation => play.Playback.Animation;
 
     /// <summary>
     /// The frame the effect shows now (#1597, #1598): the last its animation reached, held for that frame's duration and
     /// until its next one; none before its first.
     /// </summary>
-    internal ColourEffectFrame? Frame { get; private set; }
+    internal ColourEffectFrame? Frame { get; set; }
 
     /// <summary>Where the effect stands (#2560): running, ended, or settled on its final frame.</summary>
     private RoomColourEffectProgress progress;
@@ -108,9 +108,13 @@ internal sealed class RoomColourEffect
         play.StartAt(ColourEffectAnimations.Definition(framesOf).Frames.Played, place);
     }
 
-    /// <summary>Restarts the effect at the start of its cycle, the phase its animation loops from, due on this turn.</summary>
-    /// <exception cref="InvalidOperationException">The effect's animation does not loop.</exception>
-    internal void RestartCycle() => play.StartAt(Animation, AnimationPlace.Before(Animation.CyclePhase));
+    /// <summary>
+    /// Restarts the effect's animation from its first phase, due on this turn: the landing site's lightning starts its calm
+    /// over (<see cref="ColourEffectCondition.RestartsWhileSamusIsHigh"/>). The game's restart sends the lightning back to
+    /// the calm its cycle loops to, with one update left on it, so the calm shows anew on the update the restart runs; the
+    /// lightning's cycle has no lead-in, so the calm is its first phase.
+    /// </summary>
+    internal void Restart() => play.StartAt(Animation, AnimationPlace.Before(0));
 
     /// <summary>
     /// Takes the effect's turn: counts one update off its shown frame and, once it is due, plays on to its next frame, which
@@ -118,7 +122,6 @@ internal sealed class RoomColourEffect
     /// <paramref name="carryOut"/>.
     /// </summary>
     /// <returns>The frame the turn shows anew, of the effect that shows it, or null while a frame holds or once the effect ended.</returns>
-    /// <exception cref="InvalidOperationException">The animation comes to rest without ending, which no colour effect's does.</exception>
     internal ColourEffectFrame? TakeTurn(Action<ColourEffectCue> carryOut)
     {
         Ensure.NotNull(carryOut);
@@ -127,10 +130,9 @@ internal sealed class RoomColourEffect
             Frame = new ColourEffectFrame(FramesOf, shown);
             return Frame;
         }
+        // An animation that comes to rest without ending shows nothing new: its frame stays.
         if (play.HasStopped)
             progress = RoomColourEffectProgress.Settled;
-        else if (play.IsResting)
-            throw new InvalidOperationException($"Colour effect {Effect}'s animation came to rest without ending.");
         return null;
     }
 }

@@ -15,13 +15,16 @@ namespace SuperMetroid.Core.Compatibility;
 /// past that run, which the replay import restores as <see cref="Moving"/> or <see cref="Stopped"/>.
 /// </remarks>
 [CompatibilityService("a room's liquid first moves, and lava or acid first swaps the shared random number's halves, on its second motion pass after the room loads")]
-public readonly record struct LiquidMotion
+public readonly partial record struct LiquidMotion
 {
     /// <summary>The motion's stage.</summary>
     private readonly LiquidMotionStage stage;
 
     /// <summary>A motion at <paramref name="stage"/>.</summary>
     private LiquidMotion(LiquidMotionStage stage) => this.stage = stage;
+
+    /// <summary>A liquid whose room has just loaded: its first motion pass begins its motion and moves nothing.</summary>
+    public static LiquidMotion AwaitingFirstPass { get; } = new(LiquidMotionStage.AwaitingFirstPass);
 
     /// <summary>A liquid whose motion has begun: each motion pass moves it.</summary>
     public static LiquidMotion Moving { get; } = new(LiquidMotionStage.Moving);
@@ -38,11 +41,13 @@ public readonly record struct LiquidMotion
     /// <summary>The stages of a room liquid's motion.</summary>
     private enum LiquidMotionStage
     {
+        /// <summary>The next motion pass begins the motion and moves nothing.</summary>
+        AwaitingFirstPass,
 
         /// <summary>Each motion pass moves the liquid.</summary>
-        Moving = 1,
+        Moving,
 
         /// <summary>No motion pass moves the liquid again until the next room load.</summary>
-        Stopped = 2,
+        Stopped,
     }
 }

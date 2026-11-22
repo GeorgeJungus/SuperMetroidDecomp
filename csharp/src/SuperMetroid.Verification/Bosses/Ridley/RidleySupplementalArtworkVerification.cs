@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.AssetExtraction.Enemies;
@@ -5,12 +6,12 @@ using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
 using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Bosses.Ridley;
@@ -79,17 +80,15 @@ internal static class RidleySupplementalArtworkVerification
         ImportEnemyArtwork artwork, RidleyFacing facing, ushort wingFrame, int? tailDirection)
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses);
-        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
-        place.Bind(EnemyDefinitionId.RidleyCeres, place.KeptDefinition);
+        // Ceres Ridley as his room's population places him; his encounter is the one his setup began, which his body holds.
+        RoomEnemyPlace place = enemies.LoadFirstEntries(RoomEnemyPopulationDefinitions.CeresRidleyDefault, 1, RoomEnemyFrameFixtures.StandaloneSamus())[0];
+        CeresRidleyState state = enemies.CeresRidley() ?? throw new InvalidOperationException("Ceres Ridley's setup began his encounter.");
         place.Position = place.Position.WithWhole(new(200, 100));
         // Ceres Ridley's scene draws from his room's sheets.
         SpawnedObjectFixtures.LoadSetDrawing(enemies, EnemyDefinitionId.RidleyCeres);
-        var state = new CeresRidleyState(Position16<RoomPixels>.Zero, RoomWarningFixtures.Ceres())
-        {
-            Motion = RidleyMotion.Running,
-            Flight = { FacingDirection = facing },
-        };
-        global::SuperMetroid.Core.PrivateState.Set(state.Flight.Wings, "Pose", ListStep<RidleyWingPose>.At(RidleySupplementalVisualDefinitions.WingBeat, wingFrame));
+        state.Motion = RidleyMotion.Running;
+        state.Flight.FacingDirection = facing;
+        state.Flight.Wings.Pose = ListStep<RidleyWingPose>.At(RidleySupplementalVisualDefinitions.WingBeat, wingFrame);
         if (tailDirection is { } direction)
         {
             RidleyTailFixtures.BlankLinks(state.Tail);
@@ -101,7 +100,6 @@ internal static class RidleySupplementalArtworkVerification
             }
             state.Tail.Tip.Angle = RidleyTailAngle.FromStepsFromStraightDown(direction << 4);
         }
-        place.HoldRidley(state);
         // A wing selection draws his wings alone, a tail direction his tail alone (#2229: the two parts of his drawing).
         var oam = new OamBuffer();
         oam.AppendDrawn(frame =>

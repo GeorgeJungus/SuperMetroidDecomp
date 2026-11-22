@@ -3,7 +3,7 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Rooms;
 
 /// <summary>Where X-ray's setup copies the room's blocks into its reveal: whether X-ray can show a block.</summary>
-public static class XrayBlockRevealRules
+public static partial class XrayBlockRevealRules
 {
     /// <summary>
     /// Whether X-ray reveals <paramref name="room"/>'s blocks while <paramref name="boss"/> is loaded: not in a room that
@@ -12,5 +12,5 @@ public static class XrayBlockRevealRules
     /// </summary>
     public static bool RevealsBlocks(RoomDefinition room, AreaBoss? boss) =>
         !Ensure.NotNull(room).XrayRevealsNoBlocks &&
-        !(boss is { } loaded && Ensure.Listed(AreaBossDefinitions.Bosses, loaded).XrayKeepsBackground);
+        !(boss is { } loaded && AreaBossDefinitions.Bosses[loaded].XrayKeepsBackground);
 }

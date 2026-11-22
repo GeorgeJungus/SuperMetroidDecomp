@@ -1,9 +1,7 @@
-using SuperMetroid.Core.Frontend.Ending.Artwork;
-
 namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>The ending's typed texts' spellings and typing cadence (#1513, #2195).</summary>
-internal static class EndingTypedTextDefinitions
+internal static partial class EndingTypedTextDefinitions
 {
     /// <summary>Each text as it is spelled, a single space between its parts.</summary>
     internal static IReadOnlyDictionary<EndingTypedText, string> Spellings { get; } = new Dictionary<EndingTypedText, string>
@@ -40,8 +38,4 @@ internal static class EndingTypedTextDefinitions
 
     /// <summary>The updates the whole clear time shows before the ending moves on to the credits.</summary>
     internal const int ClearTimeShownUpdates = 128;
-
-
-    /// <summary>The texts typed before the final message: the item percentage, which stays shown above it.</summary>
-    internal static IReadOnlyCollection<EndingTextSequence> TypedBeforeFinalMessage { get; } = [EndingTextSequence.ItemPercentage];
 }

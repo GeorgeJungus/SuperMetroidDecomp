@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <param name="species">Mother Brain's species owner.</param>
 /// <param name="zebesWarning">The room's background warning.</param>
 [RoomLifetime]
-internal sealed class MotherBrainBodyFactory(MotherBrainBehavior species, RoomWarning zebesWarning) : IEnemyEntityFactory
+internal sealed partial class MotherBrainBodyFactory(MotherBrainBehavior species, RoomWarning zebesWarning) : IEnemyEntityFactory
 {
     /// <summary>The definitions this factory places or joins, which a room without the warning picture sheet cannot place.</summary>
     internal static IReadOnlyList<EnemyDefinitionId> Placed { get; } =
@@ -23,8 +23,11 @@ internal sealed class MotherBrainBodyFactory(MotherBrainBehavior species, RoomWa
     /// <param name="registrar">The room's registry being composed.</param>
     public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
-        Ensure.NotNull(registrar).Spawns<EnemySpawnSettings>([EnemyDefinitionId.MotherBrainBody], (occupant, _, place, common) =>
-            species.CreateBody(occupant, place, common, zebesWarning));
+        Ensure.NotNull(registrar).Spawns<EnemySpawnSettings>([EnemyDefinitionId.MotherBrainBody], CreateBody);
         registrar.Joins([EnemyDefinitionId.MotherBrainHead, EnemyDefinitionId.MotherBrainTubes]);
     }
+
+    /// <summary>Her body, which receives the room's background warning as it is placed.</summary>
+    private EnemyOccupant CreateBody(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        species.CreateBody(occupant, place, common, zebesWarning);
 }

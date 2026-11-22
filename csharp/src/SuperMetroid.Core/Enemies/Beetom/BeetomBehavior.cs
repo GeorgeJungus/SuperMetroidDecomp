@@ -8,8 +8,9 @@ namespace SuperMetroid.Core.Enemies.Beetom;
 
 /// <summary>The Beetom species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemySpawnSettings>
+internal sealed partial class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemySpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Beetom];
 
@@ -42,22 +43,18 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
         _inheritance = inheritance;
     }
 
+    /// <summary>What <see cref="ApplyBeetomCue"/> does for each <see cref="BeetomCueKind"/> member, each member's own arm.</summary>
+    private static IdentityTable<BeetomCueKind, Action<RoomEnemyPlace>> ApplyBeetomCueForBeetomCueKind => field ??= new(new Dictionary<BeetomCueKind, Action<RoomEnemyPlace>>
+    {
+        [BeetomCueKind.ProcessOffScreen] = static place => place.Processing = place.Processing.With(EnemyProcessing.OffScreen),
+        [BeetomCueKind.StopProcessingOffScreen] = static place => place.Processing = place.Processing.Without(EnemyProcessing.OffScreen),
+    });
+
     /// <summary>Carries out one cue of the Beetom's animations: whether it keeps processing off screen.</summary>
     private static void ApplyBeetomCue(RoomEnemyPlace place, BeetomCue cue)
     {
-        switch (cue.Kind)
-        {
-            case BeetomCueKind.ProcessOffScreen:
-                place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
-                break;
-            case BeetomCueKind.StopProcessingOffScreen:
-                place.Processing = place.Processing.Without(EnemyProcessing.OffScreen);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(BeetomCueKind)} {cue.Kind}.");
-        }
+        ApplyBeetomCueForBeetomCueKind[cue.Kind](place);
     }
-
 
     /// <summary>Initializes the Beetom.</summary>
     /// <returns>The state the enemy holds from its setup.</returns>
@@ -81,6 +78,73 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
         return state;
     }
 
+    /// <summary>What <see cref="RunBeetomMain"/> does for each <see cref="BeetomAction"/> member, each member's own arm.</summary>
+    private IdentityTable<BeetomAction, Action<RoomEnemyPlace, BeetomEnemyState, SamusState, RoomLevelData, GameplayAction>> RunBeetomMainForBeetomAction => field ??= new(new Dictionary<BeetomAction, Action<RoomEnemyPlace, BeetomEnemyState, SamusState, RoomLevelData, GameplayAction>>
+    {
+        [BeetomAction.DecideAction] = (place, state, samus, level, controllerInput) =>
+        {
+            state.Action = Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) < BeetomMotionDefinitions.ProximityDistance
+                ? BeetomAction.StartLunge
+                : BeetomAction.ChooseIdleCrawlOrHop;
+        },
+        [BeetomAction.ChooseIdleCrawlOrHop] = (place, state, samus, level, controllerInput) => ChooseDistantBeetomAction(state),
+        [BeetomAction.StartIdling] = (place, state, samus, level, controllerInput) =>
+        {
+            state.ActionTimer = UpdateCountdown.For(BeetomMotionDefinitions.IdleDuration);
+            state.Action = BeetomAction.Idling;
+        },
+        [BeetomAction.StartCrawling] = (place, state, samus, level, controllerInput) => StartBeetomCrawling(place, state, state.Heading),
+        [BeetomAction.StartShortHop] = (place, state, samus, level, controllerInput) => StartBeetomHop(place, state, state.Heading, BeetomHopLength.Short),
+        [BeetomAction.StartLongHop] = (place, state, samus, level, controllerInput) => StartBeetomHop(place, state, state.Heading, BeetomHopLength.Long),
+        [BeetomAction.StartLunge] = (place, state, samus, level, controllerInput) => StartBeetomLunge(place, state, samus),
+        [BeetomAction.StartDraining] = (place, state, samus, level, controllerInput) => StartBeetomDrain(place, state, side: state.Heading),
+        [BeetomAction.StartDropping] = (place, state, samus, level, controllerInput) => StartBeetomDrop(place, state),
+        [BeetomAction.StartBeingFlung] = (place, state, samus, level, controllerInput) =>
+        {
+            state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+            state.Action = BeetomAction.BeingFlung;
+        },
+        [BeetomAction.Idling] = (place, state, samus, level, controllerInput) =>
+        {
+            if (state.ActionTimer.Step())
+                state.Action = BeetomAction.DecideAction;
+        },
+        [BeetomAction.Crawling] = (place, state, samus, level, controllerInput) => RunBeetomCrawl(place, state, level, state.Heading),
+        [BeetomAction.ShortHopRising] = (place, state, samus, level, controllerInput) =>
+        {
+            RiseBeetom(place, state, level, BeetomMotionDefinitions.ShortHopMarks, fall: BeetomAction.ShortHopFalling);
+            MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
+        },
+        [BeetomAction.ShortHopFalling] = (place, state, samus, level, controllerInput) =>
+        {
+            FallBeetom(place, state, level, BeetomMotionDefinitions.ShortHopMarks);
+            MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
+        },
+        [BeetomAction.LongHopRising] = (place, state, samus, level, controllerInput) =>
+        {
+            RiseBeetom(place, state, level, BeetomMotionDefinitions.LongHopMarks, fall: BeetomAction.LongHopFalling);
+            MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
+        },
+        [BeetomAction.LongHopFalling] = (place, state, samus, level, controllerInput) =>
+        {
+            FallBeetom(place, state, level, BeetomMotionDefinitions.LongHopMarks);
+            MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
+        },
+        [BeetomAction.LungeRising] = (place, state, samus, level, controllerInput) =>
+        {
+            RiseBeetom(place, state, level, BeetomMotionDefinitions.LungeRisingMarks, fall: BeetomAction.LungeFalling);
+            MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Lunge);
+        },
+        [BeetomAction.LungeFalling] = (place, state, samus, level, controllerInput) =>
+        {
+            FallBeetom(place, state, level, BeetomMotionDefinitions.LungeFallingMarks);
+            MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Lunge);
+        },
+        [BeetomAction.Draining] = (place, state, samus, level, controllerInput) => RunBeetomDrain(place, state, samus, level, controllerInput, side: state.Heading),
+        [BeetomAction.Dropping] = (place, state, samus, level, controllerInput) => RunBeetomDrop(place, state, level),
+        [BeetomAction.BeingFlung] = (place, state, samus, level, controllerInput) => RunFlungBeetom(place, state, level),
+    });
+
     /// <summary>Runs a Beetom for one update through all of its actions.</summary>
     private void RunBeetomMain(
         RoomEnemyPlace place,
@@ -89,92 +153,14 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
         RoomLevelData level,
         GameplayAction controllerInput)
     {
-        switch (state.Action)
-        {
-            case BeetomAction.DecideAction:
-                state.Action = Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) < BeetomMotionDefinitions.ProximityDistance
-                    ? BeetomAction.StartLunge
-                    : BeetomAction.ChooseIdleCrawlOrHop;
-                return;
-            case BeetomAction.ChooseIdleCrawlOrHop:
-                ChooseDistantBeetomAction(state);
-                return;
-            case BeetomAction.StartIdling:
-                state.ActionTimer = UpdateCountdown.For(BeetomMotionDefinitions.IdleDuration);
-                state.Action = BeetomAction.Idling;
-                return;
-            case BeetomAction.StartCrawling:
-                StartBeetomCrawling(place, state, state.Heading);
-                return;
-            case BeetomAction.StartShortHop:
-                StartBeetomHop(place, state, state.Heading, BeetomHopLength.Short);
-                return;
-            case BeetomAction.StartLongHop:
-                StartBeetomHop(place, state, state.Heading, BeetomHopLength.Long);
-                return;
-            case BeetomAction.StartLunge:
-                StartBeetomLunge(place, state, samus);
-                return;
-            case BeetomAction.StartDraining:
-                StartBeetomDrain(place, state, side: state.Heading);
-                return;
-            case BeetomAction.StartDropping:
-                StartBeetomDrop(place, state);
-                return;
-            case BeetomAction.StartBeingFlung:
-                state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
-                state.Action = BeetomAction.BeingFlung;
-                return;
-            case BeetomAction.Idling:
-                if (state.ActionTimer.Step())
-                    state.Action = BeetomAction.DecideAction;
-                return;
-            case BeetomAction.Crawling:
-                RunBeetomCrawl(place, state, level, state.Heading);
-                return;
-            case BeetomAction.ShortHopRising:
-                RiseBeetom(place, state, level, BeetomMotionDefinitions.ShortHopMarks, fall: BeetomAction.ShortHopFalling);
-                MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
-                return;
-            case BeetomAction.ShortHopFalling:
-                FallBeetom(place, state, level, BeetomMotionDefinitions.ShortHopMarks);
-                MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
-                return;
-            case BeetomAction.LongHopRising:
-                RiseBeetom(place, state, level, BeetomMotionDefinitions.LongHopMarks, fall: BeetomAction.LongHopFalling);
-                MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
-                return;
-            case BeetomAction.LongHopFalling:
-                FallBeetom(place, state, level, BeetomMotionDefinitions.LongHopMarks);
-                MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Hop);
-                return;
-            case BeetomAction.LungeRising:
-                RiseBeetom(place, state, level, BeetomMotionDefinitions.LungeRisingMarks, fall: BeetomAction.LungeFalling);
-                MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Lunge);
-                return;
-            case BeetomAction.LungeFalling:
-                FallBeetom(place, state, level, BeetomMotionDefinitions.LungeFallingMarks);
-                MoveBeetomAcrossArc(place, state, level, state.Heading, BeetomArcKind.Lunge);
-                return;
-            case BeetomAction.Draining:
-                RunBeetomDrain(place, state, samus, level, controllerInput, side: state.Heading);
-                return;
-            case BeetomAction.Dropping:
-                RunBeetomDrop(place, state, level);
-                return;
-            case BeetomAction.BeingFlung:
-                RunFlungBeetom(place, state, level);
-                return;
-            default:
-                throw new InvalidDataException($"Beetom has no behaviour for action {state.Action}.");
-        }
+        RunBeetomMainForBeetomAction[state.Action](place, state, samus, level, controllerInput);
     }
 
     /// <summary>
     /// Uses one random sample to choose to idle or hop (<see cref="BeetomDecisions.DistantChoice"/>, #2369) and which way to
     /// face.
     /// </summary>
-    private void ChooseDistantBeetomAction(BeetomEnemyState state)
+    internal void ChooseDistantBeetomAction(BeetomEnemyState state)
     {
         int random = _room.Random.Generate();
         BeetomDistantChoice choice = BeetomDecisions.DistantChoice.Choose(random);
@@ -186,7 +172,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
     }
 
     /// <summary>Starts the crawl toward <paramref name="direction"/> and its animation.</summary>
-    private static void StartBeetomCrawling(RoomEnemyPlace place, BeetomEnemyState state, HorizontalDirection direction)
+    internal static void StartBeetomCrawling(RoomEnemyPlace place, BeetomEnemyState state, HorizontalDirection direction)
     {
         state.Begin(BeetomAction.Crawling, direction);
         SetBeetomAnimation(
@@ -244,7 +230,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
     }
 
     /// <summary>Starts the attached blood-drain animation on <paramref name="side"/> of Samus.</summary>
-    private static void StartBeetomDrain(RoomEnemyPlace place, BeetomEnemyState state, HorizontalDirection side)
+    internal static void StartBeetomDrain(RoomEnemyPlace place, BeetomEnemyState state, HorizontalDirection side)
     {
         SetBeetomAnimation(
             place,
@@ -453,7 +439,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
     /// and lets go of Samus. A hit that killed the Beetom took it from its place with its state, and the place's next
     /// Beetom starts detached, so there is nothing left to change.
     /// </summary>
-    private static void ResolveBeetomShotAfterCommon(RoomEnemyPlace place, BeetomEnemyState state)
+    internal static void ResolveBeetomShotAfterCommon(RoomEnemyPlace place, BeetomEnemyState state)
     {
         if (place.Health == 0)
             return;
@@ -475,11 +461,13 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
 
     /// <summary>Beetom's reaction to a bomb: after the common damage, it lets go of Samus.</summary>
     /// <remarks>Common damage can kill the Beetom before it lets go; a Beetom it kills has nothing left to let go of.</remarks>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyBombReaction BeetomBombReaction(BeetomEnemyState state) => new()
+    /// <param name="afterCommon">The Beetom's own method letting go of Samus.</param>
+    internal static EnemyBombReaction BeetomBombReaction(Action<EnemyBombHitContext> afterCommon) => new()
     {
-        AfterCommon = c => ResolveBeetomShotAfterCommon(c.Enemy, state),
+        AfterCommon = afterCommon,
     };
+
+
 
     /// <summary>Runs Beetom's main AI.</summary>
     internal void RunBeetomMainAi(RoomEnemyPlace place, BeetomEnemyState beetomEnemyState, IEnemyAiFrame frame)
@@ -496,10 +484,10 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemyS
     /// <summary>Clears attachment after every accepted common shot, including zero damage.</summary>
     /// <remarks>Beetom lets go after the common damage of every accepted hit, including a hit that deals it no
     /// damage.</remarks>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyShotReaction BeetomShotReaction(BeetomEnemyState state) => new()
+    /// <param name="afterCommon">The Beetom's own method letting go of Samus.</param>
+    internal static EnemyShotReaction BeetomShotReaction(Action<EnemyShotHitContext> afterCommon) => new()
     {
-        AfterCommon = c => ResolveBeetomShotAfterCommon(c.Enemy, state),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>Attaches Beetom to Samus on its selected custom contact reaction.</summary>

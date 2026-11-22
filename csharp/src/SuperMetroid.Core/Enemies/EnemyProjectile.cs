@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Enemies;
 /// projectile left there, in this room or the room before (<see cref="EnemyProjectilePlaceLeftovers"/>), which a spawn
 /// that does not set them starts from.
 /// </summary>
-public sealed class EnemyProjectile
+public sealed partial class EnemyProjectile
 {
     /// <summary>
     /// Starts a projectile of <paramref name="kind"/> holding <paramref name="place"/>, from what the place's previous
@@ -21,7 +21,9 @@ public sealed class EnemyProjectile
     /// <param name="left">What the place's previous projectile left there.</param>
     /// <param name="kind">What the projectile is.</param>
     /// <param name="behavior">What the projectile's kind does.</param>
-    internal EnemyProjectile(int place, EnemyProjectileHandOver left, RoomEnemyProjectileKind kind, EnemyProjectileBehavior behavior)
+    /// <param name="animation">The animation it plays from its first pass (#2553): every spawn starts one.</param>
+    internal EnemyProjectile(int place, EnemyProjectileHandOver left, RoomEnemyProjectileKind kind, EnemyProjectileBehavior behavior,
+        EnemyProjectileAnimation animation)
     {
         Place = Ensure.BetweenInclusive(0, EnemyProjectilePlaces.Capacity - 1, place);
         Position = FixedPosition<RoomPixels>.FromWhole(left.Position);
@@ -30,6 +32,7 @@ public sealed class EnemyProjectile
         Kind = kind;
         Behavior = Ensure.NotNull(behavior);
         Motion = behavior.InitialMotion(kind);
+        Animation = Ensure.NotNull(animation);
         IsActive = true;
     }
 
@@ -44,7 +47,7 @@ public sealed class EnemyProjectile
     /// What the projectile is (#2558): the kind it is created with, or the one a later binding turns it into. A projectile
     /// that has gone or freed its place is still the kind it was.
     /// </summary>
-    public RoomEnemyProjectileKind Kind { get; private set; }
+    public RoomEnemyProjectileKind Kind { get; internal set; }
 
     /// <summary>
     /// Whether the projectile holds its place and takes part in the projectile passes: from its creation until it is
@@ -63,7 +66,9 @@ public sealed class EnemyProjectile
     /// as they stand when that spawn takes the place (<see cref="EnemyProjectileHandOver"/>).
     /// </summary>
     internal EnemyProjectileHandOver LeftInPlace => new(Position.Whole, Velocity);
-    /// <summary>The typed animation the projectile plays (#641), or null when it plays none.</summary>
+    /// <summary>
+    /// The typed animation the projectile plays (#641): its spawn starts one (#2553), and only an ended projectile plays none.
+    /// </summary>
     internal EnemyProjectileAnimation? Animation { get; private set; }
     /// <summary>
     /// Gets the countdown to the animation's next frame; a spawn starts it at one so the animation's first frame shows on its
@@ -196,12 +201,6 @@ public sealed class EnemyProjectile
         Animation = Ensure.NotNull(animation);
         FrameHold = WrappingCountdown.OneFrame;
     }
-
-    /// <summary>
-    /// Replaces the running animation with <paramref name="animation"/> without touching the frame timer, as a
-    /// direct animation change does: the new segment's first frame shows when the current frame expires.
-    /// </summary>
-    internal void InstallAnimation(EnemyProjectileAnimation animation) => Animation = Ensure.NotNull(animation);
 
     /// <summary>
     /// Frees the projectile's place without ending the projectile, for a Draygon goop or wall-turret shot a power bomb's

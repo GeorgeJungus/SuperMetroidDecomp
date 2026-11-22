@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// Lower Norfair encounters.
 /// </summary>
 [RoomLifetime]
-internal sealed class RidleyTail
+internal sealed partial class RidleyTail
 {
     /// <summary>Replaces shots blocked by tail joints with dust or dud effects.</summary>
     private readonly EnemyProjectileEngine _projectiles;
@@ -43,20 +43,9 @@ internal sealed class RidleyTail
         SamusState samus,
         SamusProjectileSystem samusProjectiles)
     {
-        if (state.Tail.Action != RidleyTailAction.None)
-        {
-            state.Tail.MinimumClockwiseAngle = RidleyTailReach.MinimumClockwise(state.Flight.FacingDirection);
-            state.Tail.MaximumCounterClockwiseAngle = RidleyTailReach.MaximumCounterClockwise(state.Flight.FacingDirection);
-
-            if (state.Tail.Action == RidleyTailAction.Neutral)
-            {
-                HandleRidleyNeutralTailControl(place, state, samus, samusProjectiles);
-                foreach (RidleyTailLink link in state.Tail.Links)
-                    TickRidleyTailLink(state.Tail, link);
-            }
-            else
-                TickRidleyPogoTail(place, state, samus);
-        }
+        // A resting tail is steered by nothing: its offsets stay as they are.
+        if (state.Tail.Action is RidleySteeredTailAction steered)
+            steered.Steer(this, place, state, samus, samusProjectiles);
 
         // The tail composition always composes positions, but only the selected tail action
         // updates offsets. With no tail action, and on the stagger and stop returns, the offsets stay.
@@ -83,12 +72,26 @@ internal sealed class RidleyTail
         ResolveRidleyTailSamusContact(place, state, samus);
     }
 
+    /// <summary>Steers the neutral tail: its reach for his facing, its whip and fling trigger, and each link's swing.</summary>
+    internal void SteerNeutralTail(
+        RoomEnemyPlace place,
+        RidleyEncounterState state,
+        SamusState samus,
+        SamusProjectileSystem samusProjectiles)
+    {
+        state.Tail.MinimumClockwiseAngle = RidleyTailReach.MinimumClockwise(state.Flight.FacingDirection);
+        state.Tail.MaximumCounterClockwiseAngle = RidleyTailReach.MaximumCounterClockwise(state.Flight.FacingDirection);
+        HandleRidleyNeutralTailControl(place, state, samus, samusProjectiles);
+        foreach (RidleyTailLink link in state.Tail.Links)
+            TickRidleyTailLink(state.Tail, link);
+    }
+
     /// <summary>
     /// Runs Ridley's tail whip and its fling trigger. Ceres
     /// disables random/proximity flings only during the swoop, then sets a one-shot request
     /// at its lowest point so the tail snaps toward Samus as Ridley charges back upward.
     /// </summary>
-    private void HandleRidleyNeutralTailControl(
+    internal void HandleRidleyNeutralTailControl(
         RoomEnemyPlace place,
         RidleyEncounterState state,
         SamusState samus,
@@ -138,7 +141,7 @@ internal sealed class RidleyTail
     /// <param name="samus">Samus, whom the whip aims at.</param>
     /// <param name="samusProjectiles">Samus's beams and missiles; a missile near the tail tip draws the whip instead.</param>
     /// <param name="turnsBeyond">The whole turns the target lies past the whip's swing, or short of it when negative.</param>
-    private static void AimRidleyTailWhip(
+    internal static void AimRidleyTailWhip(
         RidleyEncounterState state,
         SamusState samus,
         SamusProjectileSystem samusProjectiles,
@@ -197,7 +200,7 @@ internal sealed class RidleyTail
     /// Advances one link's stagger and swing toward the shared target. In both directions a step that lands exactly on
     /// the limit or target counts as reaching it. A link that has swung its spacing starts the next link swinging its way.
     /// </summary>
-    private static void TickRidleyTailLink(RidleyTailState tail, RidleyTailLink link)
+    internal static void TickRidleyTailLink(RidleyTailState tail, RidleyTailLink link)
     {
         if (link.Active)
         {
@@ -283,7 +286,7 @@ internal sealed class RidleyTail
     /// Extends each shaft link and the tip toward its target distance, up to its longest, or shrinks one longer than its
     /// rest length back toward it. The base holds its length and takes no part.
     /// </summary>
-    private static void UpdateRidleyTailDistances(RidleyTailState tail)
+    internal static void UpdateRidleyTailDistances(RidleyTailState tail)
     {
         foreach (RidleyTailLink link in tail.Links.Skip(1))
         {
@@ -318,7 +321,7 @@ internal sealed class RidleyTail
     /// <param name="body">Ridley's body, whose contact decides whether the tail meets Samus.</param>
     /// <param name="state">Ridley's encounter.</param>
     /// <param name="samus">Samus.</param>
-    private static void ResolveRidleyTailSamusContact(RoomEnemyPlace body, RidleyEncounterState state, SamusState samus)
+    internal static void ResolveRidleyTailSamusContact(RoomEnemyPlace body, RidleyEncounterState state, SamusState samus)
     {
         // The tail composition checks the newly solved tail, independently of the earlier
         // extended-body contact pass, and never damages Samus while carrying her.
@@ -442,36 +445,23 @@ internal sealed class RidleyTail
         return false;
     }
 
-    /// <summary>Runs the live pogo tail.</summary>
-    internal void TickRidleyPogoTail(RoomEnemyPlace place, RidleyEncounterState state, SamusState samus)
+    /// <summary>Runs the live pogo tail at its step <paramref name="action"/>.</summary>
+    internal void TickRidleyPogoTail(RoomEnemyPlace place, RidleyEncounterState state, SamusState samus, RidleyPogoTailAction action)
     {
-        RidleyTailAction action = state.Tail.Action;
-        bool pointed = action is RidleyTailAction.PogoSetup or RidleyTailAction.PointDown or RidleyTailAction.Stab;
-
         state.Tail.MinimumClockwiseAngle = RidleyTailReach.MinimumClockwise(state.Flight.FacingDirection);
         state.Tail.MaximumCounterClockwiseAngle = RidleyTailReach.MaximumCounterClockwise(state.Flight.FacingDirection);
-        if (pointed)
+        if (action.PointedSwing is { } swing)
         {
-            state.Tail.SwingStep = action == RidleyTailAction.Stab ? RidleyTailDefinitions.StabSwing : RidleyTailDefinitions.WhipSwing;
+            state.Tail.SwingStep = swing;
             state.Tail.ClockwiseWhipTarget = state.Flight.FacingDirection == RidleyFacing.Left ? null : RidleyTailDefinitions.DownAngle;
             state.Tail.CounterClockwiseWhipTarget = state.Flight.FacingDirection == RidleyFacing.Left ? RidleyTailDefinitions.DownAngle : null;
         }
-        bool restsWhileFalling = HandleRidleyPogoTailControl(place, state, samus, action == RidleyTailAction.StabSetup);
+        bool restsWhileFalling = HandleRidleyPogoTailControl(place, state, samus, action.ReadiesStab);
         foreach (RidleyTailLink link in state.Tail.Links)
             TickRidleyTailLink(state.Tail, link);
         // The tail's setup points it down next; a tail pointing down becomes a pogo once none of its links is active; a
         // pogo readies its stab, and a readied stab stabs, once its links rest while Ridley falls; a stab keeps stabbing.
-        state.Tail.Action = action switch
-        {
-            RidleyTailAction.PogoSetup => RidleyTailAction.PointDown,
-            RidleyTailAction.PointDown => state.Tail.Links.Any(link => link.Active) ? RidleyTailAction.PointDown : RidleyTailAction.Pogo,
-            RidleyTailAction.Pogo => restsWhileFalling ? RidleyTailAction.StabSetup : RidleyTailAction.Pogo,
-            RidleyTailAction.StabSetup => restsWhileFalling ? RidleyTailAction.Stab : RidleyTailAction.StabSetup,
-            RidleyTailAction.Stab => RidleyTailAction.Stab,
-            RidleyTailAction.None or RidleyTailAction.Neutral =>
-                throw new InvalidDataException($"Ridley's pogo tail has no behaviour for action {action}."),
-            _ => throw new InvalidOperationException($"Undefined {nameof(RidleyTailAction)} {action}."),
-        };
+        state.Tail.Action = action.After(new RidleyPogoTailSettling(state.Tail.Links.Any(link => link.Active), restsWhileFalling));
     }
 
     /// <summary>

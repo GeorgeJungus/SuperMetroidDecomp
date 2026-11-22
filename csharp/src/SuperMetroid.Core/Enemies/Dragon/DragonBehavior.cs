@@ -6,8 +6,9 @@ namespace SuperMetroid.Core.Enemies.Dragon;
 
 /// <summary>The Dragon species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonSpawnSettings>
+internal sealed partial class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Dragon];
 
@@ -19,13 +20,28 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
     public EnemyOccupant Create(RoomEnemyOccupant occupant, DragonSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common)
     {
         if (Ensure.NotNull(settings).Part == DragonPart.Wing)
-            return EnemyOccupant.PlacedOnly(new DragonWingEntity(this, occupant, place, common, StartingWingState()));
+            return EnemyOccupant.PlacedOnly(DragonWingEntity.SetUp(this, occupant, place, common, StartingWingState()));
         var body = new DragonEntity(this, occupant, place, common);
-        _partOffers.Offer<DragonSpawnSettings>(EnemyDefinitionId.Dragon, (later, laterSettings, laterPlace, laterCommon) =>
-            laterSettings.Part == DragonPart.Wing
-                ? EnemyOccupant.PlacedOnly(new DragonWingEntity(this, later, laterPlace, laterCommon, body.State.WingState))
-                : Create(later, laterSettings, laterPlace, laterCommon));
+        _partOffers.Offer<DragonSpawnSettings>(EnemyDefinitionId.Dragon, new WingJoining(this, body.State.WingState).CreateLater);
         return EnemyOccupant.Running(body);
+    }
+
+    /// <summary>
+    /// The creation a body offers the entry its room lists after it (#2554): a wing with the wing state the body moves and
+    /// animates; another body is built as any body is.
+    /// </summary>
+    /// <param name="species">The Dragon species owner.</param>
+    /// <param name="wing">
+    /// The wing state of the body a later wing takes. The joining holds what the creation reads, not the body's entity, so a restore of the game's state never rebuilds
+    /// that entity from inside its own offer.
+    /// </param>
+    private sealed partial class WingJoining(DragonBehavior species, DragonWingState wing)
+    {
+        /// <summary>A later entry: the body's wing, or another body.</summary>
+        internal EnemyOccupant CreateLater(RoomEnemyOccupant occupant, DragonSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            settings.Part == DragonPart.Wing
+                ? EnemyOccupant.PlacedOnly(DragonWingEntity.SetUp(species, occupant, place, common, wing))
+                : species.Create(occupant, settings, place, common);
     }
 
     /// <summary>Where a body offers the entry listed after it the creation that builds its wing.</summary>
@@ -51,6 +67,17 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
         _audio = audio;
     }
 
+    /// <summary>What <see cref="ApplyDragonCue"/> does for each <see cref="DragonCueKind"/> member, each member's own arm.</summary>
+    private static IdentityTable<DragonCueKind, Action<DragonEnemyState>> ApplyDragonCueForDragonCueKind => field ??= new(new Dictionary<DragonCueKind, Action<DragonEnemyState>>
+    {
+        [DragonCueKind.FinishAttack] = static body =>
+        {
+            if (body.Action != DragonAction.Attacking)
+                throw new InvalidOperationException($"A Dragon's attack finished while it was {body.Action}, not attacking.");
+            body.Action = DragonAction.AttackFinished;
+        },
+    });
+
     /// <summary>
     /// Carries out the Dragon body's animation cue: the attack's last cue finishes the attack, which the body's next update
     /// answers with a fireball (#2476).
@@ -58,16 +85,7 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
     /// <exception cref="InvalidOperationException">The body is not attacking.</exception>
     private static void ApplyDragonCue(DragonEnemyState body, DragonCue cue)
     {
-        switch (cue.Kind)
-        {
-            case DragonCueKind.FinishAttack:
-                if (body.Action != DragonAction.Attacking)
-                    throw new InvalidOperationException($"A Dragon's attack finished while it was {body.Action}, not attacking.");
-                body.Action = DragonAction.AttackFinished;
-                return;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(DragonCueKind)} {cue.Kind}.");
-        }
+        ApplyDragonCueForDragonCueKind[cue.Kind](body);
     }
 
     /// <summary>A wing's state as its setup starts it: on the left-facing wings animation.</summary>
@@ -101,39 +119,26 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
     /// <summary>The enemy <paramref name="place"/>'s follow-up to a hit reaches: the enemy its room lists right after it.</summary>
     internal RoomEnemyPlace FollowUpRecipientOf(RoomEnemyPlace place) => FollowUpAfterStruckPart.Recipient(_places.PlacesAfter(place));
 
+    /// <summary>What <see cref="RunDragonMain"/> does for each <see cref="DragonAction"/> member, each member's own arm.</summary>
+    private IdentityTable<DragonAction, Action<RoomEnemyOccupant, RoomEnemyPlace, DragonEnemyState, DragonWingState, SamusState>> RunDragonMainForDragonAction => field ??= new(new Dictionary<DragonAction, Action<RoomEnemyOccupant, RoomEnemyPlace, DragonEnemyState, DragonWingState, SamusState>>
+    {
+        [DragonAction.WaitToRise] = (_, place, state, wing, samus) => RunDragonWaitToRise(place, state, wing, samus),
+        [DragonAction.Rising] = (_, place, state, _, _) => RunDragonRising(place, state),
+        [DragonAction.Attacking] = (_, place, state, _, _) => RunDragonAttack(place, state),
+        [DragonAction.AttackFinished] = (occupant, place, state, _, _) => FinishDragonAttack(occupant, place, state),
+        [DragonAction.RestartingAttack] = (_, place, state, _, _) => RestartDragonAttack(place, state),
+        [DragonAction.WaitToSink] = (_, place, state, _, _) => RunDragonWaitToSink(place, state),
+        [DragonAction.Sinking] = (_, place, state, _, _) => RunDragonSinking(place, state),
+    });
+
     /// <summary>Runs the Dragon body's actions; the body moves its cosmetic wing with it.</summary>
     internal void RunDragonMain(RoomEnemyOccupant occupant, RoomEnemyPlace place, DragonEnemyState state, DragonWingState dragonWingState, SamusState samus)
     {
-        switch (state.Action)
-        {
-            case DragonAction.WaitToRise:
-                RunDragonWaitToRise(place, state, dragonWingState, samus);
-                return;
-
-            case DragonAction.Rising:
-                RunDragonRising(place, state);
-                return;
-
-            case DragonAction.Attacking or DragonAction.AttackFinished or DragonAction.RestartingAttack:
-                RunDragonAttacking(occupant, place, state);
-                return;
-
-            case DragonAction.WaitToSink:
-                RunDragonWaitToSink(place, state);
-                return;
-
-            case DragonAction.Sinking:
-                RunDragonSinking(place, state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Dragon has no behaviour for action {state.Action}.");
-        }
+        RunDragonMainForDragonAction[state.Action](occupant, place, state, dragonWingState, samus);
     }
 
     /// <summary>Waits for Samus before rising.</summary>
-    private static void RunDragonWaitToRise(
+    internal static void RunDragonWaitToRise(
         RoomEnemyPlace body,
         DragonEnemyState bodyState, DragonWingState wingState,
         SamusState samus)
@@ -154,7 +159,7 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
     }
 
     /// <summary>Rises out of the lava.</summary>
-    private static void RunDragonRising(RoomEnemyPlace body, DragonEnemyState bodyState)
+    internal static void RunDragonRising(RoomEnemyPlace body, DragonEnemyState bodyState)
     {
         if (bodyState.ActionTimer.Step())
         {
@@ -170,45 +175,41 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
 
     /// <summary>
     /// Attacks, spitting fireballs: the attack animation plays until its finishing cue; the next update spits a fireball
-    /// while the attack rests on its last pose, and the update after that starts the attack over (#2145, #2476).
+    /// while the attack rests on its last pose (<see cref="FinishDragonAttack"/>), and the update after that starts the
+    /// attack over (<see cref="RestartDragonAttack"/>, #2145, #2476).
     /// </summary>
-    /// <exception cref="InvalidOperationException">The body is in none of the attack's phases.</exception>
-    private void RunDragonAttacking(RoomEnemyOccupant occupant, RoomEnemyPlace body, DragonEnemyState bodyState)
+    private static void RunDragonAttack(RoomEnemyPlace body, DragonEnemyState bodyState) =>
+        bodyState.Playback = EnemyAnimationPlayback.StartUnlessPlaying(body, bodyState.Playback, Attack(bodyState));
+
+    /// <summary>Starts the attack over, which then plays on.</summary>
+    private static void RestartDragonAttack(RoomEnemyPlace body, DragonEnemyState bodyState)
     {
-        // The attack faces the way the body turned before rising.
-        Animation<DragonSegment> attack = DragonAnimations.StartingWith(DragonPhases.Attacking(bodyState.Facing));
-        switch (bodyState.Action)
-        {
-            case DragonAction.Attacking:
-                bodyState.Playback = EnemyAnimationPlayback.StartUnlessPlaying(body, bodyState.Playback, attack);
-                return;
-
-            case DragonAction.RestartingAttack:
-                bodyState.Playback = EnemyAnimationPlayback.Start(body, attack);
-                bodyState.Action = DragonAction.Attacking;
-                return;
-
-            case DragonAction.AttackFinished:
-                SpawnDragonFireball(occupant, body, bodyState);
-                // Each fireball queues one sound; two Dragons attacking in one frame queue two.
-                _audio.QueueEnemySound(EnemySoundEffectDefinitions.DragonFireballSound, priority: SoundRequestPriority.Normal);
-                if (--bodyState.AttackCounter != 0)
-                {
-                    bodyState.Action = DragonAction.RestartingAttack;
-                    return;
-                }
-
-                bodyState.ActionTimer = UpdateCountdown.For(DragonTimingDefinitions.WaitBeforeSink);
-                bodyState.Action = DragonAction.WaitToSink;
-                return;
-
-            case DragonAction.WaitToRise or DragonAction.Rising or DragonAction.WaitToSink or DragonAction.Sinking:
-                throw new InvalidOperationException($"A Dragon {bodyState.Action} is not attacking.");
-
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(DragonAction)} {bodyState.Action}.");
-        }
+        bodyState.Playback = EnemyAnimationPlayback.Start(body, Attack(bodyState));
+        bodyState.Action = DragonAction.Attacking;
     }
+
+    /// <summary>
+    /// Spits a fireball as the attack rests on its last pose: the attack starts over until it has spat its shots, then the
+    /// body waits to sink.
+    /// </summary>
+    private void FinishDragonAttack(RoomEnemyOccupant occupant, RoomEnemyPlace body, DragonEnemyState bodyState)
+    {
+        SpawnDragonFireball(occupant, body, bodyState);
+        // Each fireball queues one sound; two Dragons attacking in one frame queue two.
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.DragonFireballSound, priority: SoundRequestPriority.Normal);
+        if (--bodyState.AttackCounter != 0)
+        {
+            bodyState.Action = DragonAction.RestartingAttack;
+            return;
+        }
+
+        bodyState.ActionTimer = UpdateCountdown.For(DragonTimingDefinitions.WaitBeforeSink);
+        bodyState.Action = DragonAction.WaitToSink;
+    }
+
+    /// <summary>The attack, facing the way the body turned before rising.</summary>
+    private static Animation<DragonSegment> Attack(DragonEnemyState bodyState) =>
+        DragonAnimations.StartingWith(DragonPhases.Attacking(bodyState.Facing));
 
     /// <summary>Waits before sinking, the attack resting on its last pose; the sink starts the idle pose.</summary>
     private static void RunDragonWaitToSink(
@@ -239,21 +240,24 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
     }
 
 
+
+
+
     /// <summary>Starts <paramref name="segment"/>'s animation unless the part already plays it, restarting its frame timer.</summary>
-    private static void StartDragonAnimation(RoomEnemyPlace place, DragonPartState state, DragonSegment segment) =>
+    internal static void StartDragonAnimation(RoomEnemyPlace place, DragonPartState state, DragonSegment segment) =>
         state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, DragonAnimations.StartingWith(segment));
 
     /// <summary>
-    /// Finishes a bomb's hit on a Dragon part as its shot reaction does, carrying the hit to <paramref name="following"/>,
-    /// the enemy its follow-up reaches.
+    /// Finishes a bomb's hit on a Dragon part as its shot reaction does, carrying the hit on to the enemy its follow-up
+    /// reaches (<paramref name="afterCommon"/>, the part's own method).
     /// </summary>
-    internal static EnemyBombReaction DragonBombReaction(RoomEnemyPlace following) => new()
+    internal static EnemyBombReaction DragonBombReaction(Action<EnemyBombHitContext> afterCommon) => new()
     {
-        AfterCommon = c => EnemyPartnerHits.CarryOnto(c.Enemy, following),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>A Dragon fireball (#1760): it arcs under gravity and leaves below the screen.</summary>
-    private static readonly EnemyProjectileBehavior Fireball = new SingleMotionProjectileBehavior(
+    internal static readonly EnemyProjectileBehavior Fireball = new SingleMotionProjectileBehavior(
         context => FlyDragonFireball(context.Projectile, context.Camera.Y));
 
     /// <summary>Advances a Dragon body's typed animation, whose attack raises its finishing cue.</summary>
@@ -272,19 +276,19 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
             static (DragonWingState state) => state.Playback, static (state, playback) => state.Playback = playback,
             static (_, cue) => throw new InvalidOperationException($"A Dragon wing's cue-free animation raised {cue}."));
 
-    /// <summary>Carries a Dragon part's power-bomb hit to <paramref name="following"/>, the enemy its follow-up reaches.</summary>
-    internal static EnemyPowerBombReaction DragonPowerBombReaction(RoomEnemyPlace following) => new()
+    /// <summary>Carries a Dragon part's power-bomb hit on to the enemy its follow-up reaches (<paramref name="afterCommon"/>).</summary>
+    internal static EnemyPowerBombReaction DragonPowerBombReaction(EnemyPowerBombStage afterCommon) => new()
     {
-        AfterCommon = c => EnemyPartnerHits.CarryOnto(c.Enemy, following),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>
-    /// Carries a Dragon part's hit, after common projectile damage resolution, to <paramref name="following"/>, the enemy
-    /// its follow-up reaches.
+    /// Carries a Dragon part's hit, after common projectile damage resolution, on to the enemy its follow-up reaches
+    /// (<paramref name="afterCommon"/>, the part's own method).
     /// </summary>
-    internal static EnemyShotReaction DragonShotReaction(RoomEnemyPlace following) => new()
+    internal static EnemyShotReaction DragonShotReaction(Action<EnemyShotHitContext> afterCommon) => new()
     {
-        AfterCommon = c => EnemyPartnerHits.CarryOnto(c.Enemy, following),
+        AfterCommon = afterCommon,
     };
 
     /// <summary>
@@ -298,30 +302,22 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemySpawnFactory<DragonS
     }
 
     /// <summary>Spawns and initializes a Dragon fireball.</summary>
-    private void SpawnDragonFireball(RoomEnemyOccupant occupant, RoomEnemyPlace body, DragonEnemyState bodyState)
+    internal void SpawnDragonFireball(RoomEnemyOccupant occupant, RoomEnemyPlace body, DragonEnemyState bodyState)
     {
-        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.DragonFireball, Fireball, SpriteGraphics.SpawnedBy(occupant, body.Shading));
+        bool left = bodyState.Facing == HorizontalDirection.Left;
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.DragonFireball, Fireball, SpriteGraphics.SpawnedBy(occupant, body.Shading),
+            new DragonFireballAnimation(left ? DragonFireballSegment.RisingLeft : DragonFireballSegment.RisingRight));
         if (projectile is null)
             return;
 
         Offset16<RoomPixels> muzzle = DragonFireballDefinitions.MuzzleFacingRight;
-        projectile.Position = FixedPosition<RoomPixels>.FromWhole(body.Position.Whole + (bodyState.Facing == HorizontalDirection.Left ? muzzle.MirroredX() : muzzle));
+        projectile.Position = FixedPosition<RoomPixels>.FromWhole(body.Position.Whole + (left ? muzzle.MirroredX() : muzzle));
         projectile.Velocity = projectile.Velocity.WithY(DragonFireballDefinitions.LaunchRise);
-
-        if (bodyState.Facing == HorizontalDirection.Left)
-        {
-            projectile.Velocity = projectile.Velocity.WithX(-DragonFireballDefinitions.SidewaysSpeed);
-            projectile.InstallAnimation(new DragonFireballAnimation(DragonFireballSegment.RisingLeft));
-        }
-        else
-        {
-            projectile.Velocity = projectile.Velocity.WithX(DragonFireballDefinitions.SidewaysSpeed);
-            projectile.InstallAnimation(new DragonFireballAnimation(DragonFireballSegment.RisingRight));
-        }
+        projectile.Velocity = projectile.Velocity.WithX(DragonFireballDefinitions.SidewaysSpeed.Toward(bodyState.Facing));
     }
 
     /// <summary>Flies the fireball for one update.</summary>
-    private static void FlyDragonFireball(
+    internal static void FlyDragonFireball(
         EnemyProjectile projectile,
         int cameraY)
     {

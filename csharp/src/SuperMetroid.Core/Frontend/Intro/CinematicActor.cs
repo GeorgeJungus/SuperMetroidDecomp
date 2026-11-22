@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 /// <typeparam name="TAnimation">The family's animation identity.</typeparam>
 /// <typeparam name="TFrame">What the family's actors show.</typeparam>
 /// <typeparam name="TCue">The cues the family's animations publish.</typeparam>
-internal sealed class CinematicActor<TAnimation, TFrame, TCue> : ICinematicActor<TCue>
+internal sealed partial class CinematicActor<TAnimation, TFrame, TCue> : ICinematicActor<TCue>
     where TAnimation : struct, Enum
     where TFrame : struct
     where TCue : notnull
@@ -70,7 +70,7 @@ internal sealed class CinematicActor<TAnimation, TFrame, TCue> : ICinematicActor
     }
 
     /// <summary>The drawn shade of the colouring the current frame's recolourable parts draw in (#1512).</summary>
-    private PictureShade Colouring { get; set; }
+    internal PictureShade Colouring { get; set; }
 
     /// <summary>Applies a cinematic cue's change of the colours the actor draws in.</summary>
     public void SetColouring(PictureShade colouring) => Colouring = colouring;
@@ -79,7 +79,7 @@ internal sealed class CinematicActor<TAnimation, TFrame, TCue> : ICinematicActor
     internal TFrame? Shown { get; private set; }
 
     /// <summary>The actor's animation and where it stands in it (#1600).</summary>
-    private AnimationPlayback<TAnimation> Playback { get; set; }
+    internal AnimationPlayback<TAnimation> Playback { get; set; }
 
     /// <summary>Starts <paramref name="animation"/> on the actor's next update, discarding the old frame countdown.</summary>
     /// <exception cref="ArgumentOutOfRangeException">No actor of the family starts <paramref name="animation"/>.</exception>
@@ -128,37 +128,44 @@ internal sealed class CinematicActor<TAnimation, TFrame, TCue> : ICinematicActor
 
         Animation<TAnimation> animation = Playback.Animation;
         AnimationPlace place = Playback.Place;
-        AnimationShown<TAnimation, TFrame> shown = animations.Segments.PlayToNextFrame(
+        IHidingAnimationShown<TAnimation, TFrame> shown = animations.Segments.PlayToNextFrame(
             animation, ref place, ownerCue);
         Playback = new AnimationPlayback<TAnimation>(animation, place);
-        switch (shown)
-        {
-            case AnimationShown<TAnimation, TFrame>.Frame frame:
-                frameHold.Restart(frame.Duration);
-                Shown = frame.Shown;
-                return;
-            case AnimationShown<TAnimation, TFrame>.Hidden hidden:
-                // A hidden beat shows no pose for its updates (#2558).
-                frameHold.Restart(hidden.Duration);
-                Shown = null;
-                return;
-            case AnimationShown<TAnimation, TFrame>.HeldFrame rested:
-                // A held frame shows from now on: the animation plays on no further until its owner starts another.
-                Shown = rested.Shown;
-                play = CinematicActorPlay.Resting;
-                return;
-            case AnimationShown<TAnimation, TFrame>.Held:
-                // A held animation rests on its last frame for good: playing it on again would only hold again.
-                play = CinematicActorPlay.Resting;
-                return;
-            case AnimationShown<TAnimation, TFrame>.Ended:
-                Delete();
-                return;
-            default:
-                throw new InvalidOperationException($"A cinematic sprite animation ended an update with {shown}.");
-        }
+        shown.React(StepHidingReactions, new StepContext(this));
     }
 
+    /// <summary>What <c>Step</c> does on each <see cref="AnimationShown{TAnimation, TFrame}"/>, built once (#2553).</summary>
+    private static AnimationShownReactions<TAnimation, TFrame, StepContext> StepReactions { get; } = new(
+        Frame: static (frame, context) =>
+        {
+            context.Owner.frameHold.Restart(frame.Duration);
+            context.Owner.Shown = frame.Shown;
+        },
+        HeldFrame: static (rested, context) =>
+        {
+            // A held frame shows from now on: the animation plays on no further until its owner starts another.
+            context.Owner.Shown = rested.Shown;
+            context.Owner.play = CinematicActorPlay.Resting;
+        },
+        Paused: static (paused, context) => context.Owner.frameHold.Restart(paused.Duration),
+        Held: static (_, context) => context.Owner.play = CinematicActorPlay.Resting,
+        Ended: static (_, context) => context.Owner.Delete());
+
+    /// <summary>
+    /// What <c>Step</c> does on a hidden stretch, which shows no pose for its updates (#2558), and on every other outcome,
+    /// built once.
+    /// </summary>
+    private static HidingAnimationShownReactions<TAnimation, TFrame, StepContext> StepHidingReactions { get; } = new(
+        Shown: static (shown, context) => shown.React(StepReactions, context),
+        Hidden: static (hidden, context) =>
+        {
+            context.Owner.frameHold.Restart(hidden.Duration);
+            context.Owner.Shown = null;
+        });
+
+    /// <summary>What the cases read besides the case (#2553), handed to them so they are built once.</summary>
+    /// <param name="Owner">The <see cref="CinematicActor{TAnimation, TFrame, TCue}"/> reacting.</param>
+    private readonly partial record struct StepContext(CinematicActor<TAnimation, TFrame, TCue> Owner);
 
     /// <summary>
     /// The width, in pixels, of the loop the actor drifts round, or null for an actor that drifts round none. The loop's

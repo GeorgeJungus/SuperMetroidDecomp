@@ -9,10 +9,10 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 
 /// <summary>The Kraid species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
-
     /// <inheritdoc/>
+    [field: NonSerialized]
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Kraid];
 
     /// <summary>
@@ -40,48 +40,84 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     internal KraidEnemyState BeginKraid(RoomEnemyPlace body)
     {
         KraidEnemyState state = Rise.InitializeKraidBody(body);
-        KraidParts parts = state.Parts;
-        Offer(EnemyDefinitionId.KraidArm, parts.Arm, (occupant, place, common) => new KraidArmEntity(this, occupant, place, common, state));
-        Offer(EnemyDefinitionId.KraidFoot, parts.Foot, (occupant, place, common) => new KraidFootEntity(this, occupant, place, common, state));
-        Offer(EnemyDefinitionId.KraidLintTop, parts.TopLint, (occupant, place, common) => new KraidLintEntity(this, occupant, place, common, KraidLintPart.Top, state));
-        Offer(EnemyDefinitionId.KraidLintMiddle, parts.MiddleLint, (occupant, place, common) => new KraidLintEntity(this, occupant, place, common, KraidLintPart.Middle, state));
-        Offer(EnemyDefinitionId.KraidLintBottom, parts.BottomLint, (occupant, place, common) => new KraidLintEntity(this, occupant, place, common, KraidLintPart.Bottom, state));
-        Offer(EnemyDefinitionId.KraidFirstNail, parts.FirstNail, (occupant, place, common) => new KraidNailEntity(this, occupant, place, common, KraidNailPart.First, state));
-        Offer(EnemyDefinitionId.KraidSecondNail, parts.SecondNail, (occupant, place, common) => new KraidNailEntity(this, occupant, place, common, KraidNailPart.Second, state));
+        var joining = new PartJoining(this, state);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.KraidArm, joining.CreateArm);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.KraidFoot, joining.CreateFoot);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.KraidLintTop, joining.CreateTopLint);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.KraidLintMiddle, joining.CreateMiddleLint);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.KraidLintBottom, joining.CreateBottomLint);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.KraidFirstNail, joining.CreateFirstNail);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.KraidSecondNail, joining.CreateSecondNail);
         return state;
     }
 
     /// <summary>
-    /// Offers <paramref name="part"/> the creation <paramref name="create"/> makes, for the place his body found it in as
-    /// his room lists it.
+    /// The creations his body offers his other parts (#2554): each joining the encounter his body began, in the place his
+    /// body found it in as his room lists it.
     /// </summary>
-    /// <exception cref="InvalidDataException">The room lists the part elsewhere than his body found it.</exception>
-    private void Offer(EnemyDefinitionId part, RoomEnemyPlace listed, Func<RoomEnemyOccupant, RoomEnemyPlace, EnemyCommonParticipation, KraidEntity> create) =>
-        _partOffers.Offer<EnemySpawnSettings>(part, (occupant, _, place, common) => place == listed
-            ? EnemyOccupant.Running(create(occupant, place, common))
-            : throw new InvalidDataException($"Kraid's {part} set up as enemy {place.Ordinal}, but his body lists enemy {listed.Ordinal} as it."));
+    /// <param name="species">The Kraid species owner.</param>
+    /// <param name="encounter">The encounter his body began.</param>
+    private sealed partial class PartJoining(KraidBehavior species, KraidEnemyState encounter)
+    {
+        /// <summary>His arm, joining his encounter.</summary>
+        internal EnemyOccupant CreateArm(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(KraidArmEntity.SetUp(species, occupant, Listed(EnemyDefinitionId.KraidArm, encounter.Parts.Arm, place), common, encounter));
+
+        /// <summary>His foot, joining his encounter.</summary>
+        internal EnemyOccupant CreateFoot(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(KraidFootEntity.SetUp(species, occupant, Listed(EnemyDefinitionId.KraidFoot, encounter.Parts.Foot, place), common, encounter));
+
+        /// <summary>His top lint, joining his encounter.</summary>
+        internal EnemyOccupant CreateTopLint(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(KraidLintEntity.SetUp(species, occupant, Listed(EnemyDefinitionId.KraidLintTop, encounter.Parts.TopLint, place), common, KraidLintPart.Top, encounter));
+
+        /// <summary>His middle lint, joining his encounter.</summary>
+        internal EnemyOccupant CreateMiddleLint(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(KraidLintEntity.SetUp(species, occupant, Listed(EnemyDefinitionId.KraidLintMiddle, encounter.Parts.MiddleLint, place), common, KraidLintPart.Middle, encounter));
+
+        /// <summary>His bottom lint, joining his encounter.</summary>
+        internal EnemyOccupant CreateBottomLint(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(KraidLintEntity.SetUp(species, occupant, Listed(EnemyDefinitionId.KraidLintBottom, encounter.Parts.BottomLint, place), common, KraidLintPart.Bottom, encounter));
+
+        /// <summary>His first fingernail, joining his encounter.</summary>
+        internal EnemyOccupant CreateFirstNail(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(KraidNailEntity.SetUp(species, occupant, Listed(EnemyDefinitionId.KraidFirstNail, encounter.Parts.FirstNail, place), common, KraidNailPart.First, encounter));
+
+        /// <summary>His second fingernail, joining his encounter.</summary>
+        internal EnemyOccupant CreateSecondNail(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(KraidNailEntity.SetUp(species, occupant, Listed(EnemyDefinitionId.KraidSecondNail, encounter.Parts.SecondNail, place), common, KraidNailPart.Second, encounter));
+
+        /// <summary>
+        /// The place a part is built in, <paramref name="place"/>, checked before the part is built to be where his body found
+        /// it as his room lists it.
+        /// </summary>
+        /// <exception cref="InvalidDataException">The room lists the part elsewhere than his body found it.</exception>
+        private static RoomEnemyPlace Listed(EnemyDefinitionId part, RoomEnemyPlace listed, RoomEnemyPlace place) => place == listed
+            ? place
+            : throw new InvalidDataException($"Kraid's {part} set up as enemy {place.Ordinal}, but his body lists enemy {listed.Ordinal} as it.");
+    }
 
     /// <summary>Kraid's body, which joins its own reference as it is set up (#1877, #2146).</summary>
     public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
         EnemyOccupant.Running(new KraidBodyEntity(this, occupant, place, common));
     /// <summary>Kraid's body layer: the body frame he shows, drawn from his installed body sheet.</summary>
-    private KraidBodyLayer BodyLayer { get; }
+    internal KraidBodyLayer BodyLayer { get; }
 
     /// <summary>Kraid's arrival: his room setup, the rise through the floor and his growth into the second phase.</summary>
-    internal KraidRise Rise { get; }
+    private KraidRise Rise { get; }
 
     /// <summary>Kraid's part animations and states, random numbers and his sound and music requests.</summary>
-    private KraidEncounterAccess Access { get; }
+    internal KraidEncounterAccess Access { get; }
 
 
     /// <summary>Kraid's room background: its fade, color transitions and the ceiling rocks.</summary>
-    private KraidBackground Background { get; }
+    internal KraidBackground Background { get; }
 
     /// <summary>Kraid's head: the mouth-open attack and reaction, the eye glow and the health colours.</summary>
-    private KraidHead Head { get; }
+    internal KraidHead Head { get; }
 
     /// <summary>Kraid's death: the sink below the floor, hiding his body and the background fade.</summary>
-    private KraidDeath Death { get; }
+    internal KraidDeath Death { get; }
 
     /// <summary>Kraid's arm and foot: their setup, animations, lunges, retreats and walks.</summary>
     internal KraidLimbs Limbs { get; }
@@ -94,22 +130,20 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     /// <summary>The session's installed boss artwork.</summary>
     private readonly BossArtworkBinding _bossArtwork;
 
-
-
     /// <summary>Binds Kraid's room systems and shared actor services.</summary>
     internal KraidBehavior(KraidBehaviorDependencies dependencies)
     {
         _bossArtwork = dependencies.Presentation.Artwork;
         _partOffers = dependencies.PartOffers;
-        Access = new KraidEncounterAccess(dependencies.Room, dependencies.Audio);
+        Access = dependencies.Access;
         BodyLayer = new KraidBodyLayer(_bossArtwork);
-        Projectiles = new KraidProjectiles(dependencies.Room, dependencies.Terrain, dependencies.Collision, dependencies.DeathsAndDrops, Access);
+        Projectiles = dependencies.KraidProjectiles;
         Background = new KraidBackground(dependencies.Projectiles, dependencies.Presentation.Surfaces, Access, _bossArtwork, Projectiles.Rocks);
         Head = new KraidHead(dependencies.Room, dependencies.Projectiles, Access, Background, Projectiles.SpitRock);
         Rise = new KraidRise(new KraidRiseDependencies { PassEvents = dependencies.PassEvents, Room = dependencies.Room, Projectiles = dependencies.Projectiles, Earthquake = dependencies.Earthquake, Places = dependencies.Places, Presentation = dependencies.Presentation.Surfaces, CameraDistance = dependencies.CameraDistance, Access = Access, Background = Background, Head = Head, BodyLayer = BodyLayer });
         Death = new KraidDeath(new KraidDeathDependencies { PassEvents = dependencies.PassEvents, Room = dependencies.Room, Earthquake = dependencies.Earthquake, Presentation = dependencies.Presentation.Surfaces, DeathsAndDrops = dependencies.DeathsAndDrops, CameraDistance = dependencies.CameraDistance, Access = Access, Background = Background, Head = Head });
         Limbs = new KraidLimbs(dependencies.Room, dependencies.Earthquake, Access);
-        Combat = new KraidCombat(dependencies.Projectiles, dependencies.Audio, dependencies.EffectActors, dependencies.Collision);
+        Combat = dependencies.Combat;
     }
 
     /// <summary>
@@ -118,7 +152,7 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     /// killing mouth hit therefore reaches colour handling, which settles his hurt flash on his health band's colours,
     /// before the death setup runs in this same update.
     /// </summary>
-    private void RunKraidBodyMain(
+    internal void RunKraidBodyMain(
         RoomEnemyOccupant kraid,
         KraidEnemyState state,
         SamusState samus,
@@ -150,7 +184,7 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     /// </summary>
     /// <param name="projectiles">Samus's shots.</param>
     /// <param name="bombs">Samus's bombs.</param>
-    private static IReadOnlyList<KraidPassProjectile> TestedByShotPasses(
+    internal static IReadOnlyList<KraidPassProjectile> TestedByShotPasses(
         SamusProjectileSystem projectiles,
         SamusBombProjectileSystem bombs)
     {
@@ -163,7 +197,7 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     }
 
     /// <summary>One projectile one of Kraid's shot passes tests (#2400): a shot of Samus's, or her first bomb.</summary>
-    internal abstract record KraidPassProjectile
+    internal abstract partial record KraidPassProjectile
     {
         /// <summary>Closes the hierarchy to the shot and the bomb.</summary>
         private KraidPassProjectile()
@@ -182,7 +216,7 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
         public abstract KraidHeldPassProjectile? Held { get; }
 
         /// <summary>A shot the passes test, in one of Samus's shot places.</summary>
-        internal sealed record Shot : KraidPassProjectile
+        internal sealed partial record Shot : KraidPassProjectile
         {
             /// <summary>The shot the passes test.</summary>
             private readonly SamusProjectile _shot;
@@ -198,7 +232,7 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
         }
 
         /// <summary>The bomb the passes test past the last shot place: Samus's first bomb.</summary>
-        internal sealed record Bomb : KraidPassProjectile
+        internal sealed partial record Bomb : KraidPassProjectile
         {
             /// <summary>The bomb the passes test.</summary>
             private readonly SamusBomb _bomb;
@@ -220,16 +254,16 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     /// <param name="Type">The projectile's type: its family, beams and charge.</param>
     /// <param name="Damage">The projectile's damage before Kraid's vulnerability multiplier; a copy of the place's non-negative damage.</param>
     /// <param name="IsPlacedBomb">Whether the projectile is a placed bomb or Power Bomb rather than a fired or spread one.</param>
-    internal readonly record struct KraidCollisionShot(Position16<RoomPixels> Position, Extent16<RoomPixels> Radius, SamusProjectileType Type, int Damage, bool IsPlacedBomb);
+    internal readonly partial record struct KraidCollisionShot(Position16<RoomPixels> Position, Extent16<RoomPixels> Radius, SamusProjectileType Type, int Damage, bool IsPlacedBomb);
 
     /// <summary>The projectile holding a place one of Kraid's passes tests, and the marking of its collision with him.</summary>
     /// <param name="Shot">Its position, radius, type and damage.</param>
     /// <param name="MarkCollision">Marks the projectile holding the place as having collided with Kraid.</param>
-    internal readonly record struct KraidHeldPassProjectile(KraidCollisionShot Shot, Action MarkCollision);
+    internal readonly partial record struct KraidHeldPassProjectile(KraidCollisionShot Shot, Action MarkCollision);
 
 
     /// <summary>Runs the phase of the stage the body is in: his rise, his fight, his growth or his death.</summary>
-    private void RunKraidBodyStage(
+    internal void RunKraidBodyStage(
         RoomEnemyPlace body,
         KraidEnemyState state,
         int cameraX,
@@ -242,7 +276,7 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpa
     /// <param name="state">His encounter's state.</param>
     /// <param name="cameraX">The camera's horizontal room position, which the sunk body's repair reads.</param>
     /// <param name="samus">Samus, whom his rise and death restrict.</param>
-    private sealed class StageRunner(KraidBehavior behavior, RoomEnemyPlace body, KraidEnemyState state, int cameraX, SamusState samus)
+    private sealed partial class StageRunner(KraidBehavior behavior, RoomEnemyPlace body, KraidEnemyState state, int cameraX, SamusState samus)
         : IKraidStageRunner
     {
         /// <inheritdoc/>

@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Enemies.EyeDoor;
 
 /// <summary>The eye doors' projectiles: the shots the eye fires, the sweat it drips and the smoke it leaves.</summary>
 [RoomLifetime]
-internal sealed class EyeDoorBehavior
+internal sealed partial class EyeDoorBehavior
 {
     /// <summary>Provides the loaded room and random seed for smoke placement.</summary>
     private readonly EnemyRoomBinding _room;
@@ -21,6 +21,26 @@ internal sealed class EyeDoorBehavior
         _room = room;
         _projectiles = projectiles;
     }
+
+    /// <summary>What <see cref="SpawnEyeDoorProjectile"/> does for each <see cref="EyeDoorProjectileDefinition"/> member, each member's own arm.</summary>
+    private IdentityTable<EyeDoorProjectileDefinition, Action<EyeDoorProjectileRequest, RoomEnemyProjectileKind, EnemyProjectile, Position16<RoomBlocks>>> SpawnEyeDoorProjectileForEyeDoorProjectileDefinition => field ??= new(new Dictionary<EyeDoorProjectileDefinition, Action<EyeDoorProjectileRequest, RoomEnemyProjectileKind, EnemyProjectile, Position16<RoomBlocks>>>
+    {
+        [EyeDoorProjectileDefinition.Sweat] = (request, kind, projectile, block) =>
+            InitializeEyeDoorSweat(projectile, request.Facing, block),
+        [EyeDoorProjectileDefinition.ScatteredSmoke] = (request, kind, projectile, block) =>
+            InitializeEyeDoorSmoke(projectile, EyeDoorEffectDefinitions.ScatteredSmokePlacement, block),
+        [EyeDoorProjectileDefinition.CenteredSmoke] = (request, kind, projectile, block) =>
+            InitializeEyeDoorSmoke(projectile, EyeDoorEffectDefinitions.CenteredSmokePlacement, block),
+    });
+
+    /// <summary>The animation each <see cref="EyeDoorProjectileDefinition"/>'s projectile spawns playing (#2553).</summary>
+    private IdentityTable<EyeDoorProjectileDefinition, Func<EnemyProjectileAnimation>> EyeDoorProjectileAnimations => field ??= new(new Dictionary<EyeDoorProjectileDefinition, Func<EnemyProjectileAnimation>>
+    {
+        [EyeDoorProjectileDefinition.Sweat] = () => new EyeDoorSweatAnimation(Sweat, EyeDoorSweatSegment.Falling),
+        // A smoke keeps the definition's one-update timer.
+        [EyeDoorProjectileDefinition.ScatteredSmoke] = static () => new DustExplosionProjectileAnimation(EyeDoorEffectDefinitions.ScatteredSmokeAnimation),
+        [EyeDoorProjectileDefinition.CenteredSmoke] = static () => new DustExplosionProjectileAnimation(EyeDoorEffectDefinitions.CenteredSmokeAnimation),
+    });
 
     /// <summary>
     /// Spawns the projectile the eye-door room object's animation chooses,
@@ -40,32 +60,13 @@ internal sealed class EyeDoorBehavior
         };
 
         EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind,
-            request.Definition == EyeDoorProjectileDefinition.Sweat ? Sweat : EnemyProjectileBehavior.Still, graphics: SpriteGraphics.SharedStandard);
+            request.Definition == EyeDoorProjectileDefinition.Sweat ? Sweat : EnemyProjectileBehavior.Still, graphics: SpriteGraphics.SharedStandard,
+            EyeDoorProjectileAnimations[request.Definition]());
         if (projectile is null)
             return; // Spawning fails when the room has no place left for an enemy projectile.
 
         Position16<RoomBlocks> block = request.RoomObjectBlock;
-        switch (request.Definition)
-        {
-            case EyeDoorProjectileDefinition.Sweat:
-                projectile.StartAnimation(new EyeDoorSweatAnimation(Sweat, EyeDoorSweatSegment.Falling));
-                InitializeEyeDoorSweat(projectile, request.Facing, block);
-                return;
-
-            case EyeDoorProjectileDefinition.ScatteredSmoke:
-                InitializeEyeDoorSmoke(projectile, EyeDoorEffectDefinitions.ScatteredSmokeAnimation,
-                    EyeDoorEffectDefinitions.ScatteredSmokePlacement, block);
-                return;
-
-            case EyeDoorProjectileDefinition.CenteredSmoke:
-                InitializeEyeDoorSmoke(projectile, EyeDoorEffectDefinitions.CenteredSmokeAnimation,
-                    EyeDoorEffectDefinitions.CenteredSmokePlacement, block);
-                return;
-
-            default:
-                throw new InvalidOperationException(
-                    $"Eye-door projectile definition {request.Definition} escaped its setup step.");
-        }
+        SpawnEyeDoorProjectileForEyeDoorProjectileDefinition[request.Definition](request, kind, projectile, block);
     }
 
     /// <summary>
@@ -75,11 +76,10 @@ internal sealed class EyeDoorBehavior
     public void SpawnEyeDoorAttack(EyeDoorAttackRequest request, SharedGameState system)
     {
         Ensure.NotNull(system);
-        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.EyeDoorProjectile, Shot, graphics: SpriteGraphics.SharedStandard);
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.EyeDoorProjectile, Shot, graphics: SpriteGraphics.SharedStandard, new EyeDoorProjectileAnimation(Shot, EyeDoorProjectileSegment.Fired));
         if (projectile is null)
             return; // Spawning fails when the room has no place left for an enemy projectile.
 
-        projectile.StartAnimation(new EyeDoorProjectileAnimation(Shot, EyeDoorProjectileSegment.Fired));
         InitializeEyeDoorProjectile(Shot, projectile, request, system);
     }
 
@@ -87,21 +87,31 @@ internal sealed class EyeDoorBehavior
     /// The eye's shot (#1760): it flies until it strikes the room or its door opens; a shot one runs its typed shot
     /// animation, the animation its definition names.
     /// </summary>
-    private EyeDoorProjectileBehavior Shot => field ??= new EyeDoorProjectileBehavior(
+    internal EyeDoorProjectileBehavior Shot { get; } = new EyeDoorProjectileBehavior(
         initial: null, shot: EyeDoorProjectileSegment.Shot);
 
     /// <summary>A sweat drop (#1760): it falls from its spawn and splashes on the floor.</summary>
-    private EyeDoorProjectileBehavior Sweat => field ??= new EyeDoorProjectileBehavior(EyeDoorProjectileMotion.SweatFalling);
+    internal EyeDoorProjectileBehavior Sweat { get; } = new EyeDoorProjectileBehavior(EyeDoorProjectileMotion.SweatFalling);
 
     /// <summary>
     /// An eye door's shot or sweat: the shot's flight, which its animation starts, the sweat's fall, which its spawn starts,
     /// and their animations' cues.
     /// </summary>
-    /// <param name="initial">The motion the projectile starts with: the sweat's fall, or none for the shot.</param>
-    /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
-    internal sealed class EyeDoorProjectileBehavior(EyeDoorProjectileMotion? initial, EyeDoorProjectileSegment? shot = null)
-        : EnemyProjectileMotionBehavior<EyeDoorProjectileMotion>(initial), IEnemyProjectileCues<EyeDoorProjectileCue>
+    internal sealed partial class EyeDoorProjectileBehavior
+        : EnemyProjectileMotionBehavior<EyeDoorProjectileMotion>, IEnemyProjectileCues<EyeDoorProjectileCue>
     {
+        /// <summary>Where the animation a destroying shot starts begins, or null for the shared delete animation.</summary>
+        private readonly EyeDoorProjectileSegment? shot;
+
+        /// <summary>Creates an <see cref="EyeDoorProjectileBehavior"/>.</summary>
+        /// <param name="initial">The motion the projectile starts with: the sweat's fall, or none for the shot.</param>
+        /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
+        public EyeDoorProjectileBehavior(EyeDoorProjectileMotion? initial, EyeDoorProjectileSegment? shot = null)
+            : base(initial)
+        {
+            this.shot = shot;
+        }
+
         /// <summary>Each shot's door, the game state that records its opening and its heading, given as its eye fires it.</summary>
         internal EnemyProjectileStates<EyeDoorShotState> Shots { get; } = new();
 
@@ -109,20 +119,17 @@ internal sealed class EyeDoorBehavior
         internal override EnemyProjectileAnimation ShotAnimation() =>
             shot is { } segment ? new EyeDoorProjectileAnimation(this, segment) : base.ShotAnimation();
 
+        /// <summary>What <c>Move</c> does for each <see cref="EyeDoorProjectileMotion"/> member, each member's own arm.</summary>
+        private IdentityTable<EyeDoorProjectileMotion, Action<EnemyProjectileMotionContext>> MoveForEyeDoorProjectileMotion => field ??= new(new Dictionary<EyeDoorProjectileMotion, Action<EnemyProjectileMotionContext>>
+        {
+            [EyeDoorProjectileMotion.ShotFlying] = context => FlyEyeDoorProjectile(this, context.Projectile, context.Level),
+            [EyeDoorProjectileMotion.SweatFalling] = context => DripEyeDoorSweat(this, context.Projectile, context.Level),
+        });
+
         /// <inheritdoc/>
         internal override void Move(EnemyProjectileMotionContext context, EyeDoorProjectileMotion motion)
         {
-            switch (motion)
-            {
-                case EyeDoorProjectileMotion.ShotFlying:
-                    FlyEyeDoorProjectile(this, context.Projectile, context.Level);
-                    break;
-                case EyeDoorProjectileMotion.SweatFalling:
-                    DripEyeDoorSweat(this, context.Projectile, context.Level);
-                    break;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(EyeDoorProjectileMotion)} {motion}.");
-            }
+            MoveForEyeDoorProjectileMotion[motion](context);
         }
 
         /// <inheritdoc/>
@@ -166,18 +173,15 @@ internal sealed class EyeDoorBehavior
     }
 
     /// <summary>
-    /// Starts smoke showing <paramref name="animation"/> scattered across <paramref name="placement"/>: one random number
-    /// places the smoke on both axes, then the smoke draws one more random number of its own.
+    /// Places smoke at <paramref name="block"/>, scattered across <paramref name="placement"/>: one random number places
+    /// the smoke on both axes, then the smoke draws one more random number of its own.
     /// </summary>
     private void InitializeEyeDoorSmoke(
         EnemyProjectile projectile,
-        DustExplosionAnimation animation,
         DustExplosionPlacement placement,
         Position16<RoomBlocks> block)
     {
         int random = _room.Random.Read();
-        // Stores only the animation, keeping the definition's one-update timer.
-        projectile.InstallAnimation(new DustExplosionProjectileAnimation(animation));
 
         projectile.Position = projectile.Position.WithWhole(block.ToRoomPixels() + EyeDoorEffectDefinitions.SmokeCentre + new Offset16<RoomPixels>(
             placement.Base.X + placement.XScatter.Of(random),
@@ -210,7 +214,7 @@ internal sealed class EyeDoorBehavior
     }
 
     /// <summary>Applies sweat gravity and starts the impact animation on a downward vertical collision.</summary>
-    private static void DripEyeDoorSweat(
+    internal static void DripEyeDoorSweat(
         EyeDoorProjectileBehavior owner,
         EnemyProjectile projectile,
         RoomLevelData level)
@@ -233,7 +237,7 @@ internal sealed class EyeDoorBehavior
     /// The eye shot's per-update acceleration along <paramref name="angle"/>'s sine: a sixteenth of the one-pixel sine
     /// velocity, rounded toward decreasing coordinates, so a small negative sine still accelerates the shot back.
     /// </summary>
-    private static SignedEightEight ReadEyeDoorAcceleration(TrigonometryAngle angle) =>
+    internal static SignedEightEight ReadEyeDoorAcceleration(TrigonometryAngle angle) =>
         EnemyMath.SineVelocity(angle, 1).DividedRoundingDown(16);
 
     /// <summary>Sends an eye-door shot into its typed impact animation, stopping its movement as the animation switch does.</summary>
@@ -243,26 +247,19 @@ internal sealed class EyeDoorBehavior
         projectile.StartAnimation(new EyeDoorProjectileAnimation(owner, EyeDoorProjectileSegment.Impact));
     }
 
+    /// <summary>What <see cref="ApplyEyeDoorProjectileCue"/> does for each <see cref="EyeDoorProjectileCueKind"/> member, each member's own arm.</summary>
+    private static IdentityTable<EyeDoorProjectileCueKind, Action<EyeDoorProjectileBehavior, EnemyProjectile, IRoomSamus>> ApplyEyeDoorProjectileCueForEyeDoorProjectileCueKind => field ??= new(new Dictionary<EyeDoorProjectileCueKind, Action<EyeDoorProjectileBehavior, EnemyProjectile, IRoomSamus>>
+    {
+        [EyeDoorProjectileCueKind.AimAtSamus] = static (owner, projectile, samus) => AimEyeDoorProjectileAtSamus(owner, projectile, samus),
+        [EyeDoorProjectileCueKind.StartFlight] = static (owner, projectile, samus) => projectile.StartMotion(owner, EyeDoorProjectileMotion.ShotFlying),
+        [EyeDoorProjectileCueKind.StopMoving] = static (owner, projectile, samus) => projectile.HoldStill(),
+        [EyeDoorProjectileCueKind.Delete] = static (owner, projectile, samus) => projectile.Delete(),
+    });
+
     /// <summary>Carries out one cue of the eye-door shot's animations.</summary>
     private static void ApplyEyeDoorProjectileCue(EyeDoorProjectileBehavior owner, EnemyProjectile projectile, IRoomSamus samus, EyeDoorProjectileCue cue)
     {
-        switch (cue.Kind)
-        {
-            case EyeDoorProjectileCueKind.AimAtSamus:
-                AimEyeDoorProjectileAtSamus(owner, projectile, samus);
-                break;
-            case EyeDoorProjectileCueKind.StartFlight:
-                projectile.StartMotion(owner, EyeDoorProjectileMotion.ShotFlying);
-                break;
-            case EyeDoorProjectileCueKind.StopMoving:
-                projectile.HoldStill();
-                break;
-            case EyeDoorProjectileCueKind.Delete:
-                projectile.Delete();
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(EyeDoorProjectileCueKind)} {cue.Kind}.");
-        }
+        ApplyEyeDoorProjectileCueForEyeDoorProjectileCueKind[cue.Kind](owner, projectile, samus);
     }
 
     /// <summary>

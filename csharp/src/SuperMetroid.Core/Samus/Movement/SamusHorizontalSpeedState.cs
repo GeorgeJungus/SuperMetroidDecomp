@@ -15,7 +15,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// collision consumes
 /// the resulting displacement later; it is not guessed here.
 /// </remarks>
-public sealed class SamusHorizontalSpeedState
+public sealed partial class SamusHorizontalSpeedState
 {
     /// <summary>The water speeds Draygon's hold and special movement take in air, which have no speeds of their own there.</summary>
     private readonly WaterSpeedsInAir<SamusMovementType, SamusHorizontalSpeeds> _waterSpeedsInAir;
@@ -69,7 +69,7 @@ public sealed class SamusHorizontalSpeedState
     /// its shown shade: the first boosted running frame moves it on, then each shade holds for its own beat; a Screw
     /// Attack spin moves the shared place on and leaves the hold where it stood.
     /// </summary>
-    private AnimationPlayer<SamusGlowSegment, PictureShade, NoAnimationCue> FullBodyGlow { get; } =
+    internal AnimationPlayer<SamusGlowSegment, PictureShade, NoAnimationCue> FullBodyGlow { get; } =
         SamusGlowPlay.Starting(FullBodyGlowStart);
 
     /// <summary>The glow the shared place starts in, before its first shade.</summary>
@@ -95,13 +95,13 @@ public sealed class SamusHorizontalSpeedState
     /// Whether cancelling a speed boost asked for the suit's shade back at once. Movement cancels the boost and the
     /// colour step, later in the same frame, shows the suit.
     /// </summary>
-    private SuitShadeAtColourStep SuitShade { get; } = new();
+    internal SuitShadeAtColourStep SuitShade { get; } = new();
 
     /// <summary>
     /// What the speed echoes are doing. Ordinary active Speed Booster captures alternate between the first and second
     /// echoes; cancellation sends them departing while the two stored bodies travel back toward Samus.
     /// </summary>
-    private SpeedEchoPhase SpeedEchoPhase { get; set; }
+    internal SpeedEchoPhase SpeedEchoPhase { get; set; }
 
     /// <summary>Whether the echoes are departing toward Samus, which only cancellation starts.</summary>
     public bool SpeedEchoesDeparting => SpeedEchoPhase == SpeedEchoPhase.Departing;
@@ -114,7 +114,7 @@ public sealed class SamusHorizontalSpeedState
     };
 
     /// <summary>The total horizontal speed produced by the total-speed calculation.</summary>
-    public UnsignedSixteenSixteen TotalSpeed { get; private set; }
+    public UnsignedSixteenSixteen TotalSpeed { get; internal set; }
 
     /// <summary>
     /// How slowed Samus is (#2286), 0 through <see cref="LargestSlowdownLevel"/>: total speed is halved this many times,
@@ -139,14 +139,7 @@ public sealed class SamusHorizontalSpeedState
     /// The medium whose speeds Samus moves by, as the update's inside-block reaction or movement last chose it:
     /// air, water or lava and acid. Each movement takes its speeds from it (<see cref="Speeds"/>).
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The value set is not a medium.</exception>
-    private SamusLiquidMedium SpeedMedium
-    {
-        get;
-        set => field = Enum.IsDefined(value)
-            ? value
-            : throw new ArgumentOutOfRangeException(nameof(value), value, "Samus moves by the speeds of air, water or lava and acid.");
-    } = SamusLiquidMedium.Air;
+    internal SamusLiquidMedium SpeedMedium { get; set; } = SamusLiquidMedium.Air;
 
     /// <summary>
     /// Has Samus move by air's speeds, as the inside-block reaction does before movement in ordinary air.
@@ -270,7 +263,7 @@ public sealed class SamusHorizontalSpeedState
         if (!countdownExpired)
             return false;
 
-        SamusBoostCadence? cadenceAfterEcho = null;
+        SpeedBoostCadence? cadenceAfterEcho = null;
         if (!SpeedBoostCounter.IsAtFullStage)
         {
             SpeedBoostCounter = SpeedBoostCounter.AdvanceStage();
@@ -283,11 +276,11 @@ public sealed class SamusHorizontalSpeedState
             }
         }
 
-        SamusBoostCadence cadence = cadenceAfterEcho ?? SamusRunningCadences.SpeedBoostCadence(SpeedBoostCounter.Stage);
+        SpeedBoostCadence cadence = cadenceAfterEcho ?? SamusRunningCadences.StageCadence(SpeedBoostCounter.Stage);
         SpeedBoostCounter = SpeedBoostCounter.WithCountdown(cadence.CountdownAfterAdvance);
 
         animationFrameTimer = WrappingCountdown.Start(extraAnimationDelay)
-            .AddFrames(SamusRunningCadences.Delay(unauthoredBoostCadence, cadence.Cadence, frame: 0)).RemainingFrames;
+            .AddFrames(cadence.Delay(unauthoredBoostCadence, frame: 0)).RemainingFrames;
         // Animation runs after movement: the boost's stage changes its cadence and sound, and its contact damage starts
         // on the next movement update.
         return true;
@@ -297,7 +290,7 @@ public sealed class SamusHorizontalSpeedState
     /// <param name="unauthoredBoostCadence">The session's unauthored Speed Booster cadence, which a full sound queue selects.</param>
     /// <param name="frame">The running frame, zero through nine.</param>
     internal int SpeedBoosterDelay(UnauthoredBoostCadence unauthoredBoostCadence, int frame) =>
-        SamusRunningCadences.Delay(unauthoredBoostCadence, SamusRunningCadences.SpeedBoostCadence(SpeedBoostCounter.Stage).Cadence, frame);
+        SamusRunningCadences.StageCadence(SpeedBoostCounter.Stage).Delay(unauthoredBoostCadence, frame);
 
     /// <summary>
     /// Runs the Speed Booster's share of the Screw Attack and Speed Booster glow when she is out of liquid.
@@ -415,7 +408,7 @@ public sealed class SamusHorizontalSpeedState
         SamusSuit suit)
     {
         AnimationPlayback<SamusGlowSegment> cycle = FullBodyGlow.Playback;
-        colours.ShowSuit(SamusGlowPlay.NextShade(SamusGlowSegment.In(SamusGlow.ScrewAttack, suit), ref cycle).Shown);
+        SamusGlowPlay.ShowNextShade(SamusGlowSegment.In(SamusGlow.ScrewAttack, suit), ref cycle, colours);
         FullBodyGlow.GoOnFrom(cycle);
     }
 
@@ -430,31 +423,32 @@ public sealed class SamusHorizontalSpeedState
         Position16<RoomPixels> position)
     {
         Ensure.AtLeastZero(gameTimeFrames);
-        if (!IsActivelySpeedBoosting ||
-            SpeedEchoesDeparting ||
-            !SamusCadenceDefinitions.SpeedEchoCapture.IsDue(gameTimeFrames))
-        {
+        if (!IsActivelySpeedBoosting || !SamusCadenceDefinitions.SpeedEchoCapture.IsDue(gameTimeFrames))
             return false;
-        }
-
-        switch (SpeedEchoPhase)
-        {
-            case SpeedEchoPhase.CapturingFirst:
-                SpeedEchoes[SpeedEcho.First].Position = position;
-                SpeedEchoPhase = SpeedEchoPhase.CapturingSecond;
-                break;
-            case SpeedEchoPhase.CapturingSecond:
-                SpeedEchoes[SpeedEcho.Second].Position = position;
-                SpeedEchoPhase = SpeedEchoPhase.CapturingFirst;
-                break;
-            case SpeedEchoPhase.Departing:
-                throw new InvalidOperationException("Departing echoes are not captured.");
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(SpeedEchoPhase)} {SpeedEchoPhase}.");
-        }
-
-        return true;
+        return EchoCaptures[SpeedEchoPhase](this, position);
     }
+
+    /// <summary>
+    /// What a due capture does in each echo phase (#2553): fills the echo the phase names and points the next capture at
+    /// the other, or, while the echoes depart, captures nothing. Each says whether it captured.
+    /// </summary>
+    private static IdentityTable<SpeedEchoPhase, Func<SamusHorizontalSpeedState, Position16<RoomPixels>, bool>> EchoCaptures => field ??= new(
+        new Dictionary<SpeedEchoPhase, Func<SamusHorizontalSpeedState, Position16<RoomPixels>, bool>>
+        {
+            [SpeedEchoPhase.CapturingFirst] = static (speed, position) =>
+            {
+                speed.SpeedEchoes[SpeedEcho.First].Position = position;
+                speed.SpeedEchoPhase = SpeedEchoPhase.CapturingSecond;
+                return true;
+            },
+            [SpeedEchoPhase.CapturingSecond] = static (speed, position) =>
+            {
+                speed.SpeedEchoes[SpeedEcho.Second].Position = position;
+                speed.SpeedEchoPhase = SpeedEchoPhase.CapturingFirst;
+                return true;
+            },
+            [SpeedEchoPhase.Departing] = static (_, _) => false,
+        });
 
     /// <summary>
     /// Removes both echoes, stops their departure and points the next capture at the first echo: a shinespark's
@@ -475,7 +469,7 @@ public sealed class SamusHorizontalSpeedState
     private void StartBoost()
     {
         SamusGlowPlay.RestartAfter(FullBodyGlow, FullBodyGlowStart, SamusShadeDefinitions.FullBodyCycles.SpeedBoosterFirstStepWait);
-        SpeedBoostCounter = new SamusSpeedBoostCounter(stage: 0, countdown: SamusRunningCadences.SpeedBoostCadence(0).CountdownAfterAdvance);
+        SpeedBoostCounter = new SamusSpeedBoostCounter(stage: 0, countdown: SamusRunningCadences.StageCadence(0).CountdownAfterAdvance);
     }
 
     /// <summary>Adds the extra-run increment, a fraction past a whole pixel carrying into the whole pixels.</summary>
@@ -616,14 +610,14 @@ public sealed class SamusHorizontalSpeedState
     /// Advances one departing echo one update: Y approaches the live Samus center by its vertical approach, X advances by
     /// the signed departure speed, and the echo is gone on the exact update it crosses Samus. An echo already gone stays gone.
     /// </summary>
-    private void AdvanceDepartingSpeedEcho(
+    internal void AdvanceDepartingSpeedEcho(
         SpeedEcho echo,
         Position16<RoomPixels> samusPosition)
     {
         if (!SpeedEchoesDeparting)
             return;
 
-        SamusSpeedEcho departing = Ensure.Listed(SpeedEchoes, echo);
+        SamusSpeedEcho departing = SpeedEchoes[echo];
         if (departing.Position is not { } standing)
             return;
 
@@ -650,7 +644,7 @@ public sealed class SamusHorizontalSpeedState
     /// Clears the departure state after both departing echoes have been considered.
     /// Once neither echo remains, the next capture fills the first echo again.
     /// </summary>
-    private void FinishDepartingSpeedEchoFrame()
+    internal void FinishDepartingSpeedEchoFrame()
     {
         if (SpeedEchoesDeparting && SpeedEchoes.Values.All(echo => echo.Position is null))
         {
@@ -664,10 +658,10 @@ public sealed class SamusHorizontalSpeedState
     /// its whole pixels and its fraction exactly as authored instead of becoming a floating-point value.
     /// </summary>
     /// <param name="movementType">Samus's movement.</param>
-    private SamusHorizontalSpeeds Speeds(SamusMovementType movementType) =>
+    internal SamusHorizontalSpeeds Speeds(SamusMovementType movementType) =>
         SpeedMedium == SamusLiquidMedium.Air && _waterSpeedsInAir.TryRead(movementType, out SamusHorizontalSpeeds waterSpeeds)
             ? waterSpeeds
-            : Ensure.Listed(Ensure.Listed(SamusHorizontalSpeedDefinitions.ByMedium, SpeedMedium), movementType);
+            : Ensure.Listed(SamusHorizontalSpeedDefinitions.ByMedium[SpeedMedium], movementType);
 
     /// <summary>
     /// Calculates the horizontal base speed and returns its
@@ -761,7 +755,7 @@ public sealed class SamusHorizontalSpeedState
     /// <see cref="SamusHorizontalSpeedDefinitions.LargestSpeedHalvings"/>, and publishes the total speed animation and
     /// collision use.
     /// </summary>
-    private UnsignedSixteenSixteen CalculateTotalSpeed(UnsignedSixteenSixteen baseSpeed)
+    internal UnsignedSixteenSixteen CalculateTotalSpeed(UnsignedSixteenSixteen baseSpeed)
     {
         TotalSpeed = (baseSpeed + ExtraRunSpeed).Halved(Math.Min(SlowdownLevel, SamusHorizontalSpeedDefinitions.LargestSpeedHalvings));
         return TotalSpeed;

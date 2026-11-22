@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// (<see cref="ReleasedEchoStartsAtReplacedShot"/>), and only the first echo's height carries into the next crash's orbit
 /// (<see cref="CrashOrbitTravelCarryover"/>).
 /// </remarks>
-internal sealed class ShinesparkEchoProjectile
+internal sealed partial class ShinesparkEchoProjectile
 {
     /// <summary>Animation owner that clears an echo's shot when the echo leaves the screen.</summary>
     private readonly ProjectileAnimation _animation;
@@ -68,12 +68,15 @@ internal sealed class ShinesparkEchoProjectile
         held.Position = echo.Position.WithWhole(start);
         held.PicturedBeams = picturedBeams;
         BeamCombos.StartComboShot(held, shotKind);
-        var flight = new ShinesparkEchoShotState(angle.ToTrigonometryAngle());
+        var flight = new ShinesparkEchoShotState(angle.ToTrigonometryAngle(), released);
         held.Install(SamusShotBehaviors.ShinesparkEcho, flight);
         Ensure.NotNull(released).Depart(echo, flight, crashPosition);
     }
 
-    /// <summary>Runs one update of the echo <paramref name="shot"/> carries, clearing the shot once the echo leaves the screen.</summary>
+    /// <summary>
+    /// Runs one update of the echo <paramref name="shot"/> carries in its <paramref name="flight"/>, clearing the shot once
+    /// the echo leaves the screen; the echo's flight runs it (<see cref="ShinesparkEchoFlight"/>).
+    /// </summary>
     internal void StepShinesparkEcho(SamusState samus,
         SamusProjectileOccupant shot, ShinesparkEchoShotState flight, Position16<RoomPixels> camera)
     {

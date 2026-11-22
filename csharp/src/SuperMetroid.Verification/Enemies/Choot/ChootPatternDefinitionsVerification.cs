@@ -1,4 +1,3 @@
-using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Choot;
@@ -15,7 +14,10 @@ internal static class ChootPatternDefinitionsVerification
     /// <summary>Checks five Choot path sources, initializers, complete fall loops, and invalid pattern indexes.</summary>
     internal static void VerifyChootPatternDefinitions(CartridgeImportAddressSpace rom)
     {
-        var runFall = new Action<RoomEnemyPlace, ChootEnemyState>((fixturePlace, fixtureArg1) => ChootBehavior.RunChootFall(fixturePlace.HeldOccupant(), fixturePlace, fixtureArg1));
+        // The fall runs as the Choot's main AI runs it while the Choot falls.
+        IEnemyAiFrame frame = PlacedEnemyAccess.AiFrame(RoomEnemyFrameFixtures.StandaloneSamus());
+        var runFall = new Action<RoomEnemyPlace, ChootEnemyState>((fixturePlace, fixtureArg1) =>
+            ChootBehavior.RunChootMainAi(fixturePlace.HeldOccupant().SpawnSettings<ChootSpawnSettings>(), fixturePlace, fixtureArg1, frame));
         int[] frameCounts = [74, 74, 74, 94, 134];
 
         for (ushort patternIndex = 0; patternIndex < 5; patternIndex++)
@@ -61,14 +63,12 @@ internal static class ChootPatternDefinitionsVerification
             foreach (byte loopCount in new byte[] { 0, 1, 2, 3 })
             {
                 var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
-                var initialize = new Action<RoomEnemyPlace>(fixturePlace => ChootBehavior.InitializeChoot(fixturePlace.HeldOccupant().SpawnSettings<ChootSpawnSettings>(), fixturePlace));
+                var initialize = new Func<RoomEnemyPlace, ChootEnemyState>(fixturePlace => ChootBehavior.InitializeChoot(fixturePlace.HeldOccupant().SpawnSettings<ChootSpawnSettings>(), fixturePlace));
                 RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
                 place.Bind(EnemyDefinitionId.Choot, place.KeptDefinition);
                 place.Position = place.Position.WithWhole(new(0x3456, 0x789a));
                 place.SetSpawnParameter1(EnemyDefinitionId.Choot, (ushort)((patternIndex << 8) | loopCount));
-                initialize(place);
-
-                ChootEnemyState state = (enemies.ChootStates[0] ?? throw new InvalidOperationException("Verification requires enemies.ChootStates[0]."));
+                ChootEnemyState state = initialize(place);
                 ushort jumpHeight = unchecked((ushort)(
                     loopCount * (LittleEndianBytes.LowByte(loopYDistance))));
                 AssertEqual(fallingPath, place.HeldOccupant().SpawnSettings<ChootSpawnSettings>().FallingPath,
@@ -81,16 +81,16 @@ internal static class ChootPatternDefinitionsVerification
             }
 
             var fallEnemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            var initializeFall = new Action<RoomEnemyPlace>(fixturePlace => ChootBehavior.InitializeChoot(fixturePlace.HeldOccupant().SpawnSettings<ChootSpawnSettings>(), fixturePlace));
+            var initializeFall = new Func<RoomEnemyPlace, ChootEnemyState>(fixturePlace => ChootBehavior.InitializeChoot(fixturePlace.HeldOccupant().SpawnSettings<ChootSpawnSettings>(), fixturePlace));
             RoomEnemyPlace fallPlace = fallEnemies.Places.InUpdateOrder[0];
             fallPlace.Bind(EnemyDefinitionId.Choot, fallPlace.KeptDefinition);
             fallPlace.Position = new(new(0x3456, 0x1111), new(0x789a, 0x2222));
             fallPlace.SetSpawnParameter1(EnemyDefinitionId.Choot, (ushort)((patternIndex << 8) | 2));
-            initializeFall(fallPlace);
-            ChootEnemyState fallState = (fallEnemies.ChootStates[0] ?? throw new InvalidOperationException("Verification requires fallEnemies.ChootStates[0]."));
+            ChootEnemyState fallState = initializeFall(fallPlace);
             fallState.FallingOrigin = new(0x4000, 0x5000);
             fallState.FallingLoop = ChootFallLoop.Starting(fallingPath);
             fallState.FallingPatternLoopCounter = 2;
+            fallState.Action = ChootAction.Falling;
 
             for (int frameIndex = 0; frameIndex < frameCounts[patternIndex] - 1; frameIndex++)
             {
@@ -104,14 +104,18 @@ internal static class ChootPatternDefinitionsVerification
                 AssertEqual(unchecked((ushort)(0x5000 + point.Y)),
                     fallPlace.Position.Y.Whole,
                     $"Choot production fall Y {patternIndex}/{frameIndex}");
-                AssertEqual(frameIndex + 1,
-                    ChootFallLoopAccess.AgeOf(fallState.FallingLoop),
-                    $"Choot production fall cursor {patternIndex}/{frameIndex}");
+                // The path's last sample leaves the loop over, at the native list's end record; an over loop counts no age.
+                if (frameIndex + 1 == frameCounts[patternIndex] - 1)
+                    AssertTrue(fallState.FallingLoop is ChootFallLoop.Over, $"Choot production fall cursor {patternIndex}/{frameIndex} reaches the loop's end");
+                else
+                    AssertEqual(ChootFallLoopAccess.OffsetAt(fallingPath, frameIndex + 1),
+                        ChootFallLoopAccess.NextOffsetOf(fallState.FallingLoop),
+                        $"Choot production fall moves on to its path's next update {patternIndex}/{frameIndex}");
             }
 
             runFall(fallPlace, fallState);
-            AssertEqual(0, ChootFallLoopAccess.AgeOf(fallState.FallingLoop),
-                $"Choot production loop cursor reset {patternIndex}");
+            AssertEqual(ChootFallLoopAccess.OffsetAt(fallingPath, 0), ChootFallLoopAccess.NextOffsetOf(fallState.FallingLoop),
+                $"Choot production loop starts its path again {patternIndex}");
             AssertEqual(1, fallState.FallingPatternLoopCounter,
                 $"Choot production loop counter {patternIndex}");
             AssertEqual(unchecked((ushort)(0x5000 + loopYDistance)),
@@ -136,9 +140,6 @@ internal static class ChootPatternDefinitionsVerification
         AssertThrows<InvalidDataException>(
             () => DecodedFallingPath(byte.MaxValue),
             "the import rejects a Choot pattern selector that does not wrap into the catalog");
-        AssertThrows<InvalidDataException>(
-            () => ChootFallingPathDefinitionsConstants.At(0xffff, 0),
-            "restored Choot falling pointer does not read arbitrary bank-A2 data");
         Console.WriteLine(
             "Choot pattern definitions: five selectors/distances, all 450 physical path frames, twenty initializers, and five complete fall loops pass with every source read forbidden.");
     }

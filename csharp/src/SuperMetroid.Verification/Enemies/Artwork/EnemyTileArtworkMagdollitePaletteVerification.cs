@@ -44,8 +44,7 @@ internal static class EnemyTileArtworkMagdollitePaletteVerification
         string file = Path.Combine(stockDirectory, MagdollitePaletteCycleFormat.FileName);
         byte[] stockJson = File.ReadAllBytes(file);
         MagdollitePaletteCycleDocument document =
-            JsonSerializer.Deserialize<MagdollitePaletteCycleDocument>(stockJson,
-                CaseInsensitiveJson) ??
+            JsonSerializer.Deserialize<MagdollitePaletteCycleDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.MagdollitePaletteCycleDocument>(CaseInsensitiveJson)) ??
             throw new InvalidDataException("Stock Magdollite palette JSON is null.");
         PaletteRgb5 original = document.Frames[1][0];
         // Exercise the room's production glow step. Forbid all bus reads: installed artwork must be sufficient on every tick.
@@ -60,8 +59,9 @@ internal static class EnemyTileArtworkMagdollitePaletteVerification
             member.SetSpawnParameter1(EnemyDefinitionId.Magdollite, part);
             member.SetSpawnParameter2(EnemyDefinitionId.Magdollite, 0);
             member.Bind(EnemyDefinitionId.Magdollite, member.KeptDefinition);
-            member.InitializeAsPlaced(RoomEnemyFrameFixtures.StandaloneSamus());
         }
+        // The room's population load sets up the three parts in order (#2554).
+        _ = enemies.LoadAuthoredPopulation();
         AssertEqual(PictureShading.Shaded(MagdolliteShades.Glow(MagdolliteGlowAnimations.Cycle[0])), enemies.MagdolliteBehavior.Glow,
             "a restarted Magdollite glow shows its first frame");
         Action step = enemies.MagdolliteBehavior.StepGlow;

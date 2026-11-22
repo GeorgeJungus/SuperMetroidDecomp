@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// Draygon battle music; he roars, holds as his encounter decides, and takes off. His lift-off ends the reveal.
 /// </summary>
 [RoomLifetime]
-internal sealed class RidleyReveal
+internal sealed partial class RidleyReveal
 {
     /// <summary>Samus's passage through a door, which holds his opening wait.</summary>
     private readonly DoorPassage _doorPassage;
@@ -33,49 +33,52 @@ internal sealed class RidleyReveal
     internal void Run<TState>(RoomEnemyPlace place, TState ridley, IRidleyRevealEncounter<TState> encounter)
         where TState : RidleyEncounterState
     {
-        switch (ridley.RevealPhase)
+        if (ridley.RevealPhase == RidleyRevealPhase.WaitForDoorTransition)
         {
-            case RidleyRevealPhase.WaitForDoorTransition:
-                // The wait holds even though enemy animations run during the fade.
-                if (_doorPassage.IsUnderWay)
-                    return;
-                ridley.RevealPhase = RidleyRevealPhase.InitialDelay;
-                ridley.PhaseTimer.LastFor(encounter.InitialDelayUpdates);
-                TickInitialDelay(ridley);
+            // The wait holds even though enemy animations run during the fade.
+            if (_doorPassage.IsUnderWay)
                 return;
-
-            case RidleyRevealPhase.InitialDelay:
-                TickInitialDelay(ridley);
-                return;
-
-            case RidleyRevealPhase.FadeInEyes:
-                TickEyeFadeIn(ridley);
-                return;
-
-            case RidleyRevealPhase.FadeInBody:
-                TickBodyFadeIn(place, ridley);
-                return;
-
-            case RidleyRevealPhase.WaitBeforeRoar:
-                if (ridley.PhaseTimer.StepRunsOut())
-                {
-                    RidleyFlight.StartAnimation(ridley.Flight, place, RidleyAnimations.OpeningRoar);
-                    encounter.BeginRoarHold(ridley);
-                    ridley.RevealPhase = RidleyRevealPhase.WaitBeforeLiftoff;
-                }
-                return;
-
-            case RidleyRevealPhase.WaitBeforeLiftoff:
-                if (encounter.TakesOff(place, ridley))
-                    TakeOff(place, ridley);
-                return;
-
-            case RidleyRevealPhase.TakingOff:
-                ridley.Flight.Velocity = PixelVelocity<RoomPixels>.Zero;
-                return;
-
-            default:
-                throw new InvalidDataException($"Undefined {nameof(RidleyRevealPhase)} {ridley.RevealPhase}.");
+            ridley.RevealPhase = RidleyRevealPhase.InitialDelay;
+            ridley.PhaseTimer.LastFor(encounter.InitialDelayUpdates);
+            TickInitialDelay(ridley);
+            return;
+        }
+        else if (ridley.RevealPhase == RidleyRevealPhase.InitialDelay)
+        {
+            TickInitialDelay(ridley);
+            return;
+        }
+        else if (ridley.RevealPhase == RidleyRevealPhase.FadeInEyes)
+        {
+            TickEyeFadeIn(ridley);
+            return;
+        }
+        else if (ridley.RevealPhase == RidleyRevealPhase.FadeInBody)
+        {
+            TickBodyFadeIn(place, ridley);
+            return;
+        }
+        else if (ridley.RevealPhase == RidleyRevealPhase.WaitBeforeRoar)
+        {
+            if (ridley.PhaseTimer.StepRunsOut())
+            {
+                RidleyFlight.StartAnimation(ridley.Flight, place, RidleyAnimations.OpeningRoar);
+                encounter.BeginRoarHold(ridley);
+                ridley.RevealPhase = RidleyRevealPhase.WaitBeforeLiftoff;
+            }
+            return;
+        }
+        else if (ridley.RevealPhase == RidleyRevealPhase.WaitBeforeLiftoff)
+        {
+            if (encounter.TakesOff(place, ridley))
+                TakeOff(place, ridley);
+            return;
+        }
+        else
+        {
+            // The remaining member, RidleyRevealPhase.TakingOff.
+            ridley.Flight.Velocity = PixelVelocity<RoomPixels>.Zero;
+            return;
         }
     }
 
@@ -92,7 +95,7 @@ internal sealed class RidleyReveal
     /// Plays Ridley's eye fade an update on each AI update (#2409): its shades, then its hold; on the update it rests,
     /// his body fade starts.
     /// </summary>
-    private static void TickEyeFadeIn(RidleyEncounterState ridley)
+    internal static void TickEyeFadeIn(RidleyEncounterState ridley)
     {
         // Each of the fade's first updates shows its next, lighter shade; its hold keeps the last, his own eye colours.
         if (ridley.EyeFade.StepToNewFrame() is { } image)
@@ -108,7 +111,7 @@ internal sealed class RidleyReveal
     /// Plays Ridley's body fade an update on each AI update (#2409), each shade for its hold from black to his own
     /// colours; as the final shade shows he stops ignoring Samus, waits before his opening roar, and the battle music starts.
     /// </summary>
-    private void TickBodyFadeIn(RoomEnemyPlace place, RidleyEncounterState ridley)
+    internal void TickBodyFadeIn(RoomEnemyPlace place, RidleyEncounterState ridley)
     {
         if (ridley.BodyFade.StepToNewFrame() is { } image)
             ridley.Colours.ShowBodyFade(image);

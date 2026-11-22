@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// a segment's end cue, or past the last segment, names no step of the animation and reads the outcome the import decoded
 /// for it (<see cref="SamusAnimationDelays.TryStepFor"/>).
 /// </summary>
-internal sealed class SamusPoseAnimation
+internal sealed partial class SamusPoseAnimation
 {
     /// <summary>The segments, in order.</summary>
     private readonly SamusAnimationSegment[] segments;
@@ -108,9 +108,16 @@ internal sealed class SamusPoseAnimation
     internal SamusPoseAnimationStep? TryStepAt(SamusAnimationFrame frame)
     {
         SamusAnimationSegment segment = Segment(Require(frame).Segment);
-        return frame.Frame < segment.Delays.Count ? new SamusAnimationDelay(segment.Delays[frame.Frame])
-            : frame.Frame == segment.CueFrame ? segment.End
-            : null;
+        if (TryDelayAt(frame) is { } delay)
+            return delay;
+        return frame.Frame == segment.CueFrame ? segment.End : null;
+    }
+
+    /// <summary>The delay <paramref name="frame"/> holds as one of its segment's delays, or null for a frame on or past its segment's end cue.</summary>
+    internal SamusAnimationDelay? TryDelayAt(SamusAnimationFrame frame)
+    {
+        SamusAnimationSegment segment = Segment(Require(frame).Segment);
+        return frame.Frame < segment.Delays.Count ? new SamusAnimationDelay(segment.Delays[frame.Frame]) : null;
     }
 
     /// <summary>

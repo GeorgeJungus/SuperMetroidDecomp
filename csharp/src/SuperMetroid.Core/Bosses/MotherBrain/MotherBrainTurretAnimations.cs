@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
-using Beat = SuperMetroid.Core.Animation.AnimationBeat<SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId, SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTurretCue>;
+using Beat = SuperMetroid.Core.Animation.AnimationBeat<SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId, SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTurretCue>.Unpaused;
 using D = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTurretDirection;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// The turrets' and bullets' typed animations (#641, #1600, #2011), each beat the installed
 /// <see cref="EnemyProjectileFrameId"/> it shows.
 /// </summary>
-internal static class MotherBrainTurretAnimations
+internal static partial class MotherBrainTurretAnimations
 {
     /// <summary>Every turret segment: each turret and bullet pose by direction, and the impact smoke.</summary>
     private static readonly MotherBrainTurretPose[] Poses =
@@ -50,7 +50,7 @@ internal static class MotherBrainTurretAnimations
     /// impact smoke stops flying and shows four eight-update puffs and a 32-update fade, room pictures drawn in
     /// their standard colours (#2260), then deletes itself.
     /// </summary>
-    internal static AnimationSegments<MotherBrainTurretPose, EnemyProjectileFrameId, MotherBrainTurretCue> Segments { get; } = new(
+    internal static UnpausedAnimationSegments<MotherBrainTurretPose, EnemyProjectileFrameId, MotherBrainTurretCue> Segments { get; } = new(
         new Dictionary<MotherBrainTurretPose, Beat[]>(
             TurretFrames.Select(facing => KeyValuePair.Create(MotherBrainTurretPose.Turret(facing.Key), new[] { Still(facing.Value) }))
                 .Concat(BulletFrames.Select(facing => KeyValuePair.Create(MotherBrainTurretPose.Bullet(facing.Key), new[] { Still(facing.Value) }))))

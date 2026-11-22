@@ -4,7 +4,7 @@ using GrabPolicy = SuperMetroid.Core.Bosses.Ridley.RidleySamusInteractionDefinit
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>Whether Ridley may grab Samus in her current movement, and how long she stays intangible after release.</summary>
-internal static class RidleyGrabs
+internal static partial class RidleyGrabs
 {
     /// <summary>Whether Ridley may grab Samus: every movement but those that make her immune to his grab.</summary>
     internal static bool CanGrab(SamusMovementType movement) => Policy(movement) != GrabPolicy.Immune;
@@ -15,9 +15,6 @@ internal static class RidleyGrabs
             ? RidleySamusInteractionDefinitions.MorphedReleaseIntangibilityFrames
             : RidleySamusInteractionDefinitions.OrdinaryReleaseIntangibilityFrames;
 
-    /// <summary>The policy of <paramref name="movement"/>; no pose selects any other value, so one fails loudly.</summary>
-    private static GrabPolicy Policy(SamusMovementType movement) =>
-        RidleySamusInteractionDefinitions.GrabPolicies.TryGetValue(movement, out GrabPolicy policy)
-            ? policy
-            : throw new InvalidOperationException($"Undefined SamusMovementType {movement}.");
+    /// <summary>The policy of <paramref name="movement"/>.</summary>
+    private static GrabPolicy Policy(SamusMovementType movement) => RidleySamusInteractionDefinitions.GrabPolicies[movement];
 }

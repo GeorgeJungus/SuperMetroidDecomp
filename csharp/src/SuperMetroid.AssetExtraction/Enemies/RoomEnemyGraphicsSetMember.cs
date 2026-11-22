@@ -13,7 +13,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// import composes and pre-colours each member's sheets as its graphics set loads it, in the sprite palette row the record
 /// loads the member's colours into, so a member names nothing else.
 /// </remarks>
-internal sealed record RoomEnemyGraphicsSetMember
+internal sealed partial record RoomEnemyGraphicsSetMember
 {
     /// <summary>The last sprite palette row a record loads colours into.</summary>
     private const int LastPaletteRow = 7;
@@ -42,7 +42,7 @@ internal sealed record RoomEnemyGraphicsSetMember
     internal int PaletteRow { get; }
 
     /// <summary>What the record loads: an enemy's artwork, or artwork for no enemy (#2560).</summary>
-    private RoomEnemyGraphicsSetSource Source { get; }
+    internal RoomEnemyGraphicsSetSource Source { get; }
 
     /// <summary>The member enemy; null for a record loading artwork for no enemy, which has none.</summary>
     internal EnemyDefinitionId? DefinitionId => Source is GraphicsSetEnemy enemy ? enemy.DefinitionId : null;
@@ -54,9 +54,8 @@ internal sealed record RoomEnemyGraphicsSetMember
     internal string Name => Source.Name;
 
     /// <summary>The bytes of the tile set the record uploads.</summary>
-    /// <exception cref="InvalidDataException">The import does not catalogue the record's tile set.</exception>
-    internal int TileByteCount => Source.TileByteCount ??
-        throw new InvalidDataException($"Graphics-set record {Name} names a tile set the import does not catalogue.");
+    /// <exception cref="ArgumentOutOfRangeException">The import does not catalogue the record's tile set.</exception>
+    internal int TileByteCount => Source.TileByteCount;
 
     /// <summary>The fixed staging block, 0 through 3, the record uploads its tiles to; null when they follow the previous record's.</summary>
     internal int? FixedBlock => Source.FixedBlock;

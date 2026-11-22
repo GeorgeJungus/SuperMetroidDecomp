@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Core.Samus.Poses.SamusPoseInputs;
 
@@ -9,7 +8,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// transitions share a list. Each list holds its own ordered chords and reads them itself (#2571), so no switch over
 /// list identities picks the chords a pose reads.
 /// </summary>
-internal sealed class SamusPoseInputList
+internal sealed partial class SamusPoseInputList
 {
     /// <summary>The list's name, for diagnostics.</summary>
     private readonly string _name;
@@ -311,11 +310,6 @@ internal sealed class SamusPoseInputList
     /// <param name="newlyPressed">The newly pressed actions the chords read.</param>
     internal SamusPoseInputMatch Match(GameplayAction held, GameplayAction newlyPressed) => _match(held, newlyPressed);
 
-    /// <summary>
-    /// The poses the list can select, found the first time it is asked about by reading the list under every held chord
-    /// its transitions read and every part of that chord newly pressed.
-    /// </summary>
-    internal FrozenSet<SamusPoseId> SelectableTargets => field ??= SamusPoseInputTransitions.Selectable(this);
 
     /// <summary>Names the list.</summary>
     public override string ToString() => _name;

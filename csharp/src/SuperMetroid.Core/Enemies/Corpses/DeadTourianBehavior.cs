@@ -8,8 +8,9 @@ namespace SuperMetroid.Core.Enemies.Corpses;
 
 /// <summary>The dead Tourian corpse species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DeadTourianBehavior : IEnemySpecies, IEnemySpawnFactory<CorpseSpawnSettings>
+internal sealed partial class DeadTourianBehavior : IEnemySpecies, IEnemySpawnFactory<CorpseSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. DeadTourianCorpseSpeciesDefinitions.Species.Keys];
 
@@ -37,7 +38,7 @@ internal sealed class DeadTourianBehavior : IEnemySpecies, IEnemySpawnFactory<Co
 
     /// <summary>The species whose corpse <paramref name="definitionId"/> places.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="definitionId"/> is not a Tourian corpse.</exception>
-    private static DeadTourianCorpseSpecies SpeciesOf(EnemyDefinitionId definitionId) =>
+    internal static DeadTourianCorpseSpecies SpeciesOf(EnemyDefinitionId definitionId) =>
         DeadTourianCorpseSpeciesDefinitions.Species.TryGetValue(definitionId, out DeadTourianCorpseSpecies species)
             ? species
             : throw new ArgumentOutOfRangeException(nameof(definitionId));
@@ -60,24 +61,23 @@ internal sealed class DeadTourianBehavior : IEnemySpecies, IEnemySpawnFactory<Co
         return state;
     }
 
+    /// <summary>What <see cref="RunDeadTourianCorpseMain"/> does for each <see cref="CorpsePhase"/> member, each member's own arm.</summary>
+    private IdentityTable<CorpsePhase, Action<RoomEnemyPlace, SamusState, DeadTourianCorpseEnemyState>> RunDeadTourianCorpseMainForDeadTourianCorpsePhase => field ??= new(new Dictionary<CorpsePhase, Action<RoomEnemyPlace, SamusState, DeadTourianCorpseEnemyState>>
+    {
+        [CorpsePhase.Waiting] = WaitToRot,
+        [CorpsePhase.PreRotDelay] = WaitToRot,
+        [CorpsePhase.Rotting] = (place, samus, state) => RunDeadTourianCorpseRotting(place, state),
+        [CorpsePhase.Finished] = (place, samus, state) => { },
+    });
+
+    /// <summary>Waits for Samus's touch and then the delay before the corpse rots.</summary>
+    private static void WaitToRot(RoomEnemyPlace place, SamusState samus, DeadTourianCorpseEnemyState state) =>
+        state.Phase = CorpseRotWait.Step(state.Phase, place, samus, state.PreRotDelay);
+
     /// <summary>Runs the shared corpse behaviour: Samus touching it starts its wait before rotting (<see cref="CorpseRotScheduleDefinitions.PreRotDelayUpdates"/>), then the corpse rots until its last row has fallen.</summary>
     private void RunDeadTourianCorpseMain(RoomEnemyPlace place, DeadTourianCorpseEnemyState state, SamusState samus)
     {
-        switch (state.Phase)
-        {
-            case CorpsePhase.Waiting:
-            case CorpsePhase.PreRotDelay:
-                state.Phase = CorpseRotWait.Step(state.Phase, place, samus, state.PreRotDelay);
-                return;
-            case CorpsePhase.Rotting:
-                RunDeadTourianCorpseRotting(place, state);
-                return;
-            case CorpsePhase.Finished:
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Dead Tourian enemy in place {place.Ordinal} has no behaviour for phase {state.Phase}.");
-        }
+        RunDeadTourianCorpseMainForDeadTourianCorpsePhase[state.Phase](place, samus, state);
     }
 
     /// <summary>Touch and shot reactions for these three corpse-only actors are identical.</summary>
@@ -89,7 +89,7 @@ internal sealed class DeadTourianBehavior : IEnemySpecies, IEnemySpawnFactory<Co
     }
 
     /// <summary>Power-bomb reactions reject actors whose decomposition already made them intangible.</summary>
-    private static void ResolveDeadTourianCorpsePowerBomb(RoomEnemyPlace place, DeadTourianCorpseEnemyState deadTourianCorpseEnemyState)
+    internal static void ResolveDeadTourianCorpsePowerBomb(RoomEnemyPlace place, DeadTourianCorpseEnemyState deadTourianCorpseEnemyState)
     {
         if (!place.Contact.HasAny(EnemyContact.IgnoresSamus))
             TriggerDeadTourianCorpseRotting(place, deadTourianCorpseEnemyState);
@@ -138,24 +138,19 @@ internal sealed class DeadTourianBehavior : IEnemySpecies, IEnemySpawnFactory<Co
     }
 
     /// <summary>The power-bomb response, which ignores corpses already marked decomposed.</summary>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyPowerBombReaction DeadTourianPowerBombReaction(DeadTourianCorpseEnemyState state) => new()
+    /// <param name="startsRot">The corpse's own method starting its rot.</param>
+    internal static EnemyPowerBombReaction DeadTourianPowerBombReaction(EnemyPowerBombStage startsRot) => new()
     {
-        ReplacesCommon = c => ResolveDeadTourianCorpsePowerBomb(c.Enemy, state),
+        ReplacesCommon = startsRot,
     };
 
     /// <summary>Shot handling that marks the shot's hit and starts decomposition without health damage.</summary>
     /// <remarks>A shot makes the corpse keep updating off screen and lets Samus pass through it, and starts its rot; it
     /// deals no damage and makes no impact.</remarks>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyShotReaction DeadTourianShotReaction(DeadTourianCorpseEnemyState state) => new()
+    /// <param name="marksShotAndRots">The corpse's own method marking the shot and starting its rot.</param>
+    internal static EnemyShotReaction DeadTourianShotReaction(EnemyShotStage marksShotAndRots) => new()
     {
-        BeforeSuperMissileQuake = (in EnemyShotContext c) =>
-        {
-            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
-            TriggerDeadTourianCorpseRotting(c.Enemy, state);
-            return true;
-        },
+        BeforeSuperMissileQuake = marksShotAndRots,
     };
 
     /// <summary>Starts decomposition on physical contact without applying ordinary enemy contact damage.</summary>

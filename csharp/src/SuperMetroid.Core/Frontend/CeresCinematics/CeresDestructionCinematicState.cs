@@ -24,7 +24,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics;
 /// same gameplay room.
 /// </remarks>
 [RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
-internal sealed class CeresDestructionCinematicState : IFrontendScreen, IComposedFrontendScene<LayeredScene>
+internal sealed partial class CeresDestructionCinematicState : IFrontendScreen, IComposedFrontendScene<LayeredScene>
 {
     /// <inheritdoc/>
     void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork)
@@ -40,7 +40,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
 
     /// <summary>Binds the installed sprite sheets the scene's actors draw from.</summary>
     [MemberNotNull(nameof(spriteSheets))]
-    private void BindSpriteSheets(InstalledSpriteSheets sheets)
+    internal void BindSpriteSheets(InstalledSpriteSheets sheets)
     {
         spriteSheets = Ensure.NotNull(sheets);
     }
@@ -48,9 +48,9 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// <summary>Shared queue for Ceres music and the final station blast sound.</summary>
     private readonly AudioQueues audio;
     /// <summary>What the scene shows behind and among its actors (#2541), which the scene moves on from one stage to the next.</summary>
-    private CeresDestructionView View { get; set; }
+    internal CeresDestructionView View { get; set; }
     /// <summary>Whether the Zebes reveal's pictures and planet show in place of the station's (#1467).</summary>
-    private bool ZebesRevealed => CeresDestructionViewDefinitions.ShowingZebes.Contains(View);
+    internal bool ZebesRevealed => CeresDestructionViewDefinitions.ShowingZebes.Contains(View);
     /// <summary>
     /// The colour the scene shows behind every layer (#1512): black until the scene loads the flight's colours, then the
     /// installed flight's backdrop, which the engine flicker never recolours.
@@ -59,7 +59,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// <summary>The live actors' sprites, drawn from the scene's current sheet (#1358).</summary>
     internal readonly ScreenSprites screenSprites;
     /// <summary>The installed backdrops and actor placements, bound when the game is bound to its installed content (#1616).</summary>
-    private IntroCinematicArtwork Artwork { get; set; }
+    internal IntroCinematicArtwork Artwork { get; set; }
     /// <summary>The installed sprite sheets the Ceres and Zebes actors draw from; artwork, never saved.</summary>
     private InstalledSpriteSheets spriteSheets;
 
@@ -73,12 +73,12 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// The live actors over Ceres in the order they spawned (#2489): the persistent asteroids and vortex, then the blasts.
     /// They update from the last to the first.
     /// </summary>
-    private readonly List<CeresSceneActor> ceresActors = [];
+    internal readonly List<CeresSceneActor> ceresActors = [];
     /// <summary>
     /// The live Zebes reveal actors that slide away, in the order they spawned (#2489): the planet and the star field's
     /// quarters. They spawn before the captions and update after them, from the last to the first.
     /// </summary>
-    private readonly List<ZebesRevealSlider> revealSliders = [];
+    internal readonly List<ZebesRevealSlider> revealSliders = [];
     /// <summary>
     /// The live Zebes reveal captions in the order they spawned (#2489): the title, then the Japanese subtitle it spawns.
     /// They spawn after the sliding actors, so they update first, from the last to the first, and draw after them.
@@ -103,7 +103,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// The scene's colour effects (#1733): none before the station is set up; from its setup the station's navigation
     /// lights; once the Zebes reveal's setup clears them, the gunship engine's flicker and the PLANET ZEBES caption's fades.
     /// </summary>
-    private ColourEffectSystem ColourEffects { get; set; } = ColourEffectSystem.ForScreen();
+    internal ColourEffectSystem ColourEffects { get; set; } = ColourEffectSystem.ForScreen();
     /// <summary>
     /// The Japanese subtitle the title's cue has just spawned, which runs on the same update, after the title, before it
     /// joins the reveal's actors.
@@ -113,7 +113,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     private readonly TextLanguage language;
 
     /// <summary>The camera offset applied to the turning-floor Ceres or Zebes scene.</summary>
-    private FixedVector<FloorPixels> FloorScroll { get; set; } = new(
+    internal FixedVector<FloorPixels> FloorScroll { get; set; } = new(
         SignedSixteenSixteen.FromWholePixels(CeresDestructionSceneDefinitions.Places.CeresInitialFloorScrollX),
         SignedSixteenSixteen.FromWholePixels(CeresDestructionSceneDefinitions.Places.CeresAndFlightFloorScrollY));
     /// <summary>
@@ -121,7 +121,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// <see cref="CeresDestructionSceneDefinitions.Motion.FarZebesZoomLimit"/> plus one fast step, and the only decrease
     /// is guarded by the minimum-zoom test, so it never falls below zero.
     /// </summary>
-    private FloorZoom Zoom { get; set; } = FloorZoom.OwnSize;
+    internal FloorZoom Zoom { get; set; } = FloorZoom.OwnSize;
     /// <summary>How far the scene has turned its floor clockwise.</summary>
     private RotationAngle angle;
     /// <summary>The screen's brightness, black at first, and its slow fades, one level at each fade step.</summary>
@@ -150,7 +150,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// </summary>
     private int cinematicFrameCounter;
     /// <summary>The route when the escape timer expires while Samus remains aboard Ceres.</summary>
-    private bool WithSamus => Outcome == CeresDestructionOutcome.SamusAboard;
+    internal bool WithSamus => Outcome == CeresDestructionOutcome.SamusAboard;
 
     /// <summary>How Ceres's destruction ends: with Samus aboard her gunship, or after she escaped (#2560).</summary>
     private CeresDestructionOutcome Outcome { get; }
@@ -202,7 +202,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// before the later engine-flicker colour effect starts, as the scene reloads the
     /// flight's colours only until then (#1512).
     /// </summary>
-    private void BindArtwork(IntroCinematicArtwork value)
+    internal void BindArtwork(IntroCinematicArtwork value)
     {
         Artwork = Ensure.NotNull(value);
         if (CeresDestructionPhaseGroups.ThroughFlightToZebesStart.Contains(Phase))
@@ -210,7 +210,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     }
 
     /// <summary>Current phase, including the alternate game-over route.</summary>
-    public CeresDestructionPhase Phase { get; private set; } = CeresDestructionPhase.WaitForMusicQueue;
+    public CeresDestructionPhase Phase { get; internal set; } = CeresDestructionPhase.WaitForMusicQueue;
 
     /// <summary>True after the completion star leaves the Zebes screen or the terminal route ends.</summary>
     public bool Finished => Phase == CeresDestructionPhase.Finished;
@@ -570,30 +570,31 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
         }
     }
 
+    /// <summary>What <see cref="HandleExplosionSpawnerCue"/> does for each <see cref="CeresExplosionSpawnerCue"/> member, each member's own arm.</summary>
+    private IdentityTable<CeresExplosionSpawnerCue, Action> HandleExplosionSpawnerCueForCeresExplosionSpawnerCue => field ??= new(new Dictionary<CeresExplosionSpawnerCue, Action>
+    {
+        [CeresExplosionSpawnerCue.SpawnInitialWave] = () =>
+        {
+            foreach (CeresExplosionPlacement blast in CeresExplosionDefinitions.InitialWave)
+                SpawnCeresExplosion(CeresExplosionDefinitions.InitialActor, blast);
+        },
+        [CeresExplosionSpawnerCue.SpawnRepeatingBlast] = () =>
+        {
+            // Each play of the spawner's repeating blast spawns one at the next of their places.
+            SpawnCeresExplosion(CeresExplosionDefinitions.RepeatingActor, new CeresExplosionPlacement(
+                repeatingBlastPlacesLeft.Dequeue(), CeresExplosionDefinitions.RepeatingBlastDelayFrames));
+        },
+        [CeresExplosionSpawnerCue.SpawnFinalWave] = () =>
+        {
+            foreach (CeresExplosionPlacement blast in CeresExplosionDefinitions.FinalWave)
+                SpawnCeresExplosion(CeresExplosionDefinitions.FinalWaveActor, blast);
+        },
+    });
+
     /// <summary>Spawns the waves of blasts the explosion spawner's animation cues (#2489).</summary>
     private void HandleExplosionSpawnerCue(CeresExplosionSpawnerCue cue)
     {
-        switch (cue)
-        {
-            case CeresExplosionSpawnerCue.SpawnInitialWave:
-                foreach (CeresExplosionPlacement blast in CeresExplosionDefinitions.InitialWave)
-                    SpawnCeresExplosion(CeresExplosionDefinitions.InitialActor, blast);
-                return;
-
-            case CeresExplosionSpawnerCue.SpawnRepeatingBlast:
-                // Each play of the spawner's repeating blast spawns one at the next of their places.
-                SpawnCeresExplosion(CeresExplosionDefinitions.RepeatingActor, new CeresExplosionPlacement(
-                    repeatingBlastPlacesLeft.Dequeue(), CeresExplosionDefinitions.RepeatingBlastDelayFrames));
-                return;
-
-            case CeresExplosionSpawnerCue.SpawnFinalWave:
-                foreach (CeresExplosionPlacement blast in CeresExplosionDefinitions.FinalWave)
-                    SpawnCeresExplosion(CeresExplosionDefinitions.FinalWaveActor, blast);
-                return;
-
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(CeresExplosionSpawnerCue)} {cue}.");
-        }
+        HandleExplosionSpawnerCueForCeresExplosionSpawnerCue[cue]();
     }
 
     /// <summary>
@@ -694,41 +695,42 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
         }
     }
 
+    /// <summary>What <see cref="HandleZebesCue"/> does for each <see cref="CeresCue"/> member, each member's own arm.</summary>
+    private IdentityTable<CeresCue, Action> HandleZebesCueForCeresCue => field ??= new(new Dictionary<CeresCue, Action>
+    {
+        [CeresCue.FadeInZebesTitle] = () =>
+        {
+            // The caption starts fading in from black as it first shows (#1733).
+            ColourEffects.StartScreen(CeresDestructionSceneDefinitions.ZebesTextFadeIn);
+        },
+        [CeresCue.FadeOutZebesTitle] = () =>
+        {
+            // The caption fades out to black as its hold ends, and stays black (#1733).
+            ColourEffects.StartScreen(CeresDestructionSceneDefinitions.ZebesTextFadeOut);
+        },
+        [CeresCue.SpawnJapaneseTitleIfNeeded] = () =>
+        {
+            // With Japanese text the title spawns its Japanese subtitle as its first hold ends (#1733).
+            if (language == TextLanguage.Japanese)
+                spawnedSubtitle = new ZebesRevealCaption(CreateZebesSprite(ZebesRevealActorRole.JapaneseSubtitle,
+                    CeresDestructionActors.ZebesActor(ZebesRevealActorRole.JapaneseSubtitle)));
+        },
+        [CeresCue.StartFlyingToZebes] = () =>
+        {
+            // The title actor, not a separate timer, publishes the camera flight exactly
+            // where its animation reaches the flight step.
+            FloorScroll = new(FloorScroll.X.WithWholePixels(CeresDestructionSceneDefinitions.Motion.FloorExitX),
+                FloorScroll.Y.WithWholePixels(CeresDestructionSceneDefinitions.Places.CeresAndFlightFloorScrollY));
+            angle = CeresDestructionSceneDefinitions.Motion.ApproachAngle;
+            Zoom = CeresDestructionSceneDefinitions.Motion.MinimumZoom;
+            Phase = CeresDestructionPhase.FlyingTowardZebes;
+        },
+    });
+
     /// <summary>Lets the title actor start the camera flight at its authored cue boundary.</summary>
     private void HandleZebesCue(CeresCue cue)
     {
-        switch (cue)
-        {
-            case CeresCue.FadeInZebesTitle:
-                // The caption starts fading in from black as it first shows (#1733).
-                ColourEffects.StartScreen(CeresDestructionSceneDefinitions.ZebesTextFadeIn);
-                return;
-
-            case CeresCue.FadeOutZebesTitle:
-                // The caption fades out to black as its hold ends, and stays black (#1733).
-                ColourEffects.StartScreen(CeresDestructionSceneDefinitions.ZebesTextFadeOut);
-                return;
-
-            case CeresCue.SpawnJapaneseTitleIfNeeded:
-                // With Japanese text the title spawns its Japanese subtitle as its first hold ends (#1733).
-                if (language == TextLanguage.Japanese)
-                    spawnedSubtitle = new ZebesRevealCaption(CreateZebesSprite(ZebesRevealActorRole.JapaneseSubtitle,
-                        CeresDestructionActors.ZebesActor(ZebesRevealActorRole.JapaneseSubtitle)));
-                return;
-
-            case CeresCue.StartFlyingToZebes:
-                // The title actor, not a separate timer, publishes the camera flight exactly
-                // where its animation reaches the flight step.
-                FloorScroll = new(FloorScroll.X.WithWholePixels(CeresDestructionSceneDefinitions.Motion.FloorExitX),
-                    FloorScroll.Y.WithWholePixels(CeresDestructionSceneDefinitions.Places.CeresAndFlightFloorScrollY));
-                angle = CeresDestructionSceneDefinitions.Motion.ApproachAngle;
-                Zoom = CeresDestructionSceneDefinitions.Motion.MinimumZoom;
-                Phase = CeresDestructionPhase.FlyingTowardZebes;
-                return;
-
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(CeresCue)} {cue}.");
-        }
+        HandleZebesCueForCeresCue[cue]();
     }
 
 
@@ -785,7 +787,7 @@ internal sealed class CeresDestructionCinematicState : IFrontendScreen, ICompose
     /// effects shows, the station's navigation lights over Ceres and the gunship engine's flicker on the approach to Zebes,
     /// or the floor's standard colours while no effect has shown one.
     /// </summary>
-    private PictureShading FloorShading
+    internal PictureShading FloorShading
     {
         get
         {

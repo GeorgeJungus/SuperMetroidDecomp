@@ -1,6 +1,5 @@
-using SuperMetroid.Core.Samus.Drawing;
+using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
@@ -13,17 +12,17 @@ namespace SuperMetroid.Core.Frontend.Intro;
 /// Setup and first actor phase of the SR388 baby-Metroid discovery scene.
 /// </summary>
 [RoomScopeBoundary("A cinematic scene that owns its own level for the scene's lifetime; no gameplay room is loaded.")]
-internal sealed class IntroBabyDiscoveryState
+internal sealed partial class IntroBabyDiscoveryState
 {
 
     /// <summary>Receives the egg-hatch and baby-cry sound requests.</summary>
     private readonly AudioQueues audio;
     /// <summary>Feeds the scripted pose and movement input to Samus.</summary>
-    private readonly DemoInputState demo = new();
+    internal readonly DemoInputState demo = new();
     /// <summary>What the scripted input watches for before its next step.</summary>
     internal IntroBabyDiscoveryDemoPhase DemoPhase { get; private set; } = IntroBabyDiscoveryDemoPhase.RunningLeft;
     /// <summary>Particles emitted when the egg begins hatching.</summary>
-    private readonly List<IntroEggParticle> eggParticles = [];
+    internal readonly List<IntroEggParticle> eggParticles = [];
     /// <summary>Drops emitted as the baby rises past the hatch row.</summary>
     private readonly List<IntroEggSlimeDrop> slimeDrops = [];
     /// <summary>The session's random number generator, which the demo's Samus animation draws from.</summary>
@@ -31,7 +30,7 @@ internal sealed class IntroBabyDiscoveryState
     /// <summary>The installed steps the egg's shell fragments fall by past their gravity curve.</summary>
     private readonly ShellFragmentFallPastCurve shellFallPastCurve;
     /// <summary>The egg actor whose animation controls the hatch sequence.</summary>
-    private readonly CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> egg;
+    internal readonly CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> egg;
     /// <summary>What the egg waits for: Samus's approach, then nothing while it hatches, then the cross-fade back to the narration.</summary>
     private MetroidEggBehavior eggBehavior = MetroidEggBehavior.WaitsForSamus;
     /// <summary>
@@ -42,7 +41,7 @@ internal sealed class IntroBabyDiscoveryState
     /// <summary>How the confused baby moves: waiting for the hatch, rising out of the egg, idling, then dancing.</summary>
     private ConfusedBabyMotion babyMotion = ConfusedBabyMotion.WaitingForHatch;
     /// <summary>The baby actor that waits for the egg's completed frame before moving.</summary>
-    private readonly CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> confusedBaby;
+    internal readonly CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> confusedBaby;
 
     /// <summary>Sets up the scene's Samus state, partial room collision map, actors, and demo input list.</summary>
     /// <param name="random">The session's random number generator, which the demo's Samus animation draws from.</param>
@@ -62,18 +61,17 @@ internal sealed class IntroBabyDiscoveryState
 
         // Scene setup reuses Samus's state, including transition history: the intro carries the flashback's Samus forward.
         Samus = Ensure.NotNull(existingSamus);
-        Samus.Pose = SamusPoseId.FacingLeftNormalPose;
         Samus.Position = Samus.Position.WithWhole(IntroBabyDiscoveryDefinitions.SamusStart);
         Samus.SelectedHudItem = HudItem.Beam;
-        SamusPoseMetadata.RefreshCollisionRadii(Samus);
         // The flashback leaves Samus standing facing left already, so her animation
         // keeps running rather than restarting.
-        SamusPresentation.SetAnimationFrameIfPoseChanged(Samus);
+        Samus.ChangePoseRestartingIfChanged(SamusPoseId.FacingLeftNormalPose);
+        SamusPoseMetadata.RefreshCollisionRadii(Samus);
         Samus.CommitPoseHistory();
 
         // The discovery room's authored terrain fills its upper rows (IntroBabyDiscoveryCollisionDefinitions).
         // The rows below are empty, and no block has a behaviour.
-        Level = CreateLevel();
+        Terrain = CreateTerrain();
 
         demo.Clear();
         demo.Enable();
@@ -84,7 +82,7 @@ internal sealed class IntroBabyDiscoveryState
     public SamusState Samus { get; }
 
     /// <summary>The discovery room's collision: its two authored strips and air elsewhere.</summary>
-    private RoomLevelData Level { get; }
+    private PlainTerrain Terrain { get; }
 
     /// <summary>Signals the outer cinematic owner to start the next page's colour transition.</summary>
     /// <remarks>
@@ -119,7 +117,7 @@ internal sealed class IntroBabyDiscoveryState
             // input phase, ahead of her pose input and movement.
             if (demo.IsPlaying)
                 CheckDemoPhase(crossfadeFinishing);
-            demo.Step(HandleDemoCue);
+            demo.Step();
             // The input phase ends by resetting the movement and pose-change state,
             // before this update's movement records new distances.
             SamusAerialPoseTransitions.DropTransitionShot(Samus);
@@ -133,8 +131,7 @@ internal sealed class IntroBabyDiscoveryState
                 // before input/movement, rather than requiring pose setters to publish early.
                 SamusPoseMetadata.RefreshCollisionRadii(Samus);
                 IntroSamusDemoMovement.StepGroundedLeft(
-
-                    Level,
+                    Terrain,
                     Samus,
                     demo.Held,
                     demo.NewlyPressed,
@@ -188,115 +185,108 @@ internal sealed class IntroBabyDiscoveryState
             slimeDrop.Draw(screenSprites, eggEffectArt);
     }
 
+    /// <summary>What <see cref="CheckDemoPhase"/> does for each <see cref="IntroBabyDiscoveryDemoPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<IntroBabyDiscoveryDemoPhase, Action<bool>> CheckDemoPhaseForIntroBabyDiscoveryDemoPhase => field ??= new(new Dictionary<IntroBabyDiscoveryDemoPhase, Action<bool>>
+    {
+        [IntroBabyDiscoveryDemoPhase.RunningLeft] = crossfadeFinishing =>
+        {
+            if (Samus.Position.X.Whole < IntroBabyDiscoveryDefinitions.DemoRunStopX)
+            {
+                DemoPhase = IntroBabyDiscoveryDemoPhase.StoppedAndLooking;
+                demo.Load(DemoInputRecordingId.IntroBabyDiscoveryStopAndLook);
+            }
+        },
+        [IntroBabyDiscoveryDemoPhase.StoppedAndLooking] = crossfadeFinishing =>
+        {
+            if (crossfadeFinishing)
+            {
+                DemoPhase = IntroBabyDiscoveryDemoPhase.Ending;
+                demo.Load(DemoSignallingRecordingId.IntroBabyDiscoveryEnd, HandleDemoCue);
+            }
+        },
+        [IntroBabyDiscoveryDemoPhase.Ending] = crossfadeFinishing => { },
+    });
+
     /// <summary>
     /// Moves the scripted input from running to stopping and looking once Samus passes her scripted place, and from
     /// looking to its ending once the crossfade finishes. Runs before the input's step, in the same step.
     /// </summary>
     private void CheckDemoPhase(bool crossfadeFinishing)
     {
-        switch (DemoPhase)
-        {
-            case IntroBabyDiscoveryDemoPhase.RunningLeft:
-                if (Samus.Position.X.Whole < IntroBabyDiscoveryDefinitions.DemoRunStopX)
-                {
-                    DemoPhase = IntroBabyDiscoveryDemoPhase.StoppedAndLooking;
-                    demo.Load(DemoInputRecordingId.IntroBabyDiscoveryStopAndLook);
-                }
-                return;
-
-            case IntroBabyDiscoveryDemoPhase.StoppedAndLooking:
-                if (crossfadeFinishing)
-                {
-                    DemoPhase = IntroBabyDiscoveryDemoPhase.Ending;
-                    demo.Load(DemoInputRecordingId.IntroBabyDiscoveryEnd);
-                }
-                return;
-
-            case IntroBabyDiscoveryDemoPhase.Ending:
-                return;
-
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(IntroBabyDiscoveryDemoPhase)} {DemoPhase}.");
-        }
+        CheckDemoPhaseForIntroBabyDiscoveryDemoPhase[DemoPhase](crossfadeFinishing);
     }
 
     /// <summary>Runs the discovery demo recording's end cue, disabling input and both phases of Samus's frame for the frames that follow.</summary>
-    private void HandleDemoCue(DemoInputCue cue)
+    /// <remarks>The discovery demo's end recording runs it as its signal (<see cref="DemoInputCue.EndIntroBabyDiscovery"/>).</remarks>
+    private void HandleDemoCue()
     {
-        if (cue != DemoInputCue.EndIntroBabyDiscovery)
-            throw new InvalidOperationException($"The Baby-discovery demo handles no {cue} cue.");
-
         // The scene's end stops Samus moving and animating for the rest of the scene and stops the demo's input.
         demo.Disable();
         Samus.Control.LockOutPlayer();
         samusUpdateStopped = true;
     }
 
+    /// <summary>What <see cref="HandleEggCue"/> does for each <see cref="IntroDiscoveryCue"/> member, each member's own arm.</summary>
+    private IdentityTable<IntroDiscoveryCue, Action> HandleEggCueForIntroDiscoveryCue => field ??= new(new Dictionary<IntroDiscoveryCue, Action>
+    {
+        [IntroDiscoveryCue.SpawnShellPieces] = () =>
+        {
+            eggShellBurst = true;
+            // The six pieces of the shell spawn in their spawn order, which is the order they update and draw in.
+            foreach (IntroEggShellFragment fragment in IntroEggEffectDefinitions.ShellFragments)
+                eggParticles.Add(new IntroEggParticle(fragment, shellFallPastCurve));
+            audio.QueueSound(
+                IntroCinematicDefinitions.Sounds.EggHatch,
+                priority: IntroCinematicDefinitions.Sounds.SoundPriority);
+        },
+        [IntroDiscoveryCue.StartNextPage] = () =>
+        {
+            // This cue switches the outer cinematic phase to the narration page after the discovery. The state
+            // owner performs the colour transition; the actor merely reports the request.
+            NextPageRequested = true;
+        },
+        [IntroDiscoveryCue.DeleteEggAfterCrossFade] = () =>
+        {
+            // Page three's cross-fade deletes the egg once it ends.
+            eggBehavior = MetroidEggBehavior.WaitsForCrossFadeEnd;
+        },
+    });
+
     /// <summary>Spawns hatch particles or requests the page-three transition from the egg's animation.</summary>
     private void HandleEggCue(IntroDiscoveryCue cue)
     {
-        switch (cue)
-        {
-            case IntroDiscoveryCue.SpawnShellPieces:
-                eggShellBurst = true;
-                // The six pieces of the shell spawn in their spawn order, which is the order they update and draw in.
-                foreach (IntroEggShellFragment fragment in IntroEggEffectDefinitions.ShellFragments)
-                    eggParticles.Add(new IntroEggParticle(fragment, shellFallPastCurve));
-                audio.QueueSound(
-                    IntroCinematicDefinitions.Sounds.EggHatch,
-                    priority: IntroCinematicDefinitions.Sounds.SoundPriority);
-                return;
-
-            case IntroDiscoveryCue.StartNextPage:
-                // This cue switches the outer cinematic phase to the narration page after the discovery. The state
-                // owner performs the colour transition; the actor merely reports the request.
-                NextPageRequested = true;
-                return;
-
-            case IntroDiscoveryCue.DeleteEggAfterCrossFade:
-                // Page three's cross-fade deletes the egg once it ends.
-                eggBehavior = MetroidEggBehavior.WaitsForCrossFadeEnd;
-                return;
-
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(IntroDiscoveryCue)} {cue}.");
-        }
+        HandleEggCueForIntroDiscoveryCue[cue]();
     }
+
+    /// <summary>What <see cref="StepConfusedBaby"/> does for each <see cref="ConfusedBabyMotion"/> member, each member's own arm.</summary>
+    private IdentityTable<ConfusedBabyMotion, Action<bool>> StepConfusedBabyForConfusedBabyMotion => field ??= new(new Dictionary<ConfusedBabyMotion, Action<bool>>
+    {
+        [ConfusedBabyMotion.WaitingForHatch] = crossfadeFinishing =>
+        {
+            // The confused baby starts rising on the update the egg's shell bursts, after this update's egg step.
+            if (eggShellBurst)
+            {
+                babyMotion = ConfusedBabyMotion.Rising;
+                BabyVelocity = BabyVelocity.WithY(default);
+            }
+        },
+        [ConfusedBabyMotion.Rising] = crossfadeFinishing => StepHatchedBaby(),
+        [ConfusedBabyMotion.Idling] = crossfadeFinishing =>
+        {
+            if (BabyIdleTimer.Step())
+            {
+                babyMotion = ConfusedBabyMotion.Dancing;
+                BabyVelocity = BabyVelocity.WithY(default);
+                BabyCryingDance = UpdateCountdown.Lasting(IntroBabyDiscoveryDefinitions.CryingDanceUpdates);
+            }
+        },
+        [ConfusedBabyMotion.Dancing] = crossfadeFinishing => StepDancingBaby(crossfadeFinishing),
+    });
 
     /// <summary>Advances the baby from hatch wait through rise, idle, and crossfade dance phases.</summary>
     private void StepConfusedBaby(bool crossfadeFinishing)
     {
-        switch (babyMotion)
-        {
-            case ConfusedBabyMotion.WaitingForHatch:
-                // The confused baby starts rising on the update the egg's shell bursts, after this update's egg step.
-                if (eggShellBurst)
-                {
-                    babyMotion = ConfusedBabyMotion.Rising;
-                    BabyVelocity = BabyVelocity.WithY(default);
-                }
-                return;
-
-            case ConfusedBabyMotion.Rising:
-                StepHatchedBaby();
-                return;
-
-            case ConfusedBabyMotion.Idling:
-                if (BabyIdleTimer.Step())
-                {
-                    babyMotion = ConfusedBabyMotion.Dancing;
-                    BabyVelocity = BabyVelocity.WithY(default);
-                    BabyCryingDance = UpdateCountdown.Lasting(IntroBabyDiscoveryDefinitions.CryingDanceUpdates);
-                }
-                return;
-
-            case ConfusedBabyMotion.Dancing:
-                StepDancingBaby(crossfadeFinishing);
-                return;
-
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(ConfusedBabyMotion)} {babyMotion}.");
-        }
+        StepConfusedBabyForConfusedBabyMotion[babyMotion](crossfadeFinishing);
     }
 
     /// <summary>The velocity of the baby's rise and two-axis dance.</summary>
@@ -410,8 +400,8 @@ internal sealed class IntroBabyDiscoveryState
     private static CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> CreateActor(IntroBabyActorDefinition definition) =>
         new(definition.Position, IntroShades.Drawn(definition.Colouring), IntroBabyAnimations.Discovery, definition.Animation);
 
-    /// <summary>Creates the discovery room: collision only, which the scene's own pictures show.</summary>
-    private static RoomLevelData CreateLevel() => RoomLevelData.CollisionOnly(
+    /// <summary>Creates the discovery room: a plain terrain, which the scene's own pictures show.</summary>
+    private static PlainTerrain CreateTerrain() => new(
         new Extent16<RoomBlocks>(IntroBabyDiscoveryCollisionDefinitions.Columns, IntroBabyDiscoveryCollisionDefinitions.RoomRows),
         IntroBabyDiscoveryCollision.CreateCollision());
 }

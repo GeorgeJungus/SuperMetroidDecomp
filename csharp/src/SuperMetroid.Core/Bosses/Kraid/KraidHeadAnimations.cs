@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 /// growth resumes the roar on one of its poses so (#2399). Collision takes its mouth shapes from the step the head has just
 /// passed (<see cref="KraidMouthTrailsHead"/>), growth chooses where the roar resumes by the step the head shows next.
 /// </summary>
-internal static class KraidHeadAnimations
+internal static partial class KraidHeadAnimations
 {
     /// <summary>How long each of the attack roar's opening and closing poses lasts, in updates.</summary>
     private const int RoarPoseDuration = 10;
@@ -68,7 +68,7 @@ internal static class KraidHeadAnimations
     });
 
     /// <summary>Each head animation, by the segment it starts at: its segments played once each, then a hold on its last pose.</summary>
-    private static Dictionary<KraidHeadSegment, Animation<KraidHeadSegment>> StartingAt { get; } = new Dictionary<KraidHeadSegment, Animation<KraidHeadSegment>>
+    internal static Dictionary<KraidHeadSegment, Animation<KraidHeadSegment>> StartingAt { get; } = new Dictionary<KraidHeadSegment, Animation<KraidHeadSegment>>
     {
         [P.Roar] = new([Segments.Whole(P.Roar), Segments.Whole(P.RoarOpenHold), Segments.Whole(P.RoarClosing)], AnimationEnd.Holds),
         [P.EyeGlow] = new([Segments.Whole(P.EyeGlow)], AnimationEnd.Holds),
@@ -76,7 +76,7 @@ internal static class KraidHeadAnimations
     };
 
     /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
-    private static Animation<KraidHeadSegment> StartingWith(KraidHeadSegment segment) => StartingAt[segment];
+    internal static Animation<KraidHeadSegment> StartingWith(KraidHeadSegment segment) => StartingAt[segment];
 
     /// <summary>
     /// The head starting the animation that starts at <paramref name="animation"/>, as his fight and death install it: it
@@ -99,23 +99,33 @@ internal static class KraidHeadAnimations
     /// The head entering the pose <paramref name="before"/> stands before, without showing it: the play stands just past
     /// the pose, which holds for its duration.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The play reaches a cry or the animation's end before a pose.</exception>
+    /// <remarks>A play at rest enters no pose, so the head holds what it shows for no update.</remarks>
+    /// <exception cref="InvalidOperationException">The play reaches a cry before a pose.</exception>
     private static KraidHeadEntry Entering(AnimationPlayback<KraidHeadSegment> before)
     {
         AnimationPlace place = before.Place;
         AnimationShown<KraidHeadSegment, KraidHeadFrame> entered = Segments.PlayToNextFrame(before.Animation, ref place,
             cue => throw new InvalidOperationException($"Kraid's head enters a pose with no {cue} before it."));
-        return entered is AnimationShown<KraidHeadSegment, KraidHeadFrame>.Frame pose
-            ? new(before with { Place = place }, pose.Duration)
-            : throw new InvalidOperationException($"Kraid's head enters no pose where its play reaches {entered}.");
+        return new(before with { Place = place }, entered.Match(EnteredDelays, before));
     }
+
+    /// <summary>
+    /// How long the head holds the pose it enters, for each outcome of the play (#2553): a frame or a pause holds for its
+    /// duration, and a play that shows a frame for good, rests or ends holds what it shows for no update. Built once.
+    /// </summary>
+    private static AnimationShownCases<KraidHeadSegment, KraidHeadFrame, AnimationPlayback<KraidHeadSegment>, int> EnteredDelays { get; } = new(
+        Frame: static (pose, _) => pose.Duration,
+        HeldFrame: static (_, _) => 0,
+        Paused: static (pause, _) => pause.Duration,
+        Held: static (_, _) => 0,
+        Ended: static (_, _) => 0);
 
     /// <summary>
     /// Where <paramref name="playback"/> stands in its head animation: the animation, named by the segment it starts at, and
     /// the step its play reaches next, counted through its segments, the animation's end standing for a play that is done or
     /// holds there.
     /// </summary>
-    private static KraidHeadPlace PlaceOf(AnimationPlayback<KraidHeadSegment> playback)
+    internal static KraidHeadPlace PlaceOf(AnimationPlayback<KraidHeadSegment> playback)
     {
         IReadOnlyList<AnimationPhase<KraidHeadSegment>> phases = playback.Animation.Phases;
         AnimationPhase<KraidHeadSegment> phase = phases[playback.Place.Phase];
@@ -141,8 +151,6 @@ internal static class KraidHeadAnimations
         KraidHeadFrame?[] shown = [.. started.Animation.Phases
             .SelectMany(phase => Segments.Beats(phase.Segment).Skip(phase.FirstBeat).Take(phase.BeatCount))
             .Select(beat => beat.ShownFrame)];
-        if (place.Step < 0 || place.Step > shown.Length)
-            throw new InvalidOperationException($"Kraid head place {place} is outside its animation.");
         // A step that shows no frame is the roar's or the dying cry's.
         KraidMouthTrailsHead.HeadStep<KraidHeadFrame>[] steps = [.. shown.Select(frame => frame is { } pose
             ? new KraidMouthTrailsHead.HeadStep<KraidHeadFrame>.Posed(pose)

@@ -152,9 +152,9 @@ public static class ManagedAudioRegressionSmokeTest
             }
             if (cancelHalfway && frame == ShortScenarioFrames / 2)
             {
-                commands.Add(new AudioRequest.RequestSound(SamusSound.Silence));
-                commands.Add(new AudioRequest.RequestSound(EnemySound.Silence));
-                commands.Add(new AudioRequest.RequestSound(RoomSound.Silence));
+                commands.Add(new AudioRequest.RequestSound(SamusSoundStop.Any));
+                commands.Add(new AudioRequest.RequestSound(EnemySoundStop.Any));
+                commands.Add(new AudioRequest.RequestSound(RoomSoundStop.Any));
             }
             HashFrame(name, engine, commands, tally);
         }
@@ -228,7 +228,7 @@ public static class ManagedAudioRegressionSmokeTest
         reported[0] = checked((byte)engine.PlayerForVerification.Music.musicPortToSnes);
         int reportedAt = 1;
         foreach (SoundEffectLibrary library in SoundLibraryNumbers.InNumberOrder)
-            reported[reportedAt++] = SoundEffectPortBytes.PortByte(acknowledgements[library]);
+            reported[reportedAt++] = SoundEffectPortBytes.PortByte(library, acknowledgements[library]);
         tally.Acknowledgements.AppendData(reported);
         tally.Frames++;
         tally.Samples += pcm.Length;

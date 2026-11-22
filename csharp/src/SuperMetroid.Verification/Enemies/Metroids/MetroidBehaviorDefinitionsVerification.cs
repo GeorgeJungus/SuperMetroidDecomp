@@ -38,7 +38,7 @@ internal static class MetroidBehaviorDefinitionsVerification
         for (ushort index = 0; index < 8; index++)
         {
             SoundEffectId cry = MetroidBehaviorDefinitions.Cry.Choose(index);
-            AssertEqual(SoundEffectCommands.Decode(cry.Library, rom.ReadCartridgeWord((0xa3ead6 + index * 2))),
+            AssertEqual(SoundEffectCommands.DecodeCartridge(cry.Library, rom.ReadCartridgeWord((0xa3ead6 + index * 2))),
                 cry,
                 $"Metroid random cry {index}");
         }
@@ -61,7 +61,7 @@ internal static class MetroidBehaviorDefinitionsVerification
         // An escape starts at its duration and ends on the step that reaches zero.
         for (int timer = 1; timer <= MetroidBehaviorDefinitions.EscapeDuration; timer++)
         {
-            var place = new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>())
+            var place = new RoomEnemyPlace(0, new RemovedEnemyLeftovers<IEnemyEntity>())
             {
                 Position = FixedPosition<RoomPixels>.FromWhole(new(0x0001, 0xffff)),
             };
@@ -95,7 +95,8 @@ internal static class MetroidBehaviorDefinitionsVerification
         }
 
         // A Metroid frozen while it escapes strains its moves away, flashing, and keeps none once they are spent.
-        var frozenPlace = new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>());
+        var frozenPlace = new RoomEnemyPlace(0, new RemovedEnemyLeftovers<IEnemyEntity>());
+        frozenPlace.Bind(EnemyDefinitionId.Metroid, frozenPlace.KeptDefinition);
         var frozen = new MetroidEnemyState(
             new RoomEffectActor(RoomEffectActorKind.MetroidElectricity, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard),
             new RoomEffectActor(RoomEffectActorKind.MetroidShell, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard))
@@ -103,12 +104,11 @@ internal static class MetroidBehaviorDefinitionsVerification
             EscapeMovesLeft = UpdateCountdown.Lasting(2),
             Movement = MetroidMovement.Homing,
         };
-        frozenPlace.SetSpeciesState(frozen);
         var strain = new List<(int MovesLeft, int Flash)>();
         for (int update = 0; update < 3; update++)
         {
             frozenPlace.HurtFlash.End();
-            MetroidBehavior.RunMetroidFrozen(frozenPlace, frozenPlace.RequireSpeciesState<MetroidEnemyState>());
+            MetroidBehavior.RunMetroidFrozen(frozenPlace, frozen);
             strain.Add((frozen.EscapeMovesLeft.UpdatesLeft, frozenPlace.HurtFlash.UpdatesLeft));
         }
         AssertTrue(strain.SequenceEqual([(1, MetroidBehaviorDefinitions.EscapeFlashDuration), (0, MetroidBehaviorDefinitions.EscapeFlashDuration), (0, 0)]),
@@ -130,14 +130,14 @@ internal static class MetroidBehaviorDefinitionsVerification
             place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
             place.AnimationClock.StepOnNextUpdate();
             // Start at the chasing loop's random-cry cue, after its four pulses.
-            enemies.Places.InUpdateOrder[0].SetSpeciesState(new MetroidEnemyState(new RoomEffectActor(RoomEffectActorKind.MetroidElectricity, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard), new RoomEffectActor(RoomEffectActorKind.MetroidShell, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard))
+            var state = new MetroidEnemyState(new RoomEffectActor(RoomEffectActorKind.MetroidElectricity, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard), new RoomEffectActor(RoomEffectActorKind.MetroidShell, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard))
             {
                 Playback = new(MetroidAnimations.StartingWith(MetroidSegment.ChasingSamus),
                     AnimationSegments<MetroidSegment, EnemyFrameId, MetroidCue>.PlaceOf(MetroidAnimations.StartingWith(MetroidSegment.ChasingSamus),
                         MetroidSegment.ChasingCry, 0)),
-            });
+            };
 
-            EnemyAnimationPlayer.AdvanceAnimation(place, RoomEnemyFrameFixtures.StandaloneSamus(), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), Position16<RoomPixels>.Zero, 0);
+            enemies.MetroidBehavior.AdvanceMetroidTypedAnimation(place, state);
 
             AssertEqual((SoundEffectId?)MetroidBehaviorDefinitions.Cry.Choose(random),
                 enemies.Audio.LatestSound,
@@ -148,7 +148,7 @@ internal static class MetroidBehaviorDefinitionsVerification
                 $"production Metroid script spritemap {random}");
             // The cue ends the pass; the loop shows its first pose and stands before its second, its four pulses all to come.
             AssertEqual(new AnimationPlayback<MetroidSegment>(MetroidAnimations.StartingWith(MetroidSegment.ChasingSamus), new AnimationPlace(0, 1).WithPlaysLeft(4)),
-                (enemies.Places.InUpdateOrder[0].EntityState<MetroidEntity, MetroidEnemyState>() ?? throw new InvalidOperationException("The Metroid has no state.")).Playback,
+                state.Playback,
                 $"production Metroid script continuation {random}");
         }
     }

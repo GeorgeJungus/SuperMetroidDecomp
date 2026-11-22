@@ -22,7 +22,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// copy shape, extensions, and area gating stay in the compiled collision dispatcher.
 /// </summary>
 [EncodingOwner("retail X-ray reveal table words")]
-public static class XrayRevealVisualFiles
+public static partial class XrayRevealVisualFiles
 {
     /// <summary>
     /// The tank kinds in the order the cartridge's X-ray reveal lists their draws, after the block pairs' (#2484): the
@@ -35,7 +35,7 @@ public static class XrayRevealVisualFiles
     ];
 
     /// <summary>Family-relative version-nine installed JSON filename for reveal-rule blocks, the four tanks' reveal blocks, and special-room overlay records.</summary>
-    private const string VisualFileName = "reveals.json";
+    internal const string VisualFileName = "reveals.json";
     /// <summary>
     /// Schema revision that includes rule operands, tank metatiles, and room-overlay records: revision 3 holds the four tanks'
     /// reveal blocks alone, every other item being revealed as its kind's own picture (#1538); revision 4 holds the block an
@@ -104,7 +104,9 @@ public static class XrayRevealVisualFiles
             // Every behaviour holding the same reaction for the kind must reveal the same blocks: the installation names the
             // reaction, not the behaviour.
             BlockReaction? reaction = behavior.ReactionUnder(type);
-            XrayRevealGroupKey? key = native is { } drawn && InstalledXrayReveals.IsDrawable(drawn.Shape) ? new XrayRevealGroupKey(type, drawn) : null;
+            XrayRevealGroupKey? key = native is { } drawn && InstalledXrayReveals.IsDrawable(drawn.Shape, out XrayRevealCopyShape copy)
+                ? new XrayRevealGroupKey(type, drawn, copy)
+                : null;
             var named = new XrayRevealVisualKeyDocument(type, reaction);
             if (grouped.TryGetValue(named, out XrayRevealGroupKey? earlier))
             {
@@ -124,7 +126,7 @@ public static class XrayRevealVisualFiles
             .Select(pair => new XrayRevealVisualEntry(
                 pair.Key.Type, [.. pair.Value.OfType<BlockReaction>().Select(reaction => reaction.Key)],
                 NameOf(pair.Key.Definition.Shape),
-                RevealBlocksDocument.Of(pair.Key.Definition.Shape, pair.Key.Definition.Blocks ?? throw new InvalidOperationException(
+                RevealBlocksDocument.Of(pair.Key.Definition.Blocks ?? throw new InvalidOperationException(
                     $"Drawable X-ray reveal {pair.Key.Type} shows no blocks."))))
             .OrderBy(entry => CollisionOrder.PlaceOf(entry.CollisionType))
             .ThenBy(entry => entry.Reactions.Length != 0)
@@ -146,9 +148,7 @@ public static class XrayRevealVisualFiles
             tanks.Add(TankDrawOrder[place], ItemDrawAppearance(bus, CollectibleBlockPairs.InTurn.Count + place));
         XrayRoomOverlayEntry[] rooms = XrayRoomOverlayDefinitions.All
             .Select(overlay => ReadRoomOverlay(bus, overlay)).ToArray();
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(
-            new XrayRevealVisualDocument(FormatVersion, entries, tanks.ToDictionary(tank => tank.Key, tank => AppearanceDocument.Of(tank.Value)), rooms),
-            JsonOptions);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new XrayRevealVisualDocument(FormatVersion, entries, tanks.ToDictionary(tank => tank.Key, tank => AppearanceDocument.Of(tank.Value)), rooms), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.XrayRevealVisualFiles.XrayRevealVisualDocument>(JsonOptions));
         using var file = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
         file.Write(json);
     }
@@ -170,7 +170,7 @@ public static class XrayRevealVisualFiles
         var mappings = new List<XrayRevealVisualDefinition>();
         foreach (XrayRevealVisualEntry entry in document.Entries)
         {
-            var visual = entry.Blocks.ToBlocks(ShapeOf(entry));
+            var visual = entry.Blocks.ToBlocks(CopyShapeOf(entry));
             foreach (BlockReaction? reaction in ReadingsNamed(entry))
                 mappings.Add(new XrayRevealVisualDefinition(entry.CollisionType, reaction, visual));
         }
@@ -215,9 +215,9 @@ public static class XrayRevealVisualFiles
                     !ReactionsOf(entry.CollisionType).Any(reaction => string.Equals(reaction.Key, name, StringComparison.Ordinal))))
                 throw new InvalidDataException($"X-ray visuals {path} contain an invalid reaction group.");
             if (XrayReveals.Find(entry.CollisionType, ReadingsNamed(entry)[0]) is not { } command ||
-                !InstalledXrayReveals.IsDrawable(command) || entry.Shape != NameOf(command))
+                !InstalledXrayReveals.IsDrawable(command, out XrayRevealCopyShape copy) || entry.Shape != NameOf(command))
                 throw new InvalidDataException($"X-ray visuals {path} contain an invalid copy shape.");
-            if (entry.Blocks is null || !entry.Blocks.NamesExactlyThePlacesOf(command))
+            if (entry.Blocks is null || !entry.Blocks.NamesExactlyThePlacesOf(copy))
                 throw new InvalidDataException($"X-ray visuals {path} list other blocks than a {entry.Shape} reveal copies.");
         }
     }
@@ -267,9 +267,9 @@ public static class XrayRevealVisualFiles
                 XrayRevealShape command = SamusIdentityWords.XrayRevealShapes.Decode(
                     ReadWord(bus, pointer), "native X-ray reveal command");
                 // A copy command's blocks follow its word in reading order, as many as its shape copies.
-                return InstalledXrayReveals.IsDrawable(command)
-                    ? new(command, XrayRevealVisualBlocks.ForShape(command,
-                        [.. Enumerable.Range(1, XrayRevealVisualBlocks.CountFor(command)).Select(operand => RoomCellPicture.OfBlock(ReadWord(bus, pointer + operand * sizeof(ushort))))]))
+                return InstalledXrayReveals.IsDrawable(command, out XrayRevealCopyShape copy)
+                    ? new(command, XrayRevealVisualBlocks.ForShape(copy,
+                        [.. Enumerable.Range(1, XrayRevealVisualBlocks.CountFor(copy)).Select(operand => RoomCellPicture.OfBlock(ReadWord(bus, pointer + operand * sizeof(ushort))))]))
                     : new(command, null);
             }
         }
@@ -351,13 +351,13 @@ public static class XrayRevealVisualFiles
     /// <param name="Entries">Every drawable rule's blocks.</param>
     /// <param name="Tanks">Each tank's reveal appearance, keyed by the tank's kind.</param>
     /// <param name="Rooms">The special rooms' overlays.</param>
-    private sealed record XrayRevealVisualDocument(int Version, XrayRevealVisualEntry[] Entries,
+    internal sealed partial record XrayRevealVisualDocument(int Version, XrayRevealVisualEntry[] Entries,
         Dictionary<InWorldCollectibleKind, AppearanceDocument> Tanks, XrayRoomOverlayEntry[] Rooms);
 
     /// <summary>An appearance as the document writes it (#2100).</summary>
     /// <param name="Block">The block shown, or null where nothing shows.</param>
     /// <param name="Mirroring">How it is mirrored.</param>
-    private sealed record AppearanceDocument(int? Block, BlockMirroring Mirroring)
+    internal sealed partial record AppearanceDocument(int? Block, BlockMirroring Mirroring)
     {
         /// <summary>The document of <paramref name="appearance"/>.</summary>
         internal static AppearanceDocument Of(RoomBlockAppearance appearance) =>
@@ -373,7 +373,7 @@ public static class XrayRevealVisualFiles
     /// <param name="Reactions">The reactions the rule covers, named as the kind's reactions; none for a kind that reads none.</param>
     /// <param name="Shape">The rule's copy shape.</param>
     /// <param name="Blocks">The blocks the shape copies, each named by its place in the shape.</param>
-    private sealed record XrayRevealVisualEntry(RoomCollisionType CollisionType, string[] Reactions,
+    internal sealed partial record XrayRevealVisualEntry(RoomCollisionType CollisionType, string[] Reactions,
         string Shape, RevealBlocksDocument Blocks);
 
     /// <summary>
@@ -390,7 +390,7 @@ public static class XrayRevealVisualFiles
     /// <param name="TopRight">A square copy's top-right block.</param>
     /// <param name="BottomLeft">A square copy's bottom-left block.</param>
     /// <param name="BottomRight">A square copy's bottom-right block.</param>
-    private sealed record RevealBlocksDocument(
+    internal sealed partial record RevealBlocksDocument(
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Block = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Left = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Right = null,
@@ -401,25 +401,27 @@ public static class XrayRevealVisualFiles
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BottomLeft = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BottomRight = null)
     {
-        /// <summary>The document of the blocks <paramref name="blocks"/> a <paramref name="shape"/> copy shows.</summary>
-        internal static RevealBlocksDocument Of(XrayRevealShape shape, XrayRevealVisualBlocks blocks) => Of(shape, blocks.InReadingOrder);
 
-        /// <summary>The document naming <paramref name="read"/>, a <paramref name="shape"/> copy's blocks in its reading order.</summary>
-        private static RevealBlocksDocument Of(XrayRevealShape shape, IReadOnlyList<RoomCellPicture> read) => shape switch
+        /// <summary>
+        /// The document of <paramref name="blocks"/>: each copy shape's blocks are their own kind (#2560), one block, a wide
+        /// or tall pair, or a square of four.
+        /// </summary>
+        internal static RevealBlocksDocument Of(XrayRevealVisualBlocks blocks)
         {
-            XrayRevealShape.CopyOne or XrayRevealShape.CopyBrinstar => new(Block: read[0].Block),
-            XrayRevealShape.CopyWide => new(Left: read[0].Block, Right: read[1].Block),
-            XrayRevealShape.CopyTall => new(Top: read[0].Block, Bottom: read[1].Block),
-            XrayRevealShape.CopySquare => new(TopLeft: read[0].Block, TopRight: read[1].Block,
-                BottomLeft: read[2].Block, BottomRight: read[3].Block),
-            XrayRevealShape.HorizontalExtension or XrayRevealShape.VerticalExtension =>
-                throw new ArgumentOutOfRangeException(nameof(shape), shape, "An extension shape copies no blocks."),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, $"Undefined {nameof(XrayRevealShape)}."),
-        };
+            if (blocks is XrayRevealVisualBlocks.OneBlock one)
+                return new(Block: one.Block.Block);
+            if (blocks is XrayRevealVisualBlocks.WidePair wide)
+                return new(Left: wide.Left.Block, Right: wide.Right.Block);
+            if (blocks is XrayRevealVisualBlocks.TallPair tall)
+                return new(Top: tall.Top.Block, Bottom: tall.Bottom.Block);
+            // The remaining kind, a square of four.
+            var square = (XrayRevealVisualBlocks.SquareOfFour)blocks;
+            return new(TopLeft: square.UpperLeft.Block, TopRight: square.UpperRight.Block, BottomLeft: square.LowerLeft.Block,
+                BottomRight: square.LowerRight.Block);
+        }
 
         /// <summary>Whether the document names exactly the places a <paramref name="shape"/> copy shows.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">The shape copies no blocks.</exception>
-        internal bool NamesExactlyThePlacesOf(XrayRevealShape shape)
+        internal bool NamesExactlyThePlacesOf(XrayRevealCopyShape shape)
         {
             int?[] own = PlacesOf(shape);
             return Named().Count(named => named is not null) == own.Length && own.All(named => named is not null);
@@ -427,7 +429,7 @@ public static class XrayRevealVisualFiles
 
         /// <summary>The blocks the document names for a <paramref name="shape"/> copy.</summary>
         /// <exception cref="InvalidDataException">The document does not name exactly the shape's places.</exception>
-        internal XrayRevealVisualBlocks ToBlocks(XrayRevealShape shape)
+        internal XrayRevealVisualBlocks ToBlocks(XrayRevealCopyShape shape)
         {
             if (!NamesExactlyThePlacesOf(shape))
                 throw new InvalidDataException($"An X-ray {shape} reveal's blocks name other places than the shape copies.");
@@ -436,17 +438,18 @@ public static class XrayRevealVisualFiles
         }
 
         /// <summary>The blocks of the places a <paramref name="shape"/> copy shows, in the copy's reading order.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">The shape copies no blocks.</exception>
-        private int?[] PlacesOf(XrayRevealShape shape) => shape switch
-        {
-            XrayRevealShape.CopyOne or XrayRevealShape.CopyBrinstar => [Block],
-            XrayRevealShape.CopyWide => [Left, Right],
-            XrayRevealShape.CopyTall => [Top, Bottom],
-            XrayRevealShape.CopySquare => [TopLeft, TopRight, BottomLeft, BottomRight],
-            XrayRevealShape.HorizontalExtension or XrayRevealShape.VerticalExtension =>
-                throw new ArgumentOutOfRangeException(nameof(shape), shape, "An extension shape copies no blocks."),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, $"Undefined {nameof(XrayRevealShape)}."),
-        };
+        private int?[] PlacesOf(XrayRevealCopyShape shape) => Places[shape](this);
+
+        /// <summary>The places each copy shape shows, in the copy's reading order.</summary>
+        private static IdentityTable<XrayRevealCopyShape, Func<RevealBlocksDocument, int?[]>> Places => field ??=
+            new(new Dictionary<XrayRevealCopyShape, Func<RevealBlocksDocument, int?[]>>
+            {
+                [XrayRevealCopyShape.CopyOne] = static document => [document.Block],
+                [XrayRevealCopyShape.CopyBrinstar] = static document => [document.Block],
+                [XrayRevealCopyShape.CopyWide] = static document => [document.Left, document.Right],
+                [XrayRevealCopyShape.CopyTall] = static document => [document.Top, document.Bottom],
+                [XrayRevealCopyShape.CopySquare] = static document => [document.TopLeft, document.TopRight, document.BottomLeft, document.BottomRight],
+            });
 
         /// <summary>The blocks of every place the document can name.</summary>
         private int?[] Named() => [Block, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight];
@@ -454,14 +457,15 @@ public static class XrayRevealVisualFiles
     }
 
     /// <summary>The compiled copy shape of an entry <see cref="ValidateStructure"/> has admitted.</summary>
-    private static XrayRevealShape ShapeOf(XrayRevealVisualEntry entry) =>
-        XrayReveals.Find(entry.CollisionType, ReadingsNamed(entry)[0])
-            ?? throw new InvalidOperationException($"Admitted X-ray visual {entry.CollisionType} has no reveal rule.");
+    private static XrayRevealCopyShape CopyShapeOf(XrayRevealVisualEntry entry) =>
+        XrayReveals.Find(entry.CollisionType, ReadingsNamed(entry)[0]) is { } shape && InstalledXrayReveals.IsDrawable(shape, out XrayRevealCopyShape copy)
+            ? copy
+            : throw new InvalidOperationException($"Admitted X-ray visual {entry.CollisionType} has no copying reveal rule.");
 
     /// <summary>A collision kind and the reaction it reads, for checking that each is revealed alike.</summary>
     /// <param name="Type">The collision kind.</param>
     /// <param name="Reaction">The reaction it reads, or null for a kind that reads none.</param>
-    private readonly record struct XrayRevealVisualKeyDocument(RoomCollisionType Type, BlockReaction? Reaction);
+    private readonly partial record struct XrayRevealVisualKeyDocument(RoomCollisionType Type, BlockReaction? Reaction);
 
     /// <summary>Every reaction <paramref name="type"/> reads, none for a kind that reads none.</summary>
     private static IReadOnlyList<BlockReaction> ReactionsOf(RoomCollisionType type) =>
@@ -478,13 +482,13 @@ public static class XrayRevealVisualFiles
     /// <summary>One room-specific overlay, named by its overlay, and its ordered editable block records.</summary>
     /// <param name="Overlay">The overlay's name in <see cref="XrayRoomOverlayDefinitions"/>.</param>
     /// <param name="Tiles">The overlay's block records, in order.</param>
-    private sealed record XrayRoomOverlayEntry(string Overlay, XrayRoomOverlayTileDocument[] Tiles);
+    internal sealed partial record XrayRoomOverlayEntry(string Overlay, XrayRoomOverlayTileDocument[] Tiles);
 
     /// <summary>Requires explicit X/Y JSON bytes so omitted coordinates cannot become a legal default block.</summary>
     /// <remarks>Keep file admission separate from the runtime value type. A missing coordinate must not become the
     /// struct's legal zero/default value during deserialization.</remarks>
     [SpatialComponents("External format: reveals.json stores each room-overlay tile's block coordinates as x/y bytes.")]
-    private sealed record XrayRoomOverlayTileDocument(int X, int Y, AppearanceDocument Appearance)
+    internal sealed partial record XrayRoomOverlayTileDocument(int X, int Y, AppearanceDocument Appearance)
     {
         /// <summary>The tile's block column, 0 through 255.</summary>
         public int X { get; init; } = Ensure.BetweenInclusive(0, byte.MaxValue, X);

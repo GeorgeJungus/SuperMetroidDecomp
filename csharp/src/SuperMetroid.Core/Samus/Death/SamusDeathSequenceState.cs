@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Samus.Death;
 /// explosion update.Sequence. It is apart from knockback, though the death-sequence poses have the knockback movement type:
 /// the death stops Samus's normal input and movement and runs this sequence instead.
 /// </summary>
-public sealed class SamusDeathSequenceState : IGameplayShadingSource
+public sealed partial class SamusDeathSequenceState : IGameplayShadingSource
 {
     /// <summary>The game-state-owned phase corresponding to the pre-flash, flashing and suit-explosion states.</summary>
     public SamusDeathSequencePhase Phase => stage.Phase;
@@ -30,7 +30,7 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     /// remains an owner until the outer game-state fade replaces the room, so normal knockback movement never resumes
     /// on <see cref="SamusPoseId.DeathSequenceRightPose"/> and <see cref="SamusPoseId.DeathSequenceLeftPose"/>.
     /// </summary>
-    public bool IsActive => Phase != SamusDeathSequencePhase.Inactive;
+    public bool IsActive => Phase is not SamusDeathSequencePhase.Inactive;
 
     /// <summary>
     /// The wait before the alternating yellow flash, the last update included: it lasts
@@ -42,11 +42,11 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     /// The flash's shades (#2387): after an opening wait it shows her second death shade and then her first, each for its
     /// own hold, over and over, until the suit explodes. The death pose starts it again.
     /// </summary>
-    private AnimationPlayer<SamusDeathFlashSegment, SamusDeathShade, NoAnimationCue> Flash { get; set; } =
+    internal AnimationPlayer<SamusDeathFlashSegment, SamusDeathShade, NoAnimationCue> Flash { get; set; } =
         SamusDeathAnimations.FlashStarting();
 
     /// <summary>The flashing, lasting <see cref="SamusDeathSequenceDefinitions.FlashFrameCount"/>: the suit explodes on its last update.</summary>
-    private UpdateCountdown Flashing { get; set; } = UpdateCountdown.Ended();
+    internal UpdateCountdown Flashing { get; set; } = UpdateCountdown.Ended();
 
     /// <summary>
     /// The whiteout's shades (#2387): one update each from the update after the explosion's second picture first shows,
@@ -62,14 +62,14 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     public RgbColor? Whiteout { get; private set; }
 
     /// <summary>The signed screen place captured at death-pose setup: left of or above the screen is negative.</summary>
-    private Offset16<ScreenPixels> ScreenPosition { get; set; }
+    internal Offset16<ScreenPixels> ScreenPosition { get; set; }
 
 /// <summary>The suit-explosion picture shown, or null outside the explosion.</summary>
-    private SamusDeathExplosionFrame? ExplosionFrame =>
+    internal SamusDeathExplosionFrame? ExplosionFrame =>
         stage is ExplosionStage { Explosion.HasStopped: false } exploding ? exploding.Explosion.Shown : null;
 
     /// <summary>The facing captured before pose metadata is replaced by the death-sequence pose: left, or right otherwise.</summary>
-    private HorizontalDirection Facing { get; set; }
+    internal HorizontalDirection Facing { get; set; }
 
     /// <summary>
     /// Sets Samus's death-sequence pose. It runs once
@@ -98,9 +98,8 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
         // The death pose is set up as any pose is, then shows the frame the movement type it starts from begins it
         // on. Every frame of the death pose lasts as long as the others, so the timer its setup starts holds for whichever frame
         // it shows.
-        samus.Pose = deathPose;
+        samus.ChangePose(deathPose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus);
         // Death entry publishes history itself, before overriding the starting
         // animation frame; the ordinary gameplay pose step is not running.
         samus.CommitPoseHistory();
@@ -117,7 +116,7 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
         Whiteout = null;
         // Dying while spin jumping ends the spin's sound at normal priority.
         if (SamusMovementTypeDefinitions.Movements[sourceMovementType].SpinSoundEndsOnDeath)
-            samus.AudioRequests.QueueSound(SamusSound.SpinJumpEnd, SoundRequestPriority.Normal);
+            samus.AudioRequests.QueueSound(SamusSoundStop.SpinJump, SoundRequestPriority.Normal);
         stage = PreFlashStage.Instance;
     }
 
@@ -127,16 +126,20 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     /// is shown by selecting its frame (<see cref="ExplosionFrame"/>), a whole coloured picture, on the update the game
     /// shows it.
     /// </summary>
+    /// <param name="samus">Samus, dying.</param>
+    /// <param name="begun">The phase her begun death sequence is in, its current <see cref="Phase"/>.</param>
+    /// <param name="samusColours">Samus's colours, which show her death shades and the white-out.</param>
+    /// <param name="artwork">The death sequence's pictures.</param>
     public SamusDeathSequenceStepResult Step(
         SamusState samus,
+        SamusDeathSequencePhase.Begun begun,
         SamusColours samusColours,
         SamusDeathSteps artwork)
     {
         Ensure.NotNull(samus);
+        Ensure.NotNull(begun);
         Ensure.NotNull(samusColours);
         Ensure.NotNull(artwork);
-        if (!IsActive)
-            throw new InvalidOperationException("Samus death sequence has not begun.");
 
         // The completed sequence advances to the room fade with no Samus draw. The outer game-state owner is outside this
         // sequence, so it stays locked.
@@ -146,8 +149,18 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
 
         return new SamusDeathSequenceStepResult(
             draws,
-            Phase == SamusDeathSequencePhase.Complete);
+            Phase is SamusDeathSequencePhase.Begun.Complete);
     }
+
+    /// <summary>What <c>Draw</c> does for each <see cref="SamusDeathDraw"/> member, each member's own arm.</summary>
+    private IdentityTable<SamusDeathDraw, Action<SamusState, SpriteFrameBuffer, Position16<RoomPixels>, TurningFloorTransform?>> DrawForSamusDeathDraw => field ??= new(new Dictionary<SamusDeathDraw, Action<SamusState, SpriteFrameBuffer, Position16<RoomPixels>, TurningFloorTransform?>>
+    {
+        [SamusDeathDraw.Pose] = (samus, sprites, cameraPosition, turningFloor) => samus.Presentation.DrawWithoutFlicker(samus, sprites, cameraPosition, turningFloor),
+        [SamusDeathDraw.Explosion] = (samus, sprites, cameraPosition, turningFloor) => DrawExplosion(sprites, samus.Artwork.Sheets),
+        [SamusDeathDraw.Nothing] = (samus, sprites, cameraPosition, turningFloor) =>
+        {
+        },
+    });
 
     /// <summary>
     /// Draws what a death update shows of Samus (<paramref name="draws"/>): her death pose with no invincibility flicker,
@@ -158,23 +171,11 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
         TurningFloorTransform? turningFloor)
     {
         Ensure.NotNull(samus);
-        switch (draws)
-        {
-            case SamusDeathDraw.Pose:
-                samus.Presentation.DrawWithoutFlicker(samus, sprites, cameraPosition, turningFloor);
-                break;
-            case SamusDeathDraw.Explosion:
-                DrawExplosion(sprites, samus.Artwork.Sheets);
-                break;
-            case SamusDeathDraw.Nothing:
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined death draw {draws}.");
-        }
+        DrawForSamusDeathDraw[draws](samus, sprites, cameraPosition, turningFloor);
     }
 
     /// <summary>Publishes the one right/left explosion frame at the captured screen position, from <paramref name="sheets"/>.</summary>
-    private void DrawExplosion(SpriteFrameBuffer sprites, InstalledSpriteSheets sheets)
+    internal void DrawExplosion(SpriteFrameBuffer sprites, InstalledSpriteSheets sheets)
     {
         Ensure.NotNull(sprites);
         Ensure.NotNull(sheets);
@@ -252,14 +253,14 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     }
 
     /// <summary>A stage of the death sequence, named by the phase it is.</summary>
-    private abstract class DeathStage
+    private abstract partial class DeathStage
     {
         /// <summary>The phase the stage is.</summary>
         internal abstract SamusDeathSequencePhase Phase { get; }
     }
 
     /// <summary>A stage that plays on each update: the wait before the flash, the flash and the explosion.</summary>
-    private abstract class SteppingDeathStage : DeathStage
+    private abstract partial class SteppingDeathStage : DeathStage
     {
         /// <summary>Runs one update of the stage, returning what it draws of Samus.</summary>
         /// <param name="update">The sequence, Samus, her colours and the death's shades this update.</param>
@@ -271,26 +272,26 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     /// <param name="Samus">Samus, dying.</param>
     /// <param name="Colours">Her colours, which the stage shades.</param>
     /// <param name="Artwork">The death's shades and whiteout colours.</param>
-    private readonly record struct DeathUpdate(SamusDeathSequenceState Sequence, SamusState Samus, SamusColours Colours, SamusDeathSteps Artwork);
+    private readonly partial record struct DeathUpdate(SamusDeathSequenceState Sequence, SamusState Samus, SamusColours Colours, SamusDeathSteps Artwork);
 
     /// <summary>Samus is not dying.</summary>
-    private sealed class NotDyingStage : DeathStage
+    private sealed partial class NotDyingStage : DeathStage
     {
         /// <summary>The stage's only value.</summary>
         internal static NotDyingStage Instance { get; } = new();
 
         /// <inheritdoc/>
-        internal override SamusDeathSequencePhase Phase => SamusDeathSequencePhase.Inactive;
+        internal override SamusDeathSequencePhase Phase { get; } = new SamusDeathSequencePhase.Inactive();
     }
 
     /// <summary>The wait before the flash, while the death pose animates.</summary>
-    private sealed class PreFlashStage : SteppingDeathStage
+    private sealed partial class PreFlashStage : SteppingDeathStage
     {
         /// <summary>The stage's only value.</summary>
         internal static PreFlashStage Instance { get; } = new();
 
         /// <inheritdoc/>
-        internal override SamusDeathSequencePhase Phase => SamusDeathSequencePhase.PreFlashing;
+        internal override SamusDeathSequencePhase Phase { get; } = new SamusDeathSequencePhase.Begun.PreFlashing();
 
         /// <inheritdoc/>
         internal override SamusDeathDraw Step(DeathUpdate update)
@@ -305,13 +306,13 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     }
 
     /// <summary>The flash, alternating the death shades until the suit explodes.</summary>
-    private sealed class FlashStage : SteppingDeathStage
+    private sealed partial class FlashStage : SteppingDeathStage
     {
         /// <summary>The stage's only value.</summary>
         internal static FlashStage Instance { get; } = new();
 
         /// <inheritdoc/>
-        internal override SamusDeathSequencePhase Phase => SamusDeathSequencePhase.Flashing;
+        internal override SamusDeathSequencePhase Phase { get; } = new SamusDeathSequencePhase.Begun.Flashing();
 
         /// <inheritdoc/>
         internal override SamusDeathDraw Step(DeathUpdate update)
@@ -339,14 +340,14 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     /// the sequence completing once its last picture has shown.
     /// </summary>
     /// <param name="explosion">The explosion's pictures, from its first.</param>
-    private sealed class ExplosionStage(AnimationPlayer<SamusDeathExplosionSegment, SamusDeathExplosionFrame, NoAnimationCue> explosion)
+    private sealed partial class ExplosionStage(AnimationPlayer<SamusDeathExplosionSegment, SamusDeathExplosionFrame, NoAnimationCue> explosion)
         : SteppingDeathStage
     {
         /// <summary>The explosion's pictures as they play.</summary>
         internal AnimationPlayer<SamusDeathExplosionSegment, SamusDeathExplosionFrame, NoAnimationCue> Explosion { get; } = explosion;
 
         /// <inheritdoc/>
-        internal override SamusDeathSequencePhase Phase => SamusDeathSequencePhase.SuitExplosion;
+        internal override SamusDeathSequencePhase Phase { get; } = new SamusDeathSequencePhase.Begun.SuitExplosion();
 
         /// <inheritdoc/>
         internal override SamusDeathDraw Step(DeathUpdate update)
@@ -359,12 +360,12 @@ public sealed class SamusDeathSequenceState : IGameplayShadingSource
     }
 
     /// <summary>The terminal white frame has shown; the sequence stays the owner until the room fades.</summary>
-    private sealed class CompleteStage : DeathStage
+    private sealed partial class CompleteStage : DeathStage
     {
         /// <summary>The stage's only value.</summary>
         internal static CompleteStage Instance { get; } = new();
 
         /// <inheritdoc/>
-        internal override SamusDeathSequencePhase Phase => SamusDeathSequencePhase.Complete;
+        internal override SamusDeathSequencePhase Phase { get; } = new SamusDeathSequencePhase.Begun.Complete();
     }
 }

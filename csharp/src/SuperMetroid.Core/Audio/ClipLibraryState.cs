@@ -4,16 +4,16 @@ namespace SuperMetroid.Core.Audio;
 /// One sound library's clip playback (#1305): the sound it plays, from which frame, whether it
 /// still holds the library (before its logical end), and the library's priority and low-health mode.
 /// </summary>
-internal sealed class ClipLibraryState
+internal sealed partial class ClipLibraryState
 {
     /// <summary>The sound the library plays and whether it still holds the library, or null while it plays none (#2560).</summary>
     internal ClipLibraryPlayback? Playback { get; private set; }
 
     /// <summary>Whether the library holds a high-priority sound, which admits only requests exempt from priority; otherwise any request replaces the sound.</summary>
-    private bool HighPriority { get; set; }
+    internal bool HighPriority { get; set; }
 
     /// <summary>Whether the room library is in low-health mode, which rejects every request except those exempt from it.</summary>
-    private bool InLowHealthMode { get; set; }
+    internal bool InLowHealthMode { get; set; }
 
     /// <summary>Whether the library's priority or low-health mode turns away a request under <paramref name="policy"/>.</summary>
     internal bool Rejects(SoundEffectClipPolicy policy) =>
@@ -29,21 +29,25 @@ internal sealed class ClipLibraryState
         if (Playback is HoldingClipPlayback)
             HighPriority = false;
         Playback = new HoldingClipPlayback(sound, now);
-        HighPriority = policy.Priority switch
-        {
-            SoundEffectPriorityEffect.Low => false,
-            SoundEffectPriorityEffect.High => true,
-            SoundEffectPriorityEffect.Unchanged => HighPriority,
-            _ => throw new InvalidDataException($"Unknown priority effect {policy.Priority}."),
-        };
-        InLowHealthMode = policy.LowHealthMode switch
-        {
-            LowHealthModeEffect.Unchanged => InLowHealthMode,
-            LowHealthModeEffect.Clear => false,
-            LowHealthModeEffect.Enter => true,
-            _ => throw new InvalidDataException($"Unknown low-health mode effect {policy.LowHealthMode}."),
-        };
+        HighPriority = PrioritySetBy[policy.Priority] ?? HighPriority;
+        InLowHealthMode = LowHealthModeSetBy[policy.LowHealthMode] ?? InLowHealthMode;
     }
+
+    /// <summary>The priority each priority effect gives the library, or null for one that keeps it.</summary>
+    private static IdentityTable<SoundEffectPriorityEffect, bool?> PrioritySetBy => field ??= new(new Dictionary<SoundEffectPriorityEffect, bool?>
+    {
+        [SoundEffectPriorityEffect.Low] = false,
+        [SoundEffectPriorityEffect.High] = true,
+        [SoundEffectPriorityEffect.Unchanged] = null,
+    });
+
+    /// <summary>The low-health mode each low-health effect gives the library, or null for one that keeps it.</summary>
+    private static IdentityTable<LowHealthModeEffect, bool?> LowHealthModeSetBy => field ??= new(new Dictionary<LowHealthModeEffect, bool?>
+    {
+        [LowHealthModeEffect.Unchanged] = null,
+        [LowHealthModeEffect.Clear] = false,
+        [LowHealthModeEffect.Enter] = true,
+    });
 
     /// <summary>Ends the sound at a request check after its logical end, releasing the library and its priority.</summary>
     internal void EndIfFinished(long now)

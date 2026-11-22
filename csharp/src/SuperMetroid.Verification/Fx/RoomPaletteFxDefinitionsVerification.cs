@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World;
 using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Fx.PaletteFx.LookupPaletteFxAreasVerification;
@@ -161,12 +162,12 @@ internal static class RoomPaletteFxDefinitionsVerification
             {
                 // An effect whose colours its own owner shows (Samus's Hyper Beam) has no target a start could hand it.
                 AssertThrows<InvalidOperationException>(
-                    () => global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() }).Start(pointer, equippedItems: 0),
+                    () => new global::SuperMetroid.Core.Fx.ColourEffectSystem(new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone()).Start(pointer, equippedItems: 0),
                     $"${pointer:X4}, which no gameplay picture shows, does not start in gameplay");
                 continue;
             }
             ColourEffectSystem system = screenOnly ? ColourEffectSystem.ForScreen()
-                : global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+                : new global::SuperMetroid.Core.Fx.ColourEffectSystem(new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
             if (screenOnly)
                 system.StartScreen(PaletteFxObjectAccess.FromNative(pointer));
             else
@@ -176,7 +177,6 @@ internal static class RoomPaletteFxDefinitionsVerification
             // Every native start installs a pre-instruction that does nothing, the intro's included: no condition is
             // watched before the effect's first frame.
             AssertEqual<ColourEffectCondition>(ColourEffectCondition.WatchesNothing.Instance, effect.WatchedCondition, $"${pointer:X4} production condition");
-            AssertEqual(definition.Condition, effect.Condition, $"${pointer:X4} the definition's condition");
             Animation<ColourEffectSegment> expected = definition.Frames is ColourEffectFrames.OwnAnimation own
                 ? own.Animation
                 : ColourEffectHeatAnimations.Shimmer(ColourEffectHeatSuit.Power);
@@ -184,6 +184,7 @@ internal static class RoomPaletteFxDefinitionsVerification
             AssertEqual(AnimationPlace.StartOfAnimation, effect.Place, $"${pointer:X4} production starts its animation");
             // A started effect is due on its first turn (#2488): that turn shows its animation's first frame.
             AssertTrue(effect.TakeTurn(static _ => { }) is not null, $"${pointer:X4} production shows its first frame on its first turn");
+            AssertEqual(definition.Condition, effect.WatchedCondition, $"${pointer:X4} watches the definition's condition from its first frame");
         }
 
     }
@@ -196,12 +197,10 @@ internal static class RoomPaletteFxDefinitionsVerification
     /// </summary>
     internal static void VerifyColourEffectConditionWatchedAfterFirstFrame()
     {
-        var system = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        var system = new global::SuperMetroid.Core.Fx.ColourEffectSystem(new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
         system.Start(ColourEffectId.SporeSpawnBlueBackgroundSpores, 0, areaMiniBossDefeated: false);
         RoomColourEffect spores = system.RunningEffects.Single();
         AssertEqual(ColourEffectColours.BrinstarBlueSpores, spores.Colours, "the spores' colours are their definition's from the start");
-        AssertEqual<ColourEffectCondition?>(ColourEffectCondition.EndsWhenAreaMiniBossDies.Instance, spores.Condition,
-            "the spores' condition is their definition's from the start");
         AssertEqual<ColourEffectCondition>(ColourEffectCondition.WatchesNothing.Instance, spores.WatchedCondition, "nothing is watched before the first frame");
 
         var defeated = new ColourEffectInputs { Samus = FixtureRoomSamus.Uninstalled, SamusY = 0, EquippedItems = 0, AreaMiniBossDefeated = true };
@@ -210,6 +209,8 @@ internal static class RoomPaletteFxDefinitionsVerification
             "the first turn shows a frame without checking the condition");
         AssertEqual<ColourEffectFrame?>(new ColourEffectFrame(ColourEffectId.SporeSpawnBlueBackgroundSpores, 0),
             system.FrameOf(ColourEffectColours.BrinstarBlueSpores), "the first turn shows the first frame in the spores' colours");
+        AssertEqual<ColourEffectCondition>(ColourEffectCondition.EndsWhenAreaMiniBossDies.Instance, spores.WatchedCondition,
+            "the spores watch their definition's condition from their first frame");
         system.Step(defeated);
         AssertTrue(!system.IsRunning(ColourEffectId.SporeSpawnBlueBackgroundSpores),
             "the second turn checks the condition and ends the spores");
@@ -224,7 +225,7 @@ internal static class RoomPaletteFxDefinitionsVerification
     /// </summary>
     internal static void VerifyColourEffectTurnOrder()
     {
-        var system = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        var system = new global::SuperMetroid.Core.Fx.ColourEffectSystem(new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
         system.StartScreen(ColourEffectId.TitleScreenFlickeringDisplays);
         system.StartScreen(ColourEffectId.FadeInSuperMetroidTitleLogo);
         system.StartScreen(ColourEffectId.TitleScreenBabyMetroidTubeLight);
@@ -257,7 +258,7 @@ internal static class RoomPaletteFxDefinitionsVerification
             system.FrameOf(ColourEffectColours.NintendoCopyright), "the copyright shows its first frame on its first turn");
 
         // No cap holds the effects back (#1598): a ninth effect starts like the first.
-        var many = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        var many = new global::SuperMetroid.Core.Fx.ColourEffectSystem(new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
         for (int started = 0; started < 9; started++)
             many.StartScreen(ColourEffectId.TitleScreenFlickeringDisplays);
         AssertEqual(9, many.RunningEffects.Count, "any number of effects run at once");
@@ -291,7 +292,7 @@ internal static class RoomPaletteFxDefinitionsVerification
             screen.StartScreen(effect);
             screenEffects++;
             // A gameplay start shows an effect on a gameplay picture (#2544): one only a screen shows is refused there.
-            var gameplay = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+            var gameplay = new global::SuperMetroid.Core.Fx.ColourEffectSystem(new ColourEffectSessionState(), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
             AssertThrows<InvalidOperationException>(() => gameplay.Start(effect, SamusEquipmentFlags.None),
                 $"{effect}, which only a screen shows, does not start in gameplay");
             // The screen plays the effect's own animation from its start, in its own frames, until the animation ends.

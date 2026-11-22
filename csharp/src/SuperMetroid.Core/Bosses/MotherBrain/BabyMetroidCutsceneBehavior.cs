@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>The Baby Metroid cutscene species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJoiningFactory<BabyMetroidCutsceneState, EnemySpawnSettings>
+internal sealed partial class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJoiningFactory<BabyMetroidCutsceneState, EnemySpawnSettings>
 {
     /// <summary>The cutscene Baby, only spawned joining the late fight that makes it (<see cref="SpawnMotherBrainBabyMetroid"/>).</summary>
     /// <param name="registrar">The room's registry being composed.</param>
@@ -20,7 +20,7 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
     /// <summary>The Baby its late fight made in its place, which it holds from its setup (#2218, #2471, #2554).</summary>
     public EnemyOccupant CreateJoining(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
         BabyMetroidCutsceneState encounter) =>
-        EnemyOccupant.Running(new BabyMetroidCutsceneEntity(this, occupant, place, common, encounter));
+        EnemyOccupant.Running(BabyMetroidCutsceneEntity.SetUp(this, occupant, place, common, encounter));
 
     /// <summary>Initializes the dynamically allocated Baby through the ordinary enemy lifecycle.</summary>
     private readonly IEnemyLifecycle _lifecycle;
@@ -37,7 +37,6 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
 
     /// <summary>Shares Mother Brain's body, head, rainbow sequence, and requested music state with her.</summary>
     private readonly MotherBrainEncounter _motherBrainEncounter;
-
 
     /// <summary>Connects the cutscene Baby to its Mother Brain encounter and room services.</summary>
     internal BabyMetroidCutsceneBehavior(BabyMetroidCutsceneBehaviorDependencies dependencies)
@@ -101,11 +100,11 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
     }
 
     /// <summary>Shows the Baby's arrival colours.</summary>
-    private static void ShowBabyMetroidArrival(MotherBrainColours colours) =>
+    internal static void ShowBabyMetroidArrival(MotherBrainColours colours) =>
         Ensure.NotNull(colours).ShowBabyArrived();
 
     /// <summary>Advances the later Baby place, publishes cries/healing, and writes body and Baby animation changes for their next ordered enemy turns.</summary>
-    private void RunMotherBrainBabyMetroidMain(
+    internal void RunMotherBrainBabyMetroidMain(
         RoomEnemyPlace place, BabyMetroidCutsceneState baby,
         SamusState samus,
         Position16<RoomPixels> camera)
@@ -114,8 +113,8 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
 
         place.Shake.End();
         if (state.PendingBabyCryCount != 0 &&
-            baby.Phase is BabyMetroidCutscenePhase.HealSamusToFullHealth or
-                BabyMetroidCutscenePhase.IdleUntilNoHealth)
+            baby.Phase is BabyMetroidCutscenePhase.Flying.HealSamusToFullHealth or
+                BabyMetroidCutscenePhase.Flying.IdleUntilNoHealth)
         {
             // However many rings struck it since its last turn, the Baby cries once, and every one of those cries is spent.
             state.PendingBabyCryCount = 0;
@@ -129,11 +128,10 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
             randomNumber: _room.Random.Read());
         // Both outcomes of healing Samus queue the energy sound after her energy rises.
         // Use the phase that ran, including its final full-health update.
-        if (step.PhaseBefore == BabyMetroidCutscenePhase.HealSamusToFullHealth &&
+        if (step.PhaseBefore is BabyMetroidCutscenePhase.Flying.HealSamusToFullHealth &&
             samus.Health >= MotherBrainHealthSounds.MinimumEnergy &&
             MotherBrainCadenceDefinitions.BabyHealSound.IsDue(_frameContext.EnemyPassCount))
             _audio.QueueEnemySound(RoomSound.IncrementalEnergy, priority: SoundRequestPriority.Low);
-
 
         if (step.StartedAnimation is { } started)
             baby.Playback = EnemyAnimationPlayback.Start(place, MotherBrainBabyAnimations.StartingAt[started]);
@@ -142,25 +140,23 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
         ApplyBabyMetroidFrameEffects(state.Colours, step);
     }
 
+    /// <summary>What <see cref="ShowOrDeleteBabyMetroid"/> does for each <see cref="BabyMetroidVisibilityRequest"/> member, each member's own arm.</summary>
+    private static IdentityTable<BabyMetroidVisibilityRequest, Action<RoomEnemyPlace>> ShowOrDeleteBabyMetroidForBabyMetroidVisibilityRequest => field ??= new(new Dictionary<BabyMetroidVisibilityRequest, Action<RoomEnemyPlace>>
+    {
+        [BabyMetroidVisibilityRequest.Show] = static place => place.Presence = place.Presence.Without(EnemyPresence.Hidden),
+        [BabyMetroidVisibilityRequest.Hide] = static place => place.Presence = place.Presence.With(EnemyPresence.Hidden),
+        [BabyMetroidVisibilityRequest.Unchanged] = static place =>
+        {
+        },
+    });
+
     /// <summary>
     /// Shows, hides or deletes the Baby's place as <paramref name="step"/> asks: its death's flicker and finished fade
     /// show and hide it, and the cutscene's end deletes it (#2310).
     /// </summary>
     private static void ShowOrDeleteBabyMetroid(RoomEnemyPlace place, BabyMetroidCutsceneStepResult step)
     {
-        switch (step.Visibility)
-        {
-            case BabyMetroidVisibilityRequest.Show:
-                place.Presence = place.Presence.Without(EnemyPresence.Hidden);
-                break;
-            case BabyMetroidVisibilityRequest.Hide:
-                place.Presence = place.Presence.With(EnemyPresence.Hidden);
-                break;
-            case BabyMetroidVisibilityRequest.Unchanged:
-                break;
-            default:
-                throw new InvalidOperationException($"Unsupported Baby visibility request {step.Visibility}.");
-        }
+        ShowOrDeleteBabyMetroidForBabyMetroidVisibilityRequest[step.Visibility](place);
         if (step.BabyDeleted)
             place.Presence = place.Presence.With(EnemyPresence.Deleted);
     }
@@ -173,7 +169,7 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
         place.Shading = baby.HurtFlashShown ? EnemyShades.HurtFlashLook : colours.BabyShading;
 
     /// <summary>Applies one step's music, sounds, dust, fade and recovery-light requests to room systems.</summary>
-    private void ApplyBabyMetroidFrameEffects(MotherBrainColours colours, BabyMetroidCutsceneStepResult step)
+    internal void ApplyBabyMetroidFrameEffects(MotherBrainColours colours, BabyMetroidCutsceneStepResult step)
     {
         Ensure.NotNull(colours);
         if (step.FatalBlowStarted)
@@ -200,21 +196,20 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
         if (step.DeathExplosion is { } explosion)
         {
             _projectiles.SpawnDustOrExplosion(explosion.Position, explosion.Animation);
-            // The explosion competes at low priority (MotherBrainEncounter.RequestCueSound).
-            _motherBrainEncounter.RequestCueSound(explosion.SoundEffect);
+            // The explosion competes at the low priority its request carries.
+            _motherBrainEncounter.RequestCueSound(explosion.Sound);
         }
 
         if (step.BabyFadeImage is { } image)
             ShowBabyMetroidFade(colours, image);
 
         if (step.RecoveryLightsImage is { } lights)
-            colours.ShowLightsRecovering(lights);
+            colours.ShowFade(lights);
     }
 
     /// <summary>Shows <paramref name="image"/> of the Baby's fade to black from its installed colours.</summary>
-    /// <exception cref="ArgumentException">The image is not one of the Baby's fade's.</exception>
-    private static void ShowBabyMetroidFade(MotherBrainColours colours, MotherBrainFadeImage image) =>
-        Ensure.NotNull(colours).ShowBabyFade(image);
+    internal static void ShowBabyMetroidFade(MotherBrainColours colours, MotherBrainFadeImage image) =>
+        Ensure.NotNull(colours).ShowFade(image);
 
     /// <summary>Runs BabyMetroidCutscene's main AI.</summary>
     internal void RunBabyMetroidCutsceneMainAi(RoomEnemyPlace place, BabyMetroidCutsceneState babyMetroidCutsceneState, IEnemyAiFrame frame)
@@ -232,8 +227,7 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJ
         if (!place.AnimationClock.Expire())
             return;
         AnimationPlayback<MotherBrainBabySegment> playback = baby.Playback;
-        EnemyAnimationPlayback.Play(place, MotherBrainBabyAnimations.Segments, ref playback, BabyMetroidVisualDefinitions.ShownFrames.Of,
-            cue => throw new InvalidOperationException($"The cutscene Baby's animations raise no event {cue}."));
+        EnemyAnimationPlayback.PlaySilently(place, MotherBrainBabyAnimations.Segments, ref playback, BabyMetroidVisualDefinitions.ShownFrames.Of);
         baby.Playback = playback;
     }
 }

@@ -21,12 +21,9 @@ internal static class PhantoonTimersVerification
             AssertEqual(rom.ReadCartridgeWord((0xa7cd63 + i * 2)), PhantoonTimerDefinitions.RainHiding.ChosenOn(new SuperMetroid.Core.UpdateCycle(8, 1), i), "Native rain timer");
         }
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new VerificationRoomEnemyServices(null));
-        var body = enemies.Places.InUpdateOrder[0];
-        var eye = enemies.Places.InUpdateOrder[1];
-        var state = new PhantoonEnemyState(body.BoundFor(EnemyDefinitionId.PhantoonBody), body, eye, enemies.Places.InUpdateOrder[2], enemies.Places.InUpdateOrder[3]);
-        enemies.BeginPhantoonAsSetUp(state);
-        // His initialization shows his body black before any pattern fades it (#1512).
-        state.Colours.Show(PhantoonBodyLook.Black);
+        // His four parts as his room's population sets them up; the encounter is the one his body's setup began, which shows
+        // his body black before any pattern fades it (#1512).
+        PhantoonEnemyState state = enemies.PlacePhantoon();
         var open = new Action<PhantoonEnemyState>(enemies.PhantoonBehavior.BeginPhantoonEyeTracking);
         var second = new Action<PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.PickPhantoonSecondRoundPattern);
         var first = new Action<PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.RunPhantoonPickFirstRoundPattern);
@@ -44,7 +41,7 @@ internal static class PhantoonTimersVerification
             AssertEqual(PhantoonPhase.EyeTracksSamus, state.Phase, "Open-window phase handoff");
             second(state);
             AssertEqual(rom.ReadCartridgeWord((0xa7cd53 + (raw & 7) * 2)), state.Round.EyeClosedWait.UpdatesLeft, "Real second-round timer masks full RNG word");
-            SuperMetroid.Core.PrivateState.Set(state.BodyFade, nameof(PhantoonFadeProgress.IsFinished), true); // Completed fade; retain the actual fade-to-rain transition.
+            state.BodyFade.IsFinished = true; // Completed fade; retain the actual fade-to-rain transition.
             rain(state);
             AssertEqual(rom.ReadCartridgeWord((0xa7cd63 + (raw & 7) * 2)), state.PhaseWait.UpdatesLeft, "Real rain hiding timer masks full RNG word");
             AssertEqual(PhantoonPhase.SpawnFlameRain, state.Phase, "Rain timer phase handoff");

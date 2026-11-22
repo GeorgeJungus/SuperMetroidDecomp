@@ -15,7 +15,7 @@ namespace SuperMetroid.Core.Enemies.Gunship;
 /// post-Ceres and escape lift-offs, with the frame events it publishes.
 /// </summary>
 [RoomLifetime]
-internal sealed class GunshipBehavior : IEnemyEntityFactory
+internal sealed partial class GunshipBehavior : IEnemyEntityFactory
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
     private readonly EnemyPassEvents _passEvents;
@@ -27,17 +27,42 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
     /// was listed before plays its own, as the game's does.
     /// </summary>
     /// <param name="registrar">The room's registry being composed.</param>
+    [field: NonSerialized]
     public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
-        Ensure.NotNull(registrar).Loads<EnemySpawnSettings>([EnemyDefinitionId.ShipTop], (occupant, _, place, common, surroundings) =>
-        {
-            var top = new GunshipTopEntity(this, occupant, place, common, surroundings);
-            _partOffers.OfferLoaded<GunshipSpawnSettings>(EnemyDefinitionId.ShipBottomEntrance, (piece, settings, piecePlace, pieceCommon, pieceSurroundings) =>
-                CreateBottom(piece, settings, piecePlace, pieceCommon, pieceSurroundings, top.State.Pieces.EntrancePadPiece));
-            return EnemyOccupant.Running(top);
-        });
-        registrar.Loads<GunshipSpawnSettings>([EnemyDefinitionId.ShipBottomEntrance], (occupant, settings, place, common, surroundings) =>
-            CreateBottom(occupant, settings, place, common, surroundings, StartingEntrancePadPiece()));
+        Ensure.NotNull(registrar).Loads<EnemySpawnSettings>([EnemyDefinitionId.ShipTop], CreateTop);
+        registrar.Loads<GunshipSpawnSettings>([EnemyDefinitionId.ShipBottomEntrance], CreateLoneBottom);
+    }
+
+    /// <summary>The top hull, which offers the pieces listed after it the creation that gives the pad its animation.</summary>
+    private EnemyOccupant CreateTop(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+        EnemyPopulationSurroundings surroundings)
+    {
+        var top = new GunshipTopEntity(this, occupant, place, common, surroundings);
+        _partOffers.OfferLoaded<GunshipSpawnSettings>(EnemyDefinitionId.ShipBottomEntrance, new PadJoining(this, top.State.Pieces).CreateBottom);
+        return EnemyOccupant.Running(top);
+    }
+
+    /// <summary>The bottom hull, or an entrance pad no top hull was listed before, which plays its own animation.</summary>
+    private EnemyOccupant CreateLoneBottom(RoomEnemyOccupant occupant, GunshipSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+        EnemyPopulationSurroundings surroundings) =>
+        CreateBottom(occupant, settings, place, common, surroundings, StartingEntrancePadPiece());
+
+    /// <summary>
+    /// The creation the top hull offers the pieces its room lists after it (#2554): the entrance pad plays the animation
+    /// the top hull opens and closes.
+    /// </summary>
+    /// <param name="species">The gunship species owner.</param>
+    /// <param name="pieces">
+    /// The ship the top hull set up, whose pad animation a later pad plays. The creation holds the ship's pieces, not the
+    /// top hull's entity, so a restore of the game's state never rebuilds that entity from inside its own creation's offer.
+    /// </param>
+    private sealed partial class PadJoining(GunshipBehavior species, GunshipPieces pieces)
+    {
+        /// <summary>The bottom hull, or the entrance pad playing the top hull's pad animation.</summary>
+        internal EnemyOccupant CreateBottom(RoomEnemyOccupant occupant, GunshipSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+            EnemyPopulationSurroundings surroundings) =>
+            species.CreateBottom(occupant, settings, place, common, surroundings, pieces.EntrancePadPiece);
     }
 
     /// <summary>
@@ -46,7 +71,7 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
     /// </summary>
     private EnemyOccupant CreateBottom(RoomEnemyOccupant occupant, GunshipSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
         EnemyPopulationSurroundings surroundings, GunshipPieceState padPiece) =>
-        EnemyOccupant.PlacedOnly(new GunshipBottomEntity(occupant, place, common, settings, Ensure.NotNull(settings).Part == GunshipBottomPiece.EntrancePad
+        EnemyOccupant.PlacedOnly(new GunshipBottomEntity(occupant, place, common, Ensure.NotNull(settings).Part == GunshipBottomPiece.EntrancePad
             ? InitializeGunshipEntrancePad(place, padPiece)
             : InitializeGunshipBottomHull(place, Ensure.NotNull(surroundings).Samus)));
 
@@ -63,7 +88,7 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
     private readonly EnemyProjectileEngine _projectiles;
 
     /// <summary>The dust clouds the gunship's liftoff raises, its own (#2571).</summary>
-    private GunshipLiftoffDust.GunshipDustBehavior Dust { get; } = new();
+    internal GunshipLiftoffDust.GunshipDustBehavior Dust { get; } = new();
     /// <summary>The loaded room's bindings: its events and the game-state services that set up Samus's pose.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>The room's enemy places, where the top hull finds the ship's other pieces when it is placed.</summary>
@@ -115,8 +140,7 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
         if (!place.AnimationClock.Expire())
             return;
         AnimationPlayback<GunshipSegment> playback = piece.Playback;
-        EnemyAnimationPlayback.Play(place, GunshipAnimations.Segments, ref playback,
-            cue => throw new InvalidOperationException($"The gunship's animations publish no cue; got {cue}."));
+        EnemyAnimationPlayback.PlaySilently(place, GunshipAnimations.Segments, ref playback);
         piece.Playback = playback;
     }
 
@@ -198,6 +222,62 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
         return state;
     }
 
+    /// <summary>What <see cref="RunGunshipTopMain"/> does for each <see cref="GunshipPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<GunshipPhase, Action<RoomEnemyPlace, GunshipTop, SamusState, GameplayAction>> RunGunshipTopMainForGunshipPhase => field ??= new(new Dictionary<GunshipPhase, Action<RoomEnemyPlace, GunshipTop, SamusState, GameplayAction>>
+    {
+        [GunshipPhase.DescendAfterCeres] = (top, ship, samus, _) => DescendPostCeresGunship(top, ship.Ship, ship.Pieces, samus),
+        [GunshipPhase.ApplyLandingBrakes] = (top, ship, samus, _) => BouncePostCeresGunship(top, ship.Ship, ship.Pieces, samus),
+        [GunshipPhase.WaitForLandingEntranceToOpen] = (_, ship, _, _) =>
+        {
+            if (TickGunshipPhaseTimer(ship.Ship))
+                ship.Ship.Phase = GunshipPhase.EjectSamus;
+        },
+        [GunshipPhase.EjectSamus] = (_, ship, samus, _) => RaisePostCeresSamus(ship.Ship, ship.Pieces, samus),
+        [GunshipPhase.FinishLanding] = (_, ship, samus, _) =>
+        {
+            if (TickGunshipPhaseTimer(ship.Ship))
+            {
+                ship.Ship.Phase = GunshipPhase.Idle;
+                samus.Control.Unlock();
+                _passEvents.Publish(new GunshipEvent(GunshipFrameEvent.LandingCompleted));
+            }
+        },
+        [GunshipPhase.Idle] = (top, ship, samus, newlyPressedControllerInput) => HandleIdleGunshipEntrance(top, ship.Ship, ship.Pieces, samus, newlyPressedControllerInput),
+        [GunshipPhase.WaitForEntranceToOpen] = (_, ship, _, _) =>
+        {
+            if (TickGunshipPhaseTimer(ship.Ship))
+                ship.Ship.Phase = GunshipPhase.LowerSamus;
+        },
+        [GunshipPhase.LowerSamus] = (_, ship, samus, _) => LowerSamusIntoGunship(ship.Ship, ship.Pieces, samus),
+        [GunshipPhase.WaitForEntranceToClose] = (_, ship, _, _) =>
+        {
+            if (TickGunshipPhaseTimer(ship.Ship))
+                ship.Ship.Phase = GunshipPhase.BeginLiftoffOrRestoreSamus;
+        },
+        [GunshipPhase.BeginLiftoffOrRestoreSamus] = (_, ship, samus, _) => RestoreSamusInGunship(ship.Ship, samus),
+        [GunshipPhase.HandleSaveConfirmation] = (_, ship, _, _) => _passEvents.Publish(new GunshipSavePromptRequested(new GunshipSavePrompt(ship))),
+        [GunshipPhase.WaitForExitPadToOpen] = (_, ship, _, _) =>
+        {
+            if (TickGunshipPhaseTimer(ship.Ship))
+                ship.Ship.Phase = GunshipPhase.RaiseSamus;
+        },
+        [GunshipPhase.RaiseSamus] = (_, ship, samus, _) => RaiseSamusOutOfGunship(ship.Ship, ship.Pieces, samus),
+        [GunshipPhase.FinishSamusExit] = (_, ship, samus, _) =>
+        {
+            if (TickGunshipPhaseTimer(ship.Ship))
+            {
+                ship.Ship.Phase = GunshipPhase.Idle;
+                samus.Control.Unlock();
+                _passEvents.Publish(new GunshipEvent(GunshipFrameEvent.ExitCompleted));
+            }
+        },
+        [GunshipPhase.WaitForEngines] = (_, ship, _, _) => WaitForGunshipEngines(ship.Ship),
+        [GunshipPhase.FireUpEngines] = (top, ship, samus, _) => FireUpGunshipEngines(top, ship.Ship, ship.Pieces, samus),
+        [GunshipPhase.SteadyLiftoff] = (top, ship, samus, _) => LiftGunshipAtConstantSpeed(top, ship.Pieces, ship.Ship, samus),
+        [GunshipPhase.AcceleratingLiftoff] = (top, ship, samus, _) => AccelerateEscapingGunship(top, ship.Pieces, ship.Ship, samus),
+        [GunshipPhase.MoveAccelerating] = (top, ship, samus, _) => MoveEscapingGunship(top, ship.Pieces, ship.Ship, samus),
+    });
+
     /// <summary>Runs the top hull's sound timer and landing, boarding, save, or takeoff state machine.</summary>
     internal void RunGunshipTopMain(
         RoomEnemyPlace top, GunshipTop ship,
@@ -219,82 +299,7 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
         if (BobsWhileLanded(phase))
             StepGunshipBob(gunshipState, gunshipPieces);
 
-        switch (phase)
-        {
-            case GunshipPhase.DescendAfterCeres:
-                DescendPostCeresGunship(top, gunshipState, gunshipPieces, samus);
-                return;
-            case GunshipPhase.ApplyLandingBrakes:
-                BouncePostCeresGunship(top, gunshipState, gunshipPieces, samus);
-                return;
-            case GunshipPhase.WaitForLandingEntranceToOpen:
-                if (TickGunshipPhaseTimer(gunshipState))
-                    gunshipState.Phase = GunshipPhase.EjectSamus;
-                return;
-            case GunshipPhase.EjectSamus:
-                RaisePostCeresSamus(gunshipState, gunshipPieces, samus);
-                return;
-            case GunshipPhase.FinishLanding:
-                if (TickGunshipPhaseTimer(gunshipState))
-                {
-                    gunshipState.Phase = GunshipPhase.Idle;
-                    samus.Control.Unlock();
-                    _passEvents.Publish(new GunshipEvent(GunshipFrameEvent.LandingCompleted));
-                }
-                return;
-            case GunshipPhase.Idle:
-                HandleIdleGunshipEntrance(top, gunshipState, gunshipPieces, samus, newlyPressedControllerInput);
-                return;
-            case GunshipPhase.WaitForEntranceToOpen:
-                if (TickGunshipPhaseTimer(gunshipState))
-                    gunshipState.Phase = GunshipPhase.LowerSamus;
-                return;
-            case GunshipPhase.LowerSamus:
-                LowerSamusIntoGunship(gunshipState, gunshipPieces, samus);
-                return;
-            case GunshipPhase.WaitForEntranceToClose:
-                if (TickGunshipPhaseTimer(gunshipState))
-                    gunshipState.Phase = GunshipPhase.BeginLiftoffOrRestoreSamus;
-                return;
-            case GunshipPhase.BeginLiftoffOrRestoreSamus:
-                RestoreSamusInGunship(gunshipState, samus);
-                return;
-            case GunshipPhase.HandleSaveConfirmation:
-                _passEvents.Publish(new GunshipSavePromptRequested(new GunshipSavePrompt(ship)));
-                return;
-            case GunshipPhase.WaitForExitPadToOpen:
-                if (TickGunshipPhaseTimer(gunshipState))
-                    gunshipState.Phase = GunshipPhase.RaiseSamus;
-                return;
-            case GunshipPhase.RaiseSamus:
-                RaiseSamusOutOfGunship(gunshipState, gunshipPieces, samus);
-                return;
-            case GunshipPhase.FinishSamusExit:
-                if (TickGunshipPhaseTimer(gunshipState))
-                {
-                    gunshipState.Phase = GunshipPhase.Idle;
-                    samus.Control.Unlock();
-                    _passEvents.Publish(new GunshipEvent(GunshipFrameEvent.ExitCompleted));
-                }
-                return;
-            case GunshipPhase.WaitForEngines:
-                WaitForGunshipEngines(gunshipState);
-                return;
-            case GunshipPhase.FireUpEngines:
-                FireUpGunshipEngines(top, gunshipState, gunshipPieces, samus);
-                return;
-            case GunshipPhase.SteadyLiftoff:
-                LiftGunshipAtConstantSpeed(top, gunshipPieces, gunshipState, samus);
-                return;
-            case GunshipPhase.AcceleratingLiftoff:
-                AccelerateEscapingGunship(top, gunshipPieces, gunshipState, samus);
-                return;
-            case GunshipPhase.MoveAccelerating:
-                MoveEscapingGunship(top, gunshipPieces, gunshipState, samus);
-                return;
-            default:
-                throw new InvalidOperationException($"The gunship has no behaviour for phase {phase}.");
-        }
+        RunGunshipTopMainForGunshipPhase[phase](top, ship, samus, newlyPressedControllerInput);
     }
 
     /// <summary>Carries Samus and all ship parts downward, slowing below <see cref="GunshipMotionDefinitions.SlowDescentY"/> before the landing clamp.</summary>
@@ -319,7 +324,7 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
     }
 
     /// <summary>Applies the authored brake offsets, then opens the pad and aligns Samus.</summary>
-    private void BouncePostCeresGunship(RoomEnemyPlace top, GunshipState gunshipState, GunshipPieces gunshipPieces, SamusState samus)
+    internal void BouncePostCeresGunship(RoomEnemyPlace top, GunshipState gunshipState, GunshipPieces gunshipPieces, SamusState samus)
     {
         GunshipLandingBrake brake = gunshipState.LandingBrake;
         int yDelta = brake.YDelta;
@@ -381,7 +386,7 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
     private static bool BobsWhileLanded(GunshipPhase phase) => GunshipPhaseDefinitions.BobbingWhileLanded.Contains(phase);
 
     /// <summary>Cycles the four idle-bob phases while moving the hull and pad together.</summary>
-    private static void StepGunshipBob(GunshipState gunshipState, GunshipPieces gunshipPieces)
+    internal static void StepGunshipBob(GunshipState gunshipState, GunshipPieces gunshipPieces)
     {
         if (!gunshipState.BobTimer.Step())
             return;
@@ -501,7 +506,7 @@ internal sealed class GunshipBehavior : IEnemyEntityFactory
     /// Waits for the engines to fire up: when the <see cref="GunshipTakeoffDefinitions.EngineStartUpdates"/> wait runs out the
     /// gunship shows its takeoff look from this update's frame on, and the engines fire up.
     /// </summary>
-    private void WaitForGunshipEngines(GunshipState gunshipState)
+    internal void WaitForGunshipEngines(GunshipState gunshipState)
     {
         if (!TickGunshipPhaseTimer(gunshipState))
             return;

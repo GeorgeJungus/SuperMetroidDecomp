@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// Samus's horizontal speeds: each movement's acceleration, maximum and deceleration in air, in water and in lava or
 /// acid, and the speeds of the two movements that set their own (a diagonal bomb jump and a grapple release).
 /// </summary>
-internal static class SamusHorizontalSpeedDefinitions
+internal static partial class SamusHorizontalSpeedDefinitions
 {
     /// <summary>The extra run speed the Speed Booster's dash is held at: seven pixels an update.</summary>
     internal static readonly UnsignedSixteenSixteen BoostedExtraRunSpeedCap = UnsignedSixteenSixteen.FromWholePixels(7);
@@ -161,13 +161,13 @@ internal static class SamusHorizontalSpeedDefinitions
     };
 
     /// <summary>Each medium's movement speeds.</summary>
-    internal static IReadOnlyDictionary<SamusLiquidMedium, IReadOnlyDictionary<M, SamusHorizontalSpeeds>> ByMedium { get; } =
-        new Dictionary<SamusLiquidMedium, IReadOnlyDictionary<M, SamusHorizontalSpeeds>>
+    internal static IdentityTable<SamusLiquidMedium, IReadOnlyDictionary<M, SamusHorizontalSpeeds>> ByMedium { get; } =
+        new(new Dictionary<SamusLiquidMedium, IReadOnlyDictionary<M, SamusHorizontalSpeeds>>
         {
             [SamusLiquidMedium.Air] = Air,
             [SamusLiquidMedium.Water] = Water,
             [SamusLiquidMedium.LavaOrAcid] = LavaOrAcid,
-        };
+        });
 
     /// <summary>
     /// The speeds Draygon's hold and special movement take in air (<see cref="WaterSpeedsInAir{TMovement, TSpeeds}"/>):

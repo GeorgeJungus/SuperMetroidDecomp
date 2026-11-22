@@ -8,8 +8,9 @@ namespace SuperMetroid.Core.Enemies.Corpses;
 
 /// <summary>The dead sidehopper species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory<DeadSidehopperSpawnSettings>
+internal sealed partial class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory<DeadSidehopperSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.CorpseSidehopper];
 
@@ -44,31 +45,34 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory
         _collision = dependencies.Collision;
     }
 
+    /// <summary>What <see cref="ApplyDeadSidehopperCue"/> does for each <see cref="DeadTourianCueKind"/> member, each member's own arm.</summary>
+    private static IdentityTable<DeadTourianCueKind, Action<DeadSidehopperEnemyState>> ApplyDeadSidehopperCueForDeadTourianCueKind => field ??= new(new Dictionary<DeadTourianCueKind, Action<DeadSidehopperEnemyState>>
+    {
+        [DeadTourianCueKind.EndHop] = static state =>
+        {
+            // The end-hop cue ends the landing animation and hands ownership back to main AI.
+            SelectDeadSidehopperPostAnimationState(state);
+        },
+    });
+
     /// <summary>Carries out the dead Sidehopper's animation cue.</summary>
     private static void ApplyDeadSidehopperCue(DeadSidehopperEnemyState deadSidehopperEnemyState, DeadTourianCue cue)
     {
-        switch (cue.Kind)
-        {
-            case DeadTourianCueKind.EndHop:
-                // The end-hop cue ends the landing animation and hands ownership back to main AI.
-                SelectDeadSidehopperPostAnimationState(deadSidehopperEnemyState);
-                return;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(DeadTourianCueKind)} {cue.Kind}.");
-        }
+        ApplyDeadSidehopperCueForDeadTourianCueKind[cue.Kind](deadSidehopperEnemyState);
     }
+
+    /// <summary>What <see cref="InitializeDeadSidehopper"/> does for each <see cref="DeadSidehopperLayout"/> member, each member's own arm.</summary>
+    private IdentityTable<DeadSidehopperLayout, Func<RoomEnemyPlace, DeadSidehopperEnemyState>> InitializeDeadSidehopperForDeadSidehopperLayout => field ??= new(new Dictionary<DeadSidehopperLayout, Func<RoomEnemyPlace, DeadSidehopperEnemyState>>
+    {
+        [DeadSidehopperLayout.BabyMetroidVictim] = place => InitializeBabyMetroidVictimSidehopper(place),
+        [DeadSidehopperLayout.AlreadyDead] = place => InitializeAlreadyDeadSidehopper(place),
+    });
 
     /// <summary>Initializes the dead Sidehopper.</summary>
     /// <returns>The state the corpse holds from its setup.</returns>
     internal DeadSidehopperEnemyState InitializeDeadSidehopper(DeadSidehopperSpawnSettings deadSidehopperSpawnSettings, RoomEnemyPlace place)
     {
-        DeadSidehopperLayout layout = deadSidehopperSpawnSettings.Layout;
-        return layout switch
-        {
-            DeadSidehopperLayout.BabyMetroidVictim => InitializeBabyMetroidVictimSidehopper(place),
-            DeadSidehopperLayout.AlreadyDead => InitializeAlreadyDeadSidehopper(place),
-            _ => throw new InvalidOperationException($"Undefined {nameof(DeadSidehopperLayout)} {layout}."),
-        };
+        return InitializeDeadSidehopperForDeadSidehopperLayout[deadSidehopperSpawnSettings.Layout](place);
     }
 
     /// <summary>Runs the Baby Metroid victim layout.</summary>
@@ -117,77 +121,66 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory
         Position16<RoomPixels> camera) =>
         RunDeadSidehopperState(place, deadSidehopperEnemyState, samus, level, camera);
 
+    /// <summary>What <see cref="RunDeadSidehopperState"/> does for each <see cref="DeadSidehopperAction"/> member, each member's own arm.</summary>
+    private IdentityTable<DeadSidehopperAction, Action<RoomEnemyPlace, DeadSidehopperEnemyState, SamusState, RoomLevelData, Position16<RoomPixels>>> RunDeadSidehopperStateForDeadSidehopperAction => field ??= new(new Dictionary<DeadSidehopperAction, Action<RoomEnemyPlace, DeadSidehopperEnemyState, SamusState, RoomLevelData, Position16<RoomPixels>>>
+    {
+        [DeadSidehopperAction.AliveWaitForCamera] = (place, state, samus, level, camera) =>
+        {
+            // The camera reaching the victim starts its hop on the same update.
+            if (camera.X < DeadSidehopperVictimDefinitions.ActivationCameraX)
+            {
+                state.Action = DeadSidehopperAction.ActivatedMovement;
+                HopDeadSidehopper(place, state, level);
+            }
+        },
+        [DeadSidehopperAction.ActivatedMovement] = (place, state, samus, level, camera) => HopDeadSidehopper(place, state, level),
+        [DeadSidehopperAction.Landing] = (place, state, samus, level, camera) => { },
+        [DeadSidehopperAction.BeginPostLandingDelay] = (place, state, samus, level, camera) =>
+        {
+            state.Action = DeadSidehopperAction.PostLandingDelay;
+            state.PostLandingPause = UpdateCountdown.Lasting(DeadSidehopperVictimDefinitions.PostLandingPause);
+        },
+        [DeadSidehopperAction.PostLandingDelay] = (place, state, samus, level, camera) =>
+        {
+            if (!state.PostLandingPause.Step())
+                return;
+
+            if (state.HasBegunDraining)
+            {
+                state.Action = DeadSidehopperAction.Draining;
+                return;
+            }
+
+            state.Action = DeadSidehopperAction.ActivatedMovement;
+            SetDeadSidehopperAnimation(place, state, DeadTourianSegment.SidehopperIdle);
+            state.Velocity = state.NextHop.Current;
+        },
+        [DeadSidehopperAction.Draining] = (place, state, samus, level, camera) => StepDeadSidehopperDrain(place, state),
+        [DeadSidehopperAction.WaitForSamusCollision] = (place, state, samus, level, camera) =>
+        {
+            if (samus.Kinematics.DidCollideWithSolidEnemy(place) == true)
+                state.Action = DeadSidehopperAction.PreRotDelay;
+        },
+        [DeadSidehopperAction.PreRotDelay] = (place, state, samus, level, camera) =>
+        {
+            if (state.PreRotDelay.Step())
+            {
+                state.Action = DeadSidehopperAction.Rotting;
+                place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+            }
+        },
+        [DeadSidehopperAction.Rotting] = (place, state, samus, level, camera) => RunDeadSidehopperRotting(place, state),
+    });
+
     /// <summary>Advances the authored hop, post-landing delay, drain, or collision-triggered decay state.</summary>
-    private void RunDeadSidehopperState(
+    internal void RunDeadSidehopperState(
         RoomEnemyPlace place,
         DeadSidehopperEnemyState state,
         SamusState samus,
         RoomLevelData level,
         Position16<RoomPixels> camera)
     {
-        switch (state.Action)
-        {
-            case DeadSidehopperAction.AliveWaitForCamera:
-                // The camera reaching the victim starts its hop on the same update.
-                if (camera.X < DeadSidehopperVictimDefinitions.ActivationCameraX)
-                {
-                    state.Action = DeadSidehopperAction.ActivatedMovement;
-                    HopDeadSidehopper(place, state, level);
-                }
-                return;
-
-            case DeadSidehopperAction.ActivatedMovement:
-                HopDeadSidehopper(place, state, level);
-                return;
-
-            case DeadSidehopperAction.Landing:
-                return;
-
-            case DeadSidehopperAction.BeginPostLandingDelay:
-                state.Action = DeadSidehopperAction.PostLandingDelay;
-                state.PostLandingPause = UpdateCountdown.Lasting(DeadSidehopperVictimDefinitions.PostLandingPause);
-                return;
-
-            case DeadSidehopperAction.PostLandingDelay:
-                if (!state.PostLandingPause.Step())
-                    return;
-
-                if (state.HasBegunDraining)
-                {
-                    state.Action = DeadSidehopperAction.Draining;
-                    return;
-                }
-
-                state.Action = DeadSidehopperAction.ActivatedMovement;
-                SetDeadSidehopperAnimation(place, state, DeadTourianSegment.SidehopperIdle);
-                state.Velocity = state.NextHop.Current;
-                return;
-
-            case DeadSidehopperAction.Draining:
-                StepDeadSidehopperDrain(place, state);
-                return;
-
-            case DeadSidehopperAction.WaitForSamusCollision:
-                if (samus.Kinematics.DidCollideWithSolidEnemy(place) == true)
-                    state.Action = DeadSidehopperAction.PreRotDelay;
-                return;
-
-            case DeadSidehopperAction.PreRotDelay:
-                if (state.PreRotDelay.Step())
-                {
-                    state.Action = DeadSidehopperAction.Rotting;
-                    place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
-                }
-                return;
-
-            case DeadSidehopperAction.Rotting:
-                RunDeadSidehopperRotting(place, state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Dead sidehopper has no behaviour for action {state.Action}.");
-        }
+        RunDeadSidehopperStateForDeadSidehopperAction[state.Action](place, state, samus, level, camera);
     }
 
     /// <summary>Moves the victim one update through its hop; on landing it counts the hop and plays its landing.</summary>
@@ -303,7 +296,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory
         deadSidehopperEnemyState.Layout = new SidehopperVictim(SidehopperDrainStage.LatchedOn);
 
     /// <summary>Resolves a shot hitting the dead Sidehopper.</summary>
-    private static void ResolveDeadSidehopperShot(RoomEnemyPlace place, DeadSidehopperEnemyState state)
+    internal static void ResolveDeadSidehopperShot(RoomEnemyPlace place, DeadSidehopperEnemyState state)
     {
         if (place.Contact.HasAny(EnemyContact.IgnoresSamus) ||
             !state.IsDrained)
@@ -330,7 +323,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory
     }
 
     /// <summary>Resolves a power bomb reaching the dead Sidehopper.</summary>
-    private void ResolveDeadSidehopperPowerBomb(EnemyPowerBombContext context, DeadSidehopperEnemyState state)
+    internal void ResolveDeadSidehopperPowerBomb(EnemyPowerBombContext context, DeadSidehopperEnemyState state)
     {
         RoomEnemyPlace place = context.Enemy;
         if (state.IsDrained)
@@ -373,10 +366,8 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory
     private void FinishDeadSidehopperCorpseRow(RoomEnemyPlace place) =>
         _rowDust.Spawn(place, _room.Random.Read(), _projectiles, _frameContext.EnemyPassCount);
 
-
-
     /// <summary>Starts a new dead Sidehopper animation, resetting both animation clocks before its first step runs.</summary>
-    private static void SetDeadSidehopperAnimation(RoomEnemyPlace place, DeadSidehopperEnemyState state, DeadTourianSegment segment) =>
+    internal static void SetDeadSidehopperAnimation(RoomEnemyPlace place, DeadSidehopperEnemyState state, DeadTourianSegment segment) =>
         state.Playback = StartDeadTourianAnimation(place, segment);
 
     /// <summary>Resets <paramref name="place"/>'s animation clocks and returns the playback of <paramref name="segment"/>'s animation from its start.</summary>
@@ -408,24 +399,19 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemySpawnFactory
     }
 
     /// <summary>Uses the private power-bomb reaction in place of common enemy damage handling.</summary>
-    /// <param name="state">The state of the corpse the reaction is built for.</param>
-    internal EnemyPowerBombReaction DeadSidehopperPowerBombReaction(DeadSidehopperEnemyState state) => new()
+    /// <param name="replacesCommon">The corpse's own method running its Power Bomb reaction.</param>
+    internal static EnemyPowerBombReaction DeadSidehopperPowerBombReaction(EnemyPowerBombStage replacesCommon) => new()
     {
-        ReplacesCommon = c => ResolveDeadSidehopperPowerBomb(c, state),
+        ReplacesCommon = replacesCommon,
     };
 
     /// <summary>Marks projectile collision while withholding damage until the transformed corpse can decay.</summary>
     /// <remarks>The shot is marked as having hit, but the victim ignores it until it is fully drained; even then it
     /// starts rotting without taking damage or an impact.</remarks>
-    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
-    internal static EnemyShotReaction DeadSidehopperShotReaction(DeadSidehopperEnemyState state) => new()
+    /// <param name="marksShot">The corpse's own method marking the shot and running its reaction.</param>
+    internal static EnemyShotReaction DeadSidehopperShotReaction(EnemyShotStage marksShot) => new()
     {
-        BeforeSuperMissileQuake = (in EnemyShotContext c) =>
-        {
-            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
-            ResolveDeadSidehopperShot(c.Enemy, state);
-            return true;
-        },
+        BeforeSuperMissileQuake = marksShot,
     };
 
     /// <summary>Uses ordinary touch damage during transformation and starts decomposition afterward.</summary>

@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>The one shared instance of each behaviour Samus's shots run (#1923).</summary>
-internal static class SamusShotBehaviors
+internal static partial class SamusShotBehaviors
 {
     /// <summary>A beam without the Wave Beam: it stops at the first block it meets.</summary>
     internal static SamusShotBehavior Beam { get; } = new BeamFlight();
@@ -16,13 +16,13 @@ internal static class SamusShotBehaviors
     internal static SamusShotBehavior HyperBeam { get; } = new HyperBeamFlight();
 
     /// <summary>A missile.</summary>
-    internal static SamusShotBehavior<MissileShotState> Missile { get; } = new MissileFlight();
+    internal static SamusStatefulShotBehavior<MissileShotState> Missile { get; } = new MissileFlight();
 
     /// <summary>A Super Missile.</summary>
-    internal static SamusShotBehavior<SuperMissileShotState> SuperMissile { get; } = new SuperMissileFlight();
+    internal static SamusStatefulShotBehavior<SuperMissileShotState> SuperMissile { get; } = new SuperMissileFlight();
 
     /// <summary>A Super Missile's invisible link.</summary>
-    internal static SamusShotBehavior<SuperMissileShotState> SuperMissileLink { get; } = new SuperMissileLinkHold();
+    internal static SamusStatefulShotBehavior<SuperMissileShotState> SuperMissileLink { get; } = new SuperMissileLinkHold();
 
     /// <summary>An Ice special attack particle orbiting inward.</summary>
     internal static SpecialAttackParticleBehavior<IceParticleState> IceSpecialAttackInward { get; } = new IceSpecialAttackOrbit();
@@ -40,7 +40,7 @@ internal static class SamusShotBehaviors
     internal static SpecialAttackParticleBehavior<PlasmaParticleState> PlasmaSpecialAttack { get; } = new PlasmaSpecialAttackRing();
 
     /// <summary>A shinespark crash echo.</summary>
-    internal static SamusShotBehavior<ShinesparkEchoShotState> ShinesparkEcho { get; } = new ShinesparkEchoFlight();
+    internal static SamusStatefulShotBehavior<ShinesparkEchoShotState> ShinesparkEcho { get; } = new ShinesparkEchoFlight();
 
     /// <summary>The Spacetime shot, an uncharged Spazer, Plasma and Ice beam.</summary>
     internal static SamusShotBehavior Spacetime { get; } = new SpacetimeShotOverwrite();
@@ -49,15 +49,15 @@ internal static class SamusShotBehaviors
     internal static SamusShotBehavior ChainsawPowerBomb { get; } = new ChainsawPowerBombShot();
 
     /// <summary>The uncharged Spazer and Plasma shot, whose behaviour lies outside the emulation scope limit.</summary>
-    internal static SamusShotBehavior UnchargedSpazerPlasma { get; } =
+    internal static SamusShotFiring UnchargedSpazerPlasma { get; } =
         new ShotRefusedWhenFired("whatever an unconnected region holds");
 
     /// <summary>The uncharged all-beams shot, which runs whatever the game's live state holds.</summary>
-    internal static SamusShotBehavior UnchargedAllBeams { get; } =
+    internal static SamusShotFiring UnchargedAllBeams { get; } =
         new ShotRefusedWhenFired("whatever the game's live state holds");
 
     /// <summary>The charged Spazer and Plasma shot, which runs whatever the game's live state holds.</summary>
-    internal static SamusShotBehavior ChargedSpazerPlasma { get; } =
+    internal static SamusShotFiring ChargedSpazerPlasma { get; } =
         new ShotRefusedWhenFired("whatever the game's live state holds");
 
     /// <summary>

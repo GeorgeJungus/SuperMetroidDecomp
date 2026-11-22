@@ -6,20 +6,47 @@ namespace SuperMetroid.Core.Enemies.Kago;
 /// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
 /// <param name="settings">What the enemy's population entry tells it: the hits it takes.</param>
-internal sealed class KagoEntity(KagoBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, KagoSpawnSettings settings)
+/// <param name="state">What the enemy's setup built (#2554).</param>
+internal sealed partial class KagoEntity(KagoBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+    KagoSpawnSettings settings, KagoEnemyState state)
     : CommonParticipationEnemyEntity(occupant, place, common), IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
-    /// <summary>The Kago's own shot reaction, built for this occupant.</summary>
-    private EnemyShotReaction OwnShot => field ??= species.KagoShotReaction(Occupant, settings, State);
+    /// <summary>
+    /// Builds the enemy, running its setup as the game builds it (#2554). A restore of the game's state builds it through the
+    /// primary constructor from what it holds, so the setup never runs again.
+    /// </summary>
+    /// <param name="species">The Kago species owner.</param>
+    /// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+    /// <param name="place">The place the enemy occupies.</param>
+    /// <param name="common">The shared participation.</param>
+    /// <param name="settings">What the enemy's population entry tells it: the hits it takes.</param>
+    internal KagoEntity(KagoBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+        KagoSpawnSettings settings)
+        : this(species, occupant, place, common, settings, KagoBehavior.InitializeKago(place))
+    {
+    }
 
-    /// <summary>The Kago's own stages around common bomb damage, built for this occupant.</summary>
-    private EnemyBombReaction OwnBomb => field ??= species.KagoBombReaction(Occupant, settings, State);
+    /// <summary>The Kago's own shot reaction, built once for this Kago.</summary>
+    private EnemyShotReaction OwnShot => field ??= KagoBehavior.KagoShotReaction(ResolveShellAfterCommon);
+
+    /// <summary>The Kago's own stages around common bomb damage, built once for this Kago.</summary>
+    private EnemyBombReaction OwnBomb => field ??= KagoBehavior.KagoBombReaction(ResolveShellAfterCommon);
 
     /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
-    internal KagoEnemyState State { get; } = KagoBehavior.InitializeKago(place);
+    private readonly KagoEnemyState state = state;
+
+    /// <summary>Applies Kago's shell response after a bomb's common damage on this Kago.</summary>
+    /// <param name="context">The bomb's hit.</param>
+    internal void ResolveShellAfterCommon(EnemyBombHitContext context) =>
+        species.ResolveKagoShotAfterCommon(Occupant, settings, Ensure.NotNull(context).Enemy, state);
+
+    /// <summary>Applies Kago's shell response after a shot's common damage on this Kago.</summary>
+    /// <param name="context">The shot's hit.</param>
+    internal void ResolveShellAfterCommon(EnemyShotHitContext context) =>
+        species.ResolveKagoShotAfterCommon(Occupant, settings, Ensure.NotNull(context).Enemy, state);
 
     /// <inheritdoc/>
-    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => KagoBehavior.AdvanceKagoTypedAnimation(Place, State);
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => KagoBehavior.AdvanceKagoTypedAnimation(Place, state);
 
     /// <summary>The Kago's own shot reaction where its definition leaves shots to it, or the shared one.</summary>
     public override EnemyShotReaction ShotReaction => Occupant.Definition.Shot == KagoReactions.Shot ? OwnShot : base.ShotReaction;

@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>Draygon's death: drifting to its burial point, the Evirs and sinking below the room.</summary>
 [RoomLifetime]
-internal sealed class DraygonDeath
+internal sealed partial class DraygonDeath
 {
     /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
     private readonly EnemyRoomBinding _room;
@@ -29,7 +29,7 @@ internal sealed class DraygonDeath
     }
 
     /// <summary>The direction a dying Draygon at <paramref name="body"/> drifts along, aimed across the burial drift's coarse grid.</summary>
-    private static TrigonometryAngle BurialDriftAngle(Position16<RoomPixels> body) =>
+    internal static TrigonometryAngle BurialDriftAngle(Position16<RoomPixels> body) =>
         EnemyMath.CalculateAimAngle(new(
             DraygonArenaDefinitions.DeathTargetX / DraygonArenaDefinitions.BurialAimCellPixels - body.X / DraygonArenaDefinitions.BurialAimCellPixels,
             DraygonArenaDefinitions.DeathTargetY / DraygonArenaDefinitions.BurialAimCellPixels - body.Y / DraygonArenaDefinitions.BurialAimCellPixels));
@@ -120,11 +120,8 @@ internal sealed class DraygonDeath
         // The body and the eye are deleted (#2298).
         DeleteDraygonPart(body);
         DeleteDraygonPart(state.Eye);
-        if (!state.BossDefeatPersisted)
-        {
-            _room.Services.Bosses.SetDefeated(DefeatedBosses.AreaBoss);
-            state.BossDefeatPersisted = true;
-        }
+        // The sink runs once: this update deletes his body, whose step runs it.
+        _room.Services.Bosses.SetDefeated(DefeatedBosses.AreaBoss);
         _effectActors.EndAll();
     }
 
@@ -153,7 +150,7 @@ internal sealed class DraygonDeath
     /// Allocates one burial Evir where its definition places it, drawn as its definition's kind in the Evirs' own colours
     /// (#1544).
     /// </summary>
-    private void SpawnDraygonDeathEvir(DraygonEnemyState state, DraygonBurialEvirDefinition definition)
+    internal void SpawnDraygonDeathEvir(DraygonEnemyState state, DraygonBurialEvirDefinition definition)
     {
         Ensure.NotNull(state);
         RoomEffectActor sprite = _effectActors.SpawnRoomEffectActor(
@@ -168,24 +165,16 @@ internal sealed class DraygonDeath
     /// reverse of a pixel an update along the heading (<see cref="EnemyMath.VelocityAlong"/>). An Evir left of the centre
     /// drifts right, and every one drifts down.
     /// </summary>
-    private static FixedVector<RoomPixels> BurialDrift(DraygonBurialEvirDefinition evir) =>
+    internal static FixedVector<RoomPixels> BurialDrift(DraygonBurialEvirDefinition evir) =>
         -EnemyMath.VelocityAlong(evir.Heading, 1);
 
-    /// <summary>Drifts the six burial Evirs, in the order they spawned, by their definitions' headings.</summary>
-    private static void MoveDraygonDeathEvirs(DraygonEnemyState state)
+    /// <summary>
+    /// Drifts the six burial Evirs, in the order they spawned, by their definitions' headings: each Evir the burial spawned,
+    /// as the burial holds it.
+    /// </summary>
+    internal static void MoveDraygonDeathEvirs(DraygonEnemyState state)
     {
         foreach (DraygonBurialEvir evir in Ensure.NotNull(state).BurialEvirs)
-        {
-            RoomEffectActor sprite = evir.Sprite;
-            if (!sprite.IsActive || sprite.Kind is not (
-                    RoomEffectActorKind.EvirFacingLeft or
-                    RoomEffectActorKind.EvirFacingRight))
-            {
-                throw new InvalidDataException(
-                    $"Draygon burial movement expected the burial Evir that started at {evir.Definition.Start} to be live.");
-            }
-
-            sprite.Position = sprite.Position.Advance(BurialDrift(evir.Definition));
-        }
+            evir.Sprite.Position = evir.Sprite.Position.Advance(BurialDrift(evir.Definition));
     }
 }

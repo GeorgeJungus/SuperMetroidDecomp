@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 /// condition it watches, the phases it plays, each a whole run played a number of times, and whether it then stops or
 /// loops. Effects that show alike play one run, each in its own colours.
 /// </summary>
-internal static class ColourEffectAnimations
+internal static partial class ColourEffectAnimations
 {
 
     /// <summary>The updates the Power Suit's heat pulse shows its last heat phase's look for, cut short from the pulse's.</summary>
@@ -282,13 +282,12 @@ internal static class ColourEffectAnimations
     }.ToFrozenDictionary();
 
     /// <summary>Each suit's heat pulse, whose frames are the heat phases' looks in that suit.</summary>
-    internal static FrozenDictionary<ColourEffectHeatSuit, ColourEffectId> HeatPulses { get; } =
-        new Dictionary<ColourEffectHeatSuit, ColourEffectId>
+    internal static IdentityTable<ColourEffectHeatSuit, ColourEffectId> HeatPulses { get; } = new(new Dictionary<ColourEffectHeatSuit, ColourEffectId>
     {
         [ColourEffectHeatSuit.Power] = A.PowerSuitHeatPulse,
         [ColourEffectHeatSuit.Varia] = A.VariaSuitHeatPulse,
         [ColourEffectHeatSuit.Gravity] = A.GravitySuitHeatPulse,
-    }.ToFrozenDictionary();
+    });
 
     /// <summary>How <paramref name="effect"/> starts, the colours it shows its frames in, what it watches and how it plays.</summary>
     internal static ColourEffectDefinition Definition(ColourEffectId effect) => Definitions[effect];

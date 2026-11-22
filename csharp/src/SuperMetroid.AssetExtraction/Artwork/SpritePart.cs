@@ -16,7 +16,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// <param name="Flip">The piece's own mirroring.</param>
 /// <param name="Palette">The piece's palette row, 0 through <see cref="MaximumPalette"/>.</param>
 /// <param name="Depth">Where the piece draws among the room's layers.</param>
-public readonly record struct SpritePart(
+public readonly partial record struct SpritePart(
     Offset16<ScreenPixels> Offset,
     bool Large,
     int Character,
@@ -95,17 +95,4 @@ public readonly record struct SpritePart(
     public SpriteFramePart ToFramePart(int firstCharacter, ScreenObjectSizes sizes, bool inheritPalette = false) =>
         new(Offset, Large ? sizes.Large : sizes.Small, Character - firstCharacter, Flip,
             inheritPalette ? null : Palette, Depth);
-
-    /// <summary>Hashes the piece's visual fields in a fixed order.</summary>
-    internal void AppendIdentity(SelectedPresentationHash content)
-    {
-        content.Append("x", Offset.X);
-        content.Append("y", Offset.Y);
-        content.Append("large", Large ? 1 : 0);
-        content.Append("character", Character);
-        content.Append("flip-horizontal", FlipsHorizontally ? 1 : 0);
-        content.Append("flip-vertical", FlipsVertically ? 1 : 0);
-        content.Append("palette", Palette);
-        content.AppendName("depth", ActorDepthKeys.Installed.Of(Depth));
-    }
 }

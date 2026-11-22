@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Rooms.LevelData;
 
 /// <summary>The shootable reactions the shot-block response handles, and what it does with each.</summary>
-public static class ShotBlockReactionDefinitions
+public static partial class ShotBlockReactionDefinitions
 {
     /// <summary>
     /// What the shot-block response does with each shootable reaction it handles: the respawning and permanent breaks of every size,
@@ -48,11 +48,5 @@ public static class ShotBlockReactionDefinitions
     public static readonly IReadOnlySet<ShootableReaction> SolidBlockOnlyReactions = new HashSet<ShootableReaction>
     {
         ShootableReaction.NothingWhenSolid,
-    };
-
-    /// <summary>The reactions whose struck block frees the escape's critters: the rescue wall's origin block.</summary>
-    public static readonly IReadOnlySet<ShootableReaction> CrittersEscapeReactions = new HashSet<ShootableReaction>
-    {
-        ShootableReaction.AnimalEscape,
     };
 }

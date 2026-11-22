@@ -4,8 +4,9 @@ namespace SuperMetroid.Core.Enemies.LavaJumpers;
 
 /// <summary>The Squeept species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class SqueeptBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyFollowerSpawnSettings>
+internal sealed partial class SqueeptBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyFollowerSpawnSettings>
 {
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Squeept];
 
@@ -22,11 +23,27 @@ internal sealed class SqueeptBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyF
                 $"Norfair lava-jumping follower in place {Ensure.NotNull(place).Ordinal} must immediately follow a parent of the same definition.");
         }
         var parent = new SqueeptEntity(this, occupant, place, common);
-        _partOffers.Offer<EnemyFollowerSpawnSettings>(EnemyDefinitionId.Squeept, (later, laterSettings, laterPlace, laterCommon) =>
-            laterSettings.Role == EnemyFollowerRole.Follower
-                ? EnemyOccupant.Running(new NorfairLavaJumperFollowerEntity(this, later, laterPlace, laterCommon, parent))
-                : Create(later, laterSettings, laterPlace, laterCommon));
+        _partOffers.Offer<EnemyFollowerSpawnSettings>(EnemyDefinitionId.Squeept, new ParentFollowing(this, parent.State, parent.Place).CreateLater);
         return EnemyOccupant.Running(parent);
+    }
+
+    /// <summary>
+    /// The creation a parent offers the entry its room lists after it (#2554): a follower following the parent; another
+    /// parent is built as any parent is.
+    /// </summary>
+    /// <param name="species">The Squeept species owner.</param>
+    /// <param name="parentState">
+    /// The state of the parent a later follower follows. The joining holds what the creation reads, not the parent's entity, so a restore of the game's state never rebuilds
+    /// that entity from inside its own offer.
+    /// </param>
+    /// <param name="parentPlace">The place of the parent a later follower follows.</param>
+    private sealed partial class ParentFollowing(SqueeptBehavior species, SqueeptState parentState, RoomEnemyPlace parentPlace)
+    {
+        /// <summary>A later entry: a follower following the parent, or another parent.</summary>
+        internal EnemyOccupant CreateLater(RoomEnemyOccupant occupant, EnemyFollowerSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            settings.Role == EnemyFollowerRole.Follower
+                ? EnemyOccupant.Running(new NorfairLavaJumperFollowerEntity(species, occupant, place, common, parentState, parentPlace))
+                : species.Create(occupant, settings, place, common);
     }
 
     /// <summary>Where a parent offers the follower listed after it the creation that builds it following the parent.</summary>
@@ -52,17 +69,17 @@ internal sealed class SqueeptBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyF
 
     /// <summary>Initializes a lava jumper's cosmetic follower.</summary>
     /// <returns>The state the enemy holds from its setup.</returns>
-    /// <exception cref="InvalidDataException">The room lists another enemy between the follower and <paramref name="parent"/>.</exception>
-    internal NorfairLavaJumperFollowerState InitializeNorfairLavaJumperFollower(RoomEnemyPlace place, SqueeptEntity parent)
+    /// <exception cref="InvalidDataException">The room lists another enemy between the follower and <paramref name="parentPlace"/>.</exception>
+    internal NorfairLavaJumperFollowerState InitializeNorfairLavaJumperFollower(RoomEnemyPlace place, SqueeptState parentState, RoomEnemyPlace parentPlace)
     {
         // Every room with it places this cosmetic second half immediately after its moving parent, which it
         // finds when it is placed and follows from then on; a population that places anything else there is refused.
-        if (_places.Member(place, EnemyFollowerListingDefinitions.Listing, EnemyFollowerRole.Follower, EnemyFollowerRole.Leader) != Ensure.NotNull(parent).Place)
+        if (_places.Member(place, EnemyFollowerListingDefinitions.Listing, EnemyFollowerRole.Follower, EnemyFollowerRole.Leader) != Ensure.NotNull(parentPlace))
         {
             throw new InvalidDataException(
                 $"Norfair lava-jumping follower in place {place.Ordinal} must immediately follow a parent of the same definition.");
         }
-        var state = new NorfairLavaJumperFollowerState(parent.State, parent.Place)
+        var state = new NorfairLavaJumperFollowerState(Ensure.NotNull(parentState), parentPlace)
         {
             Playback = new(NorfairLavaJumperAnimations.StartingWith(NorfairLavaJumperSegment.Follower), AnimationPlace.StartOfAnimation),
         };
@@ -92,74 +109,74 @@ internal sealed class SqueeptBehavior : IEnemySpecies, IEnemySpawnFactory<EnemyF
         FollowSqueeptParent(follower, followerState);
     }
 
+    /// <summary>What <see cref="RunSqueeptMain"/> does for each <see cref="SqueeptAction"/> member, each member's own arm.</summary>
+    private IdentityTable<SqueeptAction, Action<RoomEnemyPlace, SqueeptState, int>> RunSqueeptMainForSqueeptAction => field ??= new(new Dictionary<SqueeptAction, Action<RoomEnemyPlace, SqueeptState, int>>
+    {
+        [SqueeptAction.BeginJump] = (place, state, random) =>
+        {
+            state.YVelocity = NorfairLavaJumpDefinitions.Launch.Choose(random);
+            state.Action = SqueeptAction.RiseBeforeAnimationSwitch;
+            place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.SqueeptJumpSound, priority: SoundRequestPriority.Normal);
+        },
+        [SqueeptAction.RiseBeforeAnimationSwitch] = (place, state, random) =>
+        {
+            MoveSqueeptVertically(place, state);
+            state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
+
+            // The flip starts once the rise has slowed to its switch speed. Jumps start rising much faster, so the
+            // flip always comes before the top of the arc.
+            if (state.YVelocity.IsNegative && state.YVelocity >= NorfairLavaJumpDefinitions.AnimationSwitchVelocity)
+            {
+                StartSqueeptAnimation(place, state, NorfairLavaJumperSegment.Jump);
+                state.Action = SqueeptAction.MoveUntilAnimationSignal;
+            }
+        },
+        [SqueeptAction.MoveUntilAnimationSignal] = (place, state, random) =>
+        {
+            MoveSqueeptVertically(place, state);
+            state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
+        },
+        [SqueeptAction.Flipped] = (place, state, random) =>
+        {
+            // The update that finds the flip finished still moves as the flip did, then falls from the next.
+            MoveSqueeptVertically(place, state);
+            state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
+            state.Action = SqueeptAction.FallBackIntoLava;
+        },
+        [SqueeptAction.FallBackIntoLava] = (place, state, random) =>
+        {
+            MoveSqueeptVertically(place, state);
+
+            // Reaching the bottom block row of any room screen is how the jumper knows it is back in the lava,
+            // wherever the lava lies (gameplay-observable: a jumper whose fall crosses a screen's bottom row
+            // higher up is back in the lava there). Once the actor reaches that row it snaps to its exact
+            // population origin, restores the hidden animation, and rests off-screen until the next jump begins.
+            if (RoomGridConversions.LiesOnScreensBottomBlockRow(place.Position.Y.Whole))
+            {
+                place.Position = place.Position.WithWhole(state.SpawnPosition);
+                StartSqueeptAnimation(place, state, NorfairLavaJumperSegment.Hidden);
+                state.Action = SqueeptAction.BeginJump;
+                place.Processing = place.Processing.Without(EnemyProcessing.OffScreen);
+            }
+            else
+            {
+                state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
+            }
+        },
+    });
+
     /// <summary>
     /// Runs the jumping parent's main behaviour: its rising, flipping and falling actions. Main advances the shared
     /// random numbers once each update.
     /// </summary>
-    private void RunSqueeptMain(
+    internal void RunSqueeptMain(
         RoomEnemyPlace place,
         SqueeptState state)
     {
         int random = _room.Random.Generate();
 
-        switch (state.Action)
-        {
-            case SqueeptAction.BeginJump:
-                state.YVelocity = NorfairLavaJumpDefinitions.Launch.Choose(random);
-                state.Action = SqueeptAction.RiseBeforeAnimationSwitch;
-                place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
-                _audio.QueueEnemySound(EnemySoundEffectDefinitions.SqueeptJumpSound, priority: SoundRequestPriority.Normal);
-                return;
-
-            case SqueeptAction.RiseBeforeAnimationSwitch:
-                MoveSqueeptVertically(place, state);
-                state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
-
-                // The flip starts once the rise has slowed to its switch speed. Jumps start rising much faster, so the
-                // flip always comes before the top of the arc.
-                if (state.YVelocity.IsNegative && state.YVelocity >= NorfairLavaJumpDefinitions.AnimationSwitchVelocity)
-                {
-                    StartSqueeptAnimation(place, state, NorfairLavaJumperSegment.Jump);
-                    state.Action = SqueeptAction.MoveUntilAnimationSignal;
-                }
-                return;
-
-            case SqueeptAction.MoveUntilAnimationSignal:
-                MoveSqueeptVertically(place, state);
-                state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
-                return;
-
-            case SqueeptAction.Flipped:
-                // The update that finds the flip finished still moves as the flip did, then falls from the next.
-                MoveSqueeptVertically(place, state);
-                state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
-                state.Action = SqueeptAction.FallBackIntoLava;
-                return;
-
-            case SqueeptAction.FallBackIntoLava:
-                MoveSqueeptVertically(place, state);
-
-                // Reaching the bottom block row of any room screen is how the jumper knows it is back in the lava,
-                // wherever the lava lies (gameplay-observable: a jumper whose fall crosses a screen's bottom row
-                // higher up is back in the lava there). Once the actor reaches that row it snaps to its exact
-                // population origin, restores the hidden animation, and rests off-screen until the next jump begins.
-                if (RoomGridConversions.LiesOnScreensBottomBlockRow(place.Position.Y.Whole))
-                {
-                    place.Position = place.Position.WithWhole(state.SpawnPosition);
-                    StartSqueeptAnimation(place, state, NorfairLavaJumperSegment.Hidden);
-                    state.Action = SqueeptAction.BeginJump;
-                    place.Processing = place.Processing.Without(EnemyProcessing.OffScreen);
-                }
-                else
-                {
-                    state.ApplyGravity(NorfairLavaJumpDefinitions.Gravity);
-                }
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Norfair lava-jumping enemy has no behaviour for action {state.Action}.");
-        }
+        RunSqueeptMainForSqueeptAction[state.Action](place, state, random);
     }
 
     /// <summary>Carries out the flip animation's finishing cue (#2439): the flip has finished, and the next update falls.</summary>

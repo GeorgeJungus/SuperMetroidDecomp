@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain's rainbow beam, its colours, and her death.</summary>
 [RoomLifetime]
-internal sealed class MotherBrainRainbowAndDeath
+internal sealed partial class MotherBrainRainbowAndDeath
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
     private readonly EnemyPassEvents _passEvents;
@@ -59,12 +59,12 @@ internal sealed class MotherBrainRainbowAndDeath
     }
 
     /// <summary>Carries out what one step of her death asked of the room: explosions, fades, music, the escape and its door.</summary>
-    private void ApplyLiveMotherBrainDeath(MotherBrainEnemyState state, MotherBrainRainbowBeamAttackStepResult step)
+    internal void ApplyLiveMotherBrainDeath(MotherBrainEnemyState state, MotherBrainRainbowBeamAttackStepResult step)
     {
         foreach (var explosion in step.DeathExplosions)
         {
             SpawnMotherBrainDeathExplosion(state, explosion);
-            _motherBrainEncounter.RequestCueSound(explosion.SoundEffect);
+            _motherBrainEncounter.RequestCueSound(explosion.Sound);
         }
         if (step.Starts(MotherBrainStepEffect.BrainDetached))
         {
@@ -79,7 +79,7 @@ internal sealed class MotherBrainRainbowAndDeath
                 ? state.Body.Presence.With(EnemyPresence.Hidden)
                 : state.Body.Presence.Without(EnemyPresence.Hidden);
             if (step.DeathFadeImage is { } deathFade)
-                state.Colours.ShowDeathFade(deathFade);
+                state.Colours.ShowFade(deathFade);
         }
         if (step.Starts(MotherBrainStepEffect.BodyCleared))
         {
@@ -89,7 +89,7 @@ internal sealed class MotherBrainRainbowAndDeath
             state.BodyParts.Clear();
         }
         if (step.CorpseFadeImage is { } corpseFade)
-            state.Colours.ShowCorpseFade(corpseFade);
+            state.Colours.ShowFade(corpseFade);
         foreach (var dust in step.CorpseDustRequests)
         {
             _projectiles.SpawnDustOrExplosion(dust.Position, dust.Animation);
@@ -110,41 +110,38 @@ internal sealed class MotherBrainRainbowAndDeath
         if (step.EscapeDoorExplosion is { } doorDust)
         {
             _projectiles.SpawnDustOrExplosion(doorDust.Position, doorDust.Animation);
-            // The door explosion's sound competes at low priority.
-            _audio.QueueEnemySound(doorDust.SoundEffect, priority: SoundRequestPriority.Low);
+            // The door explosion's sound competes at the low priority its request carries.
+            _audio.QueueEnemySound(doorDust.Sound.SoundEffect, priority: doorDust.Sound.Priority);
         }
         if (step.EscapeDoorObject is { } doorObject)
             _access.RequestMotherBrainObject(doorObject.Block, doorObject.RoomObject);
         foreach (var request in step.EscapeDoorParticleSpawns) SpawnMotherBrainDoorFragment(request.Fragment);
         if (step.Starts(MotherBrainStepEffect.EscapeSubtitle))
         {
-            var subtitle = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainEscapeSubtitle, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard);
+            var subtitle = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainEscapeSubtitle, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard, new MotherBrainEffectAnimation(_projectileAttacks.Projectile, MotherBrainEffectSegment.EscapeSubtitle));
             if (subtitle is not null)
             {
-                subtitle.StartAnimation(new MotherBrainEffectAnimation(_projectileAttacks.Projectile, MotherBrainEffectSegment.EscapeSubtitle));
                 MotherBrainProjectiles.PinMotherBrainEscapeSubtitle(subtitle);
             }
         }
     }
 
     /// <summary>Places a death explosion with the requested position and visual phase.</summary>
-    private void SpawnMotherBrainDeathExplosion(MotherBrainEnemyState state, MotherBrainDeathExplosionRequest request)
+    internal void SpawnMotherBrainDeathExplosion(MotherBrainEnemyState state, MotherBrainDeathExplosionRequest request)
     {
         DustExplosionAnimation animation = request.Animation;
-        var projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainDeathExplosion, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard);
+        var projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainDeathExplosion, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard, new DustExplosionProjectileAnimation(animation));
         if (projectile is null) return; // A room whose projectiles are all in flight spawns none.
-        projectile.StartAnimation(new DustExplosionProjectileAnimation(animation));
         _projectileAttacks.Projectile.BodyExplosions.Start(projectile, new MotherBrainBodyExplosionState(state, request.Offset));
         projectile.Velocity = FollowingExplosionLeftVelocity.Of(request.Offset);
         _projectileAttacks.Projectile.RunMotherBrainDeathExplosion(projectile);
     }
 
     /// <summary>Spawns the falling door fragment <paramref name="definition"/>.</summary>
-    private void SpawnMotherBrainDoorFragment(MotherBrainDoorFragmentDefinition definition)
+    internal void SpawnMotherBrainDoorFragment(MotherBrainDoorFragmentDefinition definition)
     {
-        var fragment = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard);
+        var fragment = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard, new MotherBrainEffectAnimation(_projectileAttacks.Projectile, MotherBrainEffectSegment.EscapeDoorParticle));
         if (fragment is null) return;
-        fragment.StartAnimation(new MotherBrainEffectAnimation(_projectileAttacks.Projectile, MotherBrainEffectSegment.EscapeDoorParticle));
         fragment.Position = fragment.Position.WithWhole(new Position16<RoomPixels>(MotherBrainDeathDefinitions.DoorX, MotherBrainDeathDefinitions.DoorY) + definition.Offset);
         fragment.Velocity = definition.Velocity;
         _projectileAttacks.Projectile.DoorFragments.Start(fragment, new MotherBrainDoorFragmentState());
@@ -183,7 +180,7 @@ internal sealed class MotherBrainRainbowAndDeath
     /// Carries out what one step of the late fight asked of the room: colours, the beam's sound and earthquake, Samus's
     /// cooldown, the Baby's spawn, beam explosions and her death's requests. The phases wrote her own state in place.
     /// </summary>
-    private void ApplyLiveMotherBrainRainbowState(
+    internal void ApplyLiveMotherBrainRainbowState(
         MotherBrainEnemyState state,
         MotherBrainRainbowBeamAttackSequence sequence,
         MotherBrainRainbowBeamAttackStepResult current,
@@ -208,7 +205,7 @@ internal sealed class MotherBrainRainbowAndDeath
                 ? MotherBrainSoundDefinitions.StartRainbowDrain
                 : MotherBrainSoundDefinitions.StopRainbowDrain);
         if (current.Starts(MotherBrainStepEffect.ChargeSound) || current.Starts(MotherBrainStepEffect.FinalBeamFired))
-            _motherBrainEncounter.RequestBodySound(EnemySound.Silence);
+            _motherBrainEncounter.RequestBodySound(EnemySoundStop.Any);
         if (current.Explosion is not null)
             _motherBrainEncounter.RequestBodySound(EnemySound.SmallExplosion);
 
@@ -238,15 +235,14 @@ internal sealed class MotherBrainRainbowAndDeath
     }
 
     /// <summary>Spawns a rainbow explosion that follows Samus at the requested offset.</summary>
-    private void SpawnMotherBrainRainbowExplosion(
+    internal void SpawnMotherBrainRainbowExplosion(
         Position16<RoomPixels> samusBeforeMovement,
         MotherBrainRainbowExplosionRequest request)
     {
-        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainRainbowBeamExplosion, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard);
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainRainbowBeamExplosion, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard, new DustExplosionProjectileAnimation(DustExplosionAnimation.MotherBrainRainbowBeamExplosion));
         if (projectile is null)
             return;
 
-        projectile.StartAnimation(new DustExplosionProjectileAnimation(DustExplosionAnimation.MotherBrainRainbowBeamExplosion));
         _projectileAttacks.Projectile.FollowingExplosions.Start(projectile, new MotherBrainFollowingExplosionState(request.Offset));
         projectile.Velocity = FollowingExplosionLeftVelocity.Of(request.Offset);
         projectile.Position = projectile.Position.WithWhole(samusBeforeMovement + request.Offset);
@@ -259,12 +255,12 @@ internal sealed class MotherBrainRainbowAndDeath
         // Her revival shows over the drain's last grey step, which it leaves showing in two of her colours.
         if (step.DrainColourImage is { } drain)
         {
-            state.Colours.ShowDrain(drain);
+            state.Colours.ShowFade(drain);
             return;
         }
         if (step.RevivalColourImage is { } revival)
         {
-            state.Colours.ShowRevival(revival);
+            state.Colours.ShowFade(revival);
             return;
         }
         if (step.Starts(MotherBrainStepEffect.BeamEnded))

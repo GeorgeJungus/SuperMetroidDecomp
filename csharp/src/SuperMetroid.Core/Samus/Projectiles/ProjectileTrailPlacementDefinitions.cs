@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 /// Where projectile trails start: the family each group gives a beam combination, the list each family gives a
 /// direction, and each list's placements by the frame the shot shows.
 /// </summary>
-internal static class ProjectileTrailPlacementDefinitions
+internal static partial class ProjectileTrailPlacementDefinitions
 {
     /// <summary>The wave centre frames, in every direction they are drawn in, which each trail list naming them gives one placement.</summary>
     private static readonly F[] WaveCentreFrames =
@@ -624,9 +624,9 @@ internal static class ProjectileTrailPlacementDefinitions
             new L(T.SpazerAttackTrailingPair, C.Down), new L(T.SpazerAttackTrailingPair, C.Down), new L(T.SpazerAttackTrailingPair, C.AnyDirection), new L(T.SpazerAttackTrailingPair, C.AnyDirection),
             new L(T.SpazerAttackTrailingPair, C.AnyDirection), new L(T.SpazerAttackTrailingPair, C.AnyDirection));
 
-    /// <summary>The list each family gives a shot in each direction it is fired in; null names no trail list.</summary>
-    internal static readonly FrozenDictionary<ProjectileTrailFamily, SamusProjectileDirectionMap<ProjectileTrailPlacementList?>> Lists =
-        new Dictionary<ProjectileTrailFamily, SamusProjectileDirectionMap<ProjectileTrailPlacementList?>>
+    /// <summary>The list each family gives a shot in each direction it is fired in.</summary>
+    internal static readonly FrozenDictionary<ProjectileTrailFamily, SamusProjectileDirectionMap<ProjectileTrailPlacementList>> Lists =
+        new Dictionary<ProjectileTrailFamily, SamusProjectileDirectionMap<ProjectileTrailPlacementList>>
         {
             [ProjectileTrailFamily.UnchargedDefault] = new(new L(T.UnchargedDefault, C.AnyDirection)),
             [ProjectileTrailFamily.UnchargedWave] = new(new L(T.UnchargedWave, C.Vertical), new L(T.UnchargedWave, C.RisingDiagonal), new L(T.UnchargedWave, C.Horizontal), new L(T.UnchargedWave, C.FallingDiagonal), new L(T.UnchargedWave, C.Vertical), new L(T.UnchargedWave, C.Vertical), new L(T.UnchargedWave, C.RisingDiagonal), new L(T.UnchargedWave, C.Horizontal), new L(T.UnchargedWave, C.FallingDiagonal), new L(T.UnchargedWave, C.Vertical)),

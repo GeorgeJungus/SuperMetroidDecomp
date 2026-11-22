@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Enemies;
 /// <param name="Boss">The boss a room containing this enemy holds, or null when the enemy is no boss.</param>
 /// <param name="GrappleResponse">
 /// How the enemy reacts to the grapple beam reaching it; the elevator, whose own behaviour carries on, has none
-/// (<see cref="GrappleEnemyReaction.Unreactive"/>, #2283).
+/// (<see cref="EnemyGrappleResponse.Unreactive"/>, #2283).
 /// </param>
 /// <param name="HurtResponse">What the enemy does while it is hurt and flashing.</param>
 /// <param name="DeathExplosion">The explosion the enemy leaves when an ordinary shot kills it.</param>
@@ -26,14 +26,14 @@ namespace SuperMetroid.Core.Enemies;
 /// <param name="ShotHitboxScan">Whether shots and bombs are tested against the enemy's extended hitboxes or withheld.</param>
 /// <param name="Drops">What the enemy's death drops: nothing, or a pickup its chances roll for.</param>
 /// <param name="Vulnerability">The enemy's vulnerabilities, the standard ones (<see cref="EnemyVulnerabilityDefinitions.Standard"/>) or its own.</param>
-public readonly record struct RoomEnemyDefinition(
+public readonly partial record struct RoomEnemyDefinition(
     int Health,
     int Damage,
     Extent16<RoomPixels> Radius,
     int HurtFlashFrames,
     SoundEffectId? HurtSoundEffect,
     AreaBoss? Boss,
-    GrappleEnemyReaction GrappleResponse,
+    EnemyGrappleResponse GrappleResponse,
     EnemyHurtResponse HurtResponse,
     EnemyDeathExplosion DeathExplosion,
     EnemyReaction PowerBombReaction,

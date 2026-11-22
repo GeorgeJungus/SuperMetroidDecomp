@@ -9,19 +9,17 @@ namespace SuperMetroid.Core.Enemies.Chozo;
 /// The five phases are the only ones (#2554), and each names its successor for the hand's trigger and for the start of the
 /// wait: the hand's trigger is never undone, and the wait's start makes the statue wait for its hand whatever it did before.
 /// </remarks>
-public abstract class ChozoStatuePhase
+public abstract partial class ChozoStatuePhase
 {
-    /// <summary>Only the five phases below derive from this.</summary>
-    private ChozoStatuePhase() { }
 
     /// <summary>Placed, before its idle animation's first beat starts its wait.</summary>
     public static ChozoStatuePhase Placed { get; } = new PlacedPhase();
 
     /// <summary>Placed, with Samus already at its hand: its idle animation's first beat moves it on to <see cref="HandTriggered"/>.</summary>
-    public static ChozoStatuePhase HandTriggeredBeforeWaiting { get; } = new TriggeredBeforeWaitingPhase();
+    private static ChozoStatuePhase HandTriggeredBeforeWaiting { get; } = new TriggeredBeforeWaitingPhase();
 
     /// <summary>Waits for Samus at its hand, holding its cupped hands.</summary>
-    public static ChozoStatuePhase AwaitingHand { get; } = new AwaitingHandPhase();
+    private static ChozoStatuePhase AwaitingHand { get; } = new AwaitingHandPhase();
 
     /// <summary>Samus has triggered its hand: its next update starts its activation.</summary>
     public static ChozoStatuePhase HandTriggered { get; } = new HandTriggeredPhase();
@@ -43,7 +41,7 @@ public abstract class ChozoStatuePhase
     internal abstract ChozoStatuePhase AfterWaitStarts { get; }
 
     /// <summary>The placed statue.</summary>
-    private sealed class PlacedPhase : ChozoStatuePhase
+    private sealed partial class PlacedPhase : ChozoStatuePhase
     {
         /// <inheritdoc/>
         internal override ChozoStatuePhase AfterHandTriggered => HandTriggeredBeforeWaiting;
@@ -53,7 +51,7 @@ public abstract class ChozoStatuePhase
     }
 
     /// <summary>The placed statue whose hand Samus has already triggered.</summary>
-    private sealed class TriggeredBeforeWaitingPhase : ChozoStatuePhase
+    private sealed partial class TriggeredBeforeWaitingPhase : ChozoStatuePhase
     {
         /// <inheritdoc/>
         internal override ChozoStatuePhase AfterHandTriggered => this;
@@ -63,7 +61,7 @@ public abstract class ChozoStatuePhase
     }
 
     /// <summary>The statue waiting for Samus at its hand.</summary>
-    private sealed class AwaitingHandPhase : ChozoStatuePhase
+    private sealed partial class AwaitingHandPhase : ChozoStatuePhase
     {
         /// <inheritdoc/>
         internal override ChozoStatuePhase AfterHandTriggered => HandTriggered;
@@ -73,7 +71,7 @@ public abstract class ChozoStatuePhase
     }
 
     /// <summary>The waiting statue whose hand Samus has triggered.</summary>
-    private sealed class HandTriggeredPhase : ChozoStatuePhase
+    private sealed partial class HandTriggeredPhase : ChozoStatuePhase
     {
         /// <inheritdoc/>
         internal override ChozoStatuePhase AfterHandTriggered => this;
@@ -83,7 +81,7 @@ public abstract class ChozoStatuePhase
     }
 
     /// <summary>The activated statue.</summary>
-    private sealed class ActivatedPhase : ChozoStatuePhase
+    private sealed partial class ActivatedPhase : ChozoStatuePhase
     {
         /// <inheritdoc/>
         internal override ChozoStatuePhase AfterHandTriggered => this;

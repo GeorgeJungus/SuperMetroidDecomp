@@ -7,7 +7,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Core.Samus.Grapple;
 
 /// <summary>How the grapple beam draws: its flare, the connected beam's segments and its endpoint.</summary>
-public static class SamusGrappleBeamDrawing
+public static partial class SamusGrappleBeamDrawing
 {
     /// <summary>How Samus draws during <paramref name="phase"/>.</summary>
     /// <remarks>
@@ -54,7 +54,7 @@ public static class SamusGrappleBeamDrawing
 
         // The grapple shows the main flare's pictures alone, the same for either facing. The flare is Samus's own, so it
         // shows the sheet of the beams she has equipped (#1586).
-        ProjectileSpriteId picture = ChargeFlarePictures.Of(ChargeFlareComponent.MainFlare, facingLeft: false, grapple.Flare.Picture);
+        ProjectileSpriteId picture = ChargeFlarePictures.MainFlare(grapple.Flare.Picture);
         SpriteSheetFrame image = sheets.SheetOf(SamusBeamCombinations.Of(samus.EquippedBeams)).Frame(ProjectileSheetFrames.FlareFrame(
             picture));
         sprites.Add(new SamusColouredDraw(new SpriteSource(SpriteSourceKind.SamusGrappleFlare), image, place));
@@ -156,7 +156,7 @@ public static class SamusGrappleBeamDrawing
     /// How the rope's pictures mirror at the grapple angle <paramref name="angle"/>: horizontally in the second half of
     /// the turn, and vertically within a quarter turn either side of the angle zero.
     /// </summary>
-    private static SpriteMirror RopeMirror(RotationAngle angle) =>
+    internal static SpriteMirror RopeMirror(RotationAngle angle) =>
         (angle >= RotationAngle.HalfTurn ? SpriteMirror.Horizontal : SpriteMirror.None) |
         (angle < RotationAngle.QuarterTurn || angle >= RotationAngle.ThreeQuarterTurn ? SpriteMirror.Vertical : SpriteMirror.None);
 

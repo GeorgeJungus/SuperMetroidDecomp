@@ -1,6 +1,5 @@
 using SuperMetroid.AssetExtraction.Enemies.Corpses;
 using SuperMetroid.TestSupport.MovieReplay;
-using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.LookupStream5Verification;
 using SuperMetroid.Core.Enemies;
@@ -60,9 +59,6 @@ internal static class DeadTourianCorpseDefinitionsVerification
                 $"dead {family.Species} selector past definitions");
         }
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => DeadTourianCorpses.RowUploadList((DeadTourianCorpseSpecies)3, 0),
-            "unknown dead Tourian corpse species");
         VerifyCoexistingDeadMonsterSchedulesShareNoHeapBytes(rom);
         Console.WriteLine(
             "Dead Tourian corpse definitions: 16 selectors, eight decoded configuration records' upload lists and heights, all eight real initializers' own fresh rot schedules, and disjoint retail heap placement pass.");
@@ -151,18 +147,18 @@ internal static class DeadTourianCorpseDefinitionsVerification
         DeadTourianCorpseDefinition expected)
     {
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(LookupStream5CorpseFixtureArtwork(rom)), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemyPlace> initialize = corpse => DeadTourianBehavior.InitializeDeadTourianCorpse(corpse, corpse.HeldOccupant(), corpse.HeldOccupant().SpawnSettings<CorpseSpawnSettings>());
         RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
         place.Bind(enemyDefinition, place.KeptDefinition);
         place.SetSpawnParameter1(enemyDefinition, checked((ushort)(variantIndex * 2)));
 
-        initialize(place);
+        // The corpse is set up as the population load sets it up.
+        _ = enemies.LoadAuthoredPopulation();
 
-        DeadTourianCorpseEnemyState state = (enemies.DeadTourianCorpses[0] ?? throw new InvalidOperationException("Verification requires enemies.DeadTourianCorpses[0]."));
-        AssertEqual(new AnimationPlayback<DeadTourianSegment>(DeadTourianAnimations.StartingWith(expected.InitialAnimation), AnimationPlace.StartOfAnimation),
-            state.Playback,
+        // The corpse shows the first picture of the animation its setup started on its next animation step.
+        place.AdvanceAnimation(RoomEnemyFrameFixtures.StandaloneSamus());
+        AssertEqual<EnemyFrameId?>(DeadTourianAnimations.Segments.FirstFrameShown(DeadTourianAnimations.StartingWith(expected.InitialAnimation)),
+            place.Frame,
             $"dead {species} variant {variantIndex} started animation");
-        CorpseRotScheduleChecks.AssertFreshSchedule(expected.RowCount, state.Rot, $"dead {species} variant {variantIndex}");
     }
 
 

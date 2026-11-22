@@ -4,7 +4,7 @@ using static SuperMetroid.Core.Samus.Artwork.GrappleSheetDefinitions;
 namespace SuperMetroid.Core.Samus.Artwork;
 
 /// <summary>The grapple sheet's endpoint and rope frames.</summary>
-public static class GrappleSheets
+public static partial class GrappleSheets
 {
     /// <summary>The endpoint showing <paramref name="frame"/>.</summary>
     [InstalledKey]
@@ -17,5 +17,5 @@ public static class GrappleSheets
 
     /// <summary>The frame-name segment for a rope mirroring.</summary>
     private static string MirrorName(SpriteMirror mirror) =>
-        MirrorNames.TryGetValue(mirror, out string? value) ? value : throw new ArgumentOutOfRangeException(nameof(mirror), mirror, "Undefined rope mirroring.");
+        MirrorNames[mirror];
 }

@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Enemies.Chozo;
 
 /// <summary>The Chozo statues' room objects: the Wrecked Ship and Lower Norfair hand checks and the room objects the statues spawn.</summary>
 [RoomLifetime]
-internal sealed class ChozoStatueObjects : IChozoStatueHand
+internal sealed partial class ChozoStatueObjects : IChozoStatueHand
 {
     /// <summary>The room's system and event state.</summary>
     private readonly SharedGameState _system;
@@ -129,12 +129,8 @@ internal sealed class ChozoStatueObjects : IChozoStatueHand
     internal static RoomTerrainBlock CrumblePlugAir(CrumblePlugLeftBlock.Spawn spawn)
     {
         CrumblePlugLeftBlock.Picture left = CrumblePlugLeftBlock.LeftBy(spawn);
-        BlockMirroring mirroring = left.Mirrored switch
-        {
-            CrumblePlugLeftBlock.Mirroring.None => BlockMirroring.None,
-            CrumblePlugLeftBlock.Mirroring.BothWays => BlockMirroring.Both,
-            _ => throw new InvalidOperationException($"Undefined {nameof(CrumblePlugLeftBlock.Mirroring)} {left.Mirrored}."),
-        };
+        // The remaining member, CrumblePlugLeftBlock.Mirroring.BothWays, mirrors the picture both ways.
+        BlockMirroring mirroring = left.Mirrored == CrumblePlugLeftBlock.Mirroring.None ? BlockMirroring.None : BlockMirroring.Both;
         return RoomTerrainBlock.Of(left.Number, mirroring, RoomCollisionType.Air);
     }
 

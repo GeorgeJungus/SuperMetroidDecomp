@@ -5,13 +5,13 @@ namespace SuperMetroid.Core.Enemies.Powamp;
 /// The state of a Powamp's body (#1845), the half that moves: it rests underground, inflates its balloon and rises with a
 /// wiggle, deflates and sinks back, and carries both halves through death.
 /// </summary>
-public sealed class PowampBodyState
+public sealed partial class PowampBodyState
 {
     /// <summary>Starts the state in <paramref name="action"/>.</summary>
     internal PowampBodyState(PowampAction action) => Action = action;
 
     /// <summary>The body's pulse animation and where it stands in it (#1600).</summary>
-    internal AnimationPlayback<PowampSegment> Playback { get; set; }
+    internal AnimationPlayback<PowampBodySegment> Playback { get; set; }
 
     /// <summary>The body's vertical displacement per AI update; negative values move upward.</summary>
     public SignedSixteenSixteen YVelocity { get; internal set; }

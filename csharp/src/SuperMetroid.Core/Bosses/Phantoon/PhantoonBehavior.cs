@@ -10,9 +10,10 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 
 /// <summary>The Phantoon species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
+internal sealed partial class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
+    [field: NonSerialized]
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.PhantoonBody];
 
     /// <summary>
@@ -50,7 +51,7 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
     internal PhantoonCombat Combat { get; }
 
     /// <summary>Phantoon's fades, health colors, wave amplitude and animations, shared by every phase of the fight.</summary>
-    private PhantoonPresentation Presentation { get; }
+    internal PhantoonPresentation Presentation { get; }
 
     /// <summary>Phantoon's attack rounds: figure eights, eye tracking, swoops, flame rain and rage.</summary>
     internal PhantoonPatterns Patterns { get; }
@@ -59,8 +60,6 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
     internal PhantoonDeath Death { get; }
     /// <summary>The session's installed boss artwork.</summary>
     private readonly BossArtworkBinding _bossArtwork;
-
-
 
     /// <summary>Binds room and enemy services for the four-part boss actor.</summary>
     internal PhantoonBehavior(PhantoonBehaviorDependencies dependencies)
@@ -73,7 +72,7 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
         _places = dependencies.Places;
         _partOffers = dependencies.PartOffers;
         Presentation = new PhantoonPresentation(dependencies.FrameContext);
-        Combat = new PhantoonCombat(_room, dependencies.Earthquake, _audio, dependencies.Collision, dependencies.DeathsAndDrops);
+        Combat = dependencies.Combat;
         Opening = new PhantoonOpening(dependencies.Projectiles, _audio, Presentation, dependencies.PassEvents, Combat);
         Patterns = new PhantoonPatterns(_room, dependencies.Projectiles, _audio, dependencies.FrameContext, Presentation, Combat);
         Death = new PhantoonDeath(new PhantoonDeathDependencies { Room = _room, Projectiles = dependencies.Projectiles, Presentation = _presentation, FrameContext = dependencies.FrameContext, DeathsAndDrops = dependencies.DeathsAndDrops, PhantoonPresentation = Presentation, Patterns = Patterns, Audio = _audio, PassEvents = dependencies.PassEvents });
@@ -92,15 +91,13 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
             mouth: Partner(body, EnemyDefinitionId.PhantoonBody, EnemyDefinitionId.PhantoonMouth));
         // The room steps his body wave and visibility and its display latches them from the room from here (#2194).
         _encounters.Attach(state);
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.PhantoonEye, (part, _, place, common) =>
-            EnemyOccupant.Running(new PhantoonEyeEntity(this, part, place, common, _bossArtwork, state)));
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.PhantoonTentacles, (part, _, place, common) =>
-            EnemyOccupant.Running(new PhantoonTentaclesEntity(this, part, place, common, _bossArtwork, state)));
-        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.PhantoonMouth, (part, _, place, common) =>
-            EnemyOccupant.Running(new PhantoonMouthEntity(this, part, place, common, _bossArtwork, state)));
+        var joining = new PartJoining(this, state);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.PhantoonEye, joining.CreateEye);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.PhantoonTentacles, joining.CreateTentacles);
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.PhantoonMouth, joining.CreateMouth);
 
         // Phantoon shows his body, eye, tentacle and mouth frames on his body (#1353, #1466, #1515), nothing at first.
-        _presentation.AttachBossBody(state.BodyParts);
+        _presentation.AttachBossBody(new PlacedBossBody(state.BodyParts, state));
         _presentation.BossShadings.Show(BossShadingLayer.Phantoon, state.Colours);
 
         // His body is black as the fight starts, which his later fades start from (#1512).
@@ -115,6 +112,24 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
         state.BodyVisibilityRequest = PhantoonBodyVisibilityRequest.Hide;
         state.CasualFlames.NextFlame = null;
         return state.BodyPart;
+    }
+
+    /// <summary>The creations his body offers his eye, tentacles and mouth (#2554): each joining the encounter his body began.</summary>
+    /// <param name="species">The Phantoon species owner.</param>
+    /// <param name="encounter">The encounter his body began.</param>
+    private sealed partial class PartJoining(PhantoonBehavior species, PhantoonEnemyState encounter)
+    {
+        /// <summary>His eye, joining his encounter.</summary>
+        internal EnemyOccupant CreateEye(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new PhantoonEyeEntity(species, occupant, place, common, species._bossArtwork, encounter));
+
+        /// <summary>His tentacles, joining his encounter.</summary>
+        internal EnemyOccupant CreateTentacles(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new PhantoonTentaclesEntity(species, occupant, place, common, species._bossArtwork, encounter));
+
+        /// <summary>His mouth, joining his encounter.</summary>
+        internal EnemyOccupant CreateMouth(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+            EnemyOccupant.Running(new PhantoonMouthEntity(species, occupant, place, common, species._bossArtwork, encounter));
     }
 
     /// <summary>The member of Phantoon's that plays <paramref name="role"/>, as his room lists them (#2252, #2556).</summary>
@@ -176,7 +191,6 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
             part.Place.Position = part.Place.Position.WithWhole(body.Position.Whole);
     }
 
-
     /// <summary>Runs Phantoon's hurt reaction, which only flashes his colours.</summary>
     internal static void ApplyPhantoonHurt(RoomEnemyPlace body, PhantoonEnemyState state)
     {
@@ -199,7 +213,7 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
     }
 
     /// <summary>Shows his body in the colours of his health band.</summary>
-    private static void ShowPhantoonHealthColours(PhantoonEnemyState state) =>
+    internal static void ShowPhantoonHealthColours(PhantoonEnemyState state) =>
         state.Colours.Show(PhantoonBodyLook.Health(PhantoonPresentation.HealthBand(state.Body)));
 
     /// <summary>
@@ -225,39 +239,37 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemySpawnFactory<Enemy
             part.Phantoon.BodyPictureShown();
     }
 
+    /// <summary>What <see cref="ApplyPhantoonPartCue"/> does for each <see cref="PhantoonPartCue"/> member, each member's own arm.</summary>
+    private IdentityTable<PhantoonPartCue, Action<PhantoonEnemyState>> ApplyPhantoonPartCueForPhantoonPartCue => field ??= new(new Dictionary<PhantoonPartCue, Action<PhantoonEnemyState>>
+    {
+        [PhantoonPartCue.PlayMaterializationSound] = state =>
+        {
+            _audio.RequestPhantoonMaterializationSound(state.NextMaterializationSound.Entry);
+            state.NextMaterializationSound = state.NextMaterializationSound.NextInCycle;
+        },
+        [PhantoonPartCue.BeginEyeTracking] = state =>
+        {
+            BeginPhantoonEyeTracking(state);
+            // The eye shows its tracking animation from the next update; the body keeps its own animation.
+        },
+        [PhantoonPartCue.PickNewPattern] = state => Patterns.PickPhantoonSecondRoundPattern(state),
+        [PhantoonPartCue.SpawnCasualFlame] = state =>
+        {
+            Patterns.SpawnPhantoonCasualFlame(state.BodyOccupant, state.Body);
+            _audio.QueueEnemySound(PhantoonSoundDefinitions.CasualFlame, PhantoonSoundDefinitions.CasualFlamePriority);
+        },
+    });
+
     /// <summary>Carries out one cue of a Phantoon part animation.</summary>
-    private void ApplyPhantoonPartCue(
+    internal void ApplyPhantoonPartCue(
         PhantoonEnemyState state,
         PhantoonPartCue cue)
     {
-        switch (cue)
-        {
-            case PhantoonPartCue.PlayMaterializationSound:
-                _audio.RequestPhantoonMaterializationSound(state.NextMaterializationSound.Entry);
-                state.NextMaterializationSound = state.NextMaterializationSound.NextInCycle;
-                return;
-
-            case PhantoonPartCue.BeginEyeTracking:
-                BeginPhantoonEyeTracking(state);
-                // The eye shows its tracking animation from the next update; the body keeps its own animation.
-                return;
-
-            case PhantoonPartCue.PickNewPattern:
-                Patterns.PickPhantoonSecondRoundPattern(state);
-                return;
-
-            case PhantoonPartCue.SpawnCasualFlame:
-                Patterns.SpawnPhantoonCasualFlame(state.BodyOccupant, state.Body);
-                _audio.QueueEnemySound(PhantoonSoundDefinitions.CasualFlame, PhantoonSoundDefinitions.CasualFlamePriority);
-                return;
-
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(PhantoonPartCue)} {cue}.");
-        }
+        ApplyPhantoonPartCueForPhantoonPartCue[cue](state);
     }
 
     /// <summary>Starts the eye's Samus-tracking animation for the current attack phase.</summary>
-    private void BeginPhantoonEyeTracking(PhantoonEnemyState state)
+    internal void BeginPhantoonEyeTracking(PhantoonEnemyState state)
     {
         state.WindowEnd = PhantoonWindowEnd.EyeCloses;
         RoomEnemyPlace body = state.Body;

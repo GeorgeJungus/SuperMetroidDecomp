@@ -73,7 +73,6 @@ using SuperMetroid.Core.Enemies.WreckedShip;
 using SuperMetroid.Core.Enemies.YappingMaws;
 using SuperMetroid.Core.Enemies.Yard;
 using SuperMetroid.Core.Enemies.Zoa;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Escape;
@@ -99,7 +98,7 @@ namespace SuperMetroid.Core.World;
 /// </remarks>
 [SpeciesComposition]
 [RoomLifetime]
-internal sealed class RoomEnemySpecies
+internal sealed partial class RoomEnemySpecies
 {
     /// <summary>Builds every owner the room's scenery lets it build and registers each with its contracts.</summary>
     /// <param name="enemies">
@@ -171,7 +170,8 @@ internal sealed class RoomEnemySpecies
         var polypBehavior = new PolypBehavior(enemies.Room, enemies.Projectiles);
         var platformsBehavior = new PlatformsBehavior(enemies.Terrain);
         var pipeBugsBehavior = new PipeBugsBehavior(enemies.Places);
-        var phantoonBehavior = new PhantoonBehavior(new PhantoonBehaviorDependencies { PartOffers = partOffers, Room = enemies.Room, Projectiles = enemies.Projectiles, Earthquake = enemies.Earthquake, Audio = enemies.Audio, Presentation = enemies.Presentation, FrameContext = enemies.FrameContext, Collision = enemies.Collision, DeathsAndDrops = enemies.DeathsAndDrops , BossArtwork = enemies.BossArtworkBinding, PassEvents = enemies.PassEvents, Encounters = enemies.BossEncounters, Places = enemies.Places });
+        var phantoonCombat = new PhantoonCombat(enemies.Room, enemies.Earthquake, enemies.Audio, enemies.Collision, enemies.DeathsAndDrops);
+        var phantoonBehavior = new PhantoonBehavior(new PhantoonBehaviorDependencies { PartOffers = partOffers, Room = enemies.Room, Projectiles = enemies.Projectiles, Audio = enemies.Audio, Presentation = enemies.Presentation, FrameContext = enemies.FrameContext, Combat = phantoonCombat, DeathsAndDrops = enemies.DeathsAndDrops , BossArtwork = enemies.BossArtworkBinding, PassEvents = enemies.PassEvents, Encounters = enemies.BossEncounters, Places = enemies.Places });
         var owtchBehavior = new OwtchBehavior(enemies.Room);
         var oldTourianEscapeShaftWallBehavior = new OldTourianEscapeShaftWallBehavior(enemies.Projectiles, enemies.Audio);
         var nuclearWaffleBehavior = new NuclearWaffleBehavior(enemies.Projectiles, enemies.EffectActors, enemies.Audio);
@@ -193,7 +193,10 @@ internal sealed class RoomEnemySpecies
         var magdolliteBehavior = new MagdolliteBehavior(enemies.Room, enemies.Projectiles, enemies.Places, enemies.Collision, enemies.DeathsAndDrops, enemies.Audio, partOffers);
         var holtzBehavior = new HoltzBehavior(enemies.Room, enemies.Terrain, enemies.Places, enemies.Audio, partOffers);
         var kzanBehavior = new KzanBehavior(enemies.Places, enemies.Audio);
-        var kraidBehavior = new KraidBehavior(new KraidBehaviorDependencies { Places = enemies.Places, PartOffers = partOffers, PassEvents = enemies.PassEvents, Room = enemies.Room, Terrain = enemies.Terrain, Projectiles = enemies.Projectiles, Earthquake = enemies.Earthquake, Audio = enemies.Audio, EffectActors = enemies.EffectActors, Presentation = enemies.BossPresentation, Collision = enemies.Collision, DeathsAndDrops = enemies.DeathsAndDrops, CameraDistance = enemies.CameraDistance  });
+        var kraidAccess = new KraidEncounterAccess(enemies.Room, enemies.Audio);
+        var kraidProjectiles = new KraidProjectiles(enemies.Room, enemies.Terrain, enemies.Collision, enemies.DeathsAndDrops, kraidAccess);
+        var kraidCombat = new KraidCombat(enemies.Projectiles, enemies.Audio, enemies.EffectActors, enemies.Collision);
+        var kraidBehavior = new KraidBehavior(new KraidBehaviorDependencies { Places = enemies.Places, PartOffers = partOffers, PassEvents = enemies.PassEvents, Room = enemies.Room, Projectiles = enemies.Projectiles, Earthquake = enemies.Earthquake, Presentation = enemies.BossPresentation, DeathsAndDrops = enemies.DeathsAndDrops, CameraDistance = enemies.CameraDistance, Access = kraidAccess, KraidProjectiles = kraidProjectiles, Combat = kraidCombat });
         var kiHunterBehavior = new KiHunterBehavior(enemies.Room, enemies.Terrain, enemies.Projectiles, enemies.Audio, enemies.Places, partOffers);
         var kagoBehavior = new KagoBehavior(enemies.Room, enemies.Projectiles, enemies.Earthquake, enemies.DeathsAndDrops, enemies.RoomStatus, enemies.Audio);
         var hoppersBehavior = new HoppersBehavior(enemies.Room, enemies.Terrain, enemies.Audio);
@@ -319,7 +322,7 @@ internal sealed class RoomEnemySpecies
             wallSpacePirateBehavior,
             ninjaSpacePirateBehavior,
         ];
-        Registry = EnemySpeciesRegistry.ForRoom(new EnemyCommonParticipation(() => enemies.Collision), [boyonBehavior, bullBehavior, zoaBehavior, waverBehavior, chootBehavior, atomicBehavior, skulteraBehavior, puyoBehavior, rioBehavior, fliesBehavior, sparkBehavior, sbugBehavior, multiviolaBehavior, cacatacBehavior, alcoonBehavior, boulderBehavior, nuclearWaffleBehavior, hibashiBehavior, wreckedShipGhostBehavior, kzanBehavior, ripperBehavior, mochtroidBehavior, skreeBehavior, owtchBehavior, beetomBehavior, kagoBehavior, firefleaBehavior, metareeBehavior, polypBehavior, hoppersBehavior, crawlersBehavior, platformsBehavior, yardBehavior, yappingMawBehavior, etecoonBehavior, dachoraBehavior, oumBehavior, workRobotBehavior, blueBrinstarFaceBlockBehavior, dragonBehavior, funeNamiheBehavior, powampBehavior, gerutaBehavior, holtzBehavior, squeeptBehavior, shaktoolBehavior, metroidBehavior, walkingSpacePirateBehavior, wallSpacePirateBehavior, ninjaSpacePirateBehavior, chozoStatueBehavior, deadSidehopperBehavior, deadTorizoBehavior, deadTourianBehavior, babyMetroidBehavior, fakeKraidBehavior, elevatorBehavior, magdolliteBehavior, escapeAnimalsBehavior, rinkaBehavior, zebetiteBehavior, shuttersBehavior, evirBehavior, kiHunterBehavior, pipeBugsBehavior, mamaTurtleBehavior, morphBallEyeBehavior, ceresDoors, steamVents, gunshipBehavior, botwoonBehavior, sporeSpawnBehavior, torizoBehavior, kraidBehavior, crocomireBehavior, draygonBehavior, phantoonBehavior, babyMetroidCutsceneBehavior, noobTubeBehavior,
+        Registry = EnemySpeciesRegistry.ForRoom(enemies.Common, [boyonBehavior, bullBehavior, zoaBehavior, waverBehavior, chootBehavior, atomicBehavior, skulteraBehavior, puyoBehavior, rioBehavior, fliesBehavior, sparkBehavior, sbugBehavior, multiviolaBehavior, cacatacBehavior, alcoonBehavior, boulderBehavior, nuclearWaffleBehavior, hibashiBehavior, wreckedShipGhostBehavior, kzanBehavior, ripperBehavior, mochtroidBehavior, skreeBehavior, owtchBehavior, beetomBehavior, kagoBehavior, firefleaBehavior, metareeBehavior, polypBehavior, hoppersBehavior, crawlersBehavior, platformsBehavior, yardBehavior, yappingMawBehavior, etecoonBehavior, dachoraBehavior, oumBehavior, workRobotBehavior, blueBrinstarFaceBlockBehavior, dragonBehavior, funeNamiheBehavior, powampBehavior, gerutaBehavior, holtzBehavior, squeeptBehavior, shaktoolBehavior, metroidBehavior, walkingSpacePirateBehavior, wallSpacePirateBehavior, ninjaSpacePirateBehavior, chozoStatueBehavior, deadSidehopperBehavior, deadTorizoBehavior, deadTourianBehavior, babyMetroidBehavior, fakeKraidBehavior, elevatorBehavior, magdolliteBehavior, escapeAnimalsBehavior, rinkaBehavior, zebetiteBehavior, shuttersBehavior, evirBehavior, kiHunterBehavior, pipeBugsBehavior, mamaTurtleBehavior, morphBallEyeBehavior, ceresDoors, steamVents, gunshipBehavior, botwoonBehavior, sporeSpawnBehavior, torizoBehavior, kraidBehavior, crocomireBehavior, draygonBehavior, phantoonBehavior, babyMetroidCutsceneBehavior, noobTubeBehavior,
             new RidleyEntityFactory(norfairRidleyBehavior),
             .. Present<IEnemyEntityFactory>(tourianEntranceStatueBehavior), .. Present<IEnemyEntityFactory>(elevatorDoors),
             .. Present<IEnemyEntityFactory>(ceresRidleyFactory), .. Present<IEnemyEntityFactory>(motherBrainBodies)],
@@ -358,25 +361,25 @@ internal sealed class RoomEnemySpecies
     private static IEnumerable<T> Present<T>(T? owner) where T : class => owner is null ? [] : [owner];
 
     /// <summary>What the room sees of Ridley's encounters in Ceres and Lower Norfair, and the Ceres escape's progress.</summary>
-    private RidleyEncounter RidleyEncounter { get; }
+    internal RidleyEncounter RidleyEncounter { get; }
 
     /// <summary>Coordinates Ridley's multipart tail through the shared place and projectile services.</summary>
-    private RidleyTail RidleyTail { get; }
+    internal RidleyTail RidleyTail { get; }
 
     /// <summary>Ridley's fireballs and the afterburn that trails them, which Mother Brain's afterburn reuses.</summary>
-    private RidleyProjectiles RidleyProjectiles { get; }
+    internal RidleyProjectiles RidleyProjectiles { get; }
 
     /// <summary>The parts of Ridley's body both his encounters run (#2229).</summary>
-    private RidleyBody RidleyBody { get; }
+    internal RidleyBody RidleyBody { get; }
 
     /// <summary>The station's escape from Ceres Ridley's room: his getaway and the self-destruct warning (#2228).</summary>
-    private CeresEscape CeresEscape { get; }
+    internal CeresEscape CeresEscape { get; }
 
     /// <summary>Raises the dust of dead monsters' fallen corpse rows through the same frame as enemy processing.</summary>
-    private CorpseRowDust CorpseRowDust { get; }
+    internal CorpseRowDust CorpseRowDust { get; }
 
     /// <summary>Owns Mother Brain's room encounter and its cutscene state.</summary>
-    private MotherBrainEncounter MotherBrainEncounter { get; }
+    internal MotherBrainEncounter MotherBrainEncounter { get; }
 
     /// <summary>Every species with room or frame lifecycle state, in the game's reset order.</summary>
     internal IReadOnlyList<IEnemySpecies> FrameParticipants { get; }
@@ -450,7 +453,7 @@ internal sealed class RoomEnemySpecies
     /// <summary>Mother Brain's rainbow beam, stepped after the enemy pass while her head is loaded.</summary>
     /// <param name="encounters">The room's boss encounters.</param>
     /// <param name="artwork">The bosses' installed artwork, whose rainbow colours the beam cycles.</param>
-    private sealed class MotherBrainRainbowBeamStep(RoomBossEncounters encounters, BossArtworkBinding artwork) : IStepAfterEnemyPass
+    private sealed partial class MotherBrainRainbowBeamStep(RoomBossEncounters encounters, BossArtworkBinding artwork) : IStepAfterEnemyPass
     {
         /// <inheritdoc/>
         public void StepAfterEnemyPass()
@@ -463,7 +466,7 @@ internal sealed class RoomEnemySpecies
     /// <summary>Mother Brain's brain and neck, whose draw advances her brain's reads of the room's random numbers.</summary>
     /// <param name="motherBrain">Mother Brain.</param>
     /// <param name="encounters">The room's boss encounters.</param>
-    private sealed class MotherBrainLateParts(MotherBrainBehavior motherBrain, RoomBossEncounters encounters) : IEnemyLateDraw
+    private sealed partial class MotherBrainLateParts(MotherBrainBehavior motherBrain, RoomBossEncounters encounters) : IEnemyLateDraw
     {
         /// <inheritdoc/>
         public void DrawAfterEnemies(SpriteFrameBuffer sprites, Position16<RoomPixels> camera, SamusState samus) =>
@@ -472,7 +475,7 @@ internal sealed class RoomEnemySpecies
 
     /// <summary>The dead Torizo's sand heap.</summary>
     /// <param name="deadTorizo">The dead Torizo.</param>
-    private sealed class DeadTorizoSandHeap(DeadTorizoBehavior deadTorizo) : IEnemyLateDraw
+    private sealed partial class DeadTorizoSandHeap(DeadTorizoBehavior deadTorizo) : IEnemyLateDraw
     {
         /// <inheritdoc/>
         public void DrawAfterEnemies(SpriteFrameBuffer sprites, Position16<RoomPixels> camera, SamusState samus) =>
@@ -484,7 +487,7 @@ internal sealed class RoomEnemySpecies
     /// after the actors' drawing steps once it has (#2573), and the Baby and his room's door overlay, each shown once.
     /// </summary>
     /// <param name="ceres">The Ceres encounter.</param>
-    private sealed class CeresBabyPassScene(ICeresEncounter ceres) : IEnemyPassScene
+    private sealed partial class CeresBabyPassScene(ICeresEncounter ceres) : IEnemyPassScene
     {
         /// <inheritdoc/>
         public void StepWithEnemyPass() => ceres.StepCeresBabyWithEnemyPass();
@@ -502,7 +505,7 @@ internal sealed class RoomEnemySpecies
 
     /// <summary>The loaded bosses' displayed body wave, visibility and rainbow beam colour.</summary>
     /// <param name="encounters">The room's boss encounters.</param>
-    private sealed class BossBodyDisplayLatch(RoomBossEncounters encounters) : IDisplayLatch
+    private sealed partial class BossBodyDisplayLatch(RoomBossEncounters encounters) : IDisplayLatch
     {
         /// <inheritdoc/>
         public void LatchDisplay()
@@ -518,7 +521,7 @@ internal sealed class RoomEnemySpecies
 
     /// <summary>Phantoon's body wave and visibility, which step with the room's effects.</summary>
     /// <param name="encounters">The room's boss encounters.</param>
-    private sealed class PhantoonBodyDisplaySteps(RoomBossEncounters encounters) : IStepWithRoomEffects
+    private sealed partial class PhantoonBodyDisplaySteps(RoomBossEncounters encounters) : IStepWithRoomEffects
     {
         /// <inheritdoc/>
         public void StepWithRoomEffects()
@@ -534,10 +537,10 @@ internal sealed class RoomEnemySpecies
     /// <param name="rinka">The Rinkas, whose setup reads the camera as loading progresses.</param>
     /// <param name="prePhantoonRoom">The room before Phantoon's.</param>
     /// <param name="ridley">What the room sees of Ridley's encounters.</param>
-    internal sealed class LoaderOperations(RinkaBehavior rinka, PrePhantoonRoomBehavior prePhantoonRoom, RidleyEncounter ridley) : IEnemyLoaderHooks
+    internal sealed partial class LoaderOperations(RinkaBehavior rinka, PrePhantoonRoomBehavior prePhantoonRoom, RidleyEncounter ridley) : IEnemyLoaderHooks
     {
         /// <summary>The room before Phantoon's.</summary>
-        private PrePhantoonRoomBehavior PrePhantoonRoom { get; } = prePhantoonRoom;
+        internal PrePhantoonRoomBehavior PrePhantoonRoom { get; } = prePhantoonRoom;
 
         /// <inheritdoc/>
         public bool HasDeferredLoaderTimeCameraReads => rinka.HasDeferredLoaderTimeCameraReads;
@@ -559,7 +562,7 @@ internal sealed class RoomEnemySpecies
     /// <summary>The gunship's scenario and the Rinkas' camera, which the room's load hands the species first.</summary>
     /// <param name="gunship">Samus's gunship.</param>
     /// <param name="rinka">The Rinkas.</param>
-    private sealed class RoomLoadPreparation(GunshipBehavior gunship, RinkaBehavior rinka) : IEnemyLoadPreparation
+    private sealed partial class RoomLoadPreparation(GunshipBehavior gunship, RinkaBehavior rinka) : IEnemyLoadPreparation
     {
         /// <inheritdoc/>
         public void PrepareRoomLoad(IRoomEnemyLoad request)
@@ -573,7 +576,7 @@ internal sealed class RoomEnemySpecies
 
     /// <summary>The attract demo's setup of Kraid's room.</summary>
     /// <param name="places">The room's enemy places, where the demo's Kraid stands.</param>
-    private sealed class AttractDemoOperations(EnemyPlaces places) : IEnemyAttractDemoHooks
+    private sealed partial class AttractDemoOperations(EnemyPlaces places) : IEnemyAttractDemoHooks
     {
         /// <inheritdoc/>
         public void StartKraidPhaseWait(int updates)
@@ -588,7 +591,7 @@ internal sealed class RoomEnemySpecies
     }
 
     /// <summary>The enemy-side effects room objects and room effects trigger, carried out by the owners they belong to.</summary>
-    internal sealed class ObjectSpawns(
+    internal sealed partial class ObjectSpawns(
         NoobTubeBehavior noobTube,
         EyeDoorBehavior eyeDoor,
         OldTourianEscapeShaftWallBehavior oldTourianWall,
@@ -598,13 +601,13 @@ internal sealed class RoomEnemySpecies
         EscapeExplosionsBehavior escapeExplosions) : IEnemyObjectSpawns
     {
         /// <summary>The eyes guarding some doors.</summary>
-        private EyeDoorBehavior EyeDoor { get; } = eyeDoor;
+        internal EyeDoorBehavior EyeDoor { get; } = eyeDoor;
 
         /// <summary>The wall of old Tourian's escape shaft.</summary>
-        private OldTourianEscapeShaftWallBehavior OldTourianWall { get; } = oldTourianWall;
+        internal OldTourianEscapeShaftWallBehavior OldTourianWall { get; } = oldTourianWall;
 
         /// <summary>The explosions that go off around Samus during the escape.</summary>
-        private EscapeExplosionsBehavior EscapeExplosions { get; } = escapeExplosions;
+        internal EscapeExplosionsBehavior EscapeExplosions { get; } = escapeExplosions;
 
         /// <inheritdoc/>
         public void SpawnNoobTubeProjectile(NoobTubeProjectileRequest request) => noobTube.SpawnNoobTubeProjectile(request);
@@ -635,10 +638,10 @@ internal sealed class RoomEnemySpecies
     }
 
     /// <summary>The room-object work the downward gates exchange with their room objects.</summary>
-    internal sealed class ObjectRequests(DownwardGateBehavior downwardGate) : IEnemyObjectRequests
+    internal sealed partial class ObjectRequests(DownwardGateBehavior downwardGate) : IEnemyObjectRequests
     {
         /// <summary>The gates that close downward over a passage.</summary>
-        private DownwardGateBehavior DownwardGate { get; } = downwardGate;
+        internal DownwardGateBehavior DownwardGate { get; } = downwardGate;
 
         /// <inheritdoc/>
         public void ApplyDownwardGateProjectileRequest(DownwardGateProjectileRequest request) =>
@@ -648,7 +651,7 @@ internal sealed class RoomEnemySpecies
     /// <summary>The Ceres warning's typewriter, the flown turning floor and the beam cone the encounters show.</summary>
     /// <param name="CeresEscape">The station's escape from Ceres Ridley's room.</param>
     /// <param name="beam">The Morph Ball eye's beam.</param>
-    private sealed class DisplayContributions(CeresEscape CeresEscape, MorphBallEyeBeamState beam)
+    private sealed partial class DisplayContributions(CeresEscape CeresEscape, MorphBallEyeBeamState beam)
         : IEnemyDisplayContributions
     {
         /// <inheritdoc/>

@@ -12,10 +12,10 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 /// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
 /// <param name="place">The place the limb occupies.</param>
 /// <param name="common">The shared participation.</param>
-/// <param name="setUp">The part\'s setup once it has joined Kraid, which returns the encounter it joined.</param>
-internal abstract class KraidLimbEntity(KraidBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
-    Func<KraidEnemyState> setUp)
-    : KraidEntity(species, occupant, place, common, setUp), IEnemyTypedAnimation, IPlacedEnemyPicture
+/// <param name="encounter">The encounter the limb joined, which its setup returned as the limb was built.</param>
+internal abstract partial class KraidLimbEntity(KraidBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+    KraidEnemyState encounter)
+    : KraidEntity(species, occupant, place, common, encounter), IEnemyTypedAnimation, IPlacedEnemyPicture
 {
     /// <summary>Where the limb's pose places its picture: the foot's step along its walk (#2210).</summary>
     public Offset16<RoomPixels> PicturePlacement => Pose?.Placement ?? Offset16<RoomPixels>.Zero;
@@ -37,17 +37,6 @@ internal abstract class KraidLimbEntity(KraidBehavior species, RoomEnemyOccupant
 
     /// <summary>The limb's own shot reaction, which its hitboxes decide behind its definition's ignoring one (#2301).</summary>
     protected abstract EnemyShotReaction LimbShotReaction { get; }
-
-    /// <summary>Runs the limb's own reaction to every bomb that overlaps it, before the ignoring check.</summary>
-    /// <param name="context">The bomb contact.</param>
-    public override bool TryReactToBomb(EnemyBombContext context)
-    {
-        ReactToLimbBomb(context);
-        return true;
-    }
-
-    /// <summary>The limb's own reaction to a bomb its hitboxes select (#2301).</summary>
-    protected abstract void ReactToLimbBomb(EnemyBombContext context);
 
     /// <summary>The limb's contact and shots meet its frames' hitboxes.</summary>
     public override EnemyCapabilities Capabilities => EnemyCapabilities.SamusFrameHitboxes | EnemyCapabilities.ProjectileFrameHitboxes;

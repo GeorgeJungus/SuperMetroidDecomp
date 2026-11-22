@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 /// Other projectiles' strikes stay unread until a missile's replaces them.
 /// </summary>
 [RoomLifetime]
-internal sealed class DraygonCannonObject : RoomObjectBehaviour, IShootableRoomObject
+internal sealed partial class DraygonCannonObject : RoomObjectBehaviour, IShootableRoomObject
 {
     /// <summary>Sets up a cannon facing <paramref name="orientation"/> that controls <paramref name="cannon"/>.</summary>
     /// <param name="cannons">The room's cannons, through which a destroyed cannon stops Draygon's firing of its wall cannon.</param>
@@ -25,9 +25,7 @@ internal sealed class DraygonCannonObject : RoomObjectBehaviour, IShootableRoomO
     {
         _cannons = Ensure.NotNull(cannons);
         Cannon = cannon;
-        _look = DraygonCannonAnimationDefinitions.Looks.TryGetValue(orientation, out DraygonCannonLook? look)
-            ? look
-            : throw new InvalidOperationException($"Undefined {nameof(DraygonCannonOrientation)} {orientation}.");
+        _look = DraygonCannonAnimationDefinitions.Looks[orientation];
         player = AnimationPlayer<DraygonCannonSegment, DraygonCannonDraw, NoAnimationCue>.Starting(
             DraygonCannonAnimationDefinitions.Segments, _look.Shield);
         Phase = start == DraygonCannonStart.Destroyed ? DraygonCannonPhase.StartingDestroyed : DraygonCannonPhase.StartingWhole;
@@ -37,19 +35,19 @@ internal sealed class DraygonCannonObject : RoomObjectBehaviour, IShootableRoomO
     private readonly DraygonCannonObjects _cannons;
 
     /// <summary>The firing cannon Draygon stops when this one is destroyed.</summary>
-    private DraygonWallCannon Cannon { get; }
+    internal DraygonWallCannon Cannon { get; }
 
     /// <summary>What the cannon shows, by its facing.</summary>
     private readonly DraygonCannonLook _look;
 
     /// <summary>Where the cannon is in its course.</summary>
-    private DraygonCannonPhase Phase { get; set; }
+    internal DraygonCannonPhase Phase { get; set; }
 
     /// <summary>
     /// The hits the cannon has survived, 0 to 2; a cannon set up destroyed is never hit. The hit that destroys a cannon, a
     /// third missile or any Super Missile, is not added.
     /// </summary>
-    private int Hits { get; set; }
+    internal int Hits { get; set; }
 
     /// <summary>Whether a missile strike wakes the cannon: while it shows its shield or its hit flash, from its first update until a hit destroys it (#2560).</summary>
     internal bool WakeArmed => Phase is DraygonCannonPhase.Shielded or DraygonCannonPhase.Flashing;
@@ -66,6 +64,28 @@ internal sealed class DraygonCannonObject : RoomObjectBehaviour, IShootableRoomO
     /// <inheritdoc/>
     public void Strike(ResidentObjectProjectileHit hit) => _strike.Land(hit);
 
+    /// <summary>What <c>Update</c> does for each <see cref="DraygonCannonPhase"/> member, each member's own arm.</summary>
+    private IdentityTable<DraygonCannonPhase, Action<RoomObjectPlace, RoomObjectStepContext>> UpdateForDraygonCannonPhase => field ??= new(new Dictionary<DraygonCannonPhase, Action<RoomObjectPlace, RoomObjectStepContext>>
+    {
+        [DraygonCannonPhase.StartingWhole] = (place, context) => Show(place, context, _look.Shield, DraygonCannonPhase.Shielded),
+        [DraygonCannonPhase.StartingDestroyed] = (place, context) => Destroy(place, context),
+        [DraygonCannonPhase.Shielded] = (place, context) => UpdateForDraygonCannonPhaseShielded(place, context),
+        [DraygonCannonPhase.Smoking] = (place, context) => UpdateForDraygonCannonPhaseShielded(place, context),
+        [DraygonCannonPhase.Flashing] = (place, context) =>
+        {
+            // Once the flash has played, the shield shows again and the cannon rests on it.
+            if (!DrawNewPicture(place, context) && player.HasStopped)
+                Show(place, context, _look.Shield, DraygonCannonPhase.Shielded);
+        },
+    });
+
+    /// <summary>What <see cref="UpdateForDraygonCannonPhase"/> does for <see cref="DraygonCannonPhase.Shielded"/>, <see cref="DraygonCannonPhase.Smoking"/>.</summary>
+    private void UpdateForDraygonCannonPhaseShielded(RoomObjectPlace place, RoomObjectStepContext context)
+    {
+        // The shield shows its time and rests until a missile wakes the cannon; the sparks loop for good.
+        DrawNewPicture(place, context);
+    }
+
     /// <inheritdoc/>
     internal override void Update(RoomObjectPlace place, RoomObjectStepContext context)
     {
@@ -77,26 +97,7 @@ internal sealed class DraygonCannonObject : RoomObjectBehaviour, IShootableRoomO
             CountHit(place, context, destroysAtOnce: hit.Family == SamusProjectileFamily.SuperMissile);
             return;
         }
-        switch (Phase)
-        {
-            case DraygonCannonPhase.StartingWhole:
-                Show(place, context, _look.Shield, DraygonCannonPhase.Shielded);
-                return;
-            case DraygonCannonPhase.StartingDestroyed:
-                Destroy(place, context);
-                return;
-            case DraygonCannonPhase.Shielded or DraygonCannonPhase.Smoking:
-                // The shield shows its time and rests until a missile wakes the cannon; the sparks loop for good.
-                DrawNewPicture(place, context);
-                return;
-            case DraygonCannonPhase.Flashing:
-                // Once the flash has played, the shield shows again and the cannon rests on it.
-                if (!DrawNewPicture(place, context) && player.HasStopped)
-                    Show(place, context, _look.Shield, DraygonCannonPhase.Shielded);
-                return;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(DraygonCannonPhase)} {Phase}.");
-        }
+        UpdateForDraygonCannonPhase[Phase](place, context);
     }
 
     /// <summary>Plays the cannon's pictures one update on and draws the picture the update shows anew, if any.</summary>

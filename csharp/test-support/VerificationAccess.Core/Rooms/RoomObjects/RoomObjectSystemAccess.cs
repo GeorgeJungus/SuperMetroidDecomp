@@ -136,9 +136,6 @@ internal static class RoomObjectSystemAccess
         }
 
 
-        /// <summary>Whether the cartridge's room population installed PLM <c>$D6DE</c>.</summary>
-        internal bool MotherBrainGlassWasLoaded => self.MotherBrainGlass.MotherBrainGlassWasLoaded;
-
         /// <summary>The live glass, or null once it has left the room.</summary>
         internal MotherBrainGlassObject? LiveMotherBrainGlass => LiveGlass(self);
 
@@ -325,12 +322,6 @@ internal static class RoomObjectSystemAccess
         {
             Ensure.NotNull(level);
             bool areaDependent = bts.Shootable == ShootableReaction.NothingWhenSolid;
-            if (bts.Shootable is null)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(bts),
-                    "The shootable BTS gives a shootable block no reaction.");
-            }
             if (!areaDependent && !ShotBlockReactions.IsWeaponReaction(bts.Shootable))
             {
                 throw new ArgumentOutOfRangeException(
@@ -428,7 +419,7 @@ internal static class RoomObjectSystemAccess
             => self.BlockReactions.TrySpawnProjectileShotBlock(
                 level,
                 position,
-                RoomBlockBehaviorCodec.Decode(behavior),
+                ShotBlockReactions.ShotBlocks[RoomBlockBehaviorCodec.Decode(behavior).Shootable],
                 strike,
                 solidBlock);
 
@@ -487,5 +478,5 @@ internal static class RoomObjectSystemAccess
 
     /// <summary>The live Mother Brain glass, as the system's own search finds it.</summary>
     private static MotherBrainGlassObject? LiveGlass(RoomObjectSystem roomObjects) =>
-        roomObjects.MotherBrainGlass.TryGetMotherBrainGlass(out MotherBrainGlassObject? glass) ? glass : null;
+        RoomObjectFixtures.ReachedByEnemiesOf(roomObjects).MotherBrainGlass.TryGetMotherBrainGlass(out MotherBrainGlassObject? glass) ? glass : null;
 }

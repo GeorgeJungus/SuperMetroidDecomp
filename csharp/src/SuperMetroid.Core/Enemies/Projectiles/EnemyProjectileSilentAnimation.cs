@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Enemies.Projectiles;
 /// </summary>
 /// <typeparam name="TSegment">The family's segment identity.</typeparam>
 /// <typeparam name="TFrame">The family's frame identity.</typeparam>
-internal abstract class EnemyProjectileSilentAnimation<TSegment, TFrame> : EnemyProjectileTimelineAnimation<TSegment, TFrame, NoAnimationCue>
+internal abstract partial class EnemyProjectileSilentAnimation<TSegment, TFrame> : EnemyProjectileTimelineAnimation<TSegment, TFrame, NoAnimationCue>
     where TSegment : struct
     where TFrame : struct
 {
@@ -22,7 +22,7 @@ internal abstract class EnemyProjectileSilentAnimation<TSegment, TFrame> : Enemy
     /// Plays <paramref name="animation"/> on from <paramref name="place"/> to its next frame. The timeline raises no event,
     /// so nothing of the pass's <paramref name="context"/> is acted on.
     /// </summary>
-    private protected sealed override AnimationShown<TSegment, TFrame> PlayToNextFrame(EnemyProjectileCueContext context,
+    private protected sealed override IUnpausedHidingAnimationShown<TSegment, TFrame> PlayToNextFrame(EnemyProjectileCueContext context,
         ref Animation<TSegment> animation, ref AnimationPlace place) =>
         Segments.PlayToNextFrame(ref animation, ref place, static (_, _) => null);
 }

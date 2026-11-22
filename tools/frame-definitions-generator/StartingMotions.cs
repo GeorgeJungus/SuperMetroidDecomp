@@ -10,9 +10,9 @@ namespace SuperMetroid.FrameDefinitionsGenerator;
 /// bound to in its kind's motion, which its base constructor call names either as a table naming every kind it serves
 /// (<c>startingMotions</c>), or as one motion for every kind it is bound to (<c>initial</c>), passed down through its own
 /// constructors' parameters from the construction that makes it. A table names its kinds outright; one motion reaches the
-/// kinds the spawners bind that construction's behaviour to, which their <c>Bind</c> calls name (through the spawn
-/// service handing <c>Bind</c> its own parameters). A kind several spawners bind to different behaviours starts with any
-/// of their motions.
+/// kinds the spawners bind that construction's behaviour to, which the projectile's construction names (through the spawn
+/// service handing the constructor its own parameters). A kind several spawners bind to different behaviours starts with
+/// any of their motions.
 /// </summary>
 internal sealed class StartingMotions
 {
@@ -37,7 +37,7 @@ internal sealed class StartingMotions
         // A behaviour whose constructors name a table names its kinds' motions outright, whoever constructs it.
         foreach (INamedTypeSymbol type in model.Types.Where(type => type.TypeKind == TypeKind.Class && MotionTypeOf(type) is not null))
         {
-            foreach (IMethodSymbol constructor in type.InstanceConstructors)
+            foreach (IMethodSymbol constructor in GameConstructors.Of(type))
             {
                 if (Resolve(constructor, _ => Argument.Unbound, depth: 0) is { Table: { } table })
                     AddTable(table);
@@ -50,14 +50,15 @@ internal sealed class StartingMotions
             {
                 semantic ??= model.ModelOf(tree);
                 if (semantic.GetSymbolInfo(creation).Symbol is not IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
-                    || MotionTypeOf(constructor.ContainingType) is null)
+                    || MotionTypeOf(constructor.ContainingType) is null || GameConstructors.IsRestore(constructor))
                     continue;
                 SemanticModel bound = semantic;
                 _constructions.Add(creation, Resolve(constructor, parameter => Argument.Of(creation.ArgumentList, parameter, bound), depth: 0));
             }
         }
-        IMethodSymbol bind = model.EnemyProjectile.GetMembers("Bind").OfType<IMethodSymbol>().SingleOrDefault()
-            ?? throw new InvalidDataException($"{model.EnemyProjectile.Name} declares no one Bind method.");
+        // A projectile is bound to its kind and its behaviour as it is built (#2554): its one constructor takes both.
+        IMethodSymbol bind = GameConstructors.Of(model.EnemyProjectile).SingleOrDefault()
+            ?? throw new InvalidDataException($"{model.EnemyProjectile.Name} declares no one constructor binding its kind and behaviour.");
         IParameterSymbol kindParameter = bind.Parameters.Single(parameter => SymbolEqualityComparer.Default.Equals(parameter.Type, model.RoomEnemyProjectileKind));
         IParameterSymbol behaviourParameter = bind.Parameters.Single(parameter => model.IsProjectileBehaviour((INamedTypeSymbol)parameter.Type));
         ReadBindings(bind, kindParameter, behaviourParameter, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
@@ -186,7 +187,7 @@ internal sealed class StartingMotions
         // No base call written: the base's constructor taking no arguments.
         INamedTypeSymbol baseType = constructor.ContainingType.BaseType
             ?? throw new InvalidDataException($"{constructor.ContainingType.ToDisplayString()} has no base type.");
-        IMethodSymbol[] parameterless = [.. baseType.InstanceConstructors.Where(candidate => candidate.Parameters.All(parameter => parameter.IsOptional))];
+        IMethodSymbol[] parameterless = [.. GameConstructors.Of(baseType).Where(candidate => candidate.Parameters.All(parameter => parameter.IsOptional))];
         return parameterless is [var implicitBase]
             ? (implicitBase, null, null)
             : throw new InvalidDataException($"{constructor.ToDisplayString()} calls none of {baseType.ToDisplayString()}'s constructors this generator can tell.");

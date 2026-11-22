@@ -14,10 +14,10 @@ namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>Initial turning-floor leg of Samus's flight toward Ceres station.</summary>
 [RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
-internal sealed class IntroCeresFlightState
+internal sealed partial class IntroCeresFlightState
 {
     /// <summary>Holds the music queue whose drain gates the initial display.</summary>
-    private readonly AudioQueues audio;
+    internal readonly AudioQueues audio;
     /// <summary>The colour the flight shows behind every layer, the installed flight's backdrop (#1512).</summary>
     internal RgbColor Backdrop { get; private set; }
     /// <summary>The front-star or rear-view actors' sprites over the flight sprite page (#1358).</summary>
@@ -28,7 +28,7 @@ internal sealed class IntroCeresFlightState
     /// The flight's colour effects (#1733): the scene's setup clears them, and the rear view's setup starts the gunship
     /// engine's flicker and the station's navigation lights.
     /// </summary>
-    private ColourEffectSystem ColourEffects { get; } = ColourEffectSystem.ForScreen();
+    internal ColourEffectSystem ColourEffects { get; } = ColourEffectSystem.ForScreen();
     /// <summary>The rear view's actors' installed starting places (#1596).</summary>
     private CeresFlightActorPlacements actorLayout;
     /// <summary>Front-view star actor, whose rush also drives the diagonal background rush.</summary>
@@ -100,7 +100,7 @@ internal sealed class IntroCeresFlightState
     }
 
     /// <summary>Current cinematic phase, including the final handoff to Ceres gameplay: the one its stage is.</summary>
-    private IntroCeresFlightPhase Phase => stage.Phase;
+    internal IntroCeresFlightPhase Phase => stage.Phase;
 
     /// <summary>
     /// The flight's stage, holding what it shows: the rear view's flash while the gunship flies toward Ceres, and the SPACE
@@ -168,7 +168,7 @@ internal sealed class IntroCeresFlightState
     /// The shading of the turning floor (#1733): the shade of the frame the gunship engine's flicker shows once the rear
     /// view has started it, or the floor's standard colours before; the floor fades with the display's brightness (#1512).
     /// </summary>
-    private PictureShading FloorShading => ColourEffects.FrameOf(CeresFlightSceneDefinitions.EngineColours) is { } frame
+    internal PictureShading FloorShading => ColourEffects.FrameOf(CeresFlightSceneDefinitions.EngineColours) is { } frame
         ? PictureShading.Standard.With(ColourEffectShades.Of(CeresFlightSceneDefinitions.EngineColours, frame))
         : PictureShading.Standard;
 
@@ -199,7 +199,7 @@ internal sealed class IntroCeresFlightState
     }
 
     /// <summary>Whether the scene shows its rear view: once the camera has switched to it.</summary>
-    private bool ShowsRearView => Phase is not (IntroCeresFlightPhase.Initial or IntroCeresFlightPhase.WaitForMusicQueue or
+    internal bool ShowsRearView => Phase is not (IntroCeresFlightPhase.Initial or IntroCeresFlightPhase.WaitForMusicQueue or
         IntroCeresFlightPhase.FlyingIntoCamera);
 
     /// <summary>Switches the floor to the rear view, places five actors, and starts the white flash.</summary>
@@ -277,16 +277,12 @@ internal sealed class IntroCeresFlightState
     /// </summary>
     /// <param name="caption">The caption the title types.</param>
     private void StepSpaceColonyTitle(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) =>
-        caption.Step(cue => CarryOut(cue, caption));
+        caption.Step(_ => CarryOut(caption));
 
-    /// <summary>Carries out <paramref name="cue"/> of the caption's typing.</summary>
-    /// <param name="cue">The cue the caption raised.</param>
+    /// <summary>Carries out the cue the caption's typing raises at its end: the fade-out starts.</summary>
     /// <param name="caption">The caption raising it, which stays shown through the fade.</param>
-    /// <exception cref="InvalidOperationException">The cue is not one the caption's typing raises.</exception>
-    private void CarryOut(SpaceColonyCaptionCue cue, AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption)
+    private void CarryOut(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption)
     {
-        if (cue != SpaceColonyCaptionCue.StartFadeOut)
-            throw new InvalidOperationException($"Undefined SPACE COLONY caption cue {cue}.");
         fade.StepEvery(CeresFlightSceneDefinitions.FadeOutUpdatesPerStep);
         stage = new FadeOutStage(caption);
     }
@@ -326,7 +322,7 @@ internal sealed class IntroCeresFlightState
     }
 
     /// <summary>A stage of the flight, named by the phase it is.</summary>
-    private abstract class FlightStage
+    private abstract partial class FlightStage
     {
         /// <summary>The phase the stage is.</summary>
         internal abstract IntroCeresFlightPhase Phase { get; }
@@ -337,7 +333,7 @@ internal sealed class IntroCeresFlightState
     }
 
     /// <summary>The flight's first update, which queues its music.</summary>
-    private sealed class InitialStage : FlightStage
+    private sealed partial class InitialStage : FlightStage
     {
         /// <summary>The stage's only value.</summary>
         internal static InitialStage Instance { get; } = new();
@@ -358,7 +354,7 @@ internal sealed class IntroCeresFlightState
     }
 
     /// <summary>The wait for the music queue to empty, before the display shows.</summary>
-    private sealed class WaitingForMusicStage : FlightStage
+    private sealed partial class WaitingForMusicStage : FlightStage
     {
         /// <summary>The stage's only value.</summary>
         internal static WaitingForMusicStage Instance { get; } = new();
@@ -378,7 +374,7 @@ internal sealed class IntroCeresFlightState
     }
 
     /// <summary>The gunship's rush into the camera, the front stars streaming past.</summary>
-    private sealed class FlyingIntoCameraStage : FlightStage
+    private sealed partial class FlyingIntoCameraStage : FlightStage
     {
         /// <summary>The stage's only value.</summary>
         internal static FlyingIntoCameraStage Instance { get; } = new();
@@ -403,7 +399,7 @@ internal sealed class IntroCeresFlightState
     /// The rear-view flash's white wash (<see cref="WhiteWash"/>): full white when the rear view starts, one step fewer each
     /// update, stopping at none.
     /// </param>
-    private sealed class RearViewStage(WhiteWash flash) : FlightStage
+    private sealed partial class RearViewStage(WhiteWash flash) : FlightStage
     {
         /// <summary>The rear-view flash's white wash, fading a step each update.</summary>
         internal WhiteWash Flash { get; } = flash;
@@ -422,7 +418,7 @@ internal sealed class IntroCeresFlightState
     /// The caption's typing, played by the shared player: its letters, with Japanese text its katakana caption, its hold and
     /// the fade-out cue.
     /// </param>
-    private abstract class CaptionedStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : FlightStage
+    private abstract partial class CaptionedStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : FlightStage
     {
         /// <summary>The caption's typing.</summary>
         internal AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> Caption { get; } = caption;
@@ -430,7 +426,7 @@ internal sealed class IntroCeresFlightState
 
     /// <summary>The title, typing the caption and holding it.</summary>
     /// <param name="caption">The caption the title types.</param>
-    private sealed class TitleStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    private sealed partial class TitleStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
     {
         /// <inheritdoc/>
         internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.SpaceColonyTitle;
@@ -441,7 +437,7 @@ internal sealed class IntroCeresFlightState
 
     /// <summary>The fade to black under the caption.</summary>
     /// <param name="caption">The caption shown.</param>
-    private sealed class FadeOutStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    private sealed partial class FadeOutStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
     {
         /// <inheritdoc/>
         internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.FadeOut;
@@ -452,7 +448,7 @@ internal sealed class IntroCeresFlightState
 
     /// <summary>The update after the screen goes black, which hands over to Ceres.</summary>
     /// <param name="caption">The caption shown.</param>
-    private sealed class StartGameStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    private sealed partial class StartGameStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
     {
         /// <inheritdoc/>
         internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.StartGameAtCeres;
@@ -467,7 +463,7 @@ internal sealed class IntroCeresFlightState
 
     /// <summary>The flight has ended.</summary>
     /// <param name="caption">The caption shown.</param>
-    private sealed class FinishedStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    private sealed partial class FinishedStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
     {
         /// <inheritdoc/>
         internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.Finished;

@@ -5,7 +5,7 @@ using SuperMetroid.Core.Rooms.Backgrounds;
 namespace SuperMetroid.Core.Samus.Abilities;
 
 /// <summary>How the X-ray scope follows a block's extensions, apart from how collision follows them.</summary>
-public static class XrayRevealExtensions
+public static partial class XrayRevealExtensions
 {
     /// <summary>
     /// Returns the replacement block, or null to retain copied foreground art. Unlike collision,
@@ -24,9 +24,11 @@ public static class XrayRevealExtensions
         Ensure.NotNull(level);
         Ensure.NotNull(visuals);
         RoomCollisionBlock block = level.GetObjectCollisionBlock(start);
-        if (block.CollisionType is not (RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension))
-            throw new ArgumentException("X-ray extension traversal requires an extension block.", nameof(start));
-        if (block.Behavior.EndsExtension) return null;
+        // A start that links on to no block, an extension ending its chain or a block that extends nothing, has no chain
+        // to follow.
+        if (block.CollisionType is not (RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension) ||
+            block.Behavior.EndsExtension)
+            return null;
         Position16<RoomBlocks> reached = start;
         bool vertical = block.CollisionType == RoomCollisionType.VerticalExtension;
         int step = block.Behavior.ExtensionOffset;

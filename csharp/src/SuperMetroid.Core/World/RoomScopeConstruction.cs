@@ -27,10 +27,16 @@ namespace SuperMetroid.Core.World;
 /// observes a partial construction.
 /// </summary>
 [RoomLifetime]
-internal sealed class RoomScopeConstruction(DoorDefinition door, SelectedRoom room, LoadedRoomAssets assets,
-    LoadStation? loadStation, ScrollBoundaryCamera camera, SamusBombProjectileSystem bombProjectiles,
+internal sealed partial class RoomScopeConstruction(DoorDefinition door, SelectedRoom room, LoadedRoomAssets assets,
+    RoomEntry entry, ScrollBoundaryCamera camera, SamusBombProjectileSystem bombProjectiles,
     RoomMainHandOvers handOvers) : IDoorEventLoad
 {
+    /// <summary>The <c>entry</c> the object was made with, which it keeps so it can be made again from what it holds (#2602).</summary>
+    private readonly RoomEntry entry = entry;
+
+    /// <summary>The Ceres elevator's arrival the room is built with, which the entry carries; none for every other entry.</summary>
+    private readonly CeresElevatorArrivalState? _ceresElevatorArrival = Ensure.NotNull(entry).CeresElevatorArrival;
+
     /// <summary>What the previous room's main handed on, each hand-over given only to the main that carries it.</summary>
     private readonly RoomMainHandOvers _handOvers = Ensure.NotNull(handOvers);
 
@@ -44,7 +50,7 @@ internal sealed class RoomScopeConstruction(DoorDefinition door, SelectedRoom ro
     public LoadedRoomAssets Assets { get; } = Ensure.NotNull(assets);
 
     /// <summary>The load station whose load establishes this room; null for a room entered otherwise.</summary>
-    public LoadStation? LoadStation { get; } = loadStation;
+    public LoadStation? LoadStation { get; } = entry.LoadStation;
 
     /// <summary>
     /// The warnings the room's escapes can write over it, or none in a room whose tileset has no warning picture sheet (#2554).
@@ -75,7 +81,7 @@ internal sealed class RoomScopeConstruction(DoorDefinition door, SelectedRoom ro
 
 
     /// <summary>The scrolling-sky updater, once the definition step has composed a sky room's main.</summary>
-    private ScrollingSkyState? ScrollingSky { get; set; }
+    internal ScrollingSkyState? ScrollingSky { get; set; }
 
     /// <summary>The turning floor the room shows, or null when it shows none (#1649).</summary>
     public RoomFloor? Floor { get; set; }
@@ -190,6 +196,7 @@ internal sealed class RoomScopeConstruction(DoorDefinition door, SelectedRoom ro
         Room = Room,
         Assets = Assets,
         LoadStation = LoadStation,
+        CeresElevatorArrival = _ceresElevatorArrival,
         LevelData = LevelData,
         Camera = Camera,
         ArtworkFrames = ArtworkFrames,

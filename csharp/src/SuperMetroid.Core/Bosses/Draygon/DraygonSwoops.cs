@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>Draygon's swoops across the room and its climb straight up.</summary>
 [RoomLifetime]
-internal sealed class DraygonSwoops
+internal sealed partial class DraygonSwoops
 {
     /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
     private readonly EnemyRoomBinding _room;
@@ -38,11 +38,9 @@ internal sealed class DraygonSwoops
 
     /// <summary>Captures Samus's height and computes the vertical waypoints for the next swoop.</summary>
     /// <returns>The swoop's path.</returns>
-    private static DraygonSwoopPath BuildDraygonSwoopYPositions(DraygonEnemyState state, SamusState samus)
+    internal static DraygonSwoopPath BuildDraygonSwoopYPositions(DraygonEnemyState state, SamusState samus)
     {
-        // The climb ends only because its rising speed grows; every producer of the acceleration keeps it above zero.
-        if (state.SwoopAcceleration <= SignedEightEight.Zero)
-            throw new InvalidOperationException("Draygon's swoop path climbs only under a swoop acceleration above zero.");
+        // The climb ends only because its rising speed grows, under the acceleration his state keeps above zero.
         int yPosition = DraygonArenaDefinitions.SwimLineY;
         SignedEightEight speed = SignedEightEight.Zero;
         var heights = ImmutableArray.CreateBuilder<int>();
@@ -60,10 +58,9 @@ internal sealed class DraygonSwoops
             heights.Add(candidate);
         }
 
-        if (heights.Count == 0)
-            throw new InvalidDataException("Draygon generated an empty swoop path.");
-        int frameCount = heights.Count;
+        // The path validates the climb once: it climbs through at least one height.
         var path = new DraygonSwoopPath(heights.ToImmutable(), state.Body.Position.Y.Whole);
+        int frameCount = path.EntryCount;
 
         // The swoop covers the whole-pixel distance to Samus in as many updates as the path has entries.
         int distance = DistanceAcrossRoomEdge.Between(

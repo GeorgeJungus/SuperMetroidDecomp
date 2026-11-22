@@ -7,7 +7,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 /// <summary>Editable intro Mother Brain OAM art, separate from AI and instruction timing.</summary>
-public sealed class IntroMotherBrainSpritePresentation : ICinematicSpriteFrames
+public sealed partial class IntroMotherBrainSpritePresentation : ICinematicSpriteFrames
 {
     /// <summary>Compiled OAM compositions keyed by the poses that show them.</summary>
     private readonly Dictionary<CinematicSpritePose, SpriteComposition> frames;
@@ -17,9 +17,6 @@ public sealed class IntroMotherBrainSpritePresentation : ICinematicSpriteFrames
 
     /// <inheritdoc/>
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
-
-    /// <summary>Canonical identity of all selected decoded visual frames, preserving ordered OAM parts.</summary>
-    public string ContentIdentity => CinematicSpriteArtwork.ContentIdentity(nameof(IntroMotherBrainSpritePresentation), frames);
 
     /// <summary>Retains the validated frame set after source arrays have been copied into compositions.</summary>
     private IntroMotherBrainSpritePresentation(Dictionary<CinematicSpritePose, SpriteComposition> frames) =>
@@ -58,8 +55,7 @@ public sealed class IntroMotherBrainSpritePresentation : ICinematicSpriteFrames
     public static void Write(Stream json, IntroMotherBrainSpriteDocument document)
     {
         Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document,
-            ArtworkJson.Options);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroMotherBrainSpriteDocument>(ArtworkJson.Options));
         json.Write(bytes);
     }
 }
