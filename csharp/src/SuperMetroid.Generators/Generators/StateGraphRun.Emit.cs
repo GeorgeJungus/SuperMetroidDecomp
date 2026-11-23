@@ -17,9 +17,6 @@ internal sealed partial class StateGraphRun
         lines.Add(line);
     }
 
-    /// <summary>Adds a line to the assembly registrar.</summary>
-    internal void AddAssemblyRegistration(string line) => assemblyRegistrations.Add(line);
-
     private string EmitType(INamedTypeSymbol type)
     {
         var code = new StringBuilder();
@@ -108,6 +105,10 @@ internal sealed partial class StateGraphRun
             registration.AddRange(extra);
         if (level is not null)
             code.AppendLine($"    void {Core}IStateGraphNode.Describe({Registry} __registry) => __StateRegister(__registry);");
+        // A catalog marks itself initialized as its type initializer runs, so a debugger state indexes only the catalogs
+        // whose members hold objects and never runs a catalog's initializer itself (#2619).
+        if (CatalogTypes.Contains(type))
+            code.AppendLine($"    private static readonly bool __StateCatalogInitialized = {Core}StateGraphCatalogInitializations.Mark(typeof({self}));");
         code.AppendLine($"    internal static void __StateRegister({Registry} __registry)");
         code.AppendLine("    {");
         code.AppendLine($"        if (!__registry.Begin(typeof({self}))) return;");
@@ -570,7 +571,7 @@ internal sealed partial class StateGraphRun
                 if (named.IsImplicitlyDeclared || named.IsFileLocal || IsGenericContext(named))
                     continue;
                 if (named.ContainingType is not { } owner || Accessible(named))
-                    assemblyRegistrations.Add(EnumRegistration(named));
+                    assemblyRegistrations.Add((Declared(TopLevel(named)), EnumRegistration(named)));
                 else if (covered.Contains(owner))
                     AddRegistration(owner, EnumRegistration(named));
                 continue;
@@ -679,7 +680,8 @@ internal sealed partial class StateGraphRun
 
     /// <summary>
     /// Registers each covered non-generic type's static read-only members holding an object other than a string as a
-    /// definition catalog (#1623), under the type that declares them, in their names' ordinal order.
+    /// definition catalog (#1623), under the type that declares them, in their names' ordinal order, and gives the type the
+    /// field marking it initialized as its type initializer runs (#2619).
     /// </summary>
     private void CollectCatalogs()
     {
@@ -711,20 +713,15 @@ internal sealed partial class StateGraphRun
                 Codecs(memberType, seen, lines);
             foreach (string line in lines)
                 AddRegistration(type, line);
-            AddRegistration(type, $"__registry.Catalog({NameExpression(type)}, new {Core}StateGraphCatalogMember[] {{ " +
-                string.Join(", ", members.Select(member => $"new({Literal(member.Name)}, {Literal(StateGraphExposure.Key(member.Type))}, static () => {Code(type)}.@{member.Name})")) +
+            AddRegistration(type, $"__registry.Catalog(typeof({Code(type)}), {NameExpression(type)}, new {Core}StateGraphCatalogMember[] {{ " +
+                string.Join(", ", members.Select(member => $"new({Literal(member.Name)}, static () => {Code(type)}.@{member.Name})")) +
                 " });");
             CatalogTypes.Add(type);
-            foreach ((string _, ITypeSymbol memberType) in members)
-                CatalogMemberTypes.Add(memberType);
         }
     }
 
     /// <summary>The types registered as catalogs.</summary>
-    internal List<INamedTypeSymbol> CatalogTypes { get; } = [];
-
-    /// <summary>The types the catalogs' members are declared with.</summary>
-    internal List<ITypeSymbol> CatalogMemberTypes { get; } = [];
+    private HashSet<INamedTypeSymbol> CatalogTypes { get; } = new(SymbolEqualityComparer.Default);
 
     /// <summary>The compilation.</summary>
     internal Compilation Compilation { get; }
@@ -751,13 +748,105 @@ internal sealed partial class StateGraphRun
         code.AppendLine($"    public static void Register({Registry} registry)");
         code.AppendLine("    {");
         code.AppendLine("        Types(registry);");
-        code.AppendLine("        Exposure(registry);");
+        code.AppendLine("        Enums(registry);");
         code.AppendLine("    }");
-        EmitChunked(code, "Types", [.. types.Where(type => covered.Contains(type) && type.ContainingType is null && type.TypeParameters.Length == 0)
-            .Select(type => $"{Code(type)}.__StateRegister(__registry);")]);
-        EmitChunked(code, "Exposure", assemblyRegistrations);
+        INamedTypeSymbol[] topLevel = [.. types.Where(type => covered.Contains(type) && type.ContainingType is null && type.TypeParameters.Length == 0)];
+        EmitChunked(code, "Types", [.. topLevel.Select(type => $"{Code(type)}.__StateRegister(__registry);")]);
+        EmitChunked(code, "Enums", [.. assemblyRegistrations.Select(registration => registration.Line)]);
+        EmitDeclaredIn(code, topLevel);
         code.AppendLine("}");
         return code.ToString();
+    }
+
+    /// <summary>
+    /// Emits the registration of what each top-level type declares, found by the type's name (#2619): the type's own
+    /// registration, which registers its nested types, and the enums the assembly registers under it. A registry asks for
+    /// a type's only when it first needs one, so a session registers the types it reaches rather than every type of the
+    /// assembly: building all of them first took seconds. The names are split into buckets by a hash the emitted code also
+    /// computes, so a lookup compiles and runs one bucket's switch.
+    /// </summary>
+    private void EmitDeclaredIn(StringBuilder code, IReadOnlyList<INamedTypeSymbol> topLevel)
+    {
+        var lines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        void Add(string name, string line)
+        {
+            if (!lines.TryGetValue(name, out List<string>? list))
+            {
+                lines.Add(name, list = []);
+                order.Add(name);
+            }
+            list.Add(line);
+        }
+        foreach (INamedTypeSymbol type in topLevel)
+            Add(Declared(type), $"{Code(type)}.__StateRegister(__registry);");
+        foreach ((string name, string line) in assemblyRegistrations)
+            Add(name, line);
+        int buckets = Math.Max(1, order.Count / DeclaredInBucketNames);
+        code.AppendLine("    /// <summary>");
+        code.AppendLine("    /// Registers what the top-level type <paramref name=\"name\"/> declares with <paramref name=\"registry\"/>: the type");
+        code.AppendLine("    /// and its nested types, and the enums registered under it; false when this assembly declares no such type.");
+        code.AppendLine("    /// </summary>");
+        code.AppendLine($"    public static bool RegisterDeclaredIn(string name, {Registry} registry)");
+        code.AppendLine("    {");
+        code.AppendLine("        switch (Bucket(name))");
+        code.AppendLine("        {");
+        for (int bucket = 0; bucket < buckets; bucket++)
+            code.AppendLine($"            case {bucket}: return DeclaredIn{bucket}(name, registry);");
+        code.AppendLine("            default: return false;");
+        code.AppendLine("        }");
+        code.AppendLine("    }");
+        code.AppendLine("    /// <summary>The bucket a top-level type's name is in; the generator computes it the same way.</summary>");
+        code.AppendLine("    private static int Bucket(string name)");
+        code.AppendLine("    {");
+        code.AppendLine("        uint hash = 2166136261;");
+        code.AppendLine("        foreach (char character in name)");
+        code.AppendLine("            hash = unchecked((hash ^ character) * 16777619);");
+        code.AppendLine($"        return (int)(hash % {buckets}u);");
+        code.AppendLine("    }");
+        var byBucket = new List<string>[buckets];
+        for (int bucket = 0; bucket < buckets; bucket++)
+            byBucket[bucket] = [];
+        foreach (string name in order)
+            byBucket[Bucket(name, buckets)].Add(name);
+        for (int bucket = 0; bucket < buckets; bucket++)
+        {
+            code.AppendLine($"    private static bool DeclaredIn{bucket}(string name, {Registry} __registry)");
+            code.AppendLine("    {");
+            code.AppendLine("        switch (name)");
+            code.AppendLine("        {");
+            foreach (string name in byBucket[bucket])
+            {
+                code.AppendLine($"            case {Literal(name)}:");
+                foreach (string line in lines[name])
+                    code.Append("                ").AppendLine(line);
+                code.AppendLine("                return true;");
+            }
+            code.AppendLine("            default:");
+            code.AppendLine("                return false;");
+            code.AppendLine("        }");
+            code.AppendLine("    }");
+        }
+    }
+
+    /// <summary>About how many top-level names one bucket of <see cref="EmitDeclaredIn"/> holds.</summary>
+    private const int DeclaredInBucketNames = 48;
+
+    /// <summary>The bucket of a top-level type's name, as the emitted <c>Bucket</c> computes it.</summary>
+    private static int Bucket(string name, int buckets)
+    {
+        uint hash = 2166136261;
+        foreach (char character in name)
+            hash = unchecked((hash ^ character) * 16777619);
+        return (int)(hash % (uint)buckets);
+    }
+
+    /// <summary>The outermost type containing <paramref name="type"/>, or the type itself.</summary>
+    private static INamedTypeSymbol TopLevel(INamedTypeSymbol type)
+    {
+        while (type.ContainingType is { } container)
+            type = container;
+        return type;
     }
 
     /// <summary>The lines of one registration, split into methods of a few hundred lines, which the runtime compiles quickly.</summary>

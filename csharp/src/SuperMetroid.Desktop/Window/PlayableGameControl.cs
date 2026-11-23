@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Audio;
 using SuperMetroid.Diagnostics.Saves;
 using SuperMetroid.Core.Input;
@@ -91,8 +90,6 @@ public sealed class PlayableGameControl : UserControl
     private ControllerInputRecorder? inputRecorder;
     /// <summary>Persistent debugger snapshots bound to installed content identity.</summary>
     private DebuggerSaveStateStore stateStore;
-    /// <summary>Whether the session's store has readied its debugger states, which the first gameplay frame does (#2619).</summary>
-    private bool debuggerStatesPrepared;
     /// <summary>Room last shown in the window caption.</summary>
     private RoomDefinition? displayedRoom;
     /// <summary>Most recent frame timing sample used by the toolbar.</summary>
@@ -292,7 +289,6 @@ public sealed class PlayableGameControl : UserControl
         if (stateStore is not null)
             stateStore.Dispose();
         stateStore = CreateStateStore();
-        debuggerStatesPrepared = false;
         if (driver is null)
         {
             // The reset seed is captured after disk SRAM has been validated/copied but
@@ -520,14 +516,6 @@ public sealed class PlayableGameControl : UserControl
                         InputRecordingPath: inputRecorder?.Path)) ?? "audio failure (see console; GitHub reporting disabled)";
                 });
             }
-            // The first gameplay frame, as the save finishes loading, readies the debugger states the door autosaves
-            // capture, so no door stalls the game building them (#2619); a title-screen game holds content no state names.
-            if (!debuggerStatesPrepared && hostOptions.DoorTransitionAutosave && driver is null
-                && game.GameState == SuperMetroidGameState.MainGameplay)
-            {
-                stateStore.Prepare(game);
-                debuggerStatesPrepared = true;
-            }
             DoorTransitionAutosave.TrySave(hostOptions.DoorTransitionAutosave, driver is not null,
                 previousGameState, stateStore, game);
             frameTimings.RecordGameUpdate(Stopwatch.GetTimestamp() - frameStarted);
@@ -624,12 +612,20 @@ public sealed class PlayableGameControl : UserControl
             RefreshFrame(frame);
     }
 
+    /// <summary>Whether a measured run's next batch is already queued on the message loop, which the timer then leaves to it.</summary>
+    private bool measuredBatchQueued;
+
     /// <summary>
     /// Runs frames back to back for one timer interval, publishing each and waiting until the render worker has submitted
-    /// it before the next runs (#2653), so every frame is rendered and presented once for a measurement.
+    /// it before the next runs (#2653), so every frame is rendered and presented once for a measurement. The next batch is
+    /// queued at once behind the window's pending messages rather than left to the timer's next tick.
     /// </summary>
     private void AdvanceEachFramePresented()
     {
+        measuredBatchQueued = false;
+        // A paused run queues nothing further; the timer resumes it when playback starts again.
+        if (!playbackTimer.Enabled)
+            return;
         var worker = gpuWorker ?? throw new InvalidOperationException("A measured replay presents through the Direct3D 11 worker.");
         long budget = Stopwatch.Frequency * playbackTimer.Interval / 1000;
         long started = Stopwatch.GetTimestamp();
@@ -647,6 +643,10 @@ public sealed class PlayableGameControl : UserControl
             }
         }
         while (Stopwatch.GetTimestamp() - started < budget);
+        // The queued batch runs itself: the timer's ticks leave a queued batch to it, so queuing the timer's own entry
+        // would find the batch queued and run nothing.
+        measuredBatchQueued = true;
+        BeginInvoke(AdvanceEachFramePresented);
     }
 
     /// <summary>
@@ -661,7 +661,8 @@ public sealed class PlayableGameControl : UserControl
         }
         if (driver?.Pacing == HostFramePacing.EachFramePresented)
         {
-            AdvanceEachFramePresented();
+            if (!measuredBatchQueued)
+                AdvanceEachFramePresented();
             return;
         }
 
