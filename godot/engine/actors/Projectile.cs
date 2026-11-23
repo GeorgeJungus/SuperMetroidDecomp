@@ -206,15 +206,30 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable
     }
 
     /// <inheritdoc/>
-    public bool IsHitBy(HitSide side) => _settings.MetByShot != ProjectileSettings.MetBy.Ignored && side != Side && !HasEnded;
+    public virtual bool IsHitBy(HitSide side) => _settings.MetByShot != ProjectileSettings.MetBy.Ignored && side != Side && !HasEnded;
+
+    /// <summary>
+    /// Whether the projectile delivers its hit at the moment. Its settings say whether it ever does; a projectile of
+    /// its own class that is harmless for part of its life says when here.
+    /// </summary>
+    protected virtual bool DeliversHitNow => _settings.DeliversHit;
 
     /// <inheritdoc/>
-    public HitResult TakeHit(Hit hit, Collider part)
+    public virtual HitResult TakeHit(Hit hit, Collider part)
     {
         Room room = Room;
         switch (_settings.MetByShot)
         {
             case ProjectileSettings.MetBy.Destroyed:
+                // One that leaves something when shot down rolls for it as an enemy would.
+                if (_settings.Drops is { } drops)
+                {
+                    Inventory inventory = room.Player.Inventory;
+                    string? drop = drops.Roll(room.Session.Random, inventory, file => PickupType.Read(room.Content.ReadData(file)).IsUsefulTo(inventory));
+                    if (drop is not null)
+                        room.Spawn(Pickup.Of(PickupType.Read(room.Content.ReadData(drop)), Position));
+                }
+
                 End(room);
                 return HitResult.Destroyed;
             case ProjectileSettings.MetBy.StopsShot:
@@ -319,7 +334,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable
         Position = next;
         PixelRect area = Area;
         bool passes = _settings.MeetingTerrain is ProjectileSettings.Terrain.PassesThrough or ProjectileSettings.Terrain.PassesThroughAndHits;
-        bool hitsTerrain = _settings.DeliversHit &&
+        bool hitsTerrain = DeliversHitNow &&
             _settings.MeetingTerrain is ProjectileSettings.Terrain.EndsAndHits or ProjectileSettings.Terrain.PassesThroughAndHits;
 
         if (passes && hitsTerrain)
@@ -344,7 +359,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable
             return false;
         }
 
-        if (!_settings.DeliversHit)
+        if (!DeliversHitNow)
             return true;
 
         if (_settings.HitsEachUpdate)
@@ -389,6 +404,39 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Moves the projectile across by <paramref name="distance"/> a pixel at a time, stopping short of terrain. For a
+    /// projectile of its own class that moves itself and meets terrain its own way. Returns whether terrain stopped it.
+    /// </summary>
+    protected bool MoveAcrossMeetingTerrain(Room room, Pixels distance) => MoveMeetingTerrain(room, new PixelOffset(distance, Pixels.Zero));
+
+    /// <summary>
+    /// Moves the projectile down by <paramref name="distance"/>, upward when negative, a pixel at a time, stopping short
+    /// of terrain. Returns whether terrain stopped it.
+    /// </summary>
+    protected bool MoveDownMeetingTerrain(Room room, Pixels distance) => MoveMeetingTerrain(room, new PixelOffset(Pixels.Zero, distance));
+
+    /// <summary>Moves the projectile along one axis until terrain is in the way.</summary>
+    private bool MoveMeetingTerrain(Room room, PixelOffset offset)
+    {
+        PixelPosition target = Position + offset;
+        int across = target.X.Whole - Position.X.Whole, down = target.Y.Whole - Position.Y.Whole;
+        for (int moved = 0; moved < Math.Abs(across) + Math.Abs(down); moved++)
+        {
+            if (room.Terrain.IsSolidIn(Area.MovedBy(Math.Sign(across), Math.Sign(down)), SlopeTreatment.Wall))
+            {
+                // It rests against what stopped it, with nothing left over.
+                Position = PixelPosition.FromWhole(Position.X.Whole, Position.Y.Whole);
+                return true;
+            }
+
+            Position += PixelOffset.FromWhole(Math.Sign(across), Math.Sign(down));
+        }
+
+        Position = new PixelPosition(target.X.WithWhole(Position.X.Whole), target.Y.WithWhole(Position.Y.Whole));
+        return false;
     }
 
     /// <summary>Called as the projectile is stopped by terrain or a solid, before it ends.</summary>
