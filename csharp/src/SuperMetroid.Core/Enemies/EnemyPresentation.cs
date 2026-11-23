@@ -12,7 +12,6 @@ namespace SuperMetroid.Core.Enemies;
 /// (<see cref="SharedFadeStepCount"/>), and drawing from the installed pre-coloured sheets under each draw's shading
 /// (#1512).
 /// </summary>
-[RoomLifetime]
 internal sealed partial class EnemyPresentation
 {
     /// <summary>The enemy session, which holds the installed sheets.</summary>
@@ -130,7 +129,7 @@ internal sealed partial class EnemyPresentation
     /// </exception>
     /// <param name="layering">Where the frame shows among the actors drawn so far: in draw order, or in front of them all.</param>
     internal void PublishSpawnedFrame(SpriteFrameBuffer sprites, SpriteSource source, string frame, Offset16<ScreenPixels> origin,
-        SpriteGraphics graphics, CorpseRotRows? rows = null, ActorLayering layering = ActorLayering.InDrawOrder)
+        SpriteGraphics graphics, CorpseRotRows? rows = null, ActorLayering layering = ActorLayering.InDrawOrder, bool translucent = false)
     {
         EnemyArtworkVariant<SpawnedObjectSheet> variant = Artwork.Spawned(graphics.Owner);
         SpawnedObjectSheet sheet = variant.Sheet;
@@ -143,6 +142,7 @@ internal sealed partial class EnemyPresentation
         {
             Shading = graphics.Shading,
             CorpseRot = CorpseRot(variant.CorpsePlacement(picture), rows, image),
+            Translucent = translucent,
         }, layering);
     }
 
@@ -185,6 +185,9 @@ internal sealed partial class EnemyPresentation
     /// <param name="frame">The frame pictured.</param>
     internal SpriteSheetFrame SheetPicture(EnemyDefinitionId enemy, EnemyFrameId frame) =>
         Artwork.Enemy(enemy).Sheet.Frame(EnemySheetDefinitions.FrameName(frame));
+
+    /// <summary>Whether the room's sheet of <paramref name="enemy"/> is pre-coloured in <paramref name="shade"/> (#2622).</summary>
+    internal bool SheetHolds(EnemyDefinitionId enemy, PictureShade shade) => Artwork.Enemy(enemy).Sheet.Image.Shades.ContainsKey(shade);
 
     /// <summary>The installed enemy sheets.</summary>
     private IEnemySheetSource Sheets => _session.Sheets;

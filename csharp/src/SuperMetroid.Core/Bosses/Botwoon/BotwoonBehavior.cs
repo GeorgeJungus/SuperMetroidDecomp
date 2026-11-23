@@ -14,7 +14,6 @@ namespace SuperMetroid.Core.Bosses.Botwoon;
 /// The Botwoon species owner: its per-room state, behaviour and the interactions it registers. Botwoon runs his own body
 /// segments and spit (#1801): it is their projectile behaviour, since a segment is a piece of Botwoon run from his state.
 /// </summary>
-[RoomLifetime]
 internal sealed partial class BotwoonBehavior : EnemyProjectileMotionBehavior<BotwoonProjectileMotion>, IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
@@ -458,13 +457,15 @@ internal sealed partial class BotwoonBehavior : EnemyProjectileMotionBehavior<Bo
             BotwoonHeadAnimationSegment segment;
             if (state.InsideHole)
             {
-                // The head becomes intangible while it travels inside the wall.
+                // The head becomes intangible while it travels inside the wall, and stands behind every other actor.
+                head.Stacking = EnemyStacking.Rearmost;
                 head.Contact = head.Contact.With(EnemyContact.IgnoresSamus);
                 segment = BotwoonHeadAnimationSegment.Hidden;
             }
             else
             {
-                // Collision is restored once the head is outside.
+                // Collision is restored once the head is outside, where it stands in front of Samus.
+                head.Stacking = EnemyStacking.InFrontOfSamus;
                 head.Contact = head.Contact.Without(EnemyContact.IgnoresSamus);
                 segment = BotwoonHeadAnimationSegment.MovingToward(EnemyMath.CalculateAimAngle(moved));
             }
@@ -484,6 +485,8 @@ internal sealed partial class BotwoonBehavior : EnemyProjectileMotionBehavior<Bo
         BotwoonEnemyState state,
         SamusState samus)
     {
+        // The aiming head stands in front of Samus, as it does outside the wall.
+        head.Stacking = EnemyStacking.InFrontOfSamus;
         TrigonometryAngle aim = EnemyMath.CalculateAimAngle(
             new(samus.Position.X.Whole - head.Position.X.Whole, samus.Position.Y.Whole - head.Position.Y.Whole));
         StartBotwoonHeadAnimation(head, state, BotwoonHeadAnimationSegment.SpittingToward(aim));

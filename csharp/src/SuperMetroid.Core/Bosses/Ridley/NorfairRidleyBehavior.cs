@@ -14,7 +14,6 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// his breakup pieces. His body runs the parts both Ridleys share (<see cref="RidleyBody"/>); none runs through Ceres
 /// Ridley's encounter.
 /// </summary>
-[RoomLifetime]
 internal sealed partial class NorfairRidleyBehavior : IEnemySpecies, IRidleyRevealEncounter<NorfairRidleyState>
 {
     /// <summary>Room services, level state, and RNG for the Norfair fight.</summary>
@@ -40,6 +39,9 @@ internal sealed partial class NorfairRidleyBehavior : IEnemySpecies, IRidleyReve
 
     /// <summary>Lower Norfair Ridley's wait once Samus's door has finished, its first update the one the door finishes on.</summary>
     public int InitialDelayUpdates => NorfairRidleyRevealDefinitions.RevealDelayUpdates;
+
+    /// <summary>Lower Norfair Ridley stays behind Samus, where his setup placed him, once his body has faded in.</summary>
+    public EnemyStacking RevealedStacking => EnemyStacking.BehindSamus;
 
     /// <summary>Begins Lower Norfair Ridley's hold after his roar: his arena's reveal, which takes its first step on its first update.</summary>
     /// <param name="ridley">His encounter.</param>

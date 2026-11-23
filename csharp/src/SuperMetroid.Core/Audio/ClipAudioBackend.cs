@@ -211,7 +211,8 @@ public sealed partial class ClipAudioBackend
     private void StartSoundEffect(SoundEffectId soundEffect, long now)
     {
         ClipLibraryState library = State.Libraries[soundEffect.Library];
-        SoundEffectClipEntry sound = catalog.GetSoundEffect(soundEffect);
+        // The sound plays with the instruments the loaded music data set holds (#2645).
+        SoundEffectClipEntry sound = catalog.GetSoundEffect(State.ClipSet, soundEffect);
         if (library.Rejects(sound.Policy))
             return;
 
@@ -350,5 +351,5 @@ public sealed partial class ClipAudioBackend
     }
 
     /// <summary>Clamps a mixed sample to the sample range.</summary>
-    private static short Clamp16(int value) => (short)Math.Clamp(value, short.MinValue, short.MaxValue); // cartridge-encoding: allow(HostPcmSample) - the host's signed PCM mix sample, -32768 through 32767
+    private static short Clamp16(int value) => (short)Math.Clamp(value, short.MinValue, short.MaxValue);
 }

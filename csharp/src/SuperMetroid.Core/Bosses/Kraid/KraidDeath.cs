@@ -10,7 +10,6 @@ using SuperMetroid.Core.Earthquakes;
 namespace SuperMetroid.Core.Bosses.Kraid;
 
 /// <summary>Kraid's death: the sink below the floor, hiding his body and the background fade.</summary>
-[RoomLifetime]
 internal sealed partial class KraidDeath
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
@@ -75,14 +74,14 @@ internal sealed partial class KraidDeath
                 if (_background.AdvanceKraidRoomBackgroundFade(fade: KraidBackdropSettledColours.Black))
                 {
                     dying.Phase = KraidDeathPhase.ShowBody;
-                    state.ShowBody();
+                    state.RedrawBodyForDeath();
                 }
                 return;
 
             case KraidDeathPhase.ShowBody:
                 _head.AdvanceKraidHeadAnimation(state, dying.Head);
                 dying.Phase = KraidDeathPhase.StartSinking;
-                state.ShowBody();
+                state.RedrawBodyForDeath();
                 return;
 
             case KraidDeathPhase.StartSinking:

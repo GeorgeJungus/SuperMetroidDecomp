@@ -12,7 +12,6 @@ using SuperMetroid.Core.Rooms;
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>Norfair Ridley's arrival and fight: hovering, swoops, the wall sweep, the pogo attack and grabbing Samus.</summary>
-[RoomLifetime]
 internal sealed partial class NorfairRidleyCombat
 {
     /// <summary>Room services, level state, and RNG for the Norfair fight.</summary>
@@ -66,6 +65,8 @@ internal sealed partial class NorfairRidleyCombat
         place.Contact = place.Contact.With(EnemyContact.BlocksPlasmaBeam);
         place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
         place.Position = place.Position.WithWhole(NorfairRidleyArenaDefinitions.Spawn);
+        // Lower Norfair's Ridley stands behind Samus, unlike his species' definition (#2618).
+        place.Stacking = EnemyStacking.BehindSamus;
 
         _ridleyEncounter.BeginLowerNorfair();
         RidleyFlight.StartAnimation(ridley.Flight, place, RidleyAnimations.Standing);

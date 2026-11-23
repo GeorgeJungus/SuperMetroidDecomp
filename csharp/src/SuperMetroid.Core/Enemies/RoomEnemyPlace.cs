@@ -37,7 +37,6 @@ public sealed partial class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
     /// The place's ordinal in <see cref="EnemyPlaceOrder"/>, 0 through <see cref="EnemyPlaceOrder.Capacity"/> minus one,
     /// fixed for the place's lifetime: the place's position in allocation and processing order.
     /// </summary>
-    [IntegerQuantity("place among the room's enemy places")]
     public int Ordinal { get; }
     /// <summary>
     /// What the place has held since its room loaded (#2558): nothing yet, or the history of a populated place, which
@@ -192,6 +191,11 @@ public sealed partial class RoomEnemyPlace : ISolidEnemy, IEnemyTerrainBody
     public EnemyProcessing Processing { get; internal set; }
     /// <summary>Whether the occupant is drawn, still occupies the place and returns after a kill, initially the population entry's.</summary>
     public EnemyPresence Presence { get; internal set; }
+    /// <summary>
+    /// Where the occupant's picture stands among the room's actors (#2618), initially its definition's; the enemy pass queues
+    /// it with the standing it has then.
+    /// </summary>
+    public EnemyStacking Stacking { get; internal set; }
     /// <summary>
     /// Whether the occupant collides by its frames' hitboxes rather than by its radius, initially the population entry's.
     /// The enemies' draw pass also reaches such an occupant wherever it is, not only when its radius puts it on screen.

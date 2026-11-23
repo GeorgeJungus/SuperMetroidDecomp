@@ -97,7 +97,6 @@ namespace SuperMetroid.Core.World;
 /// in the game's reset order (<see cref="FrameParticipants"/>).
 /// </remarks>
 [SpeciesComposition]
-[RoomLifetime]
 internal sealed partial class RoomEnemySpecies
 {
     /// <summary>Builds every owner the room's scenery lets it build and registers each with its contracts.</summary>
@@ -140,7 +139,7 @@ internal sealed partial class RoomEnemySpecies
             var statueScene = new TourianEntranceStatueBehavior(enemies.Projectiles, statueRoom);
             var unlockEffects = new TourianUnlockBehavior(enemies.Room, enemies.Projectiles, enemies.Earthquake, enemies.Audio, statueScene, statueRoom);
             tourianEntranceStatueBehavior = statueScene;
-            TourianStatue = new RoomTourianStatues(statueRoom, new TourianStatueActors(statueScene, unlockEffects));
+            TourianStatue = new RoomTourianStatues(statueRoom, new TourianStatueActors(statueScene, unlockEffects, enemies.Presentation));
         }
         var sporeSpawnBehavior = new SporeSpawnBehavior(new SporeSpawnBehaviorDependencies { Audio = enemies.Audio, Room = enemies.Room, Presentation = enemies.Presentation, Projectiles = enemies.Projectiles, EffectActors = enemies.EffectActors, FrameContext = enemies.FrameContext, Collision = enemies.Collision, DeathsAndDrops = enemies.DeathsAndDrops, PassEvents = enemies.PassEvents, CameraFloor = enemies.CameraFloor });
         var fallingSparksBehavior = new FallingSparksBehavior(enemies.Room, enemies.Projectiles, enemies.EffectActors, enemies.FallingSparkFloorProbe);
@@ -337,6 +336,8 @@ internal sealed partial class RoomEnemySpecies
         BeforeSelection = [new MorphBallEyeBeamStep(morphBallEyeBehavior)];
         // The room-wide glows step in the game's order: the work robots', the Magdollites', the face blocks'.
         Glows = [workRobotBehavior, magdolliteBehavior, blueBrinstarFaceBlockBehavior];
+        // The face blocks' glow shows on the enemies that share their colours (#2622).
+        SharedGlows = [blueBrinstarFaceBlockBehavior];
         AfterPass = [new MotherBrainRainbowBeamStep(enemies.BossEncounters, enemies.BossArtworkBinding)];
         // Mother Brain's late parts draw before the dead Torizo's sand heap.
         LateDraws = [new MotherBrainLateParts(motherBrainBehavior, enemies.BossEncounters), new DeadTorizoSandHeap(deadTorizoBehavior)];
@@ -398,6 +399,9 @@ internal sealed partial class RoomEnemySpecies
 
     /// <summary>The encounters' sprites drawn after every queued enemy, in their order.</summary>
     internal IReadOnlyList<IEnemyLateDraw> LateDraws { get; }
+
+    /// <summary>The room-wide glows other enemies show where they share the glows' colours (#2622).</summary>
+    internal IReadOnlyList<ISharedColourGlow> SharedGlows { get; }
 
     /// <summary>The encounters' scenes that step beside the enemy pass and show among the actors, in their order.</summary>
     internal IReadOnlyList<IEnemyPassScene> PassScenes { get; }
@@ -631,6 +635,9 @@ internal sealed partial class RoomEnemySpecies
         /// <inheritdoc/>
         public void SpawnBombTorizoStatueBreakingProjectile(BombTorizoStatueProjectileRequest request) =>
             bombTorizo.Attacks.SpawnBombTorizoStatueBreakingProjectile(request);
+
+        /// <inheritdoc/>
+        public void ShowBombTorizoChozoDebris() => bombTorizo.ShowChozoDebris();
 
         /// <inheritdoc/>
         public void SpawnEscapeExplosion(Position16<RoomPixels> position, int random, RoomEffectActorKind kindLeftOpen) =>

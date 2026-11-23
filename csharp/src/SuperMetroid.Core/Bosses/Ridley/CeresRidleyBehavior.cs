@@ -10,7 +10,6 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// that count toward the hits that drive him off, and his handoff to the station's escape. His body runs the parts both Ridleys share
 /// (<see cref="RidleyBody"/>); none runs through Lower Norfair Ridley's encounter.
 /// </summary>
-[RoomLifetime]
 internal sealed partial class CeresRidleyBehavior : IRidleyRevealEncounter<CeresRidleyState>
 {
     /// <summary>The room's view of Ridley and the station's escape progress, which gates his movement and the Baby.</summary>
@@ -44,6 +43,9 @@ internal sealed partial class CeresRidleyBehavior : IRidleyRevealEncounter<Ceres
 
     /// <summary>Ceres Ridley's wait once Samus's door has finished, its first update the one the door finishes on.</summary>
     public int InitialDelayUpdates => CeresRidleyFightDefinitions.RevealDelayUpdates;
+
+    /// <summary>Ceres Ridley stands in front of Samus once his body has faded in; he stood behind her while he was unseen.</summary>
+    public EnemyStacking RevealedStacking => EnemyStacking.InFrontOfSamus;
 
     /// <summary>Begins Ceres Ridley's hold after his roar, on whose last update he takes off.</summary>
     /// <param name="ridley">His encounter.</param>

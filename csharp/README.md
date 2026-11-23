@@ -35,16 +35,6 @@ No ROM, installed art, saves, frames or controller inputs are opened. The audit 
 currently clean; findings are development work, not proof that every listed identity is a
 reachable player bug. See [scope, build integration and report format](src/SuperMetroid.ResourceAudit/README.md).
 
-`SuperMetroid.ReachabilityAudit` reports every type, member, field and enum member that no
-player host or tool reaches, regardless of accessibility. Verification projects are not users:
-code only a test reaches is reported as unused. It also lists members touched only by JSON
-serialization and production code reached only by tools. Members that only reflection reaches
-carry `[AccessedByReflection]`. From the repository root:
-
-```powershell
-dotnet run --project csharp/src/SuperMetroid.ReachabilityAudit -c Release -- --solution csharp/SuperMetroid.Full.slnx --output out/reachability
-```
-
 This file is the authoritative high-level status summary. A translated focused audit proves the named
 subsystem; it does not imply that every surrounding room or top-level game state is connected.
 
@@ -455,7 +445,7 @@ dispatcher boundaries. It is not a complete-game playthrough.
 `tools/verify-all.ps1` (run from the repository root) builds once and runs every verifier
 project's suite plus the SMV replays. The replays read committed compact traces under
 `csharp/test-fixtures/replay-traces/` (`mother-brain-glitch`, `low-13-percent`,
-`full-100-percent`, `samus-drunk`, `lowc`, `ridley`), produced from private full native captures with
+`full-100-percent`, `lowc`, `ridley`), produced from private full native captures with
 `--compact-replay-trace SOURCE_DIR DEST_DIR`; see `docs/smv-gameplay-parity.md`.
 
 ### Developer tools

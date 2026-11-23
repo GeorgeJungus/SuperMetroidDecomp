@@ -14,7 +14,6 @@ using SuperMetroid.Core.Enemies.Drawing;
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain's body and tank: their setup, animations, movement, footsteps and the first phase.</summary>
-[RoomLifetime]
 internal sealed partial class MotherBrainBody
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
@@ -80,7 +79,6 @@ internal sealed partial class MotherBrainBody
         body.AnimationClock.StepOnNextUpdate();
         body.Contact = body.Contact.With(EnemyContact.BlocksPlasmaBeam | EnemyContact.IgnoresSamus);
         body.Presence = body.Presence.With(EnemyPresence.Hidden);
-        body.Shading = EnemyShades.HurtFlashLook;
 
         // The encounter's setup creates the walk credit, the burst cycle and the brain animation the encounter and its later
         // sequence share.

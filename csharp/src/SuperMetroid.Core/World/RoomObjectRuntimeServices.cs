@@ -13,7 +13,6 @@ namespace SuperMetroid.Core.World;
 /// </summary>
 /// <param name="enemies">The room's enemies.</param>
 /// <param name="system">The game's shared state, which an eye door's opening records.</param>
-[RoomLifetime]
 internal sealed partial class RoomObjectRuntimeServices(RoomEnemySystem enemies, SharedGameState system) :
     IRoomEarthquakeWriter, IRoomObjectEnemyEffects, IMotherBrainGlassShardSpawner, IBombTorizoStatueFragmentSpawner
 {
@@ -36,6 +35,9 @@ internal sealed partial class RoomObjectRuntimeServices(RoomEnemySystem enemies,
     /// <summary>Spawns a fragment the Bomb Torizo statue's hand threw.</summary>
     public void SpawnBombTorizoStatueBreakingProjectile(BombTorizoStatueProjectileRequest request) =>
         _enemies.RoomObjectSpawns.SpawnBombTorizoStatueBreakingProjectile(request);
+
+    /// <summary>Shows the crumbling hand's debris over Bomb Torizo's sprite characters (#2623).</summary>
+    public void ShowChozoDebris() => _enemies.RoomObjectSpawns.ShowBombTorizoChozoDebris();
 
     /// <summary>Spawns a Noob Tube projectile at its room object's block.</summary>
     public void SpawnNoobTubeProjectile(NoobTubeProjectileRequest request) =>

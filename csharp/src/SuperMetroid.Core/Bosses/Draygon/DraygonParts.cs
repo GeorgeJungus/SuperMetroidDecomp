@@ -12,7 +12,6 @@ using SuperMetroid.Core.Earthquakes;
 namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>Draygon's four parts, his body, eye, tail and arms: their setup, animations and cues.</summary>
-[RoomLifetime]
 internal sealed partial class DraygonParts
 {
     /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
@@ -108,6 +107,8 @@ internal sealed partial class DraygonParts
     {
         DraygonPart joined = JoiningPart(arms, Ensure.NotNull(draygon).ArmsPart);
         arms.Shading = draygon.Colours.Sprites;
+        // The arms stand in front of Samus, whom they carry (#2618).
+        arms.Stacking = EnemyStacking.InFrontOfSamus;
         return joined;
     }
 
