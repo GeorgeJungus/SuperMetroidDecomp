@@ -127,12 +127,13 @@ public partial class Metroid : Enemy
                 return;
             _escapeMovesLeft = EscapeMoves.Length;
             _moving = Moving.Escaping;
+            (Room.Player as Samus)?.SetDrainFlash(false);
             Play("chasing", restart: true);
             return;
         }
 
         // A shot throws it back from where the shot was, harder the further off it was.
-        PixelPosition from = hit.Source is ICollisionOwner source ? source.Position : Room.Player.Position;
+        PixelPosition from = hit.At ?? Room.Player.Position;
         Velocity = new PixelVelocity(
             Pixels.FromWhole(Position.X.Whole - from.X.Whole).Share(1, 8),
             Pixels.FromWhole(Position.Y.Whole - from.Y.Whole).Share(1, 8));
@@ -173,7 +174,7 @@ public partial class Metroid : Enemy
 
         if (_moving != Moving.Escaping)
         {
-            if (Room.Session.Clock.Updates % FeedingSoundEvery == FeedingSoundEvery - 1
+            if (Room.Session.EnemyPasses % FeedingSoundEvery == FeedingSoundEvery - 1
                 && samus.Inventory.Amount(Inventory.Energy) >= FeedingSoundLeastEnergy)
                 Sound(FeedingSound);
             samus.AddOngoingDamage("metroid", DrainHundredths);
@@ -185,6 +186,9 @@ public partial class Metroid : Enemy
         if (Math.Abs(Position.X.Whole - samus.Position.X.Whole) >= LatchDistance || Math.Abs(Position.Y.Whole - aimY) >= LatchDistance)
             return;
         _moving = Moving.Attached;
+
+        // Fastened on, it has her flash for as long as it holds her.
+        (Room.Player as Samus)?.SetDrainFlash(true);
         Play("draining", restart: true);
     }
 
@@ -234,6 +238,8 @@ public partial class Metroid : Enemy
     /// <inheritdoc/>
     protected override void OnDied()
     {
+        (Room.Player as Samus)?.SetDrainFlash(false);
+
         // Beside its own drop it leaves more, scattered about, each placed by a fresh random number.
         for (int drop = 1; drop < DropCount; drop++)
         {
@@ -274,6 +280,6 @@ public partial class Metroid : Enemy
         if (player is null || GetNodeOrNull<ActorVisual>(visual) is not { } shown)
             return;
         player.Step();
-        shown.Show(player.Current.Picture);
+        shown.Show(player.Current);
     }
 }

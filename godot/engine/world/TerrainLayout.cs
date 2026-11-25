@@ -10,11 +10,14 @@ namespace Engine.World;
 /// <code>
 /// {
 ///   "tile_size": 16,
+///   "backdrop": "000000",
 ///   "tiles": {
 ///     ".": { "kind": "empty" },
 ///     "#": { "kind": "solid", "picture": "tiles/rock.png" },
-///     "/": { "kind": "slope", "solid": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] },
-///     "S": { "kind": "block", "block": "blocks/shot.json" }
+///     "/": { "kind": "slope", "solid": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], "ground_share": 192, "holds": "middle" },
+///     "S": { "kind": "block", "block": "blocks/shot.json" },
+///     "~": { "kind": "empty", "pictures": ["tiles/lava_1.png", "tiles/lava_2.png"], "updates": 10 },
+///     "w": { "kind": "empty", "picture": "tiles/rock.png", "seen": "" }
 ///   },
 ///   "rows": [
 ///     "........",
@@ -29,12 +32,26 @@ namespace Engine.World;
 /// </remarks>
 public sealed class TerrainLayout
 {
-    private TerrainLayout(int tileSize, TileDefinition[][] tiles, IReadOnlyDictionary<string, TerrainPatch> patches)
+    private TerrainLayout(int tileSize, TileDefinition[][] tiles, IReadOnlyDictionary<string, TerrainPatch> patches, string graphics, Godot.Color? backdrop)
     {
         TileSize = tileSize;
         Tiles = tiles;
         Patches = patches;
+        Graphics = graphics;
+        Backdrop = backdrop;
     }
+
+    /// <summary>
+    /// The colour shown wherever nothing of the room is drawn, which its data gives as "backdrop" in six hexadecimal
+    /// digits; null for a layout that gives none, behind which nothing is drawn at all.
+    /// </summary>
+    public Godot.Color? Backdrop { get; }
+
+    /// <summary>
+    /// The name of the set of graphics the layout is drawn with, which its data gives as "graphics"; empty when it
+    /// gives none. Things in the room that look different from one set to another are drawn with this one.
+    /// </summary>
+    public string Graphics { get; }
 
     /// <summary>The width and height of a tile, in pixels.</summary>
     public int TileSize { get; }
@@ -64,7 +81,22 @@ public sealed class TerrainLayout
         {
             if (letter.Length != 1)
                 throw tile.Problem("is named by more than one letter; a tile is named by exactly one");
-            legend[letter[0]] = ReadTile(tile, tileSize);
+            TileDefinition read = ReadTile(tile, tileSize);
+            if (tile.Has("pictures"))
+            {
+                // A tile that moves as it is looked at names its pictures in turn, and how long each shows.
+                int updates = tile.Int("updates");
+                var frames = tile.List("pictures").Select(picture => picture.AsText()).ToList();
+                if (updates <= 0 || frames.Count == 0)
+                    throw tile.Problem("names pictures to step through, but none, or no positive number of updates for each");
+                read = read with { Frames = frames, FrameUpdates = updates };
+            }
+
+            // A tile may look otherwise to a revealing ability: a wall that is air shows as nothing.
+            if (tile.Has("seen"))
+                read = read with { SeenPicture = tile.Text("seen") };
+
+            legend[letter[0]] = read;
         }
 
         TileDefinition[][] tiles = ReadRows(data.Get("rows"), legend);
@@ -84,7 +116,17 @@ public sealed class TerrainLayout
             }
         }
 
-        return new TerrainLayout(tileSize, tiles, patches);
+        Godot.Color? backdrop = null;
+        if (data.Has("backdrop"))
+        {
+            string written = data.Text("backdrop");
+            if (written.Length != 6 || !written.All(Uri.IsHexDigit))
+                throw data.Get("backdrop").Problem("is not a colour written as six hexadecimal digits");
+            backdrop = new Godot.Color(
+                Convert.ToInt32(written[..2], 16) / 255f, Convert.ToInt32(written[2..4], 16) / 255f, Convert.ToInt32(written[4..], 16) / 255f);
+        }
+
+        return new TerrainLayout(tileSize, tiles, patches, data.Has("graphics") ? data.Text("graphics") : "", backdrop);
     }
 
     /// <summary>Reads what one letter stands for.</summary>
@@ -104,7 +146,16 @@ public sealed class TerrainLayout
                 if (solid.Any(pixels => pixels < 0 || pixels > tileSize))
                     throw tile.Get("solid").Problem($"must hold 0 through {tileSize} in each column");
                 bool fromTop = tile.Has("from") && tile.Get("from").AsEnum<SlopeAnchor>() == SlopeAnchor.Top;
-                return new TileDefinition(kind, new SlopeShape(solid, fromTop), "", 1, 1, picture);
+                int share = tile.Has("ground_share") ? tile.Int("ground_share") : SlopeShape.WholeShare;
+                if (share is < 1 or > SlopeShape.WholeShare)
+                    throw tile.Get("ground_share").Problem($"must be 1 through {SlopeShape.WholeShare}, the 256ths of a move across the slope that get through");
+                bool holdsMiddle = tile.Has("holds");
+                if (holdsMiddle && tile.Text("holds") != "middle")
+                    throw tile.Get("holds").Problem("must be \"middle\", for a slope that holds things up by their middle, or be left out");
+                int step = tile.Has("step") ? tile.Int("step") : 1;
+                if (step < 1 || step > tileSize)
+                    throw tile.Get("step").Problem($"must be 1 through {tileSize}, the pixels of each step the shape is cut in");
+                return new TileDefinition(kind, new SlopeShape(solid, fromTop, share, holdsMiddle, step), "", 1, 1, picture);
             case TileKind.Block:
                 int width = tile.Has("width") ? tile.Int("width") : 1;
                 int height = tile.Has("height") ? tile.Int("height") : 1;

@@ -5,7 +5,8 @@ namespace Engine.World;
 /// <summary>
 /// A scripted sequence belonging to one room. It owns its own timeline, and at the right moments tells the room's
 /// objects, terrain, effects and camera what to do through their own methods. It holds no behaviour that belongs to
-/// something in the room. It can be told to "start".
+/// something in the room. It starts when it is told to "start", or by itself as the room is set up if its condition
+/// holds or the room was entered at the entry point it names.
 /// </summary>
 public abstract partial class RoomSequence : Node, IPlaced, ITriggerTarget, IRemembered
 {
@@ -15,6 +16,10 @@ public abstract partial class RoomSequence : Node, IPlaced, ITriggerTarget, IRem
     /// <summary>The condition under which the sequence starts by itself as the room is set up; null when it waits to be told.</summary>
     [Export]
     public Condition? StartsWhen { get; set; }
+
+    /// <summary>The entry point whose use starts the sequence as the room is set up; empty for none.</summary>
+    [Export]
+    public string StartsAtEntry { get; set; } = "";
 
     /// <summary>The fact recorded when the sequence finishes; empty for none.</summary>
     [Export]
@@ -30,12 +35,30 @@ public abstract partial class RoomSequence : Node, IPlaced, ITriggerTarget, IRem
     /// <summary>How many updates the sequence has played since it started.</summary>
     public int Elapsed { get; private set; }
 
+    /// <summary>
+    /// What of the room waits while the sequence is playing: nothing, unless the sequence says otherwise, as one that
+    /// holds the player still while it moves them does. Play asks as each update begins.
+    /// </summary>
+    public virtual Stopped Stops => Stopped.Nothing;
+
+    /// <summary>
+    /// Whether the sequence plays before the view follows the player, and not after: one that moves the player so
+    /// that the view follows the move on the same update says so.
+    /// </summary>
+    public virtual bool PlaysBeforeView => false;
+
+    private Room? _room;
+
+    /// <summary>The room the sequence is of, from the room's setting up on.</summary>
+    protected Room Room => _room ?? throw new InvalidOperationException($"The sequence \"{Name}\" is in no room that has been set up.");
+
     /// <summary>Puts the sequence at its start, and starts it if its condition says so.</summary>
     internal void Setup(Room room)
     {
+        _room = room;
         IsRunning = false;
         Elapsed = 0;
-        if (StartsWhen is not null && StartsWhen.IsTrue(room))
+        if ((StartsWhen is not null && StartsWhen.IsTrue(room)) || (StartsAtEntry.Length > 0 && room.Entry?.EntryPoint == StartsAtEntry))
             Start();
     }
 
@@ -46,6 +69,22 @@ public abstract partial class RoomSequence : Node, IPlaced, ITriggerTarget, IRem
             return;
         IsRunning = true;
         Elapsed = 0;
+        OnStarted();
+    }
+
+    /// <summary>
+    /// Called as the sequence starts, before its first update is played: as its room is set up, for one that starts
+    /// by itself, with the player already in the room. What must hold from the first moment is done here.
+    /// </summary>
+    protected virtual void OnStarted()
+    {
+    }
+
+    /// <summary>Plays the sequence's part of the opening of an update, if it is running and has one.</summary>
+    internal void OpenUpdate(Room room)
+    {
+        if (IsRunning && this is IOpeningStep opening)
+            opening.StepOpening(room);
     }
 
     /// <summary>Plays one update of the sequence if it is running.</summary>
@@ -71,8 +110,13 @@ public abstract partial class RoomSequence : Node, IPlaced, ITriggerTarget, IRem
     /// <inheritdoc/>
     public void Triggered(string what)
     {
-        if (what != "start")
-            throw new ArgumentException($"A room sequence can be told to \"start\", not \"{what}\".", nameof(what));
-        Start();
+        if (what == "start")
+            Start();
+        else
+            OnTold(what);
     }
+
+    /// <summary>Called when the sequence is told anything but "start". A sequence that knows other words acts on them here.</summary>
+    protected virtual void OnTold(string what) =>
+        throw new ArgumentException($"The room sequence \"{Name}\" can be told to \"start\", not \"{what}\".", nameof(what));
 }

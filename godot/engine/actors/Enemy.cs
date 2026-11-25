@@ -1,6 +1,7 @@
 using Engine.Actors.Components;
 using Engine.Collision;
 using Engine.Content;
+using Engine.Core;
 using Engine.Shared;
 using Engine.World;
 using Godot;
@@ -19,9 +20,14 @@ namespace Engine.Actors;
 /// "reactions": [ ... ], "drops": { ... }, "colliders": { ... }, "timelines": { ... },
 /// "shots": { "spit": { "damage": 10, "speed": 2, "projectile": { ... } } },
 /// "hurt_flash_updates": 8, "stunned_while_hurt": true, "hurt_sound": "cry", "status_sounds": { "frozen": "enemy_frozen" },
-/// "death": { "effect": "effects/small_explosion.json", "sound": "enemy_killed" },
+/// "dud": { "effect": "effects/dud_shot.json", "sound": "dud_shot:low" },
+/// "death": { "effect": "effects/small_explosion.json", "sound": "enemy_killed",
+///            "by_kind": { "power_bomb": "effects/other_explosion.json" } },
 /// "picture_offset": { "x": -8, "y": -8 }
 /// </code>
+/// "dud" names what a shot that does it no harm leaves where the shot is, in place of the shot's own ending.
+/// "death" names the timeline its death plays, which its <see cref="Remains"/> play out before its drop appears;
+/// "by_kind" names another for a death by a hit carrying a kind, the first listed that the hit carries.
 /// </remarks>
 public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, IHasValues, Movement.IMoves
 {
@@ -78,13 +84,20 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     private Countdown _unhittable = Countdown.Over;
     private Countdown _statusLeft = Countdown.Over;
     private Countdown _flash = Countdown.Over;
+
+    /// <summary>Whether a hit's hurt still holds it: from the hit until its flash has run down far enough.</summary>
+    private bool _hurt;
     private TimelinePlayer? _animation;
     private readonly Dictionary<string, ShotType> _shots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _statusSounds = new(StringComparer.Ordinal);
     private string _hurtSound = "";
+    private string _dudEffect = "";
+    private string _dudSound = "";
     private Enemy? _replacement;
     private int _respawnUpdates = 64;
     private string _deathEffect = "";
+    private readonly List<(HitKind Kind, string Effect)> _deathEffectsByKind = [];
+    private Hit? _destroyedBy;
     private string _deathSound = "";
 
     /// <inheritdoc/>
@@ -123,7 +136,11 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// <summary>Wakes the enemy.</summary>
     public void Wake() => IsAsleep = false;
 
-    /// <summary>How many updates it has been stepped for while awake.</summary>
+    /// <summary>
+    /// How many turns it has taken while awake before the one it is taking: its first turn reads none. The count moves
+    /// on once the turn's behaviour has been played, a hurt's or a frozen turn too, and before its timeline moves on,
+    /// so a cue reads the turn counted.
+    /// </summary>
     public int Updates { get; private set; }
 
     /// <summary>Whether it was hurt in this update.</summary>
@@ -176,10 +193,12 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
         Body = EntityNode.ColliderOf(this, ColliderRole.Body);
         Solid = EntityNode.ColliderOf(this, ColliderRole.Solid);
         _solidWhenNotFrozen = Solid is { Enabled: true };
+        // Its own visual is the one named "Visual", wherever among its visuals that stands; failing that, the first.
         foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
         {
             visual.Bind(room.Content);
-            Visual ??= visual;
+            if (Visual is null || (visual.Name == "Visual" && Visual.Name != "Visual"))
+                Visual = visual;
         }
 
         OnEnterRoom();
@@ -195,8 +214,17 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
         HurtFlashUpdates = data.Has("hurt_flash_updates") ? data.Int("hurt_flash_updates") : 8;
         StunnedWhileHurt = !data.Has("stunned_while_hurt") || data.Flag("stunned_while_hurt");
         _hurtSound = data.Has("hurt_sound") ? data.Text("hurt_sound") : "";
+        _dudEffect = data.Has("dud") && data.Get("dud").Has("effect") ? data.Get("dud").Text("effect") : "";
+        _dudSound = data.Has("dud") && data.Get("dud").Has("sound") ? data.Get("dud").Text("sound") : "";
         _deathEffect = data.Has("death") && data.Get("death").Has("effect") ? data.Get("death").Text("effect") : "";
         _deathSound = data.Has("death") && data.Get("death").Has("sound") ? data.Get("death").Text("sound") : "";
+        _deathEffectsByKind.Clear();
+        if (data.Has("death") && data.Get("death").Has("by_kind"))
+        {
+            foreach ((string kind, DataNode effect) in data.Get("death").Get("by_kind").Entries())
+                _deathEffectsByKind.Add((new HitKind(kind), effect.AsText()));
+        }
+
         _respawnUpdates = data.Has("respawn_updates") ? data.Int("respawn_updates") : 64;
         _statusSounds.Clear();
         if (data.Has("status_sounds"))
@@ -226,44 +254,91 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     }
 
     /// <summary>
-    /// Plays one update: its timers move on, it behaves unless a status or a hurt stops it, its timeline moves on, and
-    /// it hurts the player if they are touching it.
+    /// Plays one update, its turn: its timers move on; its hits are settled, the player's shots tried against it and
+    /// then its touch against the player, where it stood before moving; and it behaves and its timeline moves on,
+    /// unless a status or a hurt stops it.
     /// </summary>
     internal void Step()
     {
         WasJustHurt = false;
         if (IsAsleep)
             return;
-        Updates++;
+        bool unhittableAtStart = _unhittable.IsRunning;
         _unhittable = _unhittable.Stepped();
-        bool wasFlashing = _flash.IsRunning;
-        _flash = _flash.Stepped();
-        if (Status.Length > 0)
-        {
-            _statusLeft = _statusLeft.Stepped();
-            if (_statusLeft.IsOver)
-                EndStatus();
-        }
 
-        if (!IsFrozen)
+        // Its hits are settled in its own turn, before it acts and where it stood before moving: the player's shots
+        // are tried against it, then its touch against the player. An enemy that could not be hit as its turn began
+        // takes part in neither, on the update that ends that too.
+        if (!unhittableAtStart)
         {
-            if (!(StunnedWhileHurt && wasFlashing))
-            {
-                Behave();
-                if (!IsDead)
-                    StepAnimation();
-            }
-
-            if (!IsDead)
+            Room.TryPlayerShotsAgainst(this);
+            if (IsDead)
+                return;
+            if (!IsFrozen)
                 TouchPlayer();
+            if (IsDead)
+                return;
         }
 
-        if (!IsDead)
-            ShowLook();
+        // A hurt stops its behaviour from the turn the hit lands on, and holds off a status's time meanwhile. A
+        // status holds the turn that finds its time run out, or finds that it no longer lasts, and ends with it;
+        // on any other turn its time runs down. Being frozen ends the hurt's flash.
+        bool heldByHurt = StunnedWhileHurt && _hurt;
+        bool heldByStatus = false;
+        if (!heldByHurt && Status.Length > 0)
+        {
+            heldByStatus = IsFrozen;
+            if (heldByStatus)
+                (_flash, _hurt) = (Countdown.Over, false);
+            if (_statusLeft.IsOver || !Room.Session.Definition.StatusLasts(Room.Session, Status))
+                EndStatus();
+            else
+                _statusLeft = _statusLeft.Stepped();
+        }
+
+        bool behaves = !heldByHurt && !heldByStatus && !IsFrozen;
+        if (heldByHurt)
+            WhileHurt();
+        else if (behaves)
+            Behave();
+
+        // Its own count moves on once the turn has been acted, whatever held it, and before its timeline does.
+        Updates++;
+        if (behaves && !IsDead)
+            StepAnimation();
+
+        if (IsDead)
+            return;
+
+        // The flash runs down once the turn has been played, and the hurt ends while some of it is left. A hurt with
+        // no flash at all ends with the turn it began on.
+        if (_flash.IsRunning)
+            _flash = _flash.Stepped();
+        if (_hurt && _flash.Remaining < Math.Max(1, Room.Session.Definition.EnemyHurtEndsAtFlashLeft))
+            _hurt = false;
+
+        // It is shown as it stands once its turn is over.
+        ShowLook();
     }
+
+    /// <summary>
+    /// Whether it takes its whole turn with the room's objects, after the player and the projectiles and once the
+    /// room's objects have had theirs, wherever the view is, in place of a turn in the enemies' pass: a kind that
+    /// takes hits and acts as an enemy does but belongs to the room's fittings. The player's shots are tried against
+    /// it, and it touches the player, in that turn all the same. No enemy does unless its kind says so.
+    /// </summary>
+    public virtual bool ActsWithObjects => false;
 
     /// <summary>This enemy's own behaviour for one update.</summary>
     protected abstract void Behave();
+
+    /// <summary>
+    /// Called in its behaviour's place on each turn a hurt holds the behaviour off: what of the enemy goes on while
+    /// its body flashes. Nothing, unless the enemy says otherwise.
+    /// </summary>
+    protected virtual void WhileHurt()
+    {
+    }
 
     /// <summary>Shows the timeline named <paramref name="name"/> from its start. Naming the one showing changes nothing unless <paramref name="restart"/> is asked for.</summary>
     protected void Play(string name, bool restart = false)
@@ -329,26 +404,18 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     {
         ShotType type = Shot(shot);
         Projectile projectile = type.Launch(at, velocity, HitSide.Enemies, this, this);
-        Room.Spawn(projectile);
-        if (type.Sound.Length > 0)
+
+        // With no place free in the room the shot is not fired: what is returned is in no room, and is done with.
+        if (Room.Spawn(projectile) && type.Sound.Length > 0)
             Room.Session.Sounds.Request(type.Sound, channel: "enemies");
         return projectile;
     }
 
-    /// <summary>Launches one of its shots from <paramref name="at"/> straight at the player, at the shot's own speed.</summary>
-    protected Projectile FireAtPlayer(string shot, PixelPosition at)
-    {
-        ShotType type = Shot(shot);
-        PixelOffset toPlayer = Target - at;
-        int angle = Turns.AngleOf(toPlayer.X.Whole, toPlayer.Y.Whole);
-        return Fire(shot, at, new PixelVelocity(Turns.Cosine(angle, type.Speed), Turns.Sine(angle, type.Speed)));
-    }
-
-    /// <summary>Asks for a sound.</summary>
-    protected void Sound(string sound)
+    /// <summary>Asks for a sound, with a priority for a name that does not say its own.</summary>
+    protected void Sound(string sound, SoundPriority priority = SoundPriority.Normal)
     {
         if (sound.Length > 0)
-            Room.Session.Sounds.Request(sound, channel: "enemies");
+            Room.Session.Sounds.Request(sound, channel: "enemies", priority: priority);
     }
 
     /// <inheritdoc/>
@@ -356,6 +423,15 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
 
     /// <summary>Makes the enemy flash for <paramref name="updates"/> updates, as a hit that hurt it does.</summary>
     protected void FlashFor(int updates) => _flash = Countdown.Of(updates);
+
+    /// <summary>
+    /// Makes the enemy hurt with no hit, flashing for <paramref name="updates"/> updates: whatever a hurt holds off
+    /// is held off from its next turn, as after a hit that hurt it.
+    /// </summary>
+    protected void BeHurtFor(int updates) => (_flash, _hurt) = (Countdown.Of(updates), true);
+
+    /// <summary>Ends its hurt and its flash at once: its behaviour is held off no longer, from the turn this is called on.</summary>
+    protected void EndHurt() => (_flash, _hurt) = (Countdown.Over, false);
 
     /// <inheritdoc/>
     public virtual HitResult TakeHit(Hit hit, Collider part)
@@ -370,28 +446,37 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
             return HitResult.TurnedBack;
 
         int damage = reaction.DamageFrom(hit.Damage);
-        bool lethal = damage > 0 && Health.WouldBeEmptiedBy(damage);
+        Health health = HealthOf(part);
+        bool lethal = damage > 0 && health.WouldBeEmptiedBy(damage);
         bool takesStatus = reaction.StatusWhen == StatusWhen.Always ||
             (reaction.StatusWhen == StatusWhen.InsteadOfDying && lethal && Status != reaction.Status);
         if (takesStatus)
+        {
             BeginStatus(reaction.Status, Room.StatusUpdatesFor(reaction.Status, reaction.StatusUpdates));
+            _unhittable = Countdown.Of(reaction.StatusUnhittableUpdates);
+        }
+
         if (reaction.StatusWhen == StatusWhen.InsteadOfDying && takesStatus)
             return HitResult.Hurt;
         if (damage == 0)
         {
-            if (!takesStatus)
-                OnAbsorbed(hit, part);
-            return takesStatus ? HitResult.Hurt : HitResult.Absorbed;
+            if (takesStatus)
+                return HitResult.Hurt;
+            HitResult answer = LeaveDud(hit);
+            OnAbsorbed(hit, part);
+            return answer;
         }
 
-        Health.Take(damage);
+        health.Take(damage);
         _unhittable = Countdown.Of(reaction.UnhittableUpdates);
-        _flash = Countdown.Of(HurtFlashUpdates);
+        _flash = Countdown.Of(Math.Max(0, HurtFlashUpdates - hit.FlashFewer));
+        _hurt = true;
         WasJustHurt = true;
-        if (!IsFrozen)
+        if (!IsFrozen && !hit.Quiet)
             Sound(_hurtSound);
-        if (Health.IsEmpty)
+        if (health.IsEmpty)
         {
+            _destroyedBy = hit;
             if (!DiesAtOnce(hit))
                 return HitResult.Hurt;
             Die();
@@ -413,11 +498,32 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// </summary>
     protected virtual Reaction ReactionTo(Hit hit, Collider part) => _reactions.To(hit);
 
+    /// <summary>
+    /// The health a hit that landed on <paramref name="part"/> is taken from; emptying it destroys the enemy. The
+    /// engine's enemy has one health. An enemy whose parts each have health of their own says which here.
+    /// </summary>
+    protected virtual Health HealthOf(Collider part) => Health;
+
     /// <summary>The enemy's reactions as its data file gives them.</summary>
     protected Reactions Reactions => _reactions;
 
     /// <summary>What the enemy leaves when it is destroyed, as its data file gives it.</summary>
     protected DropTable Drops => _drops;
+
+    /// <summary>
+    /// Leaves what the enemy's data gives for a shot that does it no harm ("dud"), where the shot is, and asks for
+    /// the dud's sound. Only a hit that comes of something with a place leaves it, and only an enemy whose data gives
+    /// one: the answer is then that the hit was a dud, and otherwise that it was absorbed.
+    /// </summary>
+    private HitResult LeaveDud(Hit hit)
+    {
+        if (hit.At is not { } at || (_dudEffect.Length == 0 && _dudSound.Length == 0))
+            return HitResult.Absorbed;
+        if (_dudEffect.Length > 0)
+            LeaveEffect(_dudEffect, at);
+        Sound(_dudSound);
+        return HitResult.Dud;
+    }
 
     /// <summary>Called when a hit landed on the enemy and did it no damage and gave it no status.</summary>
     protected virtual void OnAbsorbed(Hit hit, Collider part)
@@ -429,27 +535,53 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     {
     }
 
-    /// <summary>Destroys the enemy: it is recorded as gone, leaves its death effect and its drop, and is taken out of its room.</summary>
+    /// <summary>
+    /// Destroys the enemy: it is recorded as gone and taken out of its room, and it leaves its <see cref="Remains"/>,
+    /// which play its death and then leave its drop. One with no death to play leaves its drop at once.
+    /// </summary>
     public void Die()
     {
         if (IsDead)
             return;
         IsDead = true;
+        Room.CountKilled();
         if (!RespawnsWhenKilled)
             Room.MarkGone(Name);
-        var leftBehind = new List<Node>();
-        if (_deathEffect.Length > 0)
-            leftBehind.Add(LeaveEffect(_deathEffect, Position));
         Sound(_deathSound);
-        if (Drop(_drops, Position) is { } pickup)
-            leftBehind.Add(pickup);
+        Enemy? replacement = _replacement;
+        _replacement = null;
+        string death = DeathEffectFor(_destroyedBy);
+        if (death.Length > 0)
+        {
+            var remains = Remains.Of(FrameTimeline.Read(Room.Content.ReadData(death)), Position, _drops);
+            if (replacement is not null)
+                remains.ReplaceWith(replacement, _respawnUpdates);
+            Room.Spawn(remains);
+        }
+        else
+        {
+            Pickup? pickup = Drop(_drops, Position);
+            if (replacement is not null)
+                Room.SpawnLater(replacement, pickup is null ? [] : [pickup], _respawnUpdates);
+        }
+
         OnDied();
         Room.Remove(this);
-        if (_replacement is { } replacement)
+    }
+
+    /// <summary>The timeline of its death by <paramref name="hit"/>; of its death by nothing in particular when that is null.</summary>
+    private string DeathEffectFor(Hit? hit)
+    {
+        if (hit is { } by)
         {
-            _replacement = null;
-            Room.SpawnLater(replacement, leftBehind, _respawnUpdates);
+            foreach ((HitKind kind, string effect) in _deathEffectsByKind)
+            {
+                if (by.Carries(kind))
+                    return effect;
+            }
         }
+
+        return _deathEffect;
     }
 
     /// <inheritdoc/>
@@ -481,13 +613,7 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// <summary>Rolls a drop table and leaves what it gives at <paramref name="at"/>. Returns the pickup left, if any.</summary>
     protected Pickup? Drop(DropTable table, PixelPosition at)
     {
-        Inventory inventory = Room.Player.Inventory;
-        string? drop = table.Roll(Room.Session.Random, inventory, file => PickupType.Read(Room.Content.ReadData(file)).IsUsefulTo(inventory));
-        if (drop is null)
-            return null;
-        Pickup pickup = Pickup.Of(PickupType.Read(Room.Content.ReadData(drop)), at);
-        Room.Spawn(pickup);
-        return pickup;
+        return Pickup.Dropped(Room, table, at);
     }
 
     /// <summary>Called as the enemy is destroyed, before it leaves its room.</summary>
@@ -641,8 +767,14 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     {
         if (Visual is null)
             return;
-        Visual.Tint(IsFrozen ? FrozenTint : _flash.IsRunning && _flash.Remaining % 2 == 0 ? HurtTint : RestingTint);
+        Visual.Tint(IsFrozen ? FrozenTint : ShowsHurtFlash ? HurtTint : RestingTint);
     }
+
+    /// <summary>
+    /// Whether the enemy shows its hurt flash: on every other update while the flash runs. An enemy that shows its
+    /// hurt its own way, and not by the flash every enemy shares, says so here.
+    /// </summary>
+    protected virtual bool ShowsHurtFlash => _flash.IsRunning && _flash.Remaining % 2 == 0;
 
     /// <summary>The tint the enemy is shown with when nothing has happened to it. An enemy that glows says so here.</summary>
     protected virtual Color RestingTint => Colors.White;
@@ -673,6 +805,21 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
             Touch(part);
     }
 
+    /// <summary>
+    /// Half the width of the enemy's body: of its first hurtbox, or failing any of its first hitbox; nothing where
+    /// it has neither.
+    /// </summary>
+    public int BodyHalfWidth
+    {
+        get
+        {
+            var parts = EntityNode.CollidersOf(this).ToList();
+            Collider? body = parts.FirstOrDefault(collider => collider.Role == ColliderRole.Hurtbox)
+                ?? parts.FirstOrDefault(collider => collider.Role == ColliderRole.Hitbox);
+            return body is null ? 0 : body.RoomRect.Width / 2;
+        }
+    }
+
     /// <summary>The part of the enemy that overlaps the player's body, if one does: a hitbox, or failing any hitboxes a hurtbox.</summary>
     protected Collider? PartTouchingPlayer()
     {
@@ -681,6 +828,16 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
             touching = EntityNode.CollidersOf(this).Where(collider => collider.Enabled && collider.Role == ColliderRole.Hurtbox).ToList();
         PixelRect player = Room.Player.BodyRect;
         return touching.FirstOrDefault(collider => collider.RoomRect.Overlaps(player));
+    }
+
+    /// <summary>Whether the player is standing on the enemy's solid or pressed against it.</summary>
+    protected bool PlayerRestsAgainstIt()
+    {
+        if (Solid is not { Enabled: true } solid)
+            return false;
+        PixelRect body = Room.Player.BodyRect;
+        var reach = new PixelRect(body.Left - 1, body.Top - 1, body.Width + 2, body.Height + 2);
+        return reach.Overlaps(solid.RoomRect);
     }
 
     /// <summary>

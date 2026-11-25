@@ -1,5 +1,7 @@
 using Engine.Actors;
+using Engine.Collision;
 using Engine.Content;
+using Engine.Core;
 using Engine.Input;
 using Engine.Shared;
 using Engine.World;
@@ -35,40 +37,166 @@ public partial class Samus : Player
     [Export, DataValue("low_energy")]
     public int LowEnergy { get; set; } = 30;
 
-    /// <summary>How many updates pass between one sounding of the low energy warning and the next.</summary>
-    [Export, DataValue("low_energy_sound_every")]
-    public int LowEnergySoundEvery { get; set; } = 24;
+    /// <summary>How many updates each picture of her running stride lasts, from its first to its last.</summary>
+    [Export, DataValue("run_stride_updates")]
+    public int[] RunStrideUpdates { get; set; } = [];
+
+    /// <summary>How many updates each picture of the stride lasts while a dash carries her, with the speed booster off.</summary>
+    [Export, DataValue("dash_stride_updates")]
+    public int[] DashStrideUpdates { get; set; } = [];
 
     /// <summary>
-    /// How many updates of dashing each stage of the speed booster's boost takes, from the first to the last. Having
-    /// run through them all, she is boosting.
+    /// How many updates each picture of the stride lasts while the speed booster's dash carries her, at each stage of
+    /// its boost: a stride's worth for the first stage, then the next stage's, to the last, at which she is boosting.
     /// </summary>
-    [Export, DataValue("boost_stage_updates")]
-    public int[] BoostStageUpdates { get; set; } = [];
+    [Export, DataValue("boost_stride_updates")]
+    public int[] BoostStrideUpdates { get; set; } = [];
+
+    /// <summary>How many strides she must complete, dashing, at each stage of the boost before the stage is done.</summary>
+    [Export, DataValue("boost_stride_counts")]
+    public int[] BoostStrideCounts { get; set; } = [];
 
     /// <summary>How many updates a stored shine lasts.</summary>
     [Export, DataValue("stored_shine_updates")]
     public int StoredShineUpdates { get; set; } = 180;
 
+    /// <summary>How many updates after a shine is stored its sound is heard.</summary>
+    [Export, DataValue("stored_shine_sound_updates")]
+    public int StoredShineSoundUpdates { get; set; } = 10;
+
+    /// <summary>How many pixels a shinespark begun out of a jump lifts her as its windup starts.</summary>
+    [Export, DataValue("shinespark_lift")]
+    public int ShinesparkLift { get; set; } = 1;
+
     /// <summary>How many updates a shinespark winds up for before it launches straight up by itself.</summary>
     [Export, DataValue("shinespark_windup_updates")]
     public int ShinesparkWindupUpdates { get; set; } = 30;
 
-    /// <summary>The speed a shinespark launches at, as a number of pixels.</summary>
+    /// <summary>The speed across a shinespark launches at, as a number of pixels.</summary>
     [Export, DataValue("shinespark_speed")]
     public double ShinesparkSpeed { get; set; } = 8;
 
-    /// <summary>The speed a shinespark gains each update.</summary>
-    [Export, DataValue("shinespark_acceleration")]
-    public double ShinesparkAcceleration { get; set; } = 0.5;
-
-    /// <summary>The most speed a shinespark reaches.</summary>
+    /// <summary>The most speed a shinespark reaches across; it gains the pull of gravity each update.</summary>
     [Export, DataValue("shinespark_top_speed")]
     public double ShinesparkTopSpeed { get; set; } = 15;
+
+    /// <summary>The upward speed a rising shinespark gains in its first update; the gain itself grows by the pull of gravity each update.</summary>
+    [Export, DataValue("shinespark_rise_gain")]
+    public double ShinesparkRiseGain { get; set; } = 7;
+
+    /// <summary>The most whole pixels a shinespark rises in one update.</summary>
+    [Export, DataValue("shinespark_most_rise")]
+    public int ShinesparkMostRise { get; set; } = 14;
 
     /// <summary>The energy below which a shinespark ends.</summary>
     [Export, DataValue("shinespark_least_energy")]
     public int ShinesparkLeastEnergy { get; set; } = 30;
+
+    /// <summary>
+    /// The special attacks, by the one beam she must carry for each: the data file of the shot of its four lights.
+    /// </summary>
+    [Export, DataValue("special_attacks", ReadByOwner = true)]
+    public Godot.Collections.Dictionary<string, string> SpecialAttackShots { get; set; } = [];
+
+    /// <summary>How long holding down can go on winding a bomb spread up.</summary>
+    [Export, DataValue("bomb_spread_wind_up_updates")]
+    public int BombSpreadWindUpUpdates { get; set; } = 192;
+
+    /// <summary>How many updates of winding a bomb spread up throw it a pixel an update higher.</summary>
+    [Export, DataValue("bomb_spread_updates_per_pixel")]
+    public int BombSpreadUpdatesPerPixel { get; set; } = 64;
+
+    /// <summary>How long each bomb of a spread lies before it bursts, left to right.</summary>
+    [Export, DataValue("bomb_spread_fuses")]
+    public int[] BombSpreadFuses { get; set; } = [];
+
+    /// <summary>How each bomb of a spread is thrown, left to right, across and down, in pixels an update.</summary>
+    [Export, DataValue("bomb_spread_throws", ReadByOwner = true)]
+    public Godot.Collections.Array<Vector2> BombSpreadThrows { get; set; } = [];
+
+    /// <summary>
+    /// The special attacks whose last two lights are shots of their own, by the beam: the data file of that shot.
+    /// </summary>
+    [Export, DataValue("special_attack_trails", ReadByOwner = true)]
+    public Godot.Collections.Dictionary<string, string> SpecialAttackTrailShots { get; set; } = [];
+
+    /// <summary>How many updates into a charge its sound begins.</summary>
+    [Export, DataValue("charge_sound_updates")]
+    public int ChargeSoundUpdates { get; set; } = 16;
+
+    /// <summary>How many updates the attack must be held, with a beam that charges, before a special attack is let loose.</summary>
+    [Export, DataValue("special_attack_updates")]
+    public int SpecialAttackUpdates { get; set; } = 120;
+
+    /// <summary>The bubble her breath lets out under water, by the data file of its timeline; empty for none.</summary>
+    [Export(PropertyHint.File), DataValue("breath_bubble_effect")]
+    public string BreathBubbleEffect { get; set; } = "";
+
+    /// <summary>A bubble may rise on every count of the clock that this divides.</summary>
+    [Export, DataValue("breath_bubble_every")]
+    public int BreathBubbleEvery { get; set; } = 128;
+
+    /// <summary>How many updates a bubble holds the next one off.</summary>
+    [Export, DataValue("breath_bubble_hold_updates")]
+    public int BreathBubbleHoldUpdates { get; set; } = 1;
+
+    /// <summary>How far above the top of her body her mouth is taken to be, when it is asked whether it is under water.</summary>
+    [Export, DataValue("breath_mouth_above_top")]
+    public int BreathMouthAboveTop { get; set; } = 24;
+
+    /// <summary>How far below the top of her body a bubble starts.</summary>
+    [Export, DataValue("breath_bubble_below_top")]
+    public int BreathBubbleBelowTop { get; set; } = 6;
+
+    /// <summary>The two sounds of a bubble, by name; a number drawn picks one.</summary>
+    [Export, DataValue("breath_low_sound")]
+    public string BreathLowSound { get; set; } = "";
+
+    /// <inheritdoc cref="BreathLowSound"/>
+    [Export, DataValue("breath_high_sound")]
+    public string BreathHighSound { get; set; } = "";
+
+    /// <summary>The updates left before another bubble may rise.</summary>
+    private Countdown _bubbleWait = Countdown.Over;
+
+    /// <summary>The echoes a shinespark throws off as it ends, by the data file of their shot; empty for none.</summary>
+    [Export(PropertyHint.File), DataValue("shinespark_echo_shot")]
+    public string ShinesparkEchoShot { get; set; } = "";
+
+    /// <summary>The pool of her weapons' places an echo let go takes one of, by name.</summary>
+    [Export, DataValue("shinespark_echo_pool")]
+    public string ShinesparkEchoPool { get; set; } = "";
+
+    /// <summary>How far a crash's echoes have turned about her, which one crash leaves for the next.</summary>
+    public Compatibility.CrashOrbitTravel OrbitTravel { get; } = new();
+
+    /// <summary>How many updates after something of the room itself hurts her, as a spike does, she cannot be hurt again.</summary>
+    [Export, DataValue("hazard_invincible_updates")]
+    public int HazardInvincibleUpdates { get; set; } = 60;
+
+    /// <summary>The sound of the room's heat or liquid wearing her down, by name; empty for none.</summary>
+    [Export, DataValue("room_damage_sound")]
+    public string RoomDamageSound { get; set; } = "";
+
+    /// <summary>That sound is heard on every so many updates of the game's clock.</summary>
+    [Export, DataValue("room_damage_sound_every")]
+    public int RoomDamageSoundEvery { get; set; } = 8;
+
+    /// <summary>The least energy she must have for that sound to be heard.</summary>
+    [Export, DataValue("room_damage_sound_least_energy")]
+    public int RoomDamageSoundLeastEnergy { get; set; } = 71;
+
+    /// <summary>How many updates such a hurt throws her back for.</summary>
+    [Export, DataValue("hazard_knockback_updates")]
+    public int HazardKnockbackUpdates { get; set; } = 10;
+
+    /// <summary>How many updates of its fuse a bomb she laid has left when it throws the morph ball lying against it.</summary>
+    [Export, DataValue("bomb_jump_fuse_left")]
+    public int BombJumpFuseLeft { get; set; } = 8;
+
+    /// <summary>The least falling speed, in whole pixels, at which her landing is a hard one, with its own sound.</summary>
+    [Export, DataValue("hard_landing_speed")]
+    public int HardLandingSpeed { get; set; } = 5;
 
     /// <summary>How many updates she is held where a shinespark ended.</summary>
     [Export, DataValue("shinespark_crash_updates")]
@@ -94,13 +222,39 @@ public partial class Samus : Player
     [Export, DataValue("crystal_flash_drain_every")]
     public int CrystalFlashDrainEvery { get; set; } = 8;
 
+    /// <summary>How many pixels a jump from a crouch with her arm level lifts her before it begins.</summary>
+    [Export, DataValue("crouch_jump_lift")]
+    public int CrouchJumpLift { get; set; } = 10;
+
+    /// <summary>How many updates she takes to settle after landing from a spin or a wall jump.</summary>
+    [Export, DataValue("spin_landing_updates")]
+    public int SpinLandingUpdates { get; set; } = 10;
+
+    /// <summary>How many updates a spin that has found a wall to jump from stays ready to jump off it.</summary>
+    [Export, DataValue("wall_jump_ready_updates")]
+    public int WallJumpReadyUpdates { get; set; } = 8;
+
     /// <summary>How many updates of the charge it takes for a spin jump to hurt what it touches.</summary>
     [Export, DataValue("charged_spin_updates")]
     public int ChargedSpinUpdates { get; set; } = 60;
 
-    /// <summary>How many updates the X-ray scope's cone takes to open fully.</summary>
-    [Export, DataValue("xray_opening_updates")]
-    public int XrayOpeningUpdates { get; set; } = 64;
+    /// <summary>
+    /// How much faster the X-ray scope's cone opens each update, in 256ths of a turn: it opens by nothing at first,
+    /// and each update by this much more than the update before.
+    /// </summary>
+    [Export, DataValue("xray_widening_step")]
+    public double XrayWideningStep { get; set; } = 0.03125;
+
+    /// <summary>
+    /// The angles of the X-ray scope from straight up, in 256ths of a turn, at which her look changes: from looking up
+    /// to raised, to level, to lowered, to looking down.
+    /// </summary>
+    [Export, DataValue("xray_aim_bands")]
+    public int[] XrayAimBands { get; set; } = [];
+
+    /// <summary>The widest the X-ray scope's cone opens to each side of its middle, in 256ths of a turn.</summary>
+    [Export, DataValue("xray_widest_half_width")]
+    public int XrayWidestHalfWidth { get; set; } = 10;
 
     /// <summary>How many updates collecting a suit holds her for.</summary>
     [Export, DataValue("suit_pickup_updates")]
@@ -112,16 +266,26 @@ public partial class Samus : Player
 
     private readonly Dictionary<string, BodyPower> _powers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, Dictionary<string, Vector2I>>> _muzzles = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, Dictionary<string, Vector2I>>> _grappleOrigins = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _shotHeights = new(StringComparer.Ordinal);
     private Countdown _shine = Countdown.Over;
-    private Countdown _boostStageLeft = Countdown.Over;
     private int _boostStage = -1;
+    private int _strideAt, _strideLeft, _stridesLeft;
+    private bool _ranFromStart;
+    private bool _spunAtStart;
+    private bool _boostSounding;
     private bool _autoCancel;
-    private bool _wasWallJumping;
+    private bool _spreadCharged;
+    private int _spreadHeld;
+    private bool _ballCharge;
     private bool _aimedDownLastUpdate;
     private bool _woreVaria;
     private bool _woreGravity;
-    private int _lowEnergySoundWait;
+    private bool _warningOfLowEnergy;
+    private bool _chargeSounds;
+    private string? _liquidLastEntered;
+    private string _selectedShown = "";
+    private Aim _aimAtUpdateStart;
 
     /// <summary>
     /// What she has selected to use: the name of an ammunition amount, of the grapple beam or of the X-ray scope, or
@@ -133,16 +297,195 @@ public partial class Samus : Player
     public TimelineSet Timelines { get; private set; } = TimelineSet.None;
 
     /// <summary>Whether the speed booster has brought her to full speed: she is boosting.</summary>
-    public bool IsBoosting => BoostStageUpdates.Length > 0 && _boostStage >= BoostStageUpdates.Length;
+    public bool IsBoosting => BoostStrideCounts.Length > 0 && _boostStage >= FullBoostStage;
 
-    /// <summary>How far through the speed booster's stages she is: 0 before the first is done, up to the number of stages when boosting.</summary>
+    /// <summary>How far through the speed booster's stages she is: 0 before the first is done, up to the last when boosting.</summary>
     public int BoostStage => Math.Max(0, _boostStage);
+
+    /// <summary>The last stage of the boost: the one at which she is boosting.</summary>
+    private int FullBoostStage => BoostStrideCounts.Length - 1;
 
     /// <summary>Whether she has a shine stored.</summary>
     public bool HasStoredShine => _shine.IsRunning;
 
+    /// <summary>Whether something that has hold of her keeps her from her scope, as the giant Metroid does while it drains her.</summary>
+    public bool ScopeWithheld { get; set; }
+
+    /// <summary>
+    /// Whether she was standing, running, crouching or stopped by a wall as her last update ended, and as the one
+    /// before it ended: the scope starts only from two such updates together.
+    /// </summary>
+    private bool _atRestForScope, _atRestForScopeBefore;
+
+    /// <summary>
+    /// Whether the X-ray scope starts on this update, asked of a Samus who stands, runs, crouches or is stopped by a
+    /// wall: it is the item chosen and the run action is held; she was so on her update before as well; she is not
+    /// settling from a landing, nor moving up or down; her grapple beam is put away; nothing that has hold of her
+    /// withholds it; and no power bomb's blast is under way.
+    /// </summary>
+    private bool ScopeStarts(GameInput input) =>
+        Selected == Equipment.XrayScope && input.IsHeld(Actions.Run)
+        && _atRestForScopeBefore && !ScopeWithheld
+        && State is not StandingState { IsSettling: true }
+        && Velocity.Y.IsZero
+        && Grapple is not { IsOut: true }
+        && !Room.Projectiles.OfType<PowerBomb>().Any(bomb => bomb.IsExploding);
+
+    /// <summary>
+    /// Whether she reads as holding a shine, as a jump into a windup and her body's flicker test it: a stored shine,
+    /// or a crystal flash's colouring still running, which the cartridge keeps in the stored shine's timer.
+    /// </summary>
+    public bool ReadsAsHoldingShine => HasStoredShine || _crystalFlashColouring != CrystalFlashColouring.None;
+
+    /// <summary>Where a crystal flash's colouring of her is.</summary>
+    private enum CrystalFlashColouring
+    {
+        /// <summary>None is running.</summary>
+        None,
+
+        /// <summary>It runs, as it goes on doing when the flash is cut short.</summary>
+        Showing,
+
+        /// <summary>The flash is done: it runs until the end of the update after.</summary>
+        EndingNext,
+
+        /// <summary>It runs until the end of this update.</summary>
+        Ending,
+    }
+
+    private CrystalFlashColouring _crystalFlashColouring;
+
+    /// <summary>A crystal flash's colouring of her begins.</summary>
+    public void BeginCrystalFlashColouring()
+    {
+        _crystalFlashColouring = CrystalFlashColouring.Showing;
+        (_flashBody, _flashBubble) = (new SamusGlowPlay(Colours.Glow("crystal_flash_body")), new SamusGlowPlay(Colours.Glow("crystal_flash_bubble")));
+    }
+
+    /// <summary>The crystal flash is done, and its colouring ends at the end of the update after.</summary>
+    public void FinishCrystalFlashColouring() => _crystalFlashColouring = CrystalFlashColouring.EndingNext;
+
+    /// <summary>The power bomb of hers whose blast ended as this update opened, and on which update; none if none.</summary>
+    private (PowerBomb Bomb, long Update)? _blastEnded;
+
+    /// <summary>The power bomb kept for the crystal flash its blast started, until the flash's own blast begins.</summary>
+    private PowerBomb? _flashBomb;
+
+    /// <summary>
+    /// A power bomb of hers has ended its blast as this update opens: a crystal flash may start this update, if she
+    /// lies exactly where it lies. The bomb waits to be told.
+    /// </summary>
+    public void PowerBombBlastEnded(PowerBomb bomb)
+    {
+        ArgumentNullException.ThrowIfNull(bomb);
+        _blastEnded = (bomb, Room.Session.UpdateNumber);
+        ResumeSoundsAfterBlast();
+    }
+
+    /// <summary>The blast a crystal flash of hers started has ended: her sounds are asked for again, and no flash is offered.</summary>
+    public void CrystalFlashBlastEnded() => ResumeSoundsAfterBlast();
+
+    /// <summary>The rise of her crystal flash is done: the flash's own blast begins where she has risen to, and the power bomb's hold is let go.</summary>
+    public void BeginCrystalFlashBlast()
+    {
+        _flashBomb?.BeginFlashBlast(Position);
+        _flashBomb = null;
+    }
+
+    /// <summary>A crystal flash that ends before its rise is done lets the bomb kept for it go.</summary>
+    public void GiveUpCrystalFlashBlast()
+    {
+        _flashBomb?.LeaveAfterBlast(Room);
+        _flashBomb = null;
+    }
+
+    /// <summary>As a blast ends, the sounds it turned away are asked for again.</summary>
+    private void ResumeSoundsAfterBlast()
+    {
+        // The blast turned every sound away, so as it ends her spin's sound is asked for again, a wall jump's too, or
+        // else a charge's that had begun to sound.
+        if (SpinSound is { } spinSound)
+            Room.Session.Sounds.Request(spinSound, channel: "samus", priority: SoundPriority.High);
+        else if (ChargeIsSounding)
+            Room.Session.Sounds.Request(Sounds.ChargingResumed, channel: "weapons", priority: SoundPriority.High);
+    }
+
+    /// <summary>
+    /// Starts a crystal flash if a power bomb's blast ended where she lies as this update opened, as the cartridge
+    /// offers one only then; she may be doing anything.
+    /// </summary>
+    private void StartCrystalFlashIfOffered()
+    {
+        if (_blastEnded is not { } ended)
+            return;
+        _blastEnded = null;
+        PixelPosition at = ended.Bomb.Position;
+        if (ended.Update == Room.Session.UpdateNumber && at.X.Whole == Position.X.Whole && at.Y.Whole == Position.Y.Whole &&
+            CrystalFlashState.CanStart(this))
+        {
+            // The bomb is kept, and with it the hold that allows one power bomb at a time, until the flash's own blast begins.
+            _flashBomb = ended.Bomb;
+            ChangeState(new CrystalFlashState());
+            return;
+        }
+
+        ended.Bomb.LeaveAfterBlast(Room);
+    }
+
     /// <summary>The body power of the given name, or null when her data gives her none of that name.</summary>
     public BodyPower? Power(string name) => _powers.GetValueOrDefault(name);
+
+    /// <summary>What is left of a knockback she left a damage boost with, which still runs out.</summary>
+    private Countdown _knockbackCarried = Countdown.Over;
+
+    /// <summary>
+    /// Takes on what is left of the knockback a damage boost was counting as she leaves the boost. It goes on
+    /// counting at the end of each of her updates, this one too, and as it runs out her rise is over, whatever she
+    /// is doing by then.
+    /// </summary>
+    public void CarryKnockbackOn(Countdown left) => _knockbackCarried = left;
+
+    /// <summary>Whether the enemies' shots are being tried against her, all of which land once the trying has begun.</summary>
+    private bool _shotsLand;
+
+    /// <summary>The body powers under which no enemy's shot is tried against her. A charged spin is not one of them.</summary>
+    private static readonly string[] ShotProofPowers = [HitKinds.SpeedBoost, HitKinds.Shinespark, HitKinds.ScrewAttack];
+
+    /// <summary>
+    /// The cartridge looks once at whether she was lately hurt before it tries the enemies' shots against her, and
+    /// tries none while her body is a weapon: speed boosting, shinesparking or screw attacking.
+    /// </summary>
+    protected internal override bool BeginEnemyShots()
+    {
+        if (!base.BeginEnemyShots() || IsInvincible || ShotProofPowers.Any(name => Power(name) is { IsActive: true }))
+            return false;
+        _shotsLand = true;
+        return true;
+    }
+
+    /// <inheritdoc/>
+    protected internal override void EndEnemyShots() => _shotsLand = false;
+
+    /// <summary>Every shot that overlaps her on one update lands: the first does not make her shrug off the rest.</summary>
+    protected override bool ShrugsOff(Hit hit) => !_shotsLand && !_landsRegardless && base.ShrugsOff(hit);
+
+    private bool _landsRegardless;
+
+    /// <summary>
+    /// Lands a hit on her whether or not a hit a moment ago has made her safe: the few things of the cartridge that
+    /// test for her themselves and do not ask, as Mother Brain's rings. She is hurt, safe afresh and knocked back as
+    /// by any hit.
+    /// </summary>
+    public HitResult TakeHitRegardless(Hit hit)
+    {
+        _landsRegardless = true;
+        HitResult result = TakeHit(hit, Hurtbox);
+        _landsRegardless = false;
+        return result;
+    }
+
+    /// <summary>How many updates longer a weapon's hit makes an enemy flash than a blow of her body does.</summary>
+    private const int WeaponFlashUpdates = 8;
 
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
@@ -155,26 +498,20 @@ public partial class Samus : Player
         {
             foreach ((string name, DataNode power) in data.Get("body_powers").Entries())
             {
-                var made = new BodyPower(name, power.Int("damage"), [.. power.List("kinds").Select(kind => new HitKind(kind.AsText()))]);
+                // An enemy her body harms makes no cry: the blow has a sound of its own (OnBodyPowerLanded). And it
+                // flashes for its own count of updates, without the eight a weapon's hit adds, which its data counts in.
+                var made = new BodyPower(name, power.Int("damage"), [.. power.List("kinds").Select(kind => new HitKind(kind.AsText()))])
+                {
+                    Quiet = true,
+                    FlashFewer = WeaponFlashUpdates,
+                };
                 _powers[name] = made;
                 AddBodyPower(made);
             }
         }
 
-        _muzzles.Clear();
-        if (data.Has("muzzles"))
-        {
-            foreach ((string stance, DataNode facings) in data.Get("muzzles").Entries())
-            {
-                _muzzles[stance] = new(StringComparer.Ordinal);
-                foreach ((string facing, DataNode aims) in facings.Entries())
-                {
-                    _muzzles[stance][facing] = new(StringComparer.Ordinal);
-                    foreach ((string aim, DataNode offset) in aims.Entries())
-                        _muzzles[stance][facing][aim] = new Vector2I(offset.Int("x"), offset.Int("y"));
-                }
-            }
-        }
+        ReadOrigins(data, "muzzles", _muzzles);
+        ReadOrigins(data, "grapple_origins", _grappleOrigins);
 
         _shotHeights.Clear();
         if (data.Has("shot_heights"))
@@ -185,6 +522,21 @@ public partial class Samus : Player
 
         if (data.Has("grapple"))
             Grapple?.ReadValues(data.Get("grapple"));
+
+        SpecialAttackShots = [];
+        if (data.Has("special_attacks"))
+        {
+            foreach ((string beam, DataNode shot) in data.Get("special_attacks").Entries())
+                SpecialAttackShots[beam] = shot.AsText();
+        }
+
+        BombSpreadThrows = [];
+        foreach (DataNode throws in data.List("bomb_spread_throws"))
+            BombSpreadThrows.Add(new Vector2((float)throws.Distance("across").ToNumber(), (float)throws.Distance("down").ToNumber()));
+
+        SpecialAttackTrailShots = [];
+        foreach ((string beam, DataNode shot) in data.Get("special_attack_trails").Entries())
+            SpecialAttackTrailShots[beam] = shot.AsText();
     }
 
     /// <inheritdoc/>
@@ -194,41 +546,155 @@ public partial class Samus : Player
             Weapons.Add(WeaponStats.Read(Room.Content.ReadData(file)));
         _woreVaria = Inventory.Owns(Equipment.VariaSuit);
         _woreGravity = Inventory.Owns(Equipment.GravitySuit);
+        ReadColours();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnEnteredRoom(Room room)
+    {
+        GetNodeOrNull<SamusVisual>("Visual")?.Bind(room.Content);
+
+        // Her shots do not come with her into a room, and the count her crash's echoes left goes with them.
+        OrbitTravel.Clear();
+        (_blastEnded, _flashBomb) = (null, null);
+
+        // A room with no liquid forgets the medium she was last in; one with a liquid keeps it, as the cartridge does.
+        if (!room.GetChildren().OfType<Liquid>().Any())
+            _liquidLastEntered = null;
+
+        // Unless the player has chosen to put items away themselves, a new room finds her with the beam alone
+        // selected: the old option of icon cancel, whose one effect this is.
+        if (!room.Session.Options.IsOn(Toggles.ManualItemCancel))
+            SelectBeam();
     }
 
     /// <summary>
-    /// Throws the morph ball as a bomb of her own bursts against it: straight up when the bomb was beneath her middle,
-    /// and to the side away from it otherwise. Only the ball at rest in her control is thrown.
+    /// The medium she was in as her last update ended: that of the liquid her feet were then in, whatever her suit
+    /// makes of it, or air. The cartridge remembers it as her animation runs, and her space jump reads it.
+    /// </summary>
+    public PlayerMedium MediumLastEntered => Mediums.First(medium => medium.MediumName == (_liquidLastEntered ?? PlayerMedium.Air));
+
+    /// <summary>
+    /// Out of water in a spin or a wall jump, without the gravity suit, her spin's sound is asked for again, after the
+    /// splash's own, as the cartridge asks as she leaves.
+    /// </summary>
+    protected override void OnSplashed(Liquid liquid, bool entered)
+    {
+        if (!entered && liquid.Type.Name == WaterName && !Inventory.IsOn(Equipment.GravitySuit)
+            && MovedAs is SpinJumpingState or WallJumpingState)
+        {
+            Room.Session.Sounds.Request(Sounds.SpinJumpResumed, channel: "samus");
+        }
+    }
+
+    /// <summary>
+    /// Her landing leaves its dust and makes its sound, a harder one from a fast fall, on her feet or as a ball. A
+    /// landing that is not a hard one and came down at a whole number of pixels an update, none included, does neither.
+    /// </summary>
+    protected override void OnLanded()
+    {
+        bool hard = LandingSpeed.Whole >= HardLandingSpeed;
+        if (!hard && LandingSpeed.Fraction == 0)
+            return;
+        base.OnLanded();
+        Room.Session.Sounds.Request(hard ? Sounds.HardLand : Sounds.Land, channel: "samus");
+    }
+
+    /// <summary>A landing out of a spin or a wall jump takes a spin's landing to settle.</summary>
+    public override int SettlingUpdatesAfter(PlayerState from) =>
+        from is SpinJumpingState or WallJumpingState ? InMedium("spin_landing_updates", SpinLandingUpdates) : base.SettlingUpdatesAfter(from);
+
+    /// <summary>
+    /// Throws her as a bomb of her own lies against her: straight up when the bomb was beneath her middle, and to the
+    /// side away from it otherwise. The ball in her control is thrown as it is, and one already being thrown is
+    /// thrown afresh. Upright she is thrown in a jump's pose, where that body fits, from standing, a wall stop, a
+    /// run, a crouch, a fall, walking backwards, a wall jump or the grapple; a jump, a spin, a turn and every other
+    /// state refuse the throw, an upright throw under way among them.
     /// </summary>
     public void BombJump(PixelPosition bomb)
     {
-        if (State is not CrawlingState)
-            return;
         int away = Position.X.Whole - bomb.X.Whole;
-        ChangeState(new BombJumpingState(away));
+        if (State is CrawlingState or BombJumpingState { Upright: false })
+        {
+            Interrupt(new BombJumpingState(away));
+            return;
+        }
+
+        bool upright = State is StandingState or WallStoppedState or RunningState or CrouchingState or FallingState
+            or MoonwalkingState or WallJumpingState or GrapplingState;
+        if (upright && CanTakeForm(FormOr(Jumping), aroundMiddle: true))
+            Interrupt(new BombJumpingState(away, upright: true));
     }
 
     /// <summary>
     /// Where a shot starts: from her middle, raised by how high the pose she is in holds her arm, at the place her
     /// arm points for the way she faces and aims.
     /// </summary>
-    public override PixelPosition MuzzlePoint
+    public override PixelPosition MuzzlePoint => Origin(_muzzles);
+
+    /// <summary>Whether a charge has been held long enough to have begun to sound.</summary>
+    public bool ChargeIsSounding => Weapons.ChargedFor >= ChargeSoundUpdates;
+
+    /// <summary>The view also leads the other way while she moonwalks, and through a damage boost, which the knockback still carries.</summary>
+    public override Facing ViewFacing =>
+        State is MoonwalkingState or DamageBoostState ? Facing.Opposite() : base.ViewFacing;
+
+    /// <summary>Where her grapple beam starts: as a shot does, at the places her data gives the line.</summary>
+    public PixelPosition GrapplePoint => Origin(_grappleOrigins);
+
+    /// <summary>
+    /// Where the grapple's line leaves a standing body from its place, for the way she faces and aims, with nothing
+    /// taken off for how high her pose holds her: what a line that holds her in place puts her by.
+    /// </summary>
+    public PixelOffset StandingGrappleOrigin =>
+        _grappleOrigins.TryGetValue("standing", out var facings) && facings.TryGetValue(Facing == Facing.Right ? "right" : "left", out var aims) &&
+        aims.TryGetValue(AimName(Aim), out Vector2I offset)
+            ? PixelOffset.FromWhole(offset.X, offset.Y)
+            : throw new InvalidOperationException($"Samus's data gives the grapple no place to leave a standing body aiming {AimName(Aim)}.");
+
+    /// <summary>
+    /// The place of <paramref name="origins"/> for how she stands, faces and aims, raised by how high her pose holds her
+    /// arm. Her running places hold while she runs, and while she moonwalks aiming diagonally up.
+    /// </summary>
+    private PixelPosition Origin(Dictionary<string, Dictionary<string, Dictionary<string, Vector2I>>> origins)
     {
-        get
+        // In the morph ball there is no arm to fire from: what she lays, she lays where she is.
+        if (Form == Crawling)
+            return Position;
+        string stance = State is RunningState || (State is MoonwalkingState && Aim == Aim.DiagonalUp) ? "running" : "standing";
+        string facing = Facing == Facing.Right ? "right" : "left";
+        if (!origins.TryGetValue(stance, out var facings) || !facings.TryGetValue(facing, out var aims) ||
+            !aims.TryGetValue(AimName(Aim), out Vector2I offset))
+            return base.MuzzlePoint;
+        string look = SamusLooks.Of(this);
+        int height = _shotHeights.TryGetValue($"{look}_{HoldName}", out int aimed) ? aimed : _shotHeights.GetValueOrDefault(look, 0);
+        return Position + PixelOffset.FromWhole(offset.X, offset.Y - height);
+    }
+
+    /// <summary>Reads a group of places by stance, the way she faces and her aim.</summary>
+    private static void ReadOrigins(DataNode data, string group, Dictionary<string, Dictionary<string, Dictionary<string, Vector2I>>> into)
+    {
+        into.Clear();
+        if (!data.Has(group))
+            return;
+        foreach ((string stance, DataNode facings) in data.Get(group).Entries())
         {
-            string stance = State is RunningState or MoonwalkingState ? "running" : "standing";
-            string facing = Facing == Facing.Right ? "right" : "left";
-            if (!_muzzles.TryGetValue(stance, out var facings) || !facings.TryGetValue(facing, out var aims) ||
-                !aims.TryGetValue(AimName(Aim), out Vector2I offset))
-                return base.MuzzlePoint;
-            int height = _shotHeights.GetValueOrDefault(SamusLooks.Of(this), 0);
-            return Position + PixelOffset.FromWhole(offset.X, offset.Y - height);
+            into[stance] = new(StringComparer.Ordinal);
+            foreach ((string facing, DataNode aims) in facings.Entries())
+            {
+                into[stance][facing] = new(StringComparer.Ordinal);
+                foreach ((string aim, DataNode offset) in aims.Entries())
+                    into[stance][facing][aim] = new Vector2I(offset.Int("x"), offset.Int("y"));
+            }
         }
     }
 
     /// <summary>
-    /// Sets her aim: the angle actions aim diagonally, and both together straight up; up aims up, or diagonally up
-    /// while she steers; down aims down in the air, or diagonally down while she steers or runs.
+    /// Sets her aim: the angle actions aim diagonally, and both together straight up on the ground; up aims up, or diagonally up
+    /// while she steers; down aims down in the air, or diagonally down while she steers. On the ground down aims only
+    /// with a direction. Running with a direction held, she aims level or diagonally and never straight up. In a jump
+    /// or a fall up and down win over the angle actions, and standing still up does; elsewhere the angle actions win.
+    /// In a jump or a fall an aim straight down stays, with nothing held or only the jump, until something else is asked.
     /// </summary>
     public override void AimFromInput()
     {
@@ -236,7 +702,23 @@ public partial class Samus : Player
         bool angleUp = Input.IsHeld(Actions.AngleUp), angleDown = Input.IsHeld(Actions.AngleDown);
         bool steering = Intent != 0;
         bool grounded = IsOnGround;
-        if (angleUp && angleDown)
+
+        // In the air an aim straight down stays until something else is asked: a direction, another aim, or the attack.
+        bool staysDown = !grounded && Aim == Aim.Down && State is JumpingState or FallingState
+            && !up && !angleUp && !angleDown && !steering && !Input.IsHeld(GameAction.Attack);
+        if (staysDown)
+            return;
+        if (State is RunningState && steering)
+            Aim = angleUp ? Aim.DiagonalUp : angleDown ? Aim.DiagonalDown : up ? Aim.DiagonalUp : down ? Aim.DiagonalDown : Aim.Forward;
+        else if (State is JumpingState or FallingState)
+            // In a jump or a fall up and down are tested before the angle actions, the angle-up action first of those.
+            Aim = up ? (steering ? Aim.DiagonalUp : Aim.Up) : down ? (steering ? Aim.DiagonalDown : Aim.Down)
+                : angleUp ? Aim.DiagonalUp : angleDown ? Aim.DiagonalDown : Aim.Forward;
+        else if (angleUp && angleDown)
+            // On the ground both angle actions aim straight up; in the air the angle-up action is tested first.
+            Aim = grounded ? Aim.Up : Aim.DiagonalUp;
+        else if (up && !steering && State is StandingState or RunningState)
+            // Standing, up alone is tested before either angle action.
             Aim = Aim.Up;
         else if (angleUp)
             Aim = Aim.DiagonalUp;
@@ -246,10 +728,177 @@ public partial class Samus : Player
             Aim = steering ? Aim.DiagonalUp : Aim.Up;
         else if (down && !grounded)
             Aim = steering ? Aim.DiagonalDown : Aim.Down;
-        else if (down && State is RunningState)
+        else if (down && steering)
             Aim = Aim.DiagonalDown;
         else
             Aim = Aim.Forward;
+    }
+
+    /// <summary>The name of the liquid type that ends a boosted run.</summary>
+    private const string LavaName = "lava";
+
+    /// <summary>The name of the liquid she breathes bubbles in.</summary>
+    private const string WaterName = "water";
+
+    /// <summary>The name of a room's heat among what does her ongoing damage.</summary>
+    private const string HeatName = "heat";
+
+    /// <summary>Up, down and her two angle actions aim.</summary>
+    public override bool AimIsHeld => base.AimIsHeld || Input.IsHeld(Actions.AngleUp) || Input.IsHeld(Actions.AngleDown);
+
+    /// <summary>The poses she runs in. Each is the same run; changing from one to another is what moves her a pixel on.</summary>
+    private enum RunPose
+    {
+        /// <summary>Running with her arm at her side.</summary>
+        Plain,
+
+        /// <summary>Running with her arm held out, having fired.</summary>
+        Firing,
+
+        /// <summary>Running aiming diagonally up.</summary>
+        AimedUp,
+
+        /// <summary>Running aiming diagonally down.</summary>
+        AimedDown,
+    }
+
+    /// <summary>The pose she last ran in.</summary>
+    private RunPose _runPose;
+
+    /// <summary>
+    /// The pose she runs in next: as she aims; else with her arm out once she has fired, for as long as she runs on
+    /// without aiming; a run just begun has not fired yet.
+    /// </summary>
+    private RunPose NextRunPose(bool alreadyRunning) => Aim switch
+    {
+        Aim.DiagonalUp => RunPose.AimedUp,
+        Aim.DiagonalDown => RunPose.AimedDown,
+        _ => alreadyRunning && (_runPose == RunPose.Firing || Input.IsHeld(GameAction.Attack)) ? RunPose.Firing : RunPose.Plain,
+    };
+
+    /// <summary>
+    /// As the cartridge does, a run about to be taken up in a pose she is not already running in first moves her one
+    /// pixel on, the way she was headed: as a run starts, as her running pose changes (her arm coming out or her aim
+    /// changing), and on each update she runs on with nothing asked of her. A wall in that pixel stops the run and she
+    /// stands against it.
+    /// </summary>
+    protected override PlayerState Entering(PlayerState from, PlayerState to, bool unasked)
+    {
+        // Dying, she keeps the look she had.
+        if (to is DyingState && from is not DyingState)
+            NoteDying(from);
+
+        // A knockback beginning starts a hurt's flash from its first count, whatever count one had reached.
+        if (to is KnockedBackState)
+            _hurtFlash = 1;
+
+        // Crouching out of a run at full boost stores a shine.
+        if (from is RunningState && IsBoosting && to is ChangingPostureState { Then: CrouchingState } or CrouchingState)
+            StoreShine();
+
+        // A jump from a crouch with her arm level starts lifted off the ground, as the cartridge has it: by the lift,
+        // once the taller body of the jump has been fitted. Her arm is as it was before this update's input, as the
+        // old pose she jumped from was.
+        if (from is CrouchingState && to is JumpingState)
+        {
+            // The jump's taller body is fitted first, her feet where they were; with no room for it she stays crouched.
+            if (!TrySetForm(FormOr(Jumping)))
+                return from;
+
+            // Then she is lifted as she is, whatever is above her: a plain change of where she is, which the view
+            // follows as it follows a move.
+            if (_aimAtUpdateStart == Aim.Forward)
+                Position += PixelOffset.FromWhole(0, -CrouchJumpLift);
+        }
+
+        // A fresh press of the attack on the update a jump's pose is taken up, or changed, hands the shot to the
+        // next update's firing.
+        if (to is JumpingState handing && Input.WasPressed(GameAction.Attack) && (!ReferenceEquals(from, to) || handing.TookUpStance))
+            _shotHanded = true;
+
+        if (to is JumpingState jump)
+        {
+            if (ReferenceEquals(from, to))
+            {
+                // A stance taken up within a jump spends the shine, and the windup starts lifted.
+                if (jump.TookUpStance && SpendsShine(jump.Stance))
+                    return new ShinesparkState(lifted: true);
+            }
+            else if (jump.FromGround)
+            {
+                Aim = FirstJumpAim(from);
+            }
+            else if (from is SpinJumpingState or WallJumpingState or DamageBoostState && SpendsShine(jump.Stance) &&
+                CanTakeForm(FormOr(Jumping), aroundMiddle: true))
+            {
+                // Straightened out of a spin or a wall jump where the taller body fits, or let go of a damage boost.
+                return new ShinesparkState(lifted: false);
+            }
+        }
+
+        if (to is not RunningState)
+            return to;
+        bool alreadyRunning = from is RunningState;
+
+        // A run taken up afresh starts its stride again.
+        if (!alreadyRunning && RunStrideUpdates.Length > 0)
+            (_strideAt, _strideLeft) = (0, RunStrideUpdates[0]);
+        RunPose pose = NextRunPose(alreadyRunning);
+        bool stepsOn = !alreadyRunning || unasked || pose != _runPose;
+        _runPose = pose;
+        if (!stepsOn)
+            return to;
+        Facing headed = from is MoonwalkingState ? Facing.Opposite() : Facing;
+
+        // Stopped by a wall or by something solid, the run does not begin: she is left in the wall-stop pose, aiming
+        // as she was. The step is not put on a slope's surface afterwards, as the cartridge's is not.
+        MoveResult step = Room.Mover.MoveAcross(
+            Body, headed.Toward(Pixels.FromWhole(1)), BodyMoves with { Slopes = SlopeTreatment.IgnoreMiddleHeld });
+        if (!step.Blocked)
+            return to;
+        return from is WallStoppedState ? from : new WallStoppedState();
+    }
+
+    /// <summary>
+    /// The aim of the first pose of a jump from the ground, as the cartridge chooses it on the press: from standing,
+    /// up with up held, else diagonally up with the angle-up action held, else diagonally down with the angle-down
+    /// action held, else level; from anything else, level.
+    /// </summary>
+    private Aim FirstJumpAim(PlayerState from)
+    {
+        if (from is not StandingState)
+            return Aim.Forward;
+        return Input.IsHeld(GameAction.Up) ? Aim.Up
+            : Input.IsHeld(Actions.AngleUp) ? Aim.DiagonalUp
+            : Input.IsHeld(Actions.AngleDown) ? Aim.DiagonalDown
+            : Aim.Forward;
+    }
+
+    /// <summary>A wall she runs into leaves her in the wall-stop pose, whose input is asked in its own order.</summary>
+    protected internal override PlayerState StoppedByWall() => new WallStoppedState();
+
+    /// <summary>She has run into a wall once she moves in the wall-stop pose: from the update after the wall stopped her.</summary>
+    public override bool MovedAgainstWall => MovedAs is WallStoppedState;
+
+    /// <summary>
+    /// Whether taking up <paramref name="stance"/> in a jump spends a stored shine on a shinespark: aiming level with
+    /// her arm at rest, aiming up, or aiming diagonally up.
+    /// </summary>
+    private bool SpendsShine(AirStance stance) =>
+        ReadsAsHoldingShine && (stance.Aim is Aim.Up or Aim.DiagonalUp || stance == new AirStance(Aim.Forward));
+
+    /// <summary>The first pose of a jump from the ground spends a stored shine as it is taken up, and the windup starts lifted.</summary>
+    protected override PlayerState? JumpGathered(JumpingState jump) =>
+        SpendsShine(jump.Stance) ? new ShinesparkState(lifted: true) : null;
+
+    /// <summary>Selects one of the things she can select; given nothing, the beam alone.</summary>
+    /// <exception cref="ArgumentException">She cannot select it now.</exception>
+    public void Select(string item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Length > 0 && !CanSelect(item))
+            throw new ArgumentException($"Samus cannot select \"{item}\" now.", nameof(item));
+        Selected = item;
     }
 
     /// <summary>Selects the beam alone.</summary>
@@ -263,94 +912,188 @@ public partial class Samus : Player
     public void StoreShine()
     {
         _shine = Countdown.Of(StoredShineUpdates);
-        Room.Session.Sounds.Request(Sounds.StoredShine, channel: "samus");
+        _crystalFlashColouring = CrystalFlashColouring.None;
+        _shineGlowPlace = 0;
     }
 
-    /// <summary>Uses up the stored shine.</summary>
-    public void SpendShine() => _shine = Countdown.Over;
+    /// <summary>
+    /// Counts the stored shine's time down, once an update, and asks for its sound a while after it is stored. The
+    /// time is the shine's own: nothing that colours her holds it up.
+    /// </summary>
+    private void CountStoredShine()
+    {
+        if (!_shine.IsRunning)
+            return;
+        if (_shine.Remaining == StoredShineUpdates - StoredShineSoundUpdates)
+            Room.Session.Sounds.Request(Sounds.StoredShine, channel: "samus", priority: SoundPriority.High);
+        _shine = _shine.Stepped();
+    }
+
+    /// <summary>
+    /// Ends the stored shine, and with it any crystal flash's colouring that read as one: used up by a shinespark or a
+    /// crystal flash, or ended as the X-ray's colouring of her takes their place.
+    /// </summary>
+    public void SpendShine() => (_shine, _crystalFlashColouring) = (Countdown.Over, CrystalFlashColouring.None);
 
     /// <summary>Brings her straight to full boost, as a shinespark does.</summary>
-    public void BoostFully() => _boostStage = BoostStageUpdates.Length;
+    public void BoostFully() => _boostStage = FullBoostStage;
 
     /// <summary>Ends her boost.</summary>
-    public void EndBoost()
+    public void EndBoost() => _boostStage = -1;
+
+    /// <summary>
+    /// What follows, as a pause ends, from what was switched on or off on its pages. Her beams show the colours of
+    /// those now switched on. With the speed booster switched on, a run that has its momentum and no boost begun
+    /// begins one; with it switched off her boost and her run's momentum end and her echoes are gone at once.
+    /// </summary>
+    public void ReconcileAfterPause()
     {
-        _boostStage = -1;
-        _boostStageLeft = Countdown.Over;
+        ShowBeamColours();
+        if (Inventory.IsOn(Equipment.SpeedBooster))
+        {
+            if (HasMomentum && _boostStage < 0)
+                OnMomentumBegan();
+            return;
+        }
+
+        // Her run's speed stays until her next move looks at it, as the cartridge's does.
+        EndBoost();
+        EndMomentum();
+        GetNodeOrNull<SamusVisual>("Visual")?.ClearEchoes();
+    }
+
+    /// <inheritdoc/>
+    protected override void BeforeMoving()
+    {
+        // Her shots have been fired: the record of her moves that they inherit from starts over before she moves.
+        _shotInheritance.Clear();
+
+        // Each update's movement says anew which of her body's powers are at work; they stay so for what touches her
+        // afterwards, the enemies of the next update among it. The speed booster's is at work from the update after
+        // she reaches full boost.
+        foreach (BodyPower power in BodyPowers)
+            power.IsActive = false;
+        if (Power(HitKinds.SpeedBoost) is { } boost && IsBoosting && State is not ShinesparkState)
+            boost.IsActive = true;
     }
 
     /// <inheritdoc/>
     protected override void BeforeState()
     {
-        foreach (BodyPower power in BodyPowers)
-            power.IsActive = false;
-        _shine = _shine.Stepped();
+        // A shot handed over by the last update's change of pose is this update's to fire, or is lost.
+        (_shotHandedNow, _shotHanded) = (_shotHanded, false);
+        StartCrystalFlashIfOffered();
+        _ranFromStart = State is RunningState;
+        _spunAtStart = State is SpinJumpingState or WallJumpingState;
+        _aimAtUpdateStart = Aim;
         ChooseItem();
 
         // A suit that has just become hers holds her while it is put on.
         bool varia = Inventory.Owns(Equipment.VariaSuit), gravity = Inventory.Owns(Equipment.GravitySuit);
         if ((varia && !_woreVaria) || (gravity && !_woreGravity))
+        {
+            // Putting a suit on ends an elevator's ride and disarms its door.
+            ElevatorJourney.Of(Room.Session).End();
             ChangeState(new CollectingSuitState());
+        }
+
         _woreVaria = varia;
         _woreGravity = gravity;
+
+        // A beam that has just become hers shows the colours of the beams she now has switched on.
+        int beams = BeamsOwned;
+        if (beams > _beamsOwned)
+            ShowBeamColours();
+        _beamsOwned = beams;
     }
 
     /// <inheritdoc/>
     protected override PlayerState? ChooseState(PlayerState current)
     {
         GameInput input = Input;
-        bool wasWallJumping = _wasWallJumping;
-        _wasWallJumping = current is WallJumpingState;
         bool aimedDown = _aimedDownLastUpdate;
         _aimedDownLastUpdate = Aim == Aim.Down;
 
         switch (current)
         {
             case StandingState or RunningState or CrouchingState:
-                if (input.WasPressed(GameAction.Jump))
+                if (JumpPressed)
                 {
-                    if (HasStoredShine)
-                        return new ShinesparkState();
-                    if (current is not CrouchingState && Intent != 0)
+                    // A jump from a run is a spin; from standing or a crouch it is a plain jump, whatever is held. A
+                    // press of down in the same update crouches her instead.
+                    if (current is RunningState && !(MayCrouch && CrouchWhileRunning && input.WasPressed(GameAction.Down)))
                         return new SpinJumpingState();
                     return null;
                 }
 
-                if (current is RunningState && IsBoosting && input.WasPressed(GameAction.Down))
-                {
-                    StoreShine();
-                    return new CrouchingState();
-                }
-
                 if (current is StandingState && Room.Session.Options.IsOn(Toggles.Moonwalk) && input.IsHeld(GameAction.Attack) &&
                     Intent != 0 && Intent > 0 != (Facing == Facing.Right))
+                {
+                    // The moonwalk is taken up aiming as asked, angle-down tested first whichever way she faces.
+                    Aim = MoonwalkingState.AimOf(this, angleDownFirst: true);
                     return new MoonwalkingState();
-                if (current is CrouchingState && Intent != 0 && Intent > 0 == (Facing == Facing.Right) && TrySetForm(Standing))
-                    return new RunningState();
-                if (current is not RunningState && Selected == Equipment.XrayScope && input.IsHeld(Actions.Run))
+                }
+
+                // Standing with both angle actions held she aims straight up, and a direction the way she faces does not start a run.
+                if (current is StandingState && input.IsHeld(Actions.AngleUp) && input.IsHeld(Actions.AngleDown) &&
+                    Intent != 0 && Intent > 0 == (Facing == Facing.Right))
+                {
+                    AimFromInput();
+                    return current;
+                }
+                if (ScopeStarts(input))
                     return new XrayState();
                 if (Selected == Equipment.GrappleBeam && input.WasPressed(GameAction.Attack) && Grapple is { } grapple)
                     grapple.Fire(this);
                 return null;
 
-            case JumpingState when wasWallJumping:
-                return new SpinJumpingState(keepsSpeed: true);
+            case WallStoppedState:
+                // Stopped against a wall she may still look through the scope or fire the grapple.
+                if (ScopeStarts(input))
+                    return new XrayState();
+                if (Selected == Equipment.GrappleBeam && input.WasPressed(GameAction.Attack) && Grapple is { } againstWall)
+                    againstWall.Fire(this);
+                return null;
+
+            case TurningState { Crouched: false }:
+                // A turn becomes a spin jump while the jump and the way she now faces are held; a turn begun aiming
+                // needs the jump pressed afresh.
+                bool towardFacing = Intent != 0 && Intent > 0 == (Facing == Facing.Right);
+                bool jumps = Aim == Aim.Forward ? input.IsHeld(GameAction.Jump) : JumpPressed;
+                return towardFacing && jumps ? new SpinJumpingState() : null;
+
+            case WallJumpingState:
+                // The first of these that holds, as the cartridge has it: a press of down curls her up; the direction
+                // behind her turns the wall jump into a spin that way; the angle-up action makes it a jump aiming
+                // diagonally up, the angle-down action one aiming diagonally down, the attack one with her arm held
+                // out level; the jump held keeps it; anything else lets it go into a spin.
+                if (input.WasPressed(GameAction.Down) && MayCrawl)
+                    return TakeLowForm();
+                if (input.IsHeld(Facing == Facing.Right ? GameAction.Left : GameAction.Right))
+                    return new SpinJumpingState(SpinJumpingState.Start.Turning);
+                if (input.IsHeld(Actions.AngleUp))
+                    return new JumpingState(new AirStance(Aim.DiagonalUp));
+                if (input.IsHeld(Actions.AngleDown))
+                    return new JumpingState(new AirStance(Aim.DiagonalDown));
+                if (input.IsHeld(GameAction.Attack))
+                    return new JumpingState(new AirStance(Aim.Forward, AirArm.Out));
+                return input.IsHeld(GameAction.Jump) ? current : new SpinJumpingState(SpinJumpingState.Start.AfterWallJump);
 
             case JumpingState or FallingState or SpinJumpingState:
                 // Down pressed again while already aiming down curls her into the ball in the air.
                 if (input.WasPressed(GameAction.Down) && aimedDown && MayCrawl)
-                    return new CrawlingState();
+                    return TakeLowForm();
                 if (Selected == Equipment.GrappleBeam && input.WasPressed(GameAction.Attack) && Grapple is { } inAir)
                     inAir.Fire(this);
                 return null;
 
-            case CrawlingState:
-                return CrystalFlashState.CanStart(this) ? new CrystalFlashState() : null;
-
             case KnockedBackState:
-                // Jumping out of a knockback while steering carries her off in a damage boost.
-                if (input.WasPressed(GameAction.Jump) && Intent != 0 && Form != Crawling)
-                    return new DamageBoostState(Intent > 0 ? Facing.Right : Facing.Left);
+                // Holding the jump and the direction behind her in a knockback carries her off that way in a damage boost.
+                var knockback = (KnockedBackState)current;
+                bool behind = input.IsHeld(Facing == Facing.Right ? GameAction.Left : GameAction.Right);
+                // The knockback she leaves still has this update of its own to run.
+                if (behind && input.IsHeld(GameAction.Jump) && Form != Crawling)
+                    return new DamageBoostState(Facing.Opposite(), Math.Max(0, knockback.UpdatesLeft - 1));
                 return null;
 
             default:
@@ -368,7 +1111,54 @@ public partial class Samus : Player
     protected override void Attack(GameInput input)
     {
         string weapon = WeaponInHand();
-        if (weapon.Length == 0 || Weapons.All.All(owned => owned.Name != weapon))
+
+        // A full charge is remembered for as long as the button stays down, even into the morph ball.
+        bool held = input.IsHeld(GameAction.Attack);
+        bool beamCharged = Weapons.Selected?.Name == Arsenal.Beam && Weapons.IsCharged;
+        if (!held)
+            (_spreadCharged, _spreadHeld) = (false, 0);
+        else if (beamCharged)
+            _spreadCharged = true;
+
+        // A beam charge carried into the morph ball stays there until the ball uses it up.
+        _ballCharge = Form == Crawling && (_ballCharge || (Weapons.Selected?.Name == Arsenal.Beam && Weapons.ChargedFor > 0));
+
+        if (weapon == Arsenal.Beam && held && Weapons.Selected?.Name == Arsenal.Beam && Weapons.ChargedFor >= SpecialAttackUpdates &&
+            Selected == Amounts.PowerBombs && SpecialAttackBeam() is { } special)
+        {
+            LetLooseSpecialAttack(special);
+            return;
+        }
+
+        if (weapon == Arsenal.Bomb && _spreadCharged && Inventory.IsOn(Equipment.Bombs) && Weapons.LiveOf(Arsenal.Bomb).Count == 0)
+        {
+            // Holding down winds the throw up higher, for a while; otherwise the five bombs go at once.
+            Weapons.StepCooldown();
+            if (input.IsHeld(GameAction.Down) && _spreadHeld < BombSpreadWindUpUpdates)
+            {
+                _spreadHeld++;
+                return;
+            }
+
+            ThrowBombSpread();
+            return;
+        }
+
+        if (BallUsesUpCharge(held))
+        {
+            ForgetCharge();
+            Room.Session.Sounds.Request(Sounds.SamusStop, channel: "weapons", priority: SoundPriority.High);
+        }
+
+        // With the grapple beam chosen, or the X-ray scope with the run held, the beam's own input does not run, so its
+        // charge stands as it is, as the cartridge has it.
+        if (weapon.Length == 0)
+        {
+            Weapons.StepCooldown();
+            return;
+        }
+
+        if (Weapons.All.All(owned => owned.Name != weapon))
         {
             Weapons.StepCooldown();
             Weapons.DropCharge();
@@ -377,15 +1167,162 @@ public partial class Samus : Player
 
         Weapons.Select(weapon);
         int liveBefore = Weapons.LiveOf(weapon).Count;
-        base.Attack(input);
+        bool fullyCharged = Weapons.IsCharged;
+        if (_shotHandedNow && weapon == Arsenal.Beam && Weapons.Selected is { } beam && beam.Charges(Inventory))
+        {
+            // A handed shot makes a beam that charges let its charge go at once, before the hold is asked about: a
+            // full charge as a charged shot, anything less as a plain one, if the wait and the places allow one at
+            // all. The charge starts over either way.
+            bool full = Weapons.IsCharged;
+            Weapons.StepCooldown();
+            Weapons.DropCharge();
+            Weapons.Fire(this, beam, full);
+        }
+        else
+        {
+            base.Attack(input);
+        }
+
         bool fired = Weapons.LiveOf(weapon).Count > liveBefore;
+
+        if (fired && weapon == Arsenal.Beam)
+        {
+            // A beam fired takes back the asking again of a charge's sound.
+            _chargingSoundArmed = false;
+
+            // A hyper shot starts the hyper beam's glow of her suit, and a charged shot its flash.
+            if (Inventory.IsOn(Equipment.HyperBeam))
+                BeginShotGlow("hyper_shot_glow");
+            else if (fullyCharged)
+                BeginShotGlow("charged_shot_flash");
+        }
+
+        // The charge begins to sound a little way into it, on the weapons' channel, so that the shot's own sound
+        // takes its place; a charge that ends without a shot is hushed.
+        if (weapon == Arsenal.Beam && Weapons.ChargedFor == ChargeSoundUpdates)
+        {
+            Room.Session.Sounds.Request(Sounds.Charging, channel: "weapons", priority: SoundPriority.High);
+            _chargeSounds = true;
+        }
+        else if (_chargeSounds && Weapons.ChargedFor < ChargeSoundUpdates)
+        {
+            if (!fired)
+                Room.Session.Sounds.Request(Sounds.SamusStop, channel: "weapons", priority: SoundPriority.Essential);
+            _chargeSounds = false;
+        }
         if (fired && _autoCancel && weapon != Arsenal.Beam)
             SelectBeam();
         if (Amounts.All.Contains(Selected) && Inventory.Amount(Selected) == 0)
             SelectBeam();
     }
 
-    /// <summary>The weapon the attack uses right now: bombs in the morph ball, and otherwise what she has selected.</summary>
+    /// <summary>
+    /// The beam whose special attack she can let loose: she must carry just one of the wave, ice, spazer and plasma
+    /// beams. Null when she carries none of them or more than one.
+    /// </summary>
+    private string? SpecialAttackBeam()
+    {
+        string[] carried = [.. new[] { Equipment.WaveBeam, Equipment.IceBeam, Equipment.Spazer, Equipment.PlasmaBeam }.Where(Inventory.IsOn)];
+        return carried.Length == 1 && SpecialAttackShots.ContainsKey(carried[0]) ? carried[0] : null;
+    }
+
+    /// <summary>
+    /// Spends a power bomb on a special attack: its four lights are let loose about her. An attack with a trailing
+    /// pair lets its last two loose as that shot.
+    /// </summary>
+    private void LetLooseSpecialAttack(string beam)
+    {
+        Inventory.Spend(Amounts.PowerBombs, 1);
+        ShotType shot = ShotType.Read(Room.Content.ReadData(SpecialAttackShots[beam]));
+        ShotType trailing = SpecialAttackTrailShots.TryGetValue(beam, out string? trail) ? ShotType.Read(Room.Content.ReadData(trail)) : shot;
+        var lights = new SpecialAttack[4];
+        for (int part = 0; part < lights.Length; part++)
+        {
+            lights[part] = (part < 2 ? shot : trailing).Launch(Position, PixelVelocity.Zero, HitSide.Player, this, this) as SpecialAttack
+                ?? throw new InvalidOperationException($"The special attack of \"{beam}\" has a shot that is not a special attack's.");
+        }
+
+        for (int part = 0; part < lights.Length; part++)
+        {
+            lights[part].Begin(part, Facing == Facing.Right, lights);
+
+            // The leading pair become the trailing pair's shot as they start to fall, as the cartridge's do.
+            if (part < 2 && !ReferenceEquals(trailing, shot))
+                lights[part].FallsAs = trailing;
+            Room.Spawn(lights[part]);
+        }
+
+        if (shot.Sound.Length > 0)
+            Room.Session.Sounds.Request(shot.Sound, channel: "weapons");
+        ForgetCharge();
+        Weapons.WaitAtLeast(Weapons.Named(Arsenal.Beam).CooldownFor(Inventory, charged: true));
+        if (Inventory.Amount(Amounts.PowerBombs) == 0)
+            SelectBeam();
+    }
+
+    /// <summary>Throws the five bombs of a spread from where she is, higher the longer down was held.</summary>
+    private void ThrowBombSpread()
+    {
+        WeaponStats bomb = Weapons.Named(Arsenal.Bomb);
+        ProjectileSettings settings = bomb.ShotsFor(Inventory, charged: false)[0].Projectile;
+        if (BombSpreadFuses.Length != BombSpreadThrows.Count)
+            throw new InvalidOperationException($"A bomb spread has {BombSpreadFuses.Length} fuses and {BombSpreadThrows.Count} throws.");
+        int higher = _spreadHeld / BombSpreadUpdatesPerPixel;
+        for (int each = 0; each < BombSpreadFuses.Length; each++)
+        {
+            var thrown = Weapons.Launch(this, bomb, Position, PixelVelocity.Zero, settings with { LastsUpdates = BombSpreadFuses[each] }) as Bomb
+                ?? throw new InvalidOperationException("Samus's bomb is not a bomb.");
+            Vector2 throws = BombSpreadThrows[each];
+            thrown.Throw(new PixelVelocity(Pixels.FromNumber(throws.X), Pixels.FromNumber(throws.Y - higher)), Pixels.FromNumber(Medium.Gravity));
+        }
+
+        Weapons.WaitAtLeast(bomb.CooldownFor(Inventory, charged: false));
+        ForgetCharge();
+        Room.Session.Sounds.Request(Sounds.SamusStop, channel: "weapons", priority: SoundPriority.High);
+    }
+
+    /// <summary>
+    /// Whether the morph ball uses up the beam charge carried into it this update, as the cartridge has it: letting the
+    /// attack go does; with it held, a bomb refused for want of a fresh press does, unless she has no bombs to lay or a
+    /// power bomb of hers is still out.
+    /// </summary>
+    private bool BallUsesUpCharge(bool held)
+    {
+        if (!_ballCharge)
+            return false;
+        if (!held)
+            return true;
+        if (Selected == Amounts.PowerBombs)
+            return !Weapons.LiveOf(Arsenal.PowerBomb).Any(bomb => !bomb.HasEnded);
+        return Inventory.IsOn(Equipment.Bombs);
+    }
+
+    /// <summary>
+    /// A shinespark's windup uses up her charge; one that had begun to sound stops her sounds, at a priority that
+    /// gives way late, as the cartridge does.
+    /// </summary>
+    public void SpendChargeOnShinespark()
+    {
+        if (ChargeIsSounding)
+            Room.Session.Sounds.Request(Sounds.SamusStop, channel: "weapons", priority: SoundPriority.High);
+        ForgetCharge();
+    }
+
+    /// <summary>
+    /// Throws the beam's charge away, and everything that remembers it: a charge dropped so is never hushed later, as
+    /// the cartridge hushes only a charge let go that fires nothing.
+    /// </summary>
+    public void ForgetCharge()
+    {
+        Weapons.DropCharge();
+        (_spreadCharged, _spreadHeld, _ballCharge, _chargeSounds) = (false, 0, false, false);
+    }
+
+    /// <summary>
+    /// The weapon the attack uses right now: bombs in the morph ball, and otherwise what she has selected. The grapple
+    /// beam fires none; the X-ray scope fires the beam while the run is let go, as the cartridge's does, and none while
+    /// the run is held.
+    /// </summary>
     private string WeaponInHand()
     {
         if (Form == Crawling)
@@ -394,37 +1331,62 @@ public partial class Samus : Player
         {
             Amounts.Missiles => Arsenal.Missile,
             Amounts.SuperMissiles => Arsenal.SuperMissile,
-            Equipment.GrappleBeam or Equipment.XrayScope => "",
+            Equipment.GrappleBeam => "",
+            Equipment.XrayScope => Input.IsHeld(Actions.Run) ? "" : Arsenal.Beam,
             _ => Arsenal.Beam,
         };
     }
 
     /// <summary>
     /// Handles the item actions: cancel selects the beam alone; select moves on to the next thing she can use. An item
-    /// chosen while cancel is held is put away again once it has been used.
+    /// chosen while cancel is held is put away again once it has been used. The X-ray scope leaves her the choice, as
+    /// the cartridge's HUD goes on taking it while the X-ray holds time still. Either press forgets the charge, even one
+    /// that leaves the choice as it was, unless it lands on the grapple beam while the line is out.
     /// </summary>
     private void ChooseItem()
     {
-        if (!State.InControl)
+        // Only being in another's hands stops the choice. A state that merely takes her pose out of her control (a
+        // knockback, a shinespark, a crystal flash, the scope, a boss's grip) still lets her choose.
+        if (State.InAnothersHands)
             return;
         if (Input.WasPressed(Actions.ItemCancel))
         {
             SelectBeam();
+        }
+        else if (Input.WasPressed(Actions.ItemSelect))
+        {
+            string[] ring = ["", Amounts.Missiles, Amounts.SuperMissiles, Amounts.PowerBombs, Equipment.GrappleBeam, Equipment.XrayScope];
+            int at = Array.IndexOf(ring, Selected);
+            do
+            {
+                at = (at + 1) % ring.Length;
+            }
+            while (!CanSelect(ring[at]));
+            Selected = ring[at];
+            _autoCancel = Selected.Length > 0 && Input.IsHeld(Actions.ItemCancel);
+        }
+        else
+        {
             return;
         }
 
-        if (!Input.WasPressed(Actions.ItemSelect))
+        // As the cartridge's HUD does, the charge is dropped with no sound, and with it the marks of a charge that a bomb
+        // spread and the morph ball read: its sound is not hushed now or later.
+        if (Selected != Equipment.GrappleBeam || Grapple is not { IsOut: true })
+            ForgetCharge();
+    }
+
+    /// <summary>
+    /// Sounds a change of what she has selected as the HUD comes to show it, however it came about, as the cartridge's
+    /// HUD does: silently in a spin or a wall jump, with the grapple beam out, or while the X-ray holds time still.
+    /// </summary>
+    private void ShowSelection()
+    {
+        if (Selected == _selectedShown)
             return;
-        string[] ring = ["", Amounts.Missiles, Amounts.SuperMissiles, Amounts.PowerBombs, Equipment.GrappleBeam, Equipment.XrayScope];
-        int at = Array.IndexOf(ring, Selected);
-        do
-        {
-            at = (at + 1) % ring.Length;
-        }
-        while (!CanSelect(ring[at]));
-        Selected = ring[at];
-        _autoCancel = Selected.Length > 0 && Input.IsHeld(Actions.ItemCancel);
-        Room.Session.Sounds.Request(Sounds.ItemSelect, channel: "hud");
+        _selectedShown = Selected;
+        if (State is not (SpinJumpingState or WallJumpingState or XrayState) && Grapple is not { IsOut: true })
+            Room.Session.Sounds.Request(Sounds.ItemSelect, channel: "hud");
     }
 
     /// <summary>Whether she can select something: ammunition she has some of, or equipment that is switched on.</summary>
@@ -437,8 +1399,26 @@ public partial class Samus : Player
     /// <summary>A hit's damage, lessened by her suit: the Gravity suit's share when it is on, else the Varia suit's.</summary>
     protected override int DamageFrom(Hit hit) => hit.Damage / SuitDivisor;
 
-    /// <inheritdoc/>
-    protected override int OngoingDamageTaken(int hundredths) => hundredths / SuitDivisor;
+    /// <summary>The part of one energy she holds beyond her whole energy, which ongoing damage is taken from first.</summary>
+    private readonly Compatibility.EnergyFraction _energyFraction = new();
+
+    /// <summary>Her suit divides ongoing damage, and it comes off the part of an energy she holds, a whole energy borrowed at once.</summary>
+    protected override int OngoingPointsTaken(int hundredths) =>
+        _energyFraction.Take(hundredths, SuitDivisor, Inventory.Amount(Inventory.Energy));
+
+    /// <summary>
+    /// Each thing of the room that burns her asks for the sound of her energy counting down, on the clock's cadence,
+    /// while she has energy enough: its heat at the usual priority, and a liquid at the one that gives way sooner. In
+    /// a liquid that burns in a heated room both ask, as on the cartridge.
+    /// </summary>
+    protected override void OnRoomDamage(string source)
+    {
+        if (RoomDamageSound.Length > 0 && RoomDamageSoundEvery > 0 && Room.Session.Clock.Updates % RoomDamageSoundEvery == 0
+            && Inventory.Amount(Inventory.Energy) >= RoomDamageSoundLeastEnergy)
+        {
+            Room.Session.Sounds.Request(RoomDamageSound, channel: "samus", priority: source == HeatName ? SoundPriority.Normal : SoundPriority.Low);
+        }
+    }
 
     /// <summary>What her suit divides damage by.</summary>
     private int SuitDivisor =>
@@ -454,23 +1434,56 @@ public partial class Samus : Player
         return true;
     }
 
+    /// <summary>
+    /// Her body's blow on an enemy asks for the contact's sound, only when no sound of the enemies' waits, on every
+    /// blow that harms; and being her attack on it, it ends whatever invincibility a hurt had left her, as the
+    /// cartridge's does. A charged spin's touch on an enemy spends its charge whether or not it harmed.
+    /// </summary>
+    protected override void OnBodyPowerLanded(BodyPower power, IHittable target, HitResult result)
+    {
+        if (target is not Enemy || result == HitResult.Ignored)
+            return;
+        if (power.Name == HitKinds.ChargedSpin)
+            Weapons.DropCharge();
+        if (result is not (HitResult.Hurt or HitResult.Destroyed))
+            return;
+        Room.Session.Sounds.Request(Sounds.EnemyContactKill, channel: "enemies", priority: SoundPriority.WhenIdle);
+        BeInvincibleFor(0);
+    }
+
     /// <inheritdoc/>
     protected override void OnHurt(Hit hit, Facing from)
     {
-        Room.Session.Sounds.Request(Sounds.SamusHurt, channel: "samus");
-        Weapons.DropCharge();
+        // A hurt keeps her charge, as the cartridge's does: a knockback neither counts it on nor lets it go. Her hurt
+        // is heard from the hurt's flash, on its second count.
+
+        // A new hurt's knockback takes the place of whatever was left of the last.
+        _knockbackCarried = Countdown.Over;
         if (State is RefillingFromReservesState)
             return;
-        base.OnHurt(hit, from);
+        // A state that holds a knockback off still has it waiting: it begins once she is out of that state, if its
+        // time has not run out by then.
+        bool takesKnockback = State.InControl || State.HoldsOffInterruptions;
+        if (!hit.Carries(HitKind.Hazard))
+        {
+            if (takesKnockback)
+                KnockBack(from);
+            return;
+        }
+
+        // A spike's hurt has its own lengths.
+        BeInvincibleFor(HazardInvincibleUpdates);
+        if (takesKnockback)
+            KnockBack(from, HazardKnockbackUpdates);
     }
 
     /// <inheritdoc/>
     protected override void OnMomentumBegan()
     {
-        if (!Inventory.IsOn(Equipment.SpeedBooster) || BoostStageUpdates.Length == 0)
+        if (!Inventory.IsOn(Equipment.SpeedBooster) || BoostStrideCounts.Length == 0)
             return;
         _boostStage = 0;
-        _boostStageLeft = Countdown.Of(BoostStageUpdates[0]);
+        _stridesLeft = BoostStrideCounts[0];
     }
 
     /// <inheritdoc/>
@@ -488,51 +1501,264 @@ public partial class Samus : Player
         return speed + Pixels.FromNumber(medium.Gravity);
     }
 
-    /// <summary>A jump's launch speed, raised by half her dash speed while the speed booster is switched on.</summary>
+    /// <summary>
+    /// A jump's launch speed, raised by her dash while the speed booster is switched on. As in the original, half the
+    /// dash's whole pixels, an odd one dropped, are added to the jump's whole pixels, and the dash's fraction to the
+    /// jump's fraction, with nothing carried from the one sum to the other.
+    /// </summary>
     public override Pixels LaunchSpeed(bool offWall)
     {
         Pixels speed = base.LaunchSpeed(offWall);
-        return Inventory.IsOn(Equipment.SpeedBooster) ? speed + DashSpeed.Share(1, 2) : speed;
+        if (!Inventory.IsOn(Equipment.SpeedBooster))
+            return speed;
+        return Pixels.FromParts(speed.Whole + DashSpeed.Whole / 2, (speed.Fraction + DashSpeed.Fraction) % Pixels.FractionsPerPixel);
+    }
+
+    private readonly Compatibility.ShotInheritance _shotInheritance = new();
+
+    /// <summary>Whether this update's change of pose handed a shot to the next update's firing, and whether the last one's did.</summary>
+    private bool _shotHanded, _shotHandedNow;
+
+    /// <inheritdoc/>
+    protected override void OnBodyMoved(bool across, Pixels asked, Pixels moved) => _shotInheritance.Record(across, asked, moved);
+
+    /// <summary>A shot of hers inherits of her movement what the cartridge's does, whichever way it is fired.</summary>
+    public override PixelVelocity ShotVelocity(WeaponStats weapon, PixelVelocity own, int across, int down)
+    {
+        Pixels along = across != 0 ? own.X.Abs() : own.Y.Abs();
+        return _shotInheritance.Launch(across, down, along, Room.Session.Camera.Speed.Y);
+    }
+
+    /// <summary>
+    /// Her step down was stopped over <paramref name="under"/>, the row of pixels beneath her feet: when what stopped
+    /// it first is the blocks an elevator rests on, she has stood at its door, which the elevator hears of on its
+    /// next turn. Her blocks are tried from the left on an even update and from the right on an odd one.
+    /// </summary>
+    public void NoteElevatorStand(PixelRect under)
+    {
+        bool fromLeft = Room.Session.Clock.Updates % 2 == 0;
+        if (Room.Objects.OfType<Elevator>().Any(elevator => elevator.IsStoodOn(under, fromLeft)))
+            ElevatorJourney.Of(Room.Session).NoteStand();
+    }
+
+    /// <summary>
+    /// Lets a bubble out, on the clock's cadence, while her mouth is under water and no bubble holds it off: the bubble
+    /// rises from by her head, and a number is drawn for which of its two sounds is heard. In a room with no water her
+    /// mouth is under unless it is above the room, as the cartridge reads the water's line there.
+    /// </summary>
+    private void Breathe()
+    {
+        int top = Head.Y.Whole, mouth = top - BreathMouthAboveTop;
+        bool under = Room.Liquid is { } liquid && liquid.Type.Name == WaterName ? mouth >= liquid.Surface.Whole : mouth >= -1;
+        if (!under || Room.Session.Clock.Updates % BreathBubbleEvery != 0 || _bubbleWait.IsRunning)
+            return;
+        if (BreathBubbleEffect.Length > 0)
+            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(BreathBubbleEffect)), PixelPosition.FromWhole(Position.X.Whole, top + BreathBubbleBelowTop)));
+        _bubbleWait = Countdown.Of(BreathBubbleHoldUpdates);
+        string sound = Room.Session.Random.Draw().Part(0, 1) == 1 ? BreathLowSound : BreathHighSound;
+        if (sound.Length > 0)
+            Room.Session.Sounds.Request(sound, channel: "samus");
     }
 
     /// <inheritdoc/>
     protected override void AfterState()
     {
-        StepBoost();
-        if (Power(HitKinds.SpeedBoost) is { } boost && IsBoosting && State is not ShinesparkState)
-            boost.IsActive = true;
+        (_atRestForScopeBefore, _atRestForScope) =
+            (_atRestForScope, State is StandingState or RunningState or CrouchingState or WallStoppedState);
+
+        // Having moved upright and settled, on the ground, she stands on whatever is under her feet.
+        if (MovedAs is StandingState { MovedSettling: false } && IsOnGround)
+            NoteElevatorStand(new PixelRect(BodyRect.Left, BodyRect.Bottom, BodyRect.Width, 1));
+
+        // Lava ends a run the speed booster has begun to boost, and the dash with it, whatever suit she wears.
+        if (_boostStage >= 0 && Room.Liquid is { } liquid && liquid.Type.Name == LavaName && FeetAreInLiquid)
+            LoseMomentum();
+
+        // Her breath: with her feet in water, and on the update they leave it for the air, a bubble may rise.
+        bool feetInLiquid = Room.Liquid is not null && FeetAreInLiquid;
+        if (feetInLiquid ? Room.Liquid!.Type.Name == WaterName : _liquidLastEntered == WaterName)
+            Breathe();
+        _bubbleWait = _bubbleWait.Stepped();
+        _liquidLastEntered = Room.Liquid is { } around && FeetAreInLiquid ? around.Type.Name : null;
+        if (_ranFromStart && State is RunningState)
+            StepStride();
         WarnOfLowEnergy();
         Grapple?.Step(this);
-        GetNodeOrNull<SamusVisual>("Visual")?.Show(this);
-    }
-
-    /// <summary>Moves the speed booster's stages on while she dashes with it switched on.</summary>
-    private void StepBoost()
-    {
-        if (_boostStage < 0 || IsBoosting || State is not RunningState || !HasMomentum || !DashIsHeld)
-            return;
-        _boostStageLeft = _boostStageLeft.Stepped();
-        if (_boostStageLeft.IsRunning)
-            return;
-        _boostStage++;
-        if (IsBoosting)
-            Room.Session.Sounds.Request(Sounds.SpeedBooster, channel: "samus");
-        else
-            _boostStageLeft = Countdown.Of(BoostStageUpdates[_boostStage]);
-    }
-
-    /// <summary>Sounds the warning every so often while her energy is low.</summary>
-    private void WarnOfLowEnergy()
-    {
-        if (Inventory.Amount(Amounts.Energy) > LowEnergy || State is DyingState)
+        ShowSelection();
+        if (_knockbackCarried.IsRunning)
         {
-            _lowEnergySoundWait = 0;
+            _knockbackCarried = _knockbackCarried.Stepped();
+            if (_knockbackCarried.IsOver)
+                FallFromRest();
+        }
+
+        // Her spin and her stored shine are counted on, and then what colours her is chosen, just before she is shown.
+        CountSpin();
+        CountStoredShine();
+        StepColours();
+        _crystalFlashColouring = _crystalFlashColouring switch
+        {
+            CrystalFlashColouring.EndingNext => CrystalFlashColouring.Ending,
+            CrystalFlashColouring.Ending => CrystalFlashColouring.None,
+            _ => _crystalFlashColouring,
+        };
+        KeepRunningArm();
+        GetNodeOrNull<SamusVisual>("Visual")?.Show(this);
+
+        // Once she is dying the cartridge no longer shows her the usual way, so nothing is looked at after she is shown,
+        // and a spin or a boost her death ends asks for no stop.
+        if (State is not DyingState)
+        {
+            LookAfterShown();
+            StopEndedSounds();
+        }
+    }
+
+    /// <summary>
+    /// As the cartridge does once she has been shown: on the update her boost ends the speed booster's sound is
+    /// stopped, and on the update a spin or a wall jump ends the spin's is. Quicksand that stops her momentum forgets
+    /// the boost's sound without stopping it.
+    /// </summary>
+    private void StopEndedSounds()
+    {
+        if (Room.Terrain.BlocksIn(BodyRect).Any(block => block.Type.Contact == BlockContact.PullsDown && block.Type.StopsMomentum))
+            _boostSounding = false;
+        if (_boostSounding && !IsBoosting)
+        {
+            _boostSounding = false;
+            Room.Session.Sounds.Request(Sounds.SpeedBoosterStop, channel: "samus", priority: SoundPriority.Essential);
+        }
+
+        if (_spunAtStart && State is not (SpinJumpingState or WallJumpingState))
+        {
+            Room.Session.Sounds.Request(Sounds.SpinJumpStop, channel: "samus", priority: SoundPriority.Essential);
+
+            // A charge that had begun to sound is asked for again at the next look after she is shown, if the attack
+            // is held now and still held then.
+            if (ChargeIsSounding && Input.IsHeld(GameAction.Attack))
+                _chargingSoundArmed = true;
+        }
+    }
+
+    /// <summary>
+    /// Moves her running stride on by one update. The speed booster's boost is counted in strides: each one completed
+    /// with momentum and the dash held counts one off the stage she is at, and with none left the stage is done. How
+    /// long each picture of the stride lasts depends on what carries her, so the stages come quicker as they go.
+    /// </summary>
+    private void StepStride()
+    {
+        if (RunStrideUpdates.Length == 0 || --_strideLeft > 0)
+            return;
+        _strideAt++;
+        if (_strideAt < RunStrideUpdates.Length)
+        {
+            _strideLeft = StridePictureUpdates(_strideAt);
             return;
         }
 
-        if (_lowEnergySoundWait == 0)
-            Room.Session.Sounds.Request(Sounds.LowEnergy, channel: "warning");
-        _lowEnergySoundWait = (_lowEnergySoundWait + 1) % Math.Max(1, LowEnergySoundEvery);
+        // The stride is complete, and begins again.
+        _strideAt = 0;
+        bool dashing = HasMomentum && DashIsHeld;
+        if (!dashing)
+        {
+            _strideLeft = RunStrideUpdates[0];
+            return;
+        }
+
+        if (_boostStage < 0)
+        {
+            _strideLeft = DashStrideUpdates[0];
+            return;
+        }
+
+        if (_stridesLeft > 0)
+            _stridesLeft--;
+        if (_stridesLeft > 0)
+        {
+            _strideLeft = RunStrideUpdates[0];
+            return;
+        }
+
+        // The stage is done. Reaching the last, she is boosting, and the stride starts again at the first stage's
+        // pace, as the cartridge has it when nothing else is sounding.
+        int pace = _boostStage;
+        if (!IsBoosting)
+        {
+            _boostStage++;
+            pace = _boostStage;
+            if (IsBoosting)
+            {
+                Room.Session.Sounds.Request(Sounds.SpeedBooster, channel: "samus");
+                _boostSounding = true;
+                pace = 0;
+            }
+        }
+
+        _stridesLeft = BoostStrideCounts[pace];
+        _strideLeft = BoostStrideUpdates[pace * RunStrideUpdates.Length];
+    }
+
+    /// <summary>How many updates a picture of her stride lasts now: by her dash and the boost's stage while she has momentum, and otherwise its own length.</summary>
+    private int StridePictureUpdates(int picture)
+    {
+        if (!HasMomentum)
+            return RunStrideUpdates[picture];
+        return Inventory.IsOn(Equipment.SpeedBooster)
+            ? BoostStrideUpdates[BoostStage * RunStrideUpdates.Length + picture]
+            : DashStrideUpdates[picture];
+    }
+
+    /// <summary>Starts the warning as her energy falls low and stops it as her energy recovers. The warning goes on by itself in between.</summary>
+    private void WarnOfLowEnergy()
+    {
+        bool low = Inventory.Amount(Amounts.Energy) <= LowEnergy && State is not DyingState;
+        if (low == _warningOfLowEnergy)
+            return;
+        _warningOfLowEnergy = low;
+        Room.Session.Sounds.Request(low ? Sounds.LowEnergy : Sounds.RoomStop, channel: "warning");
+    }
+
+    /// <summary>Whether she runs with her arm held out: the attack was held in a run aiming level, and the run has aimed level since.</summary>
+    private bool _runsArmOut;
+
+    /// <summary>The whole pixels an update a plain fall must reach for its fast-fall pictures to be shown.</summary>
+    [Export, DataValue("fast_fall_look_speed")]
+    public int FastFallLookSpeed { get; set; } = 5;
+
+    /// <summary>Whether a plain fall has reached that speed, and has been a plain fall since.</summary>
+    private bool _fallsFast;
+
+    /// <summary>
+    /// The name of how she holds her weapon, for her looks and the heights her shots leave from: her aim's, or,
+    /// aiming level, how her arm is held where that has pictures of its own. In a jump steering the way she faces it
+    /// is "moving"; in a jump or a fall with the attack held, or once it has been held in a run, "arm_out"; in a
+    /// plain fall that has reached its fast-fall speed, "fast". Seized, it is the grab's own.
+    /// </summary>
+    internal string HoldName => State is GrabbedState grabbed
+        ? grabbed.Hold
+        : Aim != Aim.Forward
+            ? AimName(Aim)
+            : State switch
+            {
+                JumpingState { Arm: AirArm.Forward } => "moving",
+                JumpingState { Arm: AirArm.Out } or FallingState { Arm: AirArm.Out } => "arm_out",
+                FallingState when _fallsFast => "fast",
+                RunningState when _runsArmOut => "arm_out",
+                _ => AimName(Aim),
+            };
+
+    /// <summary>
+    /// Keeps whether she runs with her arm held out, as the cartridge's running poses do: the attack held with her
+    /// aim level takes the pose up, and it is kept, whether or not the attack is still held, until the run ends or
+    /// aims another way.
+    /// </summary>
+    private void KeepRunningArm()
+    {
+        _runsArmOut = State is RunningState && Aim == Aim.Forward && (_runsArmOut || Input.IsHeld(GameAction.Attack));
+
+        // A plain fall, her arm at rest and her aim level, takes up its fast-fall pictures once it falls fast enough
+        // and keeps them while it stays a plain fall, as the cartridge's fall does once its animation has got there.
+        _fallsFast = State is FallingState { Arm: AirArm.AtRest } && Aim == Aim.Forward && (_fallsFast || Velocity.Y.Whole >= FastFallLookSpeed);
     }
 
     /// <summary>The name an aim has in her data file.</summary>

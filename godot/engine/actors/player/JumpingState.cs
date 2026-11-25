@@ -1,52 +1,218 @@
-using Engine.Actors.Components;
 using Engine.Input;
 using Engine.Shared;
 
 namespace Engine.Actors;
 
-/// <summary>Rising in a jump. Letting go of the jump early cuts it short; at its top the player starts to fall.</summary>
+/// <summary>
+/// A jump, from its start until the player lands: it keeps the jump's own move values through its rise and its fall.
+/// A jump from the ground may first gather itself, moving nothing. Letting go of the jump while rising cuts the rise
+/// short; steering against the way the player faces turns them in the air.
+/// </summary>
+/// <remarks>
+/// A jump holds a stance from its start. A jump from the ground starts in the stance of the aim the player has as it
+/// begins, their arm at rest, and holds it for as long as it gathers itself, the input asked nothing; as the gathering
+/// ends the game's player is told (<see cref="Player.JumpGathered"/>). A jump that carries on from something else
+/// starts in the stance it is given, or failing that the one the input asks for as it begins. A change of stance takes
+/// effect when the body can take the form of the new one, and the jump then says so for that update
+/// (<see cref="TookUpStance"/>).
+/// </remarks>
 public sealed class JumpingState : PlayerState
 {
-    /// <summary>Whether the jump keeps the upward speed the player already has, as a wall jump's does.</summary>
+    /// <summary>Whether the jump keeps the upward speed the player already has, as one carried on from a wall jump does.</summary>
     private readonly bool _keepsSpeed;
+
+    /// <summary>The updates left in which a jump from the ground gathers itself, and whether the gathering ended on this update.</summary>
+    private Countdown _gathering;
+    private bool _gathered;
+
+    /// <summary>Whether the player had any speed of their own across as this update's input was asked.</summary>
+    private bool _hadSpeed;
+
+    /// <summary>The stance the player holds in this jump, once it has one, and the one this update's input asks for.</summary>
+    private AirStance? _stance;
+    private AirStance _stanceAsked;
 
     /// <summary>A jump from the ground.</summary>
     public JumpingState()
     {
     }
 
-    /// <summary>A jump that carries on with the upward speed the player already has.</summary>
+    /// <summary>A jump that carries on with the upward speed the player already has, in the stance the input asks for as it begins.</summary>
     public JumpingState(bool keepsSpeed) => _keepsSpeed = keepsSpeed;
+
+    /// <summary>A jump that carries on with the upward speed the player already has, in <paramref name="stance"/>.</summary>
+    public JumpingState(AirStance stance)
+    {
+        _keepsSpeed = true;
+        _stance = stance;
+    }
+
+    /// <summary>Whether this is a jump from the ground.</summary>
+    public bool FromGround => !_keepsSpeed;
+
+    /// <summary>The stance the player holds in this jump.</summary>
+    /// <exception cref="InvalidOperationException">The jump was given no stance and has not begun.</exception>
+    public AirStance Stance => _stance ?? throw new InvalidOperationException("The jump has no stance before it begins.");
+
+    /// <summary>How the arm is held in the stance the jump is in: at rest before it has one.</summary>
+    public AirArm Arm => _stance?.Arm ?? AirArm.AtRest;
+
+    /// <summary>Whether the player took up another stance within the jump on this update.</summary>
+    public bool TookUpStance { get; private set; }
+
+    /// <summary>
+    /// A jump from the ground is entered in the jump's full form; one that carries on, in the form of the aim its
+    /// stance has, or the player's own aim when it was given no stance.
+    /// </summary>
+    public override FormAsked? EntersIn(Player owner)
+    {
+        if (!_keepsSpeed)
+            return new FormAsked(owner.FormOr(Player.Jumping), AroundMiddle: true);
+        Aim aim = _stance is { } given ? given.Aim : owner.Aim;
+        string form = aim == Aim.Down && owner.Forms.ContainsKey(Player.AimingDown) ? Player.AimingDown : owner.FormOr(Player.Jumping);
+        return new FormAsked(form, AroundMiddle: true);
+    }
 
     /// <inheritdoc/>
     public override void Enter(Player owner)
     {
-        owner.TrySetForm(owner.FormOr(Player.Jumping), aroundMiddle: true);
-        if (!_keepsSpeed)
-            owner.Velocity = owner.Velocity.WithY(-owner.LaunchSpeed(offWall: false));
+        if (_keepsSpeed)
+        {
+            if (_stance is { } given)
+                owner.Aim = given.Aim;
+            else
+                _stance = AirStance.Of(owner, forwardCounts: true);
+            _stanceAsked = Stance;
+            owner.SteerAfresh();
+            return;
+        }
+
+        _stance = new AirStance(owner.Aim);
+        _stanceAsked = Stance;
+        owner.Rise(owner.LaunchSpeed(offWall: false));
+        _gathering = Countdown.Of(owner.InMedium("jump_start_updates", owner.JumpStartUpdates));
     }
 
     /// <inheritdoc/>
-    public override State<Player> Step(Player owner)
+    public override PlayerState? Asked(Player owner)
     {
+        TookUpStance = false;
+        _hadSpeed = !owner.Velocity.X.IsZero;
+
+        // A jump that is gathering itself listens to nothing: it holds the stance it began in.
+        if (_gathering.IsRunning)
+        {
+            _stanceAsked = Stance;
+            return this;
+        }
+
         owner.AimFromInput();
+        _stanceAsked = Stance.Kept(AirStance.Of(owner, forwardCounts: true));
+        if (AirTurningState.IsAskedFor(owner))
+            return new AirTurningState(fromJump: true);
+        return AirStance.AsksNothing(owner, jumpCounts: true) ? null : this;
+    }
+
+    /// <inheritdoc/>
+    public override PlayerState? Move(Player owner)
+    {
         if (owner.WallJumpFromAnyJump && WallJumpingState.CanStart(owner))
             return new WallJumpingState();
 
-        CutShort(owner);
         owner.StepDash(building: false);
-        owner.Steer(owner.Moves(JumpingMoves));
-        owner.MoveAcross();
-        owner.MoveDown();
-        owner.Fall();
-        return owner.Velocity.Y.IsNegative ? this : new FallingState();
+        if (_gathering.IsRunning)
+        {
+            // Gathering, the player moves nothing of their own: a dash still carries them, and nothing else.
+            owner.Steering = Steering.Steered;
+            owner.MoveAcross(byDashAlone: true);
+            _gathering = _gathering.Stepped();
+            if (_gathering.IsOver)
+            {
+                owner.SteerAfresh();
+                _gathered = true;
+            }
+
+            return null;
+        }
+
+        CutShort(owner);
+        owner.SteerAndMoveInAir(owner.Moves(JumpingMoves));
+        return AirStance.FallAndLand(owner, this);
     }
 
-    /// <summary>Cuts a rising jump to the cut speed once the jump action is no longer held.</summary>
+    /// <summary>As the gathering ends the game's player is told, and may be in another state instead of rising.</summary>
+    public override PlayerState? Ended(Player owner)
+    {
+        if (!_gathered)
+            return null;
+        _gathered = false;
+        return owner.AfterGathering(this);
+    }
+
+    /// <summary>
+    /// The body takes the form of the stance asked for, where it fits; a new stance is taken up only when it does, and
+    /// sets the steering afresh. Where it does not fit the aim goes back to the stance's own.
+    /// </summary>
+    public override void CarriedOn(Player owner)
+    {
+        bool fits = owner.TrySetForm(AirStance.FormFor(owner, Player.Jumping), aroundMiddle: true);
+        if (!fits)
+        {
+            // With no room for the form of the stance asked for, the player keeps the stance they have, and its aim.
+            owner.Aim = Stance.Aim;
+            return;
+        }
+
+        if (_stanceAsked == Stance)
+            return;
+        owner.SteerAfresh();
+        _stance = _stanceAsked;
+        TookUpStance = true;
+    }
+
+    /// <summary>
+    /// With nothing at all held, a jumper who has speed across becomes unsteered: the dash is added into that speed
+    /// and lost, and the momentum ends. One with no speed is steered. A jump aiming up, or diagonally either way,
+    /// lets its aim go for the stance of steering the way the player faces, so that the same aim asked again is a
+    /// stance taken up anew; one aiming straight down, or with the arm held out, stays as it is.
+    /// </summary>
+    public override PlayerState? Unasked(Player owner)
+    {
+        if (_stance is { Aim: Aim.Up or Aim.DiagonalUp or Aim.DiagonalDown })
+        {
+            owner.Aim = Aim.Forward;
+            _stance = new AirStance(Aim.Forward, AirArm.Forward);
+            owner.TrySetForm(AirStance.FormFor(owner, Player.Jumping), aroundMiddle: true);
+        }
+
+        if (_hadSpeed && !owner.Velocity.X.IsZero)
+        {
+            owner.FoldDash();
+            owner.Steering = Steering.Unsteered;
+        }
+        else
+        {
+            owner.Steering = Steering.Steered;
+        }
+
+        owner.EndMomentum();
+        return null;
+    }
+
+    /// <summary>
+    /// Ends a rise at its top, the update after gravity has slowed it past rest, and cuts a rising jump short once the
+    /// jump action is no longer held: to the cut speed, or, where that is none, to a fall from rest.
+    /// </summary>
     public static void CutShort(Player owner)
     {
+        if (!owner.IsRising)
+            return;
+        if (owner.TurnAtTop() || owner.Input.IsHeld(GameAction.Jump))
+            return;
         Pixels cut = -Pixels.FromNumber(owner.JumpCutSpeed);
-        if (!owner.Input.IsHeld(GameAction.Jump) && owner.Velocity.Y < cut)
+        if (cut.IsZero)
+            owner.FallFromRest();
+        else if (owner.Velocity.Y < cut)
             owner.Velocity = owner.Velocity.WithY(cut);
     }
 }

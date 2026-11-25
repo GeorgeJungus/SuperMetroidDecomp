@@ -1,13 +1,16 @@
 using Engine.Actors;
-using Engine.Actors.Components;
 using Engine.Collision;
 using Engine.Shared;
 
 namespace Game;
 
 /// <summary>
-/// A bomb jump: one of her own bombs going off beneath the morph ball throws it upward, and to one side when the bomb
-/// was off to the other. The ball rises and comes back down out of her control, and then is hers again.
+/// A bomb jump: one of her own bombs going off against her throws her upward, and to one side when the bomb was off
+/// to the other. The morph ball is thrown as it is; upright, she is thrown in the pose of a jump with her arm level,
+/// facing as she did. Its first update only sets the rise. Then she rises out of her control: thrown to a side she
+/// takes up whatever speed across she had and gains by the throw's own move values; a wall stops that speed and not
+/// the rise. The throw is over at the top of the rise, the update after gravity has slowed it past rest, or at a
+/// ceiling, and she is her own again: the ball, or in the jump she was thrown in.
 /// </summary>
 public sealed class BombJumpingState : PlayerState, ISamusLook
 {
@@ -20,36 +23,61 @@ public sealed class BombJumpingState : PlayerState, ISamusLook
     /// <summary>The way the ball is thrown across: -1 left, 1 right, 0 straight up.</summary>
     private readonly int _across;
 
-    /// <summary>A bomb jump throwing the ball the given way across.</summary>
-    public BombJumpingState(int across) => _across = Math.Sign(across);
+    /// <summary>Whether the throw has yet to set the ball rising.</summary>
+    private bool _starting = true;
+
+    /// <summary>A bomb jump throwing her the given way across: the ball, or upright.</summary>
+    public BombJumpingState(int across, bool upright = false) => (_across, Upright) = (Math.Sign(across), upright);
+
+    /// <summary>Whether she is thrown upright, in a jump's pose, and not as the ball.</summary>
+    public bool Upright { get; }
 
     /// <inheritdoc/>
-    public string Look => "morph_ball";
+    public string Look => Upright ? "jumping" : "morph_ball";
 
     /// <inheritdoc/>
     public override void Enter(Player owner)
     {
-        owner.LoseMomentum();
-        owner.Velocity = new PixelVelocity(Pixels.Zero, -owner.Medium.Speed(Speed));
+        if (!Upright)
+            return;
+        owner.Aim = Aim.Forward;
+        owner.TrySetForm(owner.FormOr(Player.Jumping), aroundMiddle: true);
     }
 
+    /// <summary>What she is once the throw is over: the ball, or the jump she was thrown in, falling.</summary>
+    private PlayerState Thrown() => Upright ? new JumpingState(keepsSpeed: true) : new CrawlingState();
+
     /// <inheritdoc/>
-    public override State<Player> Step(Player owner)
+    public override PlayerState? Move(Player owner)
     {
-        if (_across != 0)
+        if (_starting)
         {
-            MoveValues moves = owner.Moves(Moves);
-            Pixels faster = owner.Velocity.X.Abs() + moves.Gain;
-            owner.Velocity = owner.Velocity.WithX((faster > moves.Top ? moves.Top : faster) * _across);
+            // The start sets the rise and moves the ball nowhere.
+            owner.Rise(owner.Medium.Speed(Speed));
+            _starting = false;
+            return null;
         }
 
-        bool stoppedAcross = owner.MoveAcross().Blocked;
-        bool rising = owner.Velocity.Y.IsNegative;
-        MoveResult down = owner.MoveDown();
-        owner.Fall();
-        // The throw is over at the top of its rise, or as soon as anything stops it.
-        if (!rising || down.Blocked || stoppedAcross)
-            return new CrawlingState();
-        return this;
+        if (_across != 0)
+        {
+            Facing toward = _across > 0 ? Facing.Right : Facing.Left;
+            owner.Steer(owner.Moves(Moves));
+            owner.Velocity = owner.Velocity.WithX(toward.Toward(owner.Velocity.X.Abs()));
+            owner.MoveAcross();
+        }
+
+        // At the top the rise becomes a fall from rest and the throw is over before the ball moves; thrown to a side,
+        // it goes on unsteered.
+        if (owner.TurnAtTop())
+        {
+            if (_across != 0)
+                owner.Steering = Steering.Unsteered;
+            return Thrown();
+        }
+
+        if (!owner.IsRising)
+            return Thrown();
+        MoveResult up = owner.MoveDownUnderGravity();
+        return up.Blocked ? Thrown() : null;
     }
 }

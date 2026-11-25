@@ -70,7 +70,8 @@ public partial class Evir : Enemy
         _spit = scene.Instantiate<EvirSpit>();
         _spit.Holder = this;
         _spit.Position = Grip;
-        Room.Spawn(_spit);
+        if (!Room.Spawn(_spit))
+            _spit = null;
     }
 
     /// <inheritdoc/>
@@ -92,7 +93,7 @@ public partial class Evir : Enemy
             return;
         _arms.Step();
         arms.Position = new Vector2(Facing == Facing.Left ? -ArmsAcross : ArmsAcross, ArmsDown);
-        arms.Show(_arms.Current.Picture);
+        arms.Show(_arms.Current);
     }
 
     /// <inheritdoc/>

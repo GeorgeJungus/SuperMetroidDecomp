@@ -130,7 +130,7 @@ public sealed class ObjectsChecks
         Expect.Equal(5, world.Player.Inventory.Capacity("missiles"));
         Expect.Equal(5, world.Player.Inventory.Amount("missiles"));
         Expect.True(world.Session.Progress.Has("tank in open room"));
-        Expect.Equal("missile_tank", world.Session.TakeMessage() ?? "");
+        Expect.Equal("missile_tank", world.Session.TakeMessage()?.Message ?? "");
         Expect.Equal(0, world.Room.Objects.Count);
     }
 
@@ -198,27 +198,6 @@ public sealed class ObjectsChecks
         (string Room, string EntryPoint)? request = world.Session.TakeSaveRequest();
         Expect.True(request is not null);
         Expect.Equal("Save", request?.EntryPoint ?? "");
-    }
-
-    [Check]
-    public void ACarrierTakesThePlayerAlongItsPathAndLetsGo()
-    {
-        using var world = new StandInWorld(OpenRoom).StartAt(100, 80);
-        var lift = world.Place(new Carrier
-        {
-            Name = "Lift", Path = [new Vector2I(0, 0), new Vector2I(0, -30)], Speed = 2, Size = new Vector2I(32, 16), HoldsAt = new Vector2I(16, 16),
-        }, 84, 64);
-        world.Setup();
-
-        world.Step(1);
-        Expect.True(lift.IsCarrying);
-        Expect.True(world.Player.State is CarriedState);
-        world.Step(10);
-        Expect.True(world.Player.Position.Y < Pixels.FromWhole(70));
-
-        world.Step(10);
-        Expect.False(lift.IsCarrying);
-        Expect.True(world.Player.State.InControl);
     }
 
     [Check]

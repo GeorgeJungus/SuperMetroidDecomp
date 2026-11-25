@@ -1,5 +1,6 @@
 using Engine.Content;
 using Engine.Shared;
+using Engine.World;
 
 namespace Engine.Actors;
 
@@ -10,9 +11,11 @@ namespace Engine.Actors;
 /// </summary>
 /// <remarks>
 /// <code>
-/// { "width": 8, "height": 8, "meeting_terrain": "ends", "meeting_target": "ends", "met_by_shot": "ignored",
-///   "motion": "straight", "lasts_updates": 0, "view_margin": 64, "picture": "shots/beam.png" }
+/// { "width": 8, "height": 8, "meeting_terrain": "ends", "terrain_at_middle": false, "meeting_target": "ends", "met_by_shot": "ignored",
+///   "motion": "straight", "lasts_updates": 0, "view_margin": 64, "view_margin_below": 96, "picture": "shots/beam.png",
+///   "terrain_shake": { "strength": 1, "updates": 30, "way": "both" } }
 /// </code>
+/// A step of its timeline may give the cue "size:&lt;width&gt;:&lt;height&gt;", which makes it that size from then on.
 /// </remarks>
 public sealed record ProjectileSettings
 {
@@ -67,7 +70,7 @@ public sealed record ProjectileSettings
         /// <summary>In a straight line at its launch speed.</summary>
         Straight,
 
-        /// <summary>In a straight line, gaining speed each update.</summary>
+        /// <summary>In a straight line, gaining speed each update, once it has moved that update.</summary>
         Accelerating,
 
         /// <summary>Along its line while swinging from side to side.</summary>
@@ -79,7 +82,7 @@ public sealed record ProjectileSettings
         /// <summary>Not at all.</summary>
         Still,
 
-        /// <summary>Under gravity.</summary>
+        /// <summary>Under gravity, which changes its speed each update once it has moved that update.</summary>
         Falling,
     }
 
@@ -91,6 +94,12 @@ public sealed record ProjectileSettings
 
     /// <summary>What it does on meeting terrain or a solid.</summary>
     public Terrain MeetingTerrain { get; init; }
+
+    /// <summary>
+    /// Whether it meets terrain at its middle point alone, and lands its hit on the terrain there: its width and
+    /// height are then only what targets and solids meet.
+    /// </summary>
+    public bool TerrainAtMiddle { get; init; }
 
     /// <summary>What it does on hurting a target.</summary>
     public Target MeetingTarget { get; init; }
@@ -104,9 +113,21 @@ public sealed record ProjectileSettings
     /// <summary>For one that accelerates, falls or homes: the speed it gains each update.</summary>
     public Pixels Acceleration { get; init; }
 
-    /// <summary>For one that accelerates, falls or homes: the most speed it reaches along either axis; zero for no limit.</summary>
+    /// <summary>
+    /// For one that accelerates or homes: the most speed it reaches along either axis. For one that falls: the fastest
+    /// it falls, which does not slow a throw upward. Zero for no limit.
+    /// </summary>
     public Pixels SpeedLimit { get; init; }
 
+    /// <summary>
+    /// For one that accelerates, launched diagonally: the speed it gains each update along each axis, where that is
+    /// not <see cref="Acceleration"/>; null for the same.
+    /// </summary>
+    public Pixels? DiagonalAcceleration { get; init; }
+    /// <summary>The shake of the room it starts as terrain or something solid ends it; null for none.</summary>
+    public RoomShake? TerrainShake { get; init; }
+    /// <summary>The shake of the room it starts the first time its hit lands on anything; null for none.</summary>
+    public RoomShake? TargetShake { get; init; }
     /// <summary>For one that moves in a wave: how far it swings to each side.</summary>
     public Pixels WaveSize { get; init; }
 
@@ -130,6 +151,18 @@ public sealed record ProjectileSettings
 
     /// <summary>How far outside the view, in pixels, it may travel before it is gone; negative for no limit.</summary>
     public int ViewMargin { get; init; } = 64;
+
+    /// <summary>
+    /// How many updates it waits where it was launched before it sets off, as a shot that gathers at a muzzle does.
+    /// Its timeline plays and it can hit all the while.
+    /// </summary>
+    public int LaunchDelayUpdates { get; init; }
+
+    /// <summary>
+    /// How far below the view it may go before it is taken away, where that is not <see cref="ViewMargin"/>; below
+    /// zero for the same. With a <see cref="ViewMargin"/> below zero, it is taken away only for falling this far below.
+    /// </summary>
+    public int ViewMarginBelow { get; init; } = -1;
 
     /// <summary>Its picture, as a path within the assets tree; empty for none.</summary>
     public string Picture { get; init; } = "";
@@ -166,6 +199,13 @@ public sealed record ProjectileSettings
     /// <summary>The sound asked for as it ends, by name; empty for none.</summary>
     public string EndingSound { get; init; } = "";
 
+    /// <summary>
+    /// The data file of the timeline it plays itself when a shot destroys it, where it is; empty for one that is
+    /// gone at once. While it plays the projectile holds still, stops shots no longer, harms what it touches and ends
+    /// on it; what it drops is left as the timeline ends, in the place it held.
+    /// </summary>
+    public string ShotTimeline { get; init; } = "";
+
     /// <summary>What it may leave when a shot destroys it; null for one that leaves nothing.</summary>
     public DropTable? Drops { get; init; }
 
@@ -178,11 +218,15 @@ public sealed record ProjectileSettings
             Width = data.Has("width") ? data.Int("width") : plain.Width,
             Height = data.Has("height") ? data.Int("height") : plain.Height,
             MeetingTerrain = data.Has("meeting_terrain") ? data.Get("meeting_terrain").AsEnum<Terrain>() : plain.MeetingTerrain,
+            TerrainAtMiddle = data.Has("terrain_at_middle") && data.Flag("terrain_at_middle"),
             MeetingTarget = data.Has("meeting_target") ? data.Get("meeting_target").AsEnum<Target>() : plain.MeetingTarget,
             MetByShot = data.Has("met_by_shot") ? data.Get("met_by_shot").AsEnum<MetBy>() : plain.MetByShot,
             Motion = data.Has("motion") ? data.Get("motion").AsEnum<Moves>() : plain.Motion,
             Acceleration = data.Has("acceleration") ? data.Distance("acceleration") : Pixels.Zero,
             SpeedLimit = data.Has("speed_limit") ? data.Distance("speed_limit") : Pixels.Zero,
+            DiagonalAcceleration = data.Has("diagonal_acceleration") ? data.Distance("diagonal_acceleration") : null,
+            TerrainShake = data.Has("terrain_shake") ? RoomShake.Read(data.Get("terrain_shake")) : null,
+            TargetShake = data.Has("target_shake") ? RoomShake.Read(data.Get("target_shake")) : null,
             WaveSize = data.Has("wave_size") ? data.Distance("wave_size") : Pixels.Zero,
             WaveStep = data.Has("wave_step") ? data.Int("wave_step") : plain.WaveStep,
             WaveStart = data.Has("wave_start") ? data.Int("wave_start") : 0,
@@ -190,11 +234,14 @@ public sealed record ProjectileSettings
             HitsEachUpdate = data.Has("hits_each_update") && data.Flag("hits_each_update"),
             LastsUpdates = data.Has("lasts_updates") ? data.Int("lasts_updates") : 0,
             ViewMargin = data.Has("view_margin") ? data.Int("view_margin") : plain.ViewMargin,
+            LaunchDelayUpdates = data.Has("launch_delay_updates") ? data.Int("launch_delay_updates") : 0,
+            ViewMarginBelow = data.Has("view_margin_below") ? data.Int("view_margin_below") : plain.ViewMarginBelow,
             Picture = data.Has("picture") ? data.Text("picture") : "",
             PictureOffset = data.Has("picture_offset") ? (data.Get("picture_offset").Int("x"), data.Get("picture_offset").Int("y")) : null,
             Timeline = data.Has("timeline") ? data.Text("timeline") : "",
             FallingTimeline = data.Has("falling_timeline") ? data.Text("falling_timeline") : "",
             EndingEffect = data.Has("ending_effect") ? data.Text("ending_effect") : "",
+            ShotTimeline = data.Has("shot_timeline") ? data.Text("shot_timeline") : "",
             EndingBurst = data.Has("ending_burst") ? data.Text("ending_burst") : "",
             EndingSound = data.Has("ending_sound") ? data.Text("ending_sound") : "",
             Drops = data.Has("drops") ? DropTable.Read(data.Get("drops")) : null,

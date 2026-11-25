@@ -14,6 +14,70 @@ public sealed class Weapons
 {
     private readonly List<WeaponStats> _weapons = [];
     private readonly Dictionary<string, List<Projectile>> _live = new(StringComparer.Ordinal);
+
+    /// <summary>What holds places in the weapons' pools: each firing, or each projectile, with what it left on ending.</summary>
+    private readonly List<Held> _held = [];
+
+    /// <summary>Places of a pool held by a firing or a projectile: until all its projectiles have ended and what they left is gone.</summary>
+    private sealed class Held(string pool, int places)
+    {
+        public string Pool { get; } = pool;
+
+        public int Places { get; } = places;
+
+        public List<Projectile> Shots { get; } = [];
+
+        public List<Node> Left { get; } = [];
+
+        public bool StillHolds =>
+            Shots.Any(shot => GodotObject.IsInstanceValid(shot) && !shot.HasEnded) || Left.Any(GodotObject.IsInstanceValid);
+    }
+
+    /// <summary>How many places of <paramref name="pool"/> are held.</summary>
+    public int PlacesHeld(string pool) => _held.Where(held => held.Pool == pool && held.StillHolds).Sum(held => held.Places);
+
+    /// <summary>How many places <paramref name="pool"/> has, as the weapons that share it give it.</summary>
+    /// <exception cref="InvalidOperationException">No weapon shares the pool.</exception>
+    public int PlacesIn(string pool) =>
+        (_weapons.FirstOrDefault(weapon => weapon.Pool == pool) ?? throw new InvalidOperationException($"No weapon shares the pool \"{pool}\".")).MaxLive;
+
+    /// <summary>
+    /// Has a projectile that no weapon fired hold one place of <paramref name="pool"/>, until it has ended and what it
+    /// left is gone: what a game launches for the player by itself and counts among their shots.
+    /// </summary>
+    public void HoldPlace(string pool, Projectile projectile)
+    {
+        ArgumentNullException.ThrowIfNull(projectile);
+        var alone = new Held(pool, 1);
+        alone.Shots.Add(projectile);
+        projectile.LeftOnEnding += alone.Left.Add;
+        _held.Add(alone);
+    }
+
+    /// <summary>Has <paramref name="projectiles"/> hold places of <paramref name="weapon"/>'s pool: together, or each its own.</summary>
+    private void HoldPlaces(WeaponStats weapon, IReadOnlyList<Projectile> projectiles)
+    {
+        if (weapon.PlacesTaken > 0)
+        {
+            var together = new Held(weapon.Pool, weapon.PlacesTaken);
+            foreach (Projectile projectile in projectiles)
+            {
+                together.Shots.Add(projectile);
+                projectile.LeftOnEnding += together.Left.Add;
+            }
+
+            _held.Add(together);
+            return;
+        }
+
+        foreach (Projectile projectile in projectiles)
+        {
+            var alone = new Held(weapon.Pool, 1);
+            alone.Shots.Add(projectile);
+            projectile.LeftOnEnding += alone.Left.Add;
+            _held.Add(alone);
+        }
+    }
     private Countdown _cooldown = Countdown.Over;
     private int _selected;
     private int _chargedFor;
@@ -38,6 +102,9 @@ public sealed class Weapons
     public void Add(WeaponStats weapon)
     {
         ArgumentNullException.ThrowIfNull(weapon);
+        if (_weapons.FirstOrDefault(other => other.Pool == weapon.Pool && other.MaxLive != weapon.MaxLive) is { } other)
+            throw new InvalidOperationException(
+                $"The weapons \"{other.Name}\" and \"{weapon.Name}\" share the pool \"{weapon.Pool}\" and give it {other.MaxLive} and {weapon.MaxLive} places.");
         _weapons.Add(weapon);
     }
 
@@ -89,8 +156,9 @@ public sealed class Weapons
     }
 
     /// <summary>
-    /// Plays one update: the cooldown moves on, and the selected weapon fires on a press of the attack; when it charges,
-    /// as a held attack that has charged is let go; and when holding repeats it, every so often while held.
+    /// Plays one update: the cooldown moves on, and the selected weapon fires. One that charges fires a plain shot on
+    /// the first update its attack is held, and as the attack is let go a charged one, or a plain one where it had not
+    /// charged and the weapon says so. One that does not charge fires on a press, and while held as its data says.
     /// </summary>
     public void Step(Player player, GameInput input)
     {
@@ -102,31 +170,43 @@ public sealed class Weapons
             return;
         }
 
+        bool held = input.IsHeld(GameAction.Attack);
+        if (weapon.Charges(player.Inventory))
+        {
+            _heldFor = 0;
+            if (held)
+            {
+                _chargedFor++;
+                if (_chargedFor == 1)
+                    Fire(player, weapon, charged: false);
+                return;
+            }
+
+            if (_chargedFor == 0)
+                return;
+            bool charged = _chargedFor >= weapon.ChargeUpdates;
+            _chargedFor = 0;
+            if (charged || weapon.PartChargeFires)
+                Fire(player, weapon, charged);
+            return;
+        }
+
+        _chargedFor = 0;
         if (input.WasPressed(GameAction.Attack))
         {
-            _chargedFor = 0;
             _heldFor = 0;
             Fire(player, weapon, charged: false);
             return;
         }
 
-        bool held = input.IsHeld(GameAction.Attack);
-        if (weapon.Charges(player.Inventory))
+        int heldCooldown = weapon.HeldCooldownFor(player.Inventory);
+        if (held && heldCooldown > 0)
         {
-            if (held)
-            {
-                _chargedFor++;
-                return;
-            }
-
-            bool charged = _chargedFor >= weapon.ChargeUpdates;
-            _chargedFor = 0;
-            if (charged)
-                Fire(player, weapon, charged: true);
+            if (Fire(player, weapon, charged: false))
+                _cooldown = Countdown.Of(heldCooldown);
             return;
         }
 
-        _chargedFor = 0;
         if (!held || weapon.RepeatsEvery == 0)
         {
             _heldFor = 0;
@@ -138,12 +218,21 @@ public sealed class Weapons
             _heldFor = 0;
     }
 
+    /// <summary>Makes the player wait at least <paramref name="updates"/> before the next shot, as something that has hold of them does.</summary>
+    public void WaitAtLeast(int updates)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(updates);
+        if (_cooldown.Remaining < updates)
+            _cooldown = Countdown.Of(updates);
+    }
+
     /// <summary>Moves the cooldown on by one update and forgets shots that have ended.</summary>
     public void StepCooldown()
     {
         _cooldown = _cooldown.Stepped();
         foreach (List<Projectile> live in _live.Values)
-            live.RemoveAll(shot => shot.HasEnded || !GodotObject.IsInstanceValid(shot));
+            live.RemoveAll(shot => !GodotObject.IsInstanceValid(shot) || shot.HasEnded);
+        _held.RemoveAll(held => !held.StillHolds);
     }
 
     /// <summary>Whether the player can use a weapon: they have its equipment switched on.</summary>
@@ -163,7 +252,8 @@ public sealed class Weapons
         if (!_live.TryGetValue(weapon.Name, out List<Projectile>? live))
             _live[weapon.Name] = live = [];
         IReadOnlyList<WeaponShot> shots = weapon.ShotsFor(player.Inventory, charged);
-        if (weapon.MaxLive > 0 && live.Count + shots.Count > weapon.MaxLive)
+        int places = weapon.PlacesTaken > 0 ? weapon.PlacesTaken : shots.Count;
+        if (weapon.MaxLive > 0 && PlacesHeld(weapon.Pool) + places > weapon.MaxLive)
             return false;
         if (weapon.Cost > 0 && !player.Inventory.Spend(weapon.Costs, weapon.Cost))
             return false;
@@ -171,10 +261,11 @@ public sealed class Weapons
         (int across, int down) = player.AimDirection;
         Pixels alongAxis = across != 0 && down != 0 ? weapon.DiagonalSpeed : weapon.Speed;
         var velocity = new PixelVelocity(alongAxis * across, alongAxis * down);
-        if (weapon.InheritsSpeed && across != 0 && !player.SpeedAcross.IsZero && player.SpeedAcross.IsNegative == across < 0)
-            velocity = velocity.WithX(velocity.X + player.SpeedAcross);
+        if (weapon.InheritsSpeed)
+            velocity = player.ShotVelocity(weapon, velocity, across, down);
         Hit hit = weapon.HitFor(player.Inventory, charged) with { Direction = velocity.OverOneUpdate, Source = player };
 
+        var launched = new List<Projectile>();
         foreach (WeaponShot shot in shots)
         {
             // A shot's projectiles start side by side across its line of travel.
@@ -185,9 +276,12 @@ public sealed class Weapons
             projectile.Launch(hit, player.MuzzlePoint + side, velocity, shot.Projectile, player);
             player.Room.Spawn(projectile);
             live.Add(projectile);
+            launched.Add(projectile);
         }
 
-        string sound = charged && weapon.ChargedSound.Length > 0 ? weapon.ChargedSound : weapon.Sound;
+        HoldPlaces(weapon, launched);
+
+        string sound = weapon.SoundFor(player.Inventory, charged);
         if (sound.Length > 0)
             player.Room.Session.Sounds.Request(sound, channel: "weapons");
         _cooldown = Countdown.Of(weapon.CooldownFor(player.Inventory, charged));
@@ -195,6 +289,26 @@ public sealed class Weapons
     }
 
     /// <summary>Makes a weapon's projectile: one of its scene, or a plain one.</summary>
+    /// <summary>
+    /// Launches one projectile of a weapon by hand, with its own place, speed and settings, counted among that
+    /// weapon's live ones. For a player whose weapon can be let loose some way firing does not cover.
+    /// </summary>
+    public Projectile Launch(Player player, WeaponStats weapon, PixelPosition at, PixelVelocity velocity, ProjectileSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        ArgumentNullException.ThrowIfNull(weapon);
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!_live.TryGetValue(weapon.Name, out List<Projectile>? live))
+            _live[weapon.Name] = live = [];
+        Hit hit = weapon.HitFor(player.Inventory, charged: false) with { Direction = velocity.OverOneUpdate, Source = player };
+        Projectile projectile = Make(weapon);
+        projectile.Launch(hit, at, velocity, settings, player);
+        player.Room.Spawn(projectile);
+        live.Add(projectile);
+        HoldPlaces(weapon, [projectile]);
+        return projectile;
+    }
+
     private static Projectile Make(WeaponStats weapon)
     {
         if (weapon.Scene.Length == 0)

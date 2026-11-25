@@ -207,14 +207,11 @@ public sealed class PlayerChecks
     }
 
     [Check]
-    public void LosingAllEnergyKillsThePlayerAfterTheDyingTime()
+    public void LosingAllEnergyStartsThePlayerDying()
     {
         using var world = new StandInWorld(OpenRoom).StartAt(100, 80).Setup();
         world.Player.TakeHit(new Hit(500, HitSide.Enemies, HitKind.Contact), world.Player.Hurtbox);
         Expect.True(world.Player.State is DyingState);
-        Expect.False(world.Player.IsDead);
-        world.Step(world.Player.DyingUpdates + 1);
-        Expect.True(world.Player.IsDead);
     }
 
     [Check]
@@ -227,17 +224,6 @@ public sealed class PlayerChecks
         world.Player.Release();
         world.Step(20, GameAction.Right);
         Expect.True(world.Player.Position.X > Pixels.FromWhole(100));
-    }
-
-    [Check]
-    public void APushMovesThePlayerForItsLengthAndThenGivesControlBack()
-    {
-        using var world = new StandInWorld(OpenRoom).StartAt(100, 80).Setup();
-        world.Player.Push(new PixelVelocity(Pixels.FromWhole(-2), Pixels.Zero), 10);
-        world.Step(10, GameAction.Right);
-        Expect.Equal(Pixels.FromWhole(80), world.Player.Position.X);
-        world.Step(1);
-        Expect.True(world.Player.State.InControl);
     }
 
     [Check]

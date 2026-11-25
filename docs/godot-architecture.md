@@ -147,6 +147,11 @@ or one global pause flag (including `SceneTree.paused`) for them.
 
 A state that stops all of play (a message, the pause screen, a room transition) is a `GameMode` laid over the
 playing mode: it names the mode it keeps, that mode stays on screen and is not stepped, and control returns to it.
+Where play is to go on beneath such a mode for a while (this game's pause screen darkens the screen over play
+that is still running, and brightens it again the same way), the mode laid over steps the playing mode itself for
+those updates (`PlayingMode.PlayBeneath`), on terms that say what it holds off meanwhile (`PlayTerms`: the
+player's death, a save from it, the pause, a session service's taking over, the count of the play time), and hands over at once to whatever
+play names instead.
 A state that stops only some things while play goes on is the playing mode's answer to "what is stopped this
 update", which the room is given with the update's input.
 
@@ -232,8 +237,9 @@ rotation. That is small enough to own.
   player, enemies and projectiles all use it.
 - Any actor may have a solid collider. A solid blocks the player and can be stood on, and when a solid moves, the
   mover carries what stands on it. Platforms, frozen enemies and anything else stood on work this one way.
-- Differences between movers are options on the call (how slopes are treated, which direction tiles are scanned),
-  not separate movement routines per kind of actor.
+- Differences between movers are options on the call (how slopes are treated, how much of the way is tried), not
+  separate movement routines per kind of actor. The plain move tries every pixel of its way; a move may instead be
+  tried only where it would end, which is how the cartridge moves Samus (type system, section 7).
 
 **Overlaps**
 
@@ -311,9 +317,13 @@ it is remembered.
 - What the game asks to be played, and when, is decided inside the update. Device latency, mute and device failure
   never change gameplay.
 - A buffer the game reuses is copied or handed over before it is queued for playback.
-- Gameplay asks `SoundRequests` by name; the `AudioDirector`, a child of the game loop that runs after it, takes
-  what was accepted each update and plays `<sound folder>/<name>.wav`, and follows the music asked for. A name
-  with no file is an error, not silence.
+- Gameplay asks `SoundRequests` by name; the session's `ISoundFlow` decides whether each request is let in and on
+  which update it starts; the `AudioDirector`, a child of the game loop that runs after it, takes what started
+  each update and plays `<sound folder>/<name>.wav`, and follows the music playing. A name with no file is an
+  error, not silence.
+- What waits to be heard is game state where the game reads it. This game's flow is the cartridge's
+  (`CartridgeSounds`, in the compatibility layer): an update opens with the music's turn, the mode plays it, and it
+  closes with the sounds' turns and the sound program's clock. The engine's plain flow starts everything at once.
 
 ## Presentation
 
@@ -422,7 +432,12 @@ first.
 
 Each asset format is defined, and documented beside `ContentLibrary`, in the stage that first needs it, and the
 asset extractor is changed to write it in that same stage. That is the one place v1.0.0 work touches the old
-repository's code, and it touches only the extractor's output.
+repository's code: the extractor's output, and whatever small change lets the extractor read a value it needs.
+The extractor reads the old code's definitions only for now. Once the Godot game is at parity the old code is
+deleted and the extractor holds its own definitions; that decoupling is v1.1.0 work, not part of v1.0.0. It cannot
+be done sooner: the extractor is only known to be isolated when the old code is gone, and the old code has to stay
+while the Godot game is still being written from it. So a value
+typed where it could have been read from the old code is not a defect, so long as it is right.
 
 Sound is added with each stage's things; `SoundRequests` and `AudioDirector` are built in stage 4.
 
@@ -446,7 +461,9 @@ it in the game.
 4. **Confirm it** with a focused check of what the slice does. Not with a recorded movie: the replays are off
    limits until the owner opens testing (manifesto, section 4).
 5. **Report** what the slice does, how it is built, each original structure that was not carried over, and each
-   quirk kept and where it lives.
+   quirk kept and where it lives. Anything the slice still does differently from the old game is not part of a
+   finished slice: each such difference gets its own ticket in the v1.0.0 milestone (AGENTS.md, "Full parity with
+   the cartridge is required").
 
 ## Checking parity
 

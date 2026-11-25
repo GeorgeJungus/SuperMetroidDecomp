@@ -3,6 +3,7 @@ using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
 using Engine.World;
+using Game.Compatibility;
 using Godot;
 
 namespace Game.Enemies;
@@ -13,8 +14,8 @@ namespace Game.Enemies;
 /// whether shots put it out and what it may leave.
 /// </summary>
 /// <remarks>
-/// Its data names the timelines it changes to: "landing_timeline", "burning_timeline", "resting_timeline" and
-/// "rain_impact_timeline". Its settings let it through terrain, which it meets itself.
+/// Its data names the timelines it changes to: "falling_timeline", "landing_timeline", "burning_timeline",
+/// "resting_timeline" and "rain_impact_timeline". Its settings let it through terrain, which it meets itself.
 /// </remarks>
 public partial class PhantoonFlame : Projectile, IHasValues
 {
@@ -49,6 +50,10 @@ public partial class PhantoonFlame : Projectile, IHasValues
     /// <summary>How fast a leaping flame drifts across, as a number of pixels an update.</summary>
     [Export, DataValue("drift_speed")]
     public double DriftSpeed { get; set; } = 0.5;
+
+    /// <summary>The timeline of a flame falling from Phantoon's mouth.</summary>
+    [Export, DataValue("falling_timeline")]
+    public string FallingTimeline { get; set; } = "";
 
     /// <summary>The timeline of a dropped flame hitting the ground.</summary>
     [Export, DataValue("landing_timeline")]
@@ -115,7 +120,11 @@ public partial class PhantoonFlame : Projectile, IHasValues
     public void Rage(Phantoon phantoon, int angle, int turn) => (_phantoon, _angle, _turn, _radius, _doing) = (phantoon, angle, turn, 0, Doing.Raging);
 
     /// <summary>Lets it fall from Phantoon's mouth; it cannot hurt until it has landed.</summary>
-    public void Fall() => _doing = Doing.Falling;
+    public void Fall()
+    {
+        _doing = Doing.Falling;
+        PlayTimeline(FallingTimeline);
+    }
 
     /// <summary>Hangs it in the air for some updates, and then lets it fall.</summary>
     public void Rain(int hangUpdates) => (_wait, _doing) = (hangUpdates, Doing.Hanging);
@@ -243,12 +252,17 @@ public partial class PhantoonFlame : Projectile, IHasValues
         PlayTimeline(RestingTimeline);
     }
 
-    /// <summary>Puts it on its circle about Phantoon: straight up at nothing, turning clockwise.</summary>
+    /// <summary>
+    /// Puts it on its circle about Phantoon: straight up at nothing, turning clockwise. As on the cartridge, each way is
+    /// the radius counted within 256 times the sine in 256ths, cut off toward nothing.
+    /// </summary>
     private void PlaceOnRing()
     {
         if (_phantoon is not { } phantoon || !IsInstanceValid(phantoon))
             return;
-        Pixels radius = Pixels.FromWhole(_radius);
-        Position = phantoon.FlameCentre + PixelOffset.FromWhole(Turns.Sine(_angle, radius).Whole, Turns.Sine(_angle + 3 * Turns.PerTurn / 4, radius).Whole);
+        Position = phantoon.FlameCentre + PixelOffset.FromWhole(ReachAlong(_angle), ReachAlong(_angle + 3 * Turns.PerTurn / 4));
     }
+
+    /// <summary>How far along an angle's sine its radius reaches, in whole pixels.</summary>
+    private int ReachAlong(int angle) => CartridgeAngles.SignedSine(angle) * (_radius % 256) / 256;
 }

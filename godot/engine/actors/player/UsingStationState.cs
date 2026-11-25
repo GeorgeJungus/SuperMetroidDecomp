@@ -1,4 +1,3 @@
-using Engine.Actors.Components;
 using Engine.Shared;
 
 namespace Engine.Actors;
@@ -6,6 +5,9 @@ namespace Engine.Actors;
 /// <summary>Standing at a station while it works: the player does not move or act until the station is done.</summary>
 public sealed class UsingStationState : PlayerState
 {
+    /// <summary>Whether the player has turned to face out of the screen, as in a station they stand in.</summary>
+    public bool FacingOut { get; init; }
+
     /// <inheritdoc/>
     public override bool CanAttack => false;
 
@@ -13,8 +15,11 @@ public sealed class UsingStationState : PlayerState
     public override bool InControl => false;
 
     /// <inheritdoc/>
+    public override bool InAnothersHands => true;
+
+    /// <inheritdoc/>
     public override void Enter(Player owner) => owner.Velocity = PixelVelocity.Zero;
 
     /// <inheritdoc/>
-    public override State<Player> Step(Player owner) => this;
+    public override PlayerState? Move(Player owner) => null;
 }

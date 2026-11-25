@@ -1,12 +1,13 @@
 using Engine.Actors;
-using Engine.Actors.Components;
+using Engine.Core;
+using Engine.World;
 using Game.Data;
 
 namespace Game;
 
 /// <summary>
 /// Being refilled from the reserve tanks after her energy ran out: energy comes back a little each update until she
-/// is full or the tanks are empty. She neither moves nor can be hit meanwhile, and everything else in the room waits.
+/// is full, which empties the tanks of what is left, or the tanks are empty. She neither moves nor can be hit meanwhile, and everything else in the room waits.
 /// </summary>
 public sealed class RefillingFromReservesState : PlayerState, IUntouchable, ISamusLook
 {
@@ -22,11 +23,17 @@ public sealed class RefillingFromReservesState : PlayerState, IUntouchable, ISam
     public override bool InControl => false;
 
     /// <inheritdoc/>
+    public override bool InAnothersHands => true;
+
+    /// <summary>Time stands still for everything but her: the enemies, every shot and pickup, and the room itself wait.</summary>
+    public override Stopped Stops => Stopped.Enemies | Stopped.Projectiles | Stopped.Room;
+
+    /// <inheritdoc/>
     public override void Enter(Player owner) =>
         _look = owner.Form == Player.Crawling ? "morph_ball" : owner.IsOnGround ? "standing" : "falling";
 
     /// <inheritdoc/>
-    public override State<Player> Step(Player owner)
+    public override PlayerState? Move(Player owner)
     {
         var samus = (Samus)owner;
         Inventory inventory = owner.Inventory;
@@ -36,8 +43,14 @@ public sealed class RefillingFromReservesState : PlayerState, IUntouchable, ISam
             return owner.StateAtRest();
         inventory.Spend(Amounts.ReserveEnergy, given);
         inventory.Add(Amounts.Energy, given);
+        // Once she is full, whatever is left in the tanks is lost.
+        if (inventory.Amount(Amounts.Energy) >= inventory.Capacity(Amounts.Energy))
+            inventory.Spend(Amounts.ReserveEnergy, inventory.Amount(Amounts.ReserveEnergy));
         if (owner.Room.Session.Clock.IsEvery(8))
-            owner.Room.Session.Sounds.Request(Sounds.EnergyRefill, channel: "samus");
-        return this;
+            owner.Room.Session.Sounds.Request(Sounds.EnergyRefill, channel: "samus", priority: SoundPriority.Low);
+
+        // The refill is over on the update that leaves the tanks empty: she is her own again, and the room goes on,
+        // from the next.
+        return inventory.Amount(Amounts.ReserveEnergy) == 0 ? owner.StateAtRest() : null;
     }
 }

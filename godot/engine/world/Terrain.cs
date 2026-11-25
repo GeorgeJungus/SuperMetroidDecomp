@@ -11,20 +11,50 @@ namespace Engine.World;
 /// or weapons: it is told a rectangle touched it or a hit landed on it, and answers from its tiles' and blocks' rules.
 /// </summary>
 [Tool]
-public partial class Terrain : Node2D, ITerrainShape
+public partial class Terrain : Node2D, ITerrainShape, Ui.IRecoloured
 {
+    /// <summary>The colours of its tiles' pictures shown as others, made the first time any is asked for.</summary>
+    private Ui.Recolouring? _recolouring;
+
+    /// <inheritdoc/>
+    public void Recolour(string source, IReadOnlyList<ColourSwap> swaps) => (_recolouring ??= new Ui.Recolouring(this)).Recolour(source, swaps);
+
+    /// <inheritdoc/>
+    public bool ShowsPicturesIn(string place) =>
+        _content is { } content && _tiles.Any(row => row.Any(tile => tile.Picture.Length > 0 && Ui.Recolouring.LiesIn(content.Named(tile.Picture), place)));
+
     /// <summary>The layout's data file, as a path within the assets tree.</summary>
     [Export(PropertyHint.File)]
     public string LayoutFile { get; set; } = "";
 
+    /// <summary>
+    /// How far the terrain is shown from where it is, in pixels: a wall that rattles is shown shifted while it does.
+    /// It changes nothing about where the terrain is.
+    /// </summary>
+    public Vector2I ShownShift
+    {
+        get => new((int)Position.X, (int)Position.Y);
+        set => Position = value;
+    }
+
     /// <summary>The loaded layout.</summary>
     private TerrainLayout? _layout;
+
+    /// <summary>How many updates the terrain has been stepped, and whether any of its tiles steps through pictures.</summary>
+    private long _updates;
+    private bool _hasMovingTiles;
 
     /// <summary>The tiles in place right now, by row then column: the layout's, with any patches applied.</summary>
     private TileDefinition[][] _tiles = [];
 
     /// <summary>The block covering each tile, by row then column; null where there is none.</summary>
     private Block?[][] _blockAt = [];
+
+    /// <summary>The sounds of the blocks that have broken and not yet been asked for: one for each block, in the order they broke.</summary>
+    private readonly List<string> _breakSounds = [];
+
+    /// <summary>The tiles a revealing ability sees, by row and column, with how many more updates each is shown as seen.</summary>
+    private readonly Dictionary<(int Row, int Column), int> _seenTiles = [];
 
     /// <summary>Every block, in reading order of its top-left tile.</summary>
     private readonly List<Block> _blocks = [];
@@ -41,6 +71,9 @@ public partial class Terrain : Node2D, ITerrainShape
     /// <summary>The loaded layout.</summary>
     /// <exception cref="InvalidOperationException">No layout has been loaded.</exception>
     private TerrainLayout Layout => _layout ?? throw new InvalidOperationException("The terrain has no layout loaded.");
+
+    /// <summary>The name of the set of graphics the layout is drawn with; empty when the layout names none.</summary>
+    public string Graphics => Layout.Graphics;
 
     /// <summary>The width and height of a tile, in pixels.</summary>
     public int TileSize => Layout.TileSize;
@@ -60,13 +93,18 @@ public partial class Terrain : Node2D, ITerrainShape
         ArgumentNullException.ThrowIfNull(content);
         if (LayoutFile.Length == 0)
             throw new InvalidOperationException($"The terrain \"{Name}\" names no layout file.");
-        _content = content;
         _layout = TerrainLayout.Read(content.ReadData(LayoutFile));
+
+        // A block type shared by every set of graphics names its pictures with the set left out: the layout's is put in.
+        _content = content.DrawnWith(_layout.Graphics);
+        _seenTiles.Clear();
+        _updates = 0;
+        _hasMovingTiles = _layout.Tiles.Any(row => row.Any(tile => tile.Frames.Count > 0));
         _tiles = _layout.Tiles.Select(row => row.ToArray()).ToArray();
         _replacedBy.Clear();
         _blocks.Clear();
         RebuildBlocks();
-        QueueRedraw();
+        Redraw();
     }
 
     /// <summary>Puts a named patch of the layout in place. Applying one already applied changes nothing.</summary>
@@ -89,7 +127,7 @@ public partial class Terrain : Node2D, ITerrainShape
 
         _replacedBy[name] = replaced;
         RebuildBlocks();
-        QueueRedraw();
+        Redraw();
     }
 
     /// <summary>Takes a named patch back, restoring the tiles it replaced. Taking back one not applied changes nothing.</summary>
@@ -105,8 +143,11 @@ public partial class Terrain : Node2D, ITerrainShape
         }
 
         RebuildBlocks();
-        QueueRedraw();
+        Redraw();
     }
+
+    /// <summary>Whether the layout has a patch of a name.</summary>
+    public bool HasPatch(string name) => Layout.Patches.ContainsKey(name);
 
     /// <summary>Whether a named patch is in place.</summary>
     public bool IsPatchApplied(string name) => _replacedBy.ContainsKey(name);
@@ -124,19 +165,25 @@ public partial class Terrain : Node2D, ITerrainShape
         {
             for (int column = rect.Left / size; column <= (rect.Right - 1) / size; column++)
             {
+                // A tile a block covers is as solid as the block, whatever it is itself: a block of several tiles
+                // covers tiles that are laid as open space.
+                if (_blockAt[row][column] is { } block)
+                {
+                    if (block.IsSolid)
+                        return true;
+                    continue;
+                }
+
                 TileDefinition tile = _tiles[row][column];
                 switch (tile.Kind)
                 {
                     case TileKind.Empty:
+                    case TileKind.Block:
                         break;
                     case TileKind.Solid:
                         return true;
-                    case TileKind.Block:
-                        if (_blockAt[row][column] is { IsSolid: true })
-                            return true;
-                        break;
                     case TileKind.Slope:
-                        if (slopes != SlopeTreatment.Ignore && SlopeIsSolidIn(tile, column, row, rect))
+                        if (SlopeStops(tile, column, row, rect, slopes))
                             return true;
                         break;
                     default:
@@ -147,6 +194,151 @@ public partial class Terrain : Node2D, ITerrainShape
 
         return false;
     }
+
+    /// <inheritdoc/>
+    public EdgeStop StopsEdge(PixelRect edge, int across, int down, SlopeTreatment slopes, bool fromRight = false)
+    {
+        if (edge.IsEmpty)
+            return EdgeStop.None;
+        int size = TileSize;
+        if (down != 0)
+        {
+            int y = edge.Top, row = TileOf(y, size), top = row * size;
+            int middle = edge.Left + edge.Width / 2;
+            int firstColumn = TileOf(edge.Left, size), lastColumn = TileOf(edge.Right - 1, size);
+            for (int offset = 0; offset <= lastColumn - firstColumn; offset++)
+            {
+                int column = fromRight ? lastColumn - offset : firstColumn + offset;
+                int left = column * size;
+                var tile = new PixelRect(left, top, size, size);
+                SlopeShape? slope = SlopeOrSolidAt(row, column, out bool solid);
+                if (solid)
+                    return new EdgeStop(true, down > 0 ? y - top + 1 : top + size - y, false) { Tile = tile };
+                if (slope is null || slopes == SlopeTreatment.Ignore || (slope.HoldsMiddle && slopes == SlopeTreatment.IgnoreMiddleHeld))
+                    continue;
+                if (slope.HoldsMiddle && slopes == SlopeTreatment.ClimbUnderMiddle)
+                {
+                    // Only the body's middle column meets such a slope; a floor stops only a move down and a ceiling
+                    // only a move up, and each stops a move that would end resting exactly against it as well.
+                    if (TileOf(middle, size) != column)
+                        continue;
+                    int solidPixels = slope.SolidAt(middle - left);
+                    if (down > 0 && !slope.FromTop && y >= top + size - solidPixels - 1)
+                        return new EdgeStop(true, y - (top + size - solidPixels - 1), true) { Tile = tile };
+                    if (down < 0 && slope.FromTop && y <= top + solidPixels)
+                        return new EdgeStop(true, null, true) { Tile = tile };
+                    continue;
+                }
+
+                int first = Math.Max(edge.Left, left) - left, end = Math.Min(edge.Right, left + size) - left;
+                if (slope.IsSolidIn(first, end, y - top, y - top + 1))
+                {
+                    // A shape cut in steps stops the move at the start of the step it would have ended in, and a move
+                    // down onto it leaves the body held as sloped ground holds it.
+                    int back = slope.Step > 1 ? BackToStep(slope.Step, y - top, down) : BackOutOf(slope, first, end, y - top, y - top + 1, 0, down);
+                    return new EdgeStop(true, back, false) { Tile = tile, PutsOnSlope = down > 0 && slope.Step > 1 };
+                }
+            }
+
+            return EdgeStop.None;
+        }
+
+        int x = edge.Left, tileColumn = TileOf(x, size), tileLeft = tileColumn * size;
+        for (int row = TileOf(edge.Top, size); row <= TileOf(edge.Bottom - 1, size); row++)
+        {
+            SlopeShape? slope = SlopeOrSolidAt(row, tileColumn, out bool solid);
+            if (solid)
+                return new EdgeStop(true, across > 0 ? x - tileLeft + 1 : tileLeft + size - x, false) { Tile = new PixelRect(tileLeft, row * size, size, size) };
+
+            // Sloped ground that holds things up by their middle stops no move across it.
+            if (slope is null || slopes == SlopeTreatment.Ignore ||
+                (slope.HoldsMiddle && slopes is SlopeTreatment.IgnoreMiddleHeld or SlopeTreatment.ClimbUnderMiddle))
+                continue;
+            int top = row * size;
+            int first = Math.Max(edge.Top, top) - top, end = Math.Min(edge.Bottom, top + size) - top;
+            if (slope.IsSolidIn(x - tileLeft, x - tileLeft + 1, first, end))
+            {
+                int back = slope.Step > 1 ? BackToStep(slope.Step, x - tileLeft, across) : BackOutOf(slope, x - tileLeft, x - tileLeft + 1, first, end, across, 0);
+                return new EdgeStop(true, back, false) { Tile = new PixelRect(tileLeft, top, size, size) };
+            }
+        }
+
+        return EdgeStop.None;
+    }
+
+    /// <inheritdoc/>
+    public int? SlopeRestRow(int x, int y, bool ceiling)
+    {
+        if (x < 0 || y < 0 || x >= WidthInPixels || y >= HeightInPixels)
+            return null;
+        int size = TileSize, row = y / size, column = x / size;
+        if (SlopeOrSolidAt(row, column, out _) is not { HoldsMiddle: true } slope || slope.FromTop != ceiling)
+            return null;
+        int solidPixels = slope.SolidAt(x - column * size);
+        return ceiling ? row * size + solidPixels : row * size + size - solidPixels - 1;
+    }
+
+    /// <summary>The tile row or column a pixel row or column lies in, counted on beyond the room's first for a pixel before it.</summary>
+    private static int TileOf(int pixel, int size) => pixel >= 0 ? pixel / size : -((-pixel + size - 1) / size);
+
+    /// <summary>
+    /// What stands at a tile for a move tried where it ends: its shape when it is sloped ground, and whether it is
+    /// solid all through, as a solid tile, an intact solid block and everything beyond the room are.
+    /// </summary>
+    private SlopeShape? SlopeOrSolidAt(int row, int column, out bool solid)
+    {
+        solid = false;
+        if (row < 0 || column < 0 || row >= Layout.Rows || column >= Layout.Columns)
+        {
+            solid = true;
+            return null;
+        }
+
+        if (_blockAt[row][column] is { } block)
+        {
+            solid = block.IsSolid;
+            return null;
+        }
+
+        TileDefinition tile = _tiles[row][column];
+        switch (tile.Kind)
+        {
+            case TileKind.Empty:
+            case TileKind.Block:
+                return null;
+            case TileKind.Solid:
+                solid = true;
+                return null;
+            case TileKind.Slope:
+                return tile.Slope ?? throw new InvalidOperationException("A slope tile has no shape.");
+            default:
+                throw new InvalidOperationException($"Undefined tile kind {tile.Kind}.");
+        }
+    }
+
+    /// <summary>
+    /// How many pixels back, against the way of a move, a strip lying in a sloped tile's solid part comes clear of
+    /// it, or out of the tile. The strip is given in the tile's own columns and rows, each range ending just past its
+    /// last.
+    /// </summary>
+    private static int BackOutOf(SlopeShape slope, int firstColumn, int endColumn, int firstRow, int endRow, int across, int down)
+    {
+        int size = slope.Columns;
+        for (int back = 1; ; back++)
+        {
+            int column = firstColumn - across * back, columnEnd = endColumn - across * back;
+            int row = firstRow - down * back, rowEnd = endRow - down * back;
+            if (column < 0 || columnEnd > size || row < 0 || rowEnd > size || !slope.IsSolidIn(column, columnEnd, row, rowEnd))
+                return back;
+        }
+    }
+
+    /// <summary>
+    /// How many pixels back, against the way of a move, an edge lying in a shape cut in steps comes to the start of
+    /// the step it lies in: one past the step's first pixel on the side the move came from. <paramref name="at"/> is
+    /// the edge's pixel within the tile along the move.
+    /// </summary>
+    private static int BackToStep(int step, int at, int way) => way > 0 ? at % step + 1 : step - at % step;
 
     /// <inheritdoc/>
     public bool HasSlopeIn(PixelRect rect)
@@ -169,6 +361,27 @@ public partial class Terrain : Node2D, ITerrainShape
         return false;
     }
 
+    /// <summary>
+    /// The shares, in 256ths, that the sloped tiles in the pixel column <paramref name="x"/> between the rows
+    /// <paramref name="top"/> and <paramref name="bottom"/> (not included) let through of a move across them on the
+    /// ground: one for each such tile that lets less than all of it through, from the top down.
+    /// </summary>
+    public IReadOnlyList<int> GroundSharesIn(int x, int top, int bottom)
+    {
+        var shares = new List<int>();
+        if (x < 0 || x >= WidthInPixels || bottom <= top)
+            return shares;
+        int size = TileSize, column = x / size;
+        int firstRow = Math.Max(0, top / size), lastRow = Math.Min(Layout.Rows - 1, (bottom - 1) / size);
+        for (int row = firstRow; row <= lastRow; row++)
+        {
+            if (_blockAt[row][column] is null && _tiles[row][column] is { Kind: TileKind.Slope, Slope: { GroundShare: < SlopeShape.WholeShare } slope })
+                shares.Add(slope.GroundShare);
+        }
+
+        return shares;
+    }
+
     /// <summary>The intact blocks <paramref name="rect"/> overlaps or, when <paramref name="touchingCounts"/>, lies against.</summary>
     public IReadOnlyList<Block> BlocksIn(PixelRect rect, bool touchingCounts = false) =>
         _blocks.Where(block => !block.Broken && (touchingCounts ? rect.OverlapsOrTouches(block.Rect) : rect.Overlaps(block.Rect))).ToList();
@@ -187,12 +400,13 @@ public partial class Terrain : Node2D, ITerrainShape
             if (hit.CarriesAny(block.Type.BrokenBy))
             {
                 block.Break();
+                NoteBroken(block, hit);
                 broken.Add(block);
             }
         }
 
         if (broken.Count > 0)
-            QueueRedraw();
+            Redraw();
         return broken;
     }
 
@@ -203,25 +417,59 @@ public partial class Terrain : Node2D, ITerrainShape
             block.StandOn();
     }
 
+    /// <summary>Tells the terrain that a line has latched onto <paramref name="block"/>.</summary>
+    public void LatchedOnto(Block block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        block.LatchOnto();
+    }
+
     /// <summary>
     /// Tells the terrain that a line latched onto <paramref name="block"/> has let go. A block that can be latched
-    /// onto only once breaks.
+    /// onto only once breaks, unless it is one that breaks so long after it was latched onto.
     /// </summary>
     public void LetGoOf(Block block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (block.Type.Contact != BlockContact.LatchOnce || block.Broken)
+        if (block.Type.Contact != BlockContact.LatchOnce || block.Broken || block.Type.LatchedUpdates > 0)
             return;
         block.Break();
-        QueueRedraw();
+        NoteBroken(block, by: null);
+        Redraw();
     }
 
-    /// <summary>Shows every hidden block in <paramref name="area"/> that a revealing ability reveals.</summary>
+    /// <summary>Keeps the sound of a block that has just broken, under a hit or under nothing that is one, to be asked for.</summary>
+    private void NoteBroken(Block block, Hit? by)
+    {
+        string sound = block.Type.BreakSoundFor(by);
+        if (sound.Length > 0)
+            _breakSounds.Add(sound);
+    }
+
+    /// <summary>Shows every hidden block in <paramref name="area"/> that a revealing ability reveals, through this update.</summary>
     public void RevealBySight(PixelRect area)
     {
         foreach (Block block in BlocksIn(area).Where(block => block.Hidden && block.Type.RevealedBySight))
-            block.Reveal();
-        QueueRedraw();
+            block.SeeBySight();
+        Redraw();
+    }
+
+    /// <summary>
+    /// Shows the tile at a point of the room as a revealing ability sees it, through this update, if it looks
+    /// otherwise seen: a tile that names a picture for that. Returns whether it does.
+    /// </summary>
+    public bool SeeTileAt(int x, int y)
+    {
+        int size = TileSize;
+        if (x < 0 || y < 0 || x >= WidthInPixels || y >= HeightInPixels)
+            return false;
+        (int row, int column) = (y / size, x / size);
+        if (_tiles[row][column].SeenPicture is null)
+            return false;
+        if (!_seenTiles.ContainsKey((row, column)))
+            Redraw();
+        _seenTiles[(row, column)] = 2;
+        return true;
     }
 
     /// <summary>
@@ -231,11 +479,37 @@ public partial class Terrain : Node2D, ITerrainShape
     /// <param name="isOccupied">Says whether something occupies a rectangle of the room, which stops a block regrowing there.</param>
     public void Step(Func<PixelRect, bool> isOccupied)
     {
-        bool changed = false;
+        _updates++;
+        bool changed = _hasMovingTiles;
+
+        // A tile seen this update is shown so through it; unseen the next, it looks as it always does again.
+        foreach ((int Row, int Column) seen in _seenTiles.Keys.ToList())
+        {
+            if (--_seenTiles[seen] <= 0)
+            {
+                _seenTiles.Remove(seen);
+                changed = true;
+            }
+        }
+
         foreach (Block block in _blocks)
+        {
+            bool stood = !block.Broken;
             changed |= block.Step(spaceIsClear: !isOccupied(block.Rect));
+            if (stood && block.Broken)
+                NoteBroken(block, by: null);
+        }
+
         if (changed)
-            QueueRedraw();
+            Redraw();
+    }
+
+    /// <summary>The sounds of the blocks that broke since this was last asked: one for each block, in the order they broke.</summary>
+    public IReadOnlyList<string> TakeBreakSounds()
+    {
+        string[] sounds = [.. _breakSounds];
+        _breakSounds.Clear();
+        return sounds;
     }
 
     /// <summary>The patch of the given name.</summary>
@@ -243,6 +517,29 @@ public partial class Terrain : Node2D, ITerrainShape
         Layout.Patches.TryGetValue(name, out TerrainPatch? patch)
             ? patch
             : throw new ArgumentException($"The layout {LayoutFile} has no patch named \"{name}\".", nameof(name));
+
+    /// <summary>Whether a slope tile stops a body covering <paramref name="rect"/>, by the way its mover treats slopes.</summary>
+    private bool SlopeStops(TileDefinition tile, int column, int row, PixelRect rect, SlopeTreatment slopes)
+    {
+        bool holdsMiddle = tile.Slope is { HoldsMiddle: true };
+        switch (slopes)
+        {
+            case SlopeTreatment.Ignore:
+                return false;
+            case SlopeTreatment.IgnoreMiddleHeld when holdsMiddle:
+                return false;
+            case SlopeTreatment.ClimbUnderMiddle when holdsMiddle:
+                // Only the body's middle column meets the slope.
+                return SlopeIsSolidIn(tile, column, row, new PixelRect(rect.Left + rect.Width / 2, rect.Top, 1, rect.Height));
+            case SlopeTreatment.Climb:
+            case SlopeTreatment.Wall:
+            case SlopeTreatment.ClimbUnderMiddle:
+            case SlopeTreatment.IgnoreMiddleHeld:
+                return SlopeIsSolidIn(tile, column, row, rect);
+            default:
+                throw new InvalidOperationException($"Undefined way {slopes} of treating slopes.");
+        }
+    }
 
     /// <summary>Whether a slope tile has a solid pixel inside a rectangle of the room.</summary>
     private bool SlopeIsSolidIn(TileDefinition tile, int column, int row, PixelRect rect)
@@ -281,11 +578,9 @@ public partial class Terrain : Node2D, ITerrainShape
                 _blocks.Add(block);
                 for (int y = 0; y < tile.BlockHeight; y++)
                 {
+                    // Each tile it covers keeps its own picture; the block only says how solid they are and what they show of it.
                     for (int x = 0; x < tile.BlockWidth; x++)
-                    {
                         _blockAt[row + y][column + x] = block;
-                        _tiles[row + y][column + x] = tile;
-                    }
                 }
             }
         }
@@ -309,18 +604,93 @@ public partial class Terrain : Node2D, ITerrainShape
         {
             for (int column = 0; column < _tiles[row].Length; column++)
             {
-                TileDefinition tile = _tiles[row][column];
-                string picture = tile.Picture;
-                if (tile.Kind == TileKind.Block && _blockAt[row][column] is { } block)
-                {
-                    if (block.Broken || block.Rect.Left != column * size || block.Rect.Top != row * size)
-                        continue;
-                    picture = block.Hidden ? block.Type.HiddenPicture : block.Type.IntactPicture;
-                }
-
+                string picture = PictureShownAt(row, column);
                 if (picture.Length > 0)
                     DrawTexture(_content.LoadTexture(picture), new Vector2(column * size, row * size));
             }
         }
+    }
+
+    /// <summary>
+    /// Draws, on <paramref name="front"/>, the part of every tile's picture that lies in front of the things standing
+    /// in the room, for the tiles whose picture has such a part beside it.
+    /// </summary>
+    internal void DrawFront(CanvasItem front)
+    {
+        if (_layout is null || _content is null)
+            return;
+        int size = TileSize;
+        for (int row = 0; row < _tiles.Length; row++)
+        {
+            for (int column = 0; column < _tiles[row].Length; column++)
+            {
+                string picture = PictureShownAt(row, column);
+                if (picture.Length > 0 && _content.LoadFrontOf(picture) is { } part)
+                    front.DrawTexture(part, new Vector2(column * size, row * size));
+            }
+        }
+    }
+
+    /// <summary>The picture the tile at a row and column shows now; empty for one that shows nothing.</summary>
+    private string PictureShownAt(int row, int column)
+    {
+        TileDefinition tile = _tiles[row][column];
+        string picture = tile.SeenPicture is { } seen && _seenTiles.ContainsKey((row, column)) ? seen : tile.PictureAt(_updates);
+
+        // A block is drawn at every tile it covers, as it is now.
+        if (_blockAt[row][column] is { } block)
+        {
+            int size = TileSize;
+            int part = (row - block.Rect.Top / size) * (block.Rect.Width / size) + column - block.Rect.Left / size;
+            picture = block.PictureNow(picture, part);
+        }
+
+        return picture;
+    }
+
+    /// <summary>The part of its tiles in front of the room's things, made the first time a layout is loaded.</summary>
+    private TerrainFront? _front;
+
+    /// <summary>Has the tiles drawn again, both the part behind the room's things and the part in front of them.</summary>
+    private void Redraw()
+    {
+        QueueRedraw();
+        if (_front is null)
+        {
+            _front = new TerrainFront { Name = "Front", Of = this, ZIndex = RoomDepth.TilesInFront, UseParentMaterial = true };
+            AddChild(_front, forceReadableName: false, InternalMode.Back);
+        }
+
+        _front.QueueRedraw();
+        ShowBackdropColour();
+    }
+
+    /// <summary>The colour shown wherever nothing of the room is drawn, where the layout gives one: one pixel of it, spread over the room.</summary>
+    private Sprite2D? _backdropColour;
+
+    /// <summary>
+    /// Shows the layout's backdrop colour behind everything, over the whole of the room, or takes it away for a
+    /// layout that gives none. It is a picture of that one colour, so it takes the terrain's changes of colour with
+    /// the tiles.
+    /// </summary>
+    private void ShowBackdropColour()
+    {
+        if (_layout?.Backdrop is not { } colour)
+        {
+            _backdropColour?.Hide();
+            return;
+        }
+
+        if (_backdropColour is null)
+        {
+            _backdropColour = new Sprite2D { Name = "BackdropColour", Centered = false, ZIndex = RoomDepth.BackdropColour, UseParentMaterial = true };
+            AddChild(_backdropColour, forceReadableName: false, InternalMode.Back);
+        }
+
+        var pixel = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        pixel.SetPixel(0, 0, colour);
+        _backdropColour.Texture = ImageTexture.CreateFromImage(pixel);
+        _backdropColour.Scale = new Vector2(_tiles.Length == 0 ? 0 : _tiles[0].Length * TileSize, _tiles.Length * TileSize);
+        _backdropColour.Show();
     }
 }

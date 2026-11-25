@@ -2,7 +2,9 @@ using Engine.Actors;
 using Engine.Actors.Components;
 using Engine.Collision;
 using Engine.Content;
+using Engine.Core;
 using Engine.Shared;
+using Engine.Ui;
 using Engine.World;
 using Game.Data;
 using Godot;
@@ -25,13 +27,28 @@ namespace Game.Enemies;
 /// "foot_lunge_forward" and "foot_walking_backward", with the cues "step_left", "step_right", "raise_body",
 /// "lower_body", "walk_end", "walk_on" and "place:" with where the foot is drawn from its usual place. Any of them may
 /// give "sound:" and a sound.</para>
-/// <para>Its hurtbox "Mouth" is the only place it can be hurt; its other hurtboxes are its body, and its hitboxes
-/// "Arm" and "Foot" hurt to touch. Its data gives "mouth_rects", the mouth's rectangle for each way it is open;
-/// "body_edge", the left edge of its body from its place for each height at or above "from"; "ceiling_rocks" and
-/// "sink_crumbles", each with a terrain "patch" and where a rock falls; "walks", for each place it may stand the
-/// places it may walk to next, each with a "weight", a "to" and how many "updates" it then thinks; and the names of
-/// its other terrain patches. Its shots are "spit_rock", "rising_rock" and "ceiling_rock". All its places are in the
-/// room's own pixels.</para>
+/// <para>Its hurtbox "Mouth" is the only place it can be hurt; "HeadShell" and "Body1" through "Body6" are the rest of
+/// it, which turn shots away; its hitboxes "Arm1" through "Arm10" hurt to touch and knock Samus back, and its hurtboxes "ArmShield1" through
+/// "ArmShield10", in the same places, stop shots, which leave their explosion there; its hurtboxes "FootShield1" and
+/// "FootShield2" stop shots and leave nothing. Its data gives
+/// "head_poses", where "Mouth", "HeadShell" and the body's pieces are for each way its mouth is open, "arm_poses",
+/// where the arm's pieces are for each of the arm's pictures, taken on the arm timelines' cue "pose:" and a name
+/// (<see cref="ColliderPoses"/>), and "foot_poses", where the foot's pieces are for each of the foot's pictures, taken
+/// on the foot timelines' cue "pose:" and moved as the "place:" before it moves the foot; "body_edge", the left edge of its body from its place for each height at or above
+/// "from"; "ceiling_rocks" and "sink_crumbles", each with where a rock falls and the "crumble" of the terrain there,
+/// and "death_spikes", the crumbling of the spikes as it dies (<see cref="PatchSequence"/>); "walks", for each place
+/// it may stand the places it may walk to next, each with a "weight", a "to" and how many "updates" it then thinks;
+/// "spit", where its rocks leave it from, how fast they rise and the eight speeds across that chance picks from;
+/// "health_shades", most health first, the changes of the colours of its body and head ("body") and of its parts
+/// ("parts") it shows at each least "health" (<see cref="ColourChange"/>), and the colours of its "eyes" there;
+/// "hurt_colours", the same two changes for the flash of a hit in the mouth; "death_colours", the change of its body's
+/// and head's colours as it dies; "eye_colours", the colours each of those changes but the last shows its eyes in
+/// ("pictured"), which its eyes' colours are shown in place of, its eyes' colours in the flash of a hit ("hurt"), and
+/// the "steps" a channel of a colour moves through as its eyes glow and dim, darkest first; and "hurt_flash", the
+/// "wait" and then the steps, each so many "updates" and "hurt" or not, of the flash a hit in the mouth sets off. Each
+/// colour is six hexadecimal digits, red, green and blue. It has one set of pictures, its room's own colours, and its
+/// parts' change is shown on its arm, its foot, and the spikes and nails of its room. Its shots are "spit_rock",
+/// "rising_rock", "rising_rock_small" and "ceiling_rock". All its places are in the room's own pixels.</para>
 /// </remarks>
 public partial class Kraid : Enemy
 {
@@ -87,9 +104,9 @@ public partial class Kraid : Enemy
     [Export, DataValue("thinking_step_updates")]
     public int ThinkingStepUpdates { get; set; } = 64;
 
-    /// <summary>How many updates its eye takes to glow, and again to dim.</summary>
-    [Export, DataValue("eye_glow_updates")]
-    public int EyeGlowUpdates { get; set; } = 16;
+    /// <summary>How many updates apart the rocks leave its wide-open mouth.</summary>
+    [Export, DataValue("spit_cadence_updates")]
+    public int SpitCadenceUpdates { get; set; } = 16;
 
     /// <summary>How many steps the room's backdrop takes to fade.</summary>
     [Export, DataValue("backdrop_fade_steps")]
@@ -99,17 +116,33 @@ public partial class Kraid : Enemy
     [Export, DataValue("death_drops")]
     public int DeathDrops { get; set; } = 16;
 
+    /// <summary>How many pixels from the view's left edge its fight keeps Samus while she faces right.</summary>
+    [Export, DataValue("samus_in_view_facing_right")]
+    public int SamusInViewFacingRight { get; set; } = 64;
+
+    /// <summary>How many pixels from the view's left edge its fight keeps Samus while she faces left.</summary>
+    [Export, DataValue("samus_in_view_facing_left")]
+    public int SamusInViewFacingLeft { get; set; } = 80;
+
     /// <summary>The effect of a shot that does it no harm, by the data file of its timeline.</summary>
     [Export, DataValue("dud_effect")]
     public string DudEffect { get; set; } = "";
 
+    /// <summary>The effect of a super missile or a power bomb that does it no harm.</summary>
+    [Export, DataValue("big_dud_effect")]
+    public string BigDudEffect { get; set; } = "";
+
+    /// <summary>The effect of a shot in its mouth that does it no harm, by the data file of its timeline.</summary>
+    [Export, DataValue("mouth_dud_effect")]
+    public string MouthDudEffect { get; set; } = "";
+
+    /// <summary>The sound of a shot that does it no harm, by name.</summary>
+    [Export, DataValue("dud_sound")]
+    public string DudSound { get; set; } = "";
+
     /// <summary>The sound of a rock flying, and of its rumbling as it sinks, by name.</summary>
     [Export, DataValue("rock_sound")]
     public string RockSound { get; set; } = "";
-
-    /// <summary>The terrain patch of the spikes crumbling as it dies.</summary>
-    [Export, DataValue("death_spikes_patch")]
-    public string DeathSpikesPatch { get; set; } = "";
 
     private enum Stage
     {
@@ -194,12 +227,51 @@ public partial class Kraid : Enemy
         PastPause,
     }
 
-    private sealed record Crumble(int At, int RockX, string Patch);
+    private sealed record Crumble(int At, int RockX, PatchSequence Change);
 
     private sealed record Walk(int Weight, int To, int Updates);
 
-    private readonly Dictionary<string, PixelRect> _mouthRects = new(StringComparer.Ordinal);
+    /// <summary>The colour of one of its eyes, as the steps of each channel.</summary>
+    private readonly record struct EyeColour(int Red, int Green, int Blue);
+
+    /// <summary>The name its eyes' colours are shown under.</summary>
+    private const string EyeColours = "KraidEyes";
+
+    /// <summary>The name the colours of its body, head and parts are shown under.</summary>
+    private const string OwnColours = "KraidColours";
+
     private readonly List<(int From, int Left)> _bodyEdge = [];
+
+    /// <summary>Most health first, the colours of its body and head and of its parts at each least health, and of its eyes there.</summary>
+    private readonly List<(int Health, ColourChange Body, ColourChange Parts, EyeColour[] Eyes)> _healthShades = [];
+
+    /// <summary>The colours of its body and head, and of its parts, in the flash of a hit; and of its body and head as it dies.</summary>
+    private ColourChange _hurtBody = ColourChange.None, _hurtParts = ColourChange.None, _deathColours = ColourChange.None;
+
+    /// <summary>The colours its body and head, and its parts, show while it lives; none, its room's own.</summary>
+    private ColourChange _bodyColours = ColourChange.None, _partColours = ColourChange.None;
+
+    /// <summary>For each of its visuals, the colours last shown on it.</summary>
+    private readonly Dictionary<ActorVisual, ColourChange> _shownColours = [];
+    private readonly List<int> _channelSteps = [];
+    private EyeColour[] _picturedEyes = [];
+    private EyeColour[] _hurtEyes = [];
+    private EyeColour[] _eyes = [];
+    private readonly List<(bool Hurt, int Updates)> _hurtFlash = [];
+    private readonly List<Pixels> _spitSpeeds = [];
+    private ColliderPoses? _headPoses;
+    private ColliderPoses? _armPoses;
+    private ColliderPoses? _footPoses;
+    private Vector2I _footPlace;
+    private PatchSequence? _deathSpikes;
+    private PixelOffset _spitFrom;
+    private Pixels _spitRise;
+    private int _hurtFlashWait;
+    private int _flashStep = -1;
+    private int _flashLeft;
+
+    /// <summary>Whether it still shows its room's own colours, as it does until its flash first shows a frame or its health is gone.</summary>
+    private bool _inRoomColours;
     private readonly List<Crumble> _ceilingRocks = [];
     private readonly List<Crumble> _sinkCrumbles = [];
     private readonly Dictionary<int, List<Walk>> _walks = [];
@@ -220,7 +292,6 @@ public partial class Kraid : Enemy
     private int _footWait;
     private int _footThink;
     private int _openLeft;
-    private int _glow;
     private int _fade;
     private int _nextCeilingRock;
     private int _mouthReopens;
@@ -243,6 +314,9 @@ public partial class Kraid : Enemy
 
     /// <summary>The count that moves on each time its spikes are set back at their heights; they follow it.</summary>
     public int LintsPlaced { get; private set; }
+
+    /// <summary>Whether it has begun to rise to its full height: its spikes are out of sight from then until each next comes out.</summary>
+    public bool HasBegunGrowing { get; private set; }
 
     /// <summary>The left edge of its body, in the room's pixels, at a height in the room.</summary>
     public int LeftEdgeAt(int y)
@@ -267,37 +341,99 @@ public partial class Kraid : Enemy
     public override void ReadValues(DataNode data)
     {
         base.ReadValues(data);
-        _mouthRects.Clear();
-        foreach ((string name, DataNode rect) in data.Get("mouth_rects").Entries())
-            _mouthRects[name] = new PixelRect(rect.Int("left"), rect.Int("top"), rect.Int("right") - rect.Int("left"), rect.Int("bottom") - rect.Int("top"));
+        _headPoses = ColliderPoses.Read(data.Get("head_poses"), this);
+        _armPoses = ColliderPoses.Read(data.Get("arm_poses"), this);
+        _footPoses = ColliderPoses.Read(data.Get("foot_poses"), this);
+        DataNode eyeColours = data.Get("eye_colours");
+        _channelSteps.Clear();
+        _channelSteps.AddRange(eyeColours.List("steps").Select(step => step.AsInt()));
+        if (_channelSteps.Count < 2)
+            throw eyeColours.Problem("must give the steps of a channel of colour, at least the darkest and the brightest");
+        _picturedEyes = ReadEyes(eyeColours, "pictured");
+        _hurtEyes = ReadEyes(eyeColours, "hurt");
+        _healthShades.Clear();
+        _healthShades.AddRange(data.List("health_shades").Select(band =>
+            (band.Int("health"), ColourChange.Read(band.Get("body")), ColourChange.Read(band.Get("parts")), ReadEyes(band, "eyes"))));
+        if (_healthShades.Count == 0)
+            throw data.Problem("must give at least one of its health shades");
+        DataNode hurt = data.Get("hurt_colours");
+        (_hurtBody, _hurtParts) = (ColourChange.Read(hurt.Get("body")), ColourChange.Read(hurt.Get("parts")));
+        _deathColours = ColourChange.Read(data.Get("death_colours"));
+        if (_hurtEyes.Length != _picturedEyes.Length || _healthShades.Any(band => band.Eyes.Length != _picturedEyes.Length))
+            throw data.Problem("must give the colours of each of its eyes, as many as its pictures have, wherever it gives its eyes' colours");
+        DataNode flash = data.Get("hurt_flash");
+        _hurtFlashWait = flash.Int("wait");
+        _hurtFlash.Clear();
+        _hurtFlash.AddRange(flash.List("steps").Select(step => (step.Flag("hurt"), step.Int("updates"))));
+        DataNode spit = data.Get("spit");
+        _spitFrom = PixelOffset.FromWhole(spit.Int("x"), spit.Int("y"));
+        _spitRise = spit.Distance("rise");
+        _spitSpeeds.Clear();
+        _spitSpeeds.AddRange(spit.List("speeds").Select(speed => speed.AsPixels()));
+        if (_spitSpeeds.Count != 8)
+            throw spit.Problem("must give the eight speeds its roll of eight picks from");
+        _deathSpikes = PatchSequence.Read(data.Get("death_spikes"));
         _bodyEdge.Clear();
         _bodyEdge.AddRange(data.List("body_edge").Select(row => (row.Int("from"), row.Int("left"))));
         if (_bodyEdge.Count == 0)
             throw data.Problem("must give at least one row of its body's edge");
         _ceilingRocks.Clear();
-        _ceilingRocks.AddRange(data.List("ceiling_rocks").Select(rock => new Crumble(0, rock.Int("x"), rock.Text("patch"))));
+        _ceilingRocks.AddRange(data.List("ceiling_rocks").Select(rock => new Crumble(0, rock.Int("x"), PatchSequence.Read(rock.Get("crumble")))));
         _sinkCrumbles.Clear();
-        _sinkCrumbles.AddRange(data.List("sink_crumbles").Select(step => new Crumble(step.Int("y"), step.Int("x"), step.Text("patch"))));
+        _sinkCrumbles.AddRange(data.List("sink_crumbles").Select(step => new Crumble(step.Int("y"), step.Int("x"), PatchSequence.Read(step.Get("crumble")))));
         _walks.Clear();
         foreach (DataNode row in data.List("walks"))
             _walks[row.Int("from")] = [.. row.List("to").Select(walk => new Walk(walk.Int("weight"), walk.Int("to"), walk.Int("updates")))];
     }
 
     /// <inheritdoc/>
+    /// <remarks>Its body is out of reach of shots while it rises and once it sinks; its arm while it is harmless or finished.</remarks>
     public override bool IsHitBy(HitSide side) =>
-        (_stage is Stage.Fighting or Stage.Growing || (_stage == Stage.Dying && _death != Death.Sink)) && base.IsHitBy(side);
+        _stage != Stage.Sunk && !(_stage == Stage.Dying && _death == Death.Sink) && base.IsHitBy(side);
+
+    /// <summary>Whether the pieces of its arm stop shots at the moment.</summary>
+    private bool ArmTakesShots => !IsFinished && !_armHarmless;
+
+    /// <summary>Whether a part is one of the pieces of its arm that shots meet.</summary>
+    private static bool IsArmShield(Collider part) => part.Name.ToString().StartsWith(ArmShield, StringComparison.Ordinal);
+
+    /// <summary>The name of the pieces of its arm that shots meet, before their number.</summary>
+    private const string ArmShield = "ArmShield";
+
+    /// <summary>Whether a part is one of the pieces of its foot, which stop shots.</summary>
+    private static bool IsFootShield(Collider part) => part.Name.ToString().StartsWith(FootShield, StringComparison.Ordinal);
+
+    /// <summary>The name of the pieces of its foot, before their number.</summary>
+    private const string FootShield = "FootShield";
 
     /// <inheritdoc/>
     public override HitResult TakeHit(Hit hit, Collider part)
     {
+        // A power bomb is not met by its arm or its foot.
+        if ((IsArmShield(part) || IsFootShield(part)) && hit.Carries(new HitKind(HitKinds.PowerBomb)))
+            return HitResult.Ignored;
+        // Its foot stops every other shot, and leaves nothing.
+        if (IsFootShield(part))
+            return HitResult.Absorbed;
         // A beam that is not charged goes through its open mouth as if the mouth were not there.
         if (part.Name == "Mouth" && !hit.Carries(new HitKind(HitKinds.Charged)) &&
             hit.CarriesAny([new HitKind(HitKinds.Beam), new HitKind(HitKinds.Ice), new HitKind(HitKinds.Wave), new HitKind(HitKinds.Spazer), new HitKind(HitKinds.Plasma)]))
             return HitResult.Ignored;
         HitResult result = base.TakeHit(hit, part);
-        if (part.Name == "Mouth" && result is HitResult.Hurt or HitResult.Destroyed && _mouthReopens > 0)
-            _mouthReopenMarked = true;
+        if (part.Name == "Mouth" && result is HitResult.Hurt or HitResult.Destroyed)
+            MarkMouthHit();
         return result;
+    }
+
+    /// <summary>
+    /// A hit in the mouth, harmful or not, sets its colours flashing from the start, keeping those it shows until the
+    /// flash's first frame, and marks an opening yet to come.
+    /// </summary>
+    private void MarkMouthHit()
+    {
+        (_flashStep, _flashLeft) = (0, _hurtFlashWait);
+        if (_mouthReopens > 0)
+            _mouthReopenMarked = true;
     }
 
     /// <inheritdoc/>
@@ -311,11 +447,22 @@ public partial class Kraid : Enemy
     protected override void OnAbsorbed(Hit hit, Collider part)
     {
         if (part.Name == "Mouth")
+        {
+            // A shot in its mouth that does no harm leaves the dud's own effect, not its body's explosion.
+            if (MouthDudEffect.Length > 0 && hit.At is { } dudAt)
+                LeaveEffect(MouthDudEffect, dudAt);
+            Sound(DudSound, SoundPriority.Low);
+            MarkMouthHit();
             return;
-        // A shot at its body does no harm, but makes its eye glow and its mouth open; a charged one, three times over.
-        if (DudEffect.Length > 0 && hit.Source is Node2D shot)
-            LeaveEffect(DudEffect, PixelPosition.FromWhole((int)shot.Position.X, (int)shot.Position.Y));
-        if (_stage != Stage.Fighting || _fight != Fight.FirstThinking)
+        }
+
+        // A shot at its arm or its body does no harm and leaves its explosion; one at its body also makes its eye glow
+        // and its mouth open, and a charged one, three times over.
+        string dud = hit.CarriesAny([new HitKind(HitKinds.SuperMissile), new HitKind(HitKinds.PowerBomb)]) ? BigDudEffect : DudEffect;
+        if (dud.Length > 0 && hit.At is { } shotAt)
+            LeaveEffect(dud, shotAt);
+        Sound(DudSound);
+        if (IsArmShield(part) || _stage != Stage.Fighting || _fight != Fight.FirstThinking)
             return;
         _fight = Fight.BeginEyeGlow;
         if (hit.Carries(new HitKind(HitKinds.Charged)))
@@ -330,21 +477,21 @@ public partial class Kraid : Enemy
             _stage = Stage.Dying;
             _death = Death.Begin;
             (_mouthReopens, _mouthReopenMarked) = (0, false);
+            ShowShields();
         }
 
         return false;
     }
 
+    /// <summary>He shows his hurt by his own colours alone, not by the flash every enemy shares.</summary>
+    protected override bool ShowsHurtFlash => false;
+
     /// <inheritdoc/>
     protected override void Touch(Collider part)
     {
-        if (IsFinished || (part.Name == "Arm" && _armHarmless))
+        // Only the pieces of its arm touch; its body pushes Samus out of itself by its own rule, and its foot does nothing.
+        if (IsFinished || _armHarmless || IsFootShield(part))
             return;
-        if (part.Name != "Arm")
-        {
-            base.Touch(part);
-            return;
-        }
 
         // Its arm knocks Samus back, and sets off the lowest spike.
         ShiftPlayer(PixelOffset.FromWhole(4, -8));
@@ -356,29 +503,46 @@ public partial class Kraid : Enemy
     protected override void OnEnterRoom()
     {
         AlwaysActive = true;
+        // Its fight keeps Samus where a boss's does in the view, from its setup until it has sunk.
+        Room.KeepPlayerInViewAt(SamusInViewFacingRight, SamusInViewFacingLeft);
         _initialHealth = Health.Current;
         Position = PixelPosition.FromWhole(RiseStart.X, RiseStart.Y);
         _stage = Stage.Rising;
         _rise = Rise.Wait;
         _wait = RiseWaitUpdates;
         Visual?.SetShown(false);
+        if (Visual is { } body)
+            body.ZIndex = RoomDepth.Things;
+        // Its head is drawn with its body until it first shows a pose.
+        SetPartDepth("Head", RoomDepth.Things);
         Play("body");
         PlayPart("Arm", "arm_rising_or_sinking");
         PlayPart("Foot", "foot_initial");
         PlayPart("Head", "head_roar");
         _headOver = true;
         _foot = FootDoing.Resting;
-        ShowMouth("closed");
+        _armPoses?.TakeNone();
+        _footPoses?.TakeNone();
+        ShowMouth("closed", 0);
+        // Its mouth and body let every shot through while it rises.
+        _headPoses?.TakeNone();
+        // It shows its room's own colours, with none of its eyes' own, until its flash first shows a frame or its
+        // health is gone; its eyes start in the colours of its band all the same.
+        _inRoomColours = true;
+        (_bodyColours, _partColours) = (ColourChange.None, ColourChange.None);
+        _eyes = [.. BandShade().Eyes];
         if (GetNodeOrNull<ActorVisual>("Arm") is { } arm)
             arm.Position = new Vector2(0, -44);
         if (GetNodeOrNull<ActorVisual>("Foot") is { } foot)
             foot.Position = new Vector2(0, 100);
+        ShowColours();
     }
 
     /// <inheritdoc/>
     protected override void Behave()
     {
         Player samus = Room.Player;
+        StepColours();
         if (_stage is Stage.Fighting or Stage.Growing)
             PushSamusOut(samus);
 
@@ -464,6 +628,7 @@ public partial class Kraid : Enemy
                     break;
                 Position = new PixelPosition(Pixels.FromWhole(RiseStart.X), Position.Y);
                 _stage = Stage.Fighting;
+                ShowMouth(_mouth, _openLeft);
                 BeginFirstThinking();
                 _foot = FootDoing.FirstThinking;
                 _footWait = LungeDelayUpdates;
@@ -511,13 +676,10 @@ public partial class Kraid : Enemy
                     break;
                 }
 
-                // While its mouth is wide open a rock comes out every sixteenth update.
-                if (_mouth == "open" && _openLeft > 0 && _openLeft-- % 16 == 0)
-                {
-                    RandomDraw draw = Random.Draw();
-                    Pixels[] speeds = [Pixels.FromWhole(-4), Pixels.FromNumber(-3.75), Pixels.FromNumber(-4.75), Pixels.FromNumber(-4.5), Pixels.FromNumber(-4.75), Pixels.FromWhole(-4), Pixels.FromNumber(-4.5), Pixels.FromNumber(-3.75)];
-                    Fire("spit_rock", Position + PixelOffset.FromWhole(16, -96), new PixelVelocity(speeds[draw.Part(0, 3)], Pixels.FromWhole(-4)));
-                }
+                // While its mouth is wide open a rock comes out every so many updates, from the update it opens. How
+                // fast it flies across is read from the second through fourth digits of the number last drawn.
+                if (_mouth == "open" && _openLeft > 0 && _openLeft-- % SpitCadenceUpdates == 0)
+                    Fire("spit_rock", Position + _spitFrom, new PixelVelocity(_spitSpeeds[Random.Last.Part(1, 3)], _spitRise));
 
                 break;
 
@@ -536,22 +698,19 @@ public partial class Kraid : Enemy
 
             case Fight.BeginEyeGlow:
                 _fight = Fight.GlowEye;
-                _glow = 0;
                 PlayPart("Head", "head_eye_glow", restart: true);
-                StepHead();
-                ShowEyeGlow(++_glow);
+                GlowEyes();
                 break;
 
             case Fight.GlowEye:
-                StepHead();
-                ShowEyeGlow(++_glow);
-                if (_glow >= EyeGlowUpdates)
-                    _fight = Fight.UnglowEye;
+                GlowEyes();
                 break;
 
             case Fight.UnglowEye:
-                ShowEyeGlow(--_glow);
-                if (_glow > 0)
+                // Its eyes dim a step an update toward its band's colours, and it roars on the update it finds them there.
+                bool dimmed = DimEyes(BandShade().Eyes);
+                ShowColours();
+                if (!dimmed)
                     break;
                 _fight = Fight.MouthOpenReaction;
                 PlayPart("Head", "head_roar", restart: true);
@@ -588,7 +747,7 @@ public partial class Kraid : Enemy
                 {
                     Crumble rock = _ceilingRocks[_nextCeilingRock++];
                     DropCeilingRock(rock.RockX);
-                    Room.Terrain.ApplyPatch(rock.Patch);
+                    Room.Play(rock.Change.FromStart());
                 }
 
                 if (Position.Y.Whole < GrownY)
@@ -596,8 +755,13 @@ public partial class Kraid : Enemy
                 break;
 
             case Growth.BringInFront:
-                ZIndex = 1;
+                // Its grown body comes in front of what stands in the room, still behind the room's front tiles.
+                if (Visual is { } body)
+                    body.ZIndex = 1;
                 _armHarmless = false;
+                // Its arm meets shots again where its pose has it.
+                if (ArmPoses.Current.Length > 0)
+                    ArmPoses.Take(ArmPoses.Current);
                 _growth = Growth.SettleParts;
                 break;
 
@@ -640,20 +804,23 @@ public partial class Kraid : Enemy
                 PlayPart("Arm", "arm_dying_or_preparing_to_lunge", restart: true);
                 PlayPart("Head", "head_death", restart: true);
                 _fade = 0;
-                if (DeathSpikesPatch.Length > 0)
-                    Room.Terrain.ApplyPatch(DeathSpikesPatch);
+                if (_deathSpikes is { } spikes)
+                    Room.Play(spikes.FromStart());
                 _death = Death.FadeOut;
                 break;
 
             case Death.FadeOut:
                 StepHead();
-                if (++_fade > BackdropFadeSteps)
-                    _death = Death.ShowBody;
+                if (++_fade <= BackdropFadeSteps)
+                    break;
+                // With the room dark its body is drawn behind what stands in the room again, grown or not.
+                _death = Death.ShowBody;
+                if (Visual is { } body)
+                    body.ZIndex = RoomDepth.Things;
                 break;
 
             case Death.ShowBody:
                 StepHead();
-                ZIndex = 0;
                 _death = Death.StartSinking;
                 break;
 
@@ -678,12 +845,14 @@ public partial class Kraid : Enemy
                 if (_sinkCrumbles.FirstOrDefault(step => step.At == Position.Y.Whole) is { } crumble)
                 {
                     DropCeilingRock(crumble.RockX);
-                    Room.Terrain.ApplyPatch(crumble.Patch);
+                    Room.Play(crumble.Change.FromStart());
                 }
 
                 Position += PixelOffset.FromWhole(0, 1);
                 if (Position.Y.Whole < SunkY)
                     break;
+                // Sunk, it gives the room back its own place for Samus in the view, before its drops.
+                Room.KeepPlayerInViewAt(Room.PlayerInView.X, Room.PlayerInView.Y);
                 for (int drop = 0; drop < DeathDrops; drop++)
                 {
                     RandomDraw draw = Random.Draw();
@@ -886,7 +1055,8 @@ public partial class Kraid : Enemy
     {
         if (!_walks.TryGetValue(from, out List<Walk>? choices) && !_walks.TryGetValue(352, out choices))
             throw new InvalidOperationException($"Kraid's data gives it nowhere to walk to from {from}.");
-        int roll = Random.Draw().Part(0, 3) % choices.Sum(choice => choice.Weight);
+        // The roll of eight is the third through fifth digits of the number last drawn.
+        int roll = Random.Last.Part(2, 3) % choices.Sum(choice => choice.Weight);
         foreach (Walk choice in choices)
         {
             if (roll < choice.Weight)
@@ -909,6 +1079,8 @@ public partial class Kraid : Enemy
         _foot = FootDoing.Resting;
         PlayPart("Arm", "arm_normal", restart: true);
         _armHarmless = true;
+        ShowShields();
+        HasBegunGrowing = true;
         return true;
     }
 
@@ -956,43 +1128,241 @@ public partial class Kraid : Enemy
     /// <summary>Throws a rock up out of the floor near it.</summary>
     private void ThrowRisingRock()
     {
-        RandomDraw draw = Random.Draw();
+        // Everything about it is read from the number last drawn: how far from Kraid it starts and on which side, how
+        // fast it sets off to the right, in sixteenths of a pixel, and which of the two rocks it looks like.
+        RandomDraw draw = Random.Last;
         int across = draw.Part(0, 6);
         if (draw.Part(0, 1) == 0)
             across = -(across + 1);
-        Pixels side = Pixels.FromNumber(draw.Part(8, 4) / 16.0);
-        Fire("rising_rock", PixelPosition.FromWhole(Position.X.Whole + across, 432), new PixelVelocity(draw.Part(12, 1) == 1 ? side : -side, Pixels.FromWhole(-5)));
+        Pixels side = Pixels.FromNumber(draw.Part(4, 6) / 16.0);
+        Fire(draw.Part(4, 1) == 1 ? "rising_rock_small" : "rising_rock", PixelPosition.FromWhole(Position.X.Whole + across, 432), new PixelVelocity(side, Pixels.FromWhole(-5)));
         Sound(RockSound);
     }
 
     /// <summary>Lets a rock fall from the ceiling.</summary>
     private void DropCeilingRock(int x)
     {
-        Pixels fall = Pixels.FromNumber(0.25 + Random.Draw().Part(0, 6) / 256.0);
+        Pixels fall = Pixels.FromNumber(0.25 + Random.Last.Part(0, 6) / 256.0);
         Fire("ceiling_rock", PixelPosition.FromWhole(x, 312), new PixelVelocity(Pixels.Zero, fall));
+    }
+
+    /// <summary>Its arm's poses.</summary>
+    private ColliderPoses ArmPoses => _armPoses ?? throw new InvalidOperationException("Kraid's data has not been read.");
+
+    /// <summary>Its foot's poses.</summary>
+    private ColliderPoses FootPoses => _footPoses ?? throw new InvalidOperationException("Kraid's data has not been read.");
+
+    /// <summary>
+    /// Switches off the pieces of its arm that shots meet while its arm lets them through, and the pieces of its foot
+    /// once it is dying.
+    /// </summary>
+    private void ShowShields()
+    {
+        foreach (Collider shield in EntityNode.CollidersOf(this))
+        {
+            if ((IsArmShield(shield) && !ArmTakesShots) || (IsFootShield(shield) && IsFinished))
+                shield.Enabled = false;
+        }
     }
 
     /// <summary>Moves it to a place across the room.</summary>
     private void SetX(int x) => Position = new PixelPosition(Pixels.FromWhole(x), Position.Y);
 
-    /// <summary>Shows how far its eye glows, out of the updates its glowing takes.</summary>
-    private void ShowEyeGlow(int glow)
+    /// <summary>
+    /// Its eye's glow: its head plays on and each eye's red and green brighten a step, and once every one is at its
+    /// brightest its eyes begin to dim.
+    /// </summary>
+    private void GlowEyes()
     {
-        if (GetNodeOrNull<ActorVisual>("Head") is { } head)
-            head.Tint(Colors.White.Lerp(new Color(1f, 0.6f, 0.6f), Math.Clamp((float)glow / Math.Max(1, EyeGlowUpdates), 0f, 1f)));
+        StepHead();
+        int brightest = _channelSteps.Count - 1;
+        for (int eye = 0; eye < _eyes.Length; eye++)
+            _eyes[eye] = _eyes[eye] with { Red = Math.Min(_eyes[eye].Red + 1, brightest), Green = Math.Min(_eyes[eye].Green + 1, brightest) };
+        if (_eyes.All(eye => eye.Red == brightest && eye.Green == brightest))
+            _fight = Fight.UnglowEye;
+        ShowColours();
     }
 
-    /// <summary>Sets how far its mouth is open: where it can be hurt goes with it.</summary>
-    private void ShowMouth(string mouth)
+    /// <summary>
+    /// Dims each eye's red and green a step toward <paramref name="band"/>'s where they differ, one at none going round
+    /// to the brightest. Returns whether its eyes' red and green were already the band's.
+    /// </summary>
+    private bool DimEyes(EyeColour[] band)
+    {
+        int brightest = _channelSteps.Count - 1;
+        int Dimmed(int step, int to) => step == to ? step : step == 0 ? brightest : step - 1;
+        bool wereBand = true;
+        for (int eye = 0; eye < _eyes.Length; eye++)
+        {
+            EyeColour shown = _eyes[eye];
+            wereBand &= shown.Red == band[eye].Red && shown.Green == band[eye].Green;
+            _eyes[eye] = shown with { Red = Dimmed(shown.Red, band[eye].Red), Green = Dimmed(shown.Green, band[eye].Green) };
+        }
+
+        return wereBand;
+    }
+
+    /// <summary>
+    /// Shows the colours it is in on its body, head, arm and foot at once, and its parts' on the spikes and nails of
+    /// its room; over its body's and head's, its eyes' colours, save in its room's own colours and as it dies. A change
+    /// is worked out for a visual by the pictures it shows, so one that shows none yet is shown it once it does.
+    /// </summary>
+    private void ShowColours()
+    {
+        ColourChange body = IsFinished ? _deathColours : _bodyColours;
+        bool eyesShown = !IsFinished && !_inRoomColours;
+        foreach (ActorVisual visual in new[] { Visual, GetNodeOrNull<ActorVisual>("Head") }.OfType<ActorVisual>())
+        {
+            if (visual.Picture.Length == 0)
+                continue;
+            ShowOn(visual, body);
+            // Its eyes' colours are asked for after its body's, and so are shown over them.
+            visual.Recolour(EyeColours, eyesShown ? EyeSwaps(body.On(visual)) : []);
+        }
+
+        foreach (string part in new[] { "Arm", "Foot" })
+        {
+            if (GetNodeOrNull<ActorVisual>(part) is { } visual && visual.Picture.Length > 0)
+                ShowOn(visual, _partColours);
+        }
+
+        foreach (KraidLint lint in Room.Enemies.OfType<KraidLint>())
+            lint.ShowColours(_partColours);
+        foreach (KraidNail nail in Room.Enemies.OfType<KraidNail>())
+            nail.ShowColours(_partColours);
+    }
+
+    /// <summary>Shows a change of colours on one of its visuals, in place of the one shown there before.</summary>
+    private void ShowOn(ActorVisual visual, ColourChange colours)
+    {
+        if (_shownColours.TryGetValue(visual, out ColourChange? shown) && ReferenceEquals(shown, colours))
+            return;
+        colours.ShowOn(visual, OwnColours);
+        _shownColours[visual] = colours;
+    }
+
+    /// <summary>
+    /// Its eyes' colours as swaps over <paramref name="shown"/>, the colours its body's change shows on a visual: every
+    /// colour that change shows as one its eyes are pictured in, and that colour itself where the change leaves it, is
+    /// shown as that eye is now.
+    /// </summary>
+    private ColourSwap[] EyeSwaps(IReadOnlyList<ColourSwap> shown)
+    {
+        static bool Same(Color one, Color other) => one.R8 == other.R8 && one.G8 == other.G8 && one.B8 == other.B8;
+        var swaps = new List<ColourSwap>();
+        for (int eye = 0; eye < _eyes.Length; eye++)
+        {
+            Color pictured = ColourOf(_picturedEyes[eye]), now = ColourOf(_eyes[eye]);
+            foreach (ColourSwap swap in shown)
+            {
+                if (Same(swap.To, pictured))
+                    swaps.Add(new ColourSwap(swap.From, now, swap.Region));
+            }
+
+            if (!shown.Any(swap => Same(swap.From, pictured)))
+                swaps.Add(new ColourSwap(pictured, now));
+        }
+
+        return [.. swaps];
+    }
+
+    /// <summary>A colour of its eyes as it is shown.</summary>
+    private Color ColourOf(EyeColour eye) =>
+        Color.Color8((byte)_channelSteps[eye.Red], (byte)_channelSteps[eye.Green], (byte)_channelSteps[eye.Blue]);
+
+    /// <summary>Reads the colours of its eyes a group names, one for each eye, as the steps of each channel.</summary>
+    private EyeColour[] ReadEyes(DataNode group, string name)
+    {
+        EyeColour[] eyes = [.. group.List(name).Select(ReadEye)];
+        return eyes.Length > 0 ? eyes : throw group.Problem($"must give the colours of its eyes in \"{name}\"");
+    }
+
+    /// <summary>One colour of its eyes, written as six hexadecimal digits, each channel one of the steps a channel moves through.</summary>
+    private EyeColour ReadEye(DataNode colour)
+    {
+        string text = colour.AsText();
+        if (text.Length != 6 || !text.All(Uri.IsHexDigit))
+            throw colour.Problem($"names the colour \"{text}\", which is not six hexadecimal digits");
+        int Step(string channel)
+        {
+            int value = Convert.ToInt32(channel, 16);
+            int step = _channelSteps.IndexOf(value);
+            return step >= 0 ? step : throw colour.Problem($"names the colour \"{text}\", one of whose channels, {value}, is none of the steps of a channel");
+        }
+
+        return new EyeColour(Step(text[..2]), Step(text[2..4]), Step(text[4..]));
+    }
+
+    /// <summary>
+    /// Sets how far its mouth is open: where it can be hurt, and where its head and body turn shots away, go with it.
+    /// Wide open, it stays so for <paramref name="updates"/> updates.
+    /// </summary>
+    private void ShowMouth(string mouth, int updates)
     {
         _mouth = mouth;
         if (mouth == "open")
-            _openLeft = 64;
-        if (GetNodeOrNull<Collider>("Mouth") is not { } collider)
-            return;
-        collider.Enabled = _mouthRects.TryGetValue(mouth, out PixelRect rect);
-        if (collider.Enabled)
-            collider.Rect = rect;
+            _openLeft = updates;
+        (_headPoses ?? throw new InvalidOperationException("Kraid's data has not been read.")).Take(mouth);
+    }
+
+    /// <summary>The colours of its body and head and of its parts as hurt as it is, and the colours of its eyes there.</summary>
+    private (int Health, ColourChange Body, ColourChange Parts, EyeColour[] Eyes) BandShade()
+    {
+        foreach ((int Health, ColourChange Body, ColourChange Parts, EyeColour[] Eyes) band in _healthShades)
+        {
+            if (Health.Current >= band.Health)
+                return band;
+        }
+
+        return _healthShades[^1];
+    }
+
+    /// <summary>
+    /// Moves the flash of a hit in the mouth on. Only as the flash shows a frame does it take the colours of that
+    /// frame, or of its band as hurt as it is then, its eyes with them, as it does on every update once its health is
+    /// gone; between, it keeps the colours it last took, and until the first such time it shows its room's own.
+    /// </summary>
+    private void StepColours()
+    {
+        if (Health.IsEmpty)
+        {
+            // Dying, it flashes no more.
+            _flashStep = -1;
+            ShowFlashColours(hurt: false);
+        }
+        else if (_flashStep >= 0 && --_flashLeft <= 0)
+        {
+            bool hurt = false;
+            if (_flashStep < _hurtFlash.Count)
+                (hurt, _flashLeft) = _hurtFlash[_flashStep++];
+            else
+                _flashStep = -1;
+            ShowFlashColours(hurt);
+        }
+
+        ShowColours();
+    }
+
+    /// <summary>Takes the colours of the flash of a hit, or of its band as hurt as it is, and its eyes those colours' own.</summary>
+    private void ShowFlashColours(bool hurt)
+    {
+        _inRoomColours = false;
+        (_bodyColours, _partColours) = hurt ? (_hurtBody, _hurtParts) : (BandShade().Body, BandShade().Parts);
+        _eyes = [.. hurt ? _hurtEyes : BandShade().Eyes];
+    }
+
+    /// <summary>Shows one of its parts as its timeline has it.</summary>
+    private void ShowPart(string part)
+    {
+        TimelineStep step = _parts[part].Current;
+        GetNodeOrNull<ActorVisual>(part)?.Show(step);
+    }
+
+    /// <summary>Sets the depth in the room one of its parts is drawn at.</summary>
+    private void SetPartDepth(string part, int depth)
+    {
+        if (GetNodeOrNull<ActorVisual>(part) is { } visual)
+            visual.ZIndex = depth;
     }
 
     /// <summary>Moves its head's timeline on by one update.</summary>
@@ -1011,7 +1381,15 @@ public partial class Kraid : Enemy
             return;
         _partPlaying[part] = timeline;
         _parts[part] = new TimelinePlayer(Timelines.Get(timeline));
-        GetNodeOrNull<ActorVisual>(part)?.Show(_parts[part].Current.Picture);
+        // Its arm and foot are in front of every tile of the room, but behind the room's front tiles while it rises or
+        // sinks; its head, from the first pose its fight shows on, is in front of what stands in the room for good.
+        if (part == "Arm")
+            SetPartDepth(part, timeline == "arm_rising_or_sinking" ? RoomDepth.Things : RoomDepth.InFrontOfRoom);
+        else if (part == "Foot")
+            SetPartDepth(part, timeline == "foot_initial" ? RoomDepth.Things : RoomDepth.InFrontOfRoom);
+        else if (part == "Head" && _stage != Stage.Rising)
+            SetPartDepth(part, RoomDepth.InFrontOfRoom);
+        ShowPart(part);
         if (part == "Head")
             _headOver = false;
         if (part == "Foot")
@@ -1033,7 +1411,15 @@ public partial class Kraid : Enemy
                     Sound(parts[1]);
                     break;
                 case "mouth":
-                    ShowMouth(parts[1]);
+                    ShowMouth(parts[1], player.Current.Updates);
+                    break;
+                case "pose":
+                    // The pieces of its foot move with where the foot is drawn.
+                    if (part == "Foot")
+                        FootPoses.Take(parts[1], _footPlace);
+                    else
+                        ArmPoses.Take(parts[1]);
+                    ShowShields();
                     break;
                 case "swing_begins":
                     _swing = Swing.BeforePause;
@@ -1072,14 +1458,15 @@ public partial class Kraid : Enemy
                     _walkEnd = false;
                     break;
                 case "place":
+                    _footPlace = new Vector2I(int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture), int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture));
                     if (GetNodeOrNull<ActorVisual>(part) is { } placed)
-                        placed.Position = new Vector2(int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture), 100 + int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture));
+                        placed.Position = new Vector2(_footPlace.X, 100 + _footPlace.Y);
                     break;
                 default:
                     throw new InvalidOperationException($"Kraid's timeline \"{_partPlaying[part]}\" gives the cue \"{cue}\", which it does not know.");
             }
         }
 
-        GetNodeOrNull<ActorVisual>(part)?.Show(player.Current.Picture);
+        ShowPart(part);
     }
 }

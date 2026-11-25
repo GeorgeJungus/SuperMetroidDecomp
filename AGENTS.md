@@ -15,12 +15,102 @@
 - The C# port is legacy reference material: it documents what the game does. It is not a
   blueprint. The Godot project lives in its own directory with no references to the old
   code, reuses none of it, and does not copy its structure. The old code is not deleted.
-- The v0.9.0 bugs are still fixed in `csharp/`; after that it is frozen as a reference.
+- 0.9.x is still in testing: new 0.9.x bugs may arrive, in new milestones of their own, and
+  they are fixed in `csharp/`. Apart from those the old code is frozen as a reference.
+- The asset extractor still reads the old code's definitions. It is to become self-contained,
+  holding its own definitions, once the Godot game is at parity and the old code is deleted.
+  That is v1.1.0 work (#2910); it is not part of v1.0.0 and cannot be. Isolating the
+  extractor properly means deleting the old code, since full isolation cannot be guaranteed
+  while the old references are still there to be reached; and the old code is the reference
+  the new code is written from, which it cannot be once deleted. Until then, whether a
+  value is read from the old definitions or typed does not matter, so long as it is right: a
+  typed value is not a difference from the cartridge and gets no parity ticket, and a small
+  change to the old code made so that the extractor can read a value is not a question of
+  the rules.
 - For Godot work, parity means the same observable results from the same inputs, not the
   same internal order or state (v1.0.0 manifesto, section 4). The recorded movies are off
   limits until the owner opens testing.
-- The manifesto does not authorize starting Godot work or switching away from the active
-  ticket.
+- The engine holds nothing that nothing uses. The owner's words: "At this stage the engine
+  shouldnt have unused resources in it. If generalize carrier doesnt work, then remove it.
+  Leaving in unused entities during the architectural foundation just pollutes the design
+  pattern". When a change leaves an engine kind, state or setting with no user, remove it in
+  that change, with its checks, its writer in the extractor and its place in the docs; do
+  not keep it as an offering to some other game. This covers an engine default behind a
+  virtual that the game always overrides: if the game never reaches the default, it is dead
+  and goes. The owner's words: "The engine at this point should contain no dead
+  functionality at all. In the future it can, but right now its design isn't clear enough
+  to justify vestigial data".
+- The manifesto does not authorize starting Godot work.
+
+## Full parity with the cartridge is required
+
+- The owner's rule, in the owner's words: "Nothing can differ from cart behavior." The first
+  test of the Godot game will be a recorded SMV movie played through it, which needs the game
+  to be accurate frame by frame. That covers every update from power-on, in play and out of
+  it: the title, the menus, the cinematics, door transitions, message boxes and pauses as
+  much as Samus, enemies and rooms; positions, timings, the order things happen in, what
+  fires and what is hit, random draws, energy and counts.
+- The order of importance, in the owner's words, is "the most important way to determine what
+  should or shouldn't be open/modified/reverted":
+  1. "Parity of GAMEPLAY (old recordings play end to end, with no desync)"
+  2. "Cleanliness of code, and idiomatic design"
+  3. "Parity of presentation."
+
+  A higher one wins over a lower one. In doubt between the first two, the second is the
+  default. The owner's words: "when in doubt favor 2 over 1. 1 is more important, but failures
+  of 1 can be identified by tests. So clean code and idiomatic design should be the default
+  unless you have a reason to believe gameplay parity will break, because once tests are
+  implemented all gameplay gaps will be identified, but cleanliness and idiomatic design can
+  NOT be identified with tests." Presentation is never matched at the cost of clean,
+  idiomatic code: "You can't have idiomatic design if you're trying to port archaic design
+  patterns." A change made for parity of implementation or of look, that play does not need
+  and that makes the code less clean or less idiomatic, is reverted, by a ticket of its own.
+- Parity is of gameplay. The owner's words: "parity with the old code means parity of
+  gameplay, not that all quirks of the game design need to be carried forward". Asked which
+  differences still count as work, the owner chose gameplay only:
+  - What must match is what changes play: where Samus and the enemies are on each update,
+    what fires and what is hit and when, energy and counts, random draws, and the timing of
+    input. That is what would put a recorded movie out of step.
+  - Pictures, colours and sounds are to look and sound right. They need not match the
+    cartridge update for update: its palette steps, the count of a flash, the update a sound
+    is asked for on.
+  - An old mechanism or internal order that changes nothing of play is not reproduced.
+  - A ticket that is only about how something is stepped for the eye or the ear, or about an
+    internal order, is closed or left parked. It is not worked.
+- A known gameplay difference is a defect, never an accepted end state. "Close enough",
+  "simplified", "the Godot way" and "still different, not fixed" are not outcomes of a piece
+  of work. A gameplay difference is fixed, or it stays open as a ticket.
+- Every gameplay difference found gets its own ticket in the `v1.0.0` milestone, whether it was found
+  by reading the old code, while building something else, or left behind by the work in
+  hand. v1.0.0 is not complete while one is open.
+- When migrating anything, read the old code for it line by line and carry over exactly what
+  it does, in the Godot design. Numbers that agree are not enough: the order of an update,
+  the rules that use the numbers, and the oddities of the cartridge's arithmetic are part of
+  the behaviour.
+- This does not open the recorded movies. They stay off limits until the owner opens testing
+  (v1.0.0 manifesto, section 4); until then parity is reached by reading the old code.
+
+## Which model takes a ticket
+
+- The owner's standing rule: anything that requires architecture, design or new building, or
+  that affects many systems, is for the newest Fable only. Anything that is isolated and has
+  a clear fix may be taken by the newest Opus.
+- The concern is not whether a fix turns out right without testing. It is changes that could
+  poison the architecture: a quirk put in the engine, an engine member, format or order added
+  to make one thing work, a structure copied from the old code, a second way of doing
+  something the type system already does one way.
+- Every ticket carries one of two labels, `high` or `low`, and is given it when it is created.
+  An open ticket found with neither is given one before anything else is done with it.
+  - `low`: the whole fix lies inside one thing of the game (its own files, its writer in the
+    extractor, its place in the room generator), what the old game does there is stated or is
+    found by a short read, and nothing new is asked of the engine.
+  - `high`: everything else. That includes any ticket that needs an engine change however
+    small, a decision about where something belongs, something new built, a reading of
+    unknown size, or that waits on a `high` ticket. When in doubt, `high`.
+- A model that is not the newest Fable takes only `low` tickets. If a `low` ticket turns out
+  to need anything of the `high` kind, it stops there: it does not make that change, it says
+  on the ticket what it found, and the ticket is relabelled `high`.
+- The list of what the newest Opus may take is the open tickets labelled `low`.
 
 ## Rules come from the owner
 
@@ -141,10 +231,9 @@ reproducing a reported bug.
 - Minor versions (`0.x.0`) are planned release bands; read each milestone's description
   for its scope. Patch versions (`0.x.y`) are reserved for bugfix releases.
 - `v1.0.0` is the game written new in Godot (umbrella #1393). `v1.1.0` collects low-hanging
-  enhancements on top of the port, widescreen support (#1394) among them; more complex
-  enhancements go to later `1.x` versions.
-- Work is ordered by milestone: take tickets from the earliest open milestone, subject
-  to "Single ticket development".
+  enhancements on top of the port, widescreen support (#1394) among them, and making the
+  asset extractor self-contained (#2910); more complex enhancements go to later `1.x`
+  versions.
 
 ## Issue-fix workflow
 
@@ -164,33 +253,6 @@ reproducing a reported bug.
   can the ticket move to `awaiting-player-validation`. Before labeling any ticket,
   check its comments for unanswered owner questions.
 
-## Single ticket development
-
-- Work on only ONE ticket at a time. The GitHub label `in-progress` is the
-  repository's active development status and must be assigned before beginning
-  a ticket's diagnosis, implementation, or confirmation work.
-- Before starting a ticket, query the repository for open tickets marked
-  `in-progress`. If any exists, continue that ticket; do not start another.
-  If multiple active tickets already exist, report the conflict rather than
-  selecting another ticket or silently clearing their status.
-- While an `in-progress` ticket exists, taking work on any other ticket is
-  FORBIDDEN. Do not investigate, implement, or confirm another ticket, including
-  a related child or follow-up, until the active ticket is development complete.
-  Difficulty, waiting, a blocker, or convenient adjacent work does not permit
-  switching tickets or clearing the active status.
-- Development complete means the requested implementation is finished, its
-  specific change has passed proportionate confirmation, and the completed work
-  is committed and pushed. Do not invent whole-game coverage requirements or
-  use exploratory tests to delay this status.
-- Remove `in-progress` only when development is complete. For a player-facing
-  change awaiting the user's confirmation, replace it with
-  `awaiting-player-validation`; pending player validation does not prevent
-  beginning the next ticket. Closure still follows the existing player-confirmation
-  rule or the user's explicit instruction.
-- Tracking umbrellas and their implementation children are not simultaneous
-  active tickets. Finish the current ticket before taking a different ticket,
-  and keep the status accurate across turns and handoffs.
-
 ## Emulation scope limits
 
 - Techniques and reported behavior that require unbounded memory corruption are
@@ -208,15 +270,50 @@ reproducing a reported bug.
 
 ## Agent use
 
-- At most three agents may run at once. Spawn them only for work that splits intelligently into
-  independent, long-running pieces; never fire off short-lived agents repeatedly.
-- Every agent works in its own git worktree on its own branch and commits its work there. Agents
-  never spawn further agents or forks.
-- Agents do not build and do not run verification, tests, replays or scripts that check behaviour.
-  They only edit code and commit to their branches.
+- An agent is never a model above the newest Opus.
+- Whether work goes to an agent depends on which model is coordinating.
+  - **The newest Fable coordinating.** Even counting an agent's start-up cost and the
+    coordination, the newest Opus doing a worthwhile piece of work as an agent costs less
+    than the coordinator doing it. That is not a reason to fire off an agent for every edit:
+    use discretion. An agent is given a real piece of work, never a single small change.
+    - Open `low` tickets that block nothing are batched, about five tickets to an agent, and
+      a batch goes to an Opus agent.
+    - One ticket by itself goes to an agent only when it is a longer, more mechanical task:
+      the same change made across many files, say. A lone small `low` ticket is not worth an
+      agent; it waits for a batch, or the coordinator makes the change itself.
+    - Simple, low-effort boilerplate that has to be done to unblock `high` work may go to an
+      Opus agent, when it is more than a few files' worth of work and needs no decisions.
+    - An edit the coordinator comes to in the course of its own work, it makes itself.
+      "Low" describes who may safely make a change, not that every such change needs an agent.
+    The coordinator keeps the `high` work for itself. Told to carry on with no ticket named,
+    it first labels any open ticket that has no label, hands out the open `low` tickets that
+    are not awaiting validation in batches as above, and works `high` tickets itself.
+  - **The newest Opus coordinating.** An agent costs what the coordinator would cost doing the
+    work itself, and its start-up cost and the coordination come on top, so for small tasks
+    agents cost more. Spawn them only for work that splits intelligently into independent,
+    long-running pieces; never fire off short-lived agents repeatedly.
+- An agent never makes an architectural decision ("Which model takes a ticket"). Its prompt
+  says so, and says what that means for the work it is given: nothing under `godot/engine/`
+  changes; no engine member, format or order of update is added; nothing is decided about
+  where something belongs. A ticket that turns out to need any of that is stopped, its
+  changes undone, and what it needs reported.
+- At most three agents may run at once.
+- Every agent works in its own git worktree on its own branch and commits its work there, one
+  commit a ticket, with `Ticket: #<number>` in the message's body. Agents never spawn further
+  agents or forks, never push, and never write to GitHub.
+- Agents do not build and do not run verification, tests, replays, generators or scripts that
+  check behaviour. They only edit code and commit to their branches.
+- An agent's report says, for each ticket: done, stopped or not done; its commit; what now
+  agrees with the old code; exactly what is left; what must be regenerated; and any other
+  difference from the old game it noticed, which it does not fix.
 - While agents are running, the main session acts only as coordinator, not as a developer: it
-  assigns and divides work, merges agent branches (`--no-ff`), builds, runs the focused
-  verification, fixes integration breakage, commits, pushes and drains the Discord queue.
+  assigns and divides work, merges agent branches (`--no-ff`), regenerates what their changes
+  need (`engine_defaults.py`, `generate_rooms.py`, `asset_manifest.py`), builds, runs the
+  focused verification and the text checks in `tools/godot-rooms/`, fixes integration breakage,
+  commits, pushes and drains the Discord queue. It then brings the tickets up to date: on each
+  one, what was done and what is left; `awaiting-player-validation` on one that is finished;
+  `high` in place of `low` on one that was stopped; and a new ticket, labelled, for each
+  difference an agent found.
 - Every agent prompt includes the v1.0.0 manifesto's section 6 rules and this section.
 - Before branching agents off for a ticket, merge that ticket's pre-existing WIP branches into main first, so
   agents start from all existing work.

@@ -19,10 +19,16 @@ namespace Game.Enemies;
 /// Its body plays "body". The visual "Eye" plays "eye_open", whose cue "begin_tracking" opens it to harm;
 /// "eye_close"; "eye_close_and_pick", whose cue "pick_pattern" chooses what it does next; "eyeball_centred"; and
 /// "eye_looking_" with one of the eight ways. The visual "Mouth" plays "mouth_idle" and "mouth_spawn_flame", whose
-/// cue "flame" drops a flame; "Tentacles" plays "tentacles". Its hurtbox "Eye" is its eye and "Body" the rest of it.
-/// Its data gives its figure of eight under "path", a digit a step as on a number pad, and the places its rains fall
-/// from under "rain_patterns". Its shots are "flame" and "starting_flame". All its places are in the room's own
-/// pixels: its room is a single screen.
+/// cue "flame" drops a flame; "Tentacles" plays "tentacles". The cue "appear_sound" asks for the next of its
+/// "appear_sounds" in turn. Its colliders whose names begin "Eye" are its eye; the rest are its body and its three
+/// tentacles, each a hurtbox for shots and a hitbox for its touch. Its data gives its figure of eight under "path",
+/// a digit a step as on a number pad; the places its rains fall from under "rain_patterns"; under "health_bands" the
+/// least health of each band of its health, highest first: the names of its pictures may hold "{health}", which
+/// stands for "_health_" and which band its health is in, from nothing up, its pictures being kept once for each;
+/// "scattered_drops", the table of what it scatters when it is gone, and "drop_scatter", where: a corner of the room
+/// ("x", "y") and, across and down, how many binary digits of a number drawn are added and from which digit up. Its
+/// shots are "flame" and "starting_flame". All its places are in the room's own pixels: its room is a single
+/// screen.
 /// </remarks>
 public partial class Phantoon : Enemy
 {
@@ -33,6 +39,16 @@ public partial class Phantoon : Enemy
     /// <summary>The music that plays once it is dead, by name.</summary>
     [Export]
     public string VictoryMusic { get; set; } = "";
+
+    /// <summary>
+    /// What is put out of sight for as long as the fight lasts: the cap of the room's door, where the room's patch
+    /// "fight_door" stands as wall from the time its first flames are all lit until it is dead.
+    /// </summary>
+    [Export]
+    public Godot.Collections.Array<NodePath> HiddenInFight { get; set; } = [];
+
+    /// <summary>The patch of the room's terrain that is wall where the door is, while the fight lasts.</summary>
+    private const string FightDoorPatch = "fight_door";
 
     /// <summary>How many steps a fade in or out takes; it takes one every other update.</summary>
     [Export, DataValue("fade_steps")]
@@ -70,13 +86,26 @@ public partial class Phantoon : Enemy
     [Export, DataValue("rage_sound")]
     public string RageSound { get; set; } = "";
 
-    /// <summary>The sound of an explosion on it as it dies.</summary>
-    [Export, DataValue("explosion_sound")]
-    public string ExplosionSound { get; set; } = "";
+    /// <summary>The sound of a big explosion on it as it dies.</summary>
+    [Export, DataValue("big_explosion_sound")]
+    public string BigExplosionSound { get; set; } = "";
+
+    /// <summary>The sound of a small explosion on it as it dies.</summary>
+    [Export, DataValue("small_explosion_sound")]
+    public string SmallExplosionSound { get; set; } = "";
 
     private const int Screen = 256;
 
     private static readonly string[] Ways = ["up", "up_right", "right", "down_right", "down", "down_left", "left", "up_left"];
+    /// <summary>How many steps it takes to come back into view over its rain of flames.</summary>
+    private const int RainFadeSteps = 1;
+
+    /// <summary>
+    /// How long it wavers as it first appears, in updates, and how long the wavering then takes to die away: twelve
+    /// pixels of it, a quarter of a pixel an update, and the update that finds it gone.
+    /// </summary>
+    private const int WaverUpdates = 120, WaverSettlingUpdates = 12 * 4 + 1;
+
     private static readonly int[] VulnerableWindows = [60, 30, 15, 30, 60, 30, 15, 60];
     private static readonly int[] EyeClosedWaits = [720, 60, 360, 720, 360, 60, 360, 720];
     private static readonly int[] RainHidingWaits = [60, 120, 30, 60, 30, 60, 30, 30];
@@ -126,6 +155,12 @@ public partial class Phantoon : Enemy
     private readonly List<(int X, int Y)> _path = [];
     private readonly List<(int Place, int X, int Y)> _rainPatterns = [];
     private readonly Dictionary<string, TimelinePlayer> _parts = new(StringComparer.Ordinal);
+    private readonly List<string> _appearSounds = [];
+    private readonly List<int> _healthBands = [];
+    private DropTable _scatteredDrops = DropTable.Nothing;
+    private Vector2I _dropCorner;
+    private (int From, int Digits) _dropAcross, _dropDown;
+    private int _appearances;
     private Phase _phase = Phase.SpawnStartingFlames;
     private int _wait;
     private int _eyeClosedWait;
@@ -144,6 +179,7 @@ public partial class Phantoon : Enemy
     private int _burstWait;
 
     private int _fade;
+    private bool _fadeDone;
     private float _alpha;
     private int _startingFlame;
     private int _rageWaves;
@@ -181,7 +217,41 @@ public partial class Phantoon : Enemy
         _rainPatterns.AddRange(data.List("rain_patterns").Select(pattern => (pattern.Int("path_place"), pattern.Int("x"), pattern.Int("y"))));
         if (_path.Count == 0 || _rainPatterns.Count != 8)
             throw data.Problem("must give a path and eight rain patterns");
+        static (int From, int Digits) Field(DataNode field) => (field.Int("from"), field.Int("digits"));
+        _appearSounds.Clear();
+        _appearSounds.AddRange(data.List("appear_sounds").Select(sound => sound.AsText()));
+        _healthBands.Clear();
+        _healthBands.AddRange(data.List("health_bands").Select(band => band.AsInt()));
+        if (_appearSounds.Count == 0 || _healthBands.Count == 0)
+            throw data.Problem("must give at least one sound of its appearing and one band of its health");
+        _scatteredDrops = DropTable.Read(data.Get("scattered_drops"));
+        DataNode scatter = data.Get("drop_scatter");
+        _dropCorner = new Vector2I(scatter.Int("x"), scatter.Int("y"));
+        _dropAcross = Field(scatter.Get("across"));
+        _dropDown = Field(scatter.Get("down"));
     }
+
+    /// <summary>Which band of its health it is in, from nothing up: it changes colour as it is worn down.</summary>
+    private int HealthBand
+    {
+        get
+        {
+            for (int band = 0; band < _healthBands.Count; band++)
+            {
+                if (Health.Current >= _healthBands[band])
+                    return band;
+            }
+
+            return _healthBands.Count - 1;
+        }
+    }
+
+    /// <summary>One of its pictures, in the colours of the health it has left.</summary>
+    private string Coloured(string picture) =>
+        picture.Replace("{health}", "_health_" + HealthBand.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+    /// <inheritdoc/>
+    protected override string PictureOf(TimelineStep step) => Coloured(step.Picture);
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
@@ -247,7 +317,7 @@ public partial class Phantoon : Enemy
         _dying = true;
         _phase = _phase is Phase.Swooping or Phase.FadeOutWhileSwooping ? Phase.FatalSwoop : Phase.DyingFades;
         _pathBackward = false;
-        _fade = 0;
+        BeginFade();
         SetHurtAreas(eye: false, body: false, touch: false);
         return false;
     }
@@ -270,6 +340,7 @@ public partial class Phantoon : Enemy
                     break;
                 _roundDamage = 0;
                 _phase = Phase.WaitBeforeStartingFlames;
+                SetFightDoor(true);
                 break;
 
             case Phase.WaitBeforeStartingFlames:
@@ -285,17 +356,15 @@ public partial class Phantoon : Enemy
                 if (!Ends())
                     break;
                 _phase = Phase.FadeInAtStart;
-                _wait = 120;
-                _fade = 0;
+                _wait = WaverUpdates + WaverSettlingUpdates;
+                BeginFade();
                 if (FightMusic.Length > 0)
                     Room.Session.Sounds.RequestMusic(FightMusic);
                 break;
 
             case Phase.FadeInAtStart:
-                FadeIn(clock);
-                if (_wait > 0)
-                    _wait--;
-                if (_wait == 0 && _fade >= FadeSteps)
+                FadeIn(clock, FadeSteps);
+                if (Ends())
                 {
                     _phase = Phase.PickFirstPattern;
                     _wait = 30;
@@ -372,7 +441,7 @@ public partial class Phantoon : Enemy
                 _phase = Phase.FadeOutWhileSwooping;
                 SetHurtAreas(eye: false, body: false, touch: false);
                 PlayPart("Eye", "eye_close");
-                _fade = 0;
+                BeginFade();
                 _roundDamage = 0;
                 break;
 
@@ -400,23 +469,23 @@ public partial class Phantoon : Enemy
                 _nextIsRain = false;
                 SecondRoundSettings(clock);
                 _phase = Phase.FadeInBeforeFigureEight;
-                _fade = 0;
+                BeginFade();
                 break;
 
             case Phase.FadeInBeforeFigureEight:
-                if (FadeIn(clock))
+                if (FadeIn(clock, FadeSteps))
                     _phase = Phase.FigureEight;
                 break;
 
             case Phase.BecomeSolidAfterRain:
-                _fade = 0;
+                BeginFade();
                 SetHurtAreas(eye: true, body: true, touch: false);
                 PlayPart("Eye", "eyeball_centred");
                 _phase = Phase.FadeInDuringRain;
                 break;
 
             case Phase.FadeInDuringRain:
-                if (!FadeIn(clock))
+                if (!FadeIn(clock, RainFadeSteps))
                     break;
                 SetHurtAreas(eye: true, body: true, touch: true);
                 _phase = Phase.TrackDuringRain;
@@ -436,7 +505,7 @@ public partial class Phantoon : Enemy
                 }
 
                 _phase = Phase.FadeOutDuringRain;
-                _fade = 0;
+                BeginFade();
                 SetHurtAreas(eye: false, body: false, touch: false);
                 PlayPart("Eye", "eye_close");
                 break;
@@ -458,7 +527,7 @@ public partial class Phantoon : Enemy
                 Position = PixelPosition.FromWhole(x, y);
                 _pathBackward = false;
                 _phase = Phase.BecomeSolidAfterRain;
-                Rain();
+                Rain(x);
                 break;
 
             case Phase.FadeOutBeforeFirstRain:
@@ -469,10 +538,10 @@ public partial class Phantoon : Enemy
                     break;
                 _swoopAfterWindow = false;
                 _phase = Phase.BecomeSolidAfterRain;
-                // The first rain falls from the middle if it is in the left half of the room, and from the right otherwise.
-                (_, int rainX, int rainY) = _rainPatterns[Position.X.Whole < Screen / 2 ? 0 : 2];
-                Position = PixelPosition.FromWhole(rainX, rainY);
-                Rain();
+                // The first rain hangs as if it were in the middle when it is in the left half of the room, and as if at
+                // the right otherwise; it stays where its drifting has brought it.
+                (_, int rainX, _) = _rainPatterns[Position.X.Whole < Screen / 2 ? 0 : 2];
+                Rain(rainX);
                 break;
 
             case Phase.FadeOutBeforeRage:
@@ -489,15 +558,15 @@ public partial class Phantoon : Enemy
                     break;
                 _phase = Phase.FadeInForRage;
                 Position = PixelPosition.FromWhole(Screen / 2, 32);
-                _fade = 0;
+                BeginFade();
                 break;
 
             case Phase.FadeInForRage:
-                if (FadeIn(clock))
+                if (FadeIn(clock, FadeSteps))
                 {
                     _phase = Phase.Enraged;
                     _wait = 4;
-                    _fade = 0;
+                    BeginFade();
                 }
 
                 break;
@@ -542,10 +611,10 @@ public partial class Phantoon : Enemy
                 break;
 
             case Phase.DyingFades:
-                bool done = _fadeCycles % 2 == 1 ? FadeIn(clock) : FadeOut(clock);
+                bool done = _fadeCycles % 2 == 1 ? FadeIn(clock, FadeSteps) : FadeOut(clock);
                 if (!done)
                     break;
-                _fade = 0;
+                BeginFade();
                 if (++_fadeCycles < 10)
                     break;
                 SetVisible(1);
@@ -561,14 +630,14 @@ public partial class Phantoon : Enemy
                 string effect = big ? BigExplosionEffect : SmallExplosionEffect;
                 if (effect.Length > 0)
                     LeaveEffect(effect, PixelPosition.FromWhole(Position.X.Whole + offsetX, Position.Y.Whole + offsetY));
-                Sound(ExplosionSound);
+                Sound(big ? BigExplosionSound : SmallExplosionSound);
                 if (++_explosion < DeathExplosions.Length)
                     break;
                 _explosion = 5;
                 if (++_explosionPasses < 3)
                     break;
                 _phase = Phase.DyingFadeOut;
-                _fade = 0;
+                BeginFade();
                 foreach (string part in new[] { "Eye", "Mouth", "Tentacles" })
                     GetNodeOrNull<ActorVisual>(part)?.SetShown(false);
                 Sound(DyingCry);
@@ -589,11 +658,13 @@ public partial class Phantoon : Enemy
                 for (int drop = 0; drop < DeathDrops; drop++)
                 {
                     RandomDraw draw = Random.Draw();
-                    Drop(Drops, PixelPosition.FromWhole(64 + draw.Part(0, 7), 96 + draw.Part(8, 6)));
+                    Drop(_scatteredDrops, PixelPosition.FromWhole(
+                        _dropCorner.X + draw.Part(_dropAcross.From, _dropAcross.Digits), _dropCorner.Y + draw.Part(_dropDown.From, _dropDown.Digits)));
                 }
 
                 if (VictoryMusic.Length > 0)
                     Room.Session.Sounds.RequestMusic(VictoryMusic);
+                SetFightDoor(false);
                 Die();
                 return;
         }
@@ -610,6 +681,21 @@ public partial class Phantoon : Enemy
     }
 
     /// <summary>Shuts its eye after it has taken enough, and sends it off by the given way out.</summary>
+    /// <summary>Puts the wall where the room's door is and its cap out of sight, or takes the wall away and shows the cap again.</summary>
+    private void SetFightDoor(bool walled)
+    {
+        if (walled && !Room.Terrain.IsPatchApplied(FightDoorPatch))
+            Room.Terrain.ApplyPatch(FightDoorPatch);
+        else if (!walled && Room.Terrain.IsPatchApplied(FightDoorPatch))
+            Room.Terrain.RevertPatch(FightDoorPatch);
+        foreach (NodePath path in HiddenInFight)
+        {
+            (GetNode(path) as CanvasItem
+                ?? throw new InvalidOperationException($"Phantoon \"{Name}\" is to hide \"{path}\" while it fights, which is nothing that is drawn."))
+                .Visible = !walled;
+        }
+    }
+
     private void CloseAfterDamage(Phase wayOut)
     {
         _phase = wayOut;
@@ -617,7 +703,7 @@ public partial class Phantoon : Enemy
         _roundDamage = 0;
         SetHurtAreas(eye: false, body: false, touch: false);
         PlayPart("Eye", "eye_close");
-        _fade = 0;
+        BeginFade();
     }
 
     /// <summary>Opens its eye to harm, for a time picked by chance.</summary>
@@ -720,11 +806,11 @@ public partial class Phantoon : Enemy
         _burstWait = _burst[0];
     }
 
-    /// <summary>Lets eight flames hang in a row across the room, to fall one after another.</summary>
-    private void Rain()
+    /// <summary>Lets eight flames hang in a row across the room, to fall one after another, for it at <paramref name="across"/>.</summary>
+    private void Rain(int across)
     {
         // The row starts one column on from the column it is over, and wraps round.
-        int column = (Position.X.Whole - 48) / 20 + 1;
+        int column = (across - 48) / 20 + 1;
         for (int flame = 0; flame < 8; flame++)
         {
             int x = 48 + 20 * ((column + flame) % 9);
@@ -797,20 +883,40 @@ public partial class Phantoon : Enemy
         PlayPart("Eye", $"eye_looking_{way}");
     }
 
-    /// <summary>Takes a step of fading in on the updates it fades on, and returns whether it is fully there.</summary>
-    private bool FadeIn(long clock)
+    /// <summary>Starts a fade over.</summary>
+    private void BeginFade()
     {
-        if (clock % 2 == 0 && _fade < FadeSteps)
-            SetVisible((float)++_fade / FadeSteps);
-        return _fade >= FadeSteps;
+        _fade = 0;
+        _fadeDone = false;
     }
 
-    /// <summary>Takes a step of fading out on the updates it fades on, and returns whether it is fully gone.</summary>
-    private bool FadeOut(long clock)
+    /// <summary>Takes a step of fading in over <paramref name="steps"/> on the updates it fades on, and returns whether the fade is over.</summary>
+    private bool FadeIn(long clock, int steps) => Fade(clock, steps, appearing: true);
+
+    /// <summary>Takes a step of fading out on the updates it fades on, and returns whether the fade is over.</summary>
+    private bool FadeOut(long clock) => Fade(clock, FadeSteps, appearing: false);
+
+    /// <summary>
+    /// Takes a step of a fade. A fade shows each of its steps from none of the way to all of it, shows the last once
+    /// more, and is over on the step after: two steps and a moment longer than its length.
+    /// </summary>
+    private bool Fade(long clock, int steps, bool appearing)
     {
-        if (clock % 2 == 0 && _fade < FadeSteps)
-            SetVisible(1f - (float)++_fade / FadeSteps);
-        return _fade >= FadeSteps;
+        if (_fadeDone)
+            return true;
+        if (clock % 2 != 0)
+            return false;
+        if (_fade > steps + 1)
+        {
+            _fade = 0;
+            _fadeDone = true;
+            return true;
+        }
+
+        float there = Math.Min(1f, (float)_fade / steps);
+        SetVisible(appearing ? there : 1f - there);
+        _fade++;
+        return false;
     }
 
     /// <inheritdoc/>
@@ -829,9 +935,9 @@ public partial class Phantoon : Enemy
     {
         foreach (Collider collider in Engine.World.EntityNode.CollidersOf(this))
         {
-            collider.Enabled = collider.Role == ColliderRole.Hitbox ? touch && !_dying
-                : collider.Name == "Eye" ? eye && !_dying
-                : body && !_dying;
+            // Each part of it is there to be shot when that part is, and hurts by touch only when its touch does.
+            bool there = collider.Name.ToString().StartsWith("Eye", StringComparison.Ordinal) ? eye : body;
+            collider.Enabled = there && !_dying && (collider.Role != ColliderRole.Hitbox || touch);
         }
     }
 
@@ -858,16 +964,22 @@ public partial class Phantoon : Enemy
                     case "pick_pattern":
                         SecondRoundSettings(Room.Session.Clock.Updates);
                         _phase = _nextIsRain ? Phase.FadeOutBeforeFirstRain : Phase.FigureEight;
-                        _fade = 0;
+                        BeginFade();
                         break;
                     case "flame":
                         ((PhantoonFlame)Fire("flame", PixelPosition.FromWhole(Position.X.Whole, Position.Y.Whole + 32), PixelVelocity.Zero)).Fall();
                         Sound(FlameSound);
                         break;
+                    case "appear_sound":
+                        Sound(_appearSounds[_appearances++ % _appearSounds.Count]);
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Phantoon's part \"{part}\" gives the cue \"{cue}\", which it does not know.");
                 }
             }
 
-            GetNodeOrNull<ActorVisual>(part)?.Show(player.Current.Picture);
+            TimelineStep step = player.Current;
+            GetNodeOrNull<ActorVisual>(part)?.Show(step with { Picture = Coloured(step.Picture) });
         }
     }
 }
