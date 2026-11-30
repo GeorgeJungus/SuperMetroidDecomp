@@ -19,7 +19,7 @@ namespace Game.Enemies;
 /// above its middle; and "choose", which has it fire again if Samus is still level, or else walk on. Its shot is
 /// "laser".
 /// </remarks>
-public partial class WalkingPirate : Enemy
+public partial class WalkingPirate : SpacePirate
 {
     /// <summary>How far to either side of where it is placed its beat reaches, in pixels.</summary>
     [Export]
@@ -76,6 +76,8 @@ public partial class WalkingPirate : Enemy
     /// <inheritdoc/>
     protected override void OnCue(string cue)
     {
+        if (TakePose(cue))
+            return;
         string[] parts = cue.Split(':');
         switch (parts[0])
         {
@@ -109,10 +111,15 @@ public partial class WalkingPirate : Enemy
             Walk();
         if (!FlinchesFromShots)
             return;
-        // The first of Samus's shots in the room is the one it watches.
-        Projectile? shot = Room.Projectiles.FirstOrDefault(projectile => projectile.Side == HitSide.Player && !projectile.HasEnded);
-        if (shot is null || Math.Abs(shot.Position.X.Whole - Position.X.Whole) >= FlinchReach || Math.Abs(shot.Position.Y.Whole - Position.Y.Whole) >= FlinchReach)
+        // It watches one thing: what holds the highest of her shots' places that holds anything, a shot or what a
+        // shot left, and nothing else when that is far off.
+        if (((Samus)Room.Player).HighestShotStands(flyingOnly: false) is not { } shot
+            || Math.Abs(shot.X.Whole - Position.X.Whole) >= FlinchReach || Math.Abs(shot.Y.Whole - Position.Y.Whole) >= FlinchReach)
+        {
             return;
+        }
+
+        // Leftward with Samus in its own pixel, as the cartridge's flinch.
         Play(Position.X.Whole < Target.X.Whole ? "flinch_right" : "flinch_left", restart: true);
     }
 
@@ -129,12 +136,18 @@ public partial class WalkingPirate : Enemy
         }
 
         // It settles a pixel toward the floor each update, and walks only once it stands on it.
-        if (!MoveDownBy(Pixels.FromWhole(1)) || Body is not { } body)
+        if (!Drop(Pixels.FromWhole(1)))
             return;
-        // Left and right are not mirrors in the old game: each way has its own reach for a ledge and its own step.
+
+        // Left and right are not mirrors in the old game: each way has its own reach for a ledge and its own step. It
+        // feels for the floor ahead by moving a pixel down where it would stand there, and back across: with no floor
+        // there, it keeps that pixel, as on the cartridge.
         bool left = Facing == Facing.Left;
-        bool floorAhead = Room.Terrain.IsSolidIn(body.RoomRect.MovedBy(left ? -LedgeReachLeft : LedgeReachRight, 1), SlopeTreatment.Wall);
-        if (floorAhead && !MoveAcrossBy(left ? -Pixels.FromNumber(WalkSpeedLeft) : Pixels.FromNumber(WalkSpeedRight)))
+        Pixels here = Position.X;
+        Position = new PixelPosition(here + Pixels.FromWhole(left ? -LedgeReachLeft : LedgeReachRight), Position.Y);
+        bool floorAhead = Drop(Pixels.FromWhole(1));
+        Position = new PixelPosition(here, Position.Y);
+        if (floorAhead && !Stride(left ? -Pixels.FromNumber(WalkSpeedLeft) : Pixels.FromNumber(WalkSpeedRight)))
         {
             bool withinBeat = left ? Position.X.Whole >= _leftPost : Position.X.Whole < _rightPost;
             if (withinBeat)
@@ -143,4 +156,23 @@ public partial class WalkingPirate : Enemy
 
         Play(left ? "looking_left" : "looking_right", restart: true);
     }
+
+    /// <summary>
+    /// How its moves are tried, as the cartridge moves an enemy: only where each would end, and sloped ground that holds
+    /// things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Moves =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>How a move across is tried: as its other moves, and such sloped ground is no part of it.</summary>
+    private static readonly MoveOptions MovesAcross = Moves with { Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
+    /// <summary>Moves it down by <paramref name="distance"/>; returns whether something stopped it.</summary>
+    private bool Drop(Pixels distance) => Room.Mover.MoveDown(MovingBody(), distance, Moves).Blocked;
+
+    /// <summary>Moves it across by <paramref name="distance"/>, sloped ground no part of the move; returns whether a wall stopped it.</summary>
+    private bool Stride(Pixels distance) => Room.Mover.MoveAcross(MovingBody(), distance, MovesAcross).Blocked;
+
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The walking Space Pirate \"{Name}\" has no body collider.");
 }

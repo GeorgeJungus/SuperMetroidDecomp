@@ -140,6 +140,7 @@ class Door:
     to_screen: tuple[int, int]
     speed: str
     setup: str
+    exchanges_maps: bool = False
 
 
 def properties_of(text: str, name_pattern: str) -> list[tuple[str, str]]:
@@ -260,6 +261,20 @@ def _placements_in(listed: str, shared: dict[str, list[Placement]]) -> list[Plac
     return placements
 
 
+def boss_kinds() -> set[str]:
+    """The enemy kinds whose definition names a boss: a room that places one counts as that boss's room."""
+    text = without_comments(read('Enemies', 'RoomEnemyDefinitionCatalog.cs'))
+    kinds = set()
+    for match in re.finditer(r'new RoomEnemyDefinitionEntry\(EnemyDefinitionId\.(\w+), new\(', text):
+        open_at = match.end() - 1
+        arguments = split_arguments(text[open_at + 1:matching(text, open_at) - 1])
+        if arguments[5].strip() != 'null':
+            kinds.add(match.group(1))
+    if not kinds:
+        raise ValueError('The old enemy definitions name no boss.')
+    return kinds
+
+
 def enemy_populations() -> dict[str, list[Placement]]:
     result = {}
     for area in AREAS:
@@ -275,6 +290,17 @@ def enemy_populations() -> dict[str, list[Placement]]:
             arguments = call_arguments(expression)
             listed = arguments[1].strip()
             result[name] = shared[last_name(listed)] if not listed.startswith('[') else _placements_in(listed, shared)
+    return result
+
+
+def population_names() -> dict[str, str]:
+    """Each enemy population's own name, the one the installation lists the looks of its enemies under, by the name a room state gives it."""
+    result = {}
+    for area in AREAS:
+        text = without_comments(read('World', 'RoomStates', area + 'RoomEnemyPopulationDefinitions.cs'))
+        pattern = r'internal static (?:Empty|Placed)RoomEnemyPopulationDefinition (\w+) \{ get; \} ='
+        for name, expression in properties_of(text, pattern):
+            result[name] = call_arguments(expression)[0].strip('"')
     return result
 
 
@@ -330,7 +356,8 @@ def doors() -> dict[str, Door]:
             screen = numbers(a[4])
             result[name] = Door(
                 a[0].strip('"'), last_name(a[1]), last_name(orientation[0]), last_name(orientation[1]) if len(orientation) > 1 else '',
-                (block[0], block[1]) if len(block) >= 2 else None, (screen[0], screen[1]), last_name(a[5]), last_name(a[6]))
+                (block[0], block[1]) if len(block) >= 2 else None, (screen[0], screen[1]), last_name(a[5]), last_name(a[6]),
+                initializer_of(expression).get('ExchangesExploredMaps') == 'true')
     return result
 
 
@@ -389,9 +416,19 @@ def scroll_changes() -> dict[str, list[tuple[tuple[int, int], str]]]:
 def door_setups() -> dict[str, list[tuple[tuple[int, int], str]]]:
     """Each door setup that changes the scrolling of the room it leads into: the screens it sets."""
     text = without_comments(read('Rooms', 'Doors', 'DoorSetupDefinitions.cs'))
+
+    # A list of changes more than one setup makes is written once and named by each of them.
+    shared = {name: _screen_states(expression)
+              for name, expression in properties_of(text, r'private static readonly ScreenScrollChange\[\] (\w+) =')}
     result = {}
     for name, expression in properties_of(text, r'public static DoorSetup (\w+) \{ get; \} ='):
-        states = _screen_states(expression)
+        changes = call_arguments(expression)[1].strip()
+        if changes.startswith('['):
+            states = _screen_states(changes)
+        elif changes in shared:
+            states = shared[changes]
+        else:
+            raise ValueError(f'The door setup {name} gives its screen changes as {changes}, which is neither a list nor a shared one.')
         if states:
             result[name] = states
     return result
@@ -407,7 +444,11 @@ def _room_effect(expression: str) -> dict | None:
         'start': None if a[0] == 'null' else int(a[0]), 'target': None if a[1] == 'null' else int(a[1]),
         'speed': a[2], 'delay': int(a[3]), 'type': last_name(a[4]), 'tide': tide.group(1) if tide else 'None',
         'colours': re.findall(r'ColourEffectId\.(\w+)', a[8]), 'tint': last_name(a[10]),
+        # The animations of blocks the effect sets going.
+        'animations': re.findall(r'BlockAnimation\.(\w+)', a[9]),
         'drifts': 'SurfaceDrift: true' in a[7],
+        # Whether what lies behind the room wavers with its liquid: water's background wave, or the heat's sway.
+        'waves_backdrops': 'BackgroundWave: true' in a[7] or 'HeatHazeDirection.Vertical' in a[7],
         # Water Samus's movement ignores until something of the room lets it at her: the water behind the glass tube.
         'held_back': 'IgnoresSurfaceUntilEnabled: true' in a[7],
     }

@@ -16,10 +16,9 @@ import legacy
 
 LIQUID = 'res://engine/world/Liquid.cs'
 OVERLAY = 'res://engine/world/OverlayEffect.cs'
-TRIGGER = 'res://engine/world/Trigger.cs'
+WAVE = 'res://engine/world/BackdropWaveEffect.cs'
 DARKNESS = 'res://game/effects/FirefleaDarkness.cs'
 COLOURS = 'res://engine/world/ColourEffect.cs'
-SCREEN = 256
 
 # What heat takes from Samus each update, in hundredths of a point of energy.
 HEAT_DAMAGE = 25
@@ -32,6 +31,9 @@ OVERLAYS = {'Rain': 'rain', 'Fog': 'fog', 'Spores': 'spores'}
 
 # The liquid each of the old code's kinds of effect fills a room with. The water of the statues' hall is water.
 LIQUIDS = {'Water': 'water', 'TourianEntranceStatue': 'water', 'Lava': 'lava', 'Acid': 'acid'}
+
+# The liquids whose effect moves, and stirs the game's random number, though it has no level in the room.
+STIRRING = ('Lava', 'Acid')
 
 # What follows a liquid's name in the name of its type, by how the old code colours it: liquids of one kind that
 # differ in colour are types of their own.
@@ -87,10 +89,12 @@ def colour_effect(name: str, ctx) -> Placed:
     return Placed(COLOURS, name, properties, at=(0, 0), enemy=False, only_when=only_when)
 
 
-def effect_things(effect: dict, room: legacy.Room, ctx) -> tuple[list[Placed], list[tuple[Placed, Placed]]]:
-    """What one of the old code's effects places, and which of those tells which."""
+def effect_things(effect: dict, ctx, told_speed: float | None = None) -> list[Placed]:
+    """
+    What one of the old code's effects places. `told_speed` is the speed a liquid with a level to go to and no speed
+    of its own is given by whatever of the room tells it to go.
+    """
     placed: list[Placed] = []
-    links: list[tuple[Placed, Placed]] = []
     kind = effect['type']
     if kind in LIQUIDS and effect['start'] is not None:
         start, target = effect['start'], effect['target']
@@ -106,29 +110,44 @@ def effect_things(effect: dict, room: legacy.Room, ctx) -> tuple[list[Placed], l
         if effect['held_back']:
             properties['HeldBack'] = 'true'
 
-        # A liquid given a level to go to and no speed stays where it is.
+        # A liquid given a level to go to and no speed stays where it is, unless something of the room gives it a
+        # speed as it tells it to go: then it waits where it is to be told.
         moves = target is not None and number(effect['speed']).lstrip('-') not in ('0', '0.0')
-        rises = moves and target < start
-        falls = moves and target > start
+        # One that waits to be told to fall waits raised, as one that waits to be told to rise waits low.
+        waits = target is not None and not moves and told_speed is not None
+        rises = (moves or waits) and target < start
+        falls = (moves or waits) and target > start
         properties['LowSurface'] = str(target if falls else start)
         properties['HighSurface'] = str(target if rises else start)
         if falls:
             properties['StartsRaised'] = 'true'
         if rises or falls:
-            properties['MoveSpeed'] = number(effect['speed']).lstrip('-')
+            properties['MoveSpeed'] = repr(told_speed) if waits else number(effect['speed']).lstrip('-')
             properties['MoveDelay'] = str(effect['delay'])
         if effect['tide'] in TIDES:
             reach, above, below = TIDES[effect['tide']]
             properties.update({'TideReach': str(reach), 'TideTurnAbove': repr(above), 'TideTurnBelow': repr(below)})
-        liquid = Placed(LIQUID, 'Liquid', properties, at=(0, 0), enemy=False)
-        placed.append(liquid)
-        if rises or falls:
-            # It sets off by itself as the room is entered.
-            tide = Placed(TRIGGER, 'LiquidMoves', {
-                'Size': f'Vector2i({room.screens[0] * SCREEN}, {room.screens[1] * SCREEN})',
-                'What': quoted('rise' if rises else 'fall')}, at=(0, 0), enemy=False)
-            placed.append(tide)
-            links.append((tide, liquid))
+        if (rises or falls) and not waits:
+            # It sets off by itself as the room is set up: the old effect's step sets it waiting on its second pass,
+            # which a door's passage makes before play begins.
+            properties['SetsOffAtOnce'] = 'true'
+        placed.append(Placed(LIQUID, 'Liquid', properties, at=(0, 0), enemy=False))
+    elif kind in STIRRING and effect['start'] is None:
+        # Lava's or acid's effect with no level: the liquid is the room's, lying below it all through. Nothing is
+        # ever under it and it is seen nowhere, but it moves, and the game's random number is stirred by its moves
+        # as by any lava's: the old effect stirs the number whether or not it has a level (RoomFxOverlayState).
+        coloured = (LIQUIDS[kind], effect['tint'])
+        if coloured not in COLOURED:
+            raise ValueError(f'No liquid is known for the effect {kind} coloured {effect["tint"]}.')
+        placed.append(Placed(LIQUID, 'Liquid', {
+            'TypeFile': quoted(f'liquids/{LIQUIDS[kind] + COLOURED[coloured]}.json'), 'LiesBelowRoom': 'true'}, at=(0, 0), enemy=False))
+    # What lies behind the room wavers with its water, or sways with the heat of its lava or acid, where the old
+    # effect says so, whether or not any liquid is in sight. The statue's water moves the statue with that motion,
+    # not the background.
+    if effect['waves_backdrops'] and kind in ('Water', 'Lava', 'Acid'):
+        placed.append(Placed(WAVE, 'BackdropWave', {
+            'EffectName': quoted('backdrop_wave'),
+            'WaveFile': quoted(f'effects/backdrop_wave_{"water" if kind == "Water" else "heat"}.json')}, at=(0, 0), enemy=False))
     if 'SamusInHeat' in effect['colours']:
         placed.append(Placed(OVERLAY, 'Heat', {'EffectName': quoted('heat'), 'DamageHundredths': str(HEAT_DAMAGE)}, at=(0, 0), enemy=False))
     if kind in OVERLAYS:
@@ -138,32 +157,29 @@ def effect_things(effect: dict, room: legacy.Room, ctx) -> tuple[list[Placed], l
         placed.append(Placed(DARKNESS, 'Darkness', {'EffectName': quoted('darkness')}, at=(0, 0), enemy=False))
     # Its colour effects on the room's own pictures, in the order it starts them.
     placed.extend(colour_effect(name, ctx) for name in effect['colours'] if name in ROOM_COLOUR_EFFECTS)
-    return placed, links
+    return placed
 
 
-def things(selection: dict, room: legacy.Room, ctx, entry_point) -> tuple[list[Placed], list[tuple[Placed, Placed]]]:
+def things(selection: dict, ctx, entry_point, told_speed: float | None = None) -> list[Placed]:
     """
     What a version's effect places. `entry_point` gives the entry point of the room that one of the old code's doors
-    arrives at.
+    arrives at; `told_speed` is as for `effect_things`.
     """
     placed: list[Placed] = []
-    links: list[tuple[Placed, Placed]] = []
     by_door = [(entry_point(door), effect) for door, effect in selection['doors']]
     def also(thing: Placed, entered: str) -> str:
         """A thing's own condition, if it has one, together with the way the room was entered."""
         return entered if thing.only_when is None else ctx.all_of([thing.only_when, entered])
 
     for point, effect in by_door:
-        mine, told = effect_things(effect, room, ctx)
+        mine = effect_things(effect, ctx, told_speed)
         for thing in mine:
             thing.only_when = also(thing, ctx.entered_at(point))
         placed.extend(mine)
-        links.extend(told)
     if selection['default'] is not None:
-        mine, told = effect_things(selection['default'], room, ctx)
+        mine = effect_things(selection['default'], ctx, told_speed)
         if by_door:
             for thing in mine:
                 thing.only_when = also(thing, ctx.none_of([ctx.entered_at(point) for point, _ in by_door]))
         placed.extend(mine)
-        links.extend(told)
-    return placed, links
+    return placed

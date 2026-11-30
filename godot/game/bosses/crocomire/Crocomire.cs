@@ -29,8 +29,9 @@ namespace Game.Enemies;
 /// have them (<see cref="ColliderPoses"/>). The visual "Tongue" plays "tongue" and, once it has begun to melt,
 /// "tongue_melting". Its shots are "fire", "bridge_fragment" and "spike_piece". All its places are in the room's own
 /// pixels.</para>
-/// <para>Its hurtboxes are "Part1" through "Part10"; a shot or Samus meets the first of them, in that order, that it
-/// reaches. A pose says what each does: under "shots", "mouth" for the one a shot moves it by, "dust" for one a shot
+/// <para>Its pieces are "Part1" through "Part10", each a hurtbox of that name for a shot and a hitbox named for it with
+/// "Touch" after for Samus, a pixel apart at their edges as the cartridge meets the two; a shot or Samus meets the
+/// first of them, in that order, that it reaches. A pose says what each does: under "shots", "mouth" for the one a shot moves it by, "dust" for one a shot
 /// bursts on, and "absorbed" or "plain" for one that swallows a shot; under "touches", "claw" for one that hurts and
 /// knocks back, "plain" for one that only hurts, and "none"; and under "mouth" how far its mouth is open,
 /// "fully_open", "partially_open" or "not_open", which picks how it answers a power bomb.</para>
@@ -45,7 +46,7 @@ namespace Game.Enemies;
 /// a column "x" and a row "y", and "bridge_left_shut_from_x", how far across Samus shuts the screen left of the bridge
 /// while it fights.</para>
 /// </remarks>
-public partial class Crocomire : Enemy
+public partial class Crocomire : Enemy, ILatchable
 {
     /// <summary>Whether this is the skeleton a room where it has been beaten shows: dead and still.</summary>
     [Export]
@@ -107,9 +108,61 @@ public partial class Crocomire : Enemy
     [Export, DataValue("acid_sound_updates")]
     public int AcidSoundUpdates { get; set; } = 32;
 
+    /// <summary>How many updates apart the acid smokes about it while it sinks, rises and melts.</summary>
+    [Export, DataValue("acid_smoke_updates")]
+    public int AcidSmokeUpdates { get; set; } = 6;
+
+    /// <summary>How far below the acid's surface its smoke starts before its rise, in pixels.</summary>
+    [Export, DataValue("acid_smoke_depth")]
+    public int AcidSmokeDepth { get; set; } = 16;
+
     /// <summary>How far across the room Samus must have come back, in pixels, for its skeleton to break out.</summary>
     [Export, DataValue("wall_approach_x")]
     public int WallApproachX { get; set; } = 640;
+
+    /// <summary>How far above and below its middle it is solid to Samus once the bridge has given way under it, in pixels.</summary>
+    [Export, DataValue("sinking_half_height")]
+    public int SinkingHalfHeight { get; set; } = 16;
+
+    /// <summary>How many updates it flashes as Samus's grapple takes hold of it.</summary>
+    [Export, DataValue("latched_flash_updates")]
+    public int LatchedFlashUpdates { get; set; } = 4;
+
+    /// <summary>Its solid body as its data sizes it, before the bridge gives way.</summary>
+    private PixelRect _solidWhole;
+
+    /// <summary>
+    /// Whether it stands in Samus's way: solid to her, and something her grapple's line takes hold of. It does from
+    /// its room's setup until she has come back to the wall its skeleton waits behind; never as a corpse.
+    /// </summary>
+    private bool StandsInHerWay => _dying is Dying.Fighting or Dying.InAcid or Dying.FlowingDownRiver or Dying.WaitingBehindWall;
+
+    /// <inheritdoc/>
+    public bool CanBeLatched => StandsInHerWay && !IsDead;
+
+    /// <inheritdoc/>
+    public PixelPosition LatchPoint => Position;
+
+    /// <summary>Her grapple's line taking hold of it makes it flash, as a hit that hurt it does, and no more.</summary>
+    public void Latched(PixelPosition at) => FlashFor(LatchedFlashUpdates);
+
+    /// <inheritdoc/>
+    public void Unlatched()
+    {
+    }
+
+    /// <summary>
+    /// Puts its solid body as the fight has it: its whole size while it fights, as high as the acid leaves of it once
+    /// the bridge has given way, and nothing once it no longer stands in her way.
+    /// </summary>
+    private void ShapeSolid()
+    {
+        Collider solid = Solid ?? throw new InvalidOperationException($"Crocomire \"{Name}\" has no solid collider.");
+        solid.Enabled = StandsInHerWay;
+        solid.Rect = _dying == Dying.Fighting
+            ? _solidWhole
+            : new PixelRect(_solidWhole.Left, -SinkingHalfHeight, _solidWhole.Width, SinkingHalfHeight * 2);
+    }
 
     /// <summary>How many updates the wall shows its spikes after it has rumbled, before the skeleton breaks through.</summary>
     [Export, DataValue("spiked_wall_updates")]
@@ -182,6 +235,10 @@ public partial class Crocomire : Enemy
     /// <summary>The effect of a cloud of dust, by the data file of its timeline.</summary>
     [Export, DataValue("dust_effect")]
     public string DustEffect { get; set; } = "";
+
+    /// <summary>The effect of the smoke the acid raises about it.</summary>
+    [Export, DataValue("acid_smoke_effect")]
+    public string AcidSmokeEffect { get; set; } = "";
 
     /// <summary>The effect of a shot bursting harmlessly on it.</summary>
     [Export, DataValue("dud_effect")]
@@ -317,6 +374,9 @@ public partial class Crocomire : Enemy
     private Dying _dying;
     private int _steps;
     private bool _hitPending;
+
+    /// <summary>Whether the hit being taken met a part that takes a shot as its own, so that nothing of the shot is left.</summary>
+    private bool _shotTaken;
     private int _shotsSpat;
     private int _approachStages;
     private int _acidStep;
@@ -325,6 +385,7 @@ public partial class Crocomire : Enemy
     private Pixels _downSpeed;
     private Pixels _downQuickening;
     private int _acidSoundIn = 1;
+    private int _acidSmokeIn = 1;
     private int _rumble;
     private int _rumbleRepeats;
     private int _rumbleOffset;
@@ -333,6 +394,9 @@ public partial class Crocomire : Enemy
     private string _mouth = "not_open";
     private string _acidBody = "whole";
     private int _meltBaseX;
+
+    /// <summary>How many updates it has spent melting, all its melts together: its shake goes on from one to the next.</summary>
+    private int _meltedFor;
     private int _fragmentsFallen;
     private TimelinePlayer? _tongue;
 
@@ -419,9 +483,11 @@ public partial class Crocomire : Enemy
     {
         AlwaysActive = true;
         _poses?.TakeNone();
+        _solidWhole = (Solid ?? throw new InvalidOperationException($"Crocomire \"{Name}\" has no solid collider.")).Rect;
         if (Corpse)
         {
             _dying = Dying.Corpse;
+            ShapeSolid();
             Play("dead");
             // Beaten, its room is open from the left to the screen before the bridge.
             foreach (Vector2I screen in _arenaScreens)
@@ -436,6 +502,7 @@ public partial class Crocomire : Enemy
         // The screens behind its wall are shut while it lives.
         foreach (Vector2I screen in _behindWallScreens)
             WriteScreen(screen, ScreenScroll.Closed);
+        ShapeSolid();
     }
 
     /// <summary>Gives the room back its own place for Samus in the view.</summary>
@@ -445,11 +512,24 @@ public partial class Crocomire : Enemy
     protected override Reaction ReactionTo(Hit hit, Collider part) =>
         base.ReactionTo(hit, part) with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never };
 
+    /// <inheritdoc/>
+    public override HitResult TakeHit(Hit hit, Collider part)
+    {
+        _shotTaken = false;
+        HitResult result = base.TakeHit(hit, part);
+
+        // A shot one of its own parts takes is gone with nothing of its own left: only what the part leaves shows.
+        return result == HitResult.Absorbed && _shotTaken ? HitResult.Dud : result;
+    }
+
     /// <summary>What the piece of it a shot or Samus has met does, in the pose it is in.</summary>
     private PiecePart PartMet(Collider part)
     {
-        string pose = _poses?.Current ?? "";
-        return _partsIn.TryGetValue(pose, out Dictionary<string, PiecePart>? parts) && parts.TryGetValue(part.Name, out PiecePart? met)
+        // A piece is a hurtbox, which a shot meets, and a hitbox named for it with "Touch" after, which Samus meets.
+        string pose = _poses?.Current ?? "", piece = part.Name.ToString();
+        if (piece.EndsWith("Touch", StringComparison.Ordinal))
+            piece = piece[..^"Touch".Length];
+        return _partsIn.TryGetValue(pose, out Dictionary<string, PiecePart>? parts) && parts.TryGetValue(piece, out PiecePart? met)
             ? met
             : throw new InvalidOperationException($"Crocomire's pose \"{pose}\" does not say what its part \"{part.Name}\" does.");
     }
@@ -472,7 +552,9 @@ public partial class Crocomire : Enemy
         }
 
         PixelPosition at = hit.At ?? Position;
-        switch (PartMet(part).Shot)
+        string shot = PartMet(part).Shot;
+        _shotTaken = hit.At is not null && shot != "plain";
+        switch (shot)
         {
             case "absorbed" or "plain":
                 return;
@@ -495,8 +577,11 @@ public partial class Crocomire : Enemy
             bool beam = hit.Carries(new HitKind(HitKinds.Beam));
             if (beam && !hit.Carries(new HitKind(HitKinds.Charged)))
             {
-                // A beam that is not charged only holds it a moment and bursts.
-                _hold = MouthShotHold;
+                // A beam that is not charged only holds it a moment and bursts: what it shows is given the hold's
+                // length in place of whatever time it had left, this turn the first of it, and its timeline goes on
+                // from what follows, as the cartridge sets the time left of its picture where a harder hit adds to it.
+                EndTimelineStep();
+                _hold = MouthShotHold - 1;
                 BurstShot(hit, at);
                 return;
             }
@@ -523,8 +608,15 @@ public partial class Crocomire : Enemy
     {
         string burst = hit.Carries(new HitKind(HitKinds.SuperMissile)) ? BigDudEffect : DudEffect;
         if (burst.Length > 0)
-            LeaveEffect(burst, at);
+            LeaveHoldingPlace(burst, at);
     }
+
+    /// <summary>
+    /// Leaves dust or a burst: on the cartridge each is one of the enemies' shots, which holds one of the room's places
+    /// while it plays and is not made with none free.
+    /// </summary>
+    private void LeaveHoldingPlace(string effect, PixelPosition at) =>
+        Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), at, holdsPlace: true));
 
     /// <summary>Whether its near edge lies less than <paramref name="reach"/> pixels right of the view's left edge.</summary>
     private bool NearEdgeIsWithin(int reach) =>
@@ -559,7 +651,7 @@ public partial class Crocomire : Enemy
                     _ => throw new InvalidOperationException($"Crocomire takes a step \"{parts[2]}\", which it does not know."),
                 };
                 if (moves)
-                    MoveAcrossBy(Pixels.FromWhole(int.Parse(parts[1], CultureInfo.InvariantCulture)));
+                    Stride(int.Parse(parts[1], CultureInfo.InvariantCulture));
                 break;
             case "dust":
                 RaiseDust(int.Parse(parts[1], CultureInfo.InvariantCulture));
@@ -579,11 +671,11 @@ public partial class Crocomire : Enemy
 
                 break;
             case "shake":
-                Room.Shake(2, 5);
+                Room.Shake(2, 5, ShakeWay.Down, ShakeReach.Tiles);
                 Sound(ShakeSound);
                 break;
             case "toward_spike_wall":
-                if (MoveAcrossBy(Pixels.FromWhole(-4)))
+                if (Stride(-4))
                 {
                     _phase = Phase.BackingOffSpikeWall;
                     Play("back_off_from_spike_wall", restart: true);
@@ -619,11 +711,13 @@ public partial class Crocomire : Enemy
     /// <inheritdoc/>
     protected override void Behave()
     {
+        ShapeSolid();
         AimJustSpat();
-        // A shot in the mouth holds its timeline where it is for a moment.
+        // A shot in the mouth holds its timeline where it is for a moment: through so many of its turns, this one,
+        // the turn the shot landed on, the first of them.
+        HoldsTimeline = _hold > 0;
         if (_hold > 0)
             _hold--;
-        HoldsTimeline = _hold > 0;
 
         if (_dying == Dying.Fighting)
         {
@@ -648,7 +742,14 @@ public partial class Crocomire : Enemy
             tongue.Position = new Vector2(TongueAcross, 0);
             // Its tongue shows while it fights, and again in the acid once it has begun to melt.
             tongue.SetShown(_dying == Dying.Fighting || (_dying == Dying.InAcid && _acidBody != "whole"));
-            tongue.Show(_tongue.Current);
+            tongue.Show(_tongue.Shown);
+
+            // Its tongue lies behind its body, as the cartridge draws it behind the tiles' front part and its body in
+            // front of them; the arm it shows alone as it melts lies in front of its body, as the cartridge draws it in
+            // front of every tile (#3749).
+            Node body = GetNode("Visual");
+            if (_dying == Dying.Fighting ? tongue.GetIndex() > body.GetIndex() : tongue.GetIndex() < body.GetIndex())
+                MoveChild(tongue, body.GetIndex());
         }
     }
 
@@ -757,6 +858,9 @@ public partial class Crocomire : Enemy
         Sound(SpitSound);
     }
 
+    /// <summary>A quickening as a speed takes it: its whole 256ths of a pixel, with what is finer left out.</summary>
+    private static Pixels Whole256ths(Pixels quickening) => Pixels.FromParts(quickening.Whole, quickening.Fraction / 256 * 256);
+
     /// <summary>A distance counted in 256ths of a pixel.</summary>
     private static Pixels From256ths(int twoFiftySixths) => Pixels.FromParts(twoFiftySixths >> 8, (twoFiftySixths & 255) * 256);
 
@@ -778,18 +882,21 @@ public partial class Crocomire : Enemy
         if (DustEffect.Length == 0)
             return;
         int below = (Body?.Size.Y ?? 0) / 2 - 16;
-        LeaveEffect(DustEffect, PixelPosition.FromWhole(Position.X.Whole + across + Random.Last.Part(0, 3), Position.Y.Whole + below));
+        LeaveHoldingPlace(DustEffect, PixelPosition.FromWhole(Position.X.Whole + across + Random.Last.Part(0, 3), Position.Y.Whole + below));
     }
 
-    /// <summary>Keeps Samus from ever getting past it: at its near edge she is hurt and thrown back.</summary>
+    /// <summary>
+    /// Keeps Samus from ever getting past it: at its near edge she is hurt and thrown back, whether or not a hit a
+    /// moment ago has made her safe, as the cartridge hurts her here without asking.
+    /// </summary>
     private void BlockSamus()
     {
-        Player samus = Room.Player;
+        var samus = (Samus)Room.Player;
         int halfWidth = (Body?.Size.X ?? 0) / 2;
         int edge = Position.X.Whole - halfWidth - samus.BodyRect.Width / 2;
         if (edge >= samus.Position.X.Whole)
             return;
-        samus.TakeHit(new Hit(ContactDamage, HitSide.Enemies, HitKind.Contact) { Direction = PixelOffset.FromWhole(-1, 0), Source = this }, samus.Hurtbox);
+        samus.TakeHitRegardless(new Hit(ContactDamage, HitSide.Enemies, HitKind.Contact) { Direction = PixelOffset.FromWhole(-1, 0), Source = this });
         samus.Position = new PixelPosition(samus.Position.X.WithWhole(edge), samus.Position.Y);
         ShiftPlayer(PixelOffset.FromWhole(-4, -1));
     }
@@ -811,7 +918,7 @@ public partial class Crocomire : Enemy
                 if (stage > 0)
                     Room.Terrain.ApplyPatch(BridgeCrumblePatches[stage - 1]);
                 if (DustEffect.Length > 0)
-                    LeaveEffect(DustEffect, PixelPosition.FromWhole(BridgeApproachX + 16 * (stage + (stage > 0 ? 1 : 0)), 176));
+                    LeaveHoldingPlace(DustEffect, PixelPosition.FromWhole(BridgeApproachX + 16 * (stage + (stage > 0 ? 1 : 0)), 176));
             }
         }
 
@@ -821,6 +928,8 @@ public partial class Crocomire : Enemy
         _acidStep = 0;
         _acidBody = "whole";
         _fragmentsFallen = 0;
+        // The acid smokes and burns on its first update in the acid.
+        (_acidSmokeIn, _acidSoundIn) = (1, 1);
         _hold = 0;
         Play("bridge_collapsed", restart: true);
         _downSpeed = Pixels.Zero;
@@ -832,7 +941,7 @@ public partial class Crocomire : Enemy
         if (BridgeWallPatch.Length > 0)
             Room.Terrain.ApplyPatch(BridgeWallPatch);
         for (int puff = 0; puff < 7 && DustEffect.Length > 0; puff++)
-            LeaveEffect(DustEffect, PixelPosition.FromWhole(BridgeApproachX + 16 * puff, puff is 0 or 2 ? 176 : 192));
+            LeaveHoldingPlace(DustEffect, PixelPosition.FromWhole(BridgeApproachX + 16 * puff, puff is 0 or 2 ? 176 : 192));
     }
 
     /// <summary>Moves its long death on by one update.</summary>
@@ -885,8 +994,10 @@ public partial class Crocomire : Enemy
                     Room.Terrain.ApplyPatch(BreakThroughPatch);
                 Sound(CrumbleSound);
                 Play("skeleton_falls_apart", restart: true);
-                foreach (Projectile shot in Room.Projectiles.Where(projectile => projectile.Side == HitSide.Enemies).ToList())
-                    Room.Remove(shot);
+                // Everything that holds one of the room's places goes first, the enemies' shots and what is dropped or
+                // left alike, as the cartridge clears all its enemy projectiles: so every piece of the wall is made.
+                foreach (IRoomEntity held in Room.PlaceHolders.ToList())
+                    Room.Remove(held);
                 // The spike wall flies apart, its lowest piece first.
                 foreach (SpikePiece piece in _spikePieces.AsEnumerable().Reverse())
                 {
@@ -962,13 +1073,6 @@ public partial class Crocomire : Enemy
     /// <summary>Moves one update of what it does in the acid.</summary>
     private void StepInAcid()
     {
-        // While it is whole the acid is heard burning it.
-        if (_acidBody == "whole" && --_acidSoundIn <= 0)
-        {
-            _acidSoundIn = AcidSoundUpdates;
-            Sound(AcidSound);
-        }
-
         // The pieces of the bridge fall after it, one an update, each a little faster or slower by the number last drawn.
         if (_fragmentsFallen < _fragmentXs.Count)
         {
@@ -996,6 +1100,16 @@ public partial class Crocomire : Enemy
         }
 
         AcidStep step = _acidScript[_acidStep];
+        // While it is whole the acid is heard burning it as it sinks, rests under it and rises, and not as it waits.
+        if (_acidBody == "whole" && step.Does is Acid.Sink or Acid.Pause or Acid.Rise && --_acidSoundIn <= 0)
+        {
+            _acidSoundIn = AcidSoundUpdates;
+            Sound(AcidSound);
+        }
+
+        // The acid smokes about it as it sinks, rises and melts, by where it is before it moves.
+        if (step.Does is Acid.Sink or Acid.Rise or Acid.Melt)
+            SmokeAcid();
         switch (step.Does)
         {
             case Acid.Sink:
@@ -1009,8 +1123,10 @@ public partial class Crocomire : Enemy
 
                 Pixels quicker = _downQuickening + Pixels.FromNumber(7.0 / 512), most = Pixels.FromNumber(3.0 / 16);
                 _downQuickening = quicker < most ? quicker : most;
-                Pixels speed = _downSpeed + _downQuickening;
-                _downSpeed = speed.Whole >= 3 ? Pixels.FromWhole(3) : speed;
+                // Its speed takes only the whole 256ths of what quickens it, and past its fastest keeps the fastest's
+                // whole pixels with its own part of a pixel, so at its fastest it climbs through that pixel and starts over.
+                Pixels speed = _downSpeed + Whole256ths(_downQuickening);
+                _downSpeed = speed.Whole > 3 ? speed.WithWhole(3) : speed;
                 Position += new PixelOffset(Pixels.Zero, _downSpeed);
                 break;
 
@@ -1022,17 +1138,17 @@ public partial class Crocomire : Enemy
                 break;
 
             case Acid.Rise:
+                // Risen, it goes on to what it does next with the speed and the quickening the rise left it: it sinks
+                // again as fast as it was rising.
                 if (Position.Y.Whole < RisenY)
                 {
                     NextAcidStep();
-                    _downSpeed = Pixels.Zero;
-                    _downQuickening = Pixels.FromNumber(1.0 / 32);
                     break;
                 }
 
                 Pixels slower = _downQuickening + Pixels.FromNumber(1.0 / 256), least = Pixels.FromNumber(31.0 / 256);
                 _downQuickening = slower < least ? slower : least;
-                Pixels rise = _downSpeed - _downQuickening;
+                Pixels rise = _downSpeed - Whole256ths(_downQuickening);
                 _downSpeed = rise.IsNegative ? Pixels.FromNumber(255.0 / 256) : rise;
                 Position -= new PixelOffset(Pixels.Zero, _downSpeed);
                 break;
@@ -1043,16 +1159,43 @@ public partial class Crocomire : Enemy
                 break;
 
             case Acid.Melt:
-                // It shakes as it melts: a little to the right on every other pair of updates.
-                Position = new PixelPosition(Pixels.FromWhole(_meltBaseX + (_wait / Math.Max(1, step.ShakeHalfPeriod) % 2 == 1 ? step.Shake : 0)), Position.Y);
+                // It shakes as it melts: a little to the right of where the melt began through every other run of
+                // updates, the first run of its first melt among them. The runs are counted on from one melt to the
+                // next, and it is left where the melt's last update puts it: its first melt leaves it shifted, and
+                // its second, begun from there, back where the second began.
+                bool shifted = _meltedFor++ / Math.Max(1, step.ShakeHalfPeriod) % 2 == 0;
+                Position = new PixelPosition(Pixels.FromWhole(_meltBaseX + (shifted ? step.Shake : 0)), Position.Y);
                 if (--_wait > 0)
                     break;
-                Position = new PixelPosition(Pixels.FromWhole(_meltBaseX), Position.Y);
+
+                // Melted, it is at rest, whatever speed its rise left it: it sinks again from nothing, slowly at first.
+                (_downSpeed, _downQuickening) = (Pixels.Zero, Pixels.FromNumber(1.0 / 32));
+                Position = new PixelPosition(Position.X, Pixels.FromWhole(Position.Y.Whole));
                 NextAcidStep();
                 break;
         }
 
         ShowMelting();
+    }
+
+    /// <summary>
+    /// Each time its wait runs out the acid raises a cloud of smoke about it, by the number last drawn: up to 63 pixels
+    /// to one side of it, and up to 31 above a line a little under the acid's surface.
+    /// </summary>
+    private void SmokeAcid()
+    {
+        if (--_acidSmokeIn > 0)
+            return;
+        _acidSmokeIn = AcidSmokeUpdates;
+        if (AcidSmokeEffect.Length == 0)
+            return;
+        Liquid acid = Room.Liquid ?? throw new InvalidOperationException($"Crocomire \"{Name}\" is in the acid of a room with no liquid.");
+        RandomDraw last = Random.Last;
+        int across = last.Part(0, 6);
+        // Smoke on the left rises a pixel further from it than its mirror on the right.
+        if (last.Part(1, 1) == 0)
+            across = -(across + 1);
+        LeaveEffect(AcidSmokeEffect, PixelPosition.FromWhole(Position.X.Whole + across, acid.Surface.Whole + AcidSmokeDepth - last.Part(8, 5)));
     }
 
     /// <summary>Shows as much of its melting body as stands above the acid at the height it is at.</summary>
@@ -1136,4 +1279,16 @@ public partial class Crocomire : Enemy
         if (++_rumble < _rumbles.Count)
             _rumbleRepeats = _rumbles[_rumble].Repeats;
     }
+
+    /// <summary>
+    /// How a step across is tried, as the cartridge moves an enemy across: only where it would end, and sloped ground
+    /// that holds things up by their middle no part of it.
+    /// </summary>
+    private static readonly MoveOptions StridesAcross =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
+    /// <summary>Steps him <paramref name="pixels"/> whole pixels across, rightward when more than nothing; returns whether a wall stopped him.</summary>
+    private bool Stride(int pixels) =>
+        Room.Mover.MoveAcross(
+            Body ?? throw new InvalidOperationException("Crocomire has no body collider."), Pixels.FromWhole(pixels), StridesAcross).Blocked;
 }

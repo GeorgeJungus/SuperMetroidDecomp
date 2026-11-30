@@ -32,6 +32,17 @@ public partial class DeadSidehopper : Enemy
     [Export]
     public int TerrainFrom { get; set; } = 544;
 
+    /// <summary>
+    /// Where it stands alive as its room is set up, in the room's pixels, wherever it was placed, as the cartridge
+    /// puts its victim there; the level floor it hops on left of <see cref="TerrainFrom"/> is at this height.
+    /// </summary>
+    [Export]
+    public Vector2I StartPlace { get; set; } = new(488, 184);
+
+    /// <summary>How far its body reaches up and down from its middle while it lives, in pixels; drained, its colliders are the husk's.</summary>
+    [Export]
+    public int LivingHalfHeight { get; set; } = 21;
+
     /// <summary>Its colour once the life has drained from it.</summary>
     [Export]
     public Color DrainedTint { get; set; } = new(0.55f, 0.55f, 0.5f);
@@ -88,6 +99,16 @@ public partial class DeadSidehopper : Enemy
         new(Pixels.FromNumber(1.125), Pixels.FromWhole(-2)), new(Pixels.FromWhole(3), Pixels.FromWhole(-4)),
     ];
 
+    /// <summary>
+    /// How its moves over the room's terrain are tried, as the cartridge moves an enemy: only where each would end, and
+    /// sloped ground that holds things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Moves =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>How a move across is tried: as its other moves, and such sloped ground is no part of it.</summary>
+    private static readonly MoveOptions MovesAcross = Moves with { Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
     private Doing _doing;
     private PixelVelocity _speed;
     private int _nextLaunch;
@@ -140,7 +161,10 @@ public partial class DeadSidehopper : Enemy
         if (Solid is { } solid)
             solid.Enabled = false;
         (_doing, _stage, _nextLaunch, _tint) = (Doing.WaitingForView, 0, 0, Colors.White);
-        _floor = Position.Y.Whole;
+        Position = PixelPosition.FromWhole(StartPlace.X, StartPlace.Y);
+        _floor = StartPlace.Y;
+        _huskHalfHeight = -MovingBody().Rect.Top;
+        StandTall(LivingHalfHeight);
         _speed = new PixelVelocity(Pixels.FromNumber(0.375), Pixels.FromWhole(1));
         _timer = DrainStepUpdates;
         Play("idle");
@@ -203,6 +227,7 @@ public partial class DeadSidehopper : Enemy
                     break;
                 Play("corpse", restart: true);
                 _doing = Doing.Husk;
+                StandTall(_huskHalfHeight);
                 AlwaysActive = false;
                 if (Solid is { } solid)
                     solid.Enabled = true;
@@ -217,15 +242,25 @@ public partial class DeadSidehopper : Enemy
         }
     }
 
+    /// <summary>How far the husk's colliders reach up and down from its middle, as its data gives them.</summary>
+    private int _huskHalfHeight;
+
+    /// <summary>Has every collider of its reach <paramref name="halfHeight"/> up and down from its middle, as wide as before.</summary>
+    private void StandTall(int halfHeight)
+    {
+        foreach (Collider part in EntityNode.CollidersOf(this))
+            part.Rect = new PixelRect(part.Rect.Left, -halfHeight, part.Rect.Width, 2 * halfHeight);
+    }
+
     /// <summary>Carries it through one update of a hop; when it comes down, the hop is over.</summary>
     private void Hop()
     {
         bool landed;
         if (Position.X.Whole >= TerrainFrom)
         {
-            MoveAcrossBy(_speed.X);
+            Room.Mover.MoveAcross(MovingBody(), _speed.X, MovesAcross);
             _speed = _speed.WithY(_speed.Y + (_speed.Y.IsNegative ? RisingGravity : FallingGravity));
-            landed = MoveDownBy(_speed.Y);
+            landed = Room.Mover.MoveDown(MovingBody(), _speed.Y, Moves).Blocked;
         }
         else
         {
@@ -269,13 +304,19 @@ public partial class DeadSidehopper : Enemy
         _crumble.StartNow();
     }
 
-    /// <summary>Leaves the puff of dust of a row reaching the ground.</summary>
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The dead Sidehopper \"{Name}\" has no body collider.");
+
+    /// <summary>
+    /// Leaves the puff of dust of a row reaching the ground: one of the enemies' shots on the cartridge, which holds one
+    /// of the room's places while it plays and is not made with none free.
+    /// </summary>
     private void LeaveDust()
     {
         RandomDraw roll = Random.Last;
         int spread = roll.Part(1, 1) * 2 + roll.Part(3, 2) * 8;
         if (DustEffect.Length > 0)
-            LeaveEffect(DustEffect, Position + PixelOffset.FromWhole(DustFrom.X + spread, DustFrom.Y));
+            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(DustEffect)), Position + PixelOffset.FromWhole(DustFrom.X + spread, DustFrom.Y), holdsPlace: true));
         if (Room.Session.EnemyPasses % 8 == 0)
             Sound(DustSound);
     }

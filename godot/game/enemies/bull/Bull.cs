@@ -2,6 +2,7 @@ using Engine.Actors;
 using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
+using Engine.World;
 using Game.Compatibility;
 using Godot;
 
@@ -67,6 +68,21 @@ public partial class Bull : Enemy
     private Pixels _speed;
     private Pixels _gain;
 
+    /// <summary>
+    /// How much its gain of speed itself changes each time: its acceleration step from when it takes aim, and nothing
+    /// once it has stopped. A knock leaves it as it stands, so one knocked while waiting slows by its whole loss each time.
+    /// </summary>
+    private Pixels _gainStep;
+
+    /// <summary>Whether the hit being taken has frozen it.</summary>
+    private bool _frozenByHit;
+
+    /// <summary>
+    /// The Bull that takes its place has what is left of its guard against a knock: the cartridge's setup does not
+    /// write the guard, so a new Bull whose predecessor's was still running cannot be knocked until it runs out.
+    /// </summary>
+    protected override void OnReplacedBy(Enemy replacement) => ((Bull)replacement)._guard = _guard;
+
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
@@ -93,12 +109,13 @@ public partial class Bull : Enemy
             case Doing.Aiming:
                 _angle = AngleToSamus();
                 _doing = Doing.Gathering;
+                _gainStep = step;
                 return;
 
             case Doing.Gathering:
                 if (_speed < Pixels.FromNumber(MaximumSpeed) && Tick(AccelerationInterval))
                 {
-                    _gain += step;
+                    _gain += _gainStep;
                     _speed += _gain;
                 }
 
@@ -108,7 +125,11 @@ public partial class Bull : Enemy
                 int turn = AngleToSamus() - _angle;
                 int off = turn >= Turns.PerTurn / 2 ? Turns.PerTurn - turn : Math.Abs(turn);
                 if (off >= OffTargetTurn)
+                {
                     _doing = Doing.Slowing;
+                    _gainStep = step;
+                }
+
                 return;
 
             case Doing.Slowing:
@@ -116,6 +137,7 @@ public partial class Bull : Enemy
                 {
                     _doing = Doing.Waiting;
                     _gain = Pixels.Zero;
+                    _gainStep = Pixels.Zero;
                     _speed = Pixels.Zero;
                     return;
                 }
@@ -123,7 +145,7 @@ public partial class Bull : Enemy
                 Drift();
                 if (Tick(DecelerationInterval))
                 {
-                    _gain -= step;
+                    _gain -= _gainStep;
                     _speed -= _gain;
                 }
 
@@ -135,13 +157,48 @@ public partial class Bull : Enemy
     }
 
     /// <inheritdoc/>
-    protected override void OnAbsorbed(Hit hit, Collider part)
+    public override HitResult TakeHit(Hit hit, Collider part)
+    {
+        // A shot that freezes it knocks it as one that cannot hurt it does, whatever else the shot did.
+        _frozenByHit = false;
+        HitResult result = base.TakeHit(hit, part);
+        if (_frozenByHit && !IsDead)
+            Knock(hit);
+        _frozenByHit = false;
+        return result;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnStatusBegan(string status)
+    {
+        if (status == Frozen)
+            _frozenByHit = true;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnAbsorbed(Hit hit, Collider part) => Knock(hit);
+
+    /// <summary>Knocks it away along <paramref name="hit"/>, unless a knock not long before still guards it.</summary>
+    private void Knock(Hit hit)
     {
         if (_guard.IsRunning)
             return;
-        // A shot knocks it the way the shot was going; anything with no direction, such as a bomb, knocks it upward.
+        // A shot knocks it the way the shot was going, as the cartridge takes it: one of the eight ways, straight or
+        // diagonal, by which ways across and down the shot was going. Anything with no direction, such as a bomb, knocks
+        // it upward.
         PixelOffset way = hit.Direction;
-        _angle = way.X.IsZero && way.Y.IsZero ? Turns.PerTurn * 3 / 4 : Turns.AngleOf(way.X.Whole * 256 + way.X.Fraction / 256, way.Y.Whole * 256 + way.Y.Fraction / 256);
+        int across = way.X.IsZero ? 0 : way.X.IsNegative ? -1 : 1, down = way.Y.IsZero ? 0 : way.Y.IsNegative ? -1 : 1;
+        _angle = (across, down) switch
+        {
+            (1, 0) => 0,
+            (1, 1) => Turns.PerTurn / 8,
+            (0, 1) => Turns.PerTurn / 4,
+            (-1, 1) => Turns.PerTurn * 3 / 8,
+            (-1, 0) => Turns.PerTurn / 2,
+            (-1, -1) => Turns.PerTurn * 5 / 8,
+            (1, -1) => Turns.PerTurn * 7 / 8,
+            _ => Turns.PerTurn * 3 / 4,
+        };
         // The count between changes of speed runs on from where it stood.
         _gain = Pixels.FromNumber(KickAcceleration);
         _speed = Pixels.FromNumber(KickSpeed);

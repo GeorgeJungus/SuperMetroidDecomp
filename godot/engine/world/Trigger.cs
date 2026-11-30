@@ -22,17 +22,30 @@ public partial class Trigger : Node2D, IPlaced
     [Export]
     public string What { get; set; } = "";
 
+    /// <summary>
+    /// Whether it is the player's own place, their middle, that must come inside the region, and not any part of their
+    /// body: for something the cartridge sets off by where the player is.
+    /// </summary>
+    [Export]
+    public bool MeetsMiddle { get; set; }
+
     /// <summary>The condition that must hold for the trigger to fire; null when it always may.</summary>
     [Export]
     public Condition? OnlyWhen { get; set; }
 
-    /// <summary>Whether it fires only the first time the player enters it after the room is set up.</summary>
+    /// <summary>
+    /// Whether it fires on every update the player touches it, and not once, the first time they come into it: for
+    /// what must go on holding while the player stays, as a change of the view's limits that another may undo. Such a
+    /// one is touched by a move of the player's body tried into it (<see cref="Actors.Player.MovesReached"/>), by the
+    /// player's own place lying in it, or by the reach of a state that has one of its own.
+    /// </summary>
     [Export]
-    public bool Once { get; set; } = true;
+    public bool WhileTouched { get; set; }
 
     /// <summary>
-    /// The entry point of the room whose use fires it, once, as play in the room begins, wherever the player is.
-    /// Empty for a trigger the player walks into.
+    /// The entry point of the room whose use fires it, once, as the room is set up: when everything of the room is
+    /// in it and before its first view is settled, so that what it tells holds from the room's first picture, as what
+    /// a door of the cartridge does to the room it leads into does. Empty for a trigger the player walks into.
     /// </summary>
     [Export]
     public string AtEntry { get; set; } = "";
@@ -57,16 +70,51 @@ public partial class Trigger : Node2D, IPlaced
         _fired = false;
     }
 
-    /// <summary>Fires if the player has just entered the region and the trigger may fire.</summary>
+    /// <summary>
+    /// Fires for the entry point the room was entered by, if it is one that does and it may. Returns whether it fired.
+    /// </summary>
+    internal bool FireOnArrival(Room room)
+    {
+        if (AtEntry.Length == 0 || room.Entry?.EntryPoint != AtEntry || (OnlyWhen is not null && !OnlyWhen.IsTrue(room)))
+            return false;
+        Fire();
+        return true;
+    }
+
+    /// <summary>
+    /// Fires if the trigger may and the player has come into the region for the first time; or, for one that fires
+    /// while touched, if the player touches it on this update.
+    /// </summary>
     internal void Step(Room room, PixelRect playerBody)
     {
-        // One that fires for an entry point counts the player as inside it from the start if they came in that way,
-        // and never otherwise.
-        bool inside = AtEntry.Length > 0 ? room.Entry?.EntryPoint == AtEntry : Area.Overlaps(playerBody);
+        // One that fires for an entry point has fired, or not, as the room was set up.
+        if (AtEntry.Length > 0)
+            return;
+        Actors.Player player = room.Player;
+        bool middleInside = Area.Contains(player.Position.X.Whole, player.Position.Y.Whole);
+        if (WhileTouched)
+        {
+            // A state that gives the triggers a reach of its own, not the body, touches by that reach alone; in any
+            // other the player touches by their own place and by the moves of their body.
+            bool touched = playerBody != player.BodyRect
+                ? Area.Overlaps(playerBody)
+                : middleInside || player.MovesReached(Area);
+            if (touched && (OnlyWhen is null || OnlyWhen.IsTrue(room)))
+                Fire();
+            return;
+        }
+
+        bool inside = MeetsMiddle ? middleInside : Area.Overlaps(playerBody);
         bool entered = inside && !_playerWasInside;
         _playerWasInside = inside;
-        if (!entered || (Once && _fired) || (OnlyWhen is not null && !OnlyWhen.IsTrue(room)))
+        if (!entered || _fired || (OnlyWhen is not null && !OnlyWhen.IsTrue(room)))
             return;
+        Fire();
+    }
+
+    /// <summary>Tells its target what it has to tell.</summary>
+    private void Fire()
+    {
         _fired = true;
         Node target = GetNodeOrNull(Target)
             ?? throw new InvalidOperationException($"The trigger \"{Name}\" names no target that exists.");

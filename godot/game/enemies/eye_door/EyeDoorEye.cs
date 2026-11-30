@@ -118,12 +118,23 @@ public partial class EyeDoorEye : Enemy
     public override bool ActsWithObjects => true;
 
     /// <summary>
+    /// It is its door's blocks, as the cartridge's eye is: a shot that reaches it strikes them, felt as terrain is,
+    /// whatever the eye makes of it.
+    /// </summary>
+    public override bool IsOfTheRoom => true;
+
+    /// <summary>
     /// A shot that reaches it is kept until its own turn, where it is taken before its pictures count on; of several
     /// only the last is kept. What the shot makes of the meeting is settled here: a missile has struck, anything else
     /// has stopped on it.
     /// </summary>
     public override HitResult TakeHit(Hit hit, Collider part)
     {
+        // Destroyed, it is no longer there to be shot: its door's blocks are a blue cap's from that moment, and a
+        // shot goes on to the cap while its last pictures are drawn over it.
+        if (_doing == Doing.Destroyed)
+            return HitResult.Ignored;
+
         // With its lid down it is as solid as the wall: a shot stops on it and that is all.
         if (!_takesShots || !_lidUp)
             return HitResult.Absorbed;
@@ -133,19 +144,18 @@ public partial class EyeDoorEye : Enemy
 
     /// <summary>
     /// Takes the shot it has yet to take, while it takes shots: a missile counts a hit and a super missile every hit
-    /// it needs, and any other shot only makes the dud's sound. Returns whether it was hit, which takes its turn: its
-    /// pictures do not count on through it.
+    /// it needs, and any other shot only makes the dud's sound.
     /// </summary>
-    private bool TakeStrike()
+    private void TakeStrike()
     {
         if (!_takesShots || _strike is not { } hit)
-            return false;
+            return;
         _strike = null;
         bool super = hit.Carries(new HitKind(HitKinds.SuperMissile));
         if (!super && !hit.Carries(new HitKind(HitKinds.Missile)))
         {
             Sound(DudSound);
-            return false;
+            return;
         }
 
         Sound(HitSound);
@@ -157,12 +167,10 @@ public partial class EyeDoorEye : Enemy
         if (_hits < HitsToDestroy)
         {
             Begin(Doing.Flinching, "flinching");
-            return true;
+            return;
         }
 
         _takesShots = false;
-        if (DestroyedFact.Length > 0)
-            Room.Session.Progress.Record(DestroyedFact);
         LeavePuff();
         LeavePuff();
         LeaveSmoke();
@@ -172,7 +180,6 @@ public partial class EyeDoorEye : Enemy
         // Its flashes, to the doorway cleared and to a shut blue cap, are drawn over its cap, blue from now on: a cap
         // opened meanwhile shows only once they are done, as on the cartridge.
         Begin(Doing.Destroyed, "destroyed");
-        return true;
     }
 
     /// <inheritdoc/>
@@ -190,7 +197,8 @@ public partial class EyeDoorEye : Enemy
     {
         (_takesShots, _lidUp, _hits, _strike) = (false, false, 0, null);
         Begin(Doing.Closed, "closed");
-        _parts = new TimelinePlayer(Timelines.Get("part_still"));
+        // The growth looks for Samus on its first update.
+        _parts = null;
     }
 
     /// <inheritdoc/>
@@ -226,8 +234,10 @@ public partial class EyeDoorEye : Enemy
     /// <inheritdoc/>
     protected override void Behave()
     {
-        // A shot is taken before its pictures count on, and one that hits it takes the turn.
-        HoldsTimeline = TakeStrike();
+        // A shot is taken before its pictures count on. One that hits it starts what it then does, whose first picture
+        // counts this turn as its first, as the cartridge shows it on the update the shot is taken; what it was doing
+        // counts on no further.
+        TakeStrike();
         StepParts();
     }
 
@@ -263,7 +273,9 @@ public partial class EyeDoorEye : Enemy
                 break;
 
             case Doing.Destroyed:
-                // It was part of the door, not something killed: it is simply gone.
+                // It was part of the door, not something killed: it is simply gone, and its door is a blue cap.
+                if (DestroyedFact.Length > 0)
+                    Room.Session.Progress.Record(DestroyedFact);
                 Vanish();
                 break;
 
@@ -287,26 +299,31 @@ public partial class EyeDoorEye : Enemy
         Play(timeline, restart: true);
     }
 
-    /// <summary>Leaves a puff of smoke somewhere about it: where the number last drawn puts it. Another number is then drawn.</summary>
+    /// <summary>
+    /// Leaves a puff of smoke somewhere about it: where the number last drawn puts it. Another number is then drawn,
+    /// if the smoke was made.
+    /// </summary>
     private void LeaveSmoke()
     {
         RandomDraw roll = Random.Last;
-        Random.Draw();
-        Leave(SmokeEffect, Position + _smokeAt + PixelOffset.FromWhole(roll.Part(_smokeAcross.From, _smokeAcross.Digits), roll.Part(_smokeDown.From, _smokeDown.Digits)));
+        if (Leave(SmokeEffect, Position + _smokeAt + PixelOffset.FromWhole(roll.Part(_smokeAcross.From, _smokeAcross.Digits), roll.Part(_smokeDown.From, _smokeDown.Digits))))
+            Random.Draw();
     }
 
-    /// <summary>Leaves the puff of its destruction on its middle. A number is drawn for it too, as for any smoke of its.</summary>
+    /// <summary>Leaves the puff of its destruction on its middle. A number is drawn for it too, if it was made, as for any smoke of its.</summary>
     private void LeavePuff()
     {
-        Random.Draw();
-        Leave(PuffEffect, Position + _puffAt);
+        if (Leave(PuffEffect, Position + _puffAt))
+            Random.Draw();
     }
 
-    private void Leave(string effect, PixelPosition at)
-    {
-        if (effect.Length > 0)
-            LeaveEffect(effect, at);
-    }
+    /// <summary>
+    /// Leaves smoke of its: behind everything that stands in the room, where the cartridge draws the eye door's smoke.
+    /// The smoke holds one of the room's places for what its enemies launch, as the cartridge's is one of its enemies'
+    /// shots, and with none free it is not made. Returns whether it was.
+    /// </summary>
+    private bool Leave(string effect, PixelPosition at) =>
+        effect.Length > 0 && Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), at, holdsPlace: true, standing: Standing.Hindmost));
 
     /// <summary>Whether Samus is within so many blocks of it, across and down.</summary>
     private bool IsSamusWithin(Vector2I blocks)
@@ -318,22 +335,20 @@ public partial class EyeDoorEye : Enemy
 
     /// <summary>
     /// The growth around its door pulses while Samus is anywhere near, a beat at a time. It goes the moment the eye
-    /// is destroyed.
+    /// is destroyed. Each beat, and its first, is chosen on the update after the last ended, and shows from then.
     /// </summary>
     private void StepParts()
     {
-        if (_parts is null)
-            return;
-        _parts.Step();
-        if (_parts.IsOver)
+        if (_parts is null || _parts.IsOver)
             _parts = new TimelinePlayer(Timelines.Get(IsSamusWithin(_pulseReach) ? $"part_pulse_{Side}" : "part_still"));
+        _parts.Step();
 
         foreach (string name in new[] { "Middle", "Bottom" })
         {
             if (GetNodeOrNull<ActorVisual>(name) is not { } visual)
                 continue;
             visual.SetShown(_doing != Doing.Destroyed);
-            visual.Show(_parts.Current.Picture
+            visual.Show(_parts.Shown.Picture
                 .Replace("{part}", name.ToLowerInvariant(), StringComparison.Ordinal)
                 .Replace("{side}", Side, StringComparison.Ordinal));
         }

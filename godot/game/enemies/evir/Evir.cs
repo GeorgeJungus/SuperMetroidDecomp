@@ -3,6 +3,7 @@ using Engine.Actors.Components;
 using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
+using Engine.World;
 using Godot;
 
 namespace Game.Enemies;
@@ -64,6 +65,9 @@ public partial class Evir : Enemy
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
+        // Its arms stand just behind Samus, in front of its body.
+        if (GetNodeOrNull<ActorVisual>("Arms") is { } arms)
+            RoomDepth.Stand(arms, Standing.JustBehind);
         FaceSamus(restart: true);
         _bob = Countdown.Of((FirstBobUpdates >= 0 ? FirstBobUpdates : BobUpdates / 2) + 1);
         PackedScene scene = SpitScene ?? throw new InvalidOperationException($"The Evir \"{Name}\" names no scene for its spine ball.");
@@ -89,11 +93,21 @@ public partial class Evir : Enemy
             _bobsDown = !_bobsDown;
         }
 
+        StepArms();
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Its arms move on while a hurt holds its body still: they are not hurt with it.</remarks>
+    protected override void WhileHurt() => StepArms();
+
+    /// <summary>Moves its arms on by one update, where they are for the way it faces.</summary>
+    private void StepArms()
+    {
         if (_arms is null || GetNodeOrNull<ActorVisual>("Arms") is not { } arms)
             return;
         _arms.Step();
         arms.Position = new Vector2(Facing == Facing.Left ? -ArmsAcross : ArmsAcross, ArmsDown);
-        arms.Show(_arms.Current);
+        arms.Show(_arms.Shown);
     }
 
     /// <inheritdoc/>

@@ -5,6 +5,7 @@ using Engine.Content;
 using Engine.Input;
 using Engine.Shared;
 using Engine.World;
+using Game.Compatibility;
 using Game.Data;
 using Godot;
 
@@ -13,21 +14,22 @@ namespace Game.Objects;
 /// <summary>
 /// The glass tube of Maridia. Only a power bomb harms it. Once one has gone off against it, the next thing Samus
 /// does starts it cracking: she is held where she is, the crack spreads, and the tube bursts into shards and
-/// bubbles, shaking the room. From then on it is broken for good and the water is in. Each bubble, and each shard
-/// still on the screen, draws a random number as it begins to sway: the bubbles on the ninth update after the
-/// burst, the shards on the thirty-third.
+/// bubbles, shaking the room. From then on it is broken for good and the water is in. The shards and bubbles are
+/// its own, and it stays until the last of them is gone: a shard flies out and then sinks, swaying along an arc; a
+/// bubble rises, and sways as it goes. Each draws a random number for where its sway starts as it begins to sway.
+/// A shard is shown on every update, and one the cartridge shows by turns at its own column and mirrored across the
+/// tube is shown at both at once: the owner's ruling, as Classic draws them after #2639 (#3743). A shard is taken
+/// away once it is far enough below the view.
 /// </summary>
 /// <remarks>
-/// Its data names its pictures "intact", "cracking" and "shattered"; its effects "crack", "bubble" and the ten of its
-/// "shards"; the terrain patch that opens it, "open_patch"; and its sounds. Its hurtbox is what a power bomb's blast
-/// reaches.
+/// Its data names its pictures "intact", "cracking" and "shattered"; its effect "crack"; the timelines of a "bubble"
+/// and of the ten "shards", and, under "mirrors", each shard's picture with its mirror image; the terrain patch that
+/// opens it, "open_patch"; and its sounds. Its hurtbox is what a power bomb's blast reaches. A piece's timeline gives
+/// the cue "reflected", for a shard shown at its mirror image too; "rise" and "fall", which set it moving or sinking;
+/// "sway", on which it draws the number its sway starts at; and "end", which takes it away.
 /// </remarks>
 public partial class GlassTube : RoomObject, IHittable
 {
-    /// <summary>What is told "break" once it has burst, so the water can come in.</summary>
-    [Export]
-    public Godot.Collections.Array<NodePath> ToldWhenBroken { get; set; } = [];
-
     /// <summary>The picture of it whole.</summary>
     [Export, DataValue("intact")]
     public string IntactPicture { get; set; } = "";
@@ -44,9 +46,9 @@ public partial class GlassTube : RoomObject, IHittable
     [Export, DataValue("crack")]
     public string CrackEffect { get; set; } = "";
 
-    /// <summary>The effect of a bubble of the air let out.</summary>
+    /// <summary>The timeline of a bubble of the air let out, by its data file.</summary>
     [Export, DataValue("bubble")]
-    public string BubbleEffect { get; set; } = "";
+    public string BubbleTimeline { get; set; } = "";
 
     /// <summary>The terrain patch that opens it.</summary>
     [Export, DataValue("open_patch")]
@@ -66,6 +68,15 @@ public partial class GlassTube : RoomObject, IHittable
         WaitingForSamus,
         Cracking,
         Shattered,
+        Settling,
+    }
+
+    /// <summary>How a piece moves: not yet, flying straight, or swaying as it goes.</summary>
+    private enum Motion
+    {
+        Still,
+        Flying,
+        Swaying,
     }
 
     /// <summary>Where the crack starts, from where the tube stands, in pixels.</summary>
@@ -88,32 +99,74 @@ public partial class GlassTube : RoomObject, IHittable
         PixelOffset.FromWhole(120, 32), PixelOffset.FromWhole(152, 64), PixelOffset.FromWhole(184, 84),
     ];
 
-    /// <summary>How long after the burst a bubble, and a shard, begins to sway, drawing a number for where its sway starts.</summary>
-    private const int BubbleSwaysAfter = 9, ShardSwaysAfter = 33;
+    /// <summary>How fast a bubble rises, the whole of its life.</summary>
+    private static readonly PixelVelocity BubbleSpeed = new(Pixels.Zero, Pixels.FromWhole(-5));
 
-    /// <summary>How long the burst tube stays before it is done.</summary>
+    /// <summary>How fast a shard sinks once it sways.</summary>
+    private static readonly Pixels ShardSinkSpeed = Pixels.FromNumber(0.75);
+
+    /// <summary>How many steps of a turn a shard's sway, and a bubble's, goes round each update.</summary>
+    private const int ShardSwaySteps = 1, BubbleSwaySteps = 2;
+
+    /// <summary>How long the burst tube stays before it is done and the water is in.</summary>
     private const int ShatteredUpdates = 96;
 
     /// <summary>How far below the top of the view a shard is taken away.</summary>
     private const int ShardGoneBelowView = 288;
 
-    private readonly List<string> _shardEffects = [];
+    /// <summary>Twice the column, in the room, that a shard is mirrored across.</summary>
+    private const int MirrorSpan = 256;
+
+    /// <summary>One of its shards or bubbles: where it is, how it moves and is shown, and the visual that shows it.</summary>
+    private sealed class Piece(bool isShard, FrameTimeline timeline, ActorVisual visual, ActorVisual mirror, PixelPosition at, PixelVelocity speed)
+    {
+        public bool IsShard { get; } = isShard;
+
+        public TimelinePlayer Timeline { get; } = new(timeline);
+
+        public ActorVisual Visual { get; } = visual;
+
+        /// <summary>The visual that shows its mirror image across the tube, while it is <see cref="Reflected"/>.</summary>
+        public ActorVisual Mirror { get; } = mirror;
+
+        /// <summary>Its own column, which it is shown at or mirrored across the tube from.</summary>
+        public Pixels X { get; set; } = at.X;
+
+        public Pixels Y { get; set; } = at.Y;
+
+        public PixelVelocity Speed { get; set; } = speed;
+
+        public Motion Moving { get; set; } = isShard ? Motion.Flying : Motion.Still;
+
+        /// <summary>Whether it is shown at its mirror image across the tube as well as at its own column.</summary>
+        public bool Reflected { get; set; }
+
+        /// <summary>Where its sway is round the turn, in the cartridge's 256 steps of it.</summary>
+        public int Sway { get; set; }
+    }
+
+    private readonly List<string> _shardTimelines = [];
+    private readonly Dictionary<string, string> _mirrors = new(StringComparer.Ordinal);
+    private readonly List<Piece> _pieces = [];
     private Phase _phase;
     private int _timer;
-
-    /// <summary>The shards still flying, each with where it started and how it flies, and how many bubbles were let out.</summary>
-    private readonly List<(Effect Shard, Pixels StartedAtY, Pixels SpeedDown)> _shards = [];
-    private int _bubbles;
 
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
     {
         base.ReadValues(data);
-        _shardEffects.Clear();
-        _shardEffects.AddRange(data.List("shards").Select(shard => shard.AsText()));
-        if (_shardEffects.Count != Shards.Length)
+        _shardTimelines.Clear();
+        _shardTimelines.AddRange(data.List("shards").Select(shard => shard.AsText()));
+        if (_shardTimelines.Count != Shards.Length)
             throw data.Problem($"must name {Shards.Length} shards");
+        _mirrors.Clear();
+        foreach ((string picture, DataNode mirrored) in data.Get("mirrors").Entries())
+            _mirrors[picture] = mirrored.AsText();
     }
+
+    /// <summary>The water the tube holds back.</summary>
+    /// <exception cref="InvalidOperationException">The tube's room has no liquid.</exception>
+    private Liquid Water => Room.Liquid ?? throw new InvalidOperationException($"The glass tube \"{Name}\" stands in a room with no liquid to hold back.");
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
@@ -121,9 +174,8 @@ public partial class GlassTube : RoomObject, IHittable
         if (Room.Session.Progress.Has(StoryEvents.MaridiaTubeBroken))
         {
             // It was broken before: it is open, and the water is in.
-            Room.Liquid?.LetIn();
+            Water.LetIn();
             Room.Terrain.ApplyPatch(OpenPatch);
-            Tell();
             Room.Remove(this);
             return;
         }
@@ -134,6 +186,9 @@ public partial class GlassTube : RoomObject, IHittable
 
     /// <inheritdoc/>
     public bool IsHitBy(HitSide side) => side != HitSide.Enemies && _phase == Phase.Intact;
+
+    /// <summary>Its glass is the room's blocks.</summary>
+    public bool IsOfTheRoom => true;
 
     /// <inheritdoc/>
     public HitResult TakeHit(Hit hit, Collider part)
@@ -165,7 +220,9 @@ public partial class GlassTube : RoomObject, IHittable
                     || input.WasPressed(GameAction.Right) || input.WasPressed(GameAction.Jump) || input.WasPressed(GameAction.Attack);
                 if (!acted)
                     break;
-                samus.Hold();
+
+                // She is stopped as she is while it breaks, and goes on from there with the speed she had.
+                samus.HoldAsTheyAre();
                 // The crack stays where it is until its own timeline has it fall.
                 Leave(CrackEffect, CrackAt, PixelVelocity.Zero);
                 Show(CrackingPicture);
@@ -176,36 +233,37 @@ public partial class GlassTube : RoomObject, IHittable
                 if (--_timer > 0)
                     break;
                 Sound(BreakSound);
-                _shards.Clear();
-                for (int shard = 0; shard < Shards.Length; shard++)
-                {
-                    if (Leave(_shardEffects[shard], CrackAt + Shards[shard].From, Shards[shard].Speed) is { } flying)
-                        _shards.Add((flying, (Position + CrackAt + Shards[shard].From).Y, Shards[shard].Speed.Y));
-                }
-
-                _bubbles = 0;
-                foreach (PixelOffset bubble in Bubbles)
-                {
-                    if (Leave(BubbleEffect, bubble, new PixelVelocity(Pixels.Zero, Pixels.FromWhole(-5))) is not null)
-                        _bubbles++;
-                }
-
-                Room.Shake(1, 64);
-                Room.Terrain.ApplyPatch(OpenPatch);
+                // Its own picture is shown before its pieces are let out, whose visuals are theirs.
                 Show(ShatteredPicture);
+                _pieces.Clear();
+                for (int shard = 0; shard < Shards.Length; shard++)
+                    LetOut(true, _shardTimelines[shard], CrackAt + Shards[shard].From, Shards[shard].Speed);
+                foreach (PixelOffset bubble in Bubbles)
+                    LetOut(false, BubbleTimeline, bubble, BubbleSpeed);
+
+                Room.Shake(1, 64, ShakeWay.Both, ShakeReach.TilesAndBackdrops);
+                Room.Terrain.ApplyPatch(OpenPatch);
                 (_phase, _timer) = (Phase.Shattered, ShatteredUpdates);
                 break;
 
             case Phase.Shattered:
-                StepPieces(ShatteredUpdates - (_timer - 1));
+                StepPieces();
                 if (--_timer > 0)
                     break;
                 Room.Session.Progress.Record(StoryEvents.MaridiaTubeBroken);
-                Room.Liquid?.LetIn();
-                Tell();
+                Water.LetIn();
                 if (samus.State is HeldState)
                     samus.Release();
-                Room.Remove(this);
+                _phase = Phase.Settling;
+                if (_pieces.Count == 0)
+                    Room.Remove(this);
+                break;
+
+            case Phase.Settling:
+                // It is done once the last of its pieces is gone.
+                StepPieces();
+                if (_pieces.Count == 0)
+                    Room.Remove(this);
                 break;
 
             default:
@@ -216,58 +274,156 @@ public partial class GlassTube : RoomObject, IHittable
     private static PixelVelocity Speed(double across, double down) => new(Pixels.FromNumber(across), Pixels.FromNumber(down));
 
     /// <summary>
-    /// What the pieces do on the update so many after the burst that touches the room's random numbers. A shard that
-    /// has flown far enough below the view is taken away, where its flight has taken it by then; each bubble draws a
-    /// number as it begins to sway, and so does each shard still there when its turn to sway comes.
+    /// Lets out a shard or a bubble at <paramref name="from"/>, going at <paramref name="speed"/>. It shows nothing
+    /// until its first update, the one after the burst, plays its timeline's first step.
     /// </summary>
-    private void StepPieces(int sinceBurst)
+    private void LetOut(bool isShard, string timelineFile, PixelOffset from, PixelVelocity speed)
     {
-        if (sinceBurst <= ShardSwaysAfter)
+        FrameTimeline timeline = FrameTimeline.Read(Room.Content.ReadData(timelineFile));
+        TimelineStep first = timeline.Steps[0];
+        ActorVisual Visual(string name)
         {
-            int goneBelow = Room.Session.Camera.Top + ShardGoneBelowView;
-            for (int index = _shards.Count - 1; index >= 0; index--)
+            var visual = new ActorVisual
             {
-                (Effect shard, Pixels startedAtY, Pixels speedDown) = _shards[index];
-                if ((startedAtY + speedDown * sinceBurst).Whole < goneBelow)
-                    continue;
-                Room.Remove(shard);
-                _shards.RemoveAt(index);
+                Name = name, PictureOffset = new Vector2I(first.Offset.X, first.Offset.Y), ZAsRelative = false, ZIndex = RoomDepth.Launched,
+            };
+            AddChild(visual);
+            visual.Bind(Room.Content);
+            visual.SetShown(false);
+            return visual;
+        }
+
+        string name = isShard ? "Shard" : "Bubble";
+        _pieces.Add(new Piece(isShard, timeline, Visual(name), Visual(name + "Mirror"), Position + from, speed));
+    }
+
+    /// <summary>Plays an update of each of its pieces in turn, and takes away those that are gone.</summary>
+    private void StepPieces()
+    {
+        for (int index = 0; index < _pieces.Count; index++)
+        {
+            Piece piece = _pieces[index];
+            if (StepPiece(piece))
+                continue;
+            foreach (ActorVisual visual in new[] { piece.Visual, piece.Mirror })
+            {
+                visual.SetShown(false);
+                visual.QueueFree();
+            }
+
+            _pieces.RemoveAt(index--);
+        }
+    }
+
+    /// <summary>
+    /// Plays one update of a piece: it moves, and a shard far enough below the view is taken away before its turn to
+    /// be shown, as the cartridge's moves come before its animations; then its timeline's cues are acted on and it is
+    /// shown. Returns whether it is still there.
+    /// </summary>
+    private bool StepPiece(Piece piece)
+    {
+        Move(piece);
+        if (piece.IsShard && piece.Y.Whole - Room.Session.Camera.Top >= ShardGoneBelowView)
+            return false;
+
+        foreach (string cue in piece.Timeline.Step())
+        {
+            switch (cue)
+            {
+                case "reflected":
+                    piece.Reflected = true;
+                    break;
+                case "rise":
+                    piece.Moving = Motion.Flying;
+                    break;
+                case "fall":
+                    piece.Moving = Motion.Swaying;
+                    break;
+                case "sway":
+                    // The sway starts at the step of the first half turn the top seven bits of the number name; a
+                    // shard sinks from then on.
+                    piece.Sway = Room.Session.Random.Draw().Part(9, 7);
+                    if (piece.IsShard)
+                        piece.Speed = piece.Speed.WithY(ShardSinkSpeed);
+                    break;
+                case "end":
+                    return false;
+                default:
+                    throw new InvalidOperationException($"A piece of the glass tube's timeline gives the cue \"{cue}\", which it does not know.");
             }
         }
 
-        if (sinceBurst == BubbleSwaysAfter)
-        {
-            for (int bubble = 0; bubble < _bubbles; bubble++)
-                Room.Session.Random.Draw();
-        }
+        ShowPiece(piece);
+        return true;
+    }
 
-        if (sinceBurst == ShardSwaysAfter)
+    /// <summary>Moves a piece an update as it moves now.</summary>
+    private static void Move(Piece piece)
+    {
+        switch (piece.Moving)
         {
-            for (int shard = 0; shard < _shards.Count; shard++)
-                Room.Session.Random.Draw();
+            case Motion.Still:
+                break;
+            case Motion.Flying:
+                (piece.X, piece.Y) = (piece.X + piece.Speed.X, piece.Y + piece.Speed.Y);
+                break;
+            case Motion.Swaying:
+                (piece.X, piece.Y) = (piece.X + SwaySpeed(piece.Sway), piece.Y + piece.Speed.Y);
+                piece.Sway = (piece.Sway + (piece.IsShard ? ShardSwaySteps : BubbleSwaySteps)) & 255;
+                break;
+            default:
+                throw new InvalidOperationException($"A piece of the glass tube moves in no way {piece.Moving}.");
         }
     }
 
-    private Effect? Leave(string effect, PixelOffset from, PixelVelocity speed)
+    /// <summary>
+    /// How far across a piece sways an update at a step of its sway: a quarter of the cartridge's sine there, in
+    /// 256ths of a pixel, rounded down. The cartridge keeps the step it reads to the turn's second and fourth
+    /// quarters: one in the first or third is read a quarter turn on.
+    /// </summary>
+    private static Pixels SwaySpeed(int sway)
+    {
+        int step = sway % 128 < 64 ? (sway + 64) & 255 : sway;
+        int twoFiftySixths = CartridgeAngles.SignedSine(step) >> 2;
+        return Pixels.FromParts(twoFiftySixths >> 8, (twoFiftySixths & 255) * 256);
+    }
+
+    /// <summary>Shows a piece where it is, at its own column, and at its mirror image across the tube while it is reflected.</summary>
+    private void ShowPiece(Piece piece)
+    {
+        string picture = piece.Timeline.Shown.Picture;
+        int column = piece.X.Whole, down = piece.Y.Whole - Position.Y.Whole;
+        piece.Visual.Show(picture);
+        piece.Visual.SetShown(true);
+        piece.Visual.Position = new Vector2(column - Position.X.Whole, down);
+
+        bool mirrored = piece.Reflected && picture.Length > 0;
+        piece.Mirror.SetShown(mirrored);
+        if (!mirrored)
+            return;
+        piece.Mirror.Show(_mirrors.TryGetValue(picture, out string? image)
+            ? image
+            : throw new InvalidOperationException($"The glass tube's shard picture \"{picture}\" has no mirror image in its data."));
+        piece.Mirror.Position = new Vector2(MirrorSpan - column - Position.X.Whole, down);
+    }
+
+    private void Leave(string effect, PixelOffset from, PixelVelocity speed)
     {
         if (effect.Length == 0)
-            return null;
+            return;
         Effect left = Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), Position + from);
         left.Velocity = speed;
         Room.Spawn(left);
-        return left;
     }
 
-    private void Tell()
-    {
-        foreach (NodePath path in ToldWhenBroken)
-            (GetNode(path) as ITriggerTarget ?? throw new InvalidOperationException($"The glass tube is to tell \"{path}\" that it has broken, but that is nothing that can be told.")).Triggered("break");
-    }
-
+    /// <summary>Shows one of its own pictures; its pieces' visuals show theirs.</summary>
     private void Show(string picture)
     {
         foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
-            visual.Show(picture);
+        {
+            if (!_pieces.Any(piece => piece.Visual == visual || piece.Mirror == visual))
+                visual.Show(picture);
+        }
     }
 
     private void Sound(string sound)

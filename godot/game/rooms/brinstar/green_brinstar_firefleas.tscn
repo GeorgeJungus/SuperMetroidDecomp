@@ -41,7 +41,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_main_shaft.tscn"
 LeadsToExit = "ToGreenBrinstarFirefleas"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 6)
@@ -53,7 +52,6 @@ position = Vector2(0, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_missile_refill.tscn"
 LeadsToExit = "ToGreenBrinstarFirefleas"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -96,19 +94,21 @@ Circles = false
 Speed = 0.5
 StartsUpward = true
 
-[node name="BlueCap" parent="." instance=ExtResource("7")]
-position = Vector2(736, 96)
-DataFile = "objects/door_cap_blue_left.json"
-
-[node name="BlueCap2" parent="." instance=ExtResource("7")]
-position = Vector2(16, 352)
-DataFile = "objects/door_cap_blue_right.json"
-
 [node name="GreenCap" parent="." instance=ExtResource("7")]
 position = Vector2(16, 608)
 DataFile = "objects/door_cap_green_right.json"
 RememberedAs = "green_brinstar_firefleas_green_door_facing_right"
 Remembered = 1
+
+[node name="BlueCap" parent="." instance=ExtResource("7")]
+position = Vector2(736, 96)
+DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToGreenBrinstarMainShaft"
+
+[node name="BlueCap2" parent="." instance=ExtResource("7")]
+position = Vector2(16, 352)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToGreenBrinstarMissileRefill"
 
 [node name="Darkness" type="Node2D" parent="."]
 script = ExtResource("8")

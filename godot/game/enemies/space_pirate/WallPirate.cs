@@ -1,5 +1,6 @@
 using System.Globalization;
 using Engine.Actors;
+using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
 using Game.Compatibility;
@@ -20,7 +21,7 @@ namespace Game.Enemies;
 /// "prepare_jump:&lt;left|right&gt;", which sets up its leap; and "jump:&lt;left|right&gt;", which launches it toward
 /// that wall. Its shot is "laser".
 /// </remarks>
-public partial class WallPirate : Enemy
+public partial class WallPirate : SpacePirate
 {
     /// <summary>The wall it starts on.</summary>
     [Export]
@@ -88,6 +89,8 @@ public partial class WallPirate : Enemy
     /// <inheritdoc/>
     protected override void OnCue(string cue)
     {
+        if (TakePose(cue))
+            return;
         string[] parts = cue.Split(':');
         Facing side = parts.Length > 1 && parts[1] == "right" ? Facing.Right : Facing.Left;
         switch (parts[0])
@@ -97,7 +100,7 @@ public partial class WallPirate : Enemy
                 Wall = side;
                 break;
             case "climb":
-                if (MoveDownBy(Pixels.FromWhole(int.Parse(parts[1], CultureInfo.InvariantCulture))))
+                if (Room.Mover.MoveDown(MovingBody(), Pixels.FromWhole(int.Parse(parts[1], CultureInfo.InvariantCulture)), Moves).Blocked)
                 {
                     _climbsUp = !_climbsUp;
                     Play(ClimbTimeline, restart: true);
@@ -113,7 +116,11 @@ public partial class WallPirate : Enemy
                 break;
             case "fire":
                 PixelPosition muzzle = PixelPosition.FromWhole(Position.X.Whole + (side == Facing.Left ? -MuzzleAhead : MuzzleAhead), Position.Y.Whole - MuzzleAbove);
-                Fire("laser", muzzle, new PixelVelocity(side.Toward(Pixels.FromWhole(LaserSpeed)), Pixels.Zero));
+                // A laser that takes a place asks for its sound a second time, as the cartridge's wall pirate does; one
+                // with no place free in the room is not made, and is not heard.
+                Projectile laser = Fire("laser", muzzle, new PixelVelocity(side.Toward(Pixels.FromWhole(LaserSpeed)), Pixels.Zero));
+                if (Room.PlaceOf(laser) is not null)
+                    Sound(Shot("laser").Sound);
                 break;
             case "prepare_jump":
                 _arcCentre = (Position.X.Whole + (side == Facing.Left ? -JumpSpan / 2 : JumpSpan / 2), Position.Y.Whole);
@@ -139,9 +146,10 @@ public partial class WallPirate : Enemy
         if (_doing != Doing.Leaping)
             return;
         // The leap is half an oval, from one wall up and over to the other, its points the cartridge's short products.
-        Position = PixelPosition.FromWhole(
-            _arcCentre.X + CartridgeAngles.CircleSine(_arcAngle + Turns.PerTurn / 2, JumpSpan / 2).Whole,
-            _arcCentre.Y - CartridgeAngles.CircleCosine(_arcAngle, JumpSpan / 4).Whole);
+        // The arc sets only its whole pixels; the parts of a pixel it had are kept, as the cartridge keeps them.
+        Position = new PixelPosition(
+            Position.X.WithWhole(_arcCentre.X + CartridgeAngles.CircleSine(_arcAngle + Turns.PerTurn / 2, JumpSpan / 2).Whole),
+            Position.Y.WithWhole(_arcCentre.Y - CartridgeAngles.CircleCosine(_arcAngle, JumpSpan / 4).Whole));
         int turn = SlowJump ? SlowJumpTurn : FastJumpTurn;
         int shortBy = SlowJump ? SlowJumpShortBy : 0;
         bool right = Wall == Facing.Right;
@@ -155,12 +163,26 @@ public partial class WallPirate : Enemy
     /// <summary>The name of its climbing timeline for its wall and the way it climbs.</summary>
     private string ClimbTimeline => $"moving_{(_climbsUp ? "up" : "down")}_{(Wall == Facing.Left ? "left" : "right")}_wall";
 
-    /// <summary>Puts it half a block out from the wall it has reached.</summary>
+    /// <summary>
+    /// Puts it against the wall it has reached: less than eleven pixels into its block it goes back to the half
+    /// block it is in, the block's start or its middle, and further in it goes on to the next block's start.
+    /// </summary>
     private void SnapToWall()
     {
         int x = Position.X.Whole;
         int within = ((x % BlockSize) + BlockSize) % BlockSize;
         int start = x - within;
-        Position = new PixelPosition(Position.X.WithWhole(within < BlockSize * 11 / 16 ? start + BlockSize / 2 : start + BlockSize), Position.Y);
+        int half = BlockSize / 2;
+        Position = new PixelPosition(Position.X.WithWhole(within < BlockSize * 11 / 16 ? start + within / half * half : start + BlockSize), Position.Y);
     }
+
+    /// <summary>
+    /// How its climb is tried, as the cartridge moves an enemy up and down: only where it would end, and sloped ground
+    /// that holds things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Moves =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The wall Space Pirate \"{Name}\" has no body collider.");
 }

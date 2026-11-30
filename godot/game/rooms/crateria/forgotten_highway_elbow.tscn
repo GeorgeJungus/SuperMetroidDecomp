@@ -34,7 +34,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/crab_maze.tscn"
 LeadsToExit = "ToForgottenHighwayElbow"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 1)
@@ -46,7 +45,6 @@ position = Vector2(96, 240)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/crateria/forgotten_highway_elevator.tscn"
 LeadsToExit = "ToForgottenHighwayElbow"
-Style = 1
 ArrivalOffset = Vector2i(32, -24)
 Travel = 2
 ToScreen = Vector2i(0, 0)
@@ -57,10 +55,12 @@ position = Vector2(96, 208)
 DataFile = "objects/door_cap_yellow_up.json"
 RememberedAs = "forgotten_highway_elbow_yellow_door_facing_up"
 Remembered = 1
+ClosesBehindEntry = "ToForgottenHighwayElevator"
 
 [node name="BlueCap" parent="." instance=ExtResource("5")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToCrabMaze"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("6")

@@ -47,7 +47,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/hellway.tscn"
 LeadsToExit = "ToRedTower"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -59,7 +58,6 @@ position = Vector2(0, 1120)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/noob_bridge.tscn"
 LeadsToExit = "ToRedTower"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(5, 0)
@@ -71,7 +69,6 @@ position = Vector2(0, 1632)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/red_brinstar_firefleas.tscn"
 LeadsToExit = "ToRedTower"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(7, 0)
@@ -83,7 +80,6 @@ position = Vector2(0, 2400)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/red_tower_refill.tscn"
 LeadsToExit = "ToRedTower"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -95,7 +91,6 @@ position = Vector2(240, 2400)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/skree_boost.tscn"
 LeadsToExit = "ToRedTower"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -164,29 +159,34 @@ StartsFacing = 0
 Speed = 2
 RespawnsWhenKilled = true
 
-[node name="BlueCap" parent="." instance=ExtResource("9")]
-position = Vector2(16, 1120)
-DataFile = "objects/door_cap_blue_right.json"
+[node name="GreenCap" parent="." instance=ExtResource("9")]
+position = Vector2(16, 2400)
+DataFile = "objects/door_cap_green_right.json"
+RememberedAs = "red_tower_green_door_facing_right"
+Remembered = 1
+ClosesBehindEntry = "ToRedTowerRefill"
 
 [node name="YellowCap" parent="." instance=ExtResource("9")]
 position = Vector2(16, 1632)
 DataFile = "objects/door_cap_yellow_right.json"
 RememberedAs = "red_tower_yellow_door_facing_right"
 Remembered = 1
+ClosesBehindEntry = "ToRedBrinstarFirefleas"
+
+[node name="BlueCap" parent="." instance=ExtResource("9")]
+position = Vector2(16, 1120)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToNoobBridge"
 
 [node name="BlueCap2" parent="." instance=ExtResource("9")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToHellway"
 
 [node name="BlueCap3" parent="." instance=ExtResource("9")]
 position = Vector2(224, 2400)
 DataFile = "objects/door_cap_blue_left.json"
-
-[node name="GreenCap" parent="." instance=ExtResource("9")]
-position = Vector2(16, 2400)
-DataFile = "objects/door_cap_green_right.json"
-RememberedAs = "red_tower_green_door_facing_right"
-Remembered = 1
+ClosesBehindEntry = "ToSkreeBoost"
 
 [node name="Screen0x6" type="Node2D" parent="."]
 script = ExtResource("10")
@@ -203,7 +203,7 @@ script = ExtResource("11")
 position = Vector2(144, 1696)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x6")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -211,7 +211,35 @@ script = ExtResource("11")
 position = Vector2(144, 1696)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
+Target = NodePath("../Screen0x7")
+
+[node name="Arriving" type="Node2D" parent="."]
+script = ExtResource("11")
+position = Vector2(0, 0)
+AtEntry = "ToSkreeBoost"
+What = "open_fully"
+Target = NodePath("../Screen0x6")
+
+[node name="Arriving2" type="Node2D" parent="."]
+script = ExtResource("11")
+position = Vector2(0, 0)
+AtEntry = "ToSkreeBoost"
+What = "open_fully"
+Target = NodePath("../Screen0x7")
+
+[node name="Arriving3" type="Node2D" parent="."]
+script = ExtResource("11")
+position = Vector2(0, 0)
+AtEntry = "ToRedTowerRefill"
+What = "open_fully"
+Target = NodePath("../Screen0x6")
+
+[node name="Arriving4" type="Node2D" parent="."]
+script = ExtResource("11")
+position = Vector2(0, 0)
+AtEntry = "ToRedTowerRefill"
+What = "open_fully"
 Target = NodePath("../Screen0x7")
 
 [node name="BrinstarRedBackgroundGlow" type="Node2D" parent="."]

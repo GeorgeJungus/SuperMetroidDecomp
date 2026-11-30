@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/Room.cs" id="2"]
@@ -11,8 +11,9 @@
 [ext_resource type="Script" path="res://engine/world/CameraZone.cs" id="9"]
 [ext_resource type="Script" path="res://engine/world/Trigger.cs" id="10"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="11"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="12"]
-[ext_resource type="Script" path="res://game/rooms/brinstar/SamusEaters.cs" id="13"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="12"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="13"]
+[ext_resource type="Script" path="res://game/rooms/brinstar/SamusEaters.cs" id="14"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -46,7 +47,6 @@ position = Vector2(0, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/skree_boost.tscn"
 LeadsToExit = "ToBelowSpazer"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(1, 0)
@@ -58,7 +58,6 @@ position = Vector2(496, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/spazer.tscn"
 LeadsToExit = "ToBelowSpazer"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -70,7 +69,6 @@ position = Vector2(496, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/west_tunnel.tscn"
 LeadsToExit = "ToBelowSpazer"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -93,20 +91,24 @@ StartsStopped = false
 OnCeiling = false
 TravelDistance = 16
 Speed = 0.125
-
-[node name="BlueCap" parent="." instance=ExtResource("8")]
-position = Vector2(16, 352)
-DataFile = "objects/door_cap_blue_right.json"
+Look = "noob_bridge"
 
 [node name="GreenCap" parent="." instance=ExtResource("8")]
 position = Vector2(480, 96)
 DataFile = "objects/door_cap_green_left.json"
 RememberedAs = "below_spazer_green_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToSpazer"
+
+[node name="BlueCap" parent="." instance=ExtResource("8")]
+position = Vector2(16, 352)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToSkreeBoost"
 
 [node name="BlueCap2" parent="." instance=ExtResource("8")]
 position = Vector2(480, 352)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToWestTunnel"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("9")
@@ -133,7 +135,7 @@ script = ExtResource("10")
 position = Vector2(256, 272)
 Size = Vector2i(64, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -141,7 +143,7 @@ script = ExtResource("10")
 position = Vector2(256, 272)
 Size = Vector2i(64, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -149,7 +151,7 @@ script = ExtResource("10")
 position = Vector2(256, 320)
 Size = Vector2i(64, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -157,7 +159,7 @@ script = ExtResource("10")
 position = Vector2(256, 320)
 Size = Vector2i(64, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll5" type="Node2D" parent="."]
@@ -165,7 +167,7 @@ script = ExtResource("10")
 position = Vector2(256, 320)
 Size = Vector2i(64, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll6" type="Node2D" parent="."]
@@ -173,7 +175,7 @@ script = ExtResource("10")
 position = Vector2(256, 320)
 Size = Vector2i(64, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Scroll7" type="Node2D" parent="."]
@@ -181,7 +183,7 @@ script = ExtResource("10")
 position = Vector2(128, 272)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll8" type="Node2D" parent="."]
@@ -189,7 +191,7 @@ script = ExtResource("10")
 position = Vector2(128, 272)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll9" type="Node2D" parent="."]
@@ -197,7 +199,7 @@ script = ExtResource("10")
 position = Vector2(128, 320)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll10" type="Node2D" parent="."]
@@ -205,7 +207,7 @@ script = ExtResource("10")
 position = Vector2(128, 320)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll11" type="Node2D" parent="."]
@@ -213,7 +215,7 @@ script = ExtResource("10")
 position = Vector2(128, 320)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll12" type="Node2D" parent="."]
@@ -221,7 +223,7 @@ script = ExtResource("10")
 position = Vector2(128, 320)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Scroll13" type="Node2D" parent="."]
@@ -229,7 +231,7 @@ script = ExtResource("10")
 position = Vector2(32, 272)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll14" type="Node2D" parent="."]
@@ -237,7 +239,7 @@ script = ExtResource("10")
 position = Vector2(32, 272)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll15" type="Node2D" parent="."]
@@ -245,7 +247,7 @@ script = ExtResource("10")
 position = Vector2(32, 320)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll16" type="Node2D" parent="."]
@@ -253,7 +255,7 @@ script = ExtResource("10")
 position = Vector2(32, 320)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll17" type="Node2D" parent="."]
@@ -261,7 +263,7 @@ script = ExtResource("10")
 position = Vector2(32, 320)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll18" type="Node2D" parent="."]
@@ -269,7 +271,7 @@ script = ExtResource("10")
 position = Vector2(32, 320)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -294,13 +296,19 @@ Drifts = true
 LowSurface = 446
 HighSurface = 446
 
-[node name="Backdrop" type="Node2D" parent="."]
+[node name="BackdropWave" type="Node2D" parent="."]
 script = ExtResource("12")
+position = Vector2(0, 0)
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_water.json"
+
+[node name="Backdrop" type="Node2D" parent="."]
+script = ExtResource("13")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/brinstar_vertical_brick.png"
 ScrollShare = Vector2(0.75, 0.75)
 
 [node name="Plants" type="Node" parent="."]
-script = ExtResource("13")
+script = ExtResource("14")
 StartsWhen = SubResource("r2")
 DataFile = "objects/samus_eater.json"

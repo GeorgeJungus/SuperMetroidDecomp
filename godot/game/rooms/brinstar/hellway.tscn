@@ -42,7 +42,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/caterpillar.tscn"
 LeadsToExit = "ToHellway"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 5)
@@ -54,7 +53,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/red_tower.tscn"
 LeadsToExit = "ToHellway"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -119,10 +117,12 @@ RespawnsWhenKilled = true
 [node name="BlueCap" parent="." instance=ExtResource("8")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToRedTower"
 
 [node name="BlueCap2" parent="." instance=ExtResource("8")]
 position = Vector2(736, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToCaterpillar"
 
 [node name="BrinstarRedBackgroundGlow" type="Node2D" parent="."]
 script = ExtResource("9")

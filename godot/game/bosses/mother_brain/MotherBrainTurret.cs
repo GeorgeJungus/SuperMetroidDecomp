@@ -61,16 +61,37 @@ public partial class MotherBrainTurret : Enemy
     private int _turnWait;
     private int _fireWait;
 
+    /// <summary>
+    /// What holds its place among the room's places for what enemies launch: on the cartridge a turret is one of the
+    /// enemies' shots, and one the room has no place for is not there.
+    /// </summary>
+    private Effect? _place;
+
     /// <inheritdoc/>
     public override bool IsHitBy(HitSide side) => false;
 
-    /// <summary>Puts it out: with smoke if it is in view, and silently if not.</summary>
-    public void PutOut()
+    /// <summary>
+    /// Puts it out: it does nothing more, and goes on its place's next turn among what the enemies launch, after the
+    /// enemies have had theirs, as the cartridge's turret, one of the enemies' shots, goes on its own turn once Mother
+    /// Brain has asked. What else goes on the same update, her Rinkas, finds its place still held.
+    /// </summary>
+    public void PutOut() => _puttingOut = true;
+
+    /// <summary>Whether it has been put out (<see cref="PutOut"/>), to go on its place's next turn.</summary>
+    private bool _puttingOut;
+
+    /// <summary>Its place's turn: put out, it goes then, with smoke if it is in view and silently if not.</summary>
+    private void OnPlaceTurn()
     {
-        if (IsDead)
+        if (!_puttingOut || IsDead)
             return;
+
+        // It gives its place back first, and the smoke, one of the enemies' shots as well, takes the highest free.
+        if (_place is { } place)
+            Room.Remove(place);
+        _place = null;
         if (IsWatched() && SmokeEffect.Length > 0)
-            LeaveEffect(SmokeEffect, Position);
+            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(SmokeEffect)), Position, holdsPlace: true, staysWithin: Compatibility.EnemyView.Extent));
         Vanish();
     }
 
@@ -87,6 +108,15 @@ public partial class MotherBrainTurret : Enemy
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
+        // It takes its place as it is set up; with none free it is not there at all, and draws nothing.
+        Effect place = Effect.HoldingPlace(Position, OnPlaceTurn);
+        if (!Room.Spawn(place))
+        {
+            Vanish();
+            return;
+        }
+
+        _place = place;
         AlwaysActive = true;
         _pointing = StartsPointing;
         _turnWait = Math.Max(Random.Draw().Part(0, 8), LeastTurnWait);
@@ -102,7 +132,7 @@ public partial class MotherBrainTurret : Enemy
     /// <inheritdoc/>
     protected override void Behave()
     {
-        if (!IsWatched())
+        if (_puttingOut || !IsWatched())
             return;
         if (--_turnWait <= 0)
         {

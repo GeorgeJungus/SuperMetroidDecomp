@@ -8,6 +8,14 @@ namespace Game.Effects;
 /// The dark of a Fireflea room. The room's light comes from its Firefleas: it pulses gently, and each Fireflea
 /// that dies leaves the room darker, until with five gone it is as dark as it gets. It is told to "darken".
 /// </summary>
+/// <remarks>
+/// The dark covers everything in the room that gives off no light. That is the owner's wish and beyond the
+/// cartridge, which darkens only what lies behind the room and leaves its tiles, Samus and everything standing in
+/// it lit. It is Godot's own lighting: a canvas modulate takes the dark from everything drawn in the room, so many
+/// of a colour's thirty-one levels, and every light placed in the room (a Fireflea's glow) is lit as strongly as
+/// the room is dark, so that what stands at a light's middle shows as it does undarkened. The HUD is no part of
+/// the room and is not darkened.
+/// </remarks>
 public partial class FirefleaDarkness : RoomEffect
 {
     /// <summary>How dark the room is with so many Firefleas gone, each out of thirty-one.</summary>
@@ -22,13 +30,29 @@ public partial class FirefleaDarkness : RoomEffect
     private int _killed;
     private int _pulse;
     private int _wait = PulseStepUpdates;
-    private PixelRect _view;
+
+    /// <summary>What takes the dark from everything drawn in the room.</summary>
+    private CanvasModulate? _cover;
+
+    /// <summary>How dark the room is shown, out of one; less than nothing before any has been shown.</summary>
+    private float _shown = -1;
+
+    /// <summary>The room it darkens, from its setting up on.</summary>
+    private Room? _in;
 
     /// <inheritdoc/>
     protected override void OnSetup(Room room)
     {
         (_killed, _pulse, _wait) = (0, 0, PulseStepUpdates);
-        ZIndex = 105;
+        _in = room;
+        if (_cover is null)
+        {
+            _cover = new CanvasModulate { Name = "Dark" };
+            AddChild(_cover, forceReadableName: false, InternalMode.Back);
+        }
+
+        _shown = -1;
+        Darken(room);
     }
 
     /// <inheritdoc/>
@@ -36,7 +60,10 @@ public partial class FirefleaDarkness : RoomEffect
     {
         if (what != "darken")
         {
+            // Started or stopped, its dark is given or taken back at once.
             base.Triggered(what);
+            if (_in is { } room)
+                Darken(room);
             return;
         }
 
@@ -46,27 +73,33 @@ public partial class FirefleaDarkness : RoomEffect
     /// <inheritdoc/>
     protected override void OnStep(Room room)
     {
-        _view = room.Session.Camera.View;
-
-        // At its darkest the pulse stops at its darkest too.
-        if (_killed >= DarknessLevels.Length - 1)
-            _pulse = Array.IndexOf(Pulse, 6);
-        else if (--_wait <= 0)
+        // The step showing plays out its time whatever happens. With the room at its darkest, the step that follows
+        // is the pulse's own darkest, and it is held there: the pulse does not jump to it.
+        if (--_wait <= 0)
         {
             _wait = PulseStepUpdates;
-            _pulse = (_pulse + 1) % Pulse.Length;
+            _pulse = _killed >= DarknessLevels.Length - 1 ? Array.IndexOf(Pulse, 6) : (_pulse + 1) % Pulse.Length;
         }
 
-        QueueRedraw();
+        Darken(room);
     }
 
-    /// <inheritdoc/>
-    public override void _Draw()
+    /// <summary>
+    /// Shows the dark as it now stands, none while it is not at work: taken from everything drawn in the room, and
+    /// every light of the room lit as strongly.
+    /// </summary>
+    private void Darken(Room room)
     {
-        if (!IsActive)
+        float dark = IsActive ? Math.Min(31, DarknessLevels[_killed] + Pulse[_pulse]) / 31f : 0f;
+        if (dark == _shown || _cover is null)
             return;
-        float dark = Math.Min(31, DarknessLevels[_killed] + Pulse[_pulse]) / 31f;
-        var topLeft = ToLocal(new Vector2(_view.Left, _view.Top));
-        DrawRect(new Rect2(topLeft, new Vector2(_view.Width, _view.Height)), new Color(0f, 0f, 0f, dark));
+        _shown = dark;
+        _cover.Color = new Color(1 - dark, 1 - dark, 1 - dark);
+        _cover.Visible = dark > 0;
+        foreach (PointLight2D light in room.FindChildren("*", nameof(PointLight2D), recursive: true, owned: false).OfType<PointLight2D>())
+        {
+            light.Energy = dark;
+            light.Enabled = dark > 0;
+        }
     }
 }

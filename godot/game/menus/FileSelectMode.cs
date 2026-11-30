@@ -1,3 +1,4 @@
+using Engine.Actors.Components;
 using Engine.Content;
 using Engine.Core;
 using Engine.Input;
@@ -86,7 +87,10 @@ public partial class FileSelectMode : GameMode
     private Sprite2D? _border;
     private Node2D? _fields;
     private CinematicSprite? _cursor;
-    private CinematicSprite? _arrow;
+    private ActorVisual? _arrow;
+
+    /// <summary>Where the copy arrow's colours stand in their timeline: kept from one copy asked to the next, and none before the first.</summary>
+    private TimelinePlayer? _arrowColours;
     private ScreenFade? _fade;
     private Func<GameMode?>? _afterFade;
     private Asking _asking;
@@ -97,11 +101,7 @@ public partial class FileSelectMode : GameMode
     private bool _yes = true;
     private int _turnLeft;
     private int _blackLeft;
-    private int _levels;
-    private int _updatesPerLevel;
-    private int _lit;
-    private int _fadeUpdates;
-    private bool _brightening;
+    private int _fadeLength;
     private ClosingSoundWork _closing = ClosingSoundWork.Usual;
 
     /// <inheritdoc/>
@@ -131,10 +131,9 @@ public partial class FileSelectMode : GameMode
             layer.AddChild(helmet);
         }
 
-        _arrow = CinematicSprite.Of(Session.Content, _timelines.Get(_data.Get("arrows").Text("1_2")), Place("arrow_1_2"));
-        _arrow.Name = "Arrow";
-        _arrow.Visible = false;
+        _arrow = new ActorVisual { Name = "Arrow", Visible = false };
         layer.AddChild(_arrow);
+        _arrow.Bind(Session.Content);
         _cursor = CinematicSprite.Of(Session.Content, _timelines.Get("cursor"), PixelPosition.Origin);
         _cursor.Name = "Cursor";
         layer.AddChild(_cursor);
@@ -142,8 +141,10 @@ public partial class FileSelectMode : GameMode
         AddChild(_fade);
         _row = Math.Clamp(Session.Slot, 1, SavedGames) - 1;
         ShowMain();
-        (_levels, _updatesPerLevel, _lit) = (_data.Int("fade_levels"), _data.Int("fade_updates_per_level"), 0);
-        _fade.Cover(_levels, _levels);
+        // Its fades go through so many levels of brightness, each lasting so many updates, by the engine's own
+        // stepped fade.
+        _fade.Levels = _data.Int("fade_levels");
+        _fadeLength = _fade.Levels * _data.Int("fade_updates_per_level");
         BeginFade(brightening: true);
         _blackLeft = _data.Int("entry_black_updates");
     }
@@ -199,7 +200,7 @@ public partial class FileSelectMode : GameMode
             case Asking.HelmetTurns:
                 // The turn ends once its last picture has shown its while; confirming again cuts it short. The helmet
                 // keeps the picture it has through the fade.
-                if (--_turnLeft <= 0 || input.WasPressed(GameAction.Confirm))
+                if (--_turnLeft <= 0 || Confirms(input))
                     FadeOutTo(static () => new OptionsMode());
                 break;
             case Asking.CopyFrom:
@@ -210,7 +211,7 @@ public partial class FileSelectMode : GameMode
                 StepCopyTo(input);
                 break;
             case Asking.CopyConfirm:
-                (_arrow ?? throw NotShown()).Step();
+                StepArrow();
                 StepConfirm(input);
                 break;
             case Asking.ClearConfirm:
@@ -218,8 +219,8 @@ public partial class FileSelectMode : GameMode
                 break;
             case Asking.CopyDone:
             case Asking.ClearDone:
-                if (input.WasPressed(GameAction.Confirm) || input.WasPressed(GameAction.Cancel) || input.WasPressed(GameAction.Up)
-                    || input.WasPressed(GameAction.Down))
+                // Any button newly pressed leaves the page.
+                if (input.AnyPressed)
                 {
                     MoveSound();
                     _row = Math.Clamp(Session.Slot, 1, SavedGames) - 1;
@@ -263,11 +264,13 @@ public partial class FileSelectMode : GameMode
             return;
         }
 
-        if (!input.WasPressed(GameAction.Confirm))
+        if (!Confirms(input))
             return;
         if (_row < SavedGames)
         {
             Session.Slot = _row + 1;
+            TakeSlotSettings();
+            TakeSlotMaps();
             Sound("select_sound");
             FrameTimeline turn = Timelines().Get("helmet_turn");
             _helmets[_row].Play(turn);
@@ -309,7 +312,7 @@ public partial class FileSelectMode : GameMode
             }
         }
 
-        bool confirmed = input.WasPressed(GameAction.Confirm);
+        bool confirmed = Confirms(input);
         if (input.WasPressed(GameAction.Cancel) || (confirmed && _dataRow == DataExitRow))
         {
             MoveSound();
@@ -358,7 +361,7 @@ public partial class FileSelectMode : GameMode
             return;
         }
 
-        if (!input.WasPressed(GameAction.Confirm))
+        if (!Confirms(input))
             return;
         MoveSound();
         if (_dataRow == DataExitRow)
@@ -389,7 +392,7 @@ public partial class FileSelectMode : GameMode
             MoveSound();
             declined = true;
         }
-        else if (input.WasPressed(GameAction.Confirm))
+        else if (Confirms(input))
         {
             Sound("confirm_sound");
             declined = !_yes;
@@ -408,11 +411,21 @@ public partial class FileSelectMode : GameMode
         }
 
         if (copying)
+        {
             Session.Saves.Copy(_from + 1, _to + 1);
+        }
         else
+        {
+            // Clearing a file starts a new one, as the cartridge has it: every copy of the explored map it keeps is
+            // cleared, and the live map is loaded from one that is now empty.
             Session.Saves.Clear(_from + 1);
+            Compatibility.KeptExploredMaps.Of(Session).ClearAll();
+        }
         Show(copying ? Asking.CopyDone : Asking.ClearDone);
     }
+
+    /// <summary>Whether a choice is confirmed: by confirm or by the pause button, the cartridge's A or Start.</summary>
+    private static bool Confirms(GameInput input) => input.WasPressed(GameAction.Confirm) || input.WasPressed(GameAction.Pause);
 
     /// <summary>Whether any saved game holds anything.</summary>
     private bool AnySaved => Enumerable.Range(1, SavedGames).Any(Session.Saves.Has);
@@ -424,20 +437,21 @@ public partial class FileSelectMode : GameMode
         BeginFade(brightening: false);
     }
 
-    /// <summary>Starts the screen brightening to full, or darkening to black, from the level it is at.</summary>
-    private void BeginFade(bool brightening) => (_brightening, _fadeUpdates) = (brightening, 0);
+    /// <summary>Starts the screen brightening from black to full, or darkening from full to black.</summary>
+    private void BeginFade(bool brightening)
+    {
+        ScreenFade fade = _fade ?? throw NotShown();
+        if (brightening)
+            fade.FadeIn(_fadeLength);
+        else
+            fade.FadeOut(_fadeLength);
+    }
 
     /// <summary>Whether the fade begun last has reached full brightness, or black.</summary>
-    private bool FadeDone => _lit == (_brightening ? _levels : 0);
+    private bool FadeDone => (_fade ?? throw NotShown()).IsDone;
 
-    /// <summary>Plays one update of the fade: as in the old game, it moves a level every so many updates, the first on the last of them.</summary>
-    private void StepFade()
-    {
-        if (++_fadeUpdates % _updatesPerLevel != 0)
-            return;
-        _lit += _brightening ? 1 : -1;
-        (_fade ?? throw NotShown()).Cover(_levels - _lit, _levels);
-    }
+    /// <summary>Plays one update of the fade: it moves a level every so many updates, the first on the last of them.</summary>
+    private void StepFade() => (_fade ?? throw NotShown()).Step();
 
     /// <summary>Shows the first page, and stays.</summary>
     private GameMode? BackToMain()
@@ -517,18 +531,76 @@ public partial class FileSelectMode : GameMode
 
         foreach (CinematicSprite helmet in _helmets)
             helmet.Visible = main;
-        CinematicSprite arrow = _arrow ?? throw NotShown();
+        ActorVisual arrow = _arrow ?? throw NotShown();
         arrow.Visible = asking == Asking.CopyConfirm;
         if (arrow.Visible)
         {
+            // Each copy asked has its own arrow, whose colours carry on from where the last one's stopped.
             string route = $"{_from + 1}_{_to + 1}";
-            arrow.Play(Timelines().Get(data.Get("arrows").Text(route)));
-            arrow.Place = Place("arrow_" + route);
-            arrow.Step();
+            FrameTimeline timeline = Timelines().Get(data.Get("arrows").Text(route));
+            _arrowColours = _arrowColours is { } kept ? TimelinePlayer.Resuming(timeline, kept.StepIndex, 0) : new TimelinePlayer(timeline);
+            arrow.Position = Place("arrow_" + route).ToDisplay();
+            StepArrow();
         }
 
         (_cursor ?? throw NotShown()).Visible = asking is not (Asking.CopyDone or Asking.ClearDone);
         PlaceCursor();
+    }
+
+    /// <summary>The language a new game is in, as the cartridge's new file is.</summary>
+    private const string NewGameLanguage = "english";
+
+    /// <summary>
+    /// A new game's toggles, as the cartridge's new file has its special settings: the moonwalk off, and icon cancel
+    /// off, so that an item chosen stays chosen through a door, which is this game's manual item cancel on.
+    /// </summary>
+    private static Dictionary<string, bool> NewGameToggles() => new() { [Game.Data.Toggles.ManualItemCancel] = true };
+
+    /// <summary>
+    /// Makes the game's own settings those of the slot just chosen, as the cartridge's options after a file's
+    /// choosing are that file's: a saved game's two toggles and its language as they were saved, and a new game's
+    /// as the cartridge's new file has them and in the language a new file is in. The options screen that follows changes them from there, and
+    /// the game is played and next saved with what they then are. A save made before these were kept leaves them as
+    /// they stand. Which control each action of play is on goes the same way: a saved game's as it was saved, and
+    /// a new game's the cartridge's own layout.
+    /// </summary>
+    private void TakeSlotSettings()
+    {
+        Options options = Session.Options;
+        if (!Session.Saves.Has(Session.Slot))
+        {
+            (options.Toggles, options.Language) = (NewGameToggles(), NewGameLanguage);
+            options.Controls = new Dictionary<string, string>(Session.Definition.StandardControls);
+            options.ApplyBindings(Session.Definition.AllActions);
+            return;
+        }
+
+        SaveData save = Session.Saves.Read(Session.Slot);
+        if (save.Language.Length > 0)
+            (options.Toggles, options.Language) = (new Dictionary<string, bool>(save.Toggles), save.Language);
+        if (save.Controls.Count > 0)
+        {
+            options.Controls = new Dictionary<string, string>(save.Controls);
+            options.ApplyBindings(Session.Definition.AllActions);
+        }
+    }
+
+    /// <summary>
+    /// Gives the explored maps the cartridge keeps what choosing the saved game does to them: a saved game sets the
+    /// copies from what it saved and loads the live map from the copy of the area it is taken up in; a new one clears
+    /// the copies and leaves the live map as it was.
+    /// </summary>
+    private void TakeSlotMaps()
+    {
+        Compatibility.KeptExploredMaps maps = Compatibility.KeptExploredMaps.Of(Session);
+        if (!Session.Saves.Has(Session.Slot))
+        {
+            maps.ClearCopies();
+            return;
+        }
+
+        maps.LoadFile(Session, Session.Saves.Read(Session.Slot));
+        maps.LoadLive(GameLoad.SavedArea(Session));
     }
 
     /// <summary>Lays over the page what the saved game numbered <paramref name="slot"/> holds: its energy, its tanks and its play time, or that it holds nothing.</summary>
@@ -592,6 +664,14 @@ public partial class FileSelectMode : GameMode
             _ => _dataRow < SavedGames ? At(data.List("data_slots")[_dataRow].Get("cursor")) : Place("cursor_data_exit"),
         };
         cursor.ShowPlace();
+    }
+
+    /// <summary>Plays one update of the copy arrow's colours and shows it; the update it is shown on is its first.</summary>
+    private void StepArrow()
+    {
+        TimelinePlayer colours = _arrowColours ?? throw NotShown();
+        colours.Step();
+        (_arrow ?? throw NotShown()).Show(colours.Shown);
     }
 
     /// <summary>A picture drawn from its corner at <paramref name="at"/>.</summary>

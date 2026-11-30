@@ -55,7 +55,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/caterpillar.tscn"
 LeadsToExit = "ToAlphaPowerBomb"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 7)
@@ -102,6 +101,7 @@ RememberedAs = "alpha_power_bomb_exposed_missile_tank"
 [node name="BlueCap" parent="." instance=ExtResource("9")]
 position = Vector2(736, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToCaterpillar"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("10")
@@ -113,7 +113,7 @@ script = ExtResource("11")
 position = Vector2(240, 64)
 Size = Vector2i(16, 144)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Backdrop" type="Node2D" parent="."]

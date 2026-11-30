@@ -48,7 +48,8 @@ public partial class CrocomireSpikePiece : Projectile
             _quickening = quicker < _mostQuickening ? quicker : _mostQuickening;
         }
 
-        Pixels faster = _across + _quickening;
+        // Its speed takes only the whole 256ths of what quickens it, as the body's does.
+        Pixels faster = _across + Pixels.FromParts(_quickening.Whole, _quickening.Fraction / 256 * 256);
         _across = faster.Whole > _fastest ? faster.WithWhole(_fastest) : faster;
         _fall += _gravity;
         Position += new PixelOffset(_across, _fall);
@@ -56,10 +57,13 @@ public partial class CrocomireSpikePiece : Projectile
             return;
         if (_crumbleSound.Length > 0)
             room.Session.Sounds.Request(_crumbleSound, channel: "enemies");
+
+        // It is gone before its dust is raised: the dust, one of the enemies' shots on the cartridge as the piece is,
+        // takes the highest place free, and is not raised with none.
+        Leave(room);
         if (_dust.Length > 0)
-            room.Spawn(Effect.Of(FrameTimeline.Read(room.Content.ReadData(_dust)), Position));
+            room.Spawn(Effect.Of(FrameTimeline.Read(room.Content.ReadData(_dust)), Position, holdsPlace: true));
         if (_landingSound.Length > 0)
             room.Session.Sounds.Request(_landingSound, channel: "enemies");
-        Leave(room);
     }
 }

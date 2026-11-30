@@ -181,6 +181,18 @@ public partial class SaveMapMode : GameMode
         return data.Get("stations").Has(save.EntryPoint) ? new SaveMapMode(save, data) : null;
     }
 
+    /// <summary>
+    /// Whether the saved game in <paramref name="session"/>'s slot is one the map shows before it starts: one saved
+    /// at a place the map marks. The two games the cartridge saves by itself about Ceres, on arriving there and on
+    /// leaving it, are not, and neither is an empty slot.
+    /// </summary>
+    public static bool Shows(GameSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Saves.Has(session.Slot)
+            && session.Content.ReadData(DataFile).Get("stations").Has(session.Saves.Read(session.Slot).EntryPoint);
+    }
+
     private Vector2I Screen => new(_data.Get("room").Get("map").Int("screen_width"), _data.Get("room").Get("map").Int("screen_height"));
 
     /// <inheritdoc/>
@@ -260,6 +272,7 @@ public partial class SaveMapMode : GameMode
         DataNode marker = room.Get("marker"), backing = marker.Get("backing");
         _backing = Picture("Backing", backing.Text("picture"), backing.Int("x"), backing.Int("y"));
         _marks.AddChild(_backing);
+        LiftMarkers();
         _marks.AddChild(_arrowMarks);
         foreach ((string way, _, _) in ScrollingMap.Ways)
         {
@@ -291,7 +304,15 @@ public partial class SaveMapMode : GameMode
         scene.AddChild(_map);
         if (_marks?.GetParent() == scene)
             scene.MoveChild(_map, _marks.GetIndex());
+        if (_backing?.GetParent() is not null)
+            LiftMarkers();
     }
+
+    /// <summary>
+    /// Lays the map's markers over the save's marker and its backing, and under the arrows: the cartridge draws the
+    /// ship and the stations over where the game was saved, and the map's labels under it.
+    /// </summary>
+    private void LiftMarkers() => Map().LiftMarkersOver(_backing ?? throw NotShown());
 
     /// <summary>Sets the area's map as it is each time it is come to: laid about the place saved at, its marker's pulse and its highlight begun again.</summary>
     private void BeginRoomMap()

@@ -1,5 +1,7 @@
+using Engine.Actors;
 using Engine.Shared;
 using Engine.World;
+using Game.Compatibility;
 using Godot;
 
 namespace Game;
@@ -11,16 +13,22 @@ namespace Game;
 /// </summary>
 public partial class SamusXray : Node2D
 {
-    /// <summary>How far above her middle the scope looks from, in pixels.</summary>
+    /// <summary>How far above her middle the scope looks from while she stands, in pixels.</summary>
     [Export]
-    public int EyeHeight { get; set; } = 12;
+    public int StandingEyeHeight { get; set; } = 16;
 
-    /// <summary>The furthest the cone's middle swings up or down from level, in 256ths of a turn.</summary>
+    /// <summary>How far above her middle the scope looks from while she crouches, in pixels.</summary>
     [Export]
-    public int WidestSwing { get; set; } = 54;
+    public int CrouchingEyeHeight { get; set; } = 12;
+
+    /// <summary>How far ahead of her middle, the way she faces, the scope looks from, in pixels.</summary>
+    [Export]
+    public int EyeAhead { get; set; } = 3;
 
     private Pixels _widening;
     private Pixels _opened;
+    private bool _lookedThrough;
+    private bool _fullyOpen;
     private int _swing;
 
     /// <summary>How far the cone's middle has swung from level, in 256ths of a turn: up when negative.</summary>
@@ -38,6 +46,8 @@ public partial class SamusXray : Node2D
         IsOpen = true;
         _widening = Pixels.Zero;
         _opened = Pixels.Zero;
+        _lookedThrough = false;
+        _fullyOpen = false;
         _swing = 0;
         _halfWidth = 0;
         QueueRedraw();
@@ -51,23 +61,45 @@ public partial class SamusXray : Node2D
     }
 
     /// <summary>
-    /// Plays one update of looking: the cone opens a little more, swings by <paramref name="swing"/> (up when
-    /// negative), and every hidden block inside it that sight reveals is shown.
+    /// Plays one update of looking: the cone opens a little more or, once fully open, swings by
+    /// <paramref name="swing"/> (up when negative), and every hidden block inside it that sight reveals is shown. The
+    /// first update it is looked through it is a ray no wider than a pixel, and it opens from the next.
     /// </summary>
     public void Look(Samus samus, int swing)
     {
-        // The cone opens faster each update until it is as wide as it gets.
-        _widening += Pixels.FromNumber(samus.XrayWideningStep);
-        _opened += _widening;
-        _halfWidth = Math.Min(samus.XrayWidestHalfWidth, _opened.Whole);
-        _swing = Math.Clamp(_swing + swing, -WidestSwing, WidestSwing);
+        if (!_lookedThrough)
+            _lookedThrough = true;
+        else if (_fullyOpen)
+        {
+            // It swings no further than puts its edge straight up or straight down.
+            int furthest = Turns.PerTurn / 4 - _halfWidth;
+            _swing = Math.Clamp(_swing + swing, -furthest, furthest);
+        }
+        else
+        {
+            // The cone opens faster each update; the update it passes its widest it is held there, and it swings
+            // from the next.
+            _widening += Pixels.FromNumber(samus.XrayWideningStep);
+            _opened += _widening;
+            _fullyOpen = _opened.Whole > samus.XrayWidestHalfWidth;
+            _halfWidth = Math.Min(samus.XrayWidestHalfWidth, _opened.Whole);
+        }
         _facingLeft = samus.Facing == Facing.Left;
-        var eye = new PixelPosition(samus.Position.X, samus.Position.Y - Pixels.FromWhole(EyeHeight));
-        _eye = new Vector2(0, -EyeHeight);
+        int ahead = _facingLeft ? -EyeAhead : EyeAhead;
+        int height = samus.Form == Player.Crouching ? CrouchingEyeHeight : StandingEyeHeight;
+        var eye = new PixelPosition(samus.Position.X + Pixels.FromWhole(ahead), samus.Position.Y - Pixels.FromWhole(height));
+        _eye = new Vector2(ahead, -height);
 
         int reach = samus.XrayReach;
         int forward = _facingLeft ? -1 : 1;
         var sweep = new PixelRect(_facingLeft ? eye.X.Whole - reach : eye.X.Whole, eye.Y.Whole - reach, reach, reach * 2);
+        // In some rooms the scope shows nothing of the room's blocks: the cone still opens, and that is all.
+        if (!samus.Room.ShowsBlocksToSight)
+        {
+            QueueRedraw();
+            return;
+        }
+
         Terrain terrain = samus.Room.Terrain;
         foreach (Block block in terrain.BlocksIn(sweep))
         {
@@ -93,39 +125,53 @@ public partial class SamusXray : Node2D
         QueueRedraw();
     }
 
-    /// <summary>Whether a point lies inside the cone, given how far ahead of and below the eye it is.</summary>
+    /// <summary>
+    /// Whether a point lies inside the cone, given how far ahead of and below the eye it is: no more than half a pixel
+    /// outside either edge and not behind the eye, so a cone with no width is a ray a pixel wide.
+    /// </summary>
     private bool IsInCone(long ahead, long below)
     {
-        if (ahead <= 0)
-            return false;
-        // The cone lies between its upper and lower edges; a point is inside when it is below the upper and above the lower.
         (long upperAhead, long upperBelow) = Direction(_swing - _halfWidth);
         (long lowerAhead, long lowerBelow) = Direction(_swing + _halfWidth);
-        return upperAhead * below - upperBelow * ahead >= 0 && lowerAhead * below - lowerBelow * ahead <= 0;
+        return upperAhead * below - upperBelow * ahead >= -HalfPixel
+            && ahead * lowerBelow - below * lowerAhead >= -HalfPixel
+            && ahead * (upperAhead + lowerAhead) + below * (upperBelow + lowerBelow) >= 0;
     }
 
-    /// <summary>A direction at <paramref name="angle"/> below level, as distances ahead and below, scaled by 4096.</summary>
-    private static (long Ahead, long Below) Direction(int angle)
-    {
-        Pixels size = Pixels.FromWhole(4096);
-        return (Turns.Cosine(angle, size).Whole, Turns.Sine(angle, size).Whole);
-    }
+    /// <summary>The length of a direction in its own numbers: the peak of the cartridge's fine sine.</summary>
+    private const int DirectionLength = 32767;
+
+    /// <summary>Half a pixel in a direction's own numbers, against which a point is measured beside an edge.</summary>
+    private const int HalfPixel = (DirectionLength + 1) / 2;
+
+    /// <summary>A direction at <paramref name="angle"/> below level, as distances ahead and below by the cartridge's fine sine.</summary>
+    private static (long Ahead, long Below) Direction(int angle) =>
+        (CartridgeAngles.FineSignedSine(angle + Turns.PerTurn / 4), CartridgeAngles.FineSignedSine(angle));
 
     /// <inheritdoc/>
     public override void _Draw()
     {
-        if (!IsOpen)
+        // Nothing is seen until the scope is first looked through.
+        if (!IsOpen || !_lookedThrough)
             return;
         float forward = _facingLeft ? -1 : 1;
         (long upperAhead, long upperBelow) = Direction(_swing - _halfWidth);
         (long lowerAhead, long lowerBelow) = Direction(_swing + _halfWidth);
-        const float length = 400f / 4096f;
+        const float length = 400f / DirectionLength;
+        var colour = new Color(1, 1, 1, 0.35f);
+        Vector2 upperEnd = _eye + new Vector2(upperAhead * forward, upperBelow) * length;
+        // A cone with no width is a ray one pixel wide.
+        if (_halfWidth == 0)
+        {
+            DrawLine(_eye, upperEnd, colour, 1);
+            return;
+        }
         Vector2[] cone =
         [
             _eye,
-            _eye + new Vector2(upperAhead * forward, upperBelow) * length,
+            upperEnd,
             _eye + new Vector2(lowerAhead * forward, lowerBelow) * length,
         ];
-        DrawColoredPolygon(cone, new Color(1, 1, 1, 0.35f));
+        DrawColoredPolygon(cone, colour);
     }
 }

@@ -156,10 +156,15 @@ public partial class Elevator : RoomObject
         Sound(Sounds.SpinJumpStop, "samus");
         samus.ChangeState(new RidingElevatorState());
 
-        // Every shot of hers is gone, and her charge with them.
+        // Every shot and bomb of hers is gone, and her charge with them, and the wait her shots and bombs share is over.
+        // Each of her shot places keeps the part of a pixel of what held it, as when a room is left.
+        (samus as Samus)?.KeepWhatShotPlacesHold();
         foreach (Projectile shot in Room.Projectiles.Where(projectile => projectile.Side == HitSide.Player).ToList())
             Room.Remove(shot);
         (samus as Samus)?.ForgetCharge();
+        // A shot's glow of her suit ends where it stands, and a full charge's pulse starts over.
+        (samus as Samus)?.EndShotGlow();
+        samus.Weapons.SetWait(0);
         Hold(samus);
         journey.Begin(GoesDown);
     }
@@ -194,8 +199,9 @@ public partial class Elevator : RoomObject
         Position = new PixelPosition(Position.X, Position.Y.WithWhole(_restY));
         Hold(samus);
 
-        // She is let go still facing forward, and stays so until she is turned.
-        samus.ChangeState(new StandingForwardState());
+        // She is let go still facing forward, and stays so until she is turned: nothing turns her afresh, so she is
+        // not lifted, though the body she rode in was not the front view's.
+        samus.ChangeState(new StandingForwardState(turns: false));
     }
 
     private void MoveBy(double pixels) => Position = new PixelPosition(Position.X, Position.Y + Pixels.FromNumber(pixels));
@@ -213,12 +219,11 @@ public partial class Elevator : RoomObject
     {
         if (!_timelines.Has("rest"))
             return;
-        if (_showing is null)
-            _showing = new TimelinePlayer(_timelines.Get("rest"));
-        else
-            _showing.Step();
+        // Its first update is the first of its first picture's.
+        _showing ??= new TimelinePlayer(_timelines.Get("rest"));
+        _showing.Step();
         foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
-            visual.Show(_showing.Current);
+            visual.Show(_showing.Shown);
     }
 
     private void Sound(string sound, string channel)

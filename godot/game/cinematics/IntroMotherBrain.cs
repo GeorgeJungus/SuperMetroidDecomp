@@ -41,8 +41,17 @@ public partial class IntroMotherBrain : Enemy
     /// <summary>How many missiles it takes, how long she flashes at each, and how long she blows up for.</summary>
     private const int HitsToExplode = 4, FlashUpdates = 8, ExplodingUpdates = 128;
 
-    /// <summary>How long a ring takes to appear before it moves.</summary>
-    private const int RingAppearingUpdates = 30;
+    /// <summary>
+    /// How many updates a ring holds still, the one it appears on first: its appearing's thirty, and the one on which it
+    /// is set moving. It moves from the update after.
+    /// </summary>
+    private const int RingStillUpdates = 31;
+
+    /// <summary>
+    /// How many updates the ring that strikes Samus throws her back for, and leaves her safe for: longer than a hit of
+    /// play's throw, far enough to carry her from the pillar onto the ledge behind her.
+    /// </summary>
+    private const int RingKnockbackUpdates = 11;
 
     /// <summary>The waves of rings: how long each waits after the one before, and each ring's place, drift across and whether it strikes Samus.</summary>
     private static readonly (int Wait, (int X, int Y, double Drift, bool Strikes)[] Rings)[] Waves =
@@ -60,6 +69,18 @@ public partial class IntroMotherBrain : Enemy
     private readonly List<Effect> _blasts = [];
     private Phase _phase;
     private int _hits;
+
+    /// <summary>How far the room's picture jumps as she blows up, in pixels.</summary>
+    private const int ShakePixels = 4;
+
+    /// <summary>Whether the last missile struck on this update: her blowing up begins on the next.</summary>
+    private bool _struckThisUpdate;
+
+    /// <summary>How many updates the room's picture has been shaken.</summary>
+    private int _shaken;
+
+    /// <summary>How far the room's picture is shown from where it is while nothing shakes it, as the room has it.</summary>
+    private Godot.Vector2I _rest;
     private int _wave;
     private int _waveWait;
     private int _left;
@@ -77,6 +98,7 @@ public partial class IntroMotherBrain : Enemy
         _rings.Clear();
         _blastsToCome.Clear();
         _blasts.Clear();
+        _rest = Room.Terrain.ShownShift;
         Play("pulsing");
     }
 
@@ -94,6 +116,7 @@ public partial class IntroMotherBrain : Enemy
         if (++_hits < HitsToExplode)
             return HitResult.Hurt;
         (_phase, _left) = (Phase.Exploding, ExplodingUpdates);
+        _struckThisUpdate = true;
         foreach ((int x, int y, int delay) in SmallBlasts)
             _blastsToCome.Add((SmallExplosionEffect, Position + PixelOffset.FromWhole(x, y), delay));
         foreach ((int x, int y, int delay) in BigBlasts)
@@ -104,22 +127,30 @@ public partial class IntroMotherBrain : Enemy
     /// <inheritdoc/>
     protected override void Behave()
     {
-        if (_phase != Phase.TakingHits)
+        if (_struckThisUpdate)
         {
-            // The room shakes up and down for as long as she is blowing up.
-            Room.Shake(4, 2, ShakeWay.Down);
+            // The missile struck in her own turn; her blowing up begins on the update after.
+            _struckThisUpdate = false;
+        }
+        else if (_phase != Phase.TakingHits)
+        {
+            // For as long as she is blowing up the room's picture, and nothing else, jumps up from where the room shows
+            // it on every other update and is back on the one between: she, her blasts and Samus stay where they are.
+            Room.Terrain.ShownShift = _rest + new Godot.Vector2I(0, _shaken++ % 2 == 0 ? -ShakePixels : 0);
             StepBlasts();
             if (_phase == Phase.Exploding && --_left <= 0)
             {
+                // Asking for the next page, her pulse starts over.
                 _phase = Phase.AwaitingNextPage;
                 WantsNextPage = true;
+                Play("pulsing", restart: true);
             }
         }
 
         StepRings();
     }
 
-    /// <summary>Takes her, her blasts and her rings out of the room, once the page has turned.</summary>
+    /// <summary>Takes her, her blasts and her rings out of the room, as the crossfade back to the page nears its end.</summary>
     public void Leave()
     {
         foreach (Effect blast in _blasts)
@@ -129,7 +160,7 @@ public partial class IntroMotherBrain : Enemy
         _blasts.Clear();
         _rings.Clear();
         _blastsToCome.Clear();
-        Room.Shake(0, 0);
+        Room.Terrain.ShownShift = _rest;
         Vanish();
     }
 
@@ -170,17 +201,24 @@ public partial class IntroMotherBrain : Enemy
             (Effect ring, bool strikes, double drift, int age) = _rings[index];
             age++;
             _rings[index] = (ring, strikes, drift, age);
-            if (age < RingAppearingUpdates)
+            if (age <= RingStillUpdates)
                 continue;
 
-            // Once it has appeared it drifts down and across.
-            ring.Velocity = new PixelVelocity(Pixels.FromNumber(drift), Pixels.FromNumber(0.5));
+            // Once it has appeared it drifts down and across, in her turn, and where it has come to is what decides
+            // whether it strikes Samus or has gone.
+            ring.Position += new PixelOffset(Pixels.FromNumber(drift), Pixels.FromNumber(0.5));
             bool gone;
             if (strikes)
             {
+                // It throws her back to the right, away from it, and leaves her safe for as long as the throw
+                // lasts, as the cartridge's ring does; it takes no energy.
                 bool reached = ring.Position.X.Whole + 8 >= samus.Position.X.Whole - 5;
                 if (reached)
-                    samus.KnockBack(Facing.Left);
+                {
+                    samus.BeInvincibleFor(RingKnockbackUpdates);
+                    samus.KnockBack(Facing.Left, RingKnockbackUpdates);
+                }
+
                 gone = reached || IsExploding;
             }
             else

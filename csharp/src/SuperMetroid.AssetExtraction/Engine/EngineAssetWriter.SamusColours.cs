@@ -56,6 +56,14 @@ public sealed partial class EngineAssetWriter
             // The grapple beam's own pictures are hers too, and take her colourings where their sheet has them.
             if (_sheets.HasShade(SpriteFamily, grappleSheet, shade.Key))
                 places[SamusGrapplePlace] = [grappleSheet];
+
+            // Her shots' pictures are hers too, and take her colourings where the sheet they were cut from has them.
+            foreach (SuperMetroid.Core.Progression.SamusBeamCombination shotBeams in Enum.GetValues<SuperMetroid.Core.Progression.SamusBeamCombination>())
+            {
+                string shotSheet = SpriteSheetDefinitions.FileNames[ProjectileSheetFrames.For(shotBeams)];
+                if (_sheets.HasShade(SpriteFamily, shotSheet, shade.Key))
+                    places[$"samus/shots/{BeamsName(shotBeams)}/pictures"] = [shotSheet];
+            }
             shades[name] = ShadeChange(shade.Key, SpriteFamily, places);
             return name;
         }
@@ -80,6 +88,21 @@ public sealed partial class EngineAssetWriter
             glows.Add(EngineSheets.FileName(glow.Glow.ToString()) + (glow.Suit is { } suit ? "_" + SuitName(suit) : ""), written);
         }
 
+        // Her suit coming to its colours as she appears where a saved game is taken up, in each suit: one of the old
+        // game's colour effects, whose frames are colourings of her own pictures. It plays once through.
+        foreach ((SamusSuit suit, SuperMetroid.Core.Fx.ColourEffects.ColourEffectId effect) in new[]
+        {
+            (SamusSuit.Power, SuperMetroid.Core.World.SavedGameAppearanceDefinitions.PowerSuitGlow),
+            (SamusSuit.Varia, SuperMetroid.Core.World.SavedGameAppearanceDefinitions.VariaSuitGlow),
+            (SamusSuit.Gravity, SuperMetroid.Core.World.SavedGameAppearanceDefinitions.GravitySuitGlow),
+        })
+        {
+            var steps = new JsonArray();
+            foreach ((PictureShade shade, int updates) in ColourFramesPlayedOnce(effect))
+                steps.Add(new JsonObject { ["shade"] = Shade(shade), ["updates"] = updates });
+            glows.Add("loading_" + SuitName(suit), new JsonObject { ["steps"] = steps });
+        }
+
         var suits = new JsonObject();
         var drainFlash = new JsonObject();
         foreach ((string name, SamusSuit suit) in SamusSuits)
@@ -92,7 +115,6 @@ public sealed partial class EngineAssetWriter
         var beams = new JsonObject();
         foreach (SuperMetroid.Core.Progression.SamusBeamCombination combination in Enum.GetValues<SuperMetroid.Core.Progression.SamusBeamCombination>())
             beams[EngineSheets.FileName(combination.ToString())] = Shade(SamusShades.Beam(combination));
-
         // Her death's colourings, step by step: her suit's in each suit, those of her body without the suit, and those
         // her beams' colours whiten through. Each changes the pictures of whichever of her sheets has it.
         string DeathShade(PictureShade shade)

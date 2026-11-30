@@ -26,6 +26,9 @@ public sealed class DamageBoostState : PlayerState, ISamusLook
     /// <summary>The updates of the knockback still to come.</summary>
     private Countdown _knockbackLeft;
 
+    /// <summary>Whether the knockback she left for the boost still has time to run.</summary>
+    public bool KnockbackRuns => _knockbackLeft.IsRunning;
+
     /// <summary>A damage boost carrying her <paramref name="toward"/>, out of a knockback with <paramref name="knockbackLeft"/> updates still to come.</summary>
     public DamageBoostState(Facing toward, int knockbackLeft)
     {
@@ -42,11 +45,26 @@ public sealed class DamageBoostState : PlayerState, ISamusLook
     /// <inheritdoc/>
     public override bool HoldsOffInterruptions => true;
 
+    /// <summary>
+    /// The jump's body, taken where she is with no feeling for room and hers at once, as the cartridge sets the boost's
+    /// pose and its size outright out of the knockback's.
+    /// </summary>
+    public override FormAsked? EntersIn(Player owner) => new FormAsked(owner.FormOr(Player.Jumping), Unfitted: true, AtOnce: true);
+
     /// <inheritdoc/>
-    public override void Enter(Player owner)
+    public override void Enter(Player owner) => owner.Facing = _toward;
+
+    /// <summary>
+    /// Gives the knockback she left for the boost a hit's time to run out in: a hit taken in the boost starts no
+    /// knockback while that one is unfinished, and its time is counted from her next update.
+    /// </summary>
+    public void RenewKnockbackTime(int updates) => _knockbackLeft = Countdown.Of(updates);
+
+    /// <summary>Leaves the knockback she left for the boost no more than <paramref name="updates"/> updates still to come.</summary>
+    public void EndKnockbackWithin(int updates)
     {
-        owner.Facing = _toward;
-        owner.TrySetForm(owner.FormOr(Player.Jumping), aroundMiddle: true);
+        if (_knockbackLeft.Remaining > updates)
+            _knockbackLeft = Countdown.Of(updates);
     }
 
     /// <summary>The boost lasts while the jump and the way it carries her are the first of its chords held.</summary>
@@ -60,7 +78,9 @@ public sealed class DamageBoostState : PlayerState, ISamusLook
     {
         Facing before = _toward.Opposite();
         owner.Facing = before;
-        ((Samus)owner).CarryKnockbackOn(_knockbackLeft);
+
+        // Her move as the boost has counted this update of the knockback already.
+        ((Samus)owner).CarryKnockbackOn(_knockbackLeft, countedThisUpdate: true);
         return new JumpingState(new AirStance(Aim.Forward, FirstChord(owner) == before ? AirArm.Forward : AirArm.AtRest));
     }
 
@@ -78,13 +98,15 @@ public sealed class DamageBoostState : PlayerState, ISamusLook
         owner.StepDash(building: false);
         JumpingState.CutShort(owner);
         owner.SteerAndMoveInAir(owner.Moves(Moves));
-        PlayerState? landed = AirStance.FallAndLand(owner, this);
+        // Met with a ceiling she goes on in the boost; landed, she is out of it.
+        PlayerState? met = AirStance.FallAndLand(owner, this);
+        bool landed = met is not null && !ReferenceEquals(met, this);
 
         // The knockback she left still runs out, and as it does her rise is over. Landed, she takes what is left of
         // it with her: it ends the rise of a jump she takes before it has run out.
-        if (landed is not null)
+        if (landed)
         {
-            ((Samus)owner).CarryKnockbackOn(_knockbackLeft);
+            ((Samus)owner).CarryKnockbackOn(_knockbackLeft, countedThisUpdate: false);
         }
         else if (_knockbackLeft.IsRunning)
         {
@@ -93,6 +115,6 @@ public sealed class DamageBoostState : PlayerState, ISamusLook
                 owner.FallFromRest();
         }
 
-        return landed;
+        return met;
     }
 }

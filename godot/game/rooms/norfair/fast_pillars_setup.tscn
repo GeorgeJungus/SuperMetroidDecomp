@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/Room.cs" id="2"]
@@ -10,9 +10,11 @@
 [ext_resource type="PackedScene" path="res://game/objects/door_cap/door_cap.tscn" id="8"]
 [ext_resource type="Script" path="res://engine/world/CameraZone.cs" id="9"]
 [ext_resource type="Script" path="res://engine/world/Trigger.cs" id="10"]
-[ext_resource type="Script" path="res://engine/world/OverlayEffect.cs" id="11"]
-[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="12"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="13"]
+[ext_resource type="Script" path="res://engine/world/Liquid.cs" id="11"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="12"]
+[ext_resource type="Script" path="res://engine/world/OverlayEffect.cs" id="13"]
+[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="14"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="15"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -41,7 +43,6 @@ position = Vector2(0, 608)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/fast_ripper.tscn"
 LeadsToExit = "ToFastPillarsSetup"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(3, 0)
@@ -53,7 +54,6 @@ position = Vector2(0, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/main_hall.tscn"
 LeadsToExit = "ToFastPillarsSetup"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(7, 2)
@@ -65,7 +65,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/mickey_mouse.tscn"
 LeadsToExit = "ToFastPillarsSetup"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 3)
@@ -77,7 +76,6 @@ position = Vector2(240, 608)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/pillar.tscn"
 LeadsToExit = "ToFastPillarsSetup"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -126,18 +124,22 @@ CrawlSpeed = 0.5
 [node name="BlueCap" parent="." instance=ExtResource("8")]
 position = Vector2(16, 352)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToMainHall"
 
 [node name="BlueCap2" parent="." instance=ExtResource("8")]
 position = Vector2(16, 608)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToFastRipper"
 
 [node name="BlueCap3" parent="." instance=ExtResource("8")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToMickeyMouse"
 
 [node name="BlueCap4" parent="." instance=ExtResource("8")]
 position = Vector2(224, 608)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToPillar"
 
 [node name="Screen0x1" type="Node2D" parent="."]
 script = ExtResource("9")
@@ -154,7 +156,7 @@ script = ExtResource("10")
 position = Vector2(112, 528)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -162,7 +164,7 @@ script = ExtResource("10")
 position = Vector2(112, 432)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -170,7 +172,7 @@ script = ExtResource("10")
 position = Vector2(112, 432)
 Size = Vector2i(32, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x2")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -201,38 +203,50 @@ AtEntry = "ToPillar"
 What = "open_to_top"
 Target = NodePath("../Screen0x2")
 
-[node name="Heat" type="Node2D" parent="."]
+[node name="Liquid" type="Node2D" parent="."]
 script = ExtResource("11")
+position = Vector2(0, 0)
+TypeFile = "liquids/acid.json"
+LiesBelowRoom = true
+
+[node name="BackdropWave" type="Node2D" parent="."]
+script = ExtResource("12")
+position = Vector2(0, 0)
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_heat.json"
+
+[node name="Heat" type="Node2D" parent="."]
+script = ExtResource("13")
 position = Vector2(0, 0)
 EffectName = "heat"
 DamageHundredths = 25
 
 [node name="NorfairForegroundAndHeatPhase" type="Node2D" parent="."]
-script = ExtResource("12")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_foreground_and_heat_phase"
 StepsFile = "colours/{graphics}/norfair_foreground_and_heat_phase.json"
 
 [node name="NorfairGreenForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("12")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_green_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_green_foreground_heat_glow.json"
 
 [node name="NorfairPurpleForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("12")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_purple_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_purple_foreground_heat_glow.json"
 
 [node name="NorfairDarkForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("12")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_dark_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_dark_foreground_heat_glow.json"
 
 [node name="Backdrop" type="Node2D" parent="."]
-script = ExtResource("13")
+script = ExtResource("15")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/norfair_vertical_pattern_brick.png"
 ScrollShare = Vector2(0.75, 0.75)

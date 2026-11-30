@@ -82,11 +82,16 @@ public sealed partial class EngineAssetWriter
             _ => throw new InvalidDataException($"Spore Spawn's animation raises {cue}, which this does not know."),
         };
 
-        // The core takes no beam that is not charged, whatever the table says of it; a charged one does the charged damage.
-        EnemyBeamFamilyVulnerability noBeam = new(EnemyWeaponVulnerability.NoDamage, EnemyWeaponVulnerability.NoDamage, EnemyWeaponVulnerability.NoDamage, EnemyWeaponVulnerability.NoDamage);
+        // The core takes no beam that is not charged, whatever the table says of it; a charged one does the charged
+        // damage, and whether one with ice in it freezes the boss in place of killing it is still as the table says
+        // of the beam it is.
+        static EnemyWeaponVulnerability Unharmed(EnemyWeaponVulnerability beam) => beam with { Multiplier = WeaponDamageFactor.None };
+        static EnemyBeamFamilyVulnerability NoBeam(EnemyBeamFamilyVulnerability beams) =>
+            new(Unharmed(beams.Plain), Unharmed(beams.Wave), Unharmed(beams.Ice), Unharmed(beams.IceWave));
+        EnemyVulnerabilities table = boss.Definition.Vulnerability;
         RoomEnemyDefinition core = boss.Definition with
         {
-            Vulnerability = boss.Definition.Vulnerability with { Power = noBeam, Spazer = noBeam, Plasma = noBeam },
+            Vulnerability = table with { Power = NoBeam(table.Power), Spazer = NoBeam(table.Spazer), Plasma = NoBeam(table.Plasma) },
         };
 
         boss.BodyColliders("Solid")
@@ -231,9 +236,14 @@ public sealed partial class EngineAssetWriter
             if (!ordered.Select(piece => piece.Hitbox).SequenceEqual(struck))
                 throw new InvalidDataException($"A shot meets the pieces of Spore Spawn's frame {frame} in an order its parts do not have.");
 
+            // Each piece is a hurtbox for a shot and a hitbox for Samus's touch, which the old probe meets on
+            // different edges of its box.
             var colliders = new JsonObject();
             foreach ((string part, EnemyCollisionHitbox hitbox) in ordered)
-                colliders[part] = EngineEnemy.Rect(hitbox);
+            {
+                colliders[part] = EngineEnemy.ShotRect(hitbox);
+                colliders[part + "Touch"] = EngineEnemy.TouchRect(hitbox);
+            }
             poses[EngineEnemy.PoseName(frame)] = new JsonObject { ["core_takes_shots"] = cores.Count == 1, ["colliders"] = colliders };
         }
 

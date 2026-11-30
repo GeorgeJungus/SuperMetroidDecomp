@@ -91,11 +91,11 @@ public partial class BabyTurtle : Enemy
                 Play(Crawl, restart: true);
                 break;
             case "come_out":
-                if (IsRiddenByPlayer)
+                if (IsRiddenByPlayer(Riding.FeetAbove))
                     Play("leave_shell", restart: true);
                 break;
             case "out":
-                _doing = IsRiddenByPlayer ? Doing.CrawlingRidden : Doing.Crawling;
+                _doing = IsRiddenByPlayer(Riding.FeetAbove) ? Doing.CrawlingRidden : Doing.Crawling;
                 Play(Crawl, restart: true);
                 break;
             case "stoppable":
@@ -107,8 +107,9 @@ public partial class BabyTurtle : Enemy
     /// <inheritdoc/>
     protected override void Touch(Collider part)
     {
-        // A bump from the side turns it round, puts it clear of Samus, and wakes its mother.
-        if (_doing == Doing.CrawlingRidden || IsRiddenByPlayer)
+        // A bump turns it round, puts it clear of Samus, and wakes its mother: whatever else it is doing, and though
+        // she stands higher than it, as the cartridge's touch looks only at whether it crawls with her riding it.
+        if (_doing == Doing.CrawlingRidden)
             return;
         Facing = Facing.Opposite();
         _speed = CrawlSpeed;
@@ -118,7 +119,7 @@ public partial class BabyTurtle : Enemy
         int x = Position.X.Whole >= Room.Player.Position.X.Whole ? samus.Right + halfWidth : samus.Left - halfWidth;
         Position = new PixelPosition(Position.X.WithWhole(x), Position.Y);
         _doing = Doing.Crawling;
-        MoveAcrossBy(Facing.Toward(Pixels.FromWhole(_speed)));
+        Stride(Facing.Toward(Pixels.FromWhole(_speed)));
         if (!Mother.IsEmpty && GetNodeOrNull<MamaTurtle>(Mother) is { } mother)
             mother.Rouse();
     }
@@ -126,7 +127,7 @@ public partial class BabyTurtle : Enemy
     /// <inheritdoc/>
     protected override void Behave()
     {
-        bool ridden = IsRiddenByPlayer;
+        bool ridden = IsRiddenByPlayer(Riding.FeetAbove);
         switch (_doing)
         {
             case Doing.Crawling:
@@ -200,25 +201,51 @@ public partial class BabyTurtle : Enemy
     /// <summary>Spins one update across the room, turning at walls and sinking as it goes.</summary>
     private void Spin()
     {
-        if (MoveAcrossBy(Facing.Toward(Pixels.FromWhole(_speed))))
+        if (Stride(Facing.Toward(Pixels.FromWhole(_speed))))
         {
             Facing = Facing.Opposite();
             return;
         }
 
-        MoveDownBy(Pixels.FromWhole(SpinFallSpeed));
+        Drop(Pixels.FromWhole(SpinFallSpeed));
     }
 
-    /// <summary>Takes one crawling step, over its mother's shell if she lies in it, and takes Samus along if she stands on it.</summary>
+    /// <summary>
+    /// Takes one crawling step, over its mother's shell if she lies in it. Samus standing on it is taken along as far
+    /// across as the step asks, wall or not, and up or down as it went only while it walks the shell.
+    /// </summary>
     private void CrawlStep()
     {
-        bool ridden = IsRiddenByPlayer;
-        PixelPosition before = Position;
-        Position = new PixelPosition(Position.X, Position.Y.WithWhole(_placedTop.Y.Whole));
-        MoveAcrossBy(Facing.Toward(Pixels.FromWhole(_speed)));
-        if (!Mother.IsEmpty && GetNodeOrNull<MamaTurtle>(Mother) is { LiesInShell: true } mother)
-            MoveDownBy(Pixels.FromWhole(mother.ShellSurface(Position.X.Whole - mother.Position.X.Whole) ?? 1));
+        bool ridden = IsRiddenByPlayer(Riding.FeetAbove);
+        Pixels step = Facing.Toward(Pixels.FromWhole(_speed));
         if (ridden)
-            ShiftPlayer(Position - before);
+            ShiftPlayer(new PixelOffset(step, Pixels.Zero));
+        int beforeY = Position.Y.Whole;
+        Position = new PixelPosition(Position.X, Position.Y.WithWhole(_placedTop.Y.Whole));
+        Stride(step);
+        if (Mother.IsEmpty || GetNodeOrNull<MamaTurtle>(Mother) is not { LiesInShell: true } mother)
+            return;
+        Drop(Pixels.FromWhole(mother.ShellSurface(Position.X.Whole - mother.Position.X.Whole) ?? 1));
+        if (ridden)
+            ShiftPlayer(PixelOffset.FromWhole(0, Position.Y.Whole - beforeY));
     }
+
+    /// <summary>
+    /// How its moves are tried, as the cartridge moves an enemy: only where each would end, and sloped ground that holds
+    /// things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Moves =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>How a move across is tried: as its other moves, and such sloped ground is no part of it.</summary>
+    private static readonly MoveOptions MovesAcross = Moves with { Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
+    /// <summary>Moves it across by <paramref name="distance"/>; returns whether something stopped it.</summary>
+    private bool Stride(Pixels distance) => Room.Mover.MoveAcross(MovingBody(), distance, MovesAcross).Blocked;
+
+    /// <summary>Moves it down by <paramref name="distance"/>, upward when less than nothing; returns whether something stopped it.</summary>
+    private bool Drop(Pixels distance) => Room.Mover.MoveDown(MovingBody(), distance, Moves).Blocked;
+
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The Baby Turtle \"{Name}\" has no body collider.");
 }

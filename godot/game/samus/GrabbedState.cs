@@ -7,25 +7,11 @@ namespace Game;
 
 /// <summary>
 /// Seized and carried by something, as Draygon carries her: she goes where she is taken and cannot move, but can
-/// still aim and fire. From some holds she struggles free by pressing a new way on the pad, again and again;
-/// whatever holds her sees that she is no longer in this state.
+/// still aim and fire. Her struggle against what holds her is the grip's, which goes on whatever she does in it
+/// (<see cref="Grip"/>).
 /// </summary>
 public sealed class GrabbedState : PlayerState, ISamusLook
 {
-    private readonly int _pressesToEscape;
-    private int _presses;
-    private int _lastWays;
-
-    /// <summary>
-    /// A hold she escapes with <paramref name="pressesToEscape"/> new presses of a way on the pad; with none, a hold
-    /// she cannot struggle out of.
-    /// </summary>
-    public GrabbedState(int pressesToEscape)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(pressesToEscape);
-        _pressesToEscape = pressesToEscape;
-    }
-
     /// <inheritdoc/>
     public string Look => "grabbed";
 
@@ -57,27 +43,48 @@ public sealed class GrabbedState : PlayerState, ISamusLook
         return left || right || up || down ? "moving" : "forward";
     }
 
+    /// <summary>The way each of her holds aims, as the cartridge's grabbed poses do: diagonally where she aims so, else level.</summary>
+    private static Aim AimOf(string hold) => hold switch
+    {
+        "diagonal_up" => Aim.DiagonalUp,
+        "diagonal_down" => Aim.DiagonalDown,
+        _ => Aim.Forward,
+    };
+
+    /// <summary>
+    /// No shot leaves while she struggles, as the cartridge's moving pose in the grab has no way to shoot. Her weapons
+    /// run all the same: an attack held then counts its charge, so letting it go fires the plain shot the press could
+    /// not, from the hold she has by then.
+    /// </summary>
+    public override bool LaunchesShots => Hold != "moving";
+
     /// <inheritdoc/>
     public override bool InControl => false;
 
     /// <summary>A knockback waits while she is in this state, as the cartridge refuses it here and tries again each update of its time.</summary>
     public override bool HoldsOffInterruptions => true;
 
+    /// <summary>
+    /// The upright body, taken where she is with no feeling for room and hers at once, as the cartridge sets the grabbed
+    /// pose and its size outright as it seizes her: whatever holds her has her, whatever was about her.
+    /// </summary>
+    public override FormAsked? EntersIn(Player owner) => new FormAsked(Player.Standing, Unfitted: true, AtOnce: true);
+
     /// <inheritdoc/>
-    public override void Enter(Player owner)
-    {
-        owner.Velocity = PixelVelocity.Zero;
-        owner.LoseMomentum();
-        owner.TrySetForm(Player.Standing);
-    }
+    /// <summary>
+    /// Her own speed is at rest for as long as she is held. A dash's speed, and her run's momentum, are left as they
+    /// are: the cartridge's hold touches neither, so one seized with a dash still on her, as out of a shinespark's
+    /// windup, has it to carry her on her first move once she is free.
+    /// </summary>
+    public override void Enter(Player owner) => owner.Velocity = PixelVelocity.Zero;
 
     /// <inheritdoc/>
     public override PlayerState? Move(Player owner)
     {
         var samus = (Samus)owner;
         GameInput input = owner.Input;
-        owner.AimFromInput();
         Hold = HoldOf(owner);
+        owner.Aim = AimOf(Hold);
 
         // Her grapple beam still works: it holds while the button is held, though she does not swing from it.
         if (samus.Grapple is { } grapple)
@@ -89,23 +96,18 @@ public sealed class GrabbedState : PlayerState, ISamusLook
                 grapple.Fire(samus);
         }
 
-        // Only a press of the ways that differs from the last one counted is a struggle.
-        int ways = (input.WasPressed(GameAction.Left) ? 1 : 0) | (input.WasPressed(GameAction.Right) ? 2 : 0) |
-            (input.WasPressed(GameAction.Up) ? 4 : 0) | (input.WasPressed(GameAction.Down) ? 8 : 0);
-        if (ways != 0 && ways != _lastWays)
-        {
-            _lastWays = ways;
-            if (_pressesToEscape > 0 && ++_presses >= _pressesToEscape)
-                return owner.StateAtRest();
-        }
-
         return null;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Let go, by her own struggle or by what held her, she is at rest up and down, neither rising nor falling,
+    /// whatever she was doing as she was seized: the cartridge's release leaves her speed up and down with no way to
+    /// it at all. One seized out of a shinespark's windup, which had set her rising, does not come out still rising.
+    /// </summary>
     public override void Exit(Player owner)
     {
         if (owner is Samus { Grapple: { IsOut: true } grapple })
             grapple.Release();
+        owner.Drift();
     }
 }

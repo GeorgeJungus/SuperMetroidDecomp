@@ -10,8 +10,8 @@ public enum HitResult
     Absorbed,
 
     /// <summary>
-    /// The target took the hit and no damage, and has itself left what shows that: what delivered the hit is gone,
-    /// leaving nothing of its own.
+    /// The target took the hit and no damage, and has itself left what shows that, if anything does: what delivered
+    /// the hit is gone, leaving nothing of its own.
     /// </summary>
     Dud,
 
@@ -21,6 +21,9 @@ public enum HitResult
     /// <summary>The target took damage and was destroyed.</summary>
     Destroyed,
 
-    /// <summary>The target turned the hit's projectile back.</summary>
+    /// <summary>
+    /// The target turned the hit's projectile another way (<see cref="ITurnsShots"/>): it took nothing, and the
+    /// projectile flies on, still its launcher's.
+    /// </summary>
     TurnedBack,
 }

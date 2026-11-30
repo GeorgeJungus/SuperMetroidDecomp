@@ -63,10 +63,11 @@ public sealed partial class EngineAssetWriter
             .Value("muzzle_across", AlcoonFireballLaunchDefinitions.MuzzleFacingRight.X)
             .Value("muzzle_up", -AlcoonFireballLaunchDefinitions.MuzzleFacingRight.Y)
             .Value("emerge_sound", EngineNames.Sound(EnemySoundEffectDefinitions.AlcoonEmergeSound))
+            // Each spit is heard whether or not the room has a place for its fireball.
+            .Value("fire_sound", EngineNames.Sound(EnemySoundEffectDefinitions.AlcoonFireSound))
             .Shot("fireball", RoomEnemyProjectileKind.AlcoonFireball, static (alcoon, shot, projectile) =>
             {
                 shot["speed"] = EngineNames.Number(AlcoonFireballLaunchDefinitions.LaunchSpeed);
-                shot["sound"] = EngineNames.Sound(EnemySoundEffectDefinitions.AlcoonFireSound);
                 shot["scene"] = "res://game/enemies/alcoon/alcoon_fireball.tscn";
                 projectile["timeline"] = alcoon.SpawnedTimeline("fireball", AlcoonFireballAnimations.Segments,
                     AlcoonFireballAnimations.StartingAt[AlcoonFireballSegment.Spinning], EngineEnemy.EndsOnly);
@@ -130,13 +131,14 @@ public sealed partial class EngineAssetWriter
             FuneNamiheCue.Signal { Kind: FuneNamiheCueKind.SpitSound } => EngineNames.SoundCue(FuneNamiheDefinitions.SpitSoundEffect),
             _ => throw new InvalidDataException($"A Fune's animation raises {cue}, which this does not know."),
         };
-        Enemy("enemies/fune.json", "Fune", EnemyDefinitionId.Fune).BodyColliders(Ordinary)
+        // Every room places a Fune and a Namihe solid to Samus: a head in the wall she is stopped by and can stand on.
+        Enemy("enemies/fune.json", "Fune", EnemyDefinitionId.Fune).BodyColliders("Body", "Hurtbox", "Solid")
             .Shot("fireball", RoomEnemyProjectileKind.FuneFireball, static (fune, _, projectile) => FuneFireball(fune, projectile))
             .Looks(FuneNamiheAnimations.Segments, FuneNamiheAnimations.StartingWith, FuneCue,
                 ("idle_left", FuneNamiheSegment.FuneIdleLeft), ("idle_right", FuneNamiheSegment.FuneIdleRight),
                 ("active_left", FuneNamiheSegment.FuneActiveLeft), ("active_right", FuneNamiheSegment.FuneActiveRight))
             .Write();
-        Enemy("enemies/namihe.json", "Fune", EnemyDefinitionId.Namihe).BodyColliders(Ordinary)
+        Enemy("enemies/namihe.json", "Fune", EnemyDefinitionId.Namihe).BodyColliders("Body", "Hurtbox", "Solid")
             // The Namihe's mouth is lower in its pictures than the Fune's.
             .Value("mouth_drop", 4)
             .Shot("fireball", RoomEnemyProjectileKind.NamiheFireball, static (namihe, _, projectile) => FuneFireball(namihe, projectile))
@@ -189,7 +191,7 @@ public sealed partial class EngineAssetWriter
             .Write();
 
         // The Kzan's top is what Samus stands on and its underside what hurts; both are sized as the old game sizes it.
-        Enemy("enemies/kzan.json", "Kzan", EnemyDefinitionId.KzanTop).BodyColliders("Solid", "Hitbox")
+        Enemy("enemies/kzan.json", "Kzan", EnemyDefinitionId.KzanTop).BodyColliders("Solid", "Hitbox", "Hurtbox")
             .Value("rise_wait", KzanMotionDefinitions.RiseWait)
             .Value("rise_speed", EngineNames.Number(-KzanMotionDefinitions.RisingStep))
             .Value("fall_quickening", EngineNames.Number(KzanMotionDefinitions.FallAcceleration))
@@ -214,7 +216,7 @@ public sealed partial class EngineAssetWriter
             .ProjectileData("enemies/polyp_rock.json", "PolypRock",
                 ("curve_marks", EngineNames.Marks(PolypLaunchDefinitions.RockFallStep)),
                 ("fastest_fall_mark", EngineNames.Marks(PolypLaunchDefinitions.RockFastestFallPlace)))
-            .Looks(PolypAnimations.Segments, PolypAnimations.StartingWith, ("stationary", PolypSegment.Stationary))
+            // It has no look: the cartridge places every Polyp hidden, and only its rocks are seen (#3709).
             .Write();
     }
 }

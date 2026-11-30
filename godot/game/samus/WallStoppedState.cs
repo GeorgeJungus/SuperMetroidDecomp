@@ -10,7 +10,7 @@ namespace Game;
 /// input is asked in an order of its own. A jump from it is always a plain one, whatever is held. Forward with up
 /// or down runs again aiming that way; down pressed crouches; back with an angle action walks her backwards aiming
 /// that way, or turns her where walking backwards is switched off; up or an angle action alone stands her aiming;
-/// back turns her; forward runs. Anything else leaves her as she is.
+/// back turns her; forward runs, aiming ahead. Anything else leaves her as she is.
 /// </summary>
 public sealed class WallStoppedState : PlayerState
 {
@@ -32,7 +32,7 @@ public sealed class WallStoppedState : PlayerState
             return Aiming(owner, Aim.DiagonalUp, new RunningState());
         if (forward && input.IsHeld(GameAction.Down))
             return Aiming(owner, Aim.DiagonalDown, new RunningState());
-        if (input.WasPressed(GameAction.Down) && owner.MayCrouch)
+        if (input.WasPressed(GameAction.Down) && owner.CanCrouch)
             return owner.Crouch();
         if (back && (angleDown || angleUp))
         {
@@ -50,7 +50,10 @@ public sealed class WallStoppedState : PlayerState
             return Aiming(owner, Aim.DiagonalDown, new StandingState());
         if (back)
             return new TurningState();
-        return forward ? new RunningState() : this;
+
+        // Forward alone runs with her arm level, whatever the wall-stop aimed: the cartridge's aimed wall-stop poses
+        // name the plain run for it.
+        return forward ? Aiming(owner, Aim.Forward, new RunningState()) : this;
     }
 
     private static PlayerState Aiming(Player owner, Aim aim, PlayerState state)
@@ -68,4 +71,7 @@ public sealed class WallStoppedState : PlayerState
         owner.StopAcross();
         return grounded ? null : new FallingState(offFloor: true);
     }
+
+    /// <summary>Left and right held together are read as the way behind: she turns from the wall.</summary>
+    public override int ReadsBothAcross(Player owner) => -Forward(owner);
 }

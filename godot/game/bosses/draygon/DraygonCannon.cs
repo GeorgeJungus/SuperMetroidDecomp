@@ -15,12 +15,18 @@ namespace Game.Enemies;
 /// </summary>
 /// <remarks>
 /// It plays "shield_left" or "shield_right", by the way it faces, "hit_flash_left" or "hit_flash_right", whose cue
-/// "shield" puts its shield back, and "sparks_left" or "sparks_right". Broken, it hurts whoever stands on it or
-/// presses against it. Its data gives under "picture_offsets" where the corner of its pictures lies from its place
-/// when it faces "left" and when it faces "right". Its shot is "shot".
+/// "shield" puts its shield back, and "sparks_left" or "sparks_right". Broken, its two blocks become the spikes they
+/// are on the cartridge, by the room's patch it names (<see cref="BrokenPatch"/>): they hurt whoever a move of theirs
+/// brings up against them, as spikes do, and no one who only lies beside them. Its data gives under
+/// "picture_offsets" where the corner of its pictures lies from its place when it faces "left" and when it faces
+/// "right". Its shot is "shot".
 /// </remarks>
 public partial class DraygonCannon : Enemy, ILatchable
 {
+    // It is two blocks of the room on the cartridge, and its solid stands as part of the room: a shot's hit lands
+    // on it by the squares the shot's edge reached, and a shot is stopped by it only as blocks stop one, when
+    // every square its edge reached does, so a beam grazing its column from the open side flies on.
+
     /// <summary>Which of the chamber's cannons it is, as Draygon's data names the cannon of each of its turns.</summary>
     [Export]
     public string Which { get; set; } = "";
@@ -32,6 +38,10 @@ public partial class DraygonCannon : Enemy, ILatchable
     /// <summary>How much energy it drains each update from Samus while her grapple beam holds it, in hundredths.</summary>
     [Export, DataValue("grapple_drain")]
     public int GrappleDrain { get; set; } = 100;
+
+    /// <summary>The room's patch that makes its two blocks the spikes they are once it is broken.</summary>
+    [Export]
+    public string BrokenPatch { get; set; } = "";
 
     private readonly Dictionary<Facing, Vector2I> _pictureOffsets = [];
     private bool _latched;
@@ -54,11 +64,25 @@ public partial class DraygonCannon : Enemy, ILatchable
     /// <inheritdoc/>
     public bool CanBeLatched => IsBroken;
 
-    /// <inheritdoc/>
-    public PixelPosition LatchPoint => Position;
+    /// <summary>Whether the line that holds it took hold of the lower of its two blocks.</summary>
+    private bool _latchedLower;
+
+    /// <summary>
+    /// Broken, it is two spike blocks, one above the other, and a line holds at the middle of whichever of the two
+    /// its end reached, as the cartridge's line holds a block.
+    /// </summary>
+    public PixelPosition LatchPoint
+    {
+        get
+        {
+            int block = Room.Terrain.TileSize;
+            return PixelPosition.FromWhole(Position.X.Whole + block / 2, Position.Y.Whole + block / 2 + (_latchedLower ? block : 0));
+        }
+    }
 
     /// <inheritdoc/>
-    public void Latched() => _latched = true;
+    public void Latched(PixelPosition at) =>
+        (_latched, _latchedLower) = (true, at.Y.Whole >= Position.Y.Whole + Room.Terrain.TileSize);
 
     /// <inheritdoc/>
     public void Unlatched() => _latched = false;
@@ -111,26 +135,18 @@ public partial class DraygonCannon : Enemy, ILatchable
     }
 
     /// <inheritdoc/>
-    protected override void Touch(Collider part)
-    {
-        if (IsBroken)
-            base.Touch(part);
-    }
-
-    /// <inheritdoc/>
     protected override void Behave()
     {
-        if (IsBroken && PlayerRestsAgainstIt() && Solid is { } sparking)
-            Touch(sparking);
         if (_latched)
             Room.Player.AddOngoingDamage("draygon_cannon", GrappleDrain);
     }
 
-    /// <summary>Breaks it: its shield is gone for good and it spits sparks.</summary>
+    /// <summary>Breaks it: its shield is gone for good, it spits sparks, and its blocks become spikes.</summary>
     private void Break()
     {
         IsBroken = true;
         PlayFacing("sparks");
+        Room.Terrain.ApplyPatch(BrokenPatch);
     }
 
     /// <summary>Starts the timeline of a name for the way it faces.</summary>

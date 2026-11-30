@@ -13,8 +13,8 @@
 [ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="11"]
 [ext_resource type="PackedScene" path="res://game/enemies/space_pirate/walking_pirate.tscn" id="12"]
 [ext_resource type="PackedScene" path="res://game/enemies/space_pirate/wall_pirate.tscn" id="13"]
-[ext_resource type="PackedScene" path="res://game/objects/item/item.tscn" id="14"]
-[ext_resource type="Script" path="res://game/rooms/RoomWatch.cs" id="15"]
+[ext_resource type="Script" path="res://game/rooms/RoomWatch.cs" id="14"]
+[ext_resource type="PackedScene" path="res://game/objects/item/item.tscn" id="15"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -87,7 +87,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/climb.tscn"
 LeadsToExit = "ToPit"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(1, 8)
@@ -99,7 +98,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/elevator_to_blue_brinstar.tscn"
 LeadsToExit = "ToPit"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -111,6 +109,7 @@ Speed = 2
 Heading = 40
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug2" parent="." instance=ExtResource("6")]
@@ -119,6 +118,7 @@ Speed = 3
 Heading = 120
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug3" parent="." instance=ExtResource("6")]
@@ -127,6 +127,7 @@ Speed = 2
 Heading = 124
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug4" parent="." instance=ExtResource("6")]
@@ -135,6 +136,7 @@ Speed = 2
 Heading = 148
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug5" parent="." instance=ExtResource("6")]
@@ -143,6 +145,7 @@ Speed = 3
 Heading = 196
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug6" parent="." instance=ExtResource("6")]
@@ -151,6 +154,7 @@ Speed = 3
 Heading = 124
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug7" parent="." instance=ExtResource("6")]
@@ -159,6 +163,7 @@ Speed = 3
 Heading = 194
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug8" parent="." instance=ExtResource("6")]
@@ -167,6 +172,7 @@ Speed = 3
 Heading = 193
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug9" parent="." instance=ExtResource("6")]
@@ -175,6 +181,7 @@ Speed = 2
 Heading = 240
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="Sbug10" parent="." instance=ExtResource("6")]
@@ -183,17 +190,20 @@ Speed = 4
 Heading = 236
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r9")
 
 [node name="GreyCap" parent="." instance=ExtResource("7")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_grey_right.json"
 HeldShutBy = SubResource("r6")
+ClosesBehindEntry = "ToClimb"
 PresentWhen = SubResource("r9")
 
 [node name="BlueCap" parent="." instance=ExtResource("7")]
 position = Vector2(736, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToElevatorToBlueBrinstar"
 PresentWhen = SubResource("r9")
 
 [node name="Screen0x0" type="Node2D" parent="."]
@@ -221,7 +231,7 @@ script = ExtResource("9")
 position = Vector2(64, 240)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -229,7 +239,7 @@ script = ExtResource("9")
 position = Vector2(64, 240)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -237,7 +247,7 @@ script = ExtResource("9")
 position = Vector2(96, 240)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -245,7 +255,7 @@ script = ExtResource("9")
 position = Vector2(96, 240)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll5" type="Node2D" parent="."]
@@ -253,7 +263,7 @@ script = ExtResource("9")
 position = Vector2(80, 144)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll6" type="Node2D" parent="."]
@@ -261,7 +271,7 @@ script = ExtResource("9")
 position = Vector2(80, 144)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Fog" type="Node2D" parent="."]
@@ -322,38 +332,40 @@ FlinchesFromShots = true
 PatrolReach = 32
 PresentWhen = SubResource("r3")
 
-[node name="MissileTank" parent="." instance=ExtResource("14")]
-position = Vector2(88, 424)
-TypeFile = "items/missile_tank.json"
-RememberedAs = "pit_exposed_missile_tank"
-PresentWhen = SubResource("r3")
-
 [node name="GreyCap2" parent="." instance=ExtResource("7")]
-position = Vector2(16, 96)
-DataFile = "objects/door_cap_grey_right.json"
+position = Vector2(736, 96)
+DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r7")
-RememberedAs = "pit_grey_door_facing_right_until_enemies_killed"
+RememberedAs = "pit_grey_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToElevatorToBlueBrinstar"
 PresentWhen = SubResource("r3")
 
 [node name="ZebesWakes" type="Node" parent="."]
-script = ExtResource("15")
+script = ExtResource("14")
 StartsWhen = SubResource("r8")
 Until = SubResource("r7")
 Records = PackedStringArray("zebes_awake")
 PresentWhen = SubResource("r3")
 
 [node name="GreyCap3" parent="." instance=ExtResource("7")]
-position = Vector2(736, 96)
-DataFile = "objects/door_cap_grey_left.json"
+position = Vector2(16, 96)
+DataFile = "objects/door_cap_grey_right.json"
 HeldShutBy = SubResource("r7")
-RememberedAs = "pit_grey_door_facing_left"
+RememberedAs = "pit_grey_door_facing_right_until_enemies_killed"
 Remembered = 1
+ClosesBehindEntry = "ToClimb"
 PresentWhen = SubResource("r3")
 
 [node name="ZebesWakes2" type="Node" parent="."]
-script = ExtResource("15")
+script = ExtResource("14")
 StartsWhen = SubResource("r8")
 Until = SubResource("r7")
 Records = PackedStringArray("zebes_awake")
+PresentWhen = SubResource("r3")
+
+[node name="MissileTank" parent="." instance=ExtResource("15")]
+position = Vector2(88, 424)
+TypeFile = "items/missile_tank.json"
+RememberedAs = "pit_exposed_missile_tank"
 PresentWhen = SubResource("r3")

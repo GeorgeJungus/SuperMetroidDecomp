@@ -68,6 +68,26 @@ internal sealed partial class EngineLayouts
         _content = content;
     }
 
+    /// <summary>What a heavy spike does in the layout being written; null where the layout is shown both with its area's power and without.</summary>
+    private int? _heavySpikesHurt = SpikeHazardDefinitions.HeavySpikeDamage;
+
+    /// <summary>
+    /// What a solid heavy spike does in one state of a room. The cartridge's heavy spikes do nothing in an area whose
+    /// machinery has no power until its boss is beaten, which is the room's state until the one chosen once that boss
+    /// is dead. A room of such an area with no state of its own for the boss's death is shown both ways by the one
+    /// layout, which cannot say either: null.
+    /// </summary>
+    private static int? HeavySpikeDamageIn(RoomDefinition room, RoomStateSettings state)
+    {
+        if (!AreaIds.Of(room.Area).PoweredFromBossDefeat)
+            return SpikeHazardDefinitions.HeavySpikeDamage;
+        RoomStateChoice choice = RoomStateSelectionDefinitions.Choices[room];
+        RoomStateCondition powered = RoomStateCondition.BossDead(DefeatedBosses.AreaBoss);
+        if (!choice.Branches.Any(branch => branch.Condition == powered))
+            return null;
+        return choice.Branches.Any(branch => branch.Condition == powered && ReferenceEquals(branch.State, state)) ? SpikeHazardDefinitions.HeavySpikeDamage : 0;
+    }
+
     /// <summary>Every state of every room, with its room.</summary>
     internal static IEnumerable<(RoomDefinition Room, RoomStateSettings State)> States()
     {
@@ -132,7 +152,17 @@ internal sealed partial class EngineLayouts
     /// <param name="Collision">What kind of block it becomes.</param>
     /// <param name="Block">The block of the room's graphics it shows; none for one that shows nothing.</param>
     /// <param name="Mirroring">How that block is mirrored.</param>
-    internal readonly partial record struct PatchCell(int Across, int Down, RoomCollisionType Collision, int? Block, BlockMirroring Mirroring);
+    /// <param name="Behavior">
+    /// What the block does from then on, where the change writes that with its kind; none for a change that gives
+    /// the block its kind and leaves what the level says it does.
+    /// </param>
+    /// <param name="KeepsPicture">
+    /// Whether the block keeps the picture the level gives it, and takes only its kind and what it does: a change that
+    /// writes a block's collision and behaviour and nothing it shows, as a cannon of Draygon's chamber does. Its
+    /// <paramref name="Block"/> is then none.
+    /// </param>
+    internal readonly partial record struct PatchCell(
+        int Across, int Down, RoomCollisionType Collision, int? Block, BlockMirroring Mirroring, RoomBlockBehavior? Behavior = null, bool KeepsPicture = false);
 
     /// <summary>
     /// Gives the layout of one state of a room a named patch: the blocks a change to the room leaves, over the
@@ -140,13 +170,19 @@ internal sealed partial class EngineLayouts
     /// patch given again to a layout several states share is the one patch.
     /// </summary>
     /// <exception cref="InvalidDataException">The patch has no blocks, lies outside the level, or is given twice with different blocks.</exception>
-    internal void Patch(RoomDefinition room, RoomStateSettings state, string name, Position16<RoomBlocks> origin, IEnumerable<PatchCell> cells)
+    /// <param name="alsoMoving">
+    /// An animation of blocks that is going where the patch is applied though the state's own effect does not set it
+    /// going: something else of the room starts it, as a door's setup starts a belt.
+    /// </param>
+    internal void Patch(
+        RoomDefinition room, RoomStateSettings state, string name, Position16<RoomBlocks> origin, IEnumerable<PatchCell> cells, BlockAnimation? alsoMoving = null)
     {
         string path = PathOf(room, state);
         Layout layout = _layouts.TryGetValue(path, out Layout? built)
             ? built
             : throw new InvalidDataException($"The layout {path} has not been built, and is given the patch {name}.");
-        _moving = MovedIn(state);
+        _moving = alsoMoving is { } more ? [.. MovedIn(state), more] : MovedIn(state);
+        _heavySpikesHurt = HeavySpikeDamageIn(room, state);
         // Later blocks of a change lie over earlier ones.
         var last = new Dictionary<(int Across, int Down), PatchCell>();
         foreach (PatchCell cell in cells)
@@ -170,10 +206,13 @@ internal sealed partial class EngineLayouts
                     continue;
                 }
 
-                RoomBlockAppearance appearance = cell.Block is int block ? RoomBlockAppearance.Of(block).WithMirroring(cell.Mirroring) : RoomBlockAppearance.Nothing;
+                if (cell.KeepsPicture && cell.Block is not null)
+                    throw new InvalidDataException($"A block of the patch {name} of the layout {path} keeps its picture and is given one.");
+                RoomBlockAppearance appearance = cell.KeepsPicture ? layout.Level.Foreground[y * layout.Level.Size.X + x].Appearance
+                    : cell.Block is int block ? RoomBlockAppearance.Of(block).WithMirroring(cell.Mirroring) : RoomBlockAppearance.Nothing;
                 // As in the old game, a change gives a block its kind and its picture and leaves what the level says
-                // the block there does: its slope, its reaction.
-                RoomBlockBehavior behavior = layout.Level.Behaviors[y * layout.Level.Size.X + x].In(room.Area);
+                // the block there does, its slope, its reaction, unless it writes that too.
+                RoomBlockBehavior behavior = cell.Behavior ?? layout.Level.Behaviors[y * layout.Level.Size.X + x].In(room.Area);
                 row.Append(Letter(layout, Tile(new RoomTerrainBlock(appearance, cell.Collision), behavior, underElevator: false, layout.Tileset), path));
             }
 
@@ -211,9 +250,10 @@ internal sealed partial class EngineLayouts
 
     /// <summary>
     /// The tiles the things placed in one state of a room put over its level's own, by the cell each lies on: the
-    /// block an item is hidden in, and an elevator's platform.
+    /// block an item is hidden in, the blank air where an item lies in the open or in an orb, and an elevator's
+    /// platform.
     /// </summary>
-    private Dictionary<int, JsonObject> PlacedTiles(RoomStateSettings state, InstalledRoomLevel level, string tileset, string path)
+    private Dictionary<int, JsonObject> PlacedTiles(RoomDefinition room, RoomStateSettings state, InstalledRoomLevel level, string tileset, string path)
     {
         var tiles = new Dictionary<int, JsonObject>();
         foreach (RoomObjectPlacement placement in state.ObjectPopulation.Placements.ToArray())
@@ -232,6 +272,11 @@ internal sealed partial class EngineLayouts
                         ["solid"] = true,
                         ["broken_by"] = AnyWeapon(),
                         ["regrows_after"] = HiddenItemBlockUpdates(),
+                        ["break_sound"] = EngineNames.Sound(
+                            SuperMetroid.Core.Audio.EnemySound.BlockCrumble, SuperMetroid.Core.Compatibility.SoundRequestPriority.Normal),
+
+                        // The pictures of its crumbling and of its coming back are solid blocks on the cartridge.
+                        ["blocks_while_crumbling"] = true,
                         ["breaking"] = HiddenItemBlockLooks(CollectibleSequence.ShotBlockReveal, crumbling),
                         ["regrowing"] = HiddenItemBlockLooks(CollectibleSequence.ShotBlockConceal, crumbling),
                     }, Pictures: crumbling);
@@ -248,6 +293,18 @@ internal sealed partial class EngineLayouts
                     tiles[cell] = tile;
                     break;
                 }
+
+                case CollectibleSetup { Item.Presentation: CollectiblePresentation.Exposed or CollectiblePresentation.ChozoOrb }:
+                    // An item that lies in the open or in an orb has its own block where the level's was from the
+                    // room's loading on, and leaves blank air there once it is opened or taken, or when the room is
+                    // come to with it already taken: whatever the level has at that block is never seen nor met.
+                    // Where the level has blank air there already nothing is put, so that a state of the room that
+                    // places no item keeps the same layout.
+                    RoomTerrainBlock own = level.Foreground[cell];
+                    bool shows = own.Appearance.Shows == RoomBlockShown.Block && Picture(tileset, own.Appearance.Block, own.Appearance.Mirroring) is not null;
+                    if (shows || own.Collision != RoomCollisionType.Air)
+                        tiles[cell] = new JsonObject { ["kind"] = "empty" };
+                    break;
 
                 case ElevatorPlatformSetup:
                 {
@@ -282,8 +339,60 @@ internal sealed partial class EngineLayouts
                     break;
                 }
 
+                case MotherBrainEscapeRoomGateSetup:
+                {
+                    // The gate that shuts behind Samus in the first room of the escape. Placed, the old gate is drawn
+                    // closed on its first update, and arriving by its door closes it through pictures that are solid
+                    // every one: its blocks are solid from the room's start, and are shown closed.
+                    const string directory = GameInstallationLayout.RoomObjectEscapeGateVisualDirectoryName;
+                    string closed = SuperMetroid.AssetExtraction.Rooms.MotherBrainEscapeGateDrawKeys.Installed.Of(MotherBrainEscapeGateDraw.Closed);
+                    foreach (RoomBlockShapeCell part in MotherBrainEscapeGateDraws.Family.Shape(MotherBrainEscapeGateDraw.Closed).Cells)
+                    {
+                        if (part.Collision != RoomCollisionType.SolidBlock)
+                            throw new InvalidDataException($"The escape room's gate has a block that is {part.Collision}, not solid.");
+                        int x = placement.Block.X + part.Cell.X, y = placement.Block.Y + part.Cell.Y;
+                        if (x >= level.Size.X || y >= level.Size.Y)
+                            throw new InvalidDataException($"The escape room's gate of the layout {path} does not lie inside its level.");
+                        var shut = new JsonObject { ["kind"] = "solid" };
+                        if (FrameBlock(directory, closed, part.Cell.X, part.Cell.Y) is { } drawn && Picture(tileset, drawn.Block, drawn.Mirroring) is { } picture)
+                            shut["picture"] = picture;
+                        tiles[y * level.Size.X + x] = shut;
+                    }
+
+                    break;
+                }
+
+                case GreyDoorSetup { Door.Orientation: var way }:
+                    PutDoorway(tiles, room, level, tileset, placement.Block, way, path);
+                    break;
+
+                case ColoredDoorSetup { Door.Orientation: var way }:
+                    PutDoorway(tiles, room, level, tileset, placement.Block, way, path);
+                    break;
+
                 default:
                     break;
+            }
+        }
+
+        // The Ceres elevator shaft once Ridley is gone: its setup turns the blocks of the shaft's door solid and
+        // leaves their pictures as they were, so the door looks the same and stops Samus instead of leading out.
+        if (ReferenceEquals(state.SetupBehavior, RoomSetupBehavior.SealCeresElevatorDoorAndSpawnHaze))
+        {
+            if (SuperMetroid.Core.Areas.Ceres.CeresElevatorDoorSealDefinitions.SealedCollision != RoomCollisionType.SolidBlock)
+                throw new InvalidDataException("The seal of the Ceres elevator shaft's door is not solid blocks.");
+            Position16<RoomBlocks> top = SuperMetroid.Core.Areas.Ceres.CeresElevatorDoorSealDefinitions.DoorTop;
+            for (int row = 0; row < SuperMetroid.Core.Areas.Ceres.CeresElevatorDoorSealDefinitions.HeightInBlocks; row++)
+            {
+                int x = top.X, y = top.Y + row;
+                if (x >= level.Size.X || y >= level.Size.Y)
+                    throw new InvalidDataException($"The seal of the door of the layout {path} does not lie inside its level.");
+                int cell = y * level.Size.X + x;
+                var sealedBlock = new JsonObject { ["kind"] = "solid" };
+                RoomBlockAppearance shown = level.Foreground[cell].Appearance;
+                if (shown.Shows == RoomBlockShown.Block && Picture(tileset, shown.Block, shown.Mirroring) is { } picture)
+                    sealedBlock["picture"] = picture;
+                tiles[cell] = sealedBlock;
             }
         }
 
@@ -371,8 +480,9 @@ internal sealed partial class EngineLayouts
         InstalledRoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         _moving = MovedIn(state);
+        _heavySpikesHurt = HeavySpikeDamageIn(room, state);
         WriteLevelBackground(state, level, tileset);
-        Dictionary<int, JsonObject> placed = PlacedTiles(state, level, tileset, path);
+        Dictionary<int, JsonObject> placed = PlacedTiles(room, state, level, tileset, path);
         string placedAs = string.Join('|', placed.OrderBy(tile => tile.Key).Select(tile => $"{tile.Key}:{tile.Value.ToJsonString()}"));
         if (_layouts.TryGetValue(path, out Layout? built))
         {
@@ -387,9 +497,11 @@ internal sealed partial class EngineLayouts
             _levels.DoorBlocks(room, state.Level).Where(door => door.Exit.IsElevatorRide).Select(door => door.Block));
 
         // A door's cap is four blocks of the level, a column or a row from the block that answers a shot. The Godot
-        // game's cap is a barrier placed in the room's scene, which draws itself shut, opening and open; so the
-        // layout leaves those blocks open and draws nothing there.
-        var capCells = new HashSet<int>();
+        // game's cap is a barrier placed in the room's scene, which draws itself shut and opening; so the layout
+        // leaves those blocks open. What it draws there is the doorway with nothing in it, as the cartridge leaves
+        // the blocks once the cap has gone: tiles like any others, with the strip of them that lies in front of
+        // what passes through.
+        var capCells = new Dictionary<int, (int Block, BlockMirroring Mirroring)>();
         for (int y = 0; y < level.Size.Y; y++)
         {
             for (int x = 0; x < level.Size.X; x++)
@@ -397,17 +509,23 @@ internal sealed partial class EngineLayouts
                 int cell = y * level.Size.X + x;
                 if (level.Foreground[cell].Collision != RoomCollisionType.ShootableBlock)
                     continue;
-                (int across, int down) = level.Behaviors[cell].In(room.Area).Shootable switch
+                (int across, int down, string side) = level.Behaviors[cell].In(room.Area).Shootable switch
                 {
-                    ShootableReaction.BlueDoorCapLeft or ShootableReaction.BlueDoorCapRight => (0, 1),
-                    ShootableReaction.BlueDoorCapUp or ShootableReaction.BlueDoorCapDown => (1, 0),
-                    _ => (0, 0),
+                    ShootableReaction.BlueDoorCapLeft => (0, 1, "left"),
+                    ShootableReaction.BlueDoorCapRight => (0, 1, "right"),
+                    ShootableReaction.BlueDoorCapUp => (1, 0, "up"),
+                    ShootableReaction.BlueDoorCapDown => (1, 0, "down"),
+                    _ => (0, 0, ""),
                 };
                 for (int part = 0; part < DoorCapBlocks && (across, down) != (0, 0); part++)
                 {
                     int capX = x + across * part, capY = y + down * part;
                     if (capX < level.Size.X && capY < level.Size.Y)
-                        capCells.Add(capY * level.Size.X + capX);
+                    {
+                        capCells[capY * level.Size.X + capX] =
+                            FrameBlock(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", across * part, down * part)
+                            ?? throw new InvalidDataException($"The open doorway of a door on the {side} draws nothing {across * part} across and {down * part} down.");
+                    }
                 }
             }
         }
@@ -424,20 +542,69 @@ internal sealed partial class EngineLayouts
                 RoomBlockBehavior behavior = level.Behaviors[cell].In(room.Area);
                 if (terrain.Collision == RoomCollisionType.SpecialAir && behavior.SpecialAir is { } air && PlantOf(air) is not null)
                     plants.Add((x, y, air));
-                JsonObject tile = capCells.Contains(cell)
-                    ? new JsonObject { ["kind"] = "empty" }
+                JsonObject tile = capCells.TryGetValue(cell, out (int Block, BlockMirroring Mirroring) doorway)
+                    ? EmptyShowing(Picture(tileset, doorway.Block, doorway.Mirroring))
                     : placed.TryGetValue(cell, out JsonObject? put)
                         ? put
                         : Tile(terrain, behavior, elevatorBlocks.Contains(new Position16<RoomBlocks>(x, y)), tileset);
+                if (terrain.Collision is RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension && !capCells.ContainsKey(cell) && !placed.ContainsKey(cell))
+                    RequireNoHoleAt(level, room, x, y, path);
                 row.Append(Letter(layout, tile, path));
             }
 
             layout.Rows.Add(row.ToString());
         }
 
+        // A few of the cartridge's levels run on below their room (Double Chamber's and the Bowling Alley's each hold
+        // a screen more of rows than the room has). The layout is the room's own rows: its screens are the room's.
+        int roomRows = room.Size.Y * (256 / Block);
+        if (layout.Rows.Count > roomRows)
+            layout.Rows.RemoveRange(roomRows, layout.Rows.Count - roomRows);
+
         _graphicsSets.Add(tileset);
         foreach ((int x, int y, SpecialAirReaction kind) in plants)
             PatchPlant(room, state, x, y, kind);
+    }
+
+    /// <summary>
+    /// Refuses a cell that continues another block and is written as open space where the block it stands for is
+    /// something there. On the cartridge such a cell collides and reacts as the block its links lead to
+    /// (ContinuedBlocks); here it is open, which is right in three cases only: its links end in nothing or lead to
+    /// open air; they lead to a reacting block of several cells that covers it by its size; or they lead to a plant,
+    /// whose mouth the plants themselves reach across. Anything else would be a hole in the room.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The cell stands for a block it is not covered by, or its links leave the level or never end.</exception>
+    private void RequireNoHoleAt(InstalledRoomLevel level, RoomDefinition room, int x, int y, string path)
+    {
+        int width = level.Size.X, cells = width * level.Size.Y;
+        int at = y * width + x;
+        for (int hops = 0; hops < cells; hops++)
+        {
+            RoomTerrainBlock here = level.Foreground[at];
+            RoomBlockBehavior does = level.Behaviors[at].In(room.Area);
+            if (here.Collision is not (RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension))
+            {
+                int column = at % width, row = at / width;
+                if (here.Collision == RoomCollisionType.Air)
+                    return;
+                if (here.Collision == RoomCollisionType.SpecialAir && does.SpecialAir is { } air && PlantOf(air) is not null)
+                    return;
+                if (Reacting(here.Collision, does) is { } whole && x >= column && x < column + whole.Width && y >= row && y < row + whole.Height)
+                    return;
+                throw new InvalidDataException(
+                    $"The block {x} across and {y} down of the layout {path} continues the block {column} across and {row} down, a {here.Collision} that does not cover it: it would be a hole.");
+            }
+
+            if (does.EndsExtension)
+                return;
+
+            // A link along a row counts blocks in the room's reading order; one along a column counts rows.
+            at += here.Collision == RoomCollisionType.HorizontalExtension ? does.ExtensionOffset : does.ExtensionOffset * width;
+            if (at < 0 || at >= cells)
+                throw new InvalidDataException($"The block {x} across and {y} down of the layout {path} continues a block outside its level.");
+        }
+
+        throw new InvalidDataException($"The block {x} across and {y} down of the layout {path} continues blocks that lead back to themselves.");
     }
 
     /// <summary>What one block of a level is as a tile of a layout.</summary>
@@ -459,9 +626,11 @@ internal sealed partial class EngineLayouts
                 for (int column = 0; column < SlopeShape.Columns; column++)
                 {
                     // The old height of a column is how far its surface lies from the block's far edge, so the rest of
-                    // the column is what is solid.
+                    // the column is what is solid. A height past the block's own is a surface beyond the block, and
+                    // is written as fewer than no solid pixels: nothing comes to rest in such a column, where a
+                    // column of none still holds what would end exactly on the block's edge.
                     int across = behavior.Slope.FlipsHorizontally ? SlopeShape.Columns - 1 - column : column;
-                    solid.Add(Block - Math.Clamp(behavior.Slope.Shape.HeightAt(across), 0, Block));
+                    solid.Add(Block - Math.Max(behavior.Slope.Shape.HeightAt(across), 0));
                 }
 
                 tile["solid"] = solid;
@@ -474,10 +643,14 @@ internal sealed partial class EngineLayouts
                 else
                     tile["step"] = Block / 2;
 
-                // A floor's slope lets only a share of a move across it through, counted in 256ths.
+                // A slope read as a height profile lets only a share of a move along it through, counted in 256ths:
+                // of Samus's on the ground where it is a floor's, and of a crawler's on a floor's or a ceiling's. The
+                // old shapes keep the two apart and give every shape the same for both.
                 int share = behavior.Slope.Shape.GroundedSpeedShare.TwoHundredFiftySixths;
-                if (!behavior.Slope.FlipsVertically && behavior.Slope.IsNonSquare && share != SpeedShare.Whole.TwoHundredFiftySixths)
-                    tile["ground_share"] = share;
+                if (behavior.Slope.Shape.CrawlerTangentShare.TwoHundredFiftySixths != share)
+                    throw new InvalidDataException($"The slope shape {behavior.Slope.Shape} lets a crawler through by another share than Samus, and a tile keeps one share.");
+                if (behavior.Slope.IsNonSquare && share != SpeedShare.Whole.TwoHundredFiftySixths)
+                    tile["share"] = share;
                 break;
             case RoomCollisionType.HorizontalExtension:
             case RoomCollisionType.VerticalExtension:
@@ -539,8 +712,17 @@ internal sealed partial class EngineLayouts
     /// <summary>A block that reacts: the rules it follows, by a name, and how many tiles it covers.</summary>
     private sealed partial record ReactingBlock(string Name, JsonObject Rules, int Width = 1, int Height = 1, IReadOnlyList<int>? Pictures = null);
 
-    /// <summary>The hit kinds of the Godot game that are "any weapon" to a block.</summary>
-    internal static JsonArray AnyWeapon() => ["beam", "missile", "super_missile", "bomb", "power_bomb"];
+    /// <summary>The hit kind of the Godot game by which an enemy cuts through the blocks an enemy breaks, as its Shaktool's saws do.</summary>
+    private const string EnemyCutKind = "saw";
+
+    /// <summary>
+    /// The hit kinds of the Godot game that are "any weapon" to a block: every shot and bomb, and the grapple's touch,
+    /// which strikes a block the cartridge's shots meet as a beam does (ShootableTable, BlockStrike.GrappleTouch).
+    /// </summary>
+    internal static JsonArray AnyWeapon() => ["beam", "missile", "super_missile", "bomb", "power_bomb", "grapple"];
+
+    /// <summary>Every shot and bomb without the grapple's touch, which the wall the animals escape through turns away.</summary>
+    internal static JsonArray AnyShot() => ["beam", "missile", "super_missile", "bomb", "power_bomb"];
 
     /// <summary>What a block of a kind that reacts is, or null for one that does nothing a plain tile does not.</summary>
     private ReactingBlock? Reacting(RoomCollisionType collision, RoomBlockBehavior behavior)
@@ -649,17 +831,38 @@ internal sealed partial class EngineLayouts
             {
                 if (behavior.Spike is not { } spike)
                     return null;
+
+                // A block an enemy breaks: nothing of Samus's does, and an enemy that cuts its way through, by a hit
+                // of the saw's kind, clears it at once. It breaks up as a single block does, with the crumble's sound.
+                if (SuperMetroid.Core.Enemies.EnemyBreakableTerrain.IsEnemyBreakable(spike))
+                {
+                    var cut = new JsonObject { ["solid"] = solid, ["broken_by"] = new JsonArray(EnemyCutKind) };
+                    List<int> shown = AddBreakup(cut, Frames(ScriptedTerrainChangeDefinitions.EnemyBreakableBlockBreak));
+                    return new ReactingBlock($"spike_{body}_{EngineSheets.FileName(spike.ToString())}", cut, Pictures: shown);
+                }
+
                 int damage = spike switch
                 {
-                    SpikeReaction.HeavySpike => SpikeHazardDefinitions.HeavySpikeDamage,
-                    SpikeReaction.LightSpike or SpikeReaction.TurretSpike => SpikeHazardDefinitions.LightSpikeDamage,
+                    // An area whose machinery has no power until its boss is beaten has harmless heavy spikes until
+                    // then, as the Wrecked Ship's are before Phantoon: they are plain blocks of their kind.
+                    SpikeReaction.HeavySpike when solid => _heavySpikesHurt
+                        ?? throw new InvalidDataException("A heavy spike lies in a layout that is shown both with its area's power and without it."),
+                    SpikeReaction.LightSpike or SpikeReaction.TurretSpike when solid => SpikeHazardDefinitions.LightSpikeDamage,
+
+                    // Air hurts her only with the damaging spike air's reaction: with a heavy or a light spike's it
+                    // does nothing, as the cartridge's test of what she is inside has it.
                     SpikeReaction.DamagingSpikeAir when !solid => SpikeHazardDefinitions.LightSpikeDamage,
                     _ => 0,
                 };
                 if (damage == 0)
                     return null;
-                return new ReactingBlock($"spike_{body}_{EngineSheets.FileName(spike.ToString())}",
-                    new JsonObject { ["solid"] = solid, ["contact"] = "hurts", ["contact_hit"] = damage });
+                var hurts = new JsonObject { ["solid"] = solid, ["contact"] = "hurts", ["contact_hit"] = damage };
+
+                // The air's hurt, found by what she is inside, spares her while her body is an attack: the cartridge
+                // asks her contact damage first. A solid spike's, met by a move, asks nothing of it.
+                if (!solid)
+                    hurts["spares_body_powers"] = true;
+                return new ReactingBlock($"spike_{body}_{EngineSheets.FileName(spike.ToString())}", hurts);
             }
 
             case RoomCollisionType.GrappleBlock:
@@ -700,13 +903,15 @@ internal sealed partial class EngineLayouts
                     // A plant that seizes Samus: a block that does nothing of itself, which the room's plants are found by.
                     SpecialAirReaction.FloorPlant or SpecialAirReaction.CeilingPlant => new JsonObject { ["solid"] = false },
 
-                    // Sand she sinks through: it stops her fall, and takes her down at its own pace.
+                    // Sand she sinks through: a move of hers that reaches it ends her speed up and down, and it takes
+                    // her down at its own pace and holds nothing up: she is in the air in it, as the cartridge's move
+                    // passes through it.
                     SpecialAirReaction.SubmergingQuicksand => new JsonObject
                     {
                         ["solid"] = false,
                         ["contact"] = "pulls_down",
                         ["contact_speed"] = EngineNames.Number(QuicksandDefinitions.SubmergingSinkDisplacement),
-                        ["holds_up"] = SpecialAirReactions.CollisionOf(air).StopsFall,
+                        ["stops_vertical_speed"] = SpecialAirReactions.CollisionOf(air).StopsFall,
                     },
                     _ => null,
                 };
@@ -732,6 +937,65 @@ internal sealed partial class EngineLayouts
         if (_blockTypes.Add(path))
             _tree.WriteData(path, block.Rules);
         return path;
+    }
+
+    /// <summary>
+    /// Puts the doorway with nothing in it over the four blocks of a door a room object places: open, and drawn as the
+    /// cartridge's door leaves them once its cap has gone. The Godot game's cap is a barrier of the room's scene that
+    /// draws itself over them, shut and opening, so whatever the level has there, a door drawn shut among it, is
+    /// never seen under an open cap. Where the level has a blue door's cap or the open doorway there already nothing
+    /// is put, so that a state of the room without the door shares the layout still.
+    /// </summary>
+    /// <exception cref="InvalidDataException">Its doorway draws nothing.</exception>
+    private void PutDoorway(
+        Dictionary<int, JsonObject> tiles, RoomDefinition room, InstalledRoomLevel level, string tileset, Position16<RoomBlocks> block,
+        ColoredDoorOrientation way, string path)
+    {
+        // A door placed where the level has a blue door's cap stands on blocks every layout already leaves as the doorway.
+        if (block.X < level.Size.X && block.Y < level.Size.Y)
+        {
+            int first = block.Y * level.Size.X + block.X;
+            if (level.Foreground[first].Collision == RoomCollisionType.ShootableBlock && level.Behaviors[first].In(room.Area).Shootable
+                is ShootableReaction.BlueDoorCapLeft or ShootableReaction.BlueDoorCapRight or ShootableReaction.BlueDoorCapUp or ShootableReaction.BlueDoorCapDown)
+            {
+                return;
+            }
+        }
+
+        (int across, int down, string side) = way switch
+        {
+            ColoredDoorOrientation.Left => (0, 1, "left"),
+            ColoredDoorOrientation.Right => (0, 1, "right"),
+            ColoredDoorOrientation.Up => (1, 0, "up"),
+            ColoredDoorOrientation.Down => (1, 0, "down"),
+            _ => throw new InvalidDataException($"A door of the layout {path} faces {way}, which this does not know."),
+        };
+        for (int part = 0; part < DoorCapBlocks; part++)
+        {
+            int x = block.X + across * part, y = block.Y + down * part;
+            // The cartridge places a door beyond the edge of a level here and there: there is no block of it to put.
+            if (x >= level.Size.X || y >= level.Size.Y)
+                continue;
+            (int Block, BlockMirroring Mirroring) doorway =
+                FrameBlock(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", across * part, down * part)
+                ?? throw new InvalidDataException($"The open doorway of a door on the {side} draws nothing {across * part} across and {down * part} down.");
+            int cell = y * level.Size.X + x;
+            string? shown = Picture(tileset, doorway.Block, doorway.Mirroring);
+            RoomTerrainBlock own = level.Foreground[cell];
+            string? ownShown = own.Appearance.Shows == RoomBlockShown.Block ? Picture(tileset, own.Appearance.Block, own.Appearance.Mirroring) : null;
+            if (own.Collision == RoomCollisionType.Air && ownShown == shown)
+                continue;
+            tiles[cell] = EmptyShowing(shown);
+        }
+    }
+
+    /// <summary>A tile that is open and shows a picture, or nothing where there is none.</summary>
+    private static JsonObject EmptyShowing(string? picture)
+    {
+        var tile = new JsonObject { ["kind"] = "empty" };
+        if (picture is not null)
+            tile["picture"] = picture;
+        return tile;
     }
 
     /// <summary>

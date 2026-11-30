@@ -35,7 +35,6 @@ position = Vector2(0, 608)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/green_pirates_shaft.tscn"
 LeadsToExit = "ToTerminator"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 4)
@@ -47,7 +46,6 @@ position = Vector2(1520, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/parlor.tscn"
 LeadsToExit = "ToTerminator"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -57,16 +55,19 @@ SamusStep = 0.78125
 position = Vector2(790, 348)
 StartsFacing = 1
 AlwaysActive = true
+Look = "gauntlet_entrance"
 
 [node name="Waver2" parent="." instance=ExtResource("5")]
 position = Vector2(531, 480)
 StartsFacing = 0
 AlwaysActive = true
+Look = "gauntlet_entrance"
 
 [node name="Waver3" parent="." instance=ExtResource("5")]
 position = Vector2(258, 610)
 StartsFacing = 1
 AlwaysActive = true
+Look = "gauntlet_entrance"
 
 [node name="Zoomer" parent="." instance=ExtResource("6")]
 position = Vector2(888, 304)
@@ -126,10 +127,12 @@ RememberedAs = "terminator_exposed_energy_tank"
 [node name="BlueCap" parent="." instance=ExtResource("8")]
 position = Vector2(1504, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToParlor"
 
 [node name="BlueCap2" parent="." instance=ExtResource("8")]
 position = Vector2(16, 608)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToGreenPiratesShaft"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("9")

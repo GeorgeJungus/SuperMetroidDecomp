@@ -14,6 +14,12 @@ public sealed class TimelinePlayer
     /// <summary>The cues of the step that has just begun and has not yet been through an update.</summary>
     private IReadOnlyList<string> _pendingCues = [];
 
+    /// <summary>The timeline that begins, from its first step, where the step it is on ends; null for this one's own next step.</summary>
+    private FrameTimeline? _followedBy;
+
+    /// <summary>Whether another timeline begins where the step it is on ends (<see cref="FollowWith"/>).</summary>
+    public bool IsFollowed => _followedBy is not null;
+
     /// <summary>A player at the start of <paramref name="timeline"/>.</summary>
     public TimelinePlayer(FrameTimeline timeline) => Play(timeline);
 
@@ -29,6 +35,7 @@ public sealed class TimelinePlayer
             throw new ArgumentOutOfRangeException(nameof(step), step, "A timeline is picked up at one of its own steps.");
         var player = new TimelinePlayer(timeline);
         player.Begin(step);
+        player.Shown = player.Current;
         player._pendingCues = [.. timeline.Steps[step].Cues.Skip(cuesPassed)];
         return player;
     }
@@ -39,8 +46,17 @@ public sealed class TimelinePlayer
     /// <summary>Which step it is on.</summary>
     public int StepIndex { get; private set; }
 
-    /// <summary>The step it is on.</summary>
+    /// <summary>
+    /// The step it is on: the one the next update falls in. As the last update of a step is played this is already the
+    /// step that follows.
+    /// </summary>
     public TimelineStep Current => Timeline.Steps[StepIndex];
+
+    /// <summary>
+    /// The step the update last played belongs to, and before any has been played the step it starts on. This is what
+    /// is shown: a step's picture comes on the update its cues do, and stays through the step's last update.
+    /// </summary>
+    public TimelineStep Shown { get; private set; } = null!;
 
     /// <summary>Whether a timeline that does not loop has played through its last step.</summary>
     public bool IsOver { get; private set; }
@@ -53,8 +69,45 @@ public sealed class TimelinePlayer
     {
         ArgumentNullException.ThrowIfNull(timeline);
         Timeline = timeline;
+        _followedBy = null;
+        Begin(0);
+        Shown = Current;
+        IsOver = false;
+    }
+
+    /// <summary>
+    /// Has <paramref name="timeline"/> follow the step it is on: the step keeps the updates it has left, and where
+    /// its own next step would have begun the timeline begins from its first, so the picture showing stays out its
+    /// time and none of the cues left of the timeline it leaves come. On a step no update has fallen in yet, or with
+    /// its timeline played out, the timeline begins at once, and that step's cues never come; what is shown stays
+    /// until the next update is played.
+    /// </summary>
+    public void FollowWith(FrameTimeline timeline)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+        if (!IsOver && !IsAtStepStart)
+        {
+            _followedBy = timeline;
+            return;
+        }
+
+        Timeline = timeline;
+        _followedBy = null;
         Begin(0);
         IsOver = false;
+    }
+
+    /// <summary>
+    /// Has <paramref name="timeline"/> begin from its first step once what is showing has been held
+    /// <paramref name="updates"/> more updates, whatever time its step had left: none of the cues left of the
+    /// timeline it leaves come, and the timeline's first cues come on the update after the last held.
+    /// </summary>
+    public void FollowAfterHolding(FrameTimeline timeline, int updates)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(updates);
+        (_followedBy, _updatesLeft, _pendingCues) = (timeline, updates, []);
+        (IsOver, IsAtStepStart) = (false, false);
     }
 
     /// <summary>
@@ -67,19 +120,39 @@ public sealed class TimelinePlayer
             return [];
         IReadOnlyList<string> cues = _pendingCues;
         _pendingCues = [];
+        Shown = Current;
         IsAtStepStart = false;
         _updatesLeft--;
         if (_updatesLeft == 0)
-        {
-            if (StepIndex + 1 < Timeline.Steps.Count)
-                Begin(StepIndex + 1);
-            else if (Timeline.LoopsTo is int loop)
-                Begin(loop);
-            else
-                IsOver = true;
-        }
-
+            MoveOn();
         return cues;
+    }
+
+    /// <summary>
+    /// Ends the step it is on, whatever time the step had left: the next update played is the first of what follows
+    /// it, cues and all, and what is shown stays until then. On a step no update has fallen in yet, or with the
+    /// timeline played out, it changes nothing.
+    /// </summary>
+    public void EndStep()
+    {
+        if (!IsOver && !IsAtStepStart)
+            MoveOn();
+    }
+
+    /// <summary>Goes on from the step it is on to what follows it: a timeline set to follow, the next step, the loop's start, or the end.</summary>
+    private void MoveOn()
+    {
+        if (_followedBy is { } next)
+        {
+            (Timeline, _followedBy) = (next, null);
+            Begin(0);
+        }
+        else if (StepIndex + 1 < Timeline.Steps.Count)
+            Begin(StepIndex + 1);
+        else if (Timeline.LoopsTo is int loop)
+            Begin(loop);
+        else
+            IsOver = true;
     }
 
     /// <summary>Begins a step.</summary>

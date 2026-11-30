@@ -61,6 +61,21 @@ public partial class Powamp : Enemy, ILatchable
     [Export, DataValue("spike_quickening")]
     public double SpikeQuickening { get; set; } = 0.125;
 
+    /// <summary>
+    /// The death it dies in once it has burst, by the data file of its timeline: the one named when its burst's last
+    /// spike took the first of the room's places for what the enemies launch, or any place after the third, or none.
+    /// </summary>
+    [Export(PropertyHint.File), DataValue("burst_death")]
+    public string BurstDeath { get; set; } = "";
+
+    /// <summary>The death it dies in when its burst's last spike took the second of the room's places.</summary>
+    [Export(PropertyHint.File), DataValue("burst_death_second_place")]
+    public string BurstDeathSecondPlace { get; set; } = "";
+
+    /// <summary>The death it dies in when its burst's last spike took the third of the room's places.</summary>
+    [Export(PropertyHint.File), DataValue("burst_death_third_place")]
+    public string BurstDeathThirdPlace { get; set; } = "";
+
     private enum Doing
     {
         Resting,
@@ -76,6 +91,13 @@ public partial class Powamp : Enemy, ILatchable
         Dying,
     }
 
+    /// <summary>
+    /// How its moves up and down are tried, as the cartridge moves an enemy: only where each would end, and sloped
+    /// ground that holds things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Moves =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
     private readonly Dictionary<string, int> _balloonHeights = new(StringComparer.Ordinal);
     private readonly List<int> _wiggle = [];
     private Doing _doing;
@@ -88,6 +110,7 @@ public partial class Powamp : Enemy, ILatchable
     private string _pose = "halfway";
     private bool _balloonSinking = true;
     private bool _latched;
+    private bool _burstsAsItDies;
 
     /// <inheritdoc/>
     public bool CanBeLatched => !IsDead && !IsDying && !Untouchable;
@@ -96,13 +119,17 @@ public partial class Powamp : Enemy, ILatchable
     public PixelPosition LatchPoint => Position;
 
     /// <inheritdoc/>
-    public void Latched() => _latched = true;
+    public void Latched(PixelPosition at) => _latched = true;
 
     /// <inheritdoc/>
     public void Unlatched() => _latched = false;
 
-    /// <inheritdoc/>
-    public override bool IsHitBy(HitSide side) => !Untouchable && !IsDying && base.IsHitBy(side);
+    /// <summary>
+    /// One untouchable, or on its way to bursting, lets every hit pass. It still counts as one that can be hit, as the
+    /// cartridge's goes on heeding Samus then, so the time a hit left it unhittable for runs on.
+    /// </summary>
+    public override HitResult TakeHit(Hit hit, Collider part) =>
+        Untouchable || IsDying ? HitResult.Ignored : base.TakeHit(hit, part);
 
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
@@ -130,15 +157,26 @@ public partial class Powamp : Enemy, ILatchable
     /// <inheritdoc/>
     protected override bool DiesAtOnce(Hit hit)
     {
-        // Killed by Samus's own body, it bursts there and then; anything else swells its balloon first.
-        if (hit.Source is Player)
+        // Killed by Samus's own body, it dies there and then and bursts as it goes; anything else swells its balloon
+        // first. Her shots name her as their source as her body does, so it is the hit's kinds that tell the two apart.
+        if (hit.CarriesAny(Game.Data.HitKinds.OfHerBody))
         {
-            Burst();
+            _burstsAsItDies = true;
             return true;
         }
 
         _doing = Doing.FatallyHit;
         return false;
+    }
+
+    /// <summary>
+    /// Killed by Samus's body, it bursts once its remains are made, so that its explosion takes its place among the
+    /// room's places before its spikes do, as the cartridge's touch kills it before the spikes are thrown.
+    /// </summary>
+    protected override void OnDied()
+    {
+        if (_burstsAsItDies)
+            Burst();
     }
 
     /// <inheritdoc/>
@@ -219,7 +257,7 @@ public partial class Powamp : Enemy, ILatchable
                 break;
 
             case Doing.Sinking:
-                MoveDownBy(_downSpeed);
+                Drop(_downSpeed);
                 if (Position.Y.Whole >= _rest.Y.Whole)
                 {
                     Position = new PixelPosition(Position.X, Position.Y.WithWhole(_rest.Y.Whole));
@@ -243,8 +281,15 @@ public partial class Powamp : Enemy, ILatchable
             case Doing.Dying:
                 if (Tick())
                 {
-                    Burst();
-                    Die();
+                    // It dies in the explosion the place its burst's last spike took names, as the cartridge reads
+                    // the number that spike's making left behind: the second and third places name two of their own,
+                    // and every other place, or a last spike the room had no place for, the first.
+                    Die(Burst() switch
+                    {
+                        1 => BurstDeathSecondPlace,
+                        2 => BurstDeathThirdPlace,
+                        _ => BurstDeath,
+                    });
                     return;
                 }
 
@@ -273,7 +318,7 @@ public partial class Powamp : Enemy, ILatchable
     private void Rise(bool held)
     {
         Wiggle(stopWhenCentred: false);
-        bool stopped = MoveDownBy(_downSpeed);
+        bool stopped = Drop(_downSpeed);
         bool highEnough = _rest.Y.Whole - (held ? GrappleTravelDistance : RiseDistance) >= Position.Y.Whole;
         if (!stopped && !highEnough)
             return;
@@ -289,7 +334,7 @@ public partial class Powamp : Enemy, ILatchable
     private void FinishWiggle(bool held)
     {
         if (!Wiggle(stopWhenCentred: true))
-            MoveDownBy(_downSpeed);
+            Drop(_downSpeed);
         else if (held)
             _doing = Doing.HeldResting;
         else
@@ -345,19 +390,30 @@ public partial class Powamp : Enemy, ILatchable
         if (!_balloonHeights.TryGetValue(_pose, out int height))
             throw new InvalidOperationException($"The Powamp \"{Name}\" has no balloon height for the pose \"{_pose}\".");
         visual.Position = new Vector2(0, height);
-        visual.Show(_balloon.Current);
+        visual.Show(_balloon.Shown);
         if (GetNodeOrNull<Collider>("BalloonHurtbox") is { } hurtbox)
             hurtbox.Rect = new PixelRect(-hurtbox.Size.X / 2, height - hurtbox.Size.Y / 2, hurtbox.Size.X, hurtbox.Size.Y);
     }
 
-    /// <summary>Throws its eight spikes out, one each way.</summary>
-    private void Burst()
+    /// <summary>Moves it down by <paramref name="distance"/>, upward when less than nothing; returns whether something stopped it.</summary>
+    private bool Drop(Pixels distance) => Room.Mover.MoveDown(MovingBody(), distance, Moves).Blocked;
+
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The Powamp \"{Name}\" has no body collider.");
+
+    /// <summary>
+    /// Throws its eight spikes out, one each way, and returns the place the last of them took among the room's places
+    /// for what the enemies launch, counted from none; null when the room had no place for it.
+    /// </summary>
+    private int? Burst()
     {
         GetNodeOrNull<ActorVisual>("Balloon")?.SetShown(false);
         Pixels push = Pixels.FromNumber(SpikeQuickening);
         (int Across, int Down)[] ways = [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)];
         PixelPosition from = PixelPosition.FromWhole(Position.X.Whole, Position.Y.Whole);
+        int? last = null;
         foreach ((int across, int down) in ways)
-            Fire("spike", from, new PixelVelocity(push * across, push * down));
+            last = Room.PlaceOf(Fire("spike", from, new PixelVelocity(push * across, push * down)));
+        return last;
     }
 }

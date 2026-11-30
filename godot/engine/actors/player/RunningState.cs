@@ -9,8 +9,14 @@ namespace Engine.Actors;
 /// </summary>
 public sealed class RunningState : PlayerState
 {
+    /// <summary>A throw that goes on carrying the player once they run carries them by the move values they run by.</summary>
+    public override string? MovesWhenThrown => RunningMoves;
+
     /// <summary>Whether the player had any speed of their own as this update's input was asked.</summary>
     private bool _hadSpeed;
+
+    /// <summary>Where the player aimed as this update's input was asked.</summary>
+    private Shared.Aim _aimed;
 
     /// <inheritdoc/>
     public override FormAsked? EntersIn(Player owner) => new FormAsked(Player.Standing);
@@ -18,9 +24,10 @@ public sealed class RunningState : PlayerState
     /// <inheritdoc/>
     public override PlayerState? Asked(Player owner)
     {
+        _aimed = owner.Aim;
         owner.AimFromInput();
         _hadSpeed = !owner.Velocity.X.IsZero;
-        if (owner.MayCrouch && owner.CrouchWhileRunning && owner.Input.WasPressed(GameAction.Down))
+        if (owner.CanCrouch && owner.CrouchWhileRunning && owner.Input.WasPressed(GameAction.Down))
             return owner.Crouch();
         if (owner.JumpPressed)
             return new JumpingState();
@@ -28,7 +35,7 @@ public sealed class RunningState : PlayerState
             return owner.Aim == Shared.Aim.Forward ? null : new StandingState();
         if ((owner.Intent > 0) == (owner.Facing == Shared.Facing.Right))
             return this;
-        if (owner.TurnUpdates > 0)
+        if (owner.TurnPictures.Length > 0)
             return new TurningState();
         owner.TurnAround();
         return this;
@@ -49,8 +56,9 @@ public sealed class RunningState : PlayerState
     }
 
     /// <summary>
-    /// With nothing asked of them, a runner who had speed stays running: the dash's speed is added into their own and
-    /// lost, their momentum ends, and they slow, unsteered, until at rest. One who had none stands.
+    /// With nothing asked of them, a runner who had speed stays running as they were, aiming as they aimed: the
+    /// dash's speed is added into their own and lost, their momentum ends, and they slow, unsteered, until at rest.
+    /// One who had none stands.
     /// </summary>
     public override PlayerState? Unasked(Player owner)
     {
@@ -61,6 +69,7 @@ public sealed class RunningState : PlayerState
             return new StandingState();
         }
 
+        owner.Aim = _aimed;
         if (owner.Velocity.X.IsZero)
         {
             owner.Steering = Steering.Steered;
@@ -74,4 +83,7 @@ public sealed class RunningState : PlayerState
         owner.EndMomentum();
         return null;
     }
+
+    /// <summary>Left and right held together are read as the way ahead: the run goes on.</summary>
+    public override int ReadsBothAcross(Player owner) => Forward(owner);
 }

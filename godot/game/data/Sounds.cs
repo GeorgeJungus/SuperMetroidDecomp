@@ -13,6 +13,9 @@ public static class Sounds
     /// <summary>Stops a spin jump's sound.</summary>
     public const string SpinJumpStop = "samus_stop_spin_jump";
 
+    /// <summary>Stops the screw attack's sound.</summary>
+    public const string ScrewAttackStop = "samus_stop_screw_attack";
+
     /// <summary>A spin jump's sound taken up again as she leaves water.</summary>
     public const string SpinJumpResumed = "samus_resumed_spin_jump";
 
@@ -160,6 +163,12 @@ public static class Sounds
     /// <summary>A letter of narration appearing.</summary>
     public const string Typing = "room_typewriter";
 
+    /// <summary>A foot of her run coming down.</summary>
+    public const string Footsteps = "room_footsteps";
+
+    /// <summary>A suit becoming hers.</summary>
+    public const string SuitAcquired = "enemy_suit_acquired";
+
     /// <summary>Every one of them.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -167,7 +176,7 @@ public static class Sounds
         StoredShine, Shinespark, ShinesparkEnd, Charging, ItemSelect, GrappleFire, GrappleLatch, GrappleRelease, Xray, XrayEnd,
         CrystalFlash, EnergyRefill, Splash, SplashOut, LiquidDamage, DoorOpen, DoorClose, ShotDeflected, EnemyKilled, EnemyFrozen,
         BlockCrumble, BlockBreak, SaveStation, RefillStation, MapStation, Elevator, Earthquake, Explosion,
-        BigExplosion, MenuMove, MenuAccept, Typing, SamusStop, SpinJumpStop, EnemyStop, RoomStop, PowerBombExplosion,
-        SpeedBoosterStop, ChargingResumed, EnemyContactKill, SpinJumpResumed,
+        BigExplosion, MenuMove, MenuAccept, Typing, SamusStop, SpinJumpStop, ScrewAttackStop, EnemyStop, RoomStop, PowerBombExplosion,
+        SpeedBoosterStop, ChargingResumed, EnemyContactKill, SpinJumpResumed, Footsteps, SuitAcquired,
     ];
 }

@@ -3,22 +3,28 @@ using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
 using Engine.World;
-using Game.Data;
 using Godot;
 
 namespace Game.Enemies;
 
 /// <summary>
-/// One of the bugs a Kago lets out: it waits on the ground for a moment, jumps, a random height and usually back
-/// toward its hive, falls, and waits again. Until it has got clear of its hive, shots pass it by; after that any
-/// shot destroys it. Bombs and power bombs never touch it. Touching Samus hurts her and is the end of it.
+/// One of the bugs a Kago lets out, which is one of the enemies' shots, as the cartridge's is: it waits on the ground
+/// for a moment, jumps, a random height and usually back toward its hive, falls, and waits again. Until it has got
+/// clear of its hive Samus's shots pass it by; after that any shot of hers that comes to stand in its square of the
+/// room shoots it down: it bursts where it is, still hurting to the touch, and as the burst ends it leaves its drop
+/// and is gone, as its settings have it. Touching Samus hurts her and is the end of it.
 /// </summary>
 /// <remarks>
-/// Its timelines are "waiting", curled up before its first jump; "jump_start", whose cue "jump" launches it;
-/// "falling"; and "landed", whose cue "wait" sets it waiting again, standing as it landed.
+/// Its settings name the timeline it comes out on, curled up before its first jump, and the burst a shot makes of
+/// it. Its own data names the others: "jump_start_timeline", whose cue "jump" launches it; "falling_timeline"; and
+/// "landed_timeline", whose cue "wait" sets it waiting again, standing as it landed.
 /// </remarks>
-public partial class KagoBug : Enemy
+public partial class KagoBug : Projectile, IHasValues
 {
+    /// <inheritdoc/>
+    [Export(PropertyHint.File)]
+    public string DataFile { get; set; } = "";
+
     /// <summary>The upward speed its lowest jump starts with, in pixels.</summary>
     [Export, DataValue("jump_speed")]
     public int JumpSpeed { get; set; } = 8;
@@ -55,6 +61,18 @@ public partial class KagoBug : Enemy
     [Export, DataValue("first_sound_after")]
     public int FirstSoundAfter { get; set; } = 3;
 
+    /// <summary>The data file of the timeline it sets itself to jump on.</summary>
+    [Export, DataValue("jump_start_timeline")]
+    public string JumpStartTimeline { get; set; } = "";
+
+    /// <summary>The data file of the timeline it falls on.</summary>
+    [Export, DataValue("falling_timeline")]
+    public string FallingTimeline { get; set; } = "";
+
+    /// <summary>The data file of the timeline it lands on.</summary>
+    [Export, DataValue("landed_timeline")]
+    public string LandedTimeline { get; set; } = "";
+
     private enum Doing
     {
         Waiting,
@@ -62,6 +80,7 @@ public partial class KagoBug : Enemy
         Jumping,
         Falling,
         Landed,
+        ShotDown,
     }
 
     private Doing _doing;
@@ -70,83 +89,92 @@ public partial class KagoBug : Enemy
     private bool _clear;
     private PixelPosition _hiveAt;
 
-    /// <summary>The hive that let it out.</summary>
-    public Kago? Hive { get; set; }
-
     /// <inheritdoc/>
-    protected override void OnEnterRoom()
+    public void ReadValues(DataNode data)
     {
-        _hiveAt = Hive?.Position ?? Position;
-        // Its first wait is a few updates longer by chance, read from the number last drawn rather than a fresh one.
-        _wait = Countdown.Of(ShortestWait + Random.Last.Part(0, 3));
-        _untilSound = Countdown.Of(_wait.Remaining + FirstSoundAfter);
-        Play("waiting");
     }
 
     /// <inheritdoc/>
-    protected override void OnTouchedPlayer() => Vanish();
+    public override void _ValidateProperty(Godot.Collections.Dictionary property) => DataValues.Validate(this, property);
 
-    /// <summary>Counts one update toward its sound, which it makes as the count runs out. Only waiting, jumping and falling count.</summary>
-    private void StepSound()
-    {
-        if (_untilSound.IsOver)
-            return;
-        _untilSound = _untilSound.Stepped();
-        if (_untilSound.IsOver)
-            Sound(BugSound);
-    }
+    /// <summary>It moves itself against the blocks; its speed is what it leaves its place with.</summary>
+    protected override bool MovesItself => true;
 
-    /// <inheritdoc/>
+    /// <summary>Shots pass it by until it has got clear of its hive.</summary>
     public override bool IsHitBy(HitSide side) => _clear && base.IsHitBy(side);
 
     /// <inheritdoc/>
-    public override HitResult TakeHit(Hit hit, Collider part) =>
-        // The old game's bombs and power bombs strike none of what enemies let out, its bugs among it.
-        hit.CarriesAny([new HitKind(HitKinds.Bomb), new HitKind(HitKinds.PowerBomb)]) ? HitResult.Ignored : base.TakeHit(hit, part);
+    public override HitResult TakeHit(Hit hit, Collider part)
+    {
+        // Shot down, it moves no more: it plays its burst out where it is, as its settings have it.
+        HitResult result = base.TakeHit(hit, part);
+        if (result == HitResult.Destroyed)
+            _doing = Doing.ShotDown;
+        return result;
+    }
 
     /// <inheritdoc/>
-    protected override void OnCue(string cue)
+    protected override void OnLaunched(Room room)
     {
-        if (cue == "jump")
-            Jump();
-        else if (cue == "wait")
+        DataValues.Fill(this, room.Content);
+
+        // It comes out where its hive is. Its first wait is a few updates longer by chance, read from the number
+        // last drawn rather than a fresh one.
+        _hiveAt = Position;
+        _wait = Countdown.Of(ShortestWait + room.Session.Random.Last.Part(0, 3));
+        _untilSound = Countdown.Of(_wait.Remaining + FirstSoundAfter);
+    }
+
+    /// <inheritdoc/>
+    protected override void OnCue(Room room, string cue)
+    {
+        switch (cue)
         {
-            // It waits standing, as it landed.
-            _wait = Countdown.Of(ShortestWait + Random.Last.Part(0, 5));
-            _doing = Doing.Waiting;
+            case "jump":
+                Jump(room);
+                break;
+            case "wait":
+                // It waits standing, as it landed, a few updates longer by the number last drawn.
+                _wait = Countdown.Of(ShortestWait + room.Session.Random.Last.Part(0, 5));
+                _doing = Doing.Waiting;
+                break;
+            default:
+                throw new InvalidOperationException($"A Kago's bug does not know the cue \"{cue}\".");
         }
     }
 
     /// <inheritdoc/>
-    protected override void Behave()
+    protected override void BeforeTravel(Room room) => Behave(room);
+
+    /// <summary>Plays its turn: it waits, sets itself, jumps or falls.</summary>
+    private void Behave(Room room)
     {
-        if (Math.Abs(_hiveAt.X.Whole - Position.X.Whole) >= ClearDistance)
-            _clear = true;
         switch (_doing)
         {
             case Doing.Waiting:
-                StepSound();
+                StepSound(room);
+                CheckClear();
                 _wait = _wait.Stepped();
                 if (_wait.IsRunning)
                     return;
-                Velocity = PixelVelocity.Zero;
-                Play("jump_start", restart: true);
+                PlayTimeline(JumpStartTimeline);
                 _doing = Doing.Poised;
                 return;
 
-            case Doing.Poised or Doing.Landed:
+            case Doing.Poised or Doing.Landed or Doing.ShotDown:
                 return;
 
             case Doing.Jumping:
-                StepSound();
-                if (MoveAcrossBy(Velocity.X))
+                StepSound(room);
+                CheckClear();
+                if (MoveAgainstTerrain(room, Velocity.X, across: true))
                 {
                     Velocity = new PixelVelocity(Pixels.Zero, Pixels.FromNumber(FallStartSpeed));
                     BeginFall();
                     return;
                 }
 
-                if (MoveDownBy(Velocity.Y))
+                if (MoveAgainstTerrain(room, Velocity.Y, across: false))
                 {
                     Velocity = Velocity.WithY(Pixels.FromNumber(FallStartSpeed));
                     BeginFall();
@@ -159,17 +187,19 @@ public partial class KagoBug : Enemy
                 return;
 
             case Doing.Falling:
-                StepSound();
-                if (MoveAcrossBy(Velocity.X))
+                StepSound(room);
+                CheckClear();
+                if (MoveAgainstTerrain(room, Velocity.X, across: true))
                 {
                     Velocity = Velocity.WithX(Pixels.Zero);
                     return;
                 }
 
-                if (MoveDownBy(Velocity.Y))
+                if (MoveAgainstTerrain(room, Velocity.Y, across: false))
                 {
-                    Velocity = PixelVelocity.Zero;
-                    Play("landed", restart: true);
+                    // It keeps the speed it landed with, which is what its place is left with if it goes now; its
+                    // next jump gives it another.
+                    PlayTimeline(LandedTimeline);
                     _doing = Doing.Landed;
                     return;
                 }
@@ -182,11 +212,22 @@ public partial class KagoBug : Enemy
         }
     }
 
-    /// <summary>Launches a jump: a random height, and back toward the hive when it has strayed, else either way by chance.</summary>
-    private void Jump()
+    /// <summary>Counts one update toward its sound, which it makes as the count runs out. Only waiting, jumping and falling count.</summary>
+    private void StepSound(Room room)
     {
-        StepSound();
-        RandomDraw last = Random.Last;
+        if (_untilSound.IsOver)
+            return;
+        _untilSound = _untilSound.Stepped();
+        if (_untilSound.IsOver && BugSound.Length > 0)
+            room.Session.Sounds.Request(BugSound, channel: "enemies");
+    }
+
+    /// <summary>Launches a jump: a random height, and back toward the hive when it has strayed, else either way by chance.</summary>
+    private void Jump(Room room)
+    {
+        StepSound(room);
+        CheckClear();
+        RandomDraw last = room.Session.Random.Last;
         int up = JumpSpeed + last.Part(8, 2);
         int toHive = _hiveAt.X.Whole - Position.X.Whole;
         bool left = Math.Abs(toHive) >= HomingDistance ? toHive < 0 : last.Part(8, 1) == 1;
@@ -195,10 +236,20 @@ public partial class KagoBug : Enemy
         _doing = Doing.Jumping;
     }
 
+    /// <summary>
+    /// Lets shots land on it from now on once it is far enough across from its hive, where it is before it moves: it
+    /// looks only while it waits, jumps or falls and as it starts a jump, never while it sets itself or lands.
+    /// </summary>
+    private void CheckClear()
+    {
+        if (Math.Abs(_hiveAt.X.Whole - Position.X.Whole) >= ClearDistance)
+            _clear = true;
+    }
+
     /// <summary>Turns the jump into a fall.</summary>
     private void BeginFall()
     {
         _doing = Doing.Falling;
-        Play("falling", restart: true);
+        PlayTimeline(FallingTimeline);
     }
 }

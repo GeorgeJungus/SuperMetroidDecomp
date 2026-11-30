@@ -40,7 +40,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/pink_brinstar_hoppers.tscn"
 LeadsToExit = "ToHopperEnergyTank"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(1, 1)
@@ -54,6 +53,7 @@ RememberedAs = "hopper_energy_tank_exposed_energy_tank"
 [node name="BlueCap" parent="." instance=ExtResource("7")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToPinkBrinstarHoppers"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("8")

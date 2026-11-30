@@ -45,6 +45,7 @@ public sealed class Escape : ISessionService
     private enum Phase
     {
         Inactive,
+        Starting,
         InitialDelay,
         CountingAtCentre,
         MovingIntoPlace,
@@ -56,8 +57,18 @@ public sealed class Escape : ISessionService
     /// <summary>How many parts the white-out that follows time running out whitens the screen in.</summary>
     public const int WhiteOutParts = 9;
 
+    /// <summary>
+    /// How many updates are left of a harder spell of the escape's shaking. It is the escape's and no room's: a spell
+    /// goes on through a door into the next of the escape's rooms that shakes harder by turns, standing still through
+    /// any room between that does not, unless a room starts its shaking afresh.
+    /// </summary>
+    public int HarderShakeLeft { get; set; }
+
     private (string Room, string EntryPoint)? _leavingFor;
     private bool _leftZebes;
+
+    /// <summary>Whether the tester's assists hold the countdown from running out on this update.</summary>
+    private bool _held;
     private bool _timeUpDue;
     private int _whiteOutSteps;
 
@@ -68,8 +79,8 @@ public sealed class Escape : ISessionService
     private PixelPosition _place;
     private bool _played;
 
-    /// <summary>Whether the countdown is running or has run out.</summary>
-    public bool IsRunning => _phase is not (Phase.Inactive or Phase.Stopped);
+    /// <summary>Whether the countdown is running or has run out. One begun is not running until it starts.</summary>
+    public bool IsRunning => _phase is not (Phase.Inactive or Phase.Starting or Phase.Stopped);
 
     /// <summary>
     /// Whether its readout shows: while it runs, on the updates it plays. It does not play, or show, while Samus is
@@ -98,7 +109,10 @@ public sealed class Escape : ISessionService
     /// <summary>Where its readout is on the screen, in pixels.</summary>
     public (int X, int Y) ScreenPlace => (_place.X.Whole, _place.Y.Whole);
 
-    /// <summary>Begins the countdown from <paramref name="hundredths"/> of a second.</summary>
+    /// <summary>
+    /// Begins the countdown from <paramref name="hundredths"/> of a second. It starts on the next update of its own,
+    /// which may be this one, and its first wait is counted from the update after.
+    /// </summary>
     public void Begin(int hundredths)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hundredths);
@@ -106,7 +120,7 @@ public sealed class Escape : ISessionService
         (_played, ShowsWhileHeld) = (false, false);
         (_timeUpDue, _whiteOutSteps) = (false, 0);
         _place = PixelPosition.FromWhole(CentreX, CentreY);
-        (_phase, _wait) = (Phase.InitialDelay, InitialDelay);
+        _phase = Phase.Starting;
     }
 
     /// <summary>Samus has left Zebes: the countdown stops, and after this update the ending follows.</summary>
@@ -134,6 +148,7 @@ public sealed class Escape : ISessionService
         _leftZebes = false;
         (_timeUpDue, _whiteOutSteps) = (false, 0);
         Remaining = 0;
+        HarderShakeLeft = 0;
     }
 
     /// <inheritdoc/>
@@ -153,11 +168,17 @@ public sealed class Escape : ISessionService
         if (!_played)
             return;
         long updates = session.Clock.Updates;
+        _held = Assists.TesterAssists.Of(session).Now(session).CountdownHolds;
         switch (_phase)
         {
             case Phase.Inactive:
             case Phase.Expired:
             case Phase.Stopped:
+                break;
+
+            case Phase.Starting:
+                // Starting takes no step of the first wait.
+                (_phase, _wait) = (Phase.InitialDelay, InitialDelay);
                 break;
 
             case Phase.InitialDelay:
@@ -210,7 +231,8 @@ public sealed class Escape : ISessionService
             _leftZebes = false;
             Stop();
             GameSession session = playing.Room.Session;
-            long minutes = session.Progress.PlayUpdates / 3600;
+            // The tester's assists may give the ending a clear time of their own; the time played is not changed.
+            long minutes = Assists.TesterAssists.Of(session).Now(session).EndingMinutes ?? session.Progress.PlayUpdates / 3600;
             return new Ending
             {
                 ClearHours = (int)Math.Min(99, minutes / 60),
@@ -234,12 +256,17 @@ public sealed class Escape : ISessionService
     /// Takes one step of the white-out that follows time running out, and returns whether the screen was white
     /// already, when no step is taken and the white-out is over. Its first step leaves the screen as it was and each
     /// of the next <see cref="WhiteOutParts"/> whitens it by a part. Whatever takes play from the time up leaves
-    /// the white-out where it stood.
+    /// the white-out where it stood. When it is over is by <paramref name="count"/>, the count every fade shares.
     /// </summary>
-    public bool StepWhiteOut()
+    public bool StepWhiteOut(Compatibility.SharedFadeCount count)
     {
-        if (_whiteOutSteps > WhiteOutParts)
+        ArgumentNullException.ThrowIfNull(count);
+        if (count.TakeStep(WhiteOutParts))
+        {
+            _whiteOutSteps = WhiteOutParts + 1;
             return true;
+        }
+
         _whiteOutSteps++;
         return false;
     }
@@ -247,6 +274,8 @@ public sealed class Escape : ISessionService
     private void Count(long updates)
     {
         Remaining = Math.Max(0, Remaining - Cadence[(int)(updates % Cadence.Length)]);
+        if (_held && Remaining < Assists.TesterAssists.CountdownHeldAt)
+            Remaining = Assists.TesterAssists.CountdownHeldAt;
         if (Remaining == 0)
             (_phase, _timeUpDue) = (Phase.Expired, true);
     }

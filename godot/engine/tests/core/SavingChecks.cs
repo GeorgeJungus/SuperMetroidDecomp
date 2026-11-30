@@ -95,9 +95,12 @@ public sealed class SavingChecks
     {
         using var assets = new TempAssets();
         string file = Path.Combine(assets.Folder, "options.json");
-        Options fresh = Options.Load(file);
+        // A game's standard buttons come before the engine's for a control with no binding yet.
+        var gameStandard = new Dictionary<string, List<string>> { [GameAction.Cancel.Name] = ["key:Q"] };
+        Options fresh = Options.Load(file, gameStandard);
         Expect.Equal("english", fresh.Language);
         Expect.True(fresh.Bindings[GameAction.Jump.Name].SequenceEqual(["key:X", "pad:0"]));
+        Expect.True(fresh.Bindings[GameAction.Cancel.Name].SequenceEqual(["key:Q"]));
         Expect.False(fresh.IsOn("anything"));
 
         fresh.Language = "japanese";
@@ -105,7 +108,7 @@ public sealed class SavingChecks
         fresh.Bindings[GameAction.Jump.Name] = ["key:Space"];
         fresh.Bindings.Remove(GameAction.Attack.Name);
         fresh.Save(file);
-        Options read = Options.Load(file);
+        Options read = Options.Load(file, gameStandard);
 
         Expect.Equal("japanese", read.Language);
         Expect.True(read.IsOn("icon cancel"));
@@ -126,7 +129,7 @@ public sealed class SavingChecks
         Expect.Equal(JoyButton.Y, ((InputEventJoypadButton)events[1]).ButtonIndex);
 
         options.Bindings["check jump"] = ["key:A"];
-        options.ApplyBindings([]);
+        options.ApplyBindings([new GameAction("check jump")]);
         Expect.Equal(1, InputMap.ActionGetEvents("check jump").Count);
         InputMap.EraseAction("check jump");
         InputMap.EraseAction("check unbound");
@@ -135,8 +138,8 @@ public sealed class SavingChecks
     [Check]
     public void ABindingThatCannotBeReadSaysSo()
     {
-        Expect.Throws<InvalidDataException>(() => new Options { Bindings = { ["check bad"] = ["key:NoSuchKeyAtAll"] } }.ApplyBindings([]));
-        Expect.Throws<InvalidDataException>(() => new Options { Bindings = { ["check bad"] = ["mouse:1"] } }.ApplyBindings([]));
+        Expect.Throws<InvalidDataException>(() => new Options { Bindings = { ["check bad"] = ["key:NoSuchKeyAtAll"] } }.ApplyBindings([new GameAction("check bad")]));
+        Expect.Throws<InvalidDataException>(() => new Options { Bindings = { ["check bad"] = ["mouse:1"] } }.ApplyBindings([new GameAction("check bad")]));
         InputMap.EraseAction("check bad");
     }
 

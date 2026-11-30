@@ -5,12 +5,18 @@ namespace Engine.Actors;
 /// <summary>
 /// Turning around on the ground, standing or crouched. The player faces the new way from the start and goes on moving
 /// the old way, reversing, by the turn's own move values; each update of the turn ends their momentum. When its time
-/// is up they stand, or crouch as they were, unless the turn was given something else to lead to.
+/// is up they stand, or crouch as they were, unless the turn was given something else to lead to. A crouched turn made
+/// aiming anywhere but level moves up and down as a turn in the air does (<see cref="AirTurningState.MoveDown"/>):
+/// gravity builds on the player's speed down through it, and the ground stops the move but not the speed, which stays
+/// with them until something sets it afresh.
 /// </summary>
 public sealed class TurningState : PlayerState
 {
-    /// <summary>The updates left before the turn is done.</summary>
-    private Countdown _left;
+    /// <summary>A throw that goes on carrying the player in this state carries them by the move values the state itself steers by.</summary>
+    public override string? MovesWhenThrown => TurningMoves;
+
+    /// <summary>What is left of the turn, counted by its pictures.</summary>
+    private PictureCount _left;
 
     /// <summary>A turn on the ground.</summary>
     /// <param name="crouched">Whether the player turns crouched, and stays so.</param>
@@ -39,7 +45,7 @@ public sealed class TurningState : PlayerState
     public override void Enter(Player owner)
     {
         owner.TurnAround();
-        _left = Countdown.Of(owner.InMedium("turn_updates", owner.TurnUpdates));
+        _left = PictureCount.Begin(owner, owner.TurnPictures);
     }
 
     /// <summary>
@@ -63,9 +69,12 @@ public sealed class TurningState : PlayerState
         owner.StepDash(building: false);
         owner.Steer(owner.Moves(TurningMoves));
         owner.MoveAcross();
-        owner.PressToGround();
+        if (Crouched && owner.Aim != Aim.Forward)
+            AirTurningState.MoveDown(owner);
+        else
+            owner.PressToGround();
         owner.LoseMomentum();
-        _left = _left.Stepped();
+        _left = _left.Stepped(owner);
         return null;
     }
 
@@ -88,4 +97,7 @@ public sealed class TurningState : PlayerState
         owner.EndMomentum();
         return null;
     }
+
+    /// <summary>Left and right held together are read as the way turned to, which the player now faces: the turn is kept.</summary>
+    public override int ReadsBothAcross(Player owner) => Forward(owner);
 }

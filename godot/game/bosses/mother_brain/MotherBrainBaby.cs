@@ -23,6 +23,9 @@ namespace Game.Enemies;
 /// </remarks>
 public partial class MotherBrainBaby : Enemy
 {
+    /// <summary>A plasma beam stops on it, as the cartridge's does: it is one of the few a beam does not pass through.</summary>
+    public override bool Stops(Hit hit) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
+
     /// <summary>Its cry.</summary>
     [Export, DataValue("cry_sound")]
     public string CrySound { get; set; } = "";
@@ -123,7 +126,6 @@ public partial class MotherBrainBaby : Enemy
     private static readonly PixelOffset OnSamus = PixelOffset.FromWhole(0, -20);
     private static readonly Pixels Gentle = Pixels.FromNumber(1 / 16.0);
     private static readonly Pixels Hard = Pixels.FromWhole(4);
-    private static readonly Pursuit Flight = new();
 
     /// <summary>How far it reaches from its middle, across and down.</summary>
     private const int Reach = 36;
@@ -142,7 +144,7 @@ public partial class MotherBrainBaby : Enemy
     private int _fadeWait;
     private int _blastWait;
     private int _nextBlast;
-    private int _lightsWait;
+    private int _lightsShown;
     private SamusGlow _samusGlow;
     private int _glowPart;
     private Color _tint = Colors.White;
@@ -181,11 +183,20 @@ public partial class MotherBrainBaby : Enemy
         // It does Samus no harm.
     }
 
+    /// <summary>
+    /// Puts it at the whole pixels of <paramref name="at"/>, keeping the parts of a pixel it had, as the cartridge places
+    /// it where it holds on: on her head, on Samus, and where it was struck. The parts it kept tell once it flies again.
+    /// </summary>
+    private void PlaceAt(PixelPosition at) => Position = new PixelPosition(Position.X.WithWhole(at.X.Whole), Position.Y.WithWhole(at.Y.Whole));
+
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
         AlwaysActive = true;
-        Position = PixelPosition.FromWhole(ArrivalPlace.X, ArrivalPlace.Y);
+        // It takes the first free enemy place, which is given only its whole pixels: the part of a pixel down that the
+        // last pipe of her fall left there is its own as it arrives, and decides the update it reaches her brain on.
+        Position = new PixelPosition(
+            Pixels.FromWhole(ArrivalPlace.X), Pixels.FromParts(ArrivalPlace.Y, _mother?.PartOfAPixelLeftInFirstPlace ?? 0));
         Velocity = PixelVelocity.Zero;
         _health = ShieldingHealth;
         (_phase, _timer) = (Phase.DashOntoScreen, 249);
@@ -268,20 +279,20 @@ public partial class MotherBrainBaby : Enemy
                 if (!CloseOn(head + OnHerHead, Pixels.FromWhole(2)))
                     return false;
                 Velocity = PixelVelocity.Zero;
-                Position = head + OnHerHead;
+                PlaceAt(head + OnHerHead);
                 Play("draining_mother_brain", restart: true);
                 _phase = Phase.WaitForCorpse;
                 mother.BeDrainedByBaby();
                 return false;
 
             case Phase.WaitForCorpse:
-                Position = head + shake + OnHerHead;
+                PlaceAt(head + shake + OnHerHead);
                 if (mother.IsDrainedLifeless)
                     (_phase, _timer) = (Phase.StopDraining, 65);
                 return false;
 
             case Phase.StopDraining:
-                Position = head + OnHerHead;
+                PlaceAt(head + OnHerHead);
                 if (--_timer > 0)
                     return false;
                 Play("idle_pulse", restart: true);
@@ -322,7 +333,7 @@ public partial class MotherBrainBaby : Enemy
                 return false;
 
             case Phase.HealSamus:
-                Position = samus.Position + shake + OnSamus;
+                PlaceAt(samus.Position + shake + OnSamus);
                 Inventory inventory = samus.Inventory;
                 if (inventory.Amount(Inventory.Energy) >= 81 && Room.Session.EnemyPasses % 8 == 0 && HealSound.Length > 0)
                     Room.Session.Sounds.Request(HealSound, channel: "pickups", priority: SoundPriority.Low);
@@ -337,7 +348,7 @@ public partial class MotherBrainBaby : Enemy
                 if (_ringShake > 0)
                 {
                     PixelOffset jolt = ShakeOffsets[_ringShake / 2 % 4];
-                    Position = samus.Position + jolt + jolt + OnSamus;
+                    PlaceAt(samus.Position + jolt + jolt + OnSamus);
                 }
 
                 if (_health != 0)
@@ -391,16 +402,16 @@ public partial class MotherBrainBaby : Enemy
                 (_phase, _timer) = (Phase.TakeFinalBlow, 17);
                 _struckAt = Position;
                 Sound(DeathSound);
-                mother.TellRoom("lights_out");
+                mother.PutLightsOut();
                 Room.Session.Sounds.RequestMusic("");
                 return true;
 
             case Phase.TakeFinalBlow:
                 Velocity = Velocity.WithY(Velocity.Y - Pixels.FromNumber(1 / 256.0));
-                Position = _struckAt + shake;
+                PlaceAt(_struckAt + shake);
                 if (--_timer > 0)
                     return false;
-                Position = _struckAt;
+                PlaceAt(_struckAt);
                 (_phase, _timer) = (Phase.PlaySamusTheme, 57);
                 return true;
 
@@ -455,19 +466,24 @@ public partial class MotherBrainBaby : Enemy
             case Phase.LetSamusGlow:
                 if (--_timer > 0)
                     return false;
-                mother.TellRoom("lights_back");
-                (_phase, _lightsWait) = (Phase.LightsReturn, 7);
+                (_phase, _lightsShown) = (Phase.LightsReturn, 0);
                 return true;
 
             case Phase.LightsReturn:
-                if (--_lightsWait > 0)
+                // Each update shows the next step of the lights' coming back, the first on the update the glow's wait
+                // ran out; the update after the last ends the scene.
+                if (_lightsShown < mother.LightsBackSteps)
+                {
+                    mother.ShowLightsBack(_lightsShown++);
                     return false;
+                }
+
                 mother.BeginThirdPhase();
-                // Samus stops glowing, gets to her feet, and has the hyper beam.
+                // Samus stops glowing, is released and gets to her feet, and has the hyper beam.
                 if (samus.State is DrainedState drained)
                 {
                     drained.Glows = false;
-                    drained.Put(DrainedState.Pose.GettingUp);
+                    drained.Put(DrainedState.Pose.Released);
                 }
 
                 DrainedState.GiveHyperBeam(samus);
@@ -541,7 +557,7 @@ public partial class MotherBrainBaby : Enemy
 
     /// <summary>Draws it toward a place.</summary>
     private void FlyToward(PixelPosition target, int divisor, Pixels wrongWayKick) =>
-        Velocity = Flight.Toward(Position, Velocity, target, divisor, wrongWayKick, Room.Session.Camera.View);
+        Velocity = GradualFlight.Toward(Position, Velocity, target, divisor, wrongWayKick, Room.Session.Camera.View);
 
     /// <summary>Whether it is over a place, give or take <paramref name="reach"/> pixels beyond its own.</summary>
     private bool IsAt(PixelPosition place, int reach) =>
@@ -620,10 +636,14 @@ public partial class MotherBrainBaby : Enemy
     /// <summary>A distance from a count of 256ths of a pixel.</summary>
     private static Pixels From256ths(int count) => Pixels.FromParts(count >> 8, (count & 255) * 256);
 
-    /// <summary>Leaves an effect, if it is named.</summary>
+    /// <summary>
+    /// Leaves an effect, if it is named: its dust and its blasts, each one of the enemies' shots on the cartridge, which
+    /// holds one of the room's places while it plays and is not made with none free. It is gone on an update of its own
+    /// that finds it outside the view, as the cartridge's dust and blasts are.
+    /// </summary>
     private void Leave(string effect, PixelPosition at)
     {
         if (effect.Length > 0)
-            LeaveEffect(effect, at);
+            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), at, holdsPlace: true, staysWithin: Compatibility.EnemyView.Extent));
     }
 }

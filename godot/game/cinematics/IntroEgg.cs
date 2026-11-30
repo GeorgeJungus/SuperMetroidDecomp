@@ -15,8 +15,8 @@ namespace Game.Cinematics;
 /// <remarks>
 /// Its data names the timelines of its two visuals, "Egg" and "Baby": "intact", "hatching" (which gives the cues
 /// "burst" and "next_page") and "baby"; the six pictures of its "shell" pieces and where a piece's picture lies from
-/// the piece's place ("shell_offset"); how many updates a piece of shell's curve covers ("shell_curve_updates") and how
-/// far a piece still falling past it falls on each update after it ("shell_fall_past_curve"); its effects "slime" (which loops)
+/// the piece's place ("shell_offset"); how many updates a piece of shell's curve covers ("shell_curve_updates"), after
+/// which a piece still in the air is gone; its effects "slime" (which loops)
 /// and "slime_splash" by the data files of their timelines; and its "hatch_sound" and "cry_sound".
 /// </remarks>
 public partial class IntroEgg : RoomObject
@@ -69,11 +69,13 @@ public partial class IntroEgg : RoomObject
     /// <summary>The drops of slime: how far across each flies each update, and whether it is thrown high.</summary>
     private static readonly (double Drift, bool High)[] SlimeDrops = [(-1, true), (-0.5, false), (1, true), (0.5, false)];
 
-    /// <summary>How many updates a piece of shell's curve covers, after which it falls by the steps its data gives.</summary>
+    /// <summary>
+    /// How many updates a piece of shell's curve covers. A piece still in the air after them is gone: the cartridge
+    /// reads past its curve there and throws the piece thousands of pixels off the screen, never to be seen again.
+    /// </summary>
     private int _shellCurveUpdates;
 
     private readonly List<string> _shellPictures = [];
-    private readonly List<Pixels> _shellFallPastCurve = [];
     private (int X, int Y) _shellOffset;
     private readonly List<(Effect Thing, double Drift, bool High, int Age, bool IsSlime)> _thrown = [];
     private TimelineSet _timelines = TimelineSet.None;
@@ -91,7 +93,10 @@ public partial class IntroEgg : RoomObject
     /// <summary>Whether its remains have lain long enough that the page should turn.</summary>
     public bool WantsNextPage { get; private set; }
 
-    /// <summary>Whether the larva is, this update, on the near side of Samus.</summary>
+    /// <summary>
+    /// Whether the larva is, this update, on the near side of Samus: it is until it dances, and then while it moves
+    /// left; moving right, she is shown over it.
+    /// </summary>
     public bool BabyIsInFront { get; private set; }
 
     /// <inheritdoc/>
@@ -105,20 +110,18 @@ public partial class IntroEgg : RoomObject
             throw data.Problem($"must name {ShellPieces.Length} pieces of shell");
         _shellOffset = (data.Get("shell_offset").Int("x"), data.Get("shell_offset").Int("y"));
         _shellCurveUpdates = data.Int("shell_curve_updates");
-        _shellFallPastCurve.Clear();
-        _shellFallPastCurve.AddRange(data.List("shell_fall_past_curve").Select(step => step.AsPixels()));
     }
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
-        (_hatching, _burst, _shedSlime, WantsNextPage, BabyIsInFront) = (false, false, false, false, false);
+        (_hatching, _burst, _shedSlime, WantsNextPage, BabyIsInFront) = (false, false, false, false, true);
         (_baby, _babyAt, _babySpeed) = (Baby.WaitingForHatch, Position, PixelVelocity.Zero);
         _thrown.Clear();
         _egg = new TimelinePlayer(_timelines.Get("intact"));
         _babyLook = new TimelinePlayer(_timelines.Get("baby"));
-        Visual("Egg").Show(_egg.Current);
-        Visual("Baby").Show(_babyLook.Current);
+        Visual("Egg").Show(_egg.Shown);
+        Visual("Baby").Show(_babyLook.Shown);
     }
 
     /// <inheritdoc/>
@@ -147,12 +150,12 @@ public partial class IntroEgg : RoomObject
             }
         }
 
-        Visual("Egg").Show(egg.Current);
+        Visual("Egg").Show(egg.Shown);
         StepBaby(samus);
         StepThrown();
     }
 
-    /// <summary>Takes the egg and the larva out of the room, once the page has turned.</summary>
+    /// <summary>Takes the egg and the larva out of the room, as the crossfade back to the page nears its end.</summary>
     public void Leave()
     {
         foreach ((Effect thing, _, _, _, _) in _thrown)
@@ -223,7 +226,7 @@ public partial class IntroEgg : RoomObject
                     Cry();
                 _babySpeed = new PixelVelocity(
                     Toward(_babyAt.X.Whole, samus.Position.X.Whole, _babySpeed.X, MostAcross), _babySpeed.Y);
-                BabyIsInFront = !_babySpeed.X.IsNegative;
+                BabyIsInFront = _babySpeed.X.IsNegative;
                 _babyAt = new PixelPosition(_babyAt.X + _babySpeed.X, _babyAt.Y);
                 _babySpeed = _babySpeed.WithY(Toward(_babyAt.Y.Whole, samus.Position.Y.Whole - DanceAboveSamus, _babySpeed.Y, MostDown));
                 _babyAt = new PixelPosition(_babyAt.X, _babyAt.Y + _babySpeed.Y);
@@ -236,10 +239,10 @@ public partial class IntroEgg : RoomObject
         TimelinePlayer look = _babyLook ?? throw new InvalidOperationException("The egg is not in a room.");
         look.Step();
         ActorVisual baby = Visual("Baby");
-        baby.Show(look.Current);
-        PixelOffset from = _babyAt - Position;
-        baby.Position = new Vector2(from.X.ToDisplay(), from.Y.ToDisplay());
-        baby.ZIndex = BabyIsInFront ? 1 : -1;
+        baby.Show(look.Shown);
+        // It is shown at its own whole pixel, as the egg is at its.
+        baby.Position = new Vector2(_babyAt.X.Whole - Position.X.Whole, _babyAt.Y.Whole - Position.Y.Whole);
+        baby.ZIndex = BabyIsInFront ? 1 : RoomDepth.BehindThings;
     }
 
     /// <summary>The speed that takes something a step nearer a place, never past its limit either way.</summary>
@@ -256,10 +259,16 @@ public partial class IntroEgg : RoomObject
         for (int index = _thrown.Count - 1; index >= 0; index--)
         {
             (Effect thing, double drift, bool high, int age, bool isSlime) = _thrown[index];
+            if (!isSlime && age >= _shellCurveUpdates)
+            {
+                // A piece of shell still in the air as its curve ends is gone.
+                Room.Remove(thing);
+                _thrown.RemoveAt(index);
+                continue;
+            }
+
             double[] rise = high ? HighThrow : LowThrow;
-            Pixels down = age < rise.Length ? Pixels.FromNumber(rise[age])
-                : !isSlime && age >= _shellCurveUpdates ? ShellStepPastCurve(age - _shellCurveUpdates)
-                : Pixels.FromNumber(0.125 * (age - rise.Length));
+            Pixels down = age < rise.Length ? Pixels.FromNumber(rise[age]) : Pixels.FromNumber(0.125 * (age - rise.Length));
             thing.Position += new PixelOffset(Pixels.FromNumber(drift), down);
             if (thing.Position.Y.Whole < LandingY)
             {
@@ -273,15 +282,6 @@ public partial class IntroEgg : RoomObject
             _thrown.RemoveAt(index);
         }
     }
-
-    /// <summary>
-    /// How far a piece of shell falls on an update past the end of its curve: the cartridge reads its steps from the
-    /// data after the curve, which its data file gives.
-    /// </summary>
-    private Pixels ShellStepPastCurve(int updatesPastCurve) =>
-        updatesPastCurve < _shellFallPastCurve.Count
-            ? _shellFallPastCurve[updatesPastCurve]
-            : throw new InvalidOperationException($"A piece of shell is still falling {updatesPastCurve + 1} updates past its curve, which its data gives only {_shellFallPastCurve.Count} steps for.");
 
     private void Cry()
     {

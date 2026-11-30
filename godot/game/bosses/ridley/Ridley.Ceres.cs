@@ -17,11 +17,11 @@ namespace Game.Enemies;
 /// </summary>
 /// <remarks>
 /// As well as what both fights share it plays "ceres_lunge_left", "ceres_lunge_right", "retrieve_baby_left",
-/// "retrieve_baby_right", "fireballing_end_left" and "fireballing_end_right". Its visual "Baby" is the capsule, which
+/// "retrieve_baby_right", "fireballing_end_left" and "fireballing_end_right". Its visual "Baby" is the capsule,
+/// the first of its visuals and so drawn behind all the rest of it: while it is unseen the capsule shows alone, and
+/// once it has faded in it holds the capsule in front of itself no more than its claws do. The capsule
 /// plays "baby_idle" and "baby_expressive"; their cue "reacts" livens it when it is falling, and "cries" has it cry
-/// or, as often as not when it is still, settle. Its data's "retreat_colours" is the change of colours its going
-/// gives the chamber's own pictures, which stays for as long as the room is there; under its "colours", "own" is
-/// the change of its own pictures' colours it shows once it has shown itself. Its "health_bands" each give the
+/// or, as often as not when it is still, settle. Under its data's "colours", "own" is the change of its own pictures' colours it shows once it has shown itself. Its "health_bands" each give the
 /// fewest "hits" in a band and the "colours" it shows from then on, while it fights, in place of its own.
 /// </remarks>
 public partial class Ridley
@@ -49,9 +49,6 @@ public partial class Ridley
     /// <summary>How many updates each hit makes it flash.</summary>
     [Export, DataValue("hit_flash_updates")]
     public int HitFlashUpdates { get; set; } = 13;
-
-    /// <summary>The colours its going gives the chamber.</summary>
-    private ColourChange _retreatColours = ColourChange.None;
 
     /// <summary>Its own colours, once it has shown itself.</summary>
     private ColourChange _ownColours = ColourChange.None;
@@ -89,6 +86,7 @@ public partial class Ridley
         RetrieveBaby,
         Retreat,
         RetreatDelay,
+        HandingOver,
         Gone,
     }
 
@@ -120,8 +118,10 @@ public partial class Ridley
     /// <summary>What a hit does to it aboard Ceres.</summary>
     private HitResult CeresTakeHit(Hit hit, Collider part)
     {
-        if (part.Name == "TailTip" || part.Name == "TailJoint")
-            return base.TakeHit(hit, part);
+        // Aboard Ceres his tail stops nothing: the cartridge resolves the tail's armour against her shots only in
+        // Norfair, so here a shot passes the tail and may go on to strike him.
+        if (IsTailArmour(part))
+            return HitResult.Ignored;
         // Nothing harms it here; each hit only counts toward driving it off.
         FlashFor(HitFlashUpdates);
         _hits++;
@@ -178,7 +178,7 @@ public partial class Ridley
         // Flying hard into the left wall shakes the room.
         Pixels fastest = Velocity.X.Abs() > Velocity.Y.Abs() ? Velocity.X.Abs() : Velocity.Y.Abs();
         if (proposed.X.Whole < FlightBounds.Position.X && fastest >= Pixels.FromNumber(2.5))
-            Room.Shake(3, 12);
+            Room.Shake(3, 12, ShakeWay.Across, ShakeReach.BackdropsAndThings);
     }
 
     /// <summary>One update of it aboard Ceres.</summary>
@@ -371,10 +371,12 @@ public partial class Ridley
                     break;
                 Velocity = PixelVelocity.Zero;
                 Tail.Action = RidleyTail.Doing.None;
-                _ceresPhase = CeresPhase.Gone;
+                _ceresPhase = CeresPhase.HandingOver;
+                break;
 
-                // The chamber takes its colours on this update; its own it keeps.
-                Room.Recolour("RidleyRetreat", _retreatColours);
+            case CeresPhase.HandingOver:
+                // The update after its delay ends it is gone, and says so: what it tells begins on this update.
+                _ceresPhase = CeresPhase.Gone;
                 foreach (NodePath path in ToldWhenGone)
                     (GetNode(path) as ITriggerTarget ?? throw new InvalidOperationException($"Ridley is to tell \"{path}\" that it has gone, but that is nothing that can be told.")).Triggered(GoneMessage);
                 Vanish();
@@ -472,6 +474,6 @@ public partial class Ridley
             return;
         PixelOffset from = _babyPosition - Position;
         visual.Position = new Vector2(from.X.Whole, from.Y.Whole);
-        visual.Show(_babyTimeline.Current);
+        visual.Show(_babyTimeline.Shown);
     }
 }

@@ -86,6 +86,10 @@ public sealed partial class EngineAssetWriter
         timelines["stars"] = CeresTimeline(CeresFlightActorDefinitions.FrontStars.Animation, CeresFlightActorDefinitions.FrontStars.Colouring, SpriteSheetId.CeresFlightSprites, folder + "/stars");
         places["stars"] = At(CeresFlightActorDefinitions.FrontStarsStart.X, CeresFlightActorDefinitions.FrontStarsStart.Y);
         var rearView = new JsonArray();
+
+        // What the station's navigation lights are shown on: each thing seen from behind that is drawn in a colouring
+        // the lights animate, with the sheet its pictures are cut from.
+        var litPlaces = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (CeresRearViewActorRole role in CeresFlightActorDefinitions.RearViewSpawnOrder)
         {
             string name = Named(role);
@@ -94,7 +98,13 @@ public sealed partial class EngineAssetWriter
             places[name] = At(artwork.CeresFlight.Actors[role].X, artwork.CeresFlight.Actors[role].Y);
             if (seen.InitialVelocity != default)
                 throw new InvalidDataException($"The {role} seen from behind the gunship starts with a speed, which the Godot game does not give it.");
-            rearView.Add(new JsonObject { ["name"] = name, ["drift"] = EngineNames.Number(seen.HorizontalDelta), ["loops"] = seen.DriftsRoundLoop });
+            bool hasLights = CeresFlightSceneDefinitions.LitColours.ContainsKey(seen.Colouring);
+            if (hasLights)
+                litPlaces[$"{folder}/{name}"] = [EngineSheets.SheetOf(SpriteSheetId.CeresFlightSprites)];
+            rearView.Add(new JsonObject
+            {
+                ["name"] = name, ["drift"] = EngineNames.Number(seen.HorizontalDelta), ["loops"] = seen.DriftsRoundLoop, ["lit"] = hasLights,
+            });
         }
 
         places["caption"] = At(SpaceColonyCaption.Left(0), SpaceColonyCaptionDefinitions.Top);
@@ -141,6 +151,15 @@ public sealed partial class EngineAssetWriter
         // Typed letters glow and settle; the font is the colour they settle to.
         _sheets.WriteFont(_tree, folder + "/narration_font.json", SpriteSheetId.IntroNarrationPictures, NarrationGlyphs(), null, IntroShades.Glow(IntroTextGlowStep.All[^1]).Key);
 
+        // The colourings a letter glows through before it settles, brightest first, each its own font.
+        var glowFonts = new JsonArray();
+        foreach (IntroTextGlowStep step in IntroTextGlowStep.All.SkipLast(1))
+        {
+            string glowFont = $"{folder}/narration_font_glow_{step.Step}.json";
+            _sheets.WriteFont(_tree, glowFont, SpriteSheetId.IntroNarrationPictures, NarrationGlyphs(), null, IntroShades.Glow(step).Key);
+            glowFonts.Add(glowFont);
+        }
+
         _tree.WriteData("cinematics/demos/intro_mother_brain.json", Flashback(
             DemoInputRecordings.Of(DemoSignallingRecordingId.IntroMotherBrainFlashback).Recording, IntroMotherBrainRoomScene));
         _tree.WriteData("cinematics/demos/intro_discovery_run.json", Flashback(DemoInputRecordings.Of(DemoInputRecordingId.IntroBabyDiscoveryRunningLeft), IntroDiscoveryRoomScene));
@@ -157,6 +176,13 @@ public sealed partial class EngineAssetWriter
             ["typing_sound"] = EngineNames.Sound(IntroCinematicDefinitions.Sounds.Typewriter),
             ["pages"] = pages,
             ["subtitled_languages"] = new JsonArray(Languages[1]),
+            ["glow_fonts"] = glowFonts,
+            // How long a letter shows each colouring of its glow: the old game's five updates, which is also how
+            // long it takes to type the next.
+            ["glow_step_updates"] = 5,
+            // The flashbacks are seen through one grading of the view: every colour goes to the nearest in
+            // brightness of these, which are black and the colours the opening shows Samus's suit in.
+            ["flashback_ramp"] = FlashbackRamp(),
             ["mother_brain_demo"] = "cinematics/demos/intro_mother_brain.json",
             ["discovery_run_demo"] = "cinematics/demos/intro_discovery_run.json",
             ["discovery_look_demo"] = "cinematics/demos/intro_discovery_look.json",
@@ -164,8 +190,16 @@ public sealed partial class EngineAssetWriter
             ["examination_picture"] = Whole(SpriteSheetId.IntroScenePictures, IntroScenePictures.Page(IntroScenePage.ScientistExamination), "examination"),
             ["flight_backdrop"] = Colour(artwork.CeresFlight.Backdrop),
             ["front_floor"] = Whole(SpriteSheetId.CeresFloor, CeresFloors.FrameName(CeresFloorShot.FlightFront), "front_floor"),
-            ["rear_floor"] = Whole(SpriteSheetId.CeresFloor, CeresFloors.FrameName(CeresFloorShot.FlightRear), "rear_floor"),
+            ["rear_floor"] = _sheets.WriteSpriteWithRegions(_tree, SpriteSheetId.CeresFloor, CeresFloors.FrameName(CeresFloorShot.FlightRear), $"{folder}/rear_floor.png"),
             ["rear_view"] = rearView,
+            // The gunship's engine flickers on its picture from behind, and the station's lights blink on its sprite,
+            // from the update the view from behind is set up: the old game's two changes of colours, step for step.
+            ["engine_flicker"] = ColourSteps(CeresFlightSceneDefinitions.GunshipEngineFlicker, shade => ShadeChange(
+                shade, SpriteFamily, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+                {
+                    [$"{folder}/rear_floor.png"] = [EngineSheets.SheetOf(SpriteSheetId.CeresFloor)],
+                })),
+            ["navigation_lights"] = ColourSteps(CeresFlightSceneDefinitions.NavigationLights, shade => ShadeChange(shade, SpriteFamily, litPlaces)),
             ["caption"] = Words("intro_space_colony", colony),
             ["caption_font"] = folder + "/caption_font.json",
             ["caption_second_picture"] = Whole(SpriteSheetId.CeresCinematicPictures, CeresCinematicPictures.JapaneseCaption, "caption_second"),
@@ -179,9 +213,41 @@ public sealed partial class EngineAssetWriter
         WriteIntroRoom(
             "cinematics/intro_mother_brain_room.json", IntroScenePage.MotherBrainRoom, IntroMotherBrainCollisionDefinitions.Columns,
             IntroMotherBrainCollisionDefinitions.RoomRows, IntroMotherBrainCollision.CreateCollision());
+
+        // The lights behind the fight, shown on that room's pictures: the colours each of their frames changes on the
+        // sheet the room's picture was cut from.
+        var lit = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["cinematics/intro_mother_brain_room"] = [SpriteSheetDefinitions.FileNames[SpriteSheetId.IntroScenePictures]],
+        };
+        _tree.WriteData("cinematics/intro_mother_brain_room_lights.json",
+            ColourSteps(IntroCinematicDefinitions.FightLights, shade => ShadeChange(shade, SpriteFamily, lit)));
         WriteIntroRoom(
             "cinematics/intro_discovery_room.json", IntroScenePage.BabyDiscoveryRoom, IntroBabyDiscoveryCollisionDefinitions.Columns,
             IntroBabyDiscoveryCollisionDefinitions.RoomRows, IntroBabyDiscoveryCollision.CreateCollision());
+    }
+
+    /// <summary>
+    /// The colours a flashback's view is graded to, darkest first: black, and each colour the opening's colouring of
+    /// Samus's suit shows on her body's pictures.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The opening's colouring changes nothing of her body's pictures.</exception>
+    private JsonArray FlashbackRamp()
+    {
+        static int Brightness(string colour)
+        {
+            int rgb = int.Parse(colour, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+            return (299 * ((rgb >> 16) & 0xFF)) + (587 * ((rgb >> 8) & 0xFF)) + (114 * (rgb & 0xFF));
+        }
+
+        JsonObject suit = ShadeChange(SuperMetroid.Core.Samus.Colours.SamusShades.IntroSuit.Key, SpriteFamily, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            [SamusBodyPlace] = [SamusBodySheet],
+        });
+        if (suit[SamusBodyPlace] is not JsonObject body || body.Count == 0)
+            throw new InvalidDataException("The opening's colouring of Samus's suit changes nothing of her body's pictures.");
+        string[] colours = [.. body.Select(swap => swap.Value!.GetValue<string>()).Append("000000").Distinct(StringComparer.Ordinal).OrderBy(Brightness)];
+        return new JsonArray([.. colours.Select(colour => (JsonNode)colour)]);
     }
 
     /// <summary>
@@ -248,13 +314,6 @@ public sealed partial class EngineAssetWriter
         foreach (IntroEggShellFragment fragment in IntroEggEffectDefinitions.ShellFragments)
             pieces.Add(shell.Of(CinematicSpriteSheet.FrameName(CinematicSpriteFamily.IntroEggEffect, ShellPose(fragment))));
 
-        // The two pieces of shell that start highest fall past their curve, by steps the cartridge reads from the data
-        // after it.
-        SuperMetroid.Core.Compatibility.ShellFragmentFallPastCurve pastCurve = _installation.LoadBossAndIntroOverreads().ShellFragmentFallPastCurve;
-        var fallPastCurve = new JsonArray();
-        for (int step = 0; step < pastCurve.Updates; step++)
-            fallPastCurve.Add(EngineNames.Number(pastCurve.Step(step)));
-
         string slime = folder + "/slime.json", splash = folder + "/slime_splash.json";
         _tree.WriteData(slime, SpriteTimeline(
             IntroEggEffectAnimations.Effects.Segments, IntroEggEffectAnimations.Effects.StartingWith(IntroEggEffectAnimation.SlimeDrop), SpriteSheetId.IntroSprites,
@@ -271,7 +330,6 @@ public sealed partial class EngineAssetWriter
             .Group("shell", pieces)
             .Group("shell_offset", At(shell.OffsetX, shell.OffsetY))
             .Group("shell_curve_updates", IntroEggMotionDefinitions.FragmentCurveFrames)
-            .Group("shell_fall_past_curve", fallPastCurve)
             .Timeline("intact", Discovery(IntroBabyAnimation.Egg, "intact"))
             .Timeline("hatching", Discovery(IntroBabyAnimation.EggHatching, "hatching"))
             .Timeline("baby", Discovery(IntroBabyAnimation.ConfusedBaby, "baby"))

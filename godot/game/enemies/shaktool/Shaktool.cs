@@ -3,6 +3,7 @@ using Engine.Actors.Components;
 using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
+using Engine.World;
 using Game.Compatibility;
 using Game.Data;
 using Godot;
@@ -12,9 +13,10 @@ namespace Game.Enemies;
 /// <summary>
 /// Shaktool: a digging machine, a chain of seven parts with a saw at each end and its head in the middle. One saw
 /// stays put while the rest of the chain curls round it and straightens out ahead; when the far saw meets a wall the
-/// chain pauses, each part nodding in its turn, and either turns end for end or curls back the other way. Its saws
-/// cut through what they are made to cut, and so it digs its way along. Every part can be shot and has health of its
-/// own; the first part destroyed takes the whole machine with it.
+/// chain pauses, each part nodding in its turn, and either turns end for end or curls back the other way. Its far saw
+/// cuts through what it is made to cut as it moves, and so it digs its way along. Only its saws can be shot, each with
+/// health of its own: its arms and its head take no notice of Samus or her shots, as the cartridge's do. The first saw
+/// destroyed takes the whole machine with it.
 /// </summary>
 /// <remarks>
 /// <code>
@@ -28,8 +30,8 @@ namespace Game.Enemies;
 /// chain moving again. "orbit" is how far across a part sits from the one before it at each of the 256 angle steps,
 /// straight up at nothing and turning clockwise; how far down is the same a quarter turn behind. Its head plays
 /// "head_up", "head_up_right" and so on round the eight ways it can point. The visuals named "Part1" through "Part7"
-/// are its parts in order, the hurtboxes "Hurtbox1" through "Hurtbox7" what a shot lands on, and the hitboxes "Saw1"
-/// and "Saw2" its saws.
+/// are its parts in order, the hurtboxes "Hurtbox1" and "Hurtbox7" what a shot lands on, its first part and its last,
+/// and the hitboxes "Saw1" and "Saw2" its saws.
 /// </remarks>
 public partial class Shaktool : Enemy
 {
@@ -78,9 +80,13 @@ public partial class Shaktool : Enemy
     private bool _turnsEndForEndNext = true;
     private bool _clockwise;
     private bool _headReversed;
+    private bool _headNodsNext;
     private int _target;
     private int _curled;
     private string _headPicture = "";
+
+    /// <summary>The part the latest hit landed on.</summary>
+    private int _struck;
 
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
@@ -121,20 +127,49 @@ public partial class Shaktool : Enemy
         }
 
         AlwaysActive = true;
+        // Its saws and head stand in front of Samus, its arms just behind her.
+        Standing = Standing.InFront;
+        for (int part = 1; part < Parts - 1; part++)
+        {
+            if (part != Head && GetNodeOrNull<ActorVisual>($"Part{part + 1}") is { } arm)
+                RoomDepth.Stand(arm, Standing.JustBehind);
+        }
+
         Play(_look[Head]);
-        ShowParts();
+        // Its parts' timelines first move on in its first update, as the head's does.
+        PlaceParts();
     }
 
     /// <inheritdoc/>
-    protected override Health HealthOf(Collider part)
+    public override HitResult TakeHit(Hit hit, Collider part)
+    {
+        _struck = PartOf(part);
+        return base.TakeHit(hit, part);
+    }
+
+    /// <inheritdoc/>
+    protected override Health HealthOf(Collider part) => _health[PartOf(part)];
+
+    /// <summary>
+    /// The machine dies where the part that was struck lies, as the cartridge's struck part died where it was and
+    /// the rest were taken away: its death and what it leaves are there, not at its head.
+    /// </summary>
+    protected override bool DiesAtOnce(Hit hit)
+    {
+        Position = _at[_struck];
+        return true;
+    }
+
+    /// <summary>Which of its parts, counted from nought, <paramref name="hurtbox"/> is.</summary>
+    private int PartOf(Collider hurtbox)
     {
         for (int index = 0; index < Parts; index++)
         {
-            if (part.Name == $"Hurtbox{index + 1}")
-                return _health[index];
+            if (hurtbox.Name == $"Hurtbox{index + 1}")
+                return index;
         }
 
-        throw new InvalidOperationException($"A hit landed on \"{part.Name}\" of Shaktool \"{Name}\", which is none of its parts.");
+        throw new InvalidOperationException($"A hit landed on \"{hurtbox.Name}\" of Shaktool \"{Name}\", which is none of its parts.");
     }
 
     /// <inheritdoc/>
@@ -147,26 +182,56 @@ public partial class Shaktool : Enemy
     }
 
     /// <inheritdoc/>
-    protected override void OnCue(string cue) => OnPartCue(Head, cue);
+    protected override void OnCue(string cue)
+    {
+        OnPartCue(Head, cue);
+        // The head's nudge is where it is shot on the update it is made.
+        PlaceParts();
+    }
 
     /// <inheritdoc/>
     protected override void Behave()
     {
-        if (!_paused)
+        // Part by part along the chain, as the cartridge takes them: each part moves and then its picture moves on,
+        // before the next part moves. The head's own timeline moves on after its behaviour, with the enemy's.
+        for (int part = 0; part < Parts; part++)
         {
-            for (int part = 1; part < Parts - 1; part++)
+            if (part == Head)
+            {
+                if (_headNodsNext)
+                {
+                    Play(_bob[Head], restart: true);
+                    _headNodsNext = false;
+                }
+
+                if (!_paused)
+                {
+                    Orbit(Head);
+                    FaceHead();
+                }
+
+                continue;
+            }
+
+            if (!_paused && part == Parts - 1)
+                DriveTail();
+            else if (!_paused && part > 0)
                 Orbit(part);
-            // The head points midway between the way it hangs from the chain and the way the chain goes on from it.
-            int back = Wrapped(_angle[Head] + TurnParts / 2);
-            int midway = Wrapped(back + Wrapped(_angle[Head + 1] - back) / 2 + (_headReversed ? TurnParts / 2 : 0));
-            Play($"head_{Ways[Turns.Wrap(midway / StepParts + 8) * Ways.Length / Turns.PerTurn]}");
-            DriveTail();
+            StepPart(part);
         }
 
-        Hit cut = new(1, HitSide.Enemies, new HitKind(HitKinds.Saw)) { Source = this };
-        Room.Terrain.TakeHit(cut, PartRect(_at[0]));
-        Room.Terrain.TakeHit(cut, PartRect(_at[Parts - 1]));
-        ShowParts();
+        PlaceParts();
+    }
+
+    /// <summary>
+    /// Points the head midway between the way it hangs from the chain and the way the chain goes on from it, the part
+    /// after it not yet turned this update.
+    /// </summary>
+    private void FaceHead()
+    {
+        int back = Wrapped(_angle[Head] + TurnParts / 2);
+        int midway = Wrapped(back + Wrapped(_angle[Head + 1] - back) / 2 + (_headReversed ? TurnParts / 2 : 0));
+        Play($"head_{Ways[Turns.Wrap(midway / StepParts + 8) * Ways.Length / Turns.PerTurn]}");
     }
 
     /// <summary>An angle in 256ths of a step brought into one turn.</summary>
@@ -195,21 +260,24 @@ public partial class Shaktool : Enemy
     private void DriveTail()
     {
         const int tail = Parts - 1;
-        PixelPosition before = PixelPosition.FromWhole(_at[tail].X.Whole, _at[tail].Y.Whole);
+        PixelPosition before = _at[tail];
         Orbit(tail);
-        PixelPosition wanted = PixelPosition.FromWhole(_at[tail].X.Whole, _at[tail].Y.Whole);
-        // As the old game does, it moves across and then down through the terrain, each stopping against a wall.
-        PixelPosition stopped = before;
-        if (MovePart(ref stopped, wanted.X.Whole - before.X.Whole, 0, SlopeTreatment.Ignore)
-            || MovePart(ref stopped, 0, wanted.Y.Whole - before.Y.Whole, SlopeTreatment.Wall))
+        PixelPosition orbited = _at[tail];
+        // As the old game does, it moves across and then down through the terrain by the whole pixels the orbit took
+        // it, each stopping against a wall: only its whole pixels go back before the move, and its parts of a pixel
+        // stay where the orbit left them.
+        PixelPosition stopped = new(orbited.X.WithWhole(before.X.Whole), orbited.Y.WithWhole(before.Y.Whole));
+        if (MovePart(ref stopped, orbited.X.Whole - before.X.Whole, 0, SlopeTreatment.Ignore)
+            || MovePart(ref stopped, 0, orbited.Y.Whole - before.Y.Whole, SlopeTreatment.Wall))
         {
-            // Turning end for end puts it back where it was; turning its orbit about leaves it where the wall stopped it.
-            _at[tail] = _turnsEndForEndNext ? before : stopped;
+            // Turning end for end puts its whole pixels back where they were; turning its orbit about leaves it where
+            // the wall stopped it. Either way its parts of a pixel are as the move left them.
+            _at[tail] = _turnsEndForEndNext ? new PixelPosition(stopped.X.WithWhole(before.X.Whole), stopped.Y.WithWhole(before.Y.Whole)) : stopped;
             MeetWall();
             return;
         }
 
-        _at[tail] = wanted;
+        _at[tail] = orbited;
         if (_straightening)
             return;
         if (_target / StepParts == _angle[tail] / StepParts)
@@ -231,21 +299,59 @@ public partial class Shaktool : Enemy
     }
 
     /// <summary>
-    /// Moves a part at <paramref name="at"/> a pixel at a time, stopping short of terrain. Returns whether terrain
-    /// stopped it.
+    /// Moves the far saw at <paramref name="at"/> a pixel at a time, stopping short of terrain and of what stands as part
+    /// of the room. Before each pixel it cuts what it is about to run into (<see cref="CutAhead"/>), and passes through
+    /// what it has broken. Returns whether it was stopped.
     /// </summary>
     private bool MovePart(ref PixelPosition at, int across, int down, SlopeTreatment slopes)
     {
         for (int moved = 0; moved < Math.Abs(across) + Math.Abs(down); moved++)
         {
             PixelPosition next = at + PixelOffset.FromWhole(Math.Sign(across), Math.Sign(down));
-            if (Room.Terrain.IsSolidIn(PartRect(next), slopes))
+            PixelRect body = PartRect(next);
+            CutAhead(body, Math.Sign(across), Math.Sign(down), slopes);
+            // What stands as part of the room, as a door's cap does, stops it as the blocks it is on the cartridge do.
+            if (Room.Terrain.IsSolidIn(body, slopes) || Room.HasStandingSolidOver(body, except: this))
+            {
+                // Stopped against a wall, its part of a pixel the way it was going is none going left or up and the
+                // most there is going right or down, as the cartridge's move of an enemy against a wall leaves it.
+                int fraction = across + down > 0 ? Pixels.FractionsPerPixel - 1 : 0;
+                at = across != 0 ? new PixelPosition(at.X.WithFraction(fraction), at.Y) : new PixelPosition(at.X, at.Y.WithFraction(fraction));
                 return true;
+            }
+
             at = next;
         }
 
         return false;
     }
+
+    /// <summary>
+    /// Cuts the blocks along the edge the far saw's square leads with, moved a pixel the way given: tile by tile, from
+    /// the top of an edge it leads with across or from the left of one it leads with up or down, up to the first tile
+    /// that stops it and is not cut. So the cartridge's far saw breaks the blocks its move reaches, and only those.
+    /// </summary>
+    private void CutAhead(PixelRect body, int across, int down, SlopeTreatment slopes)
+    {
+        Hit cut = new(1, HitSide.Enemies, new HitKind(HitKinds.Saw)) { Source = this };
+        int size = Room.Terrain.TileSize;
+        bool leadsAcross = across != 0;
+        int edge = leadsAcross ? (across > 0 ? body.Right - 1 : body.Left) : (down > 0 ? body.Bottom - 1 : body.Top);
+        int from = leadsAcross ? body.Top : body.Left;
+        int to = leadsAcross ? body.Bottom : body.Right;
+        for (int tile = TileOf(from, size); tile <= TileOf(to - 1, size); tile++)
+        {
+            int start = Math.Max(from, tile * size), end = Math.Min(to, (tile + 1) * size);
+            PixelRect cell = leadsAcross ? new PixelRect(edge, start, 1, end - start) : new PixelRect(start, edge, end - start, 1);
+            // What it cuts is out of its way at once, as the cartridge clears the collision of a block an enemy breaks
+            // as its move reaches it.
+            if (Room.Terrain.TakeHit(cut, cell, atOnce: true).Count == 0 && Room.Terrain.IsSolidIn(cell, slopes))
+                return;
+        }
+    }
+
+    /// <summary>The tile a pixel lies in, counted from the room's top left, below nought too.</summary>
+    private static int TileOf(int pixel, int size) => pixel >= 0 ? pixel / size : (pixel - size + 1) / size;
 
     /// <summary>Answers the far saw meeting a wall: the chain turns end for end, or the next time curls back the other way.</summary>
     private void MeetWall()
@@ -261,7 +367,11 @@ public partial class Shaktool : Enemy
             _turnsEndForEndNext = true;
         }
 
-        _straightening = false;
+        // It curls again, its count of the curl started over, as the cartridge's far saw's is at every wall.
+        (_straightening, _curled) = (false, 0);
+        // Every part stops and nods: the far saw from this update, the parts before it, whose turns this update are
+        // over, from the next.
+        _headNodsNext = true;
         // The chain now aims a quarter turn on from where its far saw lies from the near one: the cartridge's aim
         // between their whole pixels, which counts up from right, turned to count clockwise from up.
         int aim = CartridgeAngles.AimAngle(_at[Parts - 1].X.Whole - _at[0].X.Whole, _at[Parts - 1].Y.Whole - _at[0].Y.Whole);
@@ -271,10 +381,7 @@ public partial class Shaktool : Enemy
         {
             int left = Wrapped(_clockwise ? _target - _angle[part] : _angle[part] - _target);
             _turn[part] = left / StepParts * StepParts / ConvergenceShares;
-            // Each part stops and nods.
-            if (part == Head)
-                Play(_bob[part], restart: true);
-            else
+            if (part != Head)
                 _players[part] = new TimelinePlayer(Timelines.Get(_bob[part]));
         }
 
@@ -294,6 +401,10 @@ public partial class Shaktool : Enemy
         }
 
         (_at[0], _at[Parts - 1]) = (_at[Parts - 1], _at[0]);
+
+        // Every part between the two saws takes half a pixel each way, as the cartridge's swap leaves them.
+        for (int part = 1; part < Parts - 1; part++)
+            _at[part] = new PixelPosition(_at[part].X.WithFraction(Pixels.FractionsPerPixel / 2), _at[part].Y.WithFraction(Pixels.FractionsPerPixel / 2));
     }
 
     /// <summary>The angle straight opposite, in whole steps.</summary>
@@ -332,17 +443,18 @@ public partial class Shaktool : Enemy
     /// <summary>A distance given in 256ths of a pixel.</summary>
     private static Pixels FromTwoFiftySixths(int twoFiftySixths) => Pixels.FromParts(twoFiftySixths >> 8, (twoFiftySixths & 0xFF) << 8);
 
-    /// <summary>Moves the parts' pictures on, and puts them, their colliders and the enemy itself where they are.</summary>
-    private void ShowParts()
+    /// <summary>Moves a part's picture on, acting on its cues.</summary>
+    private void StepPart(int part)
     {
-        for (int part = 0; part < Parts; part++)
-        {
-            if (_players[part] is not { } player)
-                continue;
-            foreach (string cue in player.Step())
-                OnPartCue(part, cue);
-        }
+        if (_players[part] is not { } player)
+            return;
+        foreach (string cue in player.Step())
+            OnPartCue(part, cue);
+    }
 
+    /// <summary>Puts the parts, their pictures, their colliders and the enemy itself where they are.</summary>
+    private void PlaceParts()
+    {
         Position = _at[Head];
         for (int part = 0; part < Parts; part++)
         {
@@ -351,8 +463,8 @@ public partial class Shaktool : Enemy
             if (_players[part] is { } player && GetNodeOrNull<ActorVisual>($"Part{part + 1}") is { } visual)
             {
                 visual.Position = offset;
-                if (player.Current.Picture.Length > 0)
-                    visual.Show(player.Current);
+                if (player.Shown.Picture.Length > 0)
+                    visual.Show(player.Shown);
             }
 
             var rect = new PixelRect(offset.X - PartHalfSize, offset.Y - PartHalfSize, PartHalfSize * 2, PartHalfSize * 2);

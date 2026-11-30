@@ -4,7 +4,9 @@ using Engine.Actors.Components;
 using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
+using Engine.Ui;
 using Engine.World;
+using Game.Compatibility;
 using Godot;
 
 namespace Game.Enemies;
@@ -20,10 +22,20 @@ namespace Game.Enemies;
 /// "sink_and_show", "submerged", "restore", "surface_and_hide" and "surfaced". The visual named "Pillar" plays
 /// "pillar_1" through "pillar_8". The visual named "Hand" plays "cap", "throw_left" and "throw_right", whose cues are
 /// "throw_sound", "cooldown", "shift:&lt;across&gt;:&lt;down&gt;", "lava" and "thrown". Its shot is "lava". Its one
-/// hurtbox grows to cover the whole of it, head to hand. It glows: every picture's path holds "{glow}", which is
-/// "_glow_0", "_glow_1" and so on as its glow goes round, its pictures being kept once for each step. The list
-/// "grows_at_full_height" says, for each place in a room's list of enemies, whether a pillar listed there grows one
-/// more length on reaching its full height.
+/// hurtbox grows to cover the whole of it, head to hand. It glows: "glow" lists the changes of its colours its glow
+/// goes round through (<see cref="ColourChange"/>), each shown for "glow_updates", and "lava_glow" the same steps for
+/// the lava it has thrown, which shows its thrower's glow while it flies. The list "grows_at_full_height" says, for
+/// each place in a room's list of enemies, whether a pillar listed there grows one more length on reaching its full
+/// height.
+/// <para>
+/// The cartridge lists it as three enemies in a row, its head, its rising body and the overlay that follows the
+/// body, each with the creature's health, and carries a hit on any of them onto the two enemies listed after the
+/// one struck: a part the hit destroyed deletes them outright. Shots and touches reach only the head, whose two are
+/// its own body and overlay, so the creature dies whole. A power bomb's blast strikes the body and the overlay as
+/// well, which nothing else can touch, and theirs reach past the creature: the enemies the room lists first and
+/// second after its overlay (<see cref="ListedAfter"/>, <see cref="ListedSecondAfter"/>) are taken out of the room
+/// with no death.
+/// </para>
 /// </remarks>
 public partial class Magdollite : Enemy
 {
@@ -41,6 +53,17 @@ public partial class Magdollite : Enemy
     /// </summary>
     [Export]
     public int ListedAt { get; set; }
+
+    /// <summary>
+    /// The enemy the room lists first after its overlay, its last part, written by the rooms' generator; empty where
+    /// that place holds nothing the Godot room places.
+    /// </summary>
+    [Export]
+    public NodePath ListedAfter { get; set; } = new();
+
+    /// <summary>The enemy the room lists second after its overlay, written by the rooms' generator; empty as <see cref="ListedAfter"/> is.</summary>
+    [Export]
+    public NodePath ListedSecondAfter { get; set; } = new();
 
     /// <summary>How far below the surface its pillar and hand wait, in pixels.</summary>
     [Export, DataValue("hidden_depth")]
@@ -90,10 +113,6 @@ public partial class Magdollite : Enemy
     [Export, DataValue("glow_updates")]
     public int GlowUpdates { get; set; } = 8;
 
-    /// <summary>How many steps its glow goes round through.</summary>
-    [Export, DataValue("glow_steps")]
-    public int GlowSteps { get; set; } = 4;
-
     /// <summary>The sound of it throwing, by name, heard only while its hand is in view.</summary>
     [Export, DataValue("throw_sound")]
     public string ThrowSound { get; set; } = "";
@@ -142,6 +161,58 @@ public partial class Magdollite : Enemy
     private TimelinePlayer? _pillarPlayer;
     private TimelinePlayer? _handPlayer;
     private bool _growsAtFullHeight;
+    private readonly List<ColourChange> _glow = [];
+    private readonly List<ColourChange> _lavaGlow = [];
+    private readonly List<Projectile> _lava = [];
+    private int _glowShown;
+
+    /// <summary>The name its glow's colours are shown under.</summary>
+    private const string GlowColours = "Glow";
+
+    /// <summary>The health its rising body and its overlay have left: parts with health of their own that only a power bomb's blast strikes.</summary>
+    private int _bodyHealth, _overlayHealth;
+
+    /// <summary>
+    /// A power bomb's blast strikes its overlay, then its rising body, before its head, as the blast sweeps the
+    /// room's enemies last listed first.
+    /// </summary>
+    public override HitResult TakeHit(Hit hit, Collider part)
+    {
+        if (!IsDead && hit.Carries(new HitKind(Data.HitKinds.PowerBomb)))
+            StrikeTrailingParts(hit, part);
+        return base.TakeHit(hit, part);
+    }
+
+    /// <summary>
+    /// The blast's hit on the overlay and on the rising body, each of which answers it as the head does and loses the
+    /// hit's damage. A part the hit destroys deletes the two enemies listed after it: the overlay's are the two
+    /// listed after the creature, and the body's are its own overlay and the first of those. (A part's own death, its
+    /// burst and what it would drop, is not carried: the head's hit deletes both parts on the same blast.)
+    /// </summary>
+    private void StrikeTrailingParts(Hit hit, Collider part)
+    {
+        int damage = ReactionTo(hit, part).DamageFrom(hit.Damage);
+        if (damage <= 0)
+            return;
+        if (_overlayHealth > 0 && (_overlayHealth -= damage) <= 0)
+        {
+            TakeOut(ListedAfter);
+            TakeOut(ListedSecondAfter);
+        }
+
+        if (_bodyHealth > 0 && (_bodyHealth -= damage) <= 0)
+        {
+            _overlayHealth = 0;
+            TakeOut(ListedAfter);
+        }
+    }
+
+    /// <summary>Takes the enemy at <paramref name="listed"/> out of the room with no death, if the room places one there and it still lives.</summary>
+    private void TakeOut(NodePath listed)
+    {
+        if (!listed.IsEmpty && GetNodeOrNull<Enemy>(listed) is { IsDead: false } next)
+            next.BeTakenOut();
+    }
 
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
@@ -151,18 +222,18 @@ public partial class Magdollite : Enemy
         if (ListedAt < 0 || ListedAt >= byPlace.Count)
             throw data.Problem($"says nothing of a pillar listed at {ListedAt}");
         _growsAtFullHeight = byPlace[ListedAt].AsFlag();
+        _glow.Clear();
+        _glow.AddRange(data.List("glow").Select(ColourChange.Read));
+        _lavaGlow.Clear();
+        _lavaGlow.AddRange(data.List("lava_glow").Select(ColourChange.Read));
+        if (_glow.Count == 0 || _lavaGlow.Count != _glow.Count)
+            throw data.Problem($"gives its glow {_glow.Count} steps and its lava's {_lavaGlow.Count}, where both go round through the same steps");
     }
-
-    /// <inheritdoc/>
-    protected override string PictureOf(TimelineStep step) => Glowing(step.Picture);
-
-    /// <summary>A picture's path with the step its glow has reached put in: the glow goes round from the moment its room is set up.</summary>
-    private string Glowing(string picture) =>
-        picture.Replace("{glow}", $"_glow_{Math.Max(0, Updates - 1) / GlowUpdates % GlowSteps}", StringComparison.Ordinal);
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
+        _bodyHealth = _overlayHealth = MaxHealth;
         _originY = Position.Y.Whole;
         _pillarY = Pixels.FromWhole(_originY + HiddenDepth);
         _handAt = (Position.X.Whole, _originY + HiddenDepth);
@@ -171,6 +242,31 @@ public partial class Magdollite : Enemy
         _pillarPlayer = new TimelinePlayer(Timelines.Get("pillar_1"));
         _handPlayer = new TimelinePlayer(Timelines.Get("cap"));
         ShowParts();
+        // Its glow goes round from the moment its room is set up, and shows its first step at once.
+        _lava.Clear();
+        ShowGlow(0);
+    }
+
+    /// <summary>
+    /// Moves its glow on: as the cartridge's glow steps once the enemies have had their update, each step shows from
+    /// the update its time comes, counted from the room's setup.
+    /// </summary>
+    private void StepGlow()
+    {
+        int step = (Updates + 1) / GlowUpdates % _glow.Count;
+        if (step != _glowShown)
+            ShowGlow(step);
+    }
+
+    /// <summary>Shows a step of its glow on all of it and on the lava it has thrown that still flies.</summary>
+    private void ShowGlow(int step)
+    {
+        _glowShown = step;
+        foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
+            _glow[step].ShowOn(visual, GlowColours);
+        _lava.RemoveAll(lava => !IsInstanceValid(lava) || lava.HasEnded);
+        foreach (Projectile lava in _lava)
+            _lavaGlow[step].ShowOn(lava, GlowColours);
     }
 
     /// <inheritdoc/>
@@ -239,7 +335,11 @@ public partial class Magdollite : Enemy
         StepPillar();
         StepHand();
         ShowParts();
+        StepGlow();
     }
+
+    /// <summary>While a hurt holds its behaviour off, its glow still goes round.</summary>
+    protected override void WhileHurt() => StepGlow();
 
     /// <summary>The whole number a cue carries after its name.</summary>
     private static int Number(string[] parts, int at) => int.Parse(parts[at], CultureInfo.InvariantCulture);
@@ -351,11 +451,8 @@ public partial class Magdollite : Enemy
         switch (parts[0])
         {
             case "throw_sound":
-                // Heard by the old game's enemies' view: a square as wide as the screen from its corner, far edges
-                // included, so reaching further below the screen than the camera's view does.
-                PixelRect view = Room.Session.Camera.View;
-                int across = _handAt.X - view.Left, down = _handAt.Y - view.Top;
-                if (across >= 0 && across <= view.Width && down >= 0 && down <= view.Width)
+                // Heard while the hand is in the enemies' view, which reaches further below the screen than the screen.
+                if (EnemyView.Contains(Room, _handAt.X, _handAt.Y))
                     Sound(ThrowSound);
                 break;
             case "cooldown":
@@ -365,7 +462,13 @@ public partial class Magdollite : Enemy
                 _handAt = (_throwFrom.X + Number(parts, 1), _throwFrom.Y + Number(parts, 2));
                 break;
             case "lava":
-                Fire("lava", PixelPosition.FromWhole(_handAt.X, _handAt.Y + LavaDrop), new PixelVelocity(_throws.Toward(Shot("lava").Speed), Pixels.Zero));
+                Projectile lava = Fire("lava", PixelPosition.FromWhole(_handAt.X, _handAt.Y + LavaDrop), new PixelVelocity(_throws.Toward(Shot("lava").Speed), Pixels.Zero));
+                // Lava with no place free in the room is not thrown. What is thrown is in its thrower's glow from the
+                // start, and goes round with it while it flies.
+                if (lava.GetParent() != Room)
+                    break;
+                _lavaGlow[_glowShown].ShowOn(lava, GlowColours);
+                _lava.Add(lava);
                 break;
             case "thrown":
                 _hand = HandDoing.Thrown;
@@ -385,7 +488,7 @@ public partial class Magdollite : Enemy
                 _pillarPlayer.Step();
             pillar.SetShown(_partsShown);
             pillar.Position = new Vector2(0, _pillarY.Whole - Position.Y.Whole);
-            pillar.Show(Glowing(_pillarPlayer.Current.Picture));
+            pillar.Show(_pillarPlayer.Shown.Picture);
         }
 
         if (_handPlayer is not null)
@@ -396,7 +499,7 @@ public partial class Magdollite : Enemy
             {
                 hand.SetShown(_partsShown);
                 hand.Position = new Vector2(_handAt.X - Position.X.Whole, _handAt.Y - Position.Y.Whole);
-                hand.Show(Glowing(_handPlayer.Current.Picture));
+                hand.Show(_handPlayer.Shown.Picture);
             }
         }
 

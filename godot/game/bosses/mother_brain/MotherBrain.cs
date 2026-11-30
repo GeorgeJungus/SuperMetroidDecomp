@@ -26,18 +26,31 @@ namespace Game.Enemies;
 /// her body and the data file of the effect left there; "fire_hand_beam"; "hand_beam_done"; and "shape:" with the
 /// name of one of her data's "shapes", which puts the parts of her body that stop shots where one picture of it has
 /// them (<see cref="ColliderPoses"/>).</para>
-/// <para>Her visual "Head" is her brain, which plays the timelines her fight names; their cues are "shake", "drool",
+/// <para>Her visual "Head" is her brain, which plays the timelines her fight names as each update ends
+/// (<see cref="IClosingStep"/>), after everything in the room has had its turn; their cues are "shake", "drool",
 /// "big_breath", "neck:on", "neck:off", "aim_rings", "ring", "laser", "bomb:" with how many flames it leaves,
 /// "charge", "charge_particle", "maybe_hold:" with a timeline and "maybe_drool:" with a timeline, and those the rest
 /// of her fight adds. Her visuals "Neck0" to "Neck4" are the joints of her neck, each showing her timeline "neck".
 /// Her hurtbox "Brain" follows her head. Her data gives "contacts": the rectangles of her "body", her "brain" and a joint of her "neck" that push
 /// Samus away, each with "left", "top", "right" and "bottom" from that part's place; the places of the dust and
-/// blasts of her fall and rise; "tube_drops", the pipes that fall in turn; and the names of her terrain patches. All
-/// her places are in the room's own pixels.</para>
+/// blasts of her fall and rise; "tube_drops", the pipes that fall in turn; the names of her terrain patches; and
+/// "hurt_colours", the colours her brain shows on the updates her hurt flash shows it, which the rest of her does
+/// not show (<see cref="Engine.Ui.ColourChange"/>). All her places are in the room's own pixels.</para>
 /// </remarks>
-public partial class MotherBrain : Enemy
+public partial class MotherBrain : Enemy, IClosingStep
 {
+    /// <summary>A plasma beam stops on it, as the cartridge's does: it is one of the few a beam does not pass through.</summary>
+    public override bool Stops(Hit hit) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
+
     /// <summary>The music of her fight, by name.</summary>
+    /// <summary>How many updates a push of hers leaves Samus unhittable, as the cartridge's push does whether or not she already was.</summary>
+    [Export]
+    public int PushUnhittableUpdates { get; set; } = 96;
+
+    /// <summary>How many updates a push of hers knocks Samus back for.</summary>
+    [Export]
+    public int PushKnockbackUpdates { get; set; } = 5;
+
     [Export]
     public string FightMusic { get; set; } = "";
 
@@ -154,6 +167,9 @@ public partial class MotherBrain : Enemy
     private PixelPosition _head;
     private TimelinePlayer? _headTimeline;
     private string _headPlaying = "";
+
+    /// <summary>Whether her brain is playing its part of the update's end, where a timeline it starts goes straight on.</summary>
+    private bool _brainPlaying;
     private bool _headShown = true;
     private bool _onNeck;
     private bool _bodyTouches;
@@ -161,6 +177,19 @@ public partial class MotherBrain : Enemy
     private bool _neckTouches;
     private int _timer;
     private int _brainShake;
+
+    /// <summary>For how many more updates her head is safe from hits, counted down as each ends, the one it was hit on among them.</summary>
+    private int _headSafeUpdates;
+
+    /// <summary>
+    /// Held still with the other enemies, her head's time of being safe counts on all the same, as the cartridge's
+    /// head, an enemy of its own there, counts its time while time stands still.
+    /// </summary>
+    protected override void WhileHeldStill()
+    {
+        if (_headSafeUpdates > 0)
+            _headSafeUpdates--;
+    }
     private int _lowerNeck;
     private int _upperNeck;
     private int _neckTurn = NeckSteady;
@@ -171,6 +200,15 @@ public partial class MotherBrain : Enemy
     private bool _drools;
     private bool _breathes;
     private Color _tint = Colors.White;
+
+    /// <summary>The colours her brain shows in her hurt flash.</summary>
+    private Engine.Ui.ColourChange _headFlash = Engine.Ui.ColourChange.None;
+
+    /// <summary>The name her brain's flash colours are shown under.</summary>
+    private const string HeadFlashColours = "HurtFlash";
+
+    /// <summary>She shows her hurt on her brain alone, by her own cadence, not by the flash every enemy shares.</summary>
+    protected override bool ShowsHurtFlash => false;
 
     /// <summary>Where her head is.</summary>
     public PixelPosition HeadPosition => _head;
@@ -186,10 +224,24 @@ public partial class MotherBrain : Enemy
         foreach ((string part, DataNode rects) in data.Get("contacts").Entries())
             _contacts[part] = [.. rects.Items().Select(rect => new Contact(rect.Int("left"), rect.Int("top"), rect.Int("right"), rect.Int("bottom")))];
         _shapes = ColliderPoses.Read(data.Get("shapes"), this);
+        _headFlash = Engine.Ui.ColourChange.Read(data.Get("hurt_colours"));
         // Her brain's hurtbox goes where her head goes, keeping where it lies from it.
         _brainRect = GetNode<Collider>("Brain").Rect;
         ReadFakeDeathValues(data);
+        DataNode lights = data.Get("room_lights");
+        _lightsOut = Engine.Ui.ColourChange.Read(lights.Get("out"));
+        _lightsBack.Clear();
+        _lightsBack.AddRange(lights.List("back").Select(Engine.Ui.ColourChange.Read));
+        static (int, double, int) Motion(DataNode motion) => (motion.Int("height"), motion.Distance("speed").ToNumber(), motion.Int("delay"));
+        (_liquidRise, _liquidDrain) = (Motion(data.Get("liquid").Get("rise")), Motion(data.Get("liquid").Get("drain")));
     }
+
+    /// <summary>
+    /// Where her room's liquid heads as she is set up, and as her false death starts the room's flash ("liquid":
+    /// "rise" and "drain"): the height, in pixels down from the room's top, how far it moves an update, and how many
+    /// updates it waits first.
+    /// </summary>
+    private (int Height, double Speed, int Delay) _liquidRise, _liquidDrain;
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
@@ -206,39 +258,54 @@ public partial class MotherBrain : Enemy
         for (int each = 0; each < _neck.Length; each++)
             GetNode<ActorVisual>($"Neck{each}").Show(joint);
         PlayHead("whole_head_mouth_closed");
-        Room.Liquid?.Triggered("rise");
+        Room.Liquid?.HeadFor(_liquidRise.Height, _liquidRise.Speed, _liquidRise.Delay);
     }
 
     /// <inheritdoc/>
     public override HitResult TakeHit(Hit hit, Collider part)
     {
+        // Her brain meets shots only once her body's turn is over, as the cartridge's head, an enemy of its own after it,
+        // and her body only in its own turn.
+        if ((part.Name == "Brain") != _brainMeetsShots)
+            return HitResult.Ignored;
+
         if (part.Name != "Brain")
         {
-            // Her body shrugs everything off.
-            return HitResult.Absorbed;
+            // Her body shrugs everything off, with the flash and the sound of a shot that does no harm.
+            return LeaveDud(hit);
         }
+
+        // While her head is safe from hits nothing is tried against it: a shot goes on as if it were not there.
+        if (_headSafeUpdates > 0)
+            return HitResult.Ignored;
 
         bool missile = hit.CarriesAny([new HitKind(HitKinds.Missile), new HitKind(HitKinds.SuperMissile)]);
         if (_form == Form.Glass)
         {
             // In the tank only missiles tell, and each one that reaches her counts against the glass too.
             if (!missile)
-                return HitResult.Absorbed;
+                return LeaveDud(hit);
             Room.Enemies.OfType<MotherBrainGlass>().FirstOrDefault(glass => !glass.IsDead)?.CountHeadShot();
         }
         else
         {
             OnLaterHeadHit(hit, missile);
             if (_form == Form.FakeDeath)
-                return HitResult.Absorbed;
+                return LeaveDud(hit);
         }
 
-        int damage = ReactionTo(hit, part).DamageFrom(hit.Damage);
+        Reaction reaction = ReactionTo(hit, part);
+        int damage = reaction.DamageFrom(hit.Damage);
         if (damage == 0)
-            return HitResult.Absorbed;
+            return LeaveDud(hit);
         Sound(HurtSound);
         FlashFor(13);
         _headHealth = Math.Max(0, _headHealth - damage);
+
+        // A hit whose reaction says so (the plasma beam's) leaves her head alone safe from hits for that many of her
+        // turns after this one, as the cartridge's head, an enemy of its own there, is; her body still meets shots.
+        if (reaction.UnhittableUpdates > 0)
+            _headSafeUpdates = reaction.UnhittableUpdates + 1;
         return HitResult.Hurt;
     }
 
@@ -281,7 +348,7 @@ public partial class MotherBrain : Enemy
                 break;
 
             case "step":
-                Room.Shake(1, 4);
+                Room.Shake(1, 4, ShakeWay.Down, ShakeReach.Tiles);
                 if (_form == Form.Drained)
                     Sound(FootstepSound);
                 Position += PixelOffset.FromWhole(Number(parts[1]), Number(parts[2]));
@@ -292,7 +359,7 @@ public partial class MotherBrain : Enemy
                 break;
 
             case "hand_dust":
-                LeaveEffect(parts[3], Position + PixelOffset.FromWhole(Number(parts[1]), Number(parts[2])));
+                Leave(parts[3], Position + PixelOffset.FromWhole(Number(parts[1]), Number(parts[2])));
                 break;
 
             case "shape":
@@ -342,9 +409,37 @@ public partial class MotherBrain : Enemy
 
         if (IsDead)
             return;
-        PushSamusAway(samus);
-        StepHead(samus);
+        PushSamusAway((Samus)samus);
+        StepFallingTubes();
+        _headToPlace = true;
     }
+
+    /// <summary>Whether her head is to be placed once her body's timeline has moved her on this turn.</summary>
+    private bool _headToPlace;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The cartridge's head is an enemy of its own after her body: once her body's turn is over, Samus's shots are tried
+    /// against it where it stood, as she now is, a shot her body has shown its dud to among them, and then it is placed
+    /// from where her body stands. So her brain meets shots here and at no other moment of the update, and her head is
+    /// placed after, on a turn she behaved.
+    /// </remarks>
+    protected override void AfterTimeline()
+    {
+        // Her brain's shape is a part of her body's and went with it as her body moved: it is put back where her head
+        // stands, as the cartridge's head is an enemy of its own that her body's move does not carry.
+        PlaceBrainShape();
+        _brainMeetsShots = true;
+        TryPlayerShotsNow();
+        _brainMeetsShots = false;
+        if (!_headToPlace)
+            return;
+        _headToPlace = false;
+        PlaceHead(Room.Player);
+    }
+
+    /// <summary>Whether Samus's shots are being tried against her brain, once her body's turn is over (<see cref="AfterTimeline"/>).</summary>
+    private bool _brainMeetsShots;
 
     /// <summary>In her tank. Once the glass is gone and her health with it, and Samus has come close, she seems to die.</summary>
     private void StepGlass(Player samus)
@@ -365,8 +460,11 @@ public partial class MotherBrain : Enemy
         BeginDescent();
     }
 
-    /// <summary>Moves her head: with her neck when she has one, and with whatever shakes it.</summary>
-    private void StepHead(Player samus)
+    /// <summary>
+    /// Moves her head with her neck, when she has one, and puts her brain's shape where her head is. What shakes her
+    /// brain moves only its picture.
+    /// </summary>
+    private void PlaceHead(Player samus)
     {
         if (_onNeck)
         {
@@ -376,58 +474,117 @@ public partial class MotherBrain : Enemy
             _head = _neck[4] + PixelOffset.FromWhole(0, -21);
         }
 
-        // She breathes out a little, as often as not, whenever her last breath has gone.
+        PlaceBrainShape();
+    }
+
+    /// <summary>Puts her brain's shape where her head is.</summary>
+    private void PlaceBrainShape()
+    {
+        if (GetNodeOrNull<Collider>("Brain") is { } brain)
+        {
+            PixelOffset fromBody = _head - Position;
+            brain.Rect = new PixelRect(fromBody.X.Whole + _brainRect.Left, fromBody.Y.Whole + _brainRect.Top, _brainRect.Width, _brainRect.Height);
+        }
+    }
+
+    /// <summary>
+    /// Her brain's part of the update's end: it breathes, plays its timeline and is shown, once everything in the room
+    /// has had its turn. So what a cue of her brain's fires first takes a turn on the next update, and a cue that
+    /// reads the random number reads the update's last.
+    /// </summary>
+    public void StepClosing(Room room)
+    {
+        if (IsDead)
+            return;
+        Player samus = room.Player;
+        if (_headSafeUpdates > 0)
+            _headSafeUpdates--;
+
+        // She breathes out a little, as often as not, whenever her last breath has gone; a breath the room has no
+        // place for is not breathed, and she tries again.
         bool breathOut = _smallBreath is { } last && IsInstanceValid(last) && !Room.IsLeaving(last);
         if (_breathes && !breathOut && SmallBreathEffect.Length > 0 && Random.Last.Part(15, 1) == 0)
-            _smallBreath = LeaveEffect(SmallBreathEffect, _head + PixelOffset.FromWhole(6, 16));
+            _smallBreath = LeaveHoldingPlace(SmallBreathEffect, _head + PixelOffset.FromWhole(6, 16));
 
-        if (_headTimeline is { } timeline)
-        {
-            foreach (string cue in timeline.Step())
-            {
-                OnHeadCue(cue, samus);
-                if (_headTimeline != timeline)
-                    break;
-            }
-        }
+        TimelineStep? shown = PlayBrain(samus);
 
-        // Her brain shakes when she is hurt, and for a while when her fight says so.
+        // Her brain shakes when she is hurt, and for a while when her fight says so. A hurt's shake, of her brain and
+        // of her neck, goes by what is left of her flash, two updates to a place; and her brain shows the flash's
+        // colours alone on the odd counts of what is left.
+        int flashLeft = HurtFlashLeft;
+        PixelOffset hurtShake = IsFlashing ? ShakeOffsets[flashLeft / 2 % 4] : PixelOffset.FromWhole(0, 0);
         PixelOffset shake = PixelOffset.FromWhole(0, 0);
         if (_brainShake > 0)
             shake = ShakeOffsets[_brainShake-- / 2 % 4];
         else if (IsFlashing)
-            shake = ShakeOffsets[Updates / 2 % 4];
+            shake = hurtShake;
         PixelOffset fromBody = _head + shake - Position;
         if (GetNodeOrNull<ActorVisual>("Head") is { } head)
         {
             head.Position = new Vector2(fromBody.X.Whole, fromBody.Y.Whole);
             head.SetShown(_headShown);
-            head.Tint(IsFlashing && Updates % 2 == 0 ? new Color(2f, 2f, 2f) : _brainDetached ? _headTint : _tint);
-            if (_headTimeline is not null)
-                head.Show(_headTimeline.Current);
-        }
-
-        if (GetNodeOrNull<Collider>("Brain") is { } brain)
-        {
-            brain.Rect = new PixelRect(fromBody.X.Whole + _brainRect.Left, fromBody.Y.Whole + _brainRect.Top, _brainRect.Width, _brainRect.Height);
+            bool flashes = IsFlashing && flashLeft % 2 == 1;
+            head.Tint(flashes ? Colors.White : _brainDetached ? _headTint : _tint);
+            if (shown is not null)
+                head.Show(shown);
+            // Shown once the picture is, since the colours are worked out by the pictures it shows.
+            (flashes ? _headFlash : Engine.Ui.ColourChange.None).ShowOn(head, HeadFlashColours);
         }
 
         for (int joint = 0; joint < _neck.Length; joint++)
         {
             if (GetNodeOrNull<ActorVisual>($"Neck{joint}") is not { } visual)
                 continue;
-            PixelOffset from = _neck[joint] - Position;
+            PixelOffset from = _neck[joint] + hurtShake - Position;
             visual.Position = new Vector2(from.X.Whole, from.Y.Whole);
             visual.SetShown(_onNeck && Visual is { Visible: true });
             visual.Tint(_tint);
         }
     }
 
-    /// <summary>Starts her brain on a timeline.</summary>
+    /// <summary>
+    /// Starts her brain on a timeline. Started in her own turn, one that opens with a picture counts the start as that
+    /// picture's first update, and one that opens with a cue waits for her brain's part of the update's end. Started
+    /// by a cue of her brain's, it is gone straight on into there.
+    /// </summary>
     private void PlayHead(string timeline)
     {
         _headPlaying = timeline;
         _headTimeline = new TimelinePlayer(Timelines.Get(timeline));
+        if (!_brainPlaying && _headTimeline.Current.Cues.Count == 0)
+            _headTimeline.Step();
+    }
+
+    /// <summary>How many times in one update her brain's timelines may start one another before that is taken for a mistake in them.</summary>
+    private const int MostBrainSwitches = 16;
+
+    /// <summary>
+    /// Plays one update of her brain's timeline and acts on the cues it reaches, going on into a timeline a cue
+    /// starts. Gives the step that update belongs to, which is the picture her brain shows; null with no timeline.
+    /// </summary>
+    private TimelineStep? PlayBrain(Player samus)
+    {
+        TimelineStep? shown = null;
+        _brainPlaying = true;
+        for (int switches = 0; _headTimeline is { } playing; switches++)
+        {
+            if (switches > MostBrainSwitches)
+                throw new InvalidOperationException($"Mother Brain's brain timelines start one another without end, the last of them \"{_headPlaying}\".");
+            IReadOnlyList<string> cues = playing.Step();
+            shown = playing.Shown;
+            foreach (string cue in cues)
+            {
+                OnHeadCue(cue, samus);
+                if (_headTimeline != playing)
+                    break;
+            }
+
+            if (_headTimeline == playing)
+                break;
+        }
+
+        _brainPlaying = false;
+        return shown;
     }
 
     /// <summary>Turns the two parts of her neck, each as it has been told.</summary>
@@ -522,7 +679,7 @@ public partial class MotherBrain : Enemy
     }
 
     /// <summary>Pushes Samus away from whichever part of her she has walked into, and hurts her if she is past the body's front.</summary>
-    private void PushSamusAway(Player samus)
+    private void PushSamusAway(Samus samus)
     {
         if (_bodyTouches && Pushes(samus, "body", Position))
             return;
@@ -537,7 +694,7 @@ public partial class MotherBrain : Enemy
         }
     }
 
-    private bool Pushes(Player samus, string part, PixelPosition origin)
+    private bool Pushes(Samus samus, string part, PixelPosition origin)
     {
         if (!_contacts.TryGetValue(part, out List<Contact>? rects))
             throw new InvalidOperationException($"Mother Brain's data gives no contact for her {part}.");
@@ -552,9 +709,20 @@ public partial class MotherBrain : Enemy
             ShiftPlayer(PixelOffset.FromWhole(Math.Max(acrossOverlap, 4), 4));
             if (samus.Position.Y.Whole < 192 && samus.Velocity.Y.IsNegative)
                 samus.Velocity = samus.Velocity.WithY(-samus.Velocity.Y);
-            // Past the front of her body the push hurts as well.
-            int damage = Position.X.Whole + 24 < samus.Position.X.Whole ? ContactDamage : 0;
-            samus.TakeHit(new Hit(damage, HitSide.Enemies, HitKind.Contact) { Direction = PixelOffset.FromWhole(1, 0), Source = this }, samus.Hurtbox);
+            // Past the front of her body the push hurts as well, whether or not a hit a moment ago has made her safe:
+            // the cartridge tests for her here itself and takes the energy without asking.
+            bool hurts = Position.X.Whole + 24 < samus.Position.X.Whole;
+            var hit = new Hit(hurts ? ContactDamage : 0, HitSide.Enemies, HitKind.Contact) { Direction = PixelOffset.FromWhole(1, 0), Source = this };
+            HitResult landed = hurts ? samus.TakeHitRegardless(hit) : samus.TakeHit(hit, samus.Hurtbox);
+
+            // A push she is unhittable against still knocks her back afresh and makes her unhittable again, as the
+            // cartridge's push asks for its knockback outright on every touch.
+            if (landed == HitResult.Ignored)
+            {
+                samus.BeInvincibleFor(PushUnhittableUpdates);
+                samus.KnockBack(Facing.Left, PushKnockbackUpdates);
+            }
+
             return true;
         }
 
@@ -564,12 +732,38 @@ public partial class MotherBrain : Enemy
     /// <summary>The parts of her body that stop shots, as her data places them for each picture of it.</summary>
     private ColliderPoses Shapes => _shapes ?? throw new InvalidOperationException("Mother Brain's data has not been read.");
 
-    /// <summary>Leaves an effect, if it is named.</summary>
+    /// <summary>
+    /// Leaves dust, smoke or a blast, if it is named: each is one of the enemies' shots on the cartridge, which holds
+    /// one of the room's places while it plays and is not made with none free. It is gone on an update of its own that
+    /// finds it outside the view, as the cartridge's dust and blasts are.
+    /// </summary>
     private void Leave(string effect, PixelPosition at)
     {
         if (effect.Length > 0)
-            LeaveEffect(effect, at);
+            LeaveHoldingPlace(effect, at, staysWithin: Compatibility.EnemyView.Extent);
     }
+
+    /// <summary>
+    /// Leaves an effect that is one of the enemies' shots on the cartridge: it holds one of the room's places while it
+    /// plays, and with none free it is not made. Returns it, or null when it was not made.
+    /// </summary>
+    /// <param name="effect">Its file.</param>
+    /// <param name="at">Where it is left.</param>
+    /// <param name="standing">Where it stands against the player; null for where what is launched and left lies.</param>
+    /// <param name="staysWithin">The side of the square of the view it must lie in to go on (<see cref="Effect.StaysWithin"/>); null for none.</param>
+    private Effect? LeaveHoldingPlace(string effect, PixelPosition at, Standing? standing = null, int? staysWithin = null)
+    {
+        Effect made = Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), at, holdsPlace: true, standing: standing, staysWithin: staysWithin);
+        return Room.Spawn(made) ? made : null;
+    }
+
+    /// <summary>
+    /// The speed a blast that follows something leaves in the place it holds among the room's: how far from that
+    /// thing it lies, each pixel of it a 256th of a pixel an update. The blast never moves by it; whatever next takes
+    /// the place and sets no speed of its own starts with it, as on the cartridge.
+    /// </summary>
+    private static PixelVelocity SpeedLeftByFollowing(PixelOffset from) =>
+        new(Pixels.FromNumber(from.X.Whole / 256.0), Pixels.FromNumber(from.Y.Whole / 256.0));
 
     private static int Number(string text) => int.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
 }

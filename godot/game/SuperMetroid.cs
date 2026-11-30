@@ -19,25 +19,39 @@ public partial class SuperMetroid : GameDefinition
     /// <inheritdoc/>
     public override Dictionary<string, List<string>> StandardBindings => Data.Actions.StandardBindings;
 
+    /// <summary>The seven actions of play are on the cartridge's own controller's buttons, as a new file has them.</summary>
+    public override IReadOnlyDictionary<string, string> StandardControls => Data.Actions.StandardControls;
+
+#if GODOT_ANDROID
+    /// <summary>On a handheld the game makes its own assets, from the ROM the player chooses.</summary>
+    public override Engine.Content.AssetsMaker? AssetsMaker => new RomAssets();
+#endif
+
     /// <summary>The game starts on its title screen.</summary>
-    public override GameMode CreateFirstMode() => FirstMode is null ? new Menus.TitleMode() : base.CreateFirstMode();
+    public override GameMode CreateFirstMode() => new Menus.TitleMode();
 
     /// <summary>Pausing brings up the map and equipment screens.</summary>
-    public override GameMode CreatePauseMode(PlayingMode playing) => new PauseScreen(playing);
+    public override GameMode CreatePauseMode(PlayingMode playing, PauseAsker askedBy) => new PauseScreen(playing, askedBy);
 
     /// <summary>The pause is not asked for on Ceres, nor while a power bomb's blast is under way, as on the cartridge.</summary>
     public override bool PauseMayBeAsked(GameSession session, Engine.World.Room room) =>
         room.Area != Data.Areas.Ceres && !Compatibility.CartridgeSounds.Of(session).PowerBombExploding;
 
-    /// <summary>A new game begins with the opening.</summary>
-    public override GameMode CreateModeForNewGame() => new Intro();
+    /// <summary>A new game begins with the opening, or on Ceres at once when the tester has asked for the opening left out.</summary>
+    public override GameMode CreateModeForNewGame() =>
+        (_assists ?? throw new InvalidOperationException("A new game was asked for before the session's services were made.")).Settings.SkipOpening
+            ? Menus.GameLoad.OfNewGame()
+            : new Intro();
 
     /// <summary>Samus's death is played by its own mode, and the game over screen comes after it.</summary>
     public override GameMode CreateDeathMode(PlayingMode playing) => new DeathMode(playing);
 
     /// <summary>
     /// This game adds the escape countdown, the random number the cartridge drew every frame, which of the title's
-    /// demos is due, the elevator's journey, and what was held on the pause screen from one pause to the next.
+    /// demos is due, the elevator's journey, what was held on the pause screen from one pause to the next, the
+    /// count of steps the cartridge's gradual fades share, the count Ceres's falling ceiling goes by, the pace of a
+    /// stride the cartridge never wrote, the explored maps the cartridge keeps for its scroll checks, and the tester's
+    /// assists.
     /// </summary>
     public override IReadOnlyList<ISessionService> CreateServices() =>
     [
@@ -46,7 +60,19 @@ public partial class SuperMetroid : GameDefinition
         new Menus.DemoSchedule(),
         new ElevatorJourney(),
         new PauseHeldButtons(),
+        new Compatibility.EscapeAndDrainCount(),
+        new Compatibility.SharedFadeCount(),
+        new Rooms.Ceres.CeresDebrisCount(),
+        new Compatibility.LeftoverStridePace(),
+        new Compatibility.KeptExploredMaps(),
+        _assists = CreateAssists(),
     ];
+
+    /// <summary>Makes the tester's assists for a session: with the settings the tester last kept.</summary>
+    protected virtual Assists.TesterAssists CreateAssists() => new();
+
+    /// <summary>The tester's assists made for the session, which say whether a new game leaves the opening out.</summary>
+    private Assists.TesterAssists? _assists;
 
     /// <summary>The sequence of random numbers made for the session, which the service that draws each update's number also stirs.</summary>
     private Compatibility.CartridgeRandom? _random;
@@ -58,12 +84,22 @@ public partial class SuperMetroid : GameDefinition
     public override bool StatusLasts(GameSession session, string status) =>
         status != Engine.Actors.Enemy.Frozen || session.Player.Inventory.IsOn(Data.Equipment.IceBeam);
 
-    /// <summary>Sounds and music wait their turn as the cartridge's do.</summary>
-    public override ISoundFlow CreateSoundFlow(Engine.Content.ContentLibrary content) => new CartridgeSounds(content);
+    /// <summary>Sounds and music wait their turn as the cartridge's do, the sound program answering by its own clock.</summary>
+    public override ISoundFlow CreateSoundFlow(Engine.Content.ContentLibrary content) =>
+        new CartridgeSounds(content, new SoundProgramClock(CartridgeSounds.Libraries), MusicLoadedAtOnce.Instance);
 
-    /// <summary>A door that scrolls is passed through as the cartridge passes Samus through it; any other way out is the engine's plain change of rooms.</summary>
+    /// <summary>
+    /// Every way out of this game's rooms is a door, an elevator's and a fall through sand among them, and is passed
+    /// through as the cartridge passes Samus through it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The way out is not a door.</exception>
     public override GameMode CreateRoomTransition(PlayingMode playing, Engine.World.RoomExit exit) =>
-        exit is Door door ? new DoorTransitionMode(playing, door) : base.CreateRoomTransition(playing, exit);
+        exit is Door door
+            ? new DoorTransitionMode(playing, door, RoomLoadPace)
+            : throw new InvalidOperationException($"The way out \"{exit.Name}\" is not a door, and this game passes between its rooms only through doors.");
+
+    /// <summary>The pace a door's passage loads its room at: the game's own, at once.</summary>
+    protected virtual Compatibility.IRoomLoadPace RoomLoadPace => Compatibility.RoomLoadedAtOnce.Instance;
 
     /// <summary>The room's scroll cells are the cartridge's fifty, which outlive each room.</summary>
     public override Engine.World.IScrollCells CreateScrollCells(GameSession session) => new Compatibility.KeptScrollCells(session);
@@ -73,6 +109,9 @@ public partial class SuperMetroid : GameDefinition
 
     /// <summary>Samus's speed is read against its limits as the cartridge reads it.</summary>
     public override Engine.Actors.ISpeedReadings CreateSpeedReadings() => new Compatibility.CartridgeSpeedReadings();
+
+    /// <summary>Samus's body is read for the blocks she is in as the cartridge reads it.</summary>
+    public override Engine.Actors.IBodyReadings CreateBodyReadings() => new Compatibility.CartridgeBodyReadings();
 
     /// <summary>
     /// Samus's moves are tried as the cartridge tries them: only where each would end, so that she keeps her part of

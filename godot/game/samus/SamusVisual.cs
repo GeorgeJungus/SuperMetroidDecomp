@@ -27,23 +27,8 @@ namespace Game;
 /// </remarks>
 public partial class SamusVisual : Node2D
 {
-    /// <summary>How many colours the glow of the hyper beam runs through before it comes round.</summary>
-    [Export]
-    public int GlowSteps { get; set; } = 12;
-
-    /// <summary>How strongly that glow colours her, from none to wholly.</summary>
-    [Export]
-    public float GlowStrength { get; set; } = 0.6f;
-
-    /// <summary>How bright that glow is.</summary>
-    [Export]
-    public float GlowBrightness { get; set; } = 1.4f;
-
     /// <summary>How many updates pass between one echo being left and the next, how fast they close on her when she slows, and how fast they draw level.</summary>
     private const int EchoEvery = 4, EchoDepartureSpeed = 8, EchoLevelling = 2;
-
-    /// <summary>How many updates of play make a second of the play time.</summary>
-    private const int PlayUpdatesEachSecond = 60;
 
     private TimelinePlayer? _player;
     private string _playing = "";
@@ -54,12 +39,71 @@ public partial class SamusVisual : Node2D
     private int _nextEcho;
     private int _echoesLeaving;
 
+    /// <summary>Where the arm cannon's cover lies at one step of a timeline: from her place, the way it aims, and whether in front of her body.</summary>
+    private readonly record struct CoverPlace(Vector2I At, string Aim, bool InFront);
+
+    /// <summary>The arm cannon's cover, once her data has been read; none before.</summary>
+    private ActorVisual? _cover;
+    private int _coverSteadyUpdates;
+    private Vector2I _coverOffset;
+    private readonly HashSet<string> _coverOpenedBy = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string[]> _coverPictures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CoverPlace?[]> _coverPlaces = new(StringComparer.Ordinal);
+
+    /// <summary>What she had selected as the cover last looked, and how many updates more it must stay so before the cover may move.</summary>
+    private string _coverSelected = "";
+    private int _coverUnsteady;
+
+    /// <summary>The cover's picture, from slightly open to fully open, or -1 while it is closed; and whether it is opening (1), closing (-1) or still (0).</summary>
+    private int _coverPicture = -1, _coverMoving;
+
+    /// <summary>
+    /// Reads the arm cannon's cover from her data ("arm_cannon"): "steady_updates", how many updates what she has
+    /// selected must stay as it is before the cover opens or closes, the changing update counted; "opened_by", the
+    /// selections that open it; "pictures", by the way it aims, slightly, half and fully open; "offset", where a
+    /// picture's corner lies from the cover's place; and "places", by timeline, a group for each of its steps, empty
+    /// where the step shows no cover, and otherwise its "x" and "y" from her place, its "aim" and whether it lies
+    /// "in_front" of her body.
+    /// </summary>
+    public void ReadArmCannon(DataNode data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        _coverSteadyUpdates = data.Int("steady_updates");
+        _coverOffset = new Vector2I(data.Get("offset").Int("x"), data.Get("offset").Int("y"));
+        _coverOpenedBy.Clear();
+        foreach (DataNode item in data.List("opened_by"))
+            _coverOpenedBy.Add(item.AsText());
+        _coverPictures.Clear();
+        foreach ((string aim, DataNode pictures) in data.Get("pictures").Entries())
+            _coverPictures[aim] = [.. pictures.Items().Select(picture => picture.AsText())];
+        if (_coverPictures.Values.Select(pictures => pictures.Length).Distinct().Count() != 1)
+            throw data.Problem("gives the cover's aims different numbers of pictures, or none");
+        _coverPlaces.Clear();
+        foreach ((string timeline, DataNode steps) in data.Get("places").Entries())
+        {
+            _coverPlaces[timeline] = [.. steps.Items().Select(step => step.Has("aim")
+                ? new CoverPlace(new Vector2I(step.Int("x"), step.Int("y")), step.Text("aim"), step.Flag("in_front"))
+                : (CoverPlace?)null)];
+        }
+
+        (_coverSelected, _coverUnsteady, _coverPicture, _coverMoving) = ("", _coverSteadyUpdates, -1, 0);
+        if (_cover is null)
+        {
+            // Behind her body to begin with, in front of her echoes.
+            _cover = new ActorVisual { Name = "ArmCannon", Visible = false };
+            AddChild(_cover);
+            if (GetNodeOrNull<ActorVisual>("Picture") is { } picture)
+                MoveChild(_cover, picture.GetIndex());
+        }
+    }
+
     /// <summary>Shows <paramref name="samus"/> as she is at the end of this update.</summary>
     public void Show(Samus samus)
     {
         ActorVisual? picture = GetNodeOrNull<ActorVisual>("Picture");
         if (picture is null)
             return;
+        StepCover(samus);
 
         string look = SamusLooks.Of(samus);
         string name = TimelineFor(samus, look);
@@ -91,6 +135,7 @@ public partial class SamusVisual : Node2D
         {
             _shown = null;
             picture.Show("");
+            _cover?.Show("");
             return;
         }
 
@@ -99,7 +144,7 @@ public partial class SamusVisual : Node2D
             _playing = name;
             _player = new TimelinePlayer(samus.Timelines.Get(name));
         }
-        else
+        else if (!ShowsStride(samus))
         {
             _player.Step();
             if (_passing && _player.IsOver)
@@ -111,6 +156,7 @@ public partial class SamusVisual : Node2D
                 {
                     _shown = null;
                     picture.Show("");
+                    _cover?.Show("");
                     return;
                 }
 
@@ -118,17 +164,22 @@ public partial class SamusVisual : Node2D
             }
         }
 
-        _shown = _player.Current;
+        // Her animation's start is its first picture's first update, as on the cartridge, and is not stepped: so the
+        // step the next update falls in is the one this update shows. Running, she shows the picture of the stride
+        // play counts her boost by, so her stride quickens through the boost's stages as play's does.
+        _shown = ShowsStride(samus) ? _player.Timeline.Steps[samus.StridePicture] : _player.Current;
         picture.Show(_shown);
         samus.Colours.ShowOn(picture);
 
         // After a hit she flickers, hidden on the clock's odd updates and shown on its even ones, but not while she
         // is thrown back or reads as holding a shine.
-        picture.SetShown(!samus.IsInvincible || samus.Room.Session.Clock.Updates % 2 == 0 || samus.State is KnockedBackState || samus.ReadsAsHoldingShine);
+        picture.SetShown(!samus.IsInvincible || samus.Room.Session.Clock.Updates % 2 == 0 || samus.State is KnockedBackState || samus.Thrown is not null || samus.ReadsAsHoldingShine);
+
+        // The cover is not shown on an elevator's ride, which draws her body alone, and it flickers after a hit
+        // whatever she is doing.
+        ShowCover(samus, picture, samus.State is RidingElevatorState ? "" : _playing, ShowsStride(samus) ? samus.StridePicture : _player.StepIndex,
+            !samus.IsInvincible || samus.Room.Session.Clock.Updates % 2 == 0);
         StepEchoes(samus, picture);
-        picture.Tint(
-            samus.State is DrainedState { Glows: true } drained ? GlowTint(drained.GlowStep)
-            : Colors.White);
     }
 
     /// <summary>Gives her pictures where they are loaded from. Called as she enters a room.</summary>
@@ -141,14 +192,15 @@ public partial class SamusVisual : Node2D
     /// <summary>
     /// Leaves and moves her echoes. At full speed one of the two is left where she is every few updates, turn about,
     /// and while a shinespark flies, where she stood before it moved her. When she slows they close on her from behind,
-    /// drawing level as they come, and are gone as they reach her. A shinespark's launch and its crash take them away.
+    /// drawing level as they come, and are gone as they reach her. A shinespark's windup holds them until an update of
+    /// it launches nothing, which sends them closing on her; its launch and its crash take them away.
     /// They are shown by the visuals "Echo1" and "Echo2", if her scene has them.
     /// </summary>
     private void StepEchoes(Samus samus, ActorVisual picture)
     {
         bool boosting = samus.IsBoosting && samus.State is not ShinesparkState;
-        // Timed by the play time's frames within its second, not by the clock.
-        bool due = samus.Room.Session.Progress.PlayUpdates % PlayUpdatesEachSecond % EchoEvery == 0;
+        // Timed by the play time, not by the clock.
+        bool due = samus.Room.Session.Progress.PlayUpdates % EchoEvery == 0;
         if (samus.State is ShinesparkState { IsWindingUp: false } spark)
         {
             if (spark.FlownFrom is not { } from)
@@ -161,9 +213,10 @@ public partial class SamusVisual : Node2D
                 _nextEcho = 1 - _nextEcho;
             }
         }
-        else if (samus.State is ShinesparkState && _echoesLeaving == 0)
+        else if (samus.State is ShinesparkState { SendsEchoesOff: false } && _echoesLeaving == 0)
         {
-            // Winding up, echoes that are not closing on her stay where they were left.
+            // Winding up, until an update of it launches nothing, echoes that are not closing on her stay where they
+            // were left; from then they close on her.
         }
         else if (boosting && _echoesLeaving == 0)
         {
@@ -254,33 +307,97 @@ public partial class SamusVisual : Node2D
 
         picture.SetShown(true);
         picture.Tint(Colors.White);
+        _cover?.Show("");
         ClearEchoes();
         foreach (string echo in (string[])["Echo1", "Echo2"])
             GetNodeOrNull<ActorVisual>(echo)?.Show("");
     }
 
+    /// <summary>
+    /// Moves the arm cannon's cover on by one update, as the cartridge does every update she is shown. A change of
+    /// what she has selected starts the wait again; once it is over, a cover not open or opening while what she has
+    /// selected opens it begins to open, showing its first picture, and one open while nothing selected opens it
+    /// begins to close, showing its last; a cover opening or closing shows its next picture each update, until open
+    /// or closed, and is not looked at again until then.
+    /// </summary>
+    private void StepCover(Samus samus)
+    {
+        if (_cover is null)
+            return;
+        if (samus.Selected != _coverSelected)
+            (_coverSelected, _coverUnsteady) = (samus.Selected, _coverSteadyUpdates - 1);
+        else if (_coverUnsteady > 0)
+            _coverUnsteady--;
+
+        int open = _coverPictures.Values.First().Length - 1;
+        if (_coverMoving != 0)
+        {
+            _coverPicture += _coverMoving;
+            if (_coverPicture == open || _coverPicture < 0)
+                _coverMoving = 0;
+            return;
+        }
+
+        bool opens = _coverOpenedBy.Contains(_coverSelected);
+        if (_coverUnsteady > 0 || opens == _coverPicture >= 0)
+            return;
+        (_coverPicture, _coverMoving) = opens ? (0, 1) : (open, -1);
+    }
+
+    /// <summary>
+    /// Shows the arm cannon's cover where step <paramref name="step"/> of the timeline named <paramref name="timeline"/>
+    /// places it, in front of her body or behind it, in her colours; or nothing, while it is closed or the step shows
+    /// no cover.
+    /// </summary>
+    private void ShowCover(Samus samus, ActorVisual picture, string timeline, int step, bool shown)
+    {
+        if (_cover is not { } cover)
+            return;
+        if (_coverPicture < 0 || !_coverPlaces.TryGetValue(timeline, out CoverPlace?[]? places) || places[step] is not { } place)
+        {
+            cover.Show("");
+            return;
+        }
+
+        // Moved to the other side of her picture when it lies the other way.
+        if (cover.GetIndex() > picture.GetIndex() != place.InFront)
+            MoveChild(cover, picture.GetIndex());
+        cover.PictureOffset = _coverOffset;
+        cover.Position = place.At;
+        cover.Show(_coverPictures[place.Aim][_coverPicture]);
+        samus.Colours.ShowOn(cover);
+        cover.SetShown(shown);
+    }
+
+    /// <summary>Whether her running look is shown by the picture of her stride play is at, rather than played by itself: while she runs, once any pictures passed through on the way into the run are done.</summary>
+    private bool ShowsStride(Samus samus) => !_passing && samus.State is RunningState;
+
     /// <summary>Takes her echoes away at once, as switching the speed booster off on the pause screen does.</summary>
     public void ClearEchoes() => (_echoes[0], _echoes[1], _nextEcho, _echoesLeaving) = (null, null, 0, 0);
 
-    /// <summary>The colour of one step of the glow that runs through every colour.</summary>
-    private Color GlowTint(int step) =>
-        Color.FromHsv((float)(step % GlowSteps) / GlowSteps, GlowStrength, 1f) * new Color(GlowBrightness, GlowBrightness, GlowBrightness);
 
     /// <summary>The name of the timeline that shows her now, or empty when her data has none for it.</summary>
     private static string TimelineFor(Samus samus, string look)
     {
         string facing = samus.Facing == Facing.Right ? "right" : "left";
         string aim = samus.HoldName;
-        string[] candidates = [$"{look}_{facing}_{aim}", $"{look}_{facing}", look];
+        // The timeline that says most exactly how she stands, faces and aims is the one shown: her aim's before the
+        // one for the way she faces, that before the look's own. Each of those may have another in its stead for
+        // the suit she wears (she faces out of the screen in another pose) or for being short of energy (she
+        // breathes faster), which is tried first; such a one never takes the place of a more exact timeline, so
+        // short of energy she still shows her aim.
+        bool suited = samus.SuitWorn != "power", low = samus.Inventory.Amount(Amounts.Energy) <= samus.LowEnergy;
+        foreach (string name in (string[])[$"{look}_{facing}_{aim}", $"{look}_{facing}", look])
+        {
+            string[] inItsStead = [name + "_suited_low", name + "_low", name + "_suited", name];
+            bool[] applies = [suited && low, low, suited, true];
+            for (int index = 0; index < inItsStead.Length; index++)
+            {
+                if (applies[index] && samus.Timelines.Has(inItsStead[index]))
+                    return inItsStead[index];
+            }
+        }
 
-        // Wearing the varia or the gravity suit, a look that has a timeline of its own for that shows it: she faces
-        // out of the screen in another pose.
-        if (samus.SuitWorn != "power")
-            candidates = [.. candidates.Select(name => name + "_suited"), .. candidates];
-
-        // Short of energy, a look that has a timeline of its own for that shows it: she breathes faster.
-        if (samus.Inventory.Amount(Amounts.Energy) <= samus.LowEnergy)
-            candidates = [.. candidates.Select(name => name + "_low"), .. candidates];
-        return candidates.FirstOrDefault(samus.Timelines.Has) ?? "";
+        return "";
     }
 }

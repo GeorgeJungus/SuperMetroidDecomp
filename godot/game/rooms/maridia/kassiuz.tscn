@@ -36,7 +36,6 @@ position = Vector2(0, 864)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/plasma_spark.tscn"
 LeadsToExit = "ToKassiuz"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 1)
@@ -48,7 +47,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/plasma_tutorial.tscn"
 LeadsToExit = "ToKassiuz"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -76,29 +74,35 @@ JumpDelay = 16
 position = Vector2(216, 700)
 HopCooldown = 64
 BigHopDistance = 8
+Look = "thread_the_needle"
 
 [node name="Puyo2" parent="." instance=ExtResource("6")]
 position = Vector2(56, 460)
 HopCooldown = 64
 BigHopDistance = 8
+Look = "thread_the_needle"
 
 [node name="Puyo3" parent="." instance=ExtResource("6")]
 position = Vector2(212, 892)
 HopCooldown = 64
 BigHopDistance = 8
+Look = "thread_the_needle"
 
 [node name="Puyo4" parent="." instance=ExtResource("6")]
 position = Vector2(168, 940)
 HopCooldown = 64
 BigHopDistance = 8
+Look = "thread_the_needle"
 
 [node name="BlueCap" parent="." instance=ExtResource("7")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToPlasmaTutorial"
 
 [node name="BlueCap2" parent="." instance=ExtResource("7")]
 position = Vector2(16, 864)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToPlasmaSpark"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("8")

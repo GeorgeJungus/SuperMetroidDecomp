@@ -11,8 +11,11 @@ namespace Engine.Actors;
 /// </summary>
 public sealed class AirTurningState : PlayerState
 {
-    /// <summary>The updates left before the turn is done.</summary>
-    private Countdown _left;
+    /// <summary>A throw that goes on carrying the player in this state carries them by the move values the state itself steers by.</summary>
+    public override string? MovesWhenThrown => TurningMoves;
+
+    /// <summary>What is left of the turn, counted by its pictures.</summary>
+    private PictureCount _left;
 
     /// <summary>A turn in the air out of a jump or out of a fall.</summary>
     public AirTurningState(bool fromJump) => FromJump = fromJump;
@@ -20,7 +23,10 @@ public sealed class AirTurningState : PlayerState
     /// <summary>Whether the turn came from a jump, and gives way to one; otherwise from a fall.</summary>
     public bool FromJump { get; }
 
-    /// <summary>Whether the input asks a player in the air to turn: it steers against the way they face.</summary>
+    /// <summary>
+    /// Whether the input asks a player in the air to turn: it steers against the way they face. A state asks it before
+    /// it reads the aim from what is held, so the turn is made with the aim the player had.
+    /// </summary>
     public static bool IsAskedFor(Player owner) => owner.Intent != 0 && (owner.Intent > 0) != (owner.Facing == Facing.Right);
 
     /// <inheritdoc/>
@@ -38,7 +44,7 @@ public sealed class AirTurningState : PlayerState
     public override void Enter(Player owner)
     {
         owner.TurnAround();
-        _left = Countdown.Of(owner.InMedium("turn_updates", owner.TurnUpdates));
+        _left = PictureCount.Begin(owner, owner.TurnPictures);
     }
 
     /// <summary>Anything held keeps the turn as it is; with nothing held at all the player stops reversing.</summary>
@@ -50,21 +56,27 @@ public sealed class AirTurningState : PlayerState
         owner.StepDash(building: false);
         owner.Steer(owner.Moves(TurningMoves));
         owner.MoveAcross();
+        MoveDown(owner);
+        owner.LoseMomentum();
+        _left = _left.Stepped(owner);
+        return null;
+    }
 
-        // A player adrift is held as one on the ground is through the turn: pressed down, gravity left out of it.
+    /// <summary>
+    /// The turn's move up and down, which a crouched turn made aiming does too (<see cref="TurningState"/>): gravity
+    /// acts on the player's speed, and a floor or ceiling stops the move but leaves the speed as gravity left it. A
+    /// player adrift is held as one on the ground is: pressed down, gravity left out of it.
+    /// </summary>
+    internal static void MoveDown(Player owner)
+    {
         if (owner.IsAdrift)
         {
             owner.PressToGround();
-        }
-        else
-        {
-            owner.TurnAtTop();
-            owner.MoveDownUnderGravity(keepsSpeedWhenStopped: true);
+            return;
         }
 
-        owner.LoseMomentum();
-        _left = _left.Stepped();
-        return null;
+        owner.TurnAtTop();
+        owner.MoveDownUnderGravity(keepsSpeedWhenStopped: true);
     }
 
     /// <inheritdoc/>
@@ -72,6 +84,9 @@ public sealed class AirTurningState : PlayerState
     {
         if (_left.IsRunning)
             return null;
+
+        // As a turn on the ground does, it gives a jump already held its chance to count as pressed afresh.
+        owner.ArmJumpBuffer();
 
         // A turn made aiming down, straight or diagonally, comes out aiming straight down.
         if (owner.Aim == Aim.DiagonalDown)

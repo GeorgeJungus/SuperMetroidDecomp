@@ -77,7 +77,6 @@ position = Vector2(1264, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/wrecked_ship/phantoon.tscn"
 LeadsToExit = "ToBasement"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -89,7 +88,6 @@ position = Vector2(608, 0)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/wrecked_ship/wrecked_ship_main_shaft.tscn"
 LeadsToExit = "ToBasement"
-Style = 1
 ArrivalOffset = Vector2i(32, 40)
 Travel = 3
 ToScreen = Vector2i(4, 7)
@@ -101,7 +99,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/wrecked_ship/wrecked_ship_map.tscn"
 LeadsToExit = "ToBasement"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -113,6 +110,7 @@ Speed = 3
 Heading = 194
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug2" parent="." instance=ExtResource("6")]
@@ -121,6 +119,7 @@ Speed = 4
 Heading = 220
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug3" parent="." instance=ExtResource("6")]
@@ -129,6 +128,7 @@ Speed = 3
 Heading = 222
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug4" parent="." instance=ExtResource("6")]
@@ -137,6 +137,7 @@ Speed = 2
 Heading = 196
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug5" parent="." instance=ExtResource("6")]
@@ -145,6 +146,7 @@ Speed = 3
 Heading = 216
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug6" parent="." instance=ExtResource("6")]
@@ -153,6 +155,7 @@ Speed = 2
 Heading = 136
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug7" parent="." instance=ExtResource("6")]
@@ -161,6 +164,7 @@ Speed = 3
 Heading = 140
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug8" parent="." instance=ExtResource("6")]
@@ -169,6 +173,7 @@ Speed = 2
 Heading = 112
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug9" parent="." instance=ExtResource("6")]
@@ -177,6 +182,7 @@ Speed = 4
 Heading = 144
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug10" parent="." instance=ExtResource("6")]
@@ -185,6 +191,7 @@ Speed = 2
 Heading = 136
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug11" parent="." instance=ExtResource("6")]
@@ -193,6 +200,7 @@ Speed = 2
 Heading = 152
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug12" parent="." instance=ExtResource("6")]
@@ -201,6 +209,7 @@ Speed = 2
 Heading = 146
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug13" parent="." instance=ExtResource("6")]
@@ -209,6 +218,7 @@ Speed = 2
 Heading = 184
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug14" parent="." instance=ExtResource("6")]
@@ -217,6 +227,7 @@ Speed = 3
 Heading = 136
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug15" parent="." instance=ExtResource("6")]
@@ -225,6 +236,7 @@ Speed = 3
 Heading = 224
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug16" parent="." instance=ExtResource("6")]
@@ -233,6 +245,7 @@ Speed = 3
 Heading = 208
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug17" parent="." instance=ExtResource("6")]
@@ -241,6 +254,7 @@ Speed = 2
 Heading = 200
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug18" parent="." instance=ExtResource("6")]
@@ -249,6 +263,7 @@ Speed = 2
 Heading = 208
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug19" parent="." instance=ExtResource("6")]
@@ -257,6 +272,7 @@ Speed = 4
 Heading = 200
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="Sbug20" parent="." instance=ExtResource("6")]
@@ -265,34 +281,32 @@ Speed = 2
 Heading = 196
 ActivationDistance = 128
 Runs = 0
+Look = "parlor_default"
 PresentWhen = SubResource("r6")
 
 [node name="UnpoweredWorkRobot" parent="." instance=ExtResource("7")]
 position = Vector2(77, 192)
 Powered = false
 Pose = "no_power_leaning_left"
+DataFile = "enemies/work_robot_unpowered.json"
 AlwaysActive = true
+Look = "basement_default"
 PresentWhen = SubResource("r6")
 
 [node name="UnpoweredWorkRobot2" parent="." instance=ExtResource("7")]
 position = Vector2(880, 192)
 Powered = false
 Pose = "no_power_neutral"
+DataFile = "enemies/work_robot_unpowered.json"
 AlwaysActive = true
+Look = "basement_default"
 PresentWhen = SubResource("r6")
-
-[node name="BlueCap" parent="." instance=ExtResource("8")]
-position = Vector2(608, 32)
-DataFile = "objects/door_cap_blue_down.json"
-
-[node name="BlueCap2" parent="." instance=ExtResource("8")]
-position = Vector2(16, 96)
-DataFile = "objects/door_cap_blue_right.json"
 
 [node name="EyeCap" parent="." instance=ExtResource("8")]
 position = Vector2(1248, 96)
 DataFile = "objects/door_cap_eye_left.json"
 HeldShutBy = SubResource("r4")
+ClosesBehindEntry = "ToPhantoon"
 PresentWhen = SubResource("r6")
 
 [node name="EyeDoorEye" parent="." instance=ExtResource("9")]
@@ -301,6 +315,16 @@ StartsFacing = 0
 DestroyedFact = "basement_eye_door_facing_left"
 AlwaysActive = true
 PresentWhen = SubResource("r7")
+
+[node name="BlueCap" parent="." instance=ExtResource("8")]
+position = Vector2(608, 32)
+DataFile = "objects/door_cap_blue_down.json"
+ClosesBehindEntry = "ToWreckedShipMainShaft"
+
+[node name="BlueCap2" parent="." instance=ExtResource("8")]
+position = Vector2(16, 96)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToWreckedShipMap"
 
 [node name="Screen3x0" type="Node2D" parent="."]
 script = ExtResource("10")
@@ -317,7 +341,7 @@ script = ExtResource("11")
 position = Vector2(1024, 192)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen3x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -325,7 +349,7 @@ script = ExtResource("11")
 position = Vector2(1024, 192)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen4x0")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -333,7 +357,7 @@ script = ExtResource("11")
 position = Vector2(1120, 192)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen3x0")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -360,14 +384,12 @@ PresentWhen = SubResource("r6")
 [node name="WorkRobot" parent="." instance=ExtResource("7")]
 position = Vector2(77, 176)
 Powered = true
-Pose = "no_power_neutral"
 AlwaysActive = true
 PresentWhen = SubResource("r1")
 
 [node name="WorkRobot2" parent="." instance=ExtResource("7")]
 position = Vector2(880, 176)
 Powered = true
-Pose = "no_power_neutral"
 AlwaysActive = true
 PresentWhen = SubResource("r1")
 
@@ -375,18 +397,21 @@ PresentWhen = SubResource("r1")
 position = Vector2(152, 77)
 Spin = "up_right_turning"
 Speed = 0.5
+Look = "attic_when_area_boss_dead"
 PresentWhen = SubResource("r1")
 
 [node name="Atomic2" parent="." instance=ExtResource("13")]
 position = Vector2(638, 168)
 Spin = "up_right_turning_back"
 Speed = 0.5
+Look = "attic_when_area_boss_dead"
 PresentWhen = SubResource("r1")
 
 [node name="Atomic3" parent="." instance=ExtResource("13")]
 position = Vector2(852, 73)
 Spin = "up_right_turning_back"
 Speed = 0.5
+Look = "attic_when_area_boss_dead"
 PresentWhen = SubResource("r1")
 
 [node name="Spark" parent="." instance=ExtResource("14")]
@@ -398,6 +423,7 @@ PresentWhen = SubResource("r1")
 [node name="BlueCap3" parent="." instance=ExtResource("8")]
 position = Vector2(1248, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToPhantoon"
 PresentWhen = SubResource("r1")
 
 [node name="WreckedShipGreenLights" type="Node2D" parent="."]

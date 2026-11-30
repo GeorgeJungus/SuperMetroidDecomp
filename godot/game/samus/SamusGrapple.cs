@@ -28,7 +28,13 @@ namespace Game;
 /// does not stop it. A line given up while reaching out ends on the update after, when its end is heard. While it is
 /// out her beams' colours are those of the beams its data names, and her own again as it ends.
 /// <para>
-/// It is shown by the cartridge's own pictures, in her colours: a chain of the line's pictures from where it leaves
+/// Before each of those steps the line looks at her, as the cartridge's looks at her pose (<c>$9B:B861</c>). In a
+/// state it cannot reach out of it ends at once. Aiming or facing another way than it was fired, it is fired
+/// afresh that way if it was fired within the last few updates (<see cref="RefireUpdates"/>), its end heard and
+/// then its firing, and ends at once if it was fired longer ago.
+/// </para>
+/// <para>
+/// It is shown by the cartridge's own pictures, in her colours, in front of every tile of the room: a chain of the line's pictures from where it leaves
 /// her toward its end, one for every so many pixels of its counted length and at least one, each showing the
 /// picture before its neighbour's in a pattern that steps on as one; and its end's picture at its end, stepping
 /// through its own. Which set of the line's pictures shows is by the line's angle. Nothing of it shows on the
@@ -39,11 +45,11 @@ public partial class SamusGrapple : Node2D
 {
     /// <summary>How far the line reaches out each update, as a number of pixels, fired straight across, up or down.</summary>
     [Export]
-    public double ExtendSpeed { get; set; } = 12;
+    public double ExtendSpeed { get; set; } = 11.953125;
 
     /// <summary>How far the line reaches out along each axis each update, fired diagonally.</summary>
     [Export]
-    public double DiagonalExtendSpeed { get; set; } = 8.5;
+    public double DiagonalExtendSpeed { get; set; } = 8.484375;
 
     /// <summary>How much its length is counted on each update it reaches out.</summary>
     [Export]
@@ -57,6 +63,16 @@ public partial class SamusGrapple : Node2D
     [Export]
     public int Reach { get; set; } = 128;
 
+    /// <summary>
+    /// How many updates from its firing a line still reaching out is fired afresh when she aims another way: the
+    /// update it is fired on is the first of them.
+    /// </summary>
+    [Export]
+    public int RefireUpdates { get; set; } = 10;
+
+    /// <summary>How far past an enemy's own size, each way, the line's end still reaches it, in pixels: the size of the line's end itself.</summary>
+    private const int EnemyReach = 8;
+
     /// <summary>The damage the tip of the line does to what it touches.</summary>
     [Export]
     public int Damage { get; set; } = 1;
@@ -64,6 +80,22 @@ public partial class SamusGrapple : Node2D
     /// <summary>The beams whose colours her beams' colours show while the line is out, as her colours name them.</summary>
     [Export]
     public string FiringBeams { get; set; } = "ice";
+
+    /// <summary>How near the line's end a pickup must lie, across and down, for the line to take it up.</summary>
+    [Export]
+    public int PickupReach { get; set; } = 16;
+
+    /// <summary>How many updates she is safe, and how many knocked back, once the line has touched what shocks it.</summary>
+    [Export]
+    public int ShockInvincibleUpdates { get; set; } = 96;
+
+    /// <inheritdoc cref="ShockInvincibleUpdates"/>
+    [Export]
+    public int ShockKnockbackUpdates { get; set; } = 5;
+
+    /// <summary>How many updates a pickup must have lain before the line can take it up.</summary>
+    [Export]
+    public int PickupDelay { get; set; } = 16;
 
     private enum Phase
     {
@@ -86,6 +118,12 @@ public partial class SamusGrapple : Node2D
     private int _across;
     private int _down;
 
+    /// <summary>The way she faced as the line was fired: a line fired straight up or down is another line facing the other way.</summary>
+    private Facing _firedFacing;
+
+    /// <summary>How many more of the line's steps find it still fired lately enough to be fired afresh.</summary>
+    private int _refireLeft;
+
     /// <summary>Where the line leaves her, from her place, as it was fired.</summary>
     private PixelOffset _fromHer;
 
@@ -95,8 +133,23 @@ public partial class SamusGrapple : Node2D
     /// <summary>The line's length as it is counted while it reaches out.</summary>
     private int _length;
 
-    /// <summary>Whether this update's step of the line is already spent: by its firing, which only begins it, or by its being let go.</summary>
-    private bool _stepSpent;
+    /// <summary>
+    /// The update on which the line's step was spent by something else: its firing, which only begins it, or its being
+    /// let go. The line's own step is not played on that update.
+    /// </summary>
+    private long _spentOn = -1;
+
+    /// <summary>The update the line's own step was last played on: it is played once an update.</summary>
+    private long _steppedOn = -1;
+
+    /// <summary>
+    /// Whether the line stands her where she is as it ends, on her next update: an enemy died with the line's end on
+    /// it, or something asked the line to drop her (<see cref="Drop"/>), which it does whether it is out or not.
+    /// </summary>
+    private bool _standsHerAsItEnds;
+
+    /// <summary>The least her body reaches above and below its middle for the line's end to stand her; lower, it crouches her.</summary>
+    private const int StandsFromHalfHeight = 17;
     private ILatchable? _held;
     private Block? _heldBlock;
     private GrappleSwingRules? _swing;
@@ -130,6 +183,9 @@ public partial class SamusGrapple : Node2D
     /// <summary>Whether the line has hold of something.</summary>
     public bool IsLatched => _phase == Phase.Latched;
 
+    /// <summary>Whether the flare where the line leaves her shows: while it reaches out and while it holds, and not on the update a line given up ends.</summary>
+    public bool ShowsFlare => _phase is Phase.Firing or Phase.Latched;
+
     /// <summary>Where the line holds, when latched.</summary>
     public PixelPosition Anchor => _held?.LatchPoint ?? _tip;
 
@@ -146,6 +202,10 @@ public partial class SamusGrapple : Node2D
         DiagonalExtendSpeed = data.Distance("extend_diagonal_speed").ToNumber();
         LengthEachUpdate = data.Int("length_each_update");
         Substeps = data.Int("substeps");
+        PickupReach = data.Int("pickup_reach");
+        PickupDelay = data.Int("pickup_delay");
+        ShockInvincibleUpdates = data.Int("shock_invincible_updates");
+        ShockKnockbackUpdates = data.Int("shock_knockback_updates");
         Reach = data.Int("reach");
         Damage = data.Int("damage");
         FiringBeams = data.Text("firing_beams");
@@ -165,30 +225,67 @@ public partial class SamusGrapple : Node2D
     /// </summary>
     public void ShowLineAs(int angleStep, int length) => (_lineAngle, _lineLength) = (Turns.Wrap(angleStep), length);
 
-    /// <summary>Fires the line the way <paramref name="samus"/> aims, if it is not already out. It begins to reach out on the next update.</summary>
+    /// <summary>
+    /// Fires the line the way <paramref name="samus"/> aims, if it is not already out and has no drop of her still
+    /// to make (<see cref="Drop"/>). It begins to reach out on the next update.
+    /// </summary>
     public void Fire(Samus samus)
     {
-        if (IsOut)
-            return;
+        if (!IsOut && !_standsHerAsItEnds)
+            Begin(samus);
+    }
+
+    /// <summary>
+    /// Has the line drop <paramref name="samus"/>, as the cartridge's enemies ask of it whether a line is out or
+    /// none (they set its step to <c>$9B:C8C5</c>): a line that is out stays as it is for this update, and on her
+    /// next the line ends, heard as any line's end is, and she is stood where she is
+    /// (<see cref="StandWhereSheIs"/>).
+    /// </summary>
+    public void Drop(Samus samus)
+    {
+        _samus = samus;
+        _standsHerAsItEnds = true;
+        EndOnNextUpdate();
+    }
+
+    /// <summary>Begins a line the way <paramref name="samus"/> aims, from nothing: it reaches out from the next update.</summary>
+    private void Begin(Samus samus)
+    {
         _samus = samus;
         (_across, _down) = samus.AimDirection;
+        _firedFacing = samus.Facing;
+        _refireLeft = RefireUpdates;
         _fromHer = samus.GrapplePoint - samus.Position;
         _tip = samus.GrapplePoint;
         _reached = PixelOffset.Zero;
         _length = 0;
+        _standsHerAsItEnds = false;
         _phase = Phase.Firing;
-        _stepSpent = true;
+        _spentOn = samus.Room.Session.UpdateNumber;
 
         // Its pictures start over: the pattern's first holds an update longer than the rest, as the first drawing
         // of a line only takes the pattern up. Its angle is that of her place from where it is headed.
         if (_line is { } line)
             (_ropePicture, _ropeLeft, _endPicture, _endLeft) = (0, line.FirstPictureUpdates, 0, line.EndUpdates);
-        ShowLineAs(GrapplingState.AngleOf(-_across, -_down), 0);
+        ShowLineAs(CartridgeAngles.AngleClockwiseFromUp(-_across, -_down), 0);
         samus.Room.Session.Sounds.Request(Sounds.GrappleFire, channel: "weapons", priority: SoundPriority.WhenIdle);
 
         // Its firing, like a beam shot's, takes back the asking again of a charge's sound.
         samus.ForgetChargingSoundResume();
         samus.Colours.ShowBeams(samus.Colours.BeamsOf(FiringBeams));
+    }
+
+    /// <summary>
+    /// Fires the line from a pose that aims nowhere, as a turn holding a shot handed out of a moonwalk is: as the
+    /// cartridge's does, it is given up as it is begun, reaches out nowhere, and ends on the next update, heard as any
+    /// line's end.
+    /// </summary>
+    public void FireAimingNowhere(Samus samus)
+    {
+        if (IsOut)
+            return;
+        _samus = samus;
+        (_phase, _spentOn) = (Phase.CancelPending, samus.Room.Session.UpdateNumber);
     }
 
     /// <summary>Lets go of whatever the line holds and draws it in. Its end is heard whenever it was out, latched or not.</summary>
@@ -209,38 +306,95 @@ public partial class SamusGrapple : Node2D
     }
 
     /// <summary>
-    /// Plays one update of the line. Reaching out, it is counted on, looks at its end for what it can latch or
-    /// hurt, and moves its end in substeps, asking the block there after each. Letting go of the attack, its reach,
-    /// or a block that stops it at the last substep gives it up, and it ends on the update after.
+    /// Plays what of the line comes once she has moved: its end takes up the pickups in its reach, and the line is
+    /// drawn from where she now is. Its own step, the reaching out and the taking hold, is played before the enemies
+    /// act (<see cref="StepBeforeEnemies"/>).
     /// </summary>
     public void Step(Samus samus)
     {
-        StepLine(samus);
+        TakePickups(samus);
         ShowLine(samus);
     }
 
-    /// <summary>Plays the line's own update.</summary>
-    private void StepLine(Samus samus)
+    /// <summary>
+    /// While the line is out its end takes up every pickup that lies within its reach of it, across and down, once
+    /// the pickup has lain its delay. A pickup is judged as its own turn of this update will find it: a turn older,
+    /// and not at all on the update its time ends.
+    /// </summary>
+    private void TakePickups(Samus samus)
+    {
+        if (!IsOut)
+            return;
+        PixelPosition end = Anchor;
+        foreach (Pickup pickup in samus.Room.Pickups.ToList())
+        {
+            int left = pickup.UpdatesLeft - 1;
+            if (left <= 0 || left >= pickup.Type.LastsUpdates - PickupDelay)
+                continue;
+            if (Math.Abs(pickup.Position.X.Whole - end.X.Whole) < PickupReach && Math.Abs(pickup.Position.Y.Whole - end.Y.Whole) < PickupReach)
+                pickup.Collect();
+        }
+    }
+
+    /// <summary>
+    /// Plays the line's own update, once an update, in the first part of hers, before her weapons fire and before the
+    /// enemies act, from where her last move left her: as the cartridge plays the grapple's step in her input's part
+    /// of the update. Reaching out, it is counted on, looks at its end for what it can latch or hurt, and moves its
+    /// end in substeps, asking the block there after each. Letting go of the attack, its reach, or a block that stops
+    /// it at the last substep gives it up, and it ends on the update after.
+    /// </summary>
+    public void StepBeforeEnemies(Samus samus)
     {
         // The update a line is fired on only begins it, and one let go on this update ends on the next.
-        if (_stepSpent)
-        {
-            _stepSpent = false;
+        long update = samus.Room.Session.UpdateNumber;
+        if (_spentOn == update || _steppedOn == update)
             return;
-        }
+        _steppedOn = update;
 
         switch (_phase)
         {
             case Phase.Inactive:
+                // Asked to drop her with no line out, it drops her all the same, and is heard as a line's end is.
+                if (_standsHerAsItEnds)
+                {
+                    samus.Room.Session.Sounds.Request(Sounds.GrappleRelease, channel: "weapons", priority: SoundPriority.Essential);
+                    StandWhereSheIs(samus);
+                }
+
                 return;
             case Phase.CancelPending:
                 Release();
+                if (_standsHerAsItEnds)
+                    StandWhereSheIs(samus);
                 return;
             case Phase.Latched:
                 // A block that has broken away holds nothing.
                 if (_heldBlock is { Broken: true })
                     Release();
                 return;
+        }
+
+        // Before its own step the line looks at her. A state it cannot reach out of ends it now; so does another
+        // aim than it was fired with, unless it was fired lately enough to be fired afresh that way.
+        if (_refireLeft > 0)
+            _refireLeft--;
+        if (CannotReachOutOf(samus.State))
+        {
+            Release();
+            return;
+        }
+
+        if (samus.AimDirection != (_across, _down) || samus.Facing != _firedFacing)
+        {
+            if (_refireLeft == 0)
+            {
+                Release();
+                return;
+            }
+
+            samus.Room.Session.Sounds.Request(Sounds.GrappleRelease, channel: "weapons");
+            Begin(samus);
+            return;
         }
 
         if (!samus.Input.IsHeld(GameAction.Attack) || samus.Selected != Equipment.GrappleBeam)
@@ -262,10 +416,19 @@ public partial class SamusGrapple : Node2D
         Room room = samus.Room;
         var hit = new Hit(Damage, HitSide.Player, new HitKind(HitKinds.Grapple)) { Source = samus };
         var around = PixelRect.Around(_tip.X.Whole, _tip.Y.Whole, 2, 2);
-        ILatchable? latchable = room.Collision.Overlapping(around, ColliderRole.Hurtbox, except: samus)
-            .Concat(room.Collision.Overlapping(around, ColliderRole.Solid, except: samus))
-            .Select(collider => collider.CollisionOwner as ILatchable)
-            .FirstOrDefault(found => found is { CanBeLatched: true });
+
+        // An enemy is met by its own size and so far more each way, whatever its pose gives of it to be hit, as the
+        // cartridge measures the line's end against it: the first so reached in the room's order, one no hit can
+        // land on for the moment passed over. What is no enemy is met where the line's end lies.
+        var reach = PixelRect.Around(_tip.X.Whole, _tip.Y.Whole, EnemyReach, EnemyReach);
+        Enemy? reached = room.Enemies.FirstOrDefault(enemy => !enemy.IsDead && !enemy.IsSafeFromHits && enemy.OwnRect is { } own && own.Overlaps(reach));
+        ILatchable? latchable = reached is ILatchable { CanBeLatched: true } enemyHeld
+            ? enemyHeld
+            : room.Collision.Overlapping(around, ColliderRole.Hurtbox, except: samus)
+                .Concat(room.Collision.Overlapping(around, ColliderRole.Solid, except: samus))
+                .Where(collider => collider.CollisionOwner is not Enemy)
+                .Select(collider => collider.CollisionOwner as ILatchable)
+                .FirstOrDefault(found => found is { CanBeLatched: true });
         if (latchable is not null)
         {
             Latch(samus, latchable, null);
@@ -274,9 +437,43 @@ public partial class SamusGrapple : Node2D
 
         // An enemy the line neither holds nor destroys stops it there: the line is given up before its end moves.
         // One it destroys, and anything that takes no notice of it, lets it go on.
-        if (room.DeliverHit(hit, around, from: samus).Any(struck =>
-                struck.Target is Enemy && struck.Result is HitResult.Absorbed or HitResult.Dud or HitResult.TurnedBack))
+        // The hit lands on the enemy reached, on whatever of it is there to be hit, and on whatever else lies at the
+        // line's end that is no enemy.
+        // What stands as part of the room, an item's shell or a door's cap, is no part of this: it is met as the end
+        // moves into it, below, as the blocks it is on the cartridge. Nor is anything the enemies have launched: the
+        // cartridge's line is tried against the enemies and the blocks and nothing else.
+        var met = new List<(IHittable Target, HitResult Result)>(room.DeliverHit(
+            hit, around, from: samus,
+            landsOn: target => target is not (Enemy or Projectile) && !Engine.World.Room.IsStandingThing(target)));
+        if (reached?.OwnRect is { } size)
+            met.AddRange(room.DeliverHit(hit, size, from: samus, landsOn: target => ReferenceEquals(target, reached)));
+
+        // What shocks the line hurts her through it, safe from her last hurt or not: its damage, which her suit
+        // divides; her safety for the line's own count; and a knockback away from the way she faces, whichever side
+        // of her it is on. The line is given up.
+        if (met.Select(struck => struck.Target).OfType<IShocksGrapple>().FirstOrDefault() is { } shocking)
         {
+            StopShort(shocking as Enemy);
+            samus.Sap(new Hit(shocking.GrappleShock, HitSide.Enemies, HitKind.Contact));
+            samus.BeInvincibleFor(ShockInvincibleUpdates);
+            samus.KnockBack(samus.Facing, ShockKnockbackUpdates);
+            GiveUp();
+            return;
+        }
+
+        if (met.Any(struck => struck.Target is Enemy && struck.Result is HitResult.Absorbed or HitResult.Dud or HitResult.TurnedBack))
+        {
+            StopShort(reached);
+            GiveUp();
+            return;
+        }
+
+        // A solid enemy with nothing of it there for the hit to land on stops the line too: the cartridge's line
+        // meets an enemy by its size, whatever it is made of, and none that is solid lets it pass.
+        if (reached is not null && !met.Any(struck => ReferenceEquals(struck.Target, reached))
+            && EntityNode.CollidersOf(reached).Any(solid => solid.Enabled && solid.Role == ColliderRole.Solid))
+        {
+            StopShort(reached);
             GiveUp();
             return;
         }
@@ -302,11 +499,65 @@ public partial class SamusGrapple : Node2D
             // A block the line's touch sets off is set off, and stops the line if it was solid as the line met it.
             stopped = room.Terrain.IsSolidIn(point, SlopeTreatment.Wall);
             room.Terrain.TakeHit(hit, point);
+
+            // A thing standing as part of the room is a block to the line too: it is struck in the square the end has
+            // moved into, at each of the line's four steps, and it stops the line as a solid block does.
+            if (room.HasStandingSolidOver(point, samus))
+            {
+                int tile = room.Terrain.TileSize;
+                var square = new PixelRect(
+                    (int)Math.Floor(_tip.X.Whole / (double)tile) * tile, (int)Math.Floor(_tip.Y.Whole / (double)tile) * tile, tile, tile);
+                room.DeliverHit(hit, square, from: samus, landsOn: Engine.World.Room.IsStandingThing);
+                stopped = true;
+            }
+
+            // An item lying in sight is a block to the line on the cartridge, though none to her: one that nothing
+            // covers stops the line whose end has moved into it.
+            if (room.Objects.OfType<Engine.World.Objects.Item>().Any(item => !room.IsLeaving(item) && !item.IsCovered && item.Area.Overlaps(point)))
+                stopped = true;
         }
 
-        // Only the block at the last substep's end gives the line up.
-        if (stopped)
+        // Only the block at the last substep's end gives the line up. An enemy that died of the line's touch gives
+        // it up whatever its end then moved into, and has it stand her where she is as it ends.
+        bool killed = reached is not null && met.Any(struck => ReferenceEquals(struck.Target, reached) && struck.Result == HitResult.Destroyed);
+        if (stopped || killed)
             GiveUp();
+        _standsHerAsItEnds = killed;
+    }
+
+    /// <summary>
+    /// Stops short an enemy that gives the line up, or shocks her through it: it does nothing of its own on its turn
+    /// of this update or of the next, and on the first its timeline stands. The cartridge has the enemy its line's
+    /// end reaches play its answer to the line in place of its own turn, and these answers leave it to its frozen
+    /// routine, which only lets it go on the turn after (<c>$A0:9E9A</c>, <c>$A0:9FDF</c>).
+    /// </summary>
+    private static void StopShort(Enemy? enemy) => enemy?.HoldOff(turns: 2, timelineTurns: 1);
+
+    /// <summary>
+    /// Whether <paramref name="state"/> is one a line cannot reach out of: the cartridge's kinds of movement that
+    /// give the line up (<c>$9B:B861</c>'s table), as far as her states name them.
+    /// </summary>
+    private static bool CannotReachOutOf(PlayerState state) => state is SpinJumpingState or WallJumpingState or CrawlingState
+        or TurningState or AirTurningState or ChangingPostureState or KnockedBackState or DamageBoostState or ShinesparkState;
+
+    /// <summary>
+    /// Stands her where she is, in the air too, as the cartridge's line does on the update after an enemy has died
+    /// with the line's end on it (<c>EnemyDeathAnimation</c>, <c>$9B:C8C5</c>) or has asked it to drop her
+    /// (<see cref="Drop"/>): her speeds across and down are
+    /// cleared before she moves on this update, she moves as she was, and then she stands, or crouches if her body
+    /// is low, aiming as she aimed; an aim straight down is let go.
+    /// </summary>
+    private void StandWhereSheIs(Samus samus)
+    {
+        _standsHerAsItEnds = false;
+        samus.Velocity = PixelVelocity.Zero;
+        samus.FallFromRest();
+        if (samus.Aim == Aim.Down)
+            samus.Aim = Aim.Forward;
+        // She is stood so whatever she is already: the cartridge sets the pose though it is hers, and that outranks
+        // what her input asks on the update, as a stand already standing does too.
+        bool low = samus.HalfHeight < StandsFromHalfHeight;
+        samus.Interrupt(low ? new CrouchingState() : new StandingState());
     }
 
     /// <summary>
@@ -318,7 +569,9 @@ public partial class SamusGrapple : Node2D
         if (!IsOut)
             return;
         _tip = Anchor;
-        (_phase, _stepSpent) = (Phase.CancelPending, true);
+        _phase = Phase.CancelPending;
+        if (_samus is { } samus)
+            _spentOn = samus.Room.Session.UpdateNumber;
     }
 
     /// <summary>Gives up a line that is reaching out: it stays as it is for this update and ends on the next.</summary>
@@ -333,7 +586,7 @@ public partial class SamusGrapple : Node2D
         _held = held;
         _heldBlock = block;
         _phase = Phase.Latched;
-        held?.Latched();
+        held?.Latched(_tip);
         if (block is not null)
             samus.Room.Terrain.LatchedOnto(block);
         samus.Room.Session.Sounds.Request(Sounds.GrappleLatch, channel: "weapons");
@@ -346,8 +599,11 @@ public partial class SamusGrapple : Node2D
             return;
         }
 
+        // The line's end is reckoned now, from where she is; she is its own only once she has moved as she was on
+        // this update, as the cartridge takes up the swing's pose where its poses change, after her movement: the
+        // enemies of this update meet her where she was, and her own move leaves her its part of a pixel.
         bool swings = !samus.Velocity.Y.IsZero || _down < 0;
-        samus.ChangeState(swings ? new GrapplingState() : new GrappleLockedState(samus.State is CrouchingState));
+        samus.Interrupt(swings ? new GrapplingState(samus.Position) : new GrappleLockedState(samus.State is CrouchingState, samus.Position));
     }
 
     /// <summary>
@@ -374,8 +630,11 @@ public partial class SamusGrapple : Node2D
             IReadOnlyList<string> pictures = line.Rope[line.RopeOfAngle[_lineAngle]];
             if (--_ropeLeft == 0)
                 (_ropePicture, _ropeLeft) = ((_ropePicture + 1) % pictures.Count, line.PictureUpdates);
-            PixelPosition from = samus.GrapplePoint, end = IsLatched ? Anchor : _tip;
-            int toward = GrapplingState.AngleOf(end.X.Whole - from.X.Whole, end.Y.Whole - from.Y.Whole);
+            // The line is laid from where its flare lies: swinging, the point her body hangs from; held in place and
+            // reaching out, the place her data gives the flare at her arm.
+            PixelPosition from = samus.GrappleFlarePoint;
+            PixelPosition end = IsLatched ? Anchor : _tip;
+            int toward = CartridgeAngles.AngleClockwiseFromUp(end.X.Whole - from.X.Whole, end.Y.Whole - from.Y.Whole);
             long across = (long)CartridgeAngles.SignedSine(toward) * line.Spacing * 256;
             long down = (long)CartridgeAngles.SignedSine(toward - Turns.PerTurn / 4) * line.Spacing * 256;
             long x = (long)from.X.Whole * Pixels.FractionsPerPixel, y = (long)from.Y.Whole * Pixels.FractionsPerPixel;
@@ -410,7 +669,8 @@ public partial class SamusGrapple : Node2D
 
     private ActorVisual NewPicture(Samus samus, string name, LinePictures line)
     {
-        var picture = new ActorVisual { Name = name, PictureOffset = line.Offset };
+        // The cartridge draws the line and its end in front of every tile of the room, the block it holds too (#3753).
+        var picture = new ActorVisual { Name = name, PictureOffset = line.Offset, ZAsRelative = false, ZIndex = RoomDepth.InFrontOfRoom };
         AddChild(picture);
         picture.Bind(samus.Room.Content);
         return picture;

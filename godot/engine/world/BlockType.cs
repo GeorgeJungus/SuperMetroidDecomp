@@ -16,9 +16,10 @@ namespace Engine.World;
 ///   "broken_by": ["beam", "missile"],
 ///   "breaks_when_stood_on": false,
 ///   "regrows_after": 240,
+///   "records": "wall_broken",
 ///   "hidden_until": ["bomb"],
 ///   "revealed_by_sight": true,
-///   "contact": "nothing", "contact_hit": 0, "contact_speed": 0, "carries_only_level": false,
+///   "contact": "nothing", "contact_hit": 0, "contact_speed": 0, "carries_only_level": false, "spares_body_powers": false,
 ///   "pictures": { "intact": "tiles/{graphics}/87.png" },
 ///   "hides_again": true,
 ///   "breaking": { "steps": [ { "picture": "tiles/{graphics}/83.png", "updates": 4 } ] },
@@ -33,12 +34,19 @@ namespace Engine.World;
 /// tiles differ once it is known gives, in place of "intact", "intact_parts": a picture for each tile, row by row.
 /// One that "hides_again" comes back from breaking looking like plain terrain once more. "breaking" is the timeline shown,
 /// at each of its tiles, from the moment it breaks, and "regrowing" the one whose end is the moment it comes back;
-/// "regrows_after" counts from the break to the return and takes in both. "break_sound" is heard as it breaks,
+/// "regrows_after" counts from the break to the return and takes in both. One that "blocks_while_crumbling" goes on
+/// blocking for as long as either timeline's pictures show, and lets things through only between them. One that
+/// "stays_solid" goes on blocking for good once broken: only what it shows changes, and nothing strikes it again. A
+/// step of "breaking" may give "pictures" in place of "picture": one for each of the block's tiles, row by row, for a
+/// block of several tiles whose tiles differ as it breaks. The fact a type "records" is recorded on the update after
+/// the last picture of its breaking has shown, and at once where it has no breaking. "break_sound" is heard as it breaks,
 /// unless the hit that broke it carries a kind "break_sound_by_kind" names, the first listed of them: then that
 /// kind's sound is.
 /// A block that pulls down may say more, as quicksand does: "moving_contact_speed" for what is rising or falling in
-/// it, "rise_limit", "holds_up", "feet_only", "stops_momentum", and under "eased" the equipment ("by") that eases
-/// it with the three numbers it has for one who wears it.
+/// it, "rise_limit", "holds_up", "stops_vertical_speed", "feet_only", "stops_momentum", "stops_body_powers" for the body
+/// powers whose bearer it stops outright, "standing_limit" for the most one who stands still
+/// is pressed down into it on an update, and under "eased" the equipment ("by") that eases it with the three numbers
+/// it has for one who wears it.
 /// </remarks>
 public sealed class BlockType
 {
@@ -54,7 +62,7 @@ public sealed class BlockType
     /// <summary>Whether being stood on breaks it.</summary>
     public bool BreaksWhenStoodOn { get; private init; }
 
-    /// <summary>How many updates it lasts once stood on, before it breaks.</summary>
+    /// <summary>How many updates it lasts once stood on, the update it is first stood on being the first, before it breaks.</summary>
     public int StoodOnUpdates { get; private init; }
 
     /// <summary>
@@ -90,6 +98,12 @@ public sealed class BlockType
     /// </summary>
     public int ContactHit { get; private init; }
 
+    /// <summary>
+    /// For a block that hurts, whether it spares a player whose body is an attack on that update: one of its body
+    /// powers is at work, as this game's spike air spares Samus in a shinespark, a boost or a screw attack.
+    /// </summary>
+    public bool SparesBodyPowers { get; private init; }
+
     /// <summary>For a block that carries or pulls, how far each update; rightward or downward when positive.</summary>
     public Pixels ContactSpeed { get; private init; }
 
@@ -102,8 +116,21 @@ public sealed class BlockType
     /// <summary>For a block that pulls: the fastest it lets what is in it rise; zero for no limit.</summary>
     public Pixels RiseLimit { get; private init; }
 
+    /// <summary>
+    /// For a block that pulls: the most a player standing still is pressed down on an update whose press would leave
+    /// the bottom row of their body in this block; zero for no limit. Sand's surface has one: who stands on it sinks
+    /// a little at a time until their feet are through it.
+    /// </summary>
+    public Pixels StandingLimit { get; private init; }
+
     /// <summary>For a block that pulls: whether what has its feet in it stands there as on ground, and does not fall through it.</summary>
     public bool HoldsUp { get; private init; }
+
+    /// <summary>
+    /// For a block that pulls: whether a move that reaches it, whichever way, ends the speed up and down of what made
+    /// it, without holding it up. What is in it is still in the air, and goes down by the block's pull alone.
+    /// </summary>
+    public bool StopsVerticalSpeed { get; private init; }
 
     /// <summary>For a block that pulls: whether it pulls only what has its feet in it.</summary>
     public bool PullsFeetOnly { get; private init; }
@@ -113,6 +140,13 @@ public sealed class BlockType
 
     /// <summary>For a block that pulls: the equipment that eases it; empty for none.</summary>
     public IReadOnlyList<string> EasedBy { get; private init; } = [];
+
+    /// <summary>
+    /// The body powers whose bearer this block stops outright, by their names: a player with one of them active who
+    /// moves down so that the bottom row of their body would end in the block does not move at all, and is stopped
+    /// as by ground. None for a block that lets every body in.
+    /// </summary>
+    public IReadOnlyList<string> StopsBodyPowers { get; private init; } = [];
 
     /// <summary>What <see cref="ContactSpeed"/>, <see cref="MovingContactSpeed"/> and <see cref="RiseLimit"/> are for one whose equipment eases it.</summary>
     public (Pixels ContactSpeed, Pixels MovingContactSpeed, Pixels RiseLimit) Eased { get; private init; }
@@ -133,6 +167,37 @@ public sealed class BlockType
 
     /// <summary>Whether it is hidden again when it comes back from breaking.</summary>
     public bool HidesAgain { get; private init; }
+
+    /// <summary>Whether it goes on blocking, broken, for as long as the pictures of its breaking or of its regrowing show.</summary>
+    public bool BlocksWhileCrumbling { get; private init; }
+
+    /// <summary>Whether it goes on blocking for good once broken ("stays_solid"): only what it shows changes.</summary>
+    public bool StaysSolid { get; private init; }
+
+    /// <summary>
+    /// The fact recorded once it has broken, by name ("records"); empty for none: a wall whose breaking the game
+    /// remembers. It is recorded on the update after the last picture of its breaking has shown, and as it breaks
+    /// where it has no breaking.
+    /// </summary>
+    public string Records { get; private init; } = "";
+
+    /// <summary>
+    /// For each step of its breaking, the pictures the step gives for each of the block's tiles, row by row
+    /// ("pictures"); none for a step that gives one picture for every tile.
+    /// </summary>
+    private IReadOnlyList<IReadOnlyList<string>> BreakingParts { get; init; } = [];
+
+    /// <summary>The picture one of its tiles shows at a step of its breaking, by the step's place and the tile's place in the block, row by row.</summary>
+    /// <exception cref="ContentException">The step gives pictures for fewer tiles than the block has.</exception>
+    public string BreakingPictureOf(int step, int part)
+    {
+        FrameTimeline breaking = Breaking ?? throw new InvalidOperationException($"The block type {File} has no breaking.");
+        IReadOnlyList<string> parts = BreakingParts[step];
+        if (parts.Count == 0)
+            return breaking.Steps[step].Picture;
+        return part >= 0 && part < parts.Count ? parts[part]
+            : throw new ContentException(File, $"gives {parts.Count} pictures at a step of its breaking for the tiles of a block that has more of them");
+    }
 
     /// <summary>The picture shown while hidden; empty for the pictures of the tiles it lies on.</summary>
     public string HiddenPicture { get; private init; } = "";
@@ -184,17 +249,23 @@ public sealed class BlockType
             StoodOnUpdates = data.Has("stood_on_updates") ? data.Int("stood_on_updates") : 0,
             LatchedUpdates = data.Has("latched_updates") ? data.Int("latched_updates") : 0,
             RegrowsAfter = data.Has("regrows_after") ? data.Int("regrows_after") : 0,
+            BlocksWhileCrumbling = data.Has("blocks_while_crumbling") && data.Flag("blocks_while_crumbling"),
+            Records = data.Has("records") ? data.Text("records") : "",
             HiddenUntil = Kinds("hidden_until"),
             RevealedBySight = data.Has("revealed_by_sight") && data.Flag("revealed_by_sight"),
             Contact = data.Has("contact") ? data.Get("contact").AsEnum<BlockContact>() : BlockContact.Nothing,
             ContactDamageHundredths = data.Has("contact_damage_hundredths") ? data.Int("contact_damage_hundredths") : 0,
             ContactHit = data.Has("contact_hit") ? data.Int("contact_hit") : 0,
+            SparesBodyPowers = data.Has("spares_body_powers") && data.Flag("spares_body_powers"),
             ContactSpeed = data.Has("contact_speed") ? data.Distance("contact_speed") : Pixels.Zero,
             CarriesOnlyLevel = data.Has("carries_only_level") && data.Flag("carries_only_level"),
             MovingContactSpeed = data.Has("moving_contact_speed") ? data.Distance("moving_contact_speed")
                 : data.Has("contact_speed") ? data.Distance("contact_speed") : Pixels.Zero,
             RiseLimit = data.Has("rise_limit") ? data.Distance("rise_limit") : Pixels.Zero,
+            StandingLimit = data.Has("standing_limit") ? data.Distance("standing_limit") : Pixels.Zero,
             HoldsUp = data.Has("holds_up") && data.Flag("holds_up"),
+            StopsVerticalSpeed = data.Has("stops_vertical_speed") && data.Flag("stops_vertical_speed"),
+            StopsBodyPowers = data.Has("stops_body_powers") ? [.. data.List("stops_body_powers").Select(item => item.AsText())] : [],
             PullsFeetOnly = data.Has("feet_only") && data.Flag("feet_only"),
             StopsMomentum = data.Has("stops_momentum") && data.Flag("stops_momentum"),
             EasedBy = eased is null ? [] : [.. eased.List("by").Select(item => item.AsText())],
@@ -205,7 +276,13 @@ public sealed class BlockType
                 : pictures.Has("intact") ? [pictures.Text("intact")] : [],
             HidesAgain = data.Has("hides_again") && data.Flag("hides_again"),
             HiddenPicture = pictures is not null && pictures.Has("hidden") ? pictures.Text("hidden") : "",
+            StaysSolid = data.Has("stays_solid") && data.Flag("stays_solid"),
             Breaking = data.Has("breaking") ? FrameTimeline.Read(data.Get("breaking")) : null,
+            BreakingParts = data.Has("breaking")
+                ? [.. data.Get("breaking").List("steps").Select(step => step.Has("pictures")
+                    ? (IReadOnlyList<string>)[.. step.List("pictures").Select(picture => picture.AsText())]
+                    : [])]
+                : [],
             Regrowing = data.Has("regrowing") ? FrameTimeline.Read(data.Get("regrowing")) : null,
             BreakSound = data.Has("break_sound") ? data.Text("break_sound") : "",
             BreakSoundsByKind = data.Has("break_sound_by_kind")

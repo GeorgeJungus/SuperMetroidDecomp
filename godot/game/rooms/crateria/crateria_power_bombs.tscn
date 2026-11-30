@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/Room.cs" id="2"]
@@ -8,7 +8,8 @@
 [ext_resource type="PackedScene" path="res://game/objects/item/item.tscn" id="6"]
 [ext_resource type="PackedScene" path="res://game/objects/door_cap/door_cap.tscn" id="7"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="8"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="9"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="9"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="10"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -36,7 +37,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/landing_site.tscn"
 LeadsToExit = "ToCrateriaPowerBombs"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(8, 1)
@@ -45,14 +45,17 @@ SamusStep = 0.78125
 [node name="Alcoon" parent="." instance=ExtResource("5")]
 position = Vector2(136, 216)
 AlwaysActive = true
+Look = "crateria_power_bombs"
 
 [node name="Alcoon2" parent="." instance=ExtResource("5")]
 position = Vector2(264, 216)
 AlwaysActive = true
+Look = "crateria_power_bombs"
 
 [node name="Alcoon3" parent="." instance=ExtResource("5")]
 position = Vector2(376, 216)
 AlwaysActive = true
+Look = "crateria_power_bombs"
 
 [node name="PowerBombTank" parent="." instance=ExtResource("6")]
 position = Vector2(472, 120)
@@ -62,6 +65,7 @@ RememberedAs = "crateria_power_bombs_exposed_power_bomb_tank"
 [node name="BlueCap" parent="." instance=ExtResource("7")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToLandingSite"
 
 [node name="Liquid" type="Node2D" parent="."]
 script = ExtResource("8")
@@ -73,8 +77,14 @@ TideReach = 32
 TideTurnAbove = 0.5
 TideTurnBelow = 0.875
 
-[node name="Backdrop" type="Node2D" parent="."]
+[node name="BackdropWave" type="Node2D" parent="."]
 script = ExtResource("9")
+position = Vector2(0, 0)
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_heat.json"
+
+[node name="Backdrop" type="Node2D" parent="."]
+script = ExtResource("10")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/crateria_rocks.png"
 ScrollShare = Vector2(0.75, 0.75)

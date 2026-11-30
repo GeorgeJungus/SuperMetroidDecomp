@@ -8,6 +8,8 @@ namespace Game.Compatibility;
 /// before Samus, the enemies and the room acted. Much of this game reads the number last drawn without drawing one
 /// itself, and so sees a fresh number each update only because of this. Lava and acid also stir the number each time
 /// they move, in view or out of it, before the update's number is drawn: the two halves of the number change places.
+/// The first move of a room's liquid after the room is set up only begins its motion and is told to no one, so it
+/// stirs nothing, as the cartridge's first pass does not.
 /// </summary>
 public sealed class FrameRandom : IUpdateOpener, ILiquidWatcher
 {

@@ -1,4 +1,4 @@
-[gd_scene load_steps=31 format=3]
+[gd_scene load_steps=36 format=3]
 
 [ext_resource type="Script" path="res://engine/world/Condition.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="2"]
@@ -13,9 +13,13 @@
 [ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="11"]
 [ext_resource type="PackedScene" path="res://game/enemies/space_pirate/wall_pirate.tscn" id="12"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="13"]
-[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="14"]
-[ext_resource type="PackedScene" path="res://game/enemies/space_pirate/ninja_pirate.tscn" id="15"]
-[ext_resource type="Script" path="res://game/rooms/EscapeRoom.cs" id="16"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="14"]
+[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="15"]
+[ext_resource type="Script" path="res://game/rooms/RisingLiquidQuake.cs" id="16"]
+[ext_resource type="Script" path="res://game/rooms/LavaBubbling.cs" id="17"]
+[ext_resource type="PackedScene" path="res://game/enemies/space_pirate/ninja_pirate.tscn" id="18"]
+[ext_resource type="Script" path="res://game/rooms/EscapeRoom.cs" id="19"]
+[ext_resource type="Script" path="res://game/rooms/crateria/EscapeShaftWall.cs" id="20"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -30,7 +34,6 @@ Screens = PackedInt32Array(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0,
 ScrollLayout = "Climb"
 Music = "escape"
 MusicSet = "ridley_and_draygon_battles"
-Patches = PackedStringArray("escape_wall_destroyed")
 
 [sub_resource type="Resource" id="r3"]
 script = ExtResource("1")
@@ -98,6 +101,11 @@ script = ExtResource("1")
 Kind = 4
 Parts = Array[ExtResource("1")]([SubResource("r12"), SubResource("r8")])
 
+[sub_resource type="Resource" id="r15"]
+script = ExtResource("1")
+Kind = 5
+Parts = Array[ExtResource("1")]([SubResource("r1"), SubResource("r12")])
+
 [node name="Climb" type="Node2D"]
 script = ExtResource("3")
 Area = "crateria"
@@ -117,7 +125,6 @@ position = Vector2(752, 1888)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/crateria_super.tscn"
 LeadsToExit = "ToClimbLower"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 7)
@@ -129,7 +136,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/crateria_super.tscn"
 LeadsToExit = "ToClimbUpper"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -141,7 +147,6 @@ position = Vector2(352, 0)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/crateria/parlor.tscn"
 LeadsToExit = "ToClimb"
-Style = 1
 ArrivalOffset = Vector2i(32, 40)
 Travel = 3
 ToScreen = Vector2i(1, 4)
@@ -153,7 +158,6 @@ position = Vector2(496, 2144)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/pit.tscn"
 LeadsToExit = "ToClimb"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -165,11 +169,11 @@ position = Vector2(0, 2144)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/tourian/tourian_escape4.tscn"
 LeadsToExit = "ToClimb"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 1)
 SamusStep = 0.78125
+ExchangesExploredMaps = false
 
 [node name="Sbug" parent="." instance=ExtResource("6")]
 position = Vector2(276, 76)
@@ -177,6 +181,7 @@ Speed = 3
 Heading = 80
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug2" parent="." instance=ExtResource("6")]
@@ -185,6 +190,7 @@ Speed = 2
 Heading = 144
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug3" parent="." instance=ExtResource("6")]
@@ -193,6 +199,7 @@ Speed = 3
 Heading = 172
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug4" parent="." instance=ExtResource("6")]
@@ -201,6 +208,7 @@ Speed = 4
 Heading = 200
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug5" parent="." instance=ExtResource("6")]
@@ -209,6 +217,7 @@ Speed = 3
 Heading = 195
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug6" parent="." instance=ExtResource("6")]
@@ -217,6 +226,7 @@ Speed = 3
 Heading = 146
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug7" parent="." instance=ExtResource("6")]
@@ -225,6 +235,7 @@ Speed = 3
 Heading = 96
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug8" parent="." instance=ExtResource("6")]
@@ -233,6 +244,7 @@ Speed = 2
 Heading = 156
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug9" parent="." instance=ExtResource("6")]
@@ -241,6 +253,7 @@ Speed = 4
 Heading = 240
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
 
 [node name="Sbug10" parent="." instance=ExtResource("6")]
@@ -249,33 +262,39 @@ Speed = 2
 Heading = 188
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r10")
-
-[node name="BlueCap" parent="." instance=ExtResource("7")]
-position = Vector2(352, 32)
-DataFile = "objects/door_cap_blue_down.json"
-
-[node name="BlueCap2" parent="." instance=ExtResource("7")]
-position = Vector2(480, 2144)
-DataFile = "objects/door_cap_blue_left.json"
-PresentWhen = SubResource("r13")
 
 [node name="GreyCap" parent="." instance=ExtResource("7")]
 position = Vector2(736, 96)
 DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r6")
+ClosesBehindEntry = "ToCrateriaSuperUpper"
+
+[node name="GreyCap2" parent="." instance=ExtResource("7")]
+position = Vector2(16, 2144)
+DataFile = "objects/door_cap_grey_right.json"
+HeldShutBy = SubResource("r6")
+ClosesBehindEntry = "ToTourianEscape4"
 
 [node name="YellowCap" parent="." instance=ExtResource("7")]
 position = Vector2(736, 1888)
 DataFile = "objects/door_cap_yellow_left.json"
 RememberedAs = "climb_yellow_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToCrateriaSuperLower"
 PresentWhen = SubResource("r13")
 
-[node name="GreyCap2" parent="." instance=ExtResource("7")]
-position = Vector2(16, 2144)
-DataFile = "objects/door_cap_grey_right.json"
-HeldShutBy = SubResource("r6")
+[node name="BlueCap" parent="." instance=ExtResource("7")]
+position = Vector2(352, 32)
+DataFile = "objects/door_cap_blue_down.json"
+ClosesBehindEntry = "ToParlor"
+
+[node name="BlueCap2" parent="." instance=ExtResource("7")]
+position = Vector2(480, 2144)
+DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToPit"
+PresentWhen = SubResource("r13")
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("8")
@@ -377,7 +396,7 @@ script = ExtResource("9")
 position = Vector2(464, 80)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -385,7 +404,7 @@ script = ExtResource("9")
 position = Vector2(512, 80)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x0")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -393,7 +412,7 @@ script = ExtResource("9")
 position = Vector2(464, 1888)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x7")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -401,7 +420,7 @@ script = ExtResource("9")
 position = Vector2(512, 1888)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x7")
 
 [node name="Scroll5" type="Node2D" parent="."]
@@ -409,7 +428,7 @@ script = ExtResource("9")
 position = Vector2(320, 2128)
 Size = Vector2i(16, 80)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x8")
 
 [node name="Scroll6" type="Node2D" parent="."]
@@ -417,7 +436,7 @@ script = ExtResource("9")
 position = Vector2(288, 2128)
 Size = Vector2i(32, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x8")
 
 [node name="Scroll7" type="Node2D" parent="."]
@@ -425,7 +444,7 @@ script = ExtResource("9")
 position = Vector2(240, 2144)
 Size = Vector2i(16, 64)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x8")
 
 [node name="Scroll8" type="Node2D" parent="."]
@@ -433,7 +452,7 @@ script = ExtResource("9")
 position = Vector2(208, 2144)
 Size = Vector2i(16, 64)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x8")
 
 [node name="Scroll9" type="Node2D" parent="."]
@@ -441,7 +460,7 @@ script = ExtResource("9")
 position = Vector2(128, 2144)
 Size = Vector2i(16, 64)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x8")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -592,18 +611,18 @@ LowSurface = 2312
 HighSurface = 0
 MoveSpeed = 0.5
 MoveDelay = 32
+SetsOffAtOnce = true
 PresentWhen = SubResource("r14")
 
-[node name="LiquidMoves" type="Node2D" parent="."]
-script = ExtResource("9")
+[node name="BackdropWave" type="Node2D" parent="."]
+script = ExtResource("14")
 position = Vector2(0, 0)
-Size = Vector2i(768, 2304)
-What = "rise"
-Target = NodePath("../Liquid")
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_heat.json"
 PresentWhen = SubResource("r14")
 
 [node name="CrateriaLightning" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "crateria_lightning"
 StepsFile = "colours/{graphics}/crateria_lightning.json"
@@ -611,34 +630,48 @@ RestartsWhile = SubResource("r7")
 PresentWhen = SubResource("r14")
 
 [node name="UpperCrateriaRedFlashing" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "upper_crateria_red_flashing"
 StepsFile = "colours/{graphics}/upper_crateria_red_flashing.json"
 PresentWhen = SubResource("r14")
 
 [node name="CrateriaEscapeYellowLightning" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "crateria_escape_yellow_lightning"
 StepsFile = "colours/{graphics}/crateria_escape_yellow_lightning.json"
 PresentWhen = SubResource("r14")
 
 [node name="OldTourianRedFlashing" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "old_tourian_red_flashing"
 StepsFile = "colours/{graphics}/old_tourian_red_flashing.json"
 PresentWhen = SubResource("r14")
 
 [node name="OldTourianBackgroundRailingsFlashYellow" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "old_tourian_background_railings_flash_yellow"
 StepsFile = "colours/{graphics}/old_tourian_background_railings_flash_yellow.json"
 PresentWhen = SubResource("r14")
 
-[node name="PirateSilverNinja" parent="." instance=ExtResource("15")]
+[node name="LiquidQuake" type="Node" parent="."]
+script = ExtResource("16")
+StartsWhen = SubResource("r9")
+Sound = "enemy_lavaquake"
+Silent = true
+PresentWhen = SubResource("r15")
+
+[node name="LavaBubbling" type="Node" parent="."]
+script = ExtResource("17")
+StartsWhen = SubResource("r9")
+Interval = 112
+Sounds = Array[String](["enemy_lava_bubbling_burst", "enemy_lava_bubbling_falling", "enemy_lava_bubbling_rising"])
+PresentWhen = SubResource("r12")
+
+[node name="PirateSilverNinja" parent="." instance=ExtResource("18")]
 position = Vector2(128, 2176)
 DataFile = "enemies/ninja_pirate_silver.json"
 StartsAtLeftPost = false
@@ -646,7 +679,7 @@ PostDistance = 0
 AlwaysActive = true
 PresentWhen = SubResource("r1")
 
-[node name="PirateSilverNinja2" parent="." instance=ExtResource("15")]
+[node name="PirateSilverNinja2" parent="." instance=ExtResource("18")]
 position = Vector2(192, 2176)
 DataFile = "enemies/ninja_pirate_silver.json"
 StartsAtLeftPost = false
@@ -655,15 +688,17 @@ AlwaysActive = true
 PresentWhen = SubResource("r1")
 
 [node name="GreyCap3" parent="." instance=ExtResource("7")]
-position = Vector2(480, 2144)
-DataFile = "objects/door_cap_grey_left.json"
-HeldShutBy = SubResource("r6")
-PresentWhen = SubResource("r1")
-
-[node name="GreyCap4" parent="." instance=ExtResource("7")]
 position = Vector2(736, 1888)
 DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r6")
+ClosesBehindEntry = "ToCrateriaSuperLower"
+PresentWhen = SubResource("r1")
+
+[node name="GreyCap4" parent="." instance=ExtResource("7")]
+position = Vector2(480, 2144)
+DataFile = "objects/door_cap_grey_left.json"
+HeldShutBy = SubResource("r6")
+ClosesBehindEntry = "ToPit"
 PresentWhen = SubResource("r1")
 
 [node name="Liquid2" type="Node2D" parent="."]
@@ -674,43 +709,37 @@ LowSurface = 2280
 HighSurface = 16
 MoveSpeed = 0.40625
 MoveDelay = 40
-PresentWhen = SubResource("r1")
-
-[node name="LiquidMoves2" type="Node2D" parent="."]
-script = ExtResource("9")
-position = Vector2(0, 0)
-Size = Vector2i(768, 2304)
-What = "rise"
-Target = NodePath("../Liquid2")
+SetsOffAtOnce = true
 PresentWhen = SubResource("r1")
 
 [node name="OldTourianRedFlashing2" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "old_tourian_red_flashing"
 StepsFile = "colours/{graphics}/old_tourian_red_flashing.json"
 PresentWhen = SubResource("r1")
 
 [node name="OldTourianBackgroundRailingsFlashYellow2" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "old_tourian_background_railings_flash_yellow"
 StepsFile = "colours/{graphics}/old_tourian_background_railings_flash_yellow.json"
 PresentWhen = SubResource("r1")
 
 [node name="OldTourianBackgroundPanelsFlashYellow" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "old_tourian_background_panels_flash_yellow"
 StepsFile = "colours/{graphics}/old_tourian_background_panels_flash_yellow.json"
 PresentWhen = SubResource("r1")
 
 [node name="Escape" type="Node" parent="."]
-script = ExtResource("16")
+script = ExtResource("19")
 StartsWhen = SubResource("r9")
 Outdoors = true
 TurnsHarder = false
 ShakeStrength = 2
+Reach = 2
 SmallExplosionEffect = "effects/small_explosion.json"
 DustPuffEffect = "effects/smoke_puff.json"
 SmokeEffect = "effects/smoke.json"
@@ -718,4 +747,20 @@ ShortDustCloudEffect = "effects/short_big_dust_cloud.json"
 BigDustCloudEffect = "effects/big_dust_cloud.json"
 SmallExplosionSound = "enemy_small_explosion"
 SmokeSound = "enemy_big_explosion"
+PresentWhen = SubResource("r1")
+
+[node name="EscapeWall" type="Node" parent="."]
+script = ExtResource("20")
+Patch = "escape_wall_destroyed"
+BlastAt = Vector2i(272, 2184)
+BlastShot = "rooms/escape_shaft_wall_blast.json"
+PresentWhen = SubResource("r1")
+
+[node name="PastEscapeWall" type="Node2D" parent="."]
+script = ExtResource("9")
+position = Vector2(241, 2081)
+Size = Vector2i(527, 223)
+MeetsMiddle = true
+What = "open"
+Target = NodePath("../EscapeWall")
 PresentWhen = SubResource("r1")

@@ -13,7 +13,9 @@ namespace Engine.Actors;
 /// </summary>
 /// <remarks>
 /// Its data lists under "timelines" the timelines it changes to, by the names its class uses. The cues it knows are
-/// "harmless", "harmful", "stop", "end", "front", "behind", "origin" (back to where it began, or last came to rest),
+/// "harmless", "harmful", "shots_pass" and "shots_meet" (from then on the other side's shots pass it by, or meet it
+/// again as its settings say), "stays" (from then on it stays through every touch of its target, shot down or
+/// not), "stop", "end", "front", "behind", "origin" (back to where it began, or last came to rest),
 /// "shift:" with pixels across and down, "scatter:" with the width and height of the spread and how far into it the
 /// middle lies each way, "sometimes:" with a timeline it turns to one time in four, and "sound:" with a sound's
 /// name.
@@ -51,6 +53,12 @@ public partial class CuedProjectile : Projectile, IHasValues
 
     /// <inheritdoc/>
     protected override bool DeliversHitNow => !_harmless && base.DeliversHitNow;
+
+    /// <summary>Whether the other side's shots pass it by for now, whatever its settings have them do on meeting it.</summary>
+    private bool _shotsPass;
+
+    /// <inheritdoc/>
+    public override bool IsHitBy(HitSide side) => !_shotsPass && base.IsHitBy(side);
 
     /// <inheritdoc/>
     protected override void OnLaunched(Room room)
@@ -90,6 +98,15 @@ public partial class CuedProjectile : Projectile, IHasValues
             case "harmful":
                 _harmless = false;
                 break;
+            case "shots_pass":
+                _shotsPass = true;
+                break;
+            case "shots_meet":
+                _shotsPass = false;
+                break;
+            case "stays":
+                OutlastsTouch = true;
+                break;
             case "stop":
                 Moving = false;
                 break;
@@ -97,10 +114,10 @@ public partial class CuedProjectile : Projectile, IHasValues
                 Leave(room);
                 break;
             case "front":
-                ZIndex = 1;
+                ZIndex = RoomDepth.InFrontOfThings;
                 break;
             case "behind":
-                ZIndex = -1;
+                ZIndex = RoomDepth.BehindThings;
                 break;
             case "origin":
                 Position = Origin;
@@ -112,7 +129,8 @@ public partial class CuedProjectile : Projectile, IHasValues
                 Position += room.Session.Random.Scatter(Number(parts[1]), Number(parts[2]), Number(parts[3]), Number(parts[4]));
                 break;
             case "sometimes":
-                if (room.Session.Random.Draw().Part(0, 2) == 3)
+                // One time in four: when the number drawn lies in the top quarter of its range, its two highest digits.
+                if (room.Session.Random.Draw().Part(14, 2) == 3)
                     PlayTimeline(parts[1]);
                 break;
             case "sound":

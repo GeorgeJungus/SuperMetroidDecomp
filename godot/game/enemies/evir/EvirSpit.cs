@@ -55,7 +55,15 @@ public partial class EvirSpit : Enemy
     public void GoWithHolder() => Vanish();
 
     /// <inheritdoc/>
-    protected override void OnEnterRoom() => Play("idle");
+    /// <remarks>
+    /// It goes on acting however far from the view it is, as every room lists the cartridge's spine ball: so one thrown
+    /// out of the view flies on until it is far enough off to grow back.
+    /// </remarks>
+    protected override void OnEnterRoom()
+    {
+        AlwaysActive = true;
+        Play("idle");
+    }
 
     /// <inheritdoc/>
     protected override void OnCue(string cue)
@@ -82,9 +90,13 @@ public partial class EvirSpit : Enemy
         switch (_doing)
         {
             case Doing.Held:
-                Position = holder.Grip;
+                // It is thrown from where it was put last update, before it is put in the grip again.
                 if (Math.Abs(Target.X.Whole - holder.Position.X.Whole) >= ThrowDistance)
+                {
+                    PutAt(holder.Grip);
                     return;
+                }
+
                 // As the cartridge has it: the aim between whole pixels, counting up from right, and its speed laid
                 // along it by the short product, across by the cosine and down by the sine a half turn on.
                 int aim = CartridgeAngles.AimAngle(Target.X.Whole - Position.X.Whole, Target.Y.Whole - Position.Y.Whole);
@@ -97,7 +109,7 @@ public partial class EvirSpit : Enemy
 
             case Doing.Flying:
                 Play("idle");
-                if (!IsInView(RegrowMargin) && !holder.IsFrozen)
+                if (!EnemyView.Contains(Room, Position.X.Whole, Position.Y.Whole, RegrowMargin) && !holder.IsFrozen)
                 {
                     _doing = Doing.GrowingBack;
                     Play("regrowing", restart: true);
@@ -109,13 +121,17 @@ public partial class EvirSpit : Enemy
             case Doing.GrowingBack:
                 Play("regrowing");
                 if (!holder.IsFrozen)
-                    Position = holder.Grip + PixelOffset.FromWhole(_regrowAcross, 0);
+                    PutAt(holder.Grip + PixelOffset.FromWhole(_regrowAcross, 0));
                 return;
 
             default:
                 throw new InvalidOperationException($"Undefined Evir spine ball stage {_doing}.");
         }
     }
+
+    /// <summary>Puts its whole pixels at <paramref name="place"/>'s: the part of a pixel its last flight left it at stays.</summary>
+    private void PutAt(PixelPosition place) =>
+        Position = new PixelPosition(Position.X.WithWhole(place.X.Whole), Position.Y.WithWhole(place.Y.Whole));
 
     /// <summary>The Evir that holds it.</summary>
     private Evir TheHolder => Holder ?? throw new InvalidOperationException($"The Evir spine ball \"{Name}\" has no Evir.");

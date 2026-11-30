@@ -1,6 +1,8 @@
 using Engine.Actors;
 using Engine.Collision;
+using Engine.Input;
 using Engine.Shared;
+using Game.Data;
 
 namespace Game;
 
@@ -10,7 +12,9 @@ namespace Game;
 /// facing as she did. Its first update only sets the rise. Then she rises out of her control: thrown to a side she
 /// takes up whatever speed across she had and gains by the throw's own move values; a wall stops that speed and not
 /// the rise. The throw is over at the top of the rise, the update after gravity has slowed it past rest, or at a
-/// ceiling, and she is her own again: the ball, or in the jump she was thrown in.
+/// ceiling, and she is her own again: the ball, or in the jump she was thrown in. Ended by a ceiling she is still
+/// rising, at the speed the throw had. Near the top her input is asked again, and input that asks her for another
+/// pose ends the throw too: nothing moves her on that update, and from the next she is what it asked for.
 /// </summary>
 public sealed class BombJumpingState : PlayerState, ISamusLook
 {
@@ -26,35 +30,201 @@ public sealed class BombJumpingState : PlayerState, ISamusLook
     /// <summary>Whether the throw has yet to set the ball rising.</summary>
     private bool _starting = true;
 
-    /// <summary>A bomb jump throwing her the given way across: the ball, or upright.</summary>
-    public BombJumpingState(int across, bool upright = false) => (_across, Upright) = (Math.Sign(across), upright);
+    /// <summary>Whether this update's move set the rise, and so moved her nowhere.</summary>
+    private bool _setRise;
+
+    /// <summary>
+    /// The update that sets the rise moves her not at all, not even by what the room's blocks gave her, as the
+    /// cartridge's bomb jump setup moves her no pixels: a pull of sand she stands in waits for the rise. Nor does the
+    /// one on which her input ends the throw, which moves her nowhere.
+    /// </summary>
+    public override bool MovedFromOutside => !_setRise && !_endedByInput;
+
+    /// <summary>
+    /// Whether her input is asked again: from the update after the one on which her rise, as it stood before that
+    /// update's move, was slower than a pixel an update.
+    /// </summary>
+    private bool _inputBack;
+
+    /// <summary>Whether this update's input has ended the throw: its move moves her nowhere.</summary>
+    private bool _endedByInput;
+
+    /// <summary>
+    /// Whether this update's input asked nothing of the ball: it takes its pose's own pose for no input once the throw
+    /// has moved it, as the cartridge sets a pose after the update's movement. In the ground's pose it comes to rest
+    /// across; in the air's it does what the low form does there when asked nothing, whose change of steering slows
+    /// the throw's speed across from the next update.
+    /// </summary>
+    private bool _unasked;
+
+    /// <summary>Whether the input that ended the throw asked something of the ball within the low form, which the ball then does.</summary>
+    private bool _ballCarriesOn;
+
+    /// <summary>
+    /// A bomb jump throwing her the given way across: the ball, or upright. <paramref name="ballWasAirborne"/> says
+    /// the ball was moving as one in the air when it was thrown, which it goes on counting as: the cartridge throws
+    /// the ball in the pose it had.
+    /// </summary>
+    /// <param name="ball">The low form the ball was in as it was thrown, which it goes back into where the top of its rise or a ceiling ends the throw of a ball thrown from the ground.</param>
+    public BombJumpingState(int across, bool upright = false, bool ballWasAirborne = false, CrawlingState? ball = null) =>
+        (_across, Upright, MovesAsAirborne, Ball) = (Math.Sign(across), upright, upright || ballWasAirborne, ball);
+
+    /// <summary>The low form the ball was in as it was thrown; none for an upright throw.</summary>
+    public CrawlingState? Ball { get; }
 
     /// <summary>Whether she is thrown upright, in a jump's pose, and not as the ball.</summary>
     public bool Upright { get; }
 
+    /// <summary>
+    /// Whether she counts as moving through the air while thrown (<see cref="Samus.MovesAsAirborne"/>): upright she
+    /// does, being in a jump's pose; the ball does if it did when it was thrown, so that a ball thrown from the
+    /// ground counts as on it all the way up, unless an update of its rise begins with it exactly at rest: the
+    /// cartridge moves a speed that is not upward as a fall, a fall of nothing there, which finds no ground under
+    /// the ground's pose the ball kept and puts it in the air's.
+    /// </summary>
+    public bool MovesAsAirborne { get; private set; }
+
     /// <inheritdoc/>
     public string Look => Upright ? "jumping" : "morph_ball";
+
+    /// <summary>
+    /// An upright throw whose jump's body did not fit stays asked for, as the cartridge keeps the bomb's request until
+    /// her pose handling takes it or turns it down: it is tried again each update, crouched under a low ceiling too,
+    /// and is thrown late once the body fits.
+    /// </summary>
+    public override bool WaitsWhenItDoesNotFit => Upright;
+
+    /// <summary>
+    /// Each time it is tried, an upright throw is turned down for good if what she is doing by then refuses a bomb's
+    /// throw, as a jump or a turn does (<see cref="Samus.TakesUprightBombJump"/>), or if that update's input asks
+    /// her for another pose (<see cref="Samus.AsksAnotherPose"/>): the cartridge drops the bomb's request as her
+    /// input names a pose that is not the one she is in, and that pose is hers. The ball's is never turned down.
+    /// </summary>
+    public override bool StillInterrupts(Player owner, int waited, PlayerState? asked) =>
+        !Upright || (owner is Samus { TakesUprightBombJump: true } samus && !samus.AsksAnotherPose(asked));
+
+    /// <summary>
+    /// Upright she is thrown in the jump's body, fitted as the cartridge fits a larger pose: with no room for it she
+    /// is not thrown, and with none above or below she is put in the crouch. The body is hers at once, as the
+    /// cartridge sets the size of the jump pose it throws her in as it puts her in it. The ball is thrown as it is.
+    /// </summary>
+    public override FormAsked? EntersIn(Player owner) =>
+        Upright ? new FormAsked(owner.FormOr(Player.Jumping), AroundMiddle: true, AtOnce: true) : null;
 
     /// <inheritdoc/>
     public override void Enter(Player owner)
     {
+        // The throw gives her input back, which a crystal flash cut short had locked.
+        owner.UnlockInputToState();
+
+        // Thrown upright, she is put in a jump's pose, whose setup steers her afresh: unsteered while a dash still
+        // carries her, so that the throw slows her speed across where it would otherwise gain.
         if (!Upright)
             return;
         owner.Aim = Aim.Forward;
-        owner.TrySetForm(owner.FormOr(Player.Jumping), aroundMiddle: true);
+        owner.SteerAfresh();
     }
 
-    /// <summary>What she is once the throw is over: the ball, or the jump she was thrown in, falling.</summary>
-    private PlayerState Thrown() => Upright ? new JumpingState(keepsSpeed: true) : new CrawlingState();
+    /// <summary>
+    /// Once her input is asked again, input that asks her for another pose than the one she is thrown in ends the
+    /// throw, as the cartridge drops a bomb's throw when her input names a pose that is not hers: the throw's move
+    /// on that update then finds no throw and moves her nowhere (<see cref="Move"/>), and she is what was asked for.
+    /// Until her input is asked again nothing ends it so.
+    /// </summary>
+    public override PlayerState? Asked(Player owner)
+    {
+        (_endedByInput, _ballCarriesOn, _unasked, _setRise) = (false, false, false, false);
+        if (!_inputBack)
+            return this;
+        PlayerState? asked = Upright ? AskedUpright(owner) : AskedOfBall(owner);
+        _endedByInput = asked is not null;
+        return asked ?? this;
+    }
+
+    /// <summary>
+    /// Thrown upright, she keeps the throw's pose only with the way behind her, up, down and both angle buttons let
+    /// go, and either the way she faces held or neither the jump nor the attack: as the cartridge's jump pose with
+    /// the arm level keeps itself. Anything else asks for what that jump pose names for it: the turn in the air, where
+    /// the input asks the jump for one, and otherwise the jump she was thrown in; null where the pose is kept.
+    /// </summary>
+    private PlayerState? AskedUpright(Player owner)
+    {
+        GameInput input = owner.Input;
+        bool facesRight = owner.Facing == Facing.Right;
+        bool ahead = input.IsHeld(facesRight ? GameAction.Right : GameAction.Left);
+        bool behind = input.IsHeld(facesRight ? GameAction.Left : GameAction.Right);
+        bool aims = input.IsHeld(GameAction.Up) || input.IsHeld(GameAction.Down) || input.IsHeld(Actions.AngleUp) || input.IsHeld(Actions.AngleDown);
+        bool keeps = !behind && !aims && (ahead || (!input.IsHeld(GameAction.Jump) && !input.IsHeld(GameAction.Attack)));
+        if (keeps)
+            return null;
+
+        // A turn is made aiming as she aimed before it, as a jump's is.
+        if (AirTurningState.IsAskedFor(owner))
+            return new AirTurningState(fromJump: true);
+
+        // She is the jump the input asks for, aiming as it asks, as the cartridge's jump pose is the one it names.
+        owner.AimFromInput();
+        return Thrown();
+    }
+
+    /// <summary>
+    /// The ball is asked as the low form it was thrown in is, in the pose it was thrown in: leaving the low form,
+    /// a turn, a jump of its own, or a roll begun from rest in the ground's pose is another pose, and going on the
+    /// way it goes is not. What is asked within the low form the ball does as the throw ends (<see cref="Move"/>).
+    /// A ball thrown in the air is then a ball in the air; one thrown in the ground's pose goes back into the low
+    /// form it was in, off the ground as where the top of the rise ends its throw, unless it jumps. Null where
+    /// nothing asks for another pose.
+    /// </summary>
+    private PlayerState? AskedOfBall(Player owner)
+    {
+        if (Ball is not { } ball)
+            return null;
+
+        // Asked nothing, the throw goes on and the ball takes its pose's own pose for no input, as the cartridge's
+        // does, once the throw has moved it on this update (Move).
+        if (ball.Asked(owner) is not { } asked)
+        {
+            _unasked = true;
+            return null;
+        }
+
+        if (!ReferenceEquals(asked, ball))
+            return asked;
+        if (!ball.AskedAChange)
+            return null;
+        _ballCarriesOn = true;
+        if (MovesAsAirborne)
+            return Thrown();
+        // Let go while it still rises, the ball of the ground's pose goes on rising under gravity, as the
+        // cartridge's moves one with a speed up.
+        if (!(owner.MayJumpWhileCrawling && owner.JumpPressed))
+            ball.ComeBackRising();
+        return ball;
+    }
+
+    /// <summary>
+    /// What she is once the throw is over: the jump she was thrown in, falling, or the ball, in the air where the
+    /// throw carried it as one in the air, whatever lies under it.
+    /// </summary>
+    private PlayerState Thrown() => Upright ? new JumpingState(keepsSpeed: true) : new CrawlingState(inAir: MovesAsAirborne);
 
     /// <inheritdoc/>
     public override PlayerState? Move(Player owner)
     {
+        if (_endedByInput)
+        {
+            // Her input ended the throw as it was read: nothing moves her on this update, across or up, and her
+            // rise is not slowed. What it asked of the ball within the low form, the ball now does.
+            if (_ballCarriesOn)
+                Ball?.CarriedOn(owner);
+            return null;
+        }
+
         if (_starting)
         {
             // The start sets the rise and moves the ball nowhere.
             owner.Rise(owner.Medium.Speed(Speed));
-            _starting = false;
+            (_starting, _setRise) = (false, true);
             return null;
         }
 
@@ -66,18 +236,55 @@ public sealed class BombJumpingState : PlayerState, ISamusLook
             owner.MoveAcross();
         }
 
+        if (_unasked)
+        {
+            if (MovesAsAirborne)
+                Ball!.Unasked(owner);
+            else
+                Ball!.ComeToRestAcross(owner);
+        }
+
         // At the top the rise becomes a fall from rest and the throw is over before the ball moves; thrown to a side,
         // it goes on unsteered.
         if (owner.TurnAtTop())
         {
             if (_across != 0)
                 owner.Steering = Steering.Unsteered;
-            return Thrown();
+            return RiseEnded();
         }
 
+        // Her input is asked again from the next update once her rise, before this update's move, is slower than a
+        // pixel an update.
+        if (owner.IsRising && owner.Velocity.Y.Abs().Whole == 0)
+            _inputBack = true;
         if (!owner.IsRising)
             return Thrown();
-        MoveResult up = owner.MoveDownUnderGravity();
-        return up.Blocked ? Thrown() : null;
+
+        // A rise exactly at rest as its move begins is moved as a fall of nothing: the ball is in the air from here,
+        // and the throw's end leaves it as any ball in the air, with no update of the ground's to come.
+        if (owner.Velocity.Y.IsZero)
+            MovesAsAirborne = true;
+
+        // A ceiling ends the throw and not the rise: she is her own again still rising at the speed it had, and
+        // meets the ceiling once more on her next update, which is what sets her falling from rest.
+        MoveResult up = owner.MoveDownUnderGravity(keepsSpeedWhenStopped: true);
+        return up.Blocked ? RiseEnded() : null;
+    }
+
+    /// <summary>
+    /// What she is once the top of the rise or a ceiling has ended the throw. The ball thrown from the ground has
+    /// kept the ground's pose it was thrown in, rolling if it rolled, so its next update is the ground's: it rolls
+    /// on by the ground's values, is not pressed down, and only then falls from rest in the air. So it goes back
+    /// into the low form it was in, off the ground. Anything else is what any throw's end leaves.
+    /// </summary>
+    private PlayerState RiseEnded()
+    {
+        if (!MovesAsAirborne && Ball is { } ball)
+        {
+            ball.ComeBackOffGround();
+            return ball;
+        }
+
+        return Thrown();
     }
 }

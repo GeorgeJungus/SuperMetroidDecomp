@@ -2,6 +2,7 @@ using Engine.Actors;
 using Engine.Actors.Movement;
 using Engine.Content;
 using Engine.Shared;
+using Engine.World;
 using Godot;
 
 namespace Game.Enemies;
@@ -44,27 +45,72 @@ public partial class Crawler : Enemy
     [Export, DataValue("pursues")]
     public bool Pursues { get; set; }
 
-    /// <summary>The strength of shake at and above which it lets go of its surface.</summary>
-    [Export, DataValue("falls_at_shake")]
-    public int FallsAtShake { get; set; } = 2;
+    /// <summary>
+    /// The shake that makes it let go of its surface, as its data gives it ("falls_with_shake": a super missile
+    /// striking a wall); none where its data gives none. Only that shake does, and only as it begins.
+    /// </summary>
+    private RoomShake? _fallsWith;
+
+    /// <inheritdoc/>
+    public override void ReadValues(DataNode data)
+    {
+        base.ReadValues(data);
+        _fallsWith = data.Has("falls_with_shake") ? RoomShake.Read(data.Get("falls_with_shake")) : null;
+    }
 
     private readonly SurfaceCrawl _crawl = new();
+
+    private bool _settled;
+    private bool _fallsForGood;
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
+        _fallsForGood = false;
         _crawl.Speed = Pixels.FromNumber(CrawlSpeed);
         _crawl.SpeedOnLanding = CrawlSpeed == 0 ? Pixels.FromNumber(LandingSpeed) : null;
-        _crawl.Start(StartsOn, PressesLeft, PressesUp);
+        CrawlFrom(StartsOn, PressesLeft, PressesUp, settled: false);
+    }
+
+    /// <summary>
+    /// Puts it on the surface on <paramref name="side"/>, pressing the ways given (<see cref="SurfaceCrawl.Start(SurfaceCrawl.Clings, bool, bool)"/>).
+    /// One placed in a room is not yet settled: its first update only settles it. One met already crawling, as play
+    /// begun where a crawler is under way meets it, is settled, and crawls from its next update.
+    /// </summary>
+    internal void CrawlFrom(SurfaceCrawl.Clings side, bool leftward, bool upward, bool settled)
+    {
+        _settled = settled;
+        _crawl.Start(side, leftward, upward);
         ShowSurface();
     }
 
     /// <inheritdoc/>
     protected override void Behave()
     {
-        if (Room.ShakeStrength >= FallsAtShake)
-            _crawl.LetGo();
+        // Its first update only settles it on its surface: it moves from the next.
+        if (!_settled)
+        {
+            _settled = true;
+            return;
+        }
+
+        bool wasFalling = _crawl.IsFalling;
         MoveReport report = _crawl.Step(this, Pursues ? Target : null);
+
+        // The shake it answers lets go of a crawler on its surface as it begins, as the cartridge sets it falling
+        // before it crawls that update: it still crawls, and falls from the next. A corner turned in that move takes it
+        // onto its new surface instead. Losing its surface too often in that move has it fall for good: on the
+        // cartridge falling itself is then what it goes back to on landing, so it lets go again each time it lands.
+        if (!wasFalling && _fallsWith is { } shake && Room.HasJustBegunShaking(shake))
+        {
+            if (_crawl.IsFalling)
+                _fallsForGood = true;
+            else if (!report.ReachedEdge)
+                _crawl.LetGo();
+        }
+
+        if (_fallsForGood && report.Finished)
+            _crawl.LetGo();
         if (report.ReachedEdge || report.Finished)
             ShowSurface();
     }

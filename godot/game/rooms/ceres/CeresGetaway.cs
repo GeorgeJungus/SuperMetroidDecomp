@@ -16,7 +16,7 @@ namespace Game.Rooms.Ceres;
 /// The floor it turns is hidden until the getaway and after it; its parts "Capsule" and "Wings" are the visuals that
 /// change as he flies.
 /// </remarks>
-public partial class CeresGetaway : RoomSequence
+public partial class CeresGetaway : RoomSequence, IOpeningStep
 {
     /// <summary>The floor he flies off over.</summary>
     [Export]
@@ -29,6 +29,14 @@ public partial class CeresGetaway : RoomSequence
     /// <summary>His wings' pictures as they beat, in order.</summary>
     [Export]
     public Godot.Collections.Array<string> WingPictures { get; set; } = [];
+
+    /// <summary>
+    /// The data file of what each of his wings' pictures leaves behind as it is drawn, in the order of
+    /// <see cref="WingPictures"/>: under "stride_updates", the lengths of the pictures of Samus's stride at the pace
+    /// the cartridge never wrote (<see cref="Compatibility.LeftoverStridePace"/>); empty for none.
+    /// </summary>
+    [Export(PropertyHint.File)]
+    public string WingLeftoversFile { get; set; } = "";
 
     /// <summary>The floor's tint at each whole size it is shown at, from nearest to farthest; empty for none.</summary>
     [Export]
@@ -54,8 +62,9 @@ public partial class CeresGetaway : RoomSequence
     /// The folder, within the assets tree, of the files that say how each warning is laid out: the "font" its words
     /// are typed in, where their first letter's cell lies ("x", "y"), how many updates each letter takes
     /// ("updates_per_letter"), how many letters at the start are followed by the next at once ("undelayed_letters"),
-    /// how many letters appear for each sound ("letters_per_sound"), and its "second_wordings", each under a name
-    /// with the "languages" it is shown in and its "pictures", each with where it goes.
+    /// how many letters appear for each sound ("letters_per_sound"), the sound of a letter appearing ("letter_sound"),
+    /// and its "second_wordings", each under a name with the "languages" it is shown in and its "pictures", each with
+    /// where it goes.
     /// </summary>
     [Export]
     public string LayoutFolder { get; set; } = "text/typed";
@@ -63,10 +72,6 @@ public partial class CeresGetaway : RoomSequence
     /// <summary>The warning's second wording, shown beneath a moment into the typing; by its name in the warning's layout, empty for none.</summary>
     [Export]
     public string Subtitle { get; set; } = "";
-
-    /// <summary>The sound of a letter appearing, by name.</summary>
-    [Export]
-    public string LetterSound { get; set; } = "";
 
     /// <summary>The colours the warning flashes through, in order; empty for none.</summary>
     [Export]
@@ -130,6 +135,7 @@ public partial class CeresGetaway : RoomSequence
     private CanvasLayer? _warning;
     private TypedText? _words;
     private Node2D? _subtitle;
+    private IReadOnlyList<int[]> _wingStrideUpdates = [];
 
     /// <inheritdoc/>
     protected override bool Play(Room room, int elapsed)
@@ -179,23 +185,6 @@ public partial class CeresGetaway : RoomSequence
                     _stage = Stage.Finishing;
                 break;
 
-            case Stage.Finishing:
-                StepAlarm(elapsed);
-
-                // The station is now going to blow up, and the way out is open.
-                room.Session.Progress.Record(StoryEvents.CeresSelfDestructStarted);
-                room.Session.Progress.Record(Bosses.Defeated(Bosses.CeresRidley));
-                room.Session.Service<Escape>().Begin(Escape.CeresTime);
-                foreach (NodePath path in ToldWhenCountdownBegins)
-                {
-                    (GetNode(path) as ITriggerTarget
-                        ?? throw new InvalidOperationException($"Ridley's getaway is to tell \"{path}\" that the countdown has begun, but that is nothing that can be told."))
-                        .Triggered("start");
-                }
-
-                _stage = Stage.Alarm;
-                break;
-
             case Stage.Alarm:
                 StepAlarm(elapsed);
                 break;
@@ -207,13 +196,45 @@ public partial class CeresGetaway : RoomSequence
         return false;
     }
 
+    /// <summary>
+    /// The warning typed out, the countdown begins as the next update opens, before anything of the room takes its
+    /// turn: the station is going to blow up, and the way out is open. On the cartridge it is Ridley, the first of
+    /// the room's enemies, that says so, and the room's door, whose turn comes after his, sees it on that update.
+    /// </summary>
+    public void StepOpening(Room room)
+    {
+        if (_stage != Stage.Finishing)
+            return;
+        room.Session.Progress.Record(StoryEvents.CeresSelfDestructStarted);
+        room.Session.Progress.Record(Bosses.Defeated(Bosses.CeresRidley));
+        room.Session.Service<Escape>().Begin(Escape.CeresTime);
+        foreach (NodePath path in ToldWhenCountdownBegins)
+        {
+            (GetNode(path) as ITriggerTarget
+                ?? throw new InvalidOperationException($"Ridley's getaway is to tell \"{path}\" that the countdown has begun, but that is nothing that can be told."))
+                .Triggered("start");
+        }
+
+        _stage = Stage.Alarm;
+    }
+
     private void Begin(Room room)
     {
         room.Session.Progress.Record(StoryEvents.CeresRidleyEscaped);
         (_stage, _flown, _angle, _scroll) = (Stage.Flying, 0, 1, new Vector2I(-128, 32));
         (_capsule, _wings, _alarm, _typedFor) = (0, 0, -1, 0);
+        _wingStrideUpdates = WingLeftoversFile.Length == 0
+            ? []
+            : [.. room.Content.ReadData(WingLeftoversFile).List("stride_updates").Select(wing => wing.Items().Select(updates => updates.AsInt()).ToArray())];
+        if (_wingStrideUpdates.Count != 0 && _wingStrideUpdates.Count != WingPictures.Count)
+            throw new InvalidOperationException($"Ridley's getaway \"{Name}\" has {WingPictures.Count} wing pictures but what {_wingStrideUpdates.Count} of them leave behind.");
         TurningFloor floor = FloorOf();
         floor.Visible = true;
+
+        // The cartridge shows the floor in place of the room's own blocks while he flies, with the room's walls and
+        // ground still round it: it lies in front of the room's tiles, behind the part of the room's picture that
+        // lies in front of what stands in the room.
+        floor.ZIndex = RoomDepth.BehindThings;
         if (CapsulePictures.Count > 0)
             floor.ShowPart("Capsule", CapsulePictures[0]);
         if (WingPictures.Count > 0)
@@ -254,6 +275,10 @@ public partial class CeresGetaway : RoomSequence
         {
             _wings = (_wings + 1) % WingPictures.Count;
             floor.ShowPart("Wings", WingPictures[_wings]);
+
+            // The cartridge lays the wings' picture out where Samus's stride reads its unwritten pace.
+            if (_wingStrideUpdates.Count != 0)
+                room.Session.Service<Compatibility.LeftoverStridePace>().TakeLeftByWings(_wingStrideUpdates[_wings]);
         }
     }
 
@@ -308,7 +333,7 @@ public partial class CeresGetaway : RoomSequence
         _words = new TypedText
         {
             Name = "Words", Font = PixelFont.Read(room.Session.Content, layout.Text("font")), UpdatesPerCharacter = layout.Int("updates_per_letter"),
-            UndelayedCharacters = layout.Int("undelayed_letters"), Sound = LetterSound, LettersPerSound = layout.Int("letters_per_sound"),
+            UndelayedCharacters = layout.Int("undelayed_letters"), Sound = layout.Text("letter_sound"), LettersPerSound = layout.Int("letters_per_sound"),
             Position = new Vector2(layout.Int("x"), layout.Int("y")),
         };
         Warning().AddChild(_words);

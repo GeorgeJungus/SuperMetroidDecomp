@@ -12,7 +12,7 @@ namespace Game.Enemies;
 /// across; the floor splashes it.
 /// </summary>
 /// <remarks>
-/// Its timeline's cue "launch" sets it moving. The timeline of its splash has the cues "stop", which holds it still,
+/// Its timeline's cue "launch" has it jump forward on its next update and fly from the one after. The timeline of its splash has the cues "stop", which holds it still,
 /// and "end", which removes it; its data names the splash's file ("splash"), which lies in the folder its own
 /// timeline is in, since each Ki-Hunter's acid is of that Ki-Hunter's colours. Its settings let it through terrain,
 /// which it meets itself.
@@ -40,6 +40,9 @@ public partial class KiHunterAcid : Projectile, IHasValues
     public string Splash { get; set; } = "";
 
     private PixelVelocity _launch;
+
+    /// <summary>Whether its launch is due: its timeline has asked for it, and its next move is the jump forward.</summary>
+    private bool _launchDue;
     private bool _flying;
     private bool _splashed;
 
@@ -66,9 +69,7 @@ public partial class KiHunterAcid : Projectile, IHasValues
         switch (cue)
         {
             case "launch":
-                Position += PixelOffset.FromWhole(_launch.X.IsNegative ? -LaunchShift : LaunchShift, 0);
-                Velocity = _launch;
-                _flying = true;
+                _launchDue = true;
                 break;
             case "stop":
                 Velocity = PixelVelocity.Zero;
@@ -79,12 +80,28 @@ public partial class KiHunterAcid : Projectile, IHasValues
         }
     }
 
+    /// <summary>It is moved by its own class, down and then across, each tried where it ends.</summary>
+    protected override bool MovesItself => true;
+
     /// <inheritdoc/>
     protected override void BeforeTravel(Room room)
     {
+        // The move after its timeline asked for its launch is the jump forward, and nothing more on that update: it
+        // flies from the one after.
+        if (_launchDue)
+        {
+            _launchDue = false;
+            Position += PixelOffset.FromWhole(_launch.X.IsNegative ? -LaunchShift : LaunchShift, 0);
+            Velocity = _launch;
+            _flying = true;
+            return;
+        }
+
         if (!_flying || _splashed)
             return;
-        if (room.Terrain.IsSolidIn(Area.MovedBy(0, Velocity.Y.Whole + 1), SlopeTreatment.Wall))
+
+        // It moves as the cartridge's enemy shots do, down first: stopped there, it splashes where that leaves it.
+        if (MoveAgainstTerrain(room, Velocity.Y, across: false))
         {
             _splashed = true;
             Velocity = PixelVelocity.Zero;
@@ -92,8 +109,9 @@ public partial class KiHunterAcid : Projectile, IHasValues
             return;
         }
 
-        int across = Velocity.X.IsZero ? 0 : Velocity.X.IsNegative ? Velocity.X.Whole : Velocity.X.Whole + 1;
-        if (across != 0 && room.Terrain.IsSolidIn(Area.MovedBy(across, 0), SlopeTreatment.Wall))
+        // Then across, where a wall only ends its speed across, and it gains no fall on that update. With no speed
+        // across its right side is still tried where it lies.
+        if (MoveAgainstTerrain(room, Velocity.X, across: true))
         {
             Velocity = Velocity.WithX(Pixels.Zero);
             return;

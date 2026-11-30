@@ -66,7 +66,6 @@ position = Vector2(512, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/blue_brinstar_boulders.tscn"
 LeadsToExit = "ToBlueBrinstarEnergyTank"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(1, 0)
@@ -78,7 +77,6 @@ position = Vector2(0, 608)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/construction_zone.tscn"
 LeadsToExit = "ToBlueBrinstarEnergyTank"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -88,6 +86,7 @@ SamusStep = 0.78125
 position = Vector2(552, 616)
 Faces = 1
 MountedOn = 1
+Look = "morph_ball_default"
 TurnsWithEnemies = true
 PresentWhen = SubResource("r5")
 
@@ -95,26 +94,31 @@ PresentWhen = SubResource("r5")
 position = Vector2(56, 552)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="FaceBlock2" parent="." instance=ExtResource("7")]
 position = Vector2(56, 680)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="FaceBlock3" parent="." instance=ExtResource("7")]
 position = Vector2(744, 696)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="FaceBlock4" parent="." instance=ExtResource("7")]
 position = Vector2(616, 136)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="FaceBlock5" parent="." instance=ExtResource("7")]
 position = Vector2(648, 136)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="MissileTank" parent="." instance=ExtResource("8")]
 position = Vector2(744, 664)
@@ -129,10 +133,12 @@ RememberedAs = "blue_brinstar_energy_tank_shot_block_energy_tank"
 [node name="BlueCap" parent="." instance=ExtResource("9")]
 position = Vector2(16, 608)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToConstructionZone"
 
 [node name="BlueCap2" parent="." instance=ExtResource("9")]
 position = Vector2(528, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToBlueBrinstarBoulders"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("10")
@@ -169,7 +175,7 @@ script = ExtResource("11")
 position = Vector2(624, 176)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x1")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -177,7 +183,7 @@ script = ExtResource("11")
 position = Vector2(624, 608)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x1")
 
 [node name="Arriving" type="Node2D" parent="."]

@@ -1,5 +1,6 @@
 using Engine.Actors;
 using Engine.Actors.Movement;
+using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
 using Godot;
@@ -31,7 +32,7 @@ public partial class Puyo : Enemy
     [Export, DataValue("speed_curve")]
     public string SpeedCurveFile { get; set; } = "";
 
-    private const string Small = "small", Big = "big", Long = "long", Giant = "giant", Dropping = "dropping",
+    private const string Small = "small", Big = "big", Long = "long", Giant = "giant",
         DroppedSmall = "dropped_small", DroppedBig = "dropped_big";
 
     private sealed record HopValues(int Height, int Across, int SearchStep, int CurveStep, Pixels DropSpeed);
@@ -43,6 +44,16 @@ public partial class Puyo : Enemy
         Falling,
     }
 
+    /// <summary>
+    /// How its moves are tried, as the cartridge moves an enemy: only where each would end, and sloped ground that holds
+    /// things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Moves =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>How a move across is tried: as its other moves, and such sloped ground is no part of it.</summary>
+    private static readonly MoveOptions MovesAcross = Moves with { Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
     private readonly Dictionary<string, HopValues> _hops = new(StringComparer.Ordinal);
     private SpeedCurve? _curve;
     private Doing _doing;
@@ -52,6 +63,9 @@ public partial class Puyo : Enemy
     private int _place;
     private int _launchPlace;
     private Facing? _turnBack;
+
+    /// <summary>Whether a wall or a ceiling has cut its hop short, so that it drops at that hop's drop speed.</summary>
+    private bool _dropping;
 
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
@@ -118,10 +132,8 @@ public partial class Puyo : Enemy
         }
 
         _hop = _next;
+        _dropping = false;
         HopValues hop = _hops[_hop];
-        if (_hop == Dropping)
-            return;
-
         SpeedCurve curve = Curve;
         Pixels height = Pixels.FromWhole(hop.Height), risen = Pixels.Zero;
         int place = 0;
@@ -139,9 +151,9 @@ public partial class Puyo : Enemy
     /// <summary>Moves one update of a hop: up or down along the curve, and across.</summary>
     private void Fly(bool rising)
     {
-        if (_hop == Dropping)
+        if (_dropping)
         {
-            if (!MoveDownBy(_hops[Dropping].DropSpeed))
+            if (!Drop(_hops[_hop].DropSpeed))
                 return;
             // Landed from its drop, chance picks the size of the bounce that follows.
             _next = ((Random.Draw().Part(0, 1) + Updates) & 1) == 1 ? DroppedBig : DroppedSmall;
@@ -149,6 +161,8 @@ public partial class Puyo : Enemy
             return;
         }
 
+        // Its picture on the hop's end is the hop's own, whether it landed or a wall or a ceiling has just started its
+        // drop; only the drop then goes on.
         if (!Move(rising))
             return;
         switch (_hop)
@@ -186,7 +200,7 @@ public partial class Puyo : Enemy
         HopValues hop = _hops[_hop];
         SpeedCurve curve = Curve;
         Pixels speed = curve.SpeedAt(Math.Min(_place, 64 * SpeedCurve.PartsPerMark));
-        if (MoveDownBy(rising ? -speed : speed))
+        if (Drop(rising ? -speed : speed))
         {
             if (rising)
             {
@@ -220,7 +234,7 @@ public partial class Puyo : Enemy
                 _place = 0;
         }
 
-        if (!MoveAcrossBy(Facing.Toward(Pixels.FromWhole(hop.Across))))
+        if (!Room.Mover.MoveAcross(MovingBody(), Facing.Toward(Pixels.FromWhole(hop.Across)), MovesAcross).Blocked)
             return false;
         _turnBack = Facing.Opposite();
         BeginDrop();
@@ -228,11 +242,7 @@ public partial class Puyo : Enemy
     }
 
     /// <summary>Turns the hop into a straight drop.</summary>
-    private void BeginDrop()
-    {
-        _next = Dropping;
-        _hop = Dropping;
-    }
+    private void BeginDrop() => _dropping = true;
 
     /// <summary>Shows it leaning into the hop: far over while it is fastest, less so as it slows, upright at the top.</summary>
     private void ShowTilt(bool rising)
@@ -243,6 +253,12 @@ public partial class Puyo : Enemy
             : _place >= half ? (leansRight ? "tilted_right" : "tilted_left")
             : "upright");
     }
+
+    /// <summary>Moves it down by <paramref name="distance"/>, upward when less than nothing; returns whether something stopped it.</summary>
+    private bool Drop(Pixels distance) => Room.Mover.MoveDown(MovingBody(), distance, Moves).Blocked;
+
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The Puyo \"{Name}\" has no body collider.");
 
     /// <summary>The speed curve, once the Puyo is in its room.</summary>
     private SpeedCurve Curve => _curve ?? throw new InvalidOperationException($"The Puyo \"{Name}\" is not in a room.");

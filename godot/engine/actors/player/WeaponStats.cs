@@ -17,13 +17,18 @@ namespace Engine.Actors;
 /// first of them; let go, it fires a charged shot once "charge_updates" were counted, and with "part_charge_fires" a
 /// plain one when fewer were. A weapon that does not charge fires on a press; with a "held_cooldown" it also fires
 /// while the attack stays held, whenever the cooldown allows, and waits that long after such a shot; with
-/// "repeats_every" it fires every so many held updates instead.
+/// "repeats_every" it fires every so many held updates instead. With "press_carries_over" a press counts once more
+/// on the update after it, so one made an update before the weapon could fire still fires it; for a weapon with a
+/// "held_cooldown", which fires only while held, the carried press says which wait its shot leaves. A weapon may
+/// list pools under "unwaited_with_none_out": while no place of any of them is held, the wait between shots does
+/// not hold it back.
 /// </para>
 /// <para>
 /// "max_live" is how many places there are for its shots out at once. Weapons that give the same "pool" share those
 /// places. With "places" one firing takes that many of them together, however many projectiles it launches;
 /// without, each projectile takes one of its own. A place is given up once the projectile has ended and what it left
-/// on ending is gone.
+/// on ending is gone. "most_out" is how many firings of the weapon itself may be out at once, whatever its pool has
+/// free.
 /// </para>
 /// <code>
 /// {
@@ -34,8 +39,8 @@ namespace Engine.Actors;
 ///   "properties": [ { "equipment": "ice_beam", "kinds": ["ice"], "damage": 10 } ],
 ///   "projectile": { "width": 8, "height": 4, "picture": "shots/beam.png" },
 ///   "variants": [ { "when": ["ice_beam", "wave_beam"], "damage": 60, "kinds": ["beam", "ice", "wave"],
-///                   "shots": [ { "side": 0, "projectile": { "motion": "wave" } } ],
-///                   "charged_shots": [ { "side": 0, "projectile": { "motion": "wave" } } ] } ]
+///                   "shots": [ { "side": 0, "projectile": { "motion": "accelerating" } } ],
+///                   "charged_shots": [ { "side": 0, "projectile": { "motion": "accelerating" } } ] } ]
 /// }
 /// </code>
 /// </remarks>
@@ -77,6 +82,15 @@ public sealed class WeaponStats
     /// <summary>Whether letting the attack go before a full charge fires a plain shot.</summary>
     public bool PartChargeFires { get; private init; }
 
+    /// <summary>Whether a press of the attack counts once more on the update after it, for a weapon that fires on a press.</summary>
+    public bool PressCarriesOver { get; private init; }
+
+    /// <summary>
+    /// The pools that must have something out for the wait between shots to hold this weapon back: with no place of
+    /// any of them held, it fires whatever the wait. Empty for a weapon the wait always holds.
+    /// </summary>
+    public IReadOnlyList<string> UnwaitedWithNoneOut { get; private init; } = [];
+
     /// <summary>
     /// How many places its pool has for shots that are out at once; zero for no limit. A shot is out until every
     /// projectile of it has ended and what each left on ending, its effect or its burst, is gone too.
@@ -90,10 +104,24 @@ public sealed class WeaponStats
     public string Pool { get; private init; } = "";
 
     /// <summary>
+    /// How many firings of this weapon may be out at once, whatever places its pool has free; zero for no limit of
+    /// its own. A weapon that shares a pool's places and yet may be out only so many times says so here.
+    /// </summary>
+    public int MostOut { get; private init; }
+
+    /// <summary>
     /// How many of the pool's places one firing takes, however many projectiles it launches; zero when each
     /// projectile takes a place of its own and gives it up by itself.
     /// </summary>
     public int PlacesTaken { get; private init; }
+
+    /// <summary>
+    /// For a firing that takes places together (<see cref="PlacesTaken"/>): how many of them what its projectiles
+    /// leave as they end goes on holding, the lowest of them; the rest come free as the projectiles end. All of them
+    /// where it says nothing. A super missile's unseen link leaves nothing, so its explosion holds the missile's own
+    /// place alone.
+    /// </summary>
+    public int PlacesLeftHeld { get; private init; }
 
     /// <summary>The inventory amount a shot costs, by name; empty when it costs nothing.</summary>
     public string Costs { get; private init; } = "";
@@ -156,9 +184,13 @@ public sealed class WeaponStats
             RepeatsEvery = data.Has("repeats_every") ? data.Int("repeats_every") : 0,
             HeldCooldown = data.Has("held_cooldown") ? data.Int("held_cooldown") : 0,
             PartChargeFires = data.Has("part_charge_fires") && data.Flag("part_charge_fires"),
+            PressCarriesOver = data.Has("press_carries_over") && data.Flag("press_carries_over"),
+            UnwaitedWithNoneOut = data.Has("unwaited_with_none_out") ? [.. data.List("unwaited_with_none_out").Select(pool => pool.AsText())] : [],
             MaxLive = data.Has("max_live") ? data.Int("max_live") : 0,
             Pool = data.Has("pool") ? data.Text("pool") : data.Text("name"),
+            MostOut = data.Has("most_out") ? data.Int("most_out") : 0,
             PlacesTaken = data.Has("places") ? data.Int("places") : 0,
+            PlacesLeftHeld = data.Has("places_left_held") ? data.Int("places_left_held") : data.Has("places") ? data.Int("places") : 0,
             Costs = data.Has("costs") ? data.Text("costs") : "",
             Cost = data.Has("cost") ? data.Int("cost") : 0,
             Requires = data.Has("requires") ? data.Text("requires") : "",
@@ -185,12 +217,19 @@ public sealed class WeaponStats
     }
 
     /// <summary>The variant that applies for a player carrying <paramref name="inventory"/>, or null when the weapon's own shot does.</summary>
-    public WeaponVariant? VariantFor(Inventory inventory)
+    public WeaponVariant? VariantFor(Inventory inventory) => VariantFor(inventory.IsOn);
+
+    /// <summary>
+    /// The variant that applies with the equipment <paramref name="isOn"/> answers for switched on, or null when the
+    /// weapon's own shot does: for a shot of the weapon that goes by equipment other than what the player has on now.
+    /// </summary>
+    public WeaponVariant? VariantFor(Func<string, bool> isOn)
     {
+        ArgumentNullException.ThrowIfNull(isOn);
         WeaponVariant? best = null;
         foreach (WeaponVariant variant in Variants)
         {
-            if (!variant.When.All(inventory.IsOn))
+            if (!variant.When.All(isOn))
                 continue;
             if (best is null || variant.When.Count > best.When.Count)
                 best = variant;
@@ -202,16 +241,19 @@ public sealed class WeaponStats
     /// <summary>The hit one shot delivers for a player carrying <paramref name="inventory"/>.</summary>
     /// <param name="inventory">The player's inventory, which says which equipment is switched on.</param>
     /// <param name="charged">Whether the shot is charged.</param>
-    public Hit HitFor(Inventory inventory, bool charged)
+    public Hit HitFor(Inventory inventory, bool charged) => HitFor(inventory.IsOn, charged);
+
+    /// <summary>The hit one shot delivers with the equipment <paramref name="isOn"/> answers for switched on.</summary>
+    public Hit HitFor(Func<string, bool> isOn, bool charged)
     {
-        WeaponVariant? variant = VariantFor(inventory);
+        WeaponVariant? variant = VariantFor(isOn);
         int damage = variant?.Damage ?? Damage;
         var kinds = new List<HitKind>(variant?.Kinds ?? Kinds);
         if (variant is null)
         {
             foreach (WeaponProperty property in Properties)
             {
-                if (!inventory.IsOn(property.Equipment))
+                if (!isOn(property.Equipment))
                     continue;
                 damage += property.Damage;
                 kinds.AddRange(property.Kinds);
@@ -229,9 +271,12 @@ public sealed class WeaponStats
     }
 
     /// <summary>The projectiles one shot launches for a player carrying <paramref name="inventory"/>.</summary>
-    public IReadOnlyList<WeaponShot> ShotsFor(Inventory inventory, bool charged)
+    public IReadOnlyList<WeaponShot> ShotsFor(Inventory inventory, bool charged) => ShotsFor(inventory.IsOn, charged);
+
+    /// <summary>The projectiles one shot launches with the equipment <paramref name="isOn"/> answers for switched on.</summary>
+    public IReadOnlyList<WeaponShot> ShotsFor(Func<string, bool> isOn, bool charged)
     {
-        WeaponVariant? variant = VariantFor(inventory);
+        WeaponVariant? variant = VariantFor(isOn);
         if (variant is null)
             return [new WeaponShot(0, Projectile)];
         return charged ? variant.ChargedShots : variant.Shots;

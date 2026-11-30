@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://engine/world/Condition.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="2"]
@@ -12,9 +12,10 @@
 [ext_resource type="Script" path="res://engine/world/CameraZone.cs" id="10"]
 [ext_resource type="Script" path="res://engine/world/Trigger.cs" id="11"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="12"]
-[ext_resource type="Script" path="res://engine/world/OverlayEffect.cs" id="13"]
-[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="14"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="15"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="13"]
+[ext_resource type="Script" path="res://engine/world/OverlayEffect.cs" id="14"]
+[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="15"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="16"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -28,6 +29,7 @@ LayoutFile = "rooms/norfair/golden_torizo_in_heated_norfair.json"
 Screens = PackedInt32Array(1, 1, 2, 2)
 ScrollLayout = "GoldenTorizo"
 Music = "elevator"
+HasBoss = true
 
 [sub_resource type="Resource" id="r3"]
 script = ExtResource("2")
@@ -36,6 +38,7 @@ Screens = PackedInt32Array(1, 1, 2, 2)
 ScrollLayout = "GoldenTorizo"
 Music = "elevator"
 MusicSet = "ridley_and_draygon_battles"
+HasBoss = true
 
 [sub_resource type="Resource" id="r4"]
 script = ExtResource("1")
@@ -62,7 +65,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/acid_statue.tscn"
 LeadsToExit = "ToGoldenTorizo"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 2)
@@ -74,7 +76,6 @@ position = Vector2(496, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/screw_attack.tscn"
 LeadsToExit = "ToGoldenTorizo"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 2)
@@ -106,16 +107,18 @@ position = Vector2(344, 136)
 TypeFile = "items/super_missile_tank.json"
 RememberedAs = "golden_torizo_shot_block_super_missile_tank"
 
-[node name="BlueCap" parent="." instance=ExtResource("9")]
-position = Vector2(16, 96)
-DataFile = "objects/door_cap_blue_right.json"
-
 [node name="GreyCap" parent="." instance=ExtResource("9")]
 position = Vector2(480, 352)
 DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r1")
 RememberedAs = "golden_torizo_grey_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToScrewAttack"
+
+[node name="BlueCap" parent="." instance=ExtResource("9")]
+position = Vector2(16, 96)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToAcidStatue"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("10")
@@ -142,7 +145,7 @@ script = ExtResource("11")
 position = Vector2(64, 192)
 Size = Vector2i(128, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -150,7 +153,7 @@ script = ExtResource("11")
 position = Vector2(64, 192)
 Size = Vector2i(128, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -158,7 +161,7 @@ script = ExtResource("11")
 position = Vector2(64, 192)
 Size = Vector2i(128, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -166,7 +169,7 @@ script = ExtResource("11")
 position = Vector2(64, 192)
 Size = Vector2i(128, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -207,38 +210,44 @@ TideReach = 8
 TideTurnAbove = 0.75
 TideTurnBelow = 1.125
 
-[node name="Heat" type="Node2D" parent="."]
+[node name="BackdropWave" type="Node2D" parent="."]
 script = ExtResource("13")
+position = Vector2(0, 0)
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_heat.json"
+
+[node name="Heat" type="Node2D" parent="."]
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "heat"
 DamageHundredths = 25
 
 [node name="NorfairForegroundAndHeatPhase" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "norfair_foreground_and_heat_phase"
 StepsFile = "colours/{graphics}/norfair_foreground_and_heat_phase.json"
 
 [node name="NorfairGreenForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "norfair_green_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_green_foreground_heat_glow.json"
 
 [node name="NorfairPurpleForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "norfair_purple_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_purple_foreground_heat_glow.json"
 
 [node name="NorfairDarkForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("15")
 position = Vector2(0, 0)
 EffectName = "norfair_dark_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_dark_foreground_heat_glow.json"
 
 [node name="Backdrop" type="Node2D" parent="."]
-script = ExtResource("15")
+script = ExtResource("16")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/level_golden_torizo.png"
 ScrollShare = Vector2(0.75, 1)

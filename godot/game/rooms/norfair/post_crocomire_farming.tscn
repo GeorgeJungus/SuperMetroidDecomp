@@ -38,11 +38,11 @@ position = Vector2(496, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/crocomire.tscn"
 LeadsToExit = "ToPostCrocomireFarming"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
 SamusStep = 0.78125
+ShowsTilesThrough = false
 
 [node name="ToPostCrocomirePowerBombs" type="Node2D" parent="."]
 script = ExtResource("4")
@@ -50,7 +50,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/post_crocomire_power_bombs.tscn"
 LeadsToExit = "ToPostCrocomireFarming"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -62,7 +61,6 @@ position = Vector2(496, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/post_crocomire_save.tscn"
 LeadsToExit = "ToPostCrocomireFarming"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -74,7 +72,6 @@ position = Vector2(96, 496)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/norfair/post_crocomire_shaft.tscn"
 LeadsToExit = "ToPostCrocomireFarming"
-Style = 1
 ArrivalOffset = Vector2i(32, -24)
 Travel = 2
 ToScreen = Vector2i(0, 0)
@@ -142,23 +139,27 @@ Speed = 0
 FastestMark = 40
 AlwaysActive = true
 
-[node name="BlueCap" parent="." instance=ExtResource("8")]
-position = Vector2(480, 96)
-DataFile = "objects/door_cap_blue_left.json"
-
-[node name="BlueCap2" parent="." instance=ExtResource("8")]
-position = Vector2(480, 352)
-DataFile = "objects/door_cap_blue_left.json"
-
 [node name="RedCap" parent="." instance=ExtResource("8")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_red_right.json"
 RememberedAs = "post_crocomire_farming_red_door_facing_right"
 Remembered = 1
+ClosesBehindEntry = "ToPostCrocomirePowerBombs"
+
+[node name="BlueCap" parent="." instance=ExtResource("8")]
+position = Vector2(480, 96)
+DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToCrocomire"
+
+[node name="BlueCap2" parent="." instance=ExtResource("8")]
+position = Vector2(480, 352)
+DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToPostCrocomireSave"
 
 [node name="BlueCap3" parent="." instance=ExtResource("8")]
 position = Vector2(96, 464)
 DataFile = "objects/door_cap_blue_up.json"
+ClosesBehindEntry = "ToPostCrocomireShaft"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("9")

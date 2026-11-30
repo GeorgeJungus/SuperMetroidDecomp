@@ -16,8 +16,11 @@ namespace Game.Enemies;
 /// flickering ones switch its touch on and off. Its shot "falling_spark" is the spark it drips, and "spark_drifts" in
 /// its data lists the eight speeds across one can fall with.
 /// </remarks>
-public partial class Spark : Enemy
+public partial class Spark : Enemy, IShocksGrapple
 {
+    /// <summary>Her grapple's line touching it takes its own touch's damage from her.</summary>
+    public int GrappleShock => ContactDamage;
+
     /// <summary>What a spark does.</summary>
     public enum Kind
     {
@@ -86,11 +89,16 @@ public partial class Spark : Enemy
             return;
         if (Does == Kind.Dripping)
         {
-            // The spark falls with one of eight speeds across, picked by three digits of the number drawn.
+            // The spark falls with one of eight speeds across, picked by three digits of the number drawn. With no place
+            // free in the room no spark falls, and no number is drawn for it.
             if (_drifts.Count != 8)
                 throw new InvalidOperationException($"The spark \"{Name}\" needs eight speeds across for its falling sparks, not {_drifts.Count}.");
-            Pixels drift = _drifts[Random.Draw().Part(2, 3)];
-            Fire("falling_spark", Position + PixelOffset.FromWhole(0, DripBelow), new PixelVelocity(drift, Pixels.Zero));
+            if (Room.HasFreePlace)
+            {
+                Pixels drift = _drifts[Random.Draw().Part(2, 3)];
+                Fire("falling_spark", Position + PixelOffset.FromWhole(0, DripBelow), new PixelVelocity(drift, Pixels.Zero));
+            }
+
             _spell = Countdown.Of(SpellUpdates);
             return;
         }

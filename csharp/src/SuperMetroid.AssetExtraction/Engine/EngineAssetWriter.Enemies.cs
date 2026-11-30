@@ -72,9 +72,11 @@ public sealed partial class EngineAssetWriter
         ];
         foreach ((string file, EnemyDefinitionId id, CrawlerAnimationFamily family) in kinds)
         {
-            Enemy($"enemies/{file}.json", "Crawler", id).BodyColliders(Ordinary)
-                // It lets go of its surface when the room shakes as hard as a super missile striking a wall shakes it.
-                .Value("falls_at_shake", ShakeStrength(SuperMissileDefinitions.WallImpactEarthquake))
+            EngineEnemy crawler = Enemy($"enemies/{file}.json", "Crawler", id).BodyColliders(Ordinary);
+
+            // It lets go of its surface as the shake of a super missile striking a wall begins, and at no other.
+            crawler.Data["falls_with_shake"] = Shake(SuperMissileDefinitions.WallImpactEarthquake, SuperMissileDefinitions.EarthquakeDuration);
+            crawler
                 .Value("landing_speed", EngineNames.Number(CrawlerMotionDefinitions.DefaultCrawlSpeed.X))
                 // The orange Zoomer is the one that turns toward Samus.
                 .Value("pursues", id == EnemyDefinitionId.OrangeZoomer)
@@ -118,6 +120,8 @@ public sealed partial class EngineAssetWriter
             .Looks(MultiviolaAnimations.Segments, MultiviolaAnimations.StartingWith, ("flying", MultiviolaSegment.Flying))
             .Write();
         Enemy("enemies/fireflea.json", "Fireflea", EnemyDefinitionId.Fireflea).BodyColliders(Ordinary)
+            // The second death its touch runs on a place her body's blow already emptied names the small explosion.
+            .Value("second_death_effect", DeathFile(EnemyDeathExplosion.Small))
             .Looks(FirefleaAnimations.Segments, FirefleaAnimations.StartingWith, ("flying", FirefleaSegment.BrightestWingbeat))
             .Write();
         foreach ((string file, EnemyDefinitionId id) in new[]
@@ -135,11 +139,13 @@ public sealed partial class EngineAssetWriter
                 .Write();
         }
 
-        Enemy("enemies/kago.json", "Kago", EnemyDefinitionId.Kago).BodyColliders(Ordinary)
+        // Every room that places a Kago places it solid to Samus: she stands on it and is stopped by it.
+        WithKagoBug(Enemy("enemies/kago.json", "Kago", EnemyDefinitionId.Kago).BodyColliders("Body", "Solid", "Hurtbox")
             .Value("shake_strength", ShakeStrength(KagoDefinitions.ShotQuake))
             .Value("shake_updates", KagoDefinitions.ShotQuakeDuration)
             .Value("shake_way", ShakeWayName(KagoDefinitions.ShotQuake))
-            .Looks(KagoAnimations.Segments, KagoAnimations.StartingWith, ("slow", KagoSegment.Slow), ("fast", KagoSegment.Fast))
+            .Value("shake_reach", ShakeReachName(KagoDefinitions.ShotQuake))
+            .Looks(KagoAnimations.Segments, KagoAnimations.StartingWith, ("slow", KagoSegment.Slow), ("fast", KagoSegment.Fast)))
             .Write();
         Enemy("enemies/mochtroid.json", "Mochtroid", EnemyDefinitionId.Mochtroid).BodyColliders(Ordinary)
             .Value("attached_speed", Whole(MochtroidBehaviorDefinitions.AttachedSpeed))
@@ -155,7 +161,8 @@ public sealed partial class EngineAssetWriter
         foreach ((string name, PuyoHopType type) in new[]
                  {
                      ("small", PuyoHopType.NormalSmall), ("big", PuyoHopType.NormalBig), ("long", PuyoHopType.NormalLong), ("giant", PuyoHopType.Giant),
-                     ("dropping", PuyoHopType.Dropping), ("dropped_small", PuyoHopType.DroppedSmall), ("dropped_big", PuyoHopType.DroppedBig),
+                     // A drop falls at the speed of the hop it cut short, so the drop itself is no hop of its own here.
+                     ("dropped_small", PuyoHopType.DroppedSmall), ("dropped_big", PuyoHopType.DroppedBig),
                  })
         {
             PuyoHopDefinition hop = PuyoHopDefinitions.Hops[type];
@@ -178,7 +185,8 @@ public sealed partial class EngineAssetWriter
                 ("tilted_left", PuyoSegment.TiltedLeft), ("tilted_right", PuyoSegment.TiltedRight),
                 ("tilted_far_left", PuyoSegment.TiltedFarLeft), ("tilted_far_right", PuyoSegment.TiltedFarRight))
             .Write();
-        Enemy("enemies/dead_torizo.json", "DeadTorizo", EnemyDefinitionId.CorpseTorizo).BodyColliders("Body", "Hurtbox", "Solid")
+        Enemy("enemies/dead_torizo.json", "DeadTorizo", EnemyDefinitionId.CorpseTorizo).BodyColliders("Body", "Hurtbox", "Solid")
+
             .Value("rows", DeadTorizoCorpseDefinitions.RowCount)
             .Value("sand_rows", DeadTorizoCorpseDefinitions.SandRowCount)
             .Value("sand_lines", DeadTorizoCorpseDefinitions.SandLines)
@@ -248,6 +256,12 @@ public sealed partial class EngineAssetWriter
             .Write();
     }
 
+    /// <summary>
+    /// The sound a shutter in view asks for as it sets off or turns: the room library's gate, sound 0Eh of library
+    /// 3, as the cartridge queues it (<c>$A2:EF5A</c>), and not the enemies' library's sound of that number.
+    /// </summary>
+    private static readonly SoundEffectId ShutterMovingSound = RoomSound.GateMoving;
+
     /// <summary>The shutters: three that slide, each one picture, and the one that grows a section at a time.</summary>
     private void WriteShutters()
     {
@@ -259,13 +273,13 @@ public sealed partial class EngineAssetWriter
                  })
         {
             Enemy($"enemies/{file}.json", "Shutter", id).BodyColliders("Body", "Hurtbox", "Solid")
-                .Value("activation_sound", EngineNames.Sound(EnemySoundEffectDefinitions.ShutterActivationSound))
+                .Value("activation_sound", EngineNames.Sound(ShutterMovingSound))
                 .Looks(ShutterAnimations.Segments, ShutterAnimations.StartingWith, ("idle", look))
                 .Write();
         }
 
         Enemy("enemies/shutter_growing.json", "GrowingShutter", EnemyDefinitionId.ShutterGrowing).BodyColliders("Body", "Hurtbox", "Solid")
-            .Value("activation_sound", EngineNames.Sound(EnemySoundEffectDefinitions.ShutterActivationSound))
+            .Value("activation_sound", EngineNames.Sound(ShutterMovingSound))
             .Looks(ShutterAnimations.Segments, ShutterAnimations.StartingWith,
                 ("quarter", ShutterSegment.QuarterGrown), ("half", ShutterSegment.HalfGrown),
                 ("three_quarters", ShutterSegment.ThreeQuartersGrown), ("full", ShutterSegment.FullyGrown))

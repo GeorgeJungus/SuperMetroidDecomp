@@ -22,26 +22,20 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// <summary>Ridley, in Norfair and aboard Ceres station, and its fire.</summary>
 public sealed partial class EngineAssetWriter
 {
-    /// <summary>
-    /// The scene of a piece of one fight's fire: "fireball", "flare" or "flame". Each fight has its own, whose data
-    /// names that fight's pictures.
-    /// </summary>
-    private static string RidleyFireScene(EngineEnemy ridley, string what) =>
-        $"res://game/bosses/ridley/{ridley.Folder[(ridley.Folder.LastIndexOf('/') + 1)..]}_{what}.tscn";
+    /// <summary>The scene of a piece of Ridley's fire, which both fights use: "fireball", "flare" or "flame".</summary>
+    private static string RidleyFireScene(string what) => $"res://game/bosses/ridley/ridley_{what}.tscn";
 
-    /// <summary>The data file of the scene of a piece of one fight's fire.</summary>
-    private static string RidleyFireData(EngineEnemy ridley, string what) => $"{ridley.Folder}_{what}.json";
-
-    /// <summary>Writes Ridley's two fights, each with its fire as the rooms of that fight draw it.</summary>
+    /// <summary>Writes Ridley's two fights and the fire they both use.</summary>
     private void WriteRidley()
     {
         EngineEnemy norfair = RidleyFight("bosses/ridley.json", EnemyDefinitionId.Ridley, onCeres: false);
-        RidleyFireballShot(norfair, WriteRidleyFire(norfair), AreaId.Norfair);
+        string fireball = WriteRidleyFire(norfair);
+        RidleyFireballShot(norfair, fireball, AreaId.Norfair);
         WriteNorfairRidley(norfair);
         norfair.Write();
 
         EngineEnemy ceres = RidleyFight("bosses/ceres_ridley.json", EnemyDefinitionId.RidleyCeres, onCeres: true);
-        RidleyFireballShot(ceres, WriteRidleyFire(ceres), AreaId.Ceres);
+        RidleyFireballShot(ceres, fireball, AreaId.Ceres);
         WriteCeresRidley(ceres);
         ceres.Write();
     }
@@ -88,6 +82,59 @@ public sealed partial class EngineAssetWriter
         }
 
         return change;
+    }
+
+    /// <summary>
+    /// Ridley's showing himself as a fade of opacity: unseen, then his eyes alone a step at a time, then the rest of
+    /// him. The owner has it so (#3273): the old game brings his colours up from black and moves him among its layers
+    /// as it does; here he stands at one depth and is faded in, the same number of steps for his eyes and for the
+    /// rest, each step as much more opaque as the last.
+    /// </summary>
+    /// <param name="unseen">The old game's change that hides him: it names every colour of his pictures.</param>
+    /// <param name="firstOfBody">The old change for the first step of his body's showing: the colours it leaves alone are his eyes'.</param>
+    /// <param name="shown">The old change for the last step: his own colours, where they are not his pictures'.</param>
+    /// <param name="steps">How many steps each of the two fades takes.</param>
+    /// <exception cref="InvalidDataException">The old changes are not of one place, or tell no eyes from the rest.</exception>
+    private static JsonObject RidleyFadeByOpacity(JsonObject unseen, JsonObject firstOfBody, JsonObject shown, int steps)
+    {
+        if (unseen.Count != 1 || firstOfBody.Count != 1 || shown.Count > 1)
+            throw new InvalidDataException("Ridley's colours change in more places than his one set of pictures.");
+        string place = unseen.First().Key;
+        JsonObject hidden = unseen[place]!.AsObject(), body = firstOfBody[place]!.AsObject();
+        JsonObject? own = shown.Count == 1 ? shown[place]!.AsObject() : null;
+        List<string> every = [.. hidden.Select(colour => colour.Key)];
+        var eyes = every.Where(colour => !body.ContainsKey(colour)).ToHashSet(StringComparer.Ordinal);
+        if (eyes.Count == 0 || eyes.Count == every.Count)
+            throw new InvalidDataException("The first step of Ridley's body showing itself does not tell his eyes' colours from the rest.");
+
+        // A colour as he shows it once he is wholly seen, and that colour so many parts of the steps opaque.
+        string Own(string colour) => own is not null && own[colour] is { } changed ? changed.GetValue<string>() : colour;
+        string Faded(string colour, int parts) => Own(colour) + ((int)Math.Round(255.0 * parts / steps)).ToString("x2", System.Globalization.CultureInfo.InvariantCulture);
+        JsonObject Step(Func<string, string?> shownAs)
+        {
+            var change = new JsonObject();
+            foreach (string colour in every)
+            {
+                if (shownAs(colour) is { } to)
+                    change[colour] = to;
+            }
+
+            return new JsonObject { [place] = change };
+        }
+
+        var eyeSteps = new JsonArray();
+        var bodySteps = new JsonArray();
+        for (int step = 0; step < steps; step++)
+        {
+            int parts = step + 1;
+            eyeSteps.Add(Step(colour => Faded(colour, eyes.Contains(colour) ? parts : 0)));
+
+            // The body's last step is his own colours, which his fight gives.
+            if (step < steps - 1)
+                bodySteps.Add(Step(colour => eyes.Contains(colour) ? (Own(colour) == colour ? null : Own(colour)) : Faded(colour, parts)));
+        }
+
+        return new JsonObject { ["hidden"] = Step(colour => Faded(colour, 0)), ["eyes"] = eyeSteps, ["body"] = bodySteps };
     }
 
     /// <summary>Begins the data file of one of Ridley's fights with what both fights share.</summary>
@@ -155,13 +202,10 @@ public sealed partial class EngineAssetWriter
             {
                 foreach (EnemyHitboxRectangle box in component.Hitboxes)
                 {
-                    boxes.Add(new JsonObject
-                    {
-                        ["left"] = (int)component.Offset.X + box.Left,
-                        ["top"] = (int)component.Offset.Y + box.Top,
-                        ["width"] = box.Right - box.Left,
-                        ["height"] = box.Bottom - box.Top,
-                    });
+                    // Each box is written as a shot meets it; Samus's touch meets it a pixel down and right of that.
+                    boxes.Add(EngineEnemy.ShotRect(
+                        (int)component.Offset.X + box.Left, (int)component.Offset.Y + box.Top,
+                        (int)component.Offset.X + box.Right, (int)component.Offset.Y + box.Bottom));
                 }
             }
 
@@ -219,12 +263,11 @@ public sealed partial class EngineAssetWriter
         if (eyes.Count != body.Count)
             throw new InvalidDataException("Ridley's eyes and body come out of the dark in different numbers of steps, where the Godot Ridley has one number for both.");
         string eyesShown = RidleyShades.Fade(RidleyFadeDefinitions.EyeFade.End).Key;
-        var colours = new JsonObject
-        {
-            ["hidden"] = RidleyLook(ridley, onCeres),
-            ["eyes"] = EngineNames.List(eyes.Select(image => (JsonNode)RidleyLook(ridley, onCeres, RidleyShades.Fade(image).Key))),
-            ["body"] = EngineNames.List(body.Take(body.Count - 1).Select(image => (JsonNode)RidleyLook(ridley, onCeres, eyesShown, RidleyShades.Fade(image).Key))),
-        };
+        JsonObject colours = RidleyFadeByOpacity(
+            RidleyLook(ridley, onCeres),
+            RidleyLook(ridley, onCeres, eyesShown, RidleyShades.Fade(body[0]).Key),
+            RidleyLook(ridley, onCeres, eyesShown, RidleyShades.Fade(body[^1]).Key),
+            eyes.Count);
         if (onCeres)
             colours["own"] = RidleyLook(ridley, onCeres, RidleyShownShades);
 
@@ -259,7 +302,7 @@ public sealed partial class EngineAssetWriter
         ridley.Shot("fireball", RoomEnemyProjectileKind.RidleyFireball, (_, shot, projectile) =>
         {
             shot["damage"] = RidleyProjectileDamage.ForArea(area);
-            shot["scene"] = RidleyFireScene(ridley, "fireball");
+            shot["scene"] = RidleyFireScene("fireball");
             shot["speed"] = EngineNames.Number(RidleyFireballDefinitions.FireballSpeed);
             projectile["timeline"] = timeline;
             projectile["picture_offset"] = EngineEnemy.NoOffset();
@@ -268,9 +311,9 @@ public sealed partial class EngineAssetWriter
         });
 
     /// <summary>
-    /// Writes one fight's fire, its pictures drawn as that fight's rooms draw them: the fireball's timeline, which is
-    /// returned, and the flare a fireball leaves where it strikes and the flames a flare sends along the surface, each
-    /// a shot of its own with its data.
+    /// Writes Ridley's fire, which both fights use, its pictures as the Ridley given draws them: the fireball's
+    /// timeline, which is returned, and the flare a fireball leaves where it strikes and the flames a flare sends
+    /// along the surface, each a shot of its own with its data.
     /// </summary>
     private string WriteRidleyFire(EngineEnemy ridley)
     {
@@ -283,8 +326,10 @@ public sealed partial class EngineAssetWriter
             RidleyFireballCue.Delete => "end",
             _ => throw new InvalidDataException($"Ridley's fire raises {cue}, which this does not know."),
         };
+        // The old game draws his fireballs and every flame of them in the projectiles' shared colours, not their sheet's own.
         string Timeline(string name, RidleyFireballSegment segment) =>
-            ridley.SpawnedTimeline(name, RidleyFireballAnimations.Segments, RidleyFireballAnimations.StartingAt[segment], Cue);
+            ridley.SpawnedTimeline(name, RidleyFireballAnimations.Segments, RidleyFireballAnimations.StartingAt[segment], Cue,
+                SuperMetroid.Core.Enemies.Drawing.EnemyShades.ProjectileLook.Key);
 
         // A shot of its fire, as a file of its own: a flare's is launched by the fireball, and a flame's by the flare.
         string Shot(string name, RoomEnemyProjectileKind kind, string scene, string timeline)
@@ -319,13 +364,13 @@ public sealed partial class EngineAssetWriter
         if (right.X != down.Y || right.X != -RidleyAfterburnDefinitions.Left.X || down.Y != -RidleyAfterburnDefinitions.Up.Y)
             throw new InvalidDataException("Ridley's flames race at different speeds each way, where the Godot game has one speed for all.");
 
-        string flame = Shot("flame", RoomEnemyProjectileKind.RidleyHorizontalAfterburn, RidleyFireScene(ridley, "flame"), Timeline("flame", RidleyFireballSegment.DirectionalAfterburn));
-        string flareAcross = Shot("flare_across", RoomEnemyProjectileKind.RidleyAfterburnCenter, RidleyFireScene(ridley, "flare"), Timeline("flare_across", RidleyFireballSegment.HorizontalCenter));
-        string flareDown = Shot("flare_down", RoomEnemyProjectileKind.RidleyAfterburnCenter, RidleyFireScene(ridley, "flare"), Timeline("flare_down", RidleyFireballSegment.VerticalCenter));
+        string flame = Shot("flame", RoomEnemyProjectileKind.RidleyHorizontalAfterburn, RidleyFireScene("flame"), Timeline("flame", RidleyFireballSegment.DirectionalAfterburn));
+        string flareAcross = Shot("flare_across", RoomEnemyProjectileKind.RidleyAfterburnCenter, RidleyFireScene("flare"), Timeline("flare_across", RidleyFireballSegment.HorizontalCenter));
+        string flareDown = Shot("flare_down", RoomEnemyProjectileKind.RidleyAfterburnCenter, RidleyFireScene("flare"), Timeline("flare_down", RidleyFireballSegment.VerticalCenter));
         string final = Timeline("flame_final", RidleyFireballSegment.AfterburnFinal);
         foreach (string what in new[] { "fireball", "flare", "flame" })
         {
-            ridley.ProjectileData(RidleyFireData(ridley, what), "RidleyFireball",
+            ridley.ProjectileData($"bosses/ridley_{what}.json", "RidleyFireball",
                 ("is", what),
                 ("flare_across", flareAcross),
                 ("flare_down", flareDown),
@@ -432,6 +477,17 @@ public sealed partial class EngineAssetWriter
             ["hidden"] = ShadeChange(hiddenArena, arena),
             ["reveal"] = EngineNames.List(RidleyFadeDefinitions.ArenaReveal.Images.Select(image => (JsonNode)ShadeChange($"{hiddenArena}+{RidleyShades.Fade(image).Key}", arena))),
         });
+        // The room's acid: up for the fight as his reveal completes, and drained as his death roar ends. He gives it
+        // where to go, how fast and after how long; the room's own effect gives it no speed.
+        static JsonObject LiquidMotion(int height, SignedEightEight velocity, int delay) => new()
+        {
+            ["height"] = height, ["speed"] = Math.Abs(velocity.Pixels), ["delay"] = delay,
+        };
+        ridley.Group("liquid", new JsonObject
+        {
+            ["rise"] = LiquidMotion(RidleyLiquidDefinitions.BattleHeight, RidleyLiquidDefinitions.RiseVelocity, RidleyLiquidDefinitions.RiseDelay),
+            ["drain"] = LiquidMotion(RidleyLiquidDefinitions.DrainedHeight, RidleyLiquidDefinitions.DrainVelocity, RidleyLiquidDefinitions.DrainDelay),
+        });
         ridley
             .Value("arena_reveal_updates", NorfairRidleyRevealDefinitions.RevealStepCount * NorfairRidleyRevealDefinitions.RevealStepUpdates + NorfairRidleyRevealDefinitions.BeforeFirstStepUpdates)
             .Value("arena_reveal_step_updates", NorfairRidleyRevealDefinitions.RevealStepUpdates)
@@ -444,6 +500,11 @@ public sealed partial class EngineAssetWriter
             // The blasts about him as he dies join only a queue holding at most two.
             .Value("explosion_sound", EngineNames.Sound(RidleySoundDefinitions.DeathExplosion, SoundRequestPriority.Low))
             .Value("death_drops", NorfairRidleyArenaDefinitions.DeathDrops)
+            // The window in which he meets Samus, from its margins left of and above the camera's corner.
+            .Value("touch_margin_across", RidleyCollisionDefinitions.InteractionWindowMargin.X)
+            .Value("touch_margin_down", RidleyCollisionDefinitions.InteractionWindowMargin.Y)
+            .Value("touch_window_width", RidleyCollisionDefinitions.InteractionWindowSize.X)
+            .Value("touch_window_height", RidleyCollisionDefinitions.InteractionWindowSize.Y)
             .Group("health_bands", bands)
             .Group("death_explosions", EngineNames.List(DeathExplosionScatterDefinitions.Offsets.Select(at => (JsonNode)new JsonObject { ["x"] = (int)at.X, ["y"] = (int)at.Y })))
             .Group("breakup", breakup)
@@ -488,9 +549,6 @@ public sealed partial class EngineAssetWriter
             timeline["offset"] = new JsonObject { ["x"] = capsule.OffsetX - ridley.Pictures.OffsetX, ["y"] = capsule.OffsetY - ridley.Pictures.OffsetY };
             return timeline;
         }
-
-        // The colours its retreat gives the chamber, on the pictures of each state of a room that places it.
-        ridley.Group("retreat_colours", ShadeChange($"{RidleyShades.RetreatRoom.Key}+{RidleyShades.RetreatShared.Key}", RoomPlacesOf(EnemyDefinitionId.RidleyCeres)));
 
         // The bands of hits taken that lay a look of its health over its own colours. A band with no look leaves the
         // colours as they are, which, as hits only add up, is the last band's look reached below it.

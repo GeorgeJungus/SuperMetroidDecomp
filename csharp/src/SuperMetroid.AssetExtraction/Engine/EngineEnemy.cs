@@ -18,20 +18,34 @@ internal sealed partial class EngineEnemy
     private readonly EngineSheets _sheets;
     private readonly EnemyDefinitionId _id;
     private readonly string _file;
+
+    /// <summary>
+    /// The kinds whose old entity runs a hurt behaviour of its own in place of its behaviour (an override of
+    /// <c>RunHurt</c>): the Metroid, the two Torizos, Ridley in Norfair, Phantoon and Draygon.
+    /// </summary>
+    private static readonly HashSet<EnemyDefinitionId> HasHurtBehaviourOfItsOwn =
+    [
+        EnemyDefinitionId.Metroid, EnemyDefinitionId.BombTorizo, EnemyDefinitionId.GoldenTorizo, EnemyDefinitionId.Ridley,
+        EnemyDefinitionId.PhantoonBody, EnemyDefinitionId.DraygonBody,
+    ];
+
     private readonly JsonObject _timelines = [];
     private readonly JsonObject _colliders = [];
 
     /// <summary>
     /// The data file <paramref name="file"/> of the enemy the old game lists as <paramref name="id"/>, which the Godot
-    /// type <paramref name="type"/> reads, shown by the pictures <paramref name="pictures"/>.
+    /// type <paramref name="type"/> reads, shown by the pictures <paramref name="pictures"/>, which lie in the places
+    /// <paramref name="places"/>, each cut from the sheets given for it.
     /// </summary>
-    internal EngineEnemy(EngineAssetTree tree, EngineSheets sheets, string file, string type, EnemyDefinitionId id, EngineSheetPictures pictures)
+    internal EngineEnemy(EngineAssetTree tree, EngineSheets sheets, string file, string type, EnemyDefinitionId id, EngineSheetPictures pictures,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> places)
     {
         _tree = tree;
         _sheets = sheets;
         _id = id;
         _file = file;
         Pictures = pictures;
+        Places = places;
         // An enemy a fight brings into a room is listed apart from those rooms place.
         Definition = RoomEnemyDefinitionCatalog.ById.TryGetValue(id, out RoomEnemyDefinition placed)
             ? placed
@@ -46,7 +60,30 @@ internal sealed partial class EngineEnemy
         Data["contact_damage"] = Definition.Damage;
         // A weapon's hit makes the old enemy flash that much longer than its own flash, and nearly every hit is a weapon's.
         Data["hurt_flash_updates"] = Definition.HurtFlashFrames + EnemyCollisionDefinitions.WeaponHurtFlashExtension;
+
+        // The old game holds nearly every enemy still while it is hurt. One whose response is its species' own goes on
+        // with its ordinary behaviour, unless the species has a hurt behaviour to run in its place: those the Godot
+        // types run themselves, held or not as they say.
+        if (Definition.HurtResponse == EnemyHurtResponse.SpeciesOwn && !HasHurtBehaviourOfItsOwn.Contains(id))
+            Data["stunned_while_hurt"] = false;
         Data["picture_offset"] = new JsonObject { ["x"] = pictures.OffsetX, ["y"] = pictures.OffsetY };
+        // Where it stands against Samus as it enters; one that stands behind her, as nearly all do, says nothing.
+        if (Definition.Stacking != EnemyStacking.BehindSamus)
+        {
+            Data["standing"] = Definition.Stacking switch
+            {
+                EnemyStacking.Frontmost => "frontmost",
+                EnemyStacking.InFrontOfSamus => "in_front",
+                EnemyStacking.JustBehindSamus => "just_behind",
+                EnemyStacking.FarBehindSamus => "far_behind",
+                EnemyStacking.Rearmost => "rearmost",
+                _ => throw new InvalidDataException($"The old game's enemy {id} stands at {Definition.Stacking}, which has no name here."),
+            };
+        }
+
+        // One whose every picture the cartridge draws in front of all the room's tiles is drawn there.
+        if (pictures.Depth == SuperMetroid.Core.Assets.ActorDepth.InFront)
+            Data["in_front_of_tiles"] = true;
         Data["reactions"] = EngineReactions.Of(Definition);
         if (EngineAssetWriter.Drops(Definition.Drops) is { } drops)
             Data["drops"] = drops;
@@ -68,6 +105,19 @@ internal sealed partial class EngineEnemy
 
     /// <summary>Its pictures.</summary>
     internal EngineSheetPictures Pictures { get; }
+
+    /// <summary>
+    /// The places its pictures are shown from, each with the sheets they were cut from: its own folder, or, for one
+    /// drawn in a look of the room's own, the folder of each look's set. A change of its colours is written for these.
+    /// </summary>
+    internal IReadOnlyDictionary<string, IReadOnlyList<string>> Places { get; }
+
+    /// <summary>
+    /// The places of an enemy none of whose pictures is cut plainly from the enemies' sheets: one put together with a
+    /// body on a sheet of its own, or one that shows only what another enemy's sheets hold.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, IReadOnlyList<string>> NoPlaces { get; } =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
     /// <summary>The file's values so far.</summary>
     internal JsonObject Data { get; } = [];
@@ -120,6 +170,22 @@ internal sealed partial class EngineEnemy
         where TEvent : notnull
     {
         _timelines[name] = EngineTimelines.Of(segments, animation, Picture, cue);
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a timeline as the one above is added, with <paramref name="hiddenFirst"/> updates of nothing shown before
+    /// its first beat: for an enemy the old game sets up with its list to be read some turns late.
+    /// </summary>
+    internal EngineEnemy TimelineAfter<TSegment, TEvent>(
+        string name, AnimationSegments<TSegment, EnemyFrameId, TEvent> segments, Animation<TSegment> animation, Func<TEvent, string?> cue,
+        int hiddenFirst)
+        where TSegment : struct
+        where TEvent : notnull
+    {
+        (List<IAnimationBeat<EnemyFrameId, TEvent>> lead, List<IAnimationBeat<EnemyFrameId, TEvent>>? cycle) = EngineTimelines.Played(segments, animation);
+        lead.Insert(0, new AnimationHiddenBeat<EnemyFrameId, TEvent>(hiddenFirst));
+        _timelines[name] = EngineTimelines.Of<EnemyFrameId, TEvent>(lead, cycle, Picture, cue);
         return this;
     }
 
@@ -181,10 +247,49 @@ internal sealed partial class EngineEnemy
     }
 
     /// <summary>Cuts another set of its pictures, in one of its sheet's shades, into the folder named as its own with <paramref name="after"/> added.</summary>
+    /// <exception cref="InvalidDataException">Its own pictures are not cut from one sheet.</exception>
     internal EngineEnemy ShadedSet(string after, string shade)
     {
         const string family = Installation.GameInstallationLayout.EnemySheetDirectoryName;
-        _sheets.CutShade(_tree, family, Folder + after, _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(_id)), shade);
+        string sheet = Places.TryGetValue(Folder, out IReadOnlyList<string>? own) && own.Count == 1
+            ? own[0]
+            : throw new InvalidDataException($"The pictures of {_file} are not cut from one sheet, to be cut again in the shade {shade}.");
+        _sheets.CutShade(_tree, family, Folder + after, sheet, shade);
+        FlashShaded(Folder + after, family, sheet, shade, SuperMetroid.Core.Enemies.Drawing.EnemyShades.HurtFlash.Key);
+        return FlashShaded(Folder + after, family, sheet, shade, SuperMetroid.Core.Enemies.Drawing.EnemyShades.Frozen.Key, "frozen_colours");
+    }
+
+    /// <summary>
+    /// Adds, to the colours it is shown in while its hurt flash shows ("hurt_colours"), those for a set of its
+    /// pictures cut in one of a sheet's shades and kept in <paramref name="place"/>: each colour as the shade shows
+    /// it, as the flash shows the colour it came from. The flash is the sheet's shade <paramref name="flash"/>, whose
+    /// colours are named for the pictures as the sheet has them, which a set cut in a shade does not show. One with
+    /// no flash colours, or whose sheet has no such flash shade, is left as it is. The colours of another look of
+    /// its, as of a frozen one ("frozen_colours"), are added to the same way, by that look's name and shade.
+    /// </summary>
+    /// <exception cref="InvalidDataException">One colour of the set would flash as two.</exception>
+    internal EngineEnemy FlashShaded(string place, string family, string sheet, string shade, string flash, string look = "hurt_colours")
+    {
+        if (Data[look] is not JsonObject colours || !_sheets.HasShade(family, sheet, flash))
+            return this;
+        static string Written(int colour) => colour.ToString("x6", System.Globalization.CultureInfo.InvariantCulture);
+        var shaded = new Dictionary<(int Colour, int Region), int>();
+        foreach (ShadeSwap swap in _sheets.ShadeSwaps(family, sheet, shade))
+            shaded[(swap.From, swap.Region)] = swap.To;
+        if (colours[place] is not JsonObject into)
+            colours[place] = into = [];
+        foreach (ShadeSwap swap in _sheets.ShadeSwaps(family, sheet, flash))
+        {
+            int from = shaded.TryGetValue((swap.From, swap.Region), out int inRegion) ? inRegion
+                : shaded.TryGetValue((swap.From, ShadeSwap.Everywhere), out int everywhere) ? everywhere : swap.From;
+            if (from == swap.To)
+                continue;
+            string key = swap.Region == ShadeSwap.Everywhere ? Written(from) : $"{Written(from)}/{swap.Region}";
+            if (into[key] is JsonNode had && had.GetValue<string>() != Written(swap.To))
+                throw new InvalidDataException($"The colour {key} of the pictures in {place} would flash as {had.GetValue<string>()} and as {Written(swap.To)}.");
+            into[key] = Written(swap.To);
+        }
+
         return this;
     }
 
@@ -210,6 +315,23 @@ internal sealed partial class EngineEnemy
             Data["timelines"] = _timelines;
         if (_shots.Count > 0)
             Data["shots"] = _shots;
+
+        // One shown in looks has no pictures cut in its own folder, so nothing of its data may name one there.
+        if (_pictureSets is not null && Texts(Data).FirstOrDefault(NamesOwnPicture) is { } named)
+            throw new InvalidDataException($"The data file {_file} names the picture {named}, which is not cut: its pictures are shown only from its looks' folders.");
         _tree.WriteData(_file, Data);
     }
+
+    /// <summary>Whether a text of its data names a picture cut directly in its own folder.</summary>
+    private bool NamesOwnPicture(string text) =>
+        text.StartsWith(Folder + "/", StringComparison.Ordinal) && text.EndsWith(".png", StringComparison.Ordinal) && !text[(Folder.Length + 1)..].Contains('/');
+
+    /// <summary>Every text a part of a data file holds, however deep.</summary>
+    private static IEnumerable<string> Texts(JsonNode? node) => node switch
+    {
+        JsonObject entries => entries.SelectMany(entry => Texts(entry.Value)),
+        JsonArray items => items.SelectMany(Texts),
+        JsonValue value when value.TryGetValue(out string? text) => new[] { text },
+        _ => Enumerable.Empty<string>(),
+    };
 }

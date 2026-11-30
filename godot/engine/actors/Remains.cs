@@ -63,6 +63,7 @@ public partial class Remains : Node2D, IRoomEntity
     public void EnterRoom(Room room)
     {
         _room = room;
+        ZIndex = RoomDepth.Launched;
         FrameTimeline timeline = _timeline ?? throw new InvalidOperationException("The remains have no timeline.");
         _player = new TimelinePlayer(timeline);
         _visual = new ActorVisual();
@@ -91,7 +92,7 @@ public partial class Remains : Node2D, IRoomEntity
         if (!player.IsOver)
         {
             if (!_dropped)
-                _visual?.Show(player.Current);
+                _visual?.Show(player.Shown);
             return;
         }
 
@@ -117,6 +118,11 @@ public partial class Remains : Node2D, IRoomEntity
         {
             pickup = Pickup.Of(PickupType.Read(room.Content.ReadData(drop)), Position);
             room.SpawnInPlaceOf(this, pickup);
+        }
+        else
+        {
+            // Remains that leave nothing go on holding their place for the pause of a spent drop.
+            room.HoldPlaceOf(this, Position);
         }
 
         if (_replacement is { } replacement)

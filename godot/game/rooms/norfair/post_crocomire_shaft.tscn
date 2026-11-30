@@ -35,7 +35,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/grapple_tutorial3.tscn"
 LeadsToExit = "ToPostCrocomireShaft"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 0)
@@ -47,7 +46,6 @@ position = Vector2(96, 0)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/norfair/post_crocomire_farming.tscn"
 LeadsToExit = "ToPostCrocomireShaft"
-Style = 1
 ArrivalOffset = Vector2i(32, 40)
 Travel = 3
 ToScreen = Vector2i(0, 1)
@@ -59,7 +57,6 @@ position = Vector2(96, 1264)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/norfair/post_crocomire_jump.tscn"
 LeadsToExit = "ToPostCrocomireShaft"
-Style = 1
 ArrivalOffset = Vector2i(32, -24)
 Travel = 2
 ToScreen = Vector2i(6, 2)
@@ -71,7 +68,6 @@ position = Vector2(240, 864)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/post_crocomire_missile.tscn"
 LeadsToExit = "ToPostCrocomireShaft"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -109,23 +105,27 @@ PressesLeft = true
 PressesUp = false
 CrawlSpeed = 0.75
 
-[node name="BlueCap" parent="." instance=ExtResource("6")]
-position = Vector2(96, 32)
-DataFile = "objects/door_cap_blue_down.json"
-
 [node name="RedCap" parent="." instance=ExtResource("6")]
 position = Vector2(224, 864)
 DataFile = "objects/door_cap_red_left.json"
 RememberedAs = "post_crocomire_shaft_red_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToPostCrocomireMissile"
+
+[node name="BlueCap" parent="." instance=ExtResource("6")]
+position = Vector2(96, 32)
+DataFile = "objects/door_cap_blue_down.json"
+ClosesBehindEntry = "ToPostCrocomireFarming"
 
 [node name="BlueCap2" parent="." instance=ExtResource("6")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToGrappleTutorial3"
 
 [node name="BlueCap3" parent="." instance=ExtResource("6")]
 position = Vector2(96, 1232)
 DataFile = "objects/door_cap_blue_up.json"
+ClosesBehindEntry = "ToPostCrocomireJump"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("7")

@@ -29,6 +29,8 @@ Screens = PackedInt32Array(2)
 ScrollLayout = "Phantoon"
 Music = "boss_room_tension"
 MusicSet = "kraid_and_phantoon_battles"
+HidesBlocksFromSight = true
+HasBoss = true
 
 [sub_resource type="Resource" id="r4"]
 script = ExtResource("1")
@@ -59,7 +61,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/wrecked_ship/basement.tscn"
 LeadsToExit = "ToPhantoon"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(4, 0)
@@ -87,3 +88,4 @@ DataFile = "objects/door_cap_grey_right.json"
 HeldShutBy = SubResource("r1")
 RememberedAs = "phantoon_grey_door_facing_right"
 Remembered = 1
+ClosesBehindEntry = "ToBasement"

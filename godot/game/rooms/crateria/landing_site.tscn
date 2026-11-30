@@ -1,4 +1,4 @@
-[gd_scene load_steps=35 format=3]
+[gd_scene load_steps=36 format=3]
 
 [ext_resource type="Script" path="res://engine/world/Condition.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="2"]
@@ -11,12 +11,13 @@
 [ext_resource type="Script" path="res://engine/world/Trigger.cs" id="9"]
 [ext_resource type="Script" path="res://engine/world/OverlayEffect.cs" id="10"]
 [ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="11"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="12"]
+[ext_resource type="Script" path="res://engine/world/BandedBackdrop.cs" id="12"]
 [ext_resource type="Script" path="res://game/rooms/crateria/GunshipLanding.cs" id="13"]
 [ext_resource type="Script" path="res://game/rooms/crateria/ZebesDeparture.cs" id="14"]
 [ext_resource type="PackedScene" path="res://game/objects/ceres_steam/ceres_steam.tscn" id="15"]
-[ext_resource type="Script" path="res://game/rooms/EscapeRoom.cs" id="16"]
-[ext_resource type="Script" path="res://engine/world/EntryPoint.cs" id="17"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="16"]
+[ext_resource type="Script" path="res://game/rooms/EscapeRoom.cs" id="17"]
+[ext_resource type="Script" path="res://engine/world/EntryPoint.cs" id="18"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -136,7 +137,6 @@ position = Vector2(2288, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/crateria_power_bombs.tscn"
 LeadsToExit = "ToLandingSite"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -148,7 +148,6 @@ position = Vector2(2288, 1120)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/crateria_tube.tscn"
 LeadsToExit = "ToLandingSite"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -160,7 +159,6 @@ position = Vector2(0, 608)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/gauntlet_entrance.tscn"
 LeadsToExit = "ToLandingSite"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(4, 0)
@@ -172,7 +170,6 @@ position = Vector2(0, 1120)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/parlor.tscn"
 LeadsToExit = "ToLandingSite"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(4, 0)
@@ -182,31 +179,36 @@ SamusStep = 0.78125
 position = Vector2(1152, 1119)
 SaveQuestion = "gunship_save_confirmation"
 SavedMessage = "save_completed"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 ToldWhenAway = Array[NodePath]([NodePath("../Departure")])
-
-[node name="BlueCap" parent="." instance=ExtResource("7")]
-position = Vector2(16, 608)
-DataFile = "objects/door_cap_blue_right.json"
-PresentWhen = SubResource("r16")
-
-[node name="BlueCap2" parent="." instance=ExtResource("7")]
-position = Vector2(16, 1120)
-DataFile = "objects/door_cap_blue_right.json"
-
-[node name="YellowCap" parent="." instance=ExtResource("7")]
-position = Vector2(2272, 352)
-DataFile = "objects/door_cap_yellow_left.json"
-RememberedAs = "landing_site_yellow_door_facing_left"
-Remembered = 1
-PresentWhen = SubResource("r16")
 
 [node name="GreenCap" parent="." instance=ExtResource("7")]
 position = Vector2(2272, 1120)
 DataFile = "objects/door_cap_green_left.json"
 RememberedAs = "landing_site_green_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToCrateriaTube"
 PresentWhen = SubResource("r16")
+
+[node name="YellowCap" parent="." instance=ExtResource("7")]
+position = Vector2(2272, 352)
+DataFile = "objects/door_cap_yellow_left.json"
+RememberedAs = "landing_site_yellow_door_facing_left"
+Remembered = 1
+ClosesBehindEntry = "ToCrateriaPowerBombs"
+PresentWhen = SubResource("r16")
+
+[node name="BlueCap" parent="." instance=ExtResource("7")]
+position = Vector2(16, 608)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToGauntletEntrance"
+PresentWhen = SubResource("r16")
+
+[node name="BlueCap2" parent="." instance=ExtResource("7")]
+position = Vector2(16, 1120)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToParlor"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("8")
@@ -248,7 +250,7 @@ script = ExtResource("9")
 position = Vector2(480, 592)
 Size = Vector2i(16, 64)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x2")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -277,7 +279,9 @@ PresentWhen = SubResource("r17")
 script = ExtResource("12")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/scrolling_sky_landing_site.png"
-ScrollShare = Vector2(0.5, 0)
+ScrollShare = Vector2(0, 1)
+BandsFile = "backdrops/scrolling_sky_bands.json"
+PresentWhen = SubResource("r16")
 
 [node name="Landing" type="Node" parent="."]
 script = ExtResource("13")
@@ -291,132 +295,154 @@ script = ExtResource("14")
 [node name="Steam" parent="." instance=ExtResource("15")]
 position = Vector2(81, 1194)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam2" parent="." instance=ExtResource("15")]
 position = Vector2(128, 1212)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam3" parent="." instance=ExtResource("15")]
 position = Vector2(161, 1232)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam4" parent="." instance=ExtResource("15")]
 position = Vector2(229, 1239)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam5" parent="." instance=ExtResource("15")]
 position = Vector2(347, 1239)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam6" parent="." instance=ExtResource("15")]
 position = Vector2(413, 1237)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam7" parent="." instance=ExtResource("15")]
 position = Vector2(448, 1225)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam8" parent="." instance=ExtResource("15")]
 position = Vector2(546, 1224)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam9" parent="." instance=ExtResource("15")]
 position = Vector2(579, 1220)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam10" parent="." instance=ExtResource("15")]
 position = Vector2(636, 1230)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam11" parent="." instance=ExtResource("15")]
 position = Vector2(791, 1239)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam12" parent="." instance=ExtResource("15")]
 position = Vector2(831, 1225)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam13" parent="." instance=ExtResource("15")]
 position = Vector2(876, 1206)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam14" parent="." instance=ExtResource("15")]
 position = Vector2(912, 1193)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam15" parent="." instance=ExtResource("15")]
 position = Vector2(985, 1207)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam16" parent="." instance=ExtResource("15")]
 position = Vector2(1050, 1241)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam17" parent="." instance=ExtResource("15")]
 position = Vector2(1180, 1240)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam18" parent="." instance=ExtResource("15")]
 position = Vector2(1273, 1226)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam19" parent="." instance=ExtResource("15")]
 position = Vector2(1317, 1211)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam20" parent="." instance=ExtResource("15")]
 position = Vector2(1367, 1225)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam21" parent="." instance=ExtResource("15")]
 position = Vector2(1478, 1236)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
 [node name="Steam22" parent="." instance=ExtResource("15")]
 position = Vector2(1572, 1236)
 DataFile = "objects/ceres_steam_up.json"
+TurnsOnlyInView = true
 TurnsWithEnemies = true
 PresentWhen = SubResource("r1")
 
@@ -424,18 +450,21 @@ PresentWhen = SubResource("r1")
 position = Vector2(16, 608)
 DataFile = "objects/door_cap_grey_right.json"
 HeldShutBy = SubResource("r9")
+ClosesBehindEntry = "ToGauntletEntrance"
 PresentWhen = SubResource("r1")
 
 [node name="GreyCap2" parent="." instance=ExtResource("7")]
-position = Vector2(2272, 352)
-DataFile = "objects/door_cap_grey_left.json"
-HeldShutBy = SubResource("r9")
-PresentWhen = SubResource("r1")
-
-[node name="GreyCap3" parent="." instance=ExtResource("7")]
 position = Vector2(2272, 1120)
 DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r9")
+ClosesBehindEntry = "ToCrateriaTube"
+PresentWhen = SubResource("r1")
+
+[node name="GreyCap3" parent="." instance=ExtResource("7")]
+position = Vector2(2272, 352)
+DataFile = "objects/door_cap_grey_left.json"
+HeldShutBy = SubResource("r9")
+ClosesBehindEntry = "ToCrateriaPowerBombs"
 PresentWhen = SubResource("r1")
 
 [node name="UpperCrateriaRedFlashing" type="Node2D" parent="."]
@@ -452,12 +481,20 @@ EffectName = "crateria_escape_yellow_lightning"
 StepsFile = "colours/{graphics}/crateria_escape_yellow_lightning.json"
 PresentWhen = SubResource("r1")
 
-[node name="Escape" type="Node" parent="."]
+[node name="Backdrop2" type="Node2D" parent="."]
 script = ExtResource("16")
+position = Vector2(0, 0)
+Picture = "backdrops/{graphics}/scrolling_sky_landing_site.png"
+ScrollShare = Vector2(0.5, 0)
+PresentWhen = SubResource("r1")
+
+[node name="Escape" type="Node" parent="."]
+script = ExtResource("17")
 StartsWhen = SubResource("r10")
 Outdoors = true
 TurnsHarder = false
 ShakeStrength = 3
+Reach = 0
 SmallExplosionEffect = "effects/small_explosion.json"
 DustPuffEffect = "effects/smoke_puff.json"
 SmokeEffect = "effects/smoke.json"
@@ -468,13 +505,13 @@ SmokeSound = "enemy_big_explosion"
 PresentWhen = SubResource("r1")
 
 [node name="AtGunship" type="Marker2D" parent="."]
-script = ExtResource("17")
+script = ExtResource("18")
 position = Vector2(1152, 1088)
 PlacesView = true
 ViewAt = Vector2i(1024, 1024)
 
 [node name="AtZebesArrival" type="Marker2D" parent="."]
-script = ExtResource("17")
+script = ExtResource("18")
 position = Vector2(1152, 128)
 PlacesView = true
 ViewAt = Vector2i(1024, 0)

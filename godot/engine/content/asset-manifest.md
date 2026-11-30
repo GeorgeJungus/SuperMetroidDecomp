@@ -11,31 +11,30 @@ type's own remarks say it reads (timelines, colliders, shots, lists of its own).
 
 | File | Read by | Values by name |
 | --- | --- | --- |
-| `bosses/bomb_torizo.json` | `Torizo` | awakening_timeline, close_behind, close_in_front, contact_damage, death_drops, eggs_health, face_health, fade_steps, first_attack_missiles, gut_health, health, landing_shake_strength, orb_speed_across, orb_speed_up, orbs_per_burst, repeated_jump_steps, space_jump_updates, stagger_health, start_look, start_timeline, start_tint, turn_delay |
+| `bosses/bomb_torizo.json` | `Torizo` | awakening_timeline, close_behind, close_in_front, contact_damage, death_drops, eggs_health, face_health, first_attack_missiles, gut_health, health, landing_shake_strength, orb_speed_across, orb_speed_up, orbs_per_burst, repeated_jump_steps, space_jump_updates, stagger_health, start_colouring, start_look, start_timeline, turn_delay |
 | `bosses/bomb_torizo_hand.json` | `BombTorizoHand` | debris_look |
-| `bosses/botwoon.json` | `Botwoon` | contact_damage, dud_sound, explosion_effect, explosion_sound, floor_y, health, opening_delay, pre_fall_wait, segment_damage, smoke_effect, speed_curve, wall_drops, wall_explosion_effect, wall_updates, wall_x |
-| `bosses/ceres_ridley.json` | `Ridley` | arena_reveal_step_updates, arena_reveal_updates, baby_cry_sound, before_roar_updates, body_fade_step_updates, bounce_sound, contact_damage, death_drops, death_lunges, dust_effect, explosion_effect, explosion_sound, eye_fade_step_updates, eye_hold_updates, fade_steps, health, hit_flash_updates, hits_to_drive_off, piece_end_effect, reveal_delay, roar_hold_updates, roar_sound, samus_low_energy, tail_damage, tail_tip_arc_start, wounded_health |
-| `bosses/ceres_ridley_fireball.json` | `RidleyFireball` | final_timeline, flame, flame_speed, flare_across, flare_down, is |
-| `bosses/ceres_ridley_flame.json` | `RidleyFireball` | final_timeline, flame, flame_speed, flare_across, flare_down, is |
-| `bosses/ceres_ridley_flare.json` | `RidleyFireball` | final_timeline, flame, flame_speed, flare_across, flare_down, is |
-| `bosses/crocomire.json` | `Crocomire` | acid_sound, acid_sound_updates, big_dud_effect, break_through_patch, bridge_approach_x, bridge_collapse_x, bridge_sound, bridge_wall_patch, charged_beam_steps, claw_push, contact_damage, crumble_sound, death_drops, dud_effect, dust_effect, explosion_sound, fall_delay, health, melt_updates, missile_steps, mouth_shot_flash, mouth_shot_hold, mouth_shot_screen_reach, power_bomb_flash, power_bomb_steps, risen_y, rumble_sound, samus_in_view_at_break_out, samus_in_view_facing_left, samus_in_view_facing_right, shake_sound, skeleton_wall_patch, spike_wall_breaking_patch, spike_wall_charge_x, spiked_wall_updates, spit_sound, step_back_screen_reach, submerged_pause, sunken_y, super_missile_steps, tongue_across, wake_distance, wall_approach_x, wall_break_sound |
+| `bosses/botwoon.json` | `Botwoon` | contact_damage, explosion_effect, explosion_sound, floor_y, health, opening_delay, pre_fall_wait, smoke_effect, speed_curve, wall_drops, wall_explosion_effect, wall_updates, wall_x |
+| `bosses/botwoon_segment.json` | `BotwoonSegment` | dud_sound |
+| `bosses/ceres_ridley.json` | `Ridley` | arena_reveal_step_updates, arena_reveal_updates, baby_cry_sound, before_roar_updates, body_fade_step_updates, bounce_sound, contact_damage, death_drops, death_lunges, dust_effect, explosion_effect, explosion_sound, eye_fade_step_updates, eye_hold_updates, fade_steps, health, hit_flash_updates, hits_to_drive_off, piece_end_effect, reveal_delay, roar_hold_updates, roar_sound, samus_low_energy, tail_damage, tail_tip_arc_start, touch_margin_across, touch_margin_down, touch_window_height, touch_window_width, wounded_health |
+| `bosses/crocomire.json` | `Crocomire` | acid_smoke_depth, acid_smoke_effect, acid_smoke_updates, acid_sound, acid_sound_updates, big_dud_effect, break_through_patch, bridge_approach_x, bridge_collapse_x, bridge_sound, bridge_wall_patch, charged_beam_steps, claw_push, contact_damage, crumble_sound, death_drops, dud_effect, dust_effect, explosion_sound, fall_delay, health, latched_flash_updates, melt_updates, missile_steps, mouth_shot_flash, mouth_shot_hold, mouth_shot_screen_reach, power_bomb_flash, power_bomb_steps, risen_y, rumble_sound, samus_in_view_at_break_out, samus_in_view_facing_left, samus_in_view_facing_right, shake_sound, sinking_half_height, skeleton_wall_patch, spike_wall_breaking_patch, spike_wall_charge_x, spiked_wall_updates, spit_sound, step_back_screen_reach, submerged_pause, sunken_y, super_missile_steps, tongue_across, wake_distance, wall_approach_x, wall_break_sound |
 | `bosses/draygon.json` | `Draygon` | bubble_effect, chase_speed, contact_damage, dancer_effect, death_drops, dust_effect, escape_presses, eye_bubble_effect, foam_effect, goop_range, goops_per_pass, grapple_shock_damage, health, intro_dance_updates, intro_updates, right_side_distance, smoke_effect, swim_line_y, swoop_quickening, swoop_quickening_limit, swoop_quickening_per_hit, whip_shake_strength |
 | `bosses/draygon_cannon.json` | `DraygonCannon` | contact_damage, grapple_drain, health |
 | `bosses/draygon_cannon_shot.json` | `DraygonCannonShot` | chamber_size |
 | `bosses/draygon_goop.json` | `DraygonGoop` | chamber_size, most_stuck, reach_across, reach_down, stack_spacing, stack_top, stuck_timeline, stuck_updates |
-| `bosses/golden_torizo.json` | `Torizo` | awakening_timeline, close_behind, close_in_front, contact_damage, death_drops, eggs_health, face_health, fade_steps, first_attack_missiles, gut_health, health, landing_shake_strength, orb_speed_across, orb_speed_up, orbs_per_burst, repeated_jump_steps, space_jump_updates, stagger_health, start_look, start_timeline, start_tint, turn_delay |
+| `bosses/golden_torizo.json` | `Torizo` | awakening_timeline, close_behind, close_in_front, contact_damage, death_drops, eggs_health, face_health, first_attack_missiles, gut_health, health, landing_shake_strength, orb_speed_across, orb_speed_up, orbs_per_burst, repeated_jump_steps, space_jump_updates, stagger_health, start_colouring, start_look, start_timeline, turn_delay |
 | `bosses/golden_torizo_drool.json` | `TorizoDrool` | drag, drift, gravity |
 | `bosses/golden_torizo_orb.json` | `TorizoOrb` | bounce_drag, bounces, gravity |
 | `bosses/golden_torizo_sonic_boom.json` | `TorizoSonicBoom` | quickening |
-| `bosses/kraid.json` | `Kraid` | backdrop_fade_steps, big_dud_effect, contact_damage, death_drops, dud_effect, dud_sound, health, lunge_delay_updates, mouth_dud_effect, rise_wait_updates, rock_sound, samus_in_view_facing_left, samus_in_view_facing_right, spit_cadence_updates, thinking_step_updates |
+| `bosses/kraid.json` | `Kraid`, `KraidRoomColours` | backdrop_fade_steps, big_dud_effect, contact_damage, death_drops, dud_effect, dud_sound, health, lunge_delay_updates, mouth_dud_effect, rise_wait_updates, rock_sound, samus_in_view_facing_left, samus_in_view_facing_right, spit_cadence_updates, thinking_step_updates |
 | `bosses/kraid_ceiling_rock.json` | `KraidRock` | drift, drift_limit, gravity |
 | `bosses/kraid_lint.json` | `KraidLint` | charge_updates, contact_damage, emerge_pixels, fire_sound, fire_speed, harmless_x, health, point_x, reload_updates, return_x |
-| `bosses/kraid_nail.json` | `KraidNail` | below_arm, contact_damage, health, launch_delay, launch_reach, past_ledges_left |
+| `bosses/kraid_nail.json` | `KraidNail` | below_arm, contact_damage, health, launch_delay, launch_reach, past_ledges_left, second_death_effect |
 | `bosses/kraid_rock.json` | `KraidRock` | drift, drift_limit, gravity |
-| `bosses/kraid_second_nail.json` | `KraidNail` | below_arm, contact_damage, health, launch_delay, launch_reach, past_ledges_left |
+| `bosses/kraid_second_nail.json` | `KraidNail` | below_arm, contact_damage, health, launch_delay, launch_reach, past_ledges_left, second_death_effect |
 | `bosses/mother_brain.json` | `MotherBrain` | ascent_dust_sound, attack_cry_sound, big_breath_effect, big_dust_effect, big_explosion_effect, charge_sound, charge_stop_sound, contact_damage, corpse_dust_effect, corpse_dust_sound, door_fragment_effect, drained_grey_step_updates, dust_effect, explosion_effect, explosion_sound, fake_death_grey_step_updates, finish_off_energy, first_phase_health, footstep_sound, from_grey_step_updates, full_strength_health, grey_steps, hand_beam_sound, health, hurt_sound, laser_sound, rainbow_beam_sound, rainbow_beam_stop_sound, samus_stands_energy, second_phase_health, small_breath_effect, smoke_effect, third_phase_health |
 | `bosses/mother_brain_baby.json` | `MotherBrainBaby` | contact_damage, cry_sound, death_sound, dust_effect, explosion_effect, explosion_sound, heal_sound, health, remorse_cry_sound, shielding_health |
 | `bosses/mother_brain_bomb.json` | `MotherBrainBomb` | dust_effect, explosion_effect, explosion_sound, flare, floor, right_wall |
+| `bosses/mother_brain_ceiling_pipe.json` | `MotherBrainCeilingPipe` | floor, gravity |
 | `bosses/mother_brain_charge_particle.json` | `MotherBrainDrool` | floor, release_drop, splash_rise, splash_timeline |
 | `bosses/mother_brain_drool.json` | `MotherBrainDrool` | floor, release_drop, splash_rise, splash_timeline |
 | `bosses/mother_brain_dying_drool.json` | `MotherBrainDrool` | floor, release_drop, splash_rise, splash_timeline |
@@ -46,7 +45,7 @@ type's own remarks say it reads (timelines, colliders, shots, lists of its own).
 | `bosses/mother_brain_turret_bullet.json` | `MotherBrainTurretBullet` | smoke_timeline |
 | `bosses/phantoon.json` | `Phantoon` | big_explosion_effect, big_explosion_sound, contact_damage, death_drops, dying_cry, fade_steps, flame_sound, health, rage_sound, round_damage, shot_cry, small_explosion_effect, small_explosion_sound |
 | `bosses/phantoon_flame.json` | `PhantoonFlame` | burning_timeline, drift_speed, falling_timeline, gravity, landing_drop, landing_pause, landing_timeline, leap_speed, rain_impact_timeline, rain_sound, resting_timeline, ring_hold_updates, ring_radius |
-| `bosses/ridley.json` | `Ridley` | arena_reveal_step_updates, arena_reveal_updates, baby_cry_sound, before_roar_updates, body_fade_step_updates, bounce_sound, contact_damage, death_drops, death_lunges, dust_effect, explosion_effect, explosion_sound, eye_fade_step_updates, eye_hold_updates, fade_steps, health, hit_flash_updates, hits_to_drive_off, piece_end_effect, reveal_delay, roar_hold_updates, roar_sound, samus_low_energy, tail_damage, tail_tip_arc_start, wounded_health |
+| `bosses/ridley.json` | `Ridley` | arena_reveal_step_updates, arena_reveal_updates, baby_cry_sound, before_roar_updates, body_fade_step_updates, bounce_sound, contact_damage, death_drops, death_lunges, dust_effect, explosion_effect, explosion_sound, eye_fade_step_updates, eye_hold_updates, fade_steps, health, hit_flash_updates, hits_to_drive_off, piece_end_effect, reveal_delay, roar_hold_updates, roar_sound, samus_low_energy, tail_damage, tail_tip_arc_start, touch_margin_across, touch_margin_down, touch_window_height, touch_window_width, wounded_health |
 | `bosses/ridley_fireball.json` | `RidleyFireball` | final_timeline, flame, flame_speed, flare_across, flare_down, is |
 | `bosses/ridley_flame.json` | `RidleyFireball` | final_timeline, flame, flame_speed, flare_across, flare_down, is |
 | `bosses/ridley_flare.json` | `RidleyFireball` | final_timeline, flame, flame_speed, flare_across, flare_down, is |
@@ -55,16 +54,15 @@ type's own remarks say it reads (timelines, colliders, shots, lists of its own).
 | `bosses/torizo_drool.json` | `TorizoDrool` | drag, drift, gravity |
 | `bosses/torizo_egg.json` | `TorizoEgg` | bounce_drag, hatch_updates, quickening |
 | `bosses/torizo_eye_beam.json` | `TorizoEyeBeam` |  |
-| `bosses/torizo_fragment.json` | `TorizoFragment` | gravity |
 | `bosses/torizo_orb.json` | `TorizoOrb` | bounce_drag, bounces, gravity |
 | `bosses/torizo_shot.json` | `CuedProjectile` |  |
 | `bosses/torizo_sonic_boom.json` | `TorizoSonicBoom` | quickening |
 | `bosses/torizo_super_missile.json` | `TorizoSuperMissile` | gravity, throw_speed |
 | `cinematics/intro_egg.json` | `IntroEgg` | cry_sound, hatch_sound, slime, slime_splash |
 | `cinematics/intro_mother_brain.json` | `IntroMotherBrain` | big_explosion, contact_damage, health, ring, small_explosion |
-| `enemies/alcoon.json` | `Alcoon` | contact_damage, emerge_across_distance, emerge_down_distance, emerge_jump_speed, emerge_sound, gravity, health, hide_distance, hide_jump_speed, muzzle_across, muzzle_up, stride |
+| `enemies/alcoon.json` | `Alcoon` | contact_damage, emerge_across_distance, emerge_down_distance, emerge_jump_speed, emerge_sound, fire_sound, gravity, health, hide_distance, hide_jump_speed, muzzle_across, muzzle_up, stride |
 | `enemies/alcoon_fireball.json` | `AlcoonFireball` | slowing, steady_speed |
-| `enemies/armored_zoomer.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
+| `enemies/armored_zoomer.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
 | `enemies/atomic.json` | `Atomic` | contact_damage, health |
 | `enemies/baby_metroid.json` | `BabyMetroid` | beats_a_cry, calm_pulse_updates, contact_damage, cry_beat, cry_sound, feeding_cry_sound, feeding_pulse_updates, fly_away_cry_sound, health, pulse_beats, remorse_cry_sound, walls_down_patch, walls_up_patch |
 | `enemies/baby_turtle.json` | `BabyTurtle` | contact_damage, crawl_speed, health, hide_updates, rider_left_delay, spin_fall_speed, spin_speed, travel_distance |
@@ -74,70 +72,70 @@ type's own remarks say it reads (timelines, colliders, shots, lists of its own).
 | `enemies/bull.json` | `Bull` | acceleration_step, contact_damage, health, kick_acceleration, kick_guard_updates, kick_speed, off_target_turn, wait_updates |
 | `enemies/cacatac.json` | `Cacatac` | attack_chances, contact_damage, diagonal_spike_speed, health, spike_speed |
 | `enemies/choot.json` | `Choot` | ascent_step, contact_damage, health, reach, speed_curve |
-| `enemies/chozo_statue_lower_norfair.json` | `ChozoStatue` | contact_damage, footstep_depth, footstep_effect, hand_patch, health, lowering_delay, plug_patches, shut_patch, way_patch |
-| `enemies/chozo_statue_wrecked_ship.json` | `ChozoStatue` | contact_damage, footstep_depth, footstep_effect, hand_patch, health, lowering_delay, plug_patches, shut_patch, way_patch |
+| `enemies/chozo_statue_lower_norfair.json` | `ChozoStatue` | contact_damage, footstep_depth, footstep_effect, hand_patch, health, lowering_delay, plug_crumble, plug_patches, shut_patch, way_patch |
+| `enemies/chozo_statue_wrecked_ship.json` | `ChozoStatue` | contact_damage, footstep_depth, footstep_effect, hand_patch, health, lowering_delay, plug_crumble, plug_patches, shut_patch, way_patch |
 | `enemies/corpse_ripper_level.json` | `Corpse` | contact_damage, disturbed_updates, dust_effect, dust_sound, health, look, rows |
 | `enemies/corpse_ripper_tilted.json` | `Corpse` | contact_damage, disturbed_updates, dust_effect, dust_sound, health, look, rows |
 | `enemies/corpse_skree.json` | `Corpse` | contact_damage, disturbed_updates, dust_effect, dust_sound, health, look, rows |
 | `enemies/corpse_zoomer_on_its_back.json` | `Corpse` | contact_damage, disturbed_updates, dust_effect, dust_sound, health, look, rows |
 | `enemies/corpse_zoomer_upright.json` | `Corpse` | contact_damage, disturbed_updates, dust_effect, dust_sound, health, look, rows |
-| `enemies/covern.json` | `Covern` | bob_quickening, bob_start_speed, brighten_updates, contact_damage, first_extra_delay, health, lead_distance, materialise_updates, reappearance_delay, steady_course_updates, still_updates, vanish_updates, visible_updates |
+| `enemies/covern.json` | `Covern` | bob_quickening, bob_start_speed, contact_damage, first_extra_delay, health, lead_distance, reappearance_delay, steady_course_updates, still_updates, visible_updates |
 | `enemies/dead_sidehopper.json` | `DeadSidehopper` | contact_damage, disturbed_updates, drain_step_updates, dust_effect, dust_sound, health, pause_updates, rows |
 | `enemies/dead_torizo.json` | `DeadTorizo` | contact_damage, disturbed_updates, dust_effect, dust_sound, health, look, rows, sand_line_updates, sand_lines, sand_rows |
 | `enemies/dessgeega.json` | `Hopper` | across_speed, big_hop_height, big_hop_step, contact_damage, fastest_mark, health, small_hop_height, small_hop_step, speed_curve |
 | `enemies/dessgeega_large.json` | `Hopper` | across_speed, big_hop_height, big_hop_step, contact_damage, fastest_mark, health, small_hop_height, small_hop_step, speed_curve |
-| `enemies/dragon.json` | `Dragon` | contact_damage, fireball_rise, health, muzzle_across, muzzle_up, rise_updates, shots_per_attack, wait_before_rising, wait_before_sinking |
+| `enemies/dragon.json` | `Dragon` | contact_damage, fireball_rise, health, muzzle_across, muzzle_up, rise_updates, shots_per_attack, spit_sound, wait_before_rising, wait_before_sinking |
 | `enemies/evir.json` | `Evir` | arms_across, arms_down, contact_damage, grip_across, grip_down, health |
 | `enemies/evir_spit.json` | `EvirSpit` | contact_damage, health, regrow_distance, regrow_margin, speed, throw_distance |
 | `enemies/eye_door_eye.json` | `EyeDoorEye` | contact_damage, dud_sound, health, hit_sound, hits_to_destroy, puff_effect, smoke_effect, spit_sound |
-| `enemies/eye_door_spit.json` | `EyeDoorSpit` | burst_timeline, shot_effect |
+| `enemies/eye_door_spit.json` | `EyeDoorSpit` | burst_timeline |
 | `enemies/eye_door_sweat.json` | `EyeDoorSweat` | gravity, splash_effect |
 | `enemies/face_block.json` | `FaceBlock` | contact_damage, glow_updates, health, wakes_with |
 | `enemies/fake_kraid.json` | `FakeKraid` | contact_damage, cry_sound, death_drops, health, spike_sound, step_pixels |
 | `enemies/falling_spark.json` | `FallingSpark` | fall_speed_limit, gravity, skip_lift, skip_speed, skitter_timeline, skitter_times, trail_effect, trail_every |
-| `enemies/fireflea.json` | `Fireflea` | contact_damage, health |
+| `enemies/fireflea.json` | `Fireflea` | contact_damage, health, second_death_effect |
 | `enemies/fune.json` | `Fune` | contact_damage, health, mouth_drop |
 | `enemies/gamet.json` | `Gamet` | contact_damage, health, rise_speed |
 | `enemies/geega.json` | `Geega` | contact_damage, emergence_delay, health, speed_curve, swoop_distance, swoop_start_mark, trigger_distance, trigger_height |
-| `enemies/geruta.json` | `Swooper` | across_speed, contact_damage, dive_sound, dive_speed, health, lift, reach, return_sound, return_speed, slow_dive_speed |
+| `enemies/geruta.json` | `Swooper` | across_speed, contact_damage, dive_sound, dive_speed, health, idles_whenever_perched, lift, reach, return_sound, return_speed, slow_dive_speed |
 | `enemies/grapple_ripper.json` | `Ripper` | can_be_latched, contact_damage, health |
 | `enemies/hibashi.json` | `Hibashi` | contact_damage, first_wait, half_width, health |
-| `enemies/holtz.json` | `Swooper` | across_speed, contact_damage, dive_sound, dive_speed, health, lift, reach, return_sound, return_speed, slow_dive_speed |
+| `enemies/holtz.json` | `Swooper` | across_speed, contact_damage, dive_sound, dive_speed, health, idles_whenever_perched, lift, reach, return_sound, return_speed, slow_dive_speed |
 | `enemies/jet_ripper.json` | `Ripper` | can_be_latched, contact_damage, health |
-| `enemies/kago.json` | `Kago` | contact_damage, health, shake_strength, shake_updates, shake_way |
-| `enemies/kago_bug.json` | `KagoBug` | across_speed, clear_distance, contact_damage, fall_start_speed, first_sound_after, gravity, health, homing_distance, jump_speed, shortest_wait, sound |
+| `enemies/kago.json` | `Kago` | contact_damage, health, shake_reach, shake_strength, shake_updates, shake_way |
+| `enemies/kago_bug.json` | `KagoBug` | across_speed, clear_distance, fall_start_speed, falling_timeline, first_sound_after, gravity, homing_distance, jump_speed, jump_start_timeline, landed_timeline, shortest_wait, sound |
 | `enemies/kamer.json` | `Shutter` | activation_sound, contact_damage, health |
 | `enemies/ki_hunter_acid.json` | `KiHunterAcid` | fastest_fall, gravity, launch_shift, splash |
-| `enemies/ki_hunter_green.json` | `KiHunter` | contact_damage, gravity, health, hop_across_speed, hop_up_speed, landing_wait, patrol_depth, patrol_rise, patrol_speed, speed_curve, spit_height, spit_range, spit_reach, spit_wait, strike_after_steps, swoop_distance, swoop_fastest_turn, swoop_least_depth, swoop_quickening, wing_arc_climb, wing_arc_radius, wing_arc_step, wing_half_height, wing_half_width |
-| `enemies/ki_hunter_red.json` | `KiHunter` | contact_damage, gravity, health, hop_across_speed, hop_up_speed, landing_wait, patrol_depth, patrol_rise, patrol_speed, speed_curve, spit_height, spit_range, spit_reach, spit_wait, strike_after_steps, swoop_distance, swoop_fastest_turn, swoop_least_depth, swoop_quickening, wing_arc_climb, wing_arc_radius, wing_arc_step, wing_half_height, wing_half_width |
-| `enemies/ki_hunter_yellow.json` | `KiHunter` | contact_damage, gravity, health, hop_across_speed, hop_up_speed, landing_wait, patrol_depth, patrol_rise, patrol_speed, speed_curve, spit_height, spit_range, spit_reach, spit_wait, strike_after_steps, swoop_distance, swoop_fastest_turn, swoop_least_depth, swoop_quickening, wing_arc_climb, wing_arc_radius, wing_arc_step, wing_half_height, wing_half_width |
+| `enemies/ki_hunter_green.json` | `KiHunter` | contact_damage, gravity, health, hop_across_speed, hop_up_speed, landing_wait, patrol_depth, patrol_rise, patrol_speed, speed_curve, spit_height, spit_range, spit_reach, spit_sound, spit_wait, strike_after_steps, swoop_distance, swoop_fastest_turn, swoop_least_depth, swoop_quickening, wing_arc_climb, wing_arc_radius, wing_arc_step, wing_half_height, wing_half_width |
+| `enemies/ki_hunter_red.json` | `KiHunter` | contact_damage, gravity, health, hop_across_speed, hop_up_speed, landing_wait, patrol_depth, patrol_rise, patrol_speed, speed_curve, spit_height, spit_range, spit_reach, spit_sound, spit_wait, strike_after_steps, swoop_distance, swoop_fastest_turn, swoop_least_depth, swoop_quickening, wing_arc_climb, wing_arc_radius, wing_arc_step, wing_half_height, wing_half_width |
+| `enemies/ki_hunter_yellow.json` | `KiHunter` | contact_damage, gravity, health, hop_across_speed, hop_up_speed, landing_wait, patrol_depth, patrol_rise, patrol_speed, speed_curve, spit_height, spit_range, spit_reach, spit_sound, spit_wait, strike_after_steps, swoop_distance, swoop_fastest_turn, swoop_least_depth, swoop_quickening, wing_arc_climb, wing_arc_radius, wing_arc_step, wing_half_height, wing_half_width |
 | `enemies/kzan.json` | `Kzan` | contact_damage, fall_quickening, fastest_fall, health, landing_sound, rise_speed, rise_wait |
-| `enemies/magdollite.json` | `Magdollite` | attack_cooldown, attack_poll_updates, contact_damage, glow_steps, glow_updates, health, hidden_depth, lava_drop, maximum_rise, most_lengths, pillar_length, reach_past_hand, smallest_reach, sunk_depth, surfaced_depth, throw_sound |
+| `enemies/magdollite.json` | `Magdollite` | attack_cooldown, attack_poll_updates, contact_damage, glow_updates, health, hidden_depth, lava_drop, maximum_rise, most_lengths, pillar_length, reach_past_hand, smallest_reach, sunk_depth, surfaced_depth, throw_sound |
 | `enemies/mama_turtle.json` | `MamaTurtle` | awake_half_height, contact_damage, fall_quickening, fastest_fall, fastest_hover, health, hover_quickening, peak_pause, ridden_climb_speed, ridden_peak, rise_updates, wall_shake_strength, wall_shake_updates, wall_sound |
 | `enemies/maridia_fly.json` | `Fly` | contact_damage, dive_across_speed, dive_down_speed, health, reach, rest_updates, wheel_step |
 | `enemies/mella.json` | `Fly` | contact_damage, dive_across_speed, dive_down_speed, health, reach, rest_updates, wheel_step |
 | `enemies/mellow.json` | `Fly` | contact_damage, dive_across_speed, dive_down_speed, health, reach, rest_updates, wheel_step |
 | `enemies/metaree.json` | `Diver` | burrow_sound, burrow_updates, contact_damage, debris_at, distance_per_speed, dive_sound, dive_speed, drift, health, reach |
-| `enemies/metroid.json` | `Metroid` | aim_above, contact_damage, drain_hundredths, drop_count, fastest_chase, feeding_sound, feeding_sound_every, feeding_sound_least_energy, frozen_updates, health, latch_distance, recoil_sound |
+| `enemies/metroid.json` | `Metroid` | aim_above, contact_damage, drain_hundredths, drop_count, escape_flash_updates, fastest_chase, feeding_sound, feeding_sound_every, feeding_sound_least_energy, frozen_updates, health, ice_flash_updates, latch_distance, recoil_sound |
 | `enemies/mochtroid.json` | `Mochtroid` | attached_speed, bite_every, contact_damage, fastest_flight, feeding_sound, feeding_sound_every, feeding_sound_least_energy, health |
 | `enemies/multiviola.json` | `Multiviola` | contact_damage, health |
 | `enemies/namihe.json` | `Fune` | contact_damage, health, mouth_drop |
-| `enemies/ninja_pirate_gold.json` | `NinjaPirate` | activation_distance, claw_attack_every, contact_damage, dive_speed_change, dive_start_speed, dive_step, flinch_distance, health, kick_distance, landing_dust_drop, landing_dust_effect, landing_dust_spread, midpoint_distance, return_step, scattered_drops, spin_climb_step, spin_speed_change |
-| `enemies/ninja_pirate_silver.json` | `NinjaPirate` | activation_distance, claw_attack_every, contact_damage, dive_speed_change, dive_start_speed, dive_step, flinch_distance, health, kick_distance, landing_dust_drop, landing_dust_effect, landing_dust_spread, midpoint_distance, return_step, scattered_drops, spin_climb_step, spin_speed_change |
+| `enemies/ninja_pirate_gold.json` | `NinjaPirate` | activation_distance, claw_attack_every, contact_damage, dive_speed_change, dive_start_speed, dive_step, flinch_distance, health, kick_distance, landing_dust_drop, landing_dust_effect, landing_dust_spread, midpoint_distance, reflect_sound, reflect_unhittable_updates, return_step, scattered_drops, spin_climb_step, spin_speed_change |
+| `enemies/ninja_pirate_silver.json` | `NinjaPirate` | activation_distance, claw_attack_every, contact_damage, dive_speed_change, dive_start_speed, dive_step, flinch_distance, health, kick_distance, landing_dust_drop, landing_dust_effect, landing_dust_spread, midpoint_distance, reflect_sound, reflect_unhittable_updates, return_step, scattered_drops, spin_climb_step, spin_speed_change |
 | `enemies/nuclear_waffle.json` | `NuclearWaffle` | contact_damage, health, left_burst_effect, link_damage, link_half_size, link_spacing, right_burst_effect, splash_effect, surface_reach, surface_sound, sweep_middle, sweep_reach |
-| `enemies/orange_zoomer.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
-| `enemies/oum.json` | `Oum` | attack_cooldown, attack_reach, bounce_step, contact_damage, fastest_fall_mark, health, impact_loss_marks, pushing_reach_across, pushing_reach_down, roll_speed, settling_bounces, shove_distance, speed_curve |
+| `enemies/orange_zoomer.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
+| `enemies/oum.json` | `Oum` | attack_cooldown, attack_reach, bounce_step, contact_damage, fastest_fall_mark, health, impact_loss_marks, push_reach, pushing_reach_across, pushing_reach_down, roll_speed, settling_bounces, shove_distance, speed_curve |
 | `enemies/owtch.json` | `Owtch` | burial_depth, contact_damage, health, sink_chance |
 | `enemies/pirate_claw.json` | `PirateClaw` | sink, speed_change |
 | `enemies/polyp.json` | `Polyp` | contact_damage, first_launch_mark, health, reach |
 | `enemies/polyp_rock.json` | `PolypRock` | curve_marks, fastest_fall_mark, speed_curve |
-| `enemies/powamp.json` | `Powamp` | contact_damage, death_delay, health, inflation_updates, rest_updates, rise_distance, rise_speed, sink_speed, spike_quickening, wiggle_step_updates |
+| `enemies/powamp.json` | `Powamp` | burst_death, burst_death_second_place, burst_death_third_place, contact_damage, death_delay, health, inflation_updates, rest_updates, rise_distance, rise_speed, sink_speed, spike_quickening, wiggle_step_updates |
 | `enemies/puyo.json` | `Puyo` | contact_damage, health, speed_curve |
 | `enemies/rinka.json` | `Rinka` | aim_updates, contact_damage, health, puff_effect, speed, view_margin |
 | `enemies/rio.json` | `Rio` | across_speed, contact_damage, dive_sound, dive_speed, health, lift, reach, return_speed |
 | `enemies/ripper.json` | `Ripper` | can_be_latched, contact_damage, health |
 | `enemies/sbug.json` | `Sbug` | contact_damage, dash_updates, health, zigzag_leg_updates |
-| `enemies/sciser.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
+| `enemies/sciser.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
 | `enemies/shaktool.json` | `Shaktool` | contact_damage, convergence_shares, health, part_half_size, straighten_at, straighten_restart, straightening_turn |
 | `enemies/shutter_destroyable.json` | `Shutter` | activation_sound, contact_damage, health |
 | `enemies/shutter_growing.json` | `GrowingShutter` | activation_sound, contact_damage, health |
@@ -147,12 +145,12 @@ type's own remarks say it reads (timelines, colliders, shots, lists of its own).
 | `enemies/sidehopper_tourian.json` | `Hopper` | across_speed, big_hop_height, big_hop_step, contact_damage, fastest_mark, health, small_hop_height, small_hop_step, speed_curve |
 | `enemies/skree.json` | `Diver` | burrow_sound, burrow_updates, contact_damage, debris_at, distance_per_speed, dive_sound, dive_speed, drift, health, reach |
 | `enemies/skultera.json` | `Skultera` | contact_damage, health |
-| `enemies/sova.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
+| `enemies/sova.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
 | `enemies/spark.json` | `Spark` | contact_damage, drip_below, extra_off_updates, health |
 | `enemies/squeept.json` | `Squeept` | block_height, contact_damage, flip_speed, gravity, health, jump_sound, screen_height |
 | `enemies/suspensor_platform.json` | `Tripper` | contact_damage, health, resting_depth, speed_curve |
 | `enemies/tripper.json` | `Tripper` | contact_damage, health, resting_depth, speed_curve |
-| `enemies/viola.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
+| `enemies/viola.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
 | `enemies/walking_pirate_gold.json` | `WalkingPirate` | contact_damage, firing_band, flinch_reach, health, ledge_reach_left, ledge_reach_right, muzzle_ahead, walk_speed_left, walk_speed_right |
 | `enemies/walking_pirate_green.json` | `WalkingPirate` | contact_damage, firing_band, flinch_reach, health, ledge_reach_left, ledge_reach_right, muzzle_ahead, walk_speed_left, walk_speed_right |
 | `enemies/walking_pirate_grey.json` | `WalkingPirate` | contact_damage, firing_band, flinch_reach, health, ledge_reach_left, ledge_reach_right, muzzle_ahead, walk_speed_left, walk_speed_right |
@@ -164,63 +162,64 @@ type's own remarks say it reads (timelines, colliders, shots, lists of its own).
 | `enemies/wall_pirate_magenta.json` | `WallPirate` | block_size, contact_damage, detection_band, fast_jump_turn, health, muzzle_above, muzzle_ahead, slow_jump_short_by, slow_jump_turn |
 | `enemies/wall_pirate_silver.json` | `WallPirate` | block_size, contact_damage, detection_band, fast_jump_turn, health, muzzle_above, muzzle_ahead, slow_jump_short_by, slow_jump_turn |
 | `enemies/waver.json` | `Waver` | contact_damage, health, speed, spins_at, wave_height, wave_step |
-| `enemies/work_robot.json` | `WorkRobot` | contact_damage, footstep_sound, gravity, health, laser_cooldown, laser_slant_speed, laser_sound, muzzle_above, muzzle_ahead, recoil_delay, turn_delay |
+| `enemies/work_robot.json` | `WorkRobot` | contact_damage, footstep_sound, gravity, health, laser_cooldown, laser_slant_speed, laser_sound, muzzle_above, muzzle_ahead, recoil_delay, touch_push, turn_delay |
+| `enemies/work_robot_unpowered.json` | `WorkRobot` | contact_damage, footstep_sound, gravity, health, laser_cooldown, laser_slant_speed, laser_sound, muzzle_above, muzzle_ahead, recoil_delay, touch_push, turn_delay |
 | `enemies/yapping_maw.json` | `YappingMaw` | bite_sound, contact_damage, grab_cooldown, health, longest_reach, retracted_hold, root_distance, safety_distance, speed_curve |
-| `enemies/yard.json` | `Yard` | aggressive_crawl_speed, air_drag, bounce_sound, contact_damage, fall_speed_limit, falls_at_shake, gravity, health, hiding_probe_reach, hiding_reach_above, landing_speed_limit, shot_launch_speed, turn_lookahead, turn_rest_updates |
+| `enemies/yard.json` | `Yard` | aggressive_crawl_speed, air_drag, bounce_sound, contact_damage, fall_speed_limit, gravity, health, hiding_probe_reach, hiding_reach_above, landing_speed_limit, shot_launch_speed, turn_lookahead, turn_rest_updates |
 | `enemies/zeb.json` | `PipeBug` | contact_damage, emergence_height, flight_step, health, respawn_wait, trigger_top, trigger_width |
 | `enemies/zebbo.json` | `PipeBug` | contact_damage, emergence_height, flight_step, health, respawn_wait, trigger_top, trigger_width |
 | `enemies/zebetite.json` | `Zebetite` | contact_damage, fall_effect, health, pair_offset, shot_sound |
-| `enemies/zeela.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
-| `enemies/zero.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
+| `enemies/zeela.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
+| `enemies/zero.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
 | `enemies/zoa.json` | `Zoa` | contact_damage, health, reach, rise_speed |
-| `enemies/zoomer.json` | `Crawler` | contact_damage, falls_at_shake, health, landing_speed, pursues |
-| `hud/hud.json` | `Hud` | area_folder, select_sound |
-| `objects/ceres_door_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/ceres_door_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
+| `enemies/zoomer.json` | `Crawler` | contact_damage, health, landing_speed, pursues |
+| `hud/hud.json` | `Hud` | area_folder |
+| `objects/ceres_door_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/ceres_door_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
 | `objects/ceres_elevator_door.json` | `CeresElevatorDoor` | blocked, explosion, explosion_sound, smoke |
-| `objects/ceres_ridley_room_door.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/ceres_steam_down.json` | `Hazard` | bite_damage, hit_damage, hits_without_damage, hold_updates, ongoing_hundredths, release_invincible_updates |
-| `objects/ceres_steam_left.json` | `Hazard` | bite_damage, hit_damage, hits_without_damage, hold_updates, ongoing_hundredths, release_invincible_updates |
-| `objects/ceres_steam_right.json` | `Hazard` | bite_damage, hit_damage, hits_without_damage, hold_updates, ongoing_hundredths, release_invincible_updates |
-| `objects/ceres_steam_up.json` | `Hazard` | bite_damage, hit_damage, hits_without_damage, hold_updates, ongoing_hundredths, release_invincible_updates |
-| `objects/dachora.json` | `Dachora` | activation_sound, ceiling_sound, charge_sound, echo_effect, launch_sound, speed_sound, speed_stop_sound |
-| `objects/door_cap_blue_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_blue_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_blue_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_blue_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_eye_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_eye_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_green_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_green_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_green_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_green_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_grey_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_grey_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_grey_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_grey_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_red_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_red_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_yellow_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_yellow_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_yellow_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/door_cap_yellow_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
+| `objects/ceres_ridley_room_door.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/ceres_steam_down.json` | `Hazard` | hit_damage, hits_without_damage |
+| `objects/ceres_steam_left.json` | `Hazard` | hit_damage, hits_without_damage |
+| `objects/ceres_steam_right.json` | `Hazard` | hit_damage, hits_without_damage |
+| `objects/ceres_steam_up.json` | `Hazard` | hit_damage, hits_without_damage |
+| `objects/dachora.json` | `Dachora` | activation_sound, ceiling_sound, charge_sound, echo_spacing, echo_updates, launch_sound, speed_sound, speed_stop_sound |
+| `objects/door_cap_blue_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_blue_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_blue_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_blue_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_eye_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_eye_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_green_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_green_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_green_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_green_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_grey_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_grey_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_grey_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_grey_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_red_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_red_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_yellow_down.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_yellow_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_yellow_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/door_cap_yellow_up.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
 | `objects/elevator.json` | `Elevator` |  |
 | `objects/escape_dachora.json` | `EscapeDachora` |  |
 | `objects/escape_etecoon.json` | `EscapeEtecoon` |  |
 | `objects/etecoon.json` | `Etecoon` | jump_sound, wake_sound, wall_sound |
-| `objects/gate.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/gate_switch_blue_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/gate_switch_blue_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/gate_switch_green_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
-| `objects/gate_switch_green_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
+| `objects/gate.json` | `Gate` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/gate_switch_blue_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/gate_switch_blue_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/gate_switch_green_left.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
+| `objects/gate_switch_green_right.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
 | `objects/glass_tube.json` | `GlassTube` | break_sound, bubble, crack, cracking, dud_sound, intact, open_patch, shattered |
 | `objects/gunship.json` | `Gunship` | bottom, bottom_below_top, glow, hover_sound, pad_above_top, pad_closed, pad_closing, pad_closing_sound, pad_opening, pad_opening_sound, saved_message_before_opening_updates, saved_message_hold_updates, saving_sound, saving_updates, top |
-| `objects/item_shell.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, refused_sound, sealed_sound |
+| `objects/item_shell.json` | `Barrier` | any_hit, close_sound, health, hurt_sound, open_sound, opens_around_player, refused_sound, sealed_sound |
 | `objects/morph_ball_eye.json` | `MorphBallEye` | activation_sound, beam_stop_sound, transition_updates |
 | `objects/samus_eater.json` | `SamusEaters` |  |
 | `rooms/tourian_statue_hall.json` | `TourianStatueHall` |  |
 | `samus/power_bomb.json` | `PowerBomb` | blast_glows, blast_ovals, blast_reaches, flash_blast_glows, flash_blast_ovals, flash_blast_reaches, fuse_updates, height_parts, rehit_after, width_parts |
-| `samus/samus.json` | `Samus` | bomb_jump_fuse_left, bomb_spread_fuses, bomb_spread_throws, bomb_spread_updates_per_pixel, bomb_spread_wind_up_updates, boost_stride_counts, boost_stride_updates, boosted_dash_cap, breath_bubble_below_top, breath_bubble_effect, breath_bubble_every, breath_bubble_hold_updates, breath_high_sound, breath_low_sound, breath_mouth_above_top, can_crawl, can_crouch, can_jump_while_crawling, can_wall_jump, change_pictures, charge_sound_updates, charged_spin_updates, climb_per_pixel, crawl_bounce_fall_speed, crawl_bounce_speed, crawl_enter_updates, crawl_leave_updates, crawl_needs, crawl_second_bounce_speed, crouch_jump_lift, crouch_needs, crouch_updates, crouch_while_running, crystal_flash_ammunition, crystal_flash_drain_every, crystal_flash_energy_below, crystal_flash_energy_each, dash_acceleration, dash_action, dash_boost_needs, dash_cap, dash_stride_updates, fast_fall_look_speed, forms, gravity_damage_over, half_width, hard_landing_speed, hazard_invincible_updates, hazard_knockback_updates, hurt_flash_coloured_counts, hurt_flash_end_count, hurt_flash_recovery_count, hurt_flash_sound_count, invincible_updates, jump_boost_needs, jump_buffer_updates, jump_cut_speed, jump_start_updates, jump_while_crawling_needs, knockback_updates, land_effect, landing_updates, low_energy, mediums, reserve_refill_per_update, room_damage_sound, room_damage_sound_every, room_damage_sound_least_energy, run_stride_updates, shinespark_crash_updates, shinespark_echo_pool, shinespark_echo_shot, shinespark_least_energy, shinespark_lift, shinespark_most_rise, shinespark_rise_gain, shinespark_speed, shinespark_top_speed, shinespark_windup_updates, spark_finished_glow_updates, spark_glow_updates, spark_hurt_flash_count, spark_windup_glow_updates, special_attack_trails, special_attack_updates, special_attacks, spin_landing_updates, spin_start_updates, stand_updates, starting_energy, stored_shine_sound_updates, stored_shine_updates, suit_pickup_updates, turn_updates, varia_damage_over, wall_jump_across_speed, wall_jump_from_any_jump, wall_jump_launch_updates, wall_jump_lock_updates, wall_jump_needs, wall_jump_needs_steering_away, wall_jump_reach, wall_jump_ready_updates, wall_jump_steered, weapons, xray_aim_bands, xray_reach, xray_widening_step, xray_widest_half_width |
+| `samus/samus.json` | `Samus` | bomb_jump_fuse_left, bomb_spread_fuses, bomb_spread_throws, bomb_spread_updates_per_pixel, bomb_spread_wind_up_updates, boost_stride_counts, boost_stride_updates, boosted_dash_cap, breath_bubble_below_top, breath_bubble_effect, breath_bubble_every, breath_bubble_hold_updates, breath_high_sound, breath_low_sound, breath_mouth_above_top, can_crawl, can_crouch, can_jump_while_crawling, charge_sound_updates, charged_spin_updates, climb_per_pixel, crawl_bounce_fall_speed, crawl_bounce_speed, crawl_enter_pictures, crawl_leave_pictures, crawl_needs, crawl_second_bounce_speed, crouch_jump_lift, crouch_pictures, crouch_while_running, crystal_flash_ammunition, crystal_flash_drain_every, crystal_flash_energy_below, crystal_flash_energy_each, dash_acceleration, dash_action, dash_boost_needs, dash_cap, dash_stride_updates, fast_fall_look_speed, forms, gravity_damage_over, half_width, hard_landing_speed, hazard_invincible_updates, hazard_knockback_updates, hurt_end_count, hurt_flash_coloured_counts, hurt_recovery_count, hurt_sound_count, invincible_updates, jump_boost_needs, jump_buffer_updates, jump_cut_speed, jump_start_pictures, jump_while_crawling_needs, knockback_updates, land_effect, landing_pictures, low_energy, mediums, most_whole_across, reserve_refill_per_update, room_damage_sound, room_damage_sound_every, room_damage_sound_least_energy, run_stride_updates, shinespark_crash_updates, shinespark_echo_pool, shinespark_echo_shot, shinespark_least_energy, shinespark_lift, shinespark_most_rise, shinespark_rise_gain, shinespark_speed, shinespark_top_speed, shinespark_windup_updates, spark_finished_glow_updates, spark_glow_updates, spark_hurt_count, spark_windup_glow_updates, special_attack_trails, special_attack_updates, special_attacks, spin_landing_pictures, spin_start_updates, stand_pictures, starting_energy, stored_shine_sound_updates, stored_shine_updates, turn_pictures, varia_damage_over, wall_jump_effect, wall_jump_effect_behind, wall_jump_launch_updates, wall_jump_reach, wall_jump_ready_pictures, weapons, xray_aim_bands, xray_closing_updates, xray_reach, xray_warm_up_updates, xray_widening_step, xray_widest_half_width |
 
 ## Room layouts
 
@@ -340,7 +339,7 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `rooms/maridia/crab_hole_in_sandless_maridia.json` |  |
 | `rooms/maridia/crab_shaft_in_sandless_maridia.json` |  |
 | `rooms/maridia/crab_tunnel_in_sandless_maridia.json` |  |
-| `rooms/maridia/draygon_in_draygon.json` |  |
+| `rooms/maridia/draygon_in_draygon.json` | draygon_cannon_lower_left_broken, draygon_cannon_lower_right_broken, draygon_cannon_upper_left_broken, draygon_cannon_upper_right_broken |
 | `rooms/maridia/east_aqueduct_quicksand_in_sandy_maridia.json` |  |
 | `rooms/maridia/east_cactus_alley_in_sandy_maridia.json` |  |
 | `rooms/maridia/east_pants_in_sandy_maridia.json` |  |
@@ -503,8 +502,8 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `rooms/wrecked_ship/wrecked_ship_east_super_when_area_boss_dead_in_wrecked_ship_power_on.json` |  |
 | `rooms/wrecked_ship/wrecked_ship_energy_tank_in_wrecked_ship_power_off.json` |  |
 | `rooms/wrecked_ship/wrecked_ship_energy_tank_in_wrecked_ship_power_on.json` |  |
-| `rooms/wrecked_ship/wrecked_ship_entrance_in_wrecked_ship_power_off.json` |  |
-| `rooms/wrecked_ship/wrecked_ship_entrance_in_wrecked_ship_power_on.json` |  |
+| `rooms/wrecked_ship/wrecked_ship_entrance_in_wrecked_ship_power_off.json` | treadmill_leftwards, treadmill_rightwards |
+| `rooms/wrecked_ship/wrecked_ship_entrance_in_wrecked_ship_power_on.json` | treadmill_leftwards, treadmill_rightwards |
 | `rooms/wrecked_ship/wrecked_ship_main_shaft_default_in_wrecked_ship_power_off.json` |  |
 | `rooms/wrecked_ship/wrecked_ship_main_shaft_when_area_boss_dead_in_wrecked_ship_power_on.json` |  |
 | `rooms/wrecked_ship/wrecked_ship_west_super_in_wrecked_ship_power_off.json` |  |
@@ -515,6 +514,9 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | File | Named in |
 | --- | --- |
 | `audio/music_sets.json` | `game/compatibility/CartridgeSounds.cs` |
+| `audio/music_versions.json` | `game/compatibility/CartridgeSounds.cs` |
+| `audio/sound_versions.json` | `game/compatibility/CartridgeSounds.cs` |
+| `backdrops/scrolling_sky_bands.json` | `game/rooms/crateria/east_ocean.tscn`, `game/rooms/crateria/landing_site.tscn`, `game/rooms/crateria/pre_bowling.tscn` and 1 more |
 | `backdrops/{graphics}/brinstar_blue_grid_blocks.png` | `game/rooms/brinstar/alpha_power_bomb.tscn`, `game/rooms/brinstar/spazer.tscn` |
 | `backdrops/{graphics}/brinstar_dark_pattern.png` | `game/rooms/brinstar/big_pink.tscn` |
 | `backdrops/{graphics}/brinstar_horizontal_glow_patches.png` | `game/rooms/brinstar/etecoon_energy_tank.tscn`, `game/rooms/brinstar/etecoon_super.tscn`, `game/rooms/brinstar/green_brinstar_beetoms.tscn` and 2 more |
@@ -657,9 +659,11 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `backdrops/{graphics}/norfair_small_pattern_brown_purple_bright.png` | `game/rooms/norfair/frog_speedway.tscn`, `game/rooms/norfair/hi_jump_boots.tscn`, `game/rooms/norfair/ice_beam_acid.tscn` and 2 more |
 | `backdrops/{graphics}/norfair_vertical_pattern_brick.png` | `game/rooms/norfair/fast_pillars_setup.tscn` |
 | `backdrops/{graphics}/scrolling_sky_east_ocean.png` | `game/rooms/crateria/east_ocean.tscn` |
+| `backdrops/{graphics}/scrolling_sky_east_ocean_crateria_lake.json` | `game/rooms/crateria/east_ocean.tscn` |
 | `backdrops/{graphics}/scrolling_sky_landing_site.png` | `game/rooms/crateria/landing_site.tscn` |
 | `backdrops/{graphics}/scrolling_sky_pre_bowling.png` | `game/rooms/crateria/pre_bowling.tscn` |
 | `backdrops/{graphics}/scrolling_sky_west_ocean.png` | `game/rooms/crateria/west_ocean.tscn` |
+| `backdrops/{graphics}/scrolling_sky_west_ocean_crateria_lake.json` | `game/rooms/crateria/west_ocean.tscn` |
 | `backdrops/{graphics}/statues_hallway_grey_tower_brick.png` | `game/rooms/crateria/statues_hallway.tscn` |
 | `backdrops/{graphics}/tourian_mechanical_room.png` | `game/rooms/tourian/metroids2.tscn`, `game/rooms/tourian/metroids4.tscn`, `game/rooms/tourian/tourian_first.tscn` |
 | `backdrops/{graphics}/tourian_mechanical_room_letterbox.png` | `game/rooms/tourian/metroids1.tscn`, `game/rooms/tourian/metroids3.tscn` |
@@ -672,12 +676,14 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `backdrops/{graphics}/wrecked_ship_columns_tubes.png` | `game/rooms/wrecked_ship/basement.tscn`, `game/rooms/wrecked_ship/spiky_death.tscn` |
 | `backdrops/{graphics}/wrecked_ship_entrance_hall.png` | `game/rooms/wrecked_ship/wrecked_ship_entrance.tscn` |
 | `backdrops/{graphics}/wrecked_ship_experiment_room.png` | `game/rooms/wrecked_ship/attic.tscn` |
+| `backdrops/{graphics}/wrecked_ship_experiment_room_wrecked_ship_screen.json` | `game/rooms/wrecked_ship/attic.tscn` |
 | `backdrops/{graphics}/wrecked_ship_panels_vents.png` | `game/rooms/wrecked_ship/gravity_suit.tscn`, `game/rooms/wrecked_ship/sponge_bath.tscn`, `game/rooms/wrecked_ship/wrecked_ship_east_super.tscn` and 1 more |
 | `backdrops/{graphics}/wrecked_ship_panels_vents_horizontal.png` | `game/rooms/wrecked_ship/electric_death.tscn`, `game/rooms/wrecked_ship/wrecked_ship_east_super.tscn`, `game/rooms/wrecked_ship/wrecked_ship_main_shaft.tscn` |
 | `backdrops/{graphics}/wrecked_ship_panels_vents_vertical.png` | `game/rooms/wrecked_ship/assembly_line.tscn` |
 | `cinematics/ceres_destruction.json` | `game/cinematics/CeresDestruction.cs` |
 | `cinematics/ending.json` | `game/cinematics/Ending.cs` |
 | `cinematics/intro.json` | `game/cinematics/Intro.cs` |
+| `cinematics/intro_mother_brain_room_lights.json` | `game/cinematics/intro_mother_brain_room.tscn` |
 | `colours/{graphics}/beacon_flashing.json` | `game/rooms/brinstar/caterpillar.tscn`, `game/rooms/brinstar/red_tower.tscn`, `game/rooms/brinstar/warehouse_energy_tank.tscn` and 3 more |
 | `colours/{graphics}/brinstar_blue_background_spores.json` | `game/rooms/brinstar/etecoon_energy_tank.tscn`, `game/rooms/brinstar/etecoon_super.tscn`, `game/rooms/brinstar/green_brinstar_main_shaft.tscn` and 3 more |
 | `colours/{graphics}/brinstar_red_background_glow.json` | `game/rooms/brinstar/caterpillar.tscn`, `game/rooms/brinstar/hellway.tscn`, `game/rooms/brinstar/red_tower.tscn` |
@@ -701,6 +707,8 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `colours/{graphics}/tourian_red_flashing_arkanoid_blocks_and_red_orbs.json` | `game/rooms/tourian/tourian_escape1.tscn`, `game/rooms/tourian/tourian_escape2.tscn`, `game/rooms/tourian/tourian_escape3.tscn` and 1 more |
 | `colours/{graphics}/upper_crateria_red_flashing.json` | `game/rooms/crateria/climb.tscn`, `game/rooms/crateria/landing_site.tscn`, `game/rooms/crateria/parlor.tscn` |
 | `colours/{graphics}/wrecked_ship_green_lights.json` | `game/rooms/wrecked_ship/assembly_line.tscn`, `game/rooms/wrecked_ship/attic.tscn`, `game/rooms/wrecked_ship/basement.tscn` and 10 more |
+| `effects/backdrop_wave_heat.json` | `game/rooms/crateria/climb.tscn`, `game/rooms/crateria/crateria_power_bombs.tscn`, `game/rooms/crateria/gauntlet_energy_tank.tscn` and 50 more |
+| `effects/backdrop_wave_water.json` | `game/rooms/brinstar/below_spazer.tscn`, `game/rooms/brinstar/blue_brinstar_boulders.tscn`, `game/rooms/brinstar/skree_boost.tscn` and 42 more |
 | `effects/big_dust_cloud.json` | `game/rooms/crateria/bomb_torizo.tscn`, `game/rooms/crateria/climb.tscn`, `game/rooms/crateria/flyway.tscn` and 6 more |
 | `effects/ceres_debris_dark.json` | `game/rooms/ceres/falling_tile.tscn` |
 | `effects/ceres_debris_light.json` | `game/rooms/ceres/falling_tile.tscn` |
@@ -734,10 +742,10 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `items/varia_suit.json` | `game/rooms/brinstar/varia_suit.tscn` |
 | `items/wave_beam.json` | `game/rooms/norfair/wave_beam.tscn` |
 | `items/xray_scope.json` | `game/rooms/brinstar/xray_scope.tscn` |
-| `liquids/acid.json` | `game/rooms/crateria/bomb_torizo.tscn`, `game/rooms/crateria/climb.tscn`, `game/rooms/crateria/gauntlet_energy_tank.tscn` and 18 more |
+| `liquids/acid.json` | `game/rooms/crateria/bomb_torizo.tscn`, `game/rooms/crateria/climb.tscn`, `game/rooms/crateria/gauntlet_energy_tank.tscn` and 24 more |
 | `liquids/acid_lava.json` | `game/rooms/norfair/crocomire.tscn`, `game/rooms/tourian/metroids1.tscn`, `game/rooms/tourian/metroids3.tscn` and 2 more |
 | `liquids/acid_water.json` | `game/rooms/crateria/crateria_power_bombs.tscn`, `game/rooms/crateria/crateria_super.tscn` |
-| `liquids/lava.json` | `game/rooms/crateria/climb.tscn`, `game/rooms/norfair/acid_snakes_tunnel.tscn`, `game/rooms/norfair/bat_cave.tscn` and 18 more |
+| `liquids/lava.json` | `game/rooms/crateria/climb.tscn`, `game/rooms/norfair/acid_snakes_tunnel.tscn`, `game/rooms/norfair/bat_cave.tscn` and 37 more |
 | `liquids/water.json` | `game/rooms/brinstar/below_spazer.tscn`, `game/rooms/brinstar/blue_brinstar_boulders.tscn`, `game/rooms/brinstar/skree_boost.tscn` and 13 more |
 | `liquids/water_green.json` | `game/rooms/maridia/east_pants.tscn`, `game/rooms/maridia/east_sand_hall.tscn`, `game/rooms/maridia/oasis.tscn` and 5 more |
 | `liquids/water_indigo.json` | `game/rooms/maridia/aqueduct_save.tscn`, `game/rooms/maridia/bug_sand_hole.tscn`, `game/rooms/maridia/butterfly.tscn` and 7 more |
@@ -745,29 +753,30 @@ Each is a terrain layout. Those with patches listed must hold patches of those n
 | `liquids/water_teal.json` | `game/rooms/maridia/crab_hole.tscn`, `game/rooms/maridia/crab_shaft.tscn`, `game/rooms/maridia/crab_tunnel.tscn` and 9 more |
 | `menus/file_select.json` | `game/menus/FileSelectMode.cs` |
 | `menus/game_over.json` | `game/menus/GameOverMode.cs` |
-| `menus/options.json` | `game/menus/OptionsMode.cs` |
+| `menus/options.json` | `game/assists/DebugMenuMode.cs`, `game/menus/OptionsMode.cs` |
 | `menus/save_map.json` | `game/menus/SaveMapMode.cs` |
 | `menus/title.json` | `game/menus/TitleMode.cs` |
 | `objects/ceres_arrival_pad.json` | `game/rooms/ceres/ceres_elevator.tscn` |
 | `objects/ceres_arrival_platform.json` | `game/rooms/ceres/ceres_elevator.tscn` |
+| `objects/ceres_doors_escaping.json` | `game/rooms/ceres/ceres_elevator.tscn`, `game/rooms/ceres/ceres_ridley.tscn`, `game/rooms/ceres/ceres_ridley_hallway.tscn` and 3 more |
+| `objects/ceres_getaway_wings.json` | `game/rooms/ceres/ceres_ridley.tscn` |
 | `objects/energy_station_arm_left.json` | `game/objects/station/energy_station.tscn` |
 | `objects/energy_station_arm_right.json` | `game/objects/station/energy_station.tscn` |
 | `objects/energy_station_rest.json` | `game/objects/station/energy_station.tscn` |
-| `objects/energy_station_working.json` | `game/objects/station/energy_station.tscn` |
 | `objects/map_station_arm_left.json` | `game/objects/station/map_station.tscn` |
 | `objects/map_station_arm_right.json` | `game/objects/station/map_station.tscn` |
 | `objects/map_station_done.json` | `game/objects/station/map_station.tscn` |
 | `objects/map_station_rest.json` | `game/objects/station/map_station.tscn` |
-| `objects/map_station_working.json` | `game/objects/station/map_station.tscn` |
 | `objects/missile_station_arm_left.json` | `game/objects/station/missile_station.tscn` |
 | `objects/missile_station_arm_right.json` | `game/objects/station/missile_station.tscn` |
 | `objects/missile_station_rest.json` | `game/objects/station/missile_station.tscn` |
-| `objects/missile_station_working.json` | `game/objects/station/missile_station.tscn` |
 | `objects/save_station_electricity.json` | `game/objects/station/save_station.tscn` |
 | `objects/save_station_rest.json` | `game/objects/station/save_station.tscn` |
 | `objects/save_station_working.json` | `game/objects/station/save_station.tscn` |
 | `pause/pause.json` | `game/pause/PauseScreen.cs` |
+| `rooms/escape_shaft_wall_blast.json` | `game/rooms/crateria/climb.tscn` |
 | `rooms/scroll_layouts.json` | `game/compatibility/KeptScrollCells.cs` |
 | `samus/colours.json` | `game/samus/Samus.Colours.cs` |
 | `samus/death.json` | `game/samus/DeathMode.cs` |
 | `text/emergency.png` | `game/rooms/ceres/ceres_ridley.tscn` |
+| `tiles/{graphics}/door_lit.json` | `game/rooms/doors/DoorTransitionMode.cs` |

@@ -33,6 +33,8 @@ class Placed:
     at: tuple[int, int] | None = None
     # Whether it is an enemy, which takes the settings every enemy has.
     enemy: bool = True
+    # For something that is no enemy: whether it is drawn in a look of its room's own, as an enemy can be ('Look').
+    takes_look: bool = False
     # A condition, beyond being in one of its room's versions, that it is present under: a Condition resource.
     only_when: str | None = None
     # For something that is a script and no scene: the kind of node it is.
@@ -281,7 +283,10 @@ def hopper(p, index, listed):
 def dragon(p, index, listed):
     if legacy.last_name(p.settings['Part']) != 'Body':
         return None
-    return Placed(E + 'dragon/dragon.tscn', 'Dragon')
+    # The cartridge carries a hit on its wing, the part listed right after its body, onto whatever is listed after
+    # that: the Dragon is told which of the room's enemies that is, where the list goes on.
+    after_wing = index + 2
+    return Placed(E + 'dragon/dragon.tscn', 'Dragon', refers={'ListedAfterWing': after_wing} if after_wing < len(listed) else {})
 
 
 @rule('Evir')
@@ -373,14 +378,19 @@ def pipe_bug(p, index, listed):
 @rule('Geruta', 'Holtz')
 def swooper(p, index, listed):
     if legacy.last_name(p.settings['Role']) != 'Leader':
-        return None
+        # Its flames, listed right after it: an enemy of their own, which takes its turn after it, by where the flames
+        # themselves stand. Their data is their swooper's.
+        return Placed(E + 'swooper/swooper_flames.tscn', p.enemy + 'Flames', {'DataFile': quoted(f'enemies/{snake(p.enemy)}.json')},
+                      refers={'Leader': index - 1})
     return Placed(E + 'swooper/swooper.tscn', p.enemy, {'DataFile': quoted(f'enemies/{snake(p.enemy)}.json')})
 
 
 @rule('Squeept')
 def squeept(p, index, listed):
     if legacy.last_name(p.settings['Role']) != 'Leader':
-        return None
+        # Its flame, listed right after it: a thing of the room in its own right, which takes its turn among the
+        # enemies after it.
+        return Placed(E + 'squeept/squeept_flame.tscn', 'SqueeptFlame', only_in_view(p), enemy=False, refers={'Leader': index - 1})
     return Placed(E + 'squeept/squeept.tscn', 'Squeept')
 
 
@@ -461,9 +471,12 @@ def kzan(p, index, listed):
 def magdollite(p, index, listed):
     if p.settings_type != 'MagdolliteHeadSpawnSettings':
         return None
-    # Its pillar is listed straight after its head.
+    # Its pillar is listed straight after its head, and its overlay after that. The cartridge carries a hit on a
+    # part onto the two enemies listed after it: the creature is told which of the room's enemies are listed first
+    # and second after its overlay, where the list goes on.
+    after = {name: place for name, place in (('ListedAfter', index + 3), ('ListedSecondAfter', index + 4)) if place < len(listed)}
     return Placed(E + 'magdollite/magdollite.tscn', 'Magdollite', {
-        'Speed': number(p.settings['Speed']), 'Range': p.settings['Range'], 'ListedAt': str(index + 1)})
+        'Speed': number(p.settings['Speed']), 'Range': p.settings['Range'], 'ListedAt': str(index + 1)}, refers=after)
 
 
 @rule('Metroid')
@@ -598,8 +611,14 @@ def waver(p, index, listed):
 
 @rule('WorkRobot', 'UnpoweredWorkRobot')
 def work_robot(p, index, listed):
-    return Placed(E + 'work_robot/work_robot.tscn', p.enemy, {
-        'Powered': truth(p.enemy == 'WorkRobot'), 'Pose': quoted(snake(legacy.last_name(p.settings['Pose'])))})
+    powered = p.enemy == 'WorkRobot'
+    properties = {'Powered': truth(powered)}
+    # The robot without power is an enemy of its own, with a data file of its own, and stands in the pose it is
+    # placed in; a powered one has no use for a pose.
+    if not powered:
+        properties['Pose'] = quoted(snake(legacy.last_name(p.settings['Pose'])))
+        properties['DataFile'] = quoted('enemies/work_robot_unpowered.json')
+    return Placed(E + 'work_robot/work_robot.tscn', p.enemy, properties)
 
 
 @rule('YappingMaw')
@@ -609,11 +628,17 @@ def yapping_maw(p, index, listed):
         'StrikesDown': truth(legacy.last_name(p.settings['Attack']) == 'Down')})
 
 
+def only_in_view(p) -> dict[str, str]:
+    """What an object placed for an old enemy says of its turns: one the old game does not play out of view takes its turn only in view."""
+    return {} if 'EnemyProcessing.OffScreen' in ' '.join(p.arguments[2:6]) else {'TurnsOnlyInView': 'true'}
+
+
 @rule('SteamVent')
 def steam(p, index, listed):
     # A vent of the turning shaft blows left or right like any other; the room shows it turned.
     way = legacy.last_name(p.settings['Variant']).replace('RotatingElevator', '').lower()
-    return Placed(O + 'ceres_steam/ceres_steam.tscn', 'Steam', {'DataFile': quoted(f'objects/ceres_steam_{way}.json')}, enemy=False)
+    return Placed(O + 'ceres_steam/ceres_steam.tscn', 'Steam',
+                  {'DataFile': quoted(f'objects/ceres_steam_{way}.json'), **only_in_view(p)}, enemy=False)
 
 
 # The elevator's scene; the room's generator tells each one the blocks it rests on.
@@ -716,10 +741,17 @@ def boss(kind: str) -> Rule:
 for kind in BOSSES:
     RULES[kind] = boss(kind)
 
-# The crack is the glass tube's own; the wall that seals Ceres's elevator room and the pictures of the Tourian
-# statue belong to those rooms' sequences.
-for kind in ('NoobTubeCrack', 'CeresElevatorRoomWall', 'TourianStatue'):
+# The crack is the glass tube's own; the pictures of the Tourian statue belong to its room's sequence.
+for kind in ('NoobTubeCrack', 'TourianStatue'):
     RULES[kind] = part
+
+
+@rule('CeresElevatorRoomWall')
+def ceres_elevator_room_wall(p, index, listed):
+    # Once Ridley has gone the elevator room's left door is an unseen solid wall: the door shut for good, opening
+    # for nobody and shown nowhere. Samus comes in through it, and it stops her once she is clear of it.
+    return Placed(O + 'ceres_door/ceres_door.tscn', 'ElevatorRoomWall', {
+        'DataFile': quoted('objects/ceres_door_left.json'), 'OpensWhenNear': '0', 'visible': 'false'}, enemy=False)
 
 
 @rule('CeresElevatorDoor')
@@ -733,7 +765,7 @@ def ceres_elevator_door(p, index, listed):
 def ceres_ridley_room_door(p, index, listed):
     # It shows itself shutting as Samus comes in, and is held shut until Ridley has gone.
     return Placed(O + 'ceres_door/ceres_door.tscn', 'RidleyRoomDoor', {
-        'DataFile': quoted('objects/ceres_ridley_room_door.json'), 'HeldShutBy': 'fact:ceres_ridley_escaped'}, enemy=False)
+        'DataFile': quoted('objects/ceres_ridley_room_door.json'), 'HeldShutBy': 'fact:ceres_ridley_defeated'}, enemy=False)
 
 
 @rule('RidleyCeres')
@@ -750,7 +782,7 @@ GUNSHIP_TOP_RAISE = 25
 def gunship(p, index, listed):
     # The gunship stands where its top half rests.
     return Placed(O + 'gunship/gunship.tscn', 'Gunship', {
-        'SaveQuestion': quoted('gunship_save_confirmation'), 'SavedMessage': quoted('save_completed')},
+        'SaveQuestion': quoted('gunship_save_confirmation'), 'SavedMessage': quoted('save_completed'), **only_in_view(p)},
         at=(p.at[0], p.at[1] - GUNSHIP_TOP_RAISE), enemy=False)
 
 
@@ -762,7 +794,7 @@ def morph_ball_eye(p, index, listed):
     eye = beside(listed, index, 'MorphBallEyeBodySpawnSettings')
     side = {'Left': '0', 'Right': '1', 'Above': '2', 'Below': '3'}[legacy.last_name(p.settings['Side'])]
     return Placed(O + 'morph_ball_eye/morph_ball_eye.tscn', 'MorphBallEye', {
-        'Faces': facing(eye.settings['Facing']), 'MountedOn': side}, enemy=False)
+        'Faces': facing(eye.settings['Facing']), 'MountedOn': side}, enemy=False, takes_look=True)
 
 
 # The places Rinkas form at in Mother Brain's room, in the order they are looked through.
@@ -775,9 +807,11 @@ RINKA_PLACES = {
 
 @rule('Rinka')
 def rinka(p, index, listed):
-    # A Rinka comes from a source, which makes another when it is gone.
+    # An ordinary Rinka keeps its place in the room: killed, it comes back there once what it left has gone, as the
+    # old code marks every one of them (RinkaBehavior.InitializeRinka), and it forms again there itself after a
+    # flight. Mother Brain's come from a source, which makes another when one is gone.
     if p.settings_type == 'RinkaSpawnSettings.AtOwnPlacement':
-        return Placed(E + 'rinka/rinka_source.tscn', 'RinkaSource', {}, enemy=False)
+        return Placed(E + 'rinka/rinka.tscn', 'Rinka', {'RespawnsWhenKilled': 'true'})
     own = list(RINKA_PLACES).index(legacy.last_name(p.settings['0']))
     spots = ', '.join(f'Vector2i({x}, {y})' for x, y in RINKA_PLACES.values())
     return Placed(E + 'rinka/rinka_spawner.tscn', 'RinkaSource', {

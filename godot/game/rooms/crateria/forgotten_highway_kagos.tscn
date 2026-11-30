@@ -33,7 +33,6 @@ position = Vector2(96, 1008)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/crateria/crab_maze.tscn"
 LeadsToExit = "ToForgottenHighwayKagos"
-Style = 1
 ArrivalOffset = Vector2i(32, -24)
 Travel = 2
 ToScreen = Vector2i(3, 0)
@@ -45,7 +44,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/east_ocean.tscn"
 LeadsToExit = "ToForgottenHighwayKagos"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(6, 4)
@@ -62,10 +60,12 @@ HitCount = 10
 [node name="BlueCap" parent="." instance=ExtResource("6")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToEastOcean"
 
 [node name="BlueCap2" parent="." instance=ExtResource("6")]
 position = Vector2(96, 976)
 DataFile = "objects/door_cap_blue_up.json"
+ClosesBehindEntry = "ToCrabMaze"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("7")

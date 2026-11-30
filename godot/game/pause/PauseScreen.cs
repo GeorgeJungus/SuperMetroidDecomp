@@ -13,7 +13,8 @@ namespace Game;
 /// <summary>
 /// The pause screen, laid over play. Play goes on while the screen darkens for it and again while the screen
 /// brightens after it: through both this steps play itself, without the pause button, and gives way at once to
-/// whatever play hands over to. Between them every sound stops, the screen is black for an update, the pause
+/// whatever play hands over to, but for a door or the time up begun on the last update of either, which go on as the
+/// cartridge's do. Between them every sound stops, the screen is black for an update, the pause
 /// screen brightens, is used, and darkens, and the screen is black for an update more. The strip across the top of
 /// play stays over it throughout.
 /// It has two pages. The map page shows the map of the area Samus is in, through the opening of the page's frame;
@@ -136,11 +137,14 @@ public partial class PauseScreen : GameMode
     private readonly Dictionary<string, List<(string Equipment, bool Had)>> _columns = new(StringComparer.Ordinal);
     private bool _beamsClosed;
 
-    /// <summary>The pause screen, laid over <paramref name="playing"/>.</summary>
-    public PauseScreen(PlayingMode playing)
+    /// <summary>Who asked for this pause: the player, or something of the room, a map station.</summary>
+    private readonly PauseAsker _askedBy;
+
+    /// <summary>The pause screen, laid over <paramref name="playing"/>, for a pause <paramref name="askedBy"/> asked for.</summary>
+    public PauseScreen(PlayingMode playing, PauseAsker askedBy)
     {
         ArgumentNullException.ThrowIfNull(playing);
-        _playing = playing;
+        (_playing, _askedBy) = (playing, askedBy);
     }
 
     /// <inheritdoc/>
@@ -157,9 +161,15 @@ public partial class PauseScreen : GameMode
         _levels = _data.Get("fade").Int("levels");
         _fade.Cover(0, _levels);
 
-        // The darkening goes on from however dark the screen was left, at the pause's own pace from here.
-        int wait = _data.Get("fade").Int("wait");
-        Session.Darkness.SetPace(wait, wait);
+        // The darkening goes on from however dark the screen was left. A pause the player asks for sets the pause's
+        // own pace from here; one a station asks for goes at the pace the screen's last fade left, as the
+        // cartridge's map station's does.
+        if (_askedBy == PauseAsker.Player)
+        {
+            int wait = _data.Get("fade").Int("wait");
+            Session.Darkness.SetPace(wait, wait);
+        }
+
         _phase = Phase.Darkening;
     }
 
@@ -187,12 +197,14 @@ public partial class PauseScreen : GameMode
                 // through the refill that takes the update from the pause, or the door or the time up it is handed to.
                 GameMode? next = _playing.PlayBeneath(input, BeneathThePause);
                 bool black = StepFade(darker: true);
+                if (next is MessageBoxMode message)
+                    return Beneath(message, black);
                 if (SavedBeneath && next is null)
                     return _playing;
                 if (black)
                     Session.Darkness.SetPace(0, 0);
                 if (next is not null)
-                    return next;
+                    return black ? AfterDarkening(next) : next;
                 if (black)
                     _phase = Phase.Preparing;
                 return this;
@@ -200,6 +212,7 @@ public partial class PauseScreen : GameMode
 
             case Phase.Preparing:
                 // As in the old game, the liquid and the statues still move before this update's random number is drawn.
+                Session.Player.NoteHeld(input);
                 _playing.Room.OpenUpdate(movesLiquid: true, opensProjectiles: false);
                 Session.Sounds.StopAll();
                 Prepare();
@@ -209,6 +222,8 @@ public partial class PauseScreen : GameMode
 
             case Phase.FadingIn:
                 // Each update of the old pause screen, and the one that restores play, draws a random number first.
+                // On each of them, from its preparing on, what is held is noted for Samus, who plays none of them.
+                Session.Player.NoteHeld(input);
                 Session.OpenUpdate();
                 StepAnimations(inUse: false);
                 if (StepFade(darker: false))
@@ -216,7 +231,12 @@ public partial class PauseScreen : GameMode
                 return this;
 
             case Phase.InUse:
+                Session.Player.NoteHeld(input);
                 Session.OpenUpdate();
+
+                // The Godot game's own: item select opens the tester's menu, laid over the screen as it stands.
+                if (_turn == PageTurn.None && input.WasPressed(Actions.ItemSelect))
+                    return new Assists.DebugMenuMode(this);
                 if (StepInUse(input))
                 {
                     BeginFade(dark: 0);
@@ -226,6 +246,7 @@ public partial class PauseScreen : GameMode
                 return this;
 
             case Phase.FadingOut:
+                Session.Player.NoteHeld(input);
                 Session.OpenUpdate();
                 StepAnimations(inUse: false);
                 if (StepFade(darker: true))
@@ -233,6 +254,7 @@ public partial class PauseScreen : GameMode
                 return this;
 
             case Phase.Restoring:
+                Session.Player.NoteHeld(input);
                 Session.OpenUpdate();
                 Restore();
 
@@ -248,16 +270,132 @@ public partial class PauseScreen : GameMode
                 // The brightening takes its step too, whatever the update of play began.
                 GameMode? next = _playing.PlayBeneath(input, BeneathThePause);
                 bool lit = StepFade(darker: false);
+                if (next is MessageBoxMode message)
+                    return Beneath(message, lit);
                 if (lit)
+                {
                     Session.Darkness.SetPace(0, 0);
+                    return AfterBrightening(next);
+                }
+
                 if (next is not null)
                     return next;
-                return lit || SavedBeneath ? _playing : this;
+                return SavedBeneath ? _playing : this;
             }
 
             default:
                 throw new InvalidOperationException($"The pause is doing {_phase}, which is nothing it can do.");
         }
+    }
+
+    /// <summary>
+    /// Back from the tester's menu, the map shows what it is now set to show, and the equipment page what she now
+    /// has, the selector where it lies as the page is come to.
+    /// </summary>
+    protected internal override void Resume()
+    {
+        _map?.Reveal(Assists.TesterAssists.Of(Session).Now(Session).MapReveal);
+        if (_phase == Phase.InUse && !_showsMap)
+        {
+            ChooseFirst();
+            ShowEquipment();
+        }
+    }
+
+    /// <summary>Whether the fade a message was opened beneath has run to its end.</summary>
+    private bool _fadeDone;
+
+    /// <summary>
+    /// A message that play opened beneath the pause's darkening or brightening is laid over the pause, not over play:
+    /// the fade goes on by a step on each of the message's updates, as the cartridge's does with the box open, and the
+    /// message hands back to the pause, which goes on from where its fade then stands.
+    /// </summary>
+    private GameMode Beneath(MessageBoxMode message, bool fadeDone)
+    {
+        message.HandBackTo(this);
+        _fadeDone = fadeDone;
+        if (fadeDone)
+            Session.Darkness.SetPace(0, 0);
+        return message;
+    }
+
+    /// <summary>The fade goes on beneath a message, a step on each of its updates, until it is done.</summary>
+    public override void StepCovered()
+    {
+        if (_phase is not (Phase.Darkening or Phase.Brightening) || _fadeDone)
+            return;
+        _fadeDone = StepFade(darker: _phase == Phase.Darkening);
+        if (_fadeDone)
+            Session.Darkness.SetPace(0, 0);
+    }
+
+    /// <summary>What goes on of play beneath a message laid over the pause is play's to play.</summary>
+    public override void StepBeneath() => _playing.StepBeneath();
+
+    /// <summary>
+    /// A message laid over the pause's fade hands back: play finishes what its update had left, or opens its next
+    /// message, and the pause goes on as its fade's own update does once play has been played, by how far the fade
+    /// has got beneath the message.
+    /// </summary>
+    public override GameMode TakeBack(GameInput input)
+    {
+        if (_phase is not (Phase.Darkening or Phase.Brightening))
+            return this;
+        GameMode back = _playing.TakeBack(input);
+        if (back is MessageBoxMode message)
+        {
+            message.HandBackTo(this);
+            return message;
+        }
+
+        GameMode? next = ReferenceEquals(back, _playing) ? null : back;
+        if (_phase == Phase.Darkening)
+        {
+            if (SavedBeneath && next is null)
+                return _playing;
+            if (next is not null)
+                return _fadeDone ? AfterDarkening(next) : next;
+            if (_fadeDone)
+                _phase = Phase.Preparing;
+            return this;
+        }
+
+        if (_fadeDone)
+            return AfterBrightening(next);
+        if (next is not null)
+            return next;
+        return SavedBeneath ? _playing : this;
+    }
+
+    /// <summary>
+    /// What play began on the update the darkening went black goes on from the black screen, as on the cartridge: a
+    /// time up at its fade to black, with no white-out, and a door at the step after its first, so an elevator's door
+    /// has no wait. Anything else is handed over as it is.
+    /// </summary>
+    private GameMode AfterDarkening(GameMode next)
+    {
+        if (next is TimeUpMode timeUp)
+            timeUp.BeginAtBlackOut();
+        else if (next is DoorTransitionMode)
+            ElevatorJourney.Of(Session).Disarm();
+        return next;
+    }
+
+    /// <summary>
+    /// On the update the brightening is done play is its own again over whatever that update began, as on the
+    /// cartridge: a door entered stays entered and is gone through at the end of the next update, and a time up is
+    /// asked for again on the next update only on Zebes, as the escape does there. Anything else is handed over.
+    /// </summary>
+    private GameMode AfterBrightening(GameMode? next)
+    {
+        if (next is DoorTransitionMode or TimeUpMode)
+        {
+            // The mode play made has not taken control, and play names what it stood for again.
+            next.Free();
+            return _playing;
+        }
+
+        return next ?? _playing;
     }
 
     /// <summary>Sets the screen so dark, with the wait before the first step of the fade from there.</summary>
@@ -295,6 +433,7 @@ public partial class PauseScreen : GameMode
                 room.MapCell.X + Samus.Position.X.Whole / room.MapCellSize.X,
                 room.MapCell.Y + Samus.Position.Y.Whole / room.MapCellSize.Y) * map.Int("cell");
             _map = ScrollingMap.Of(map, area, Session.Progress, Session.Content, plane, plane, _here);
+            _map.Reveal(Assists.TesterAssists.Of(Session).Now(Session).MapReveal);
             _layer.AddChild(_map);
         }
 
@@ -341,8 +480,12 @@ public partial class PauseScreen : GameMode
         // What the pages switched on or off is put right about her before play shows again.
         (Session.Player as global::Game.Samus)?.ReconcileAfterPause();
 
-        // The pause is over: a station that held her through it lets her go.
+        // The pause is over: a station that held her through it lets her go. So does any other that has hold of her,
+        // as the cartridge's unpause lets go of whoever a station holds, whatever paused the game: the station's work
+        // goes on without her.
         Session.EndPause();
+        if (Session.Player.State is UsingStationState)
+            Session.Player.Release();
         if (_playing.Hud is { } hud)
             hud.Layer = _hudLayer;
         CanvasLayer layer = _layer ?? throw NotShown();
@@ -371,7 +514,7 @@ public partial class PauseScreen : GameMode
             return false;
         if (_showsMap)
         {
-            if (_repeating.Contains(Actions.AngleUp))
+            if (_repeating.Contains(OnButton(Controls.R)))
                 BeginPageTurn(Lit.OnEquipmentPage);
             bool leaving = Leaves();
             if (Map().StepScroll(input))
@@ -381,7 +524,7 @@ public partial class PauseScreen : GameMode
         }
 
         StepEquipment(input);
-        if (_repeating.Contains(Actions.AngleDown) && _map is not null)
+        if (_repeating.Contains(OnButton(Controls.L)) && _map is not null)
             BeginPageTurn(Lit.OnMapPage);
         return Leaves();
     }
@@ -391,6 +534,13 @@ public partial class PauseScreen : GameMode
     /// what is held so has stayed the same for more updates than the delay, and on every update after until it changes.
     /// </summary>
     private void StepHeldRepeat(GameInput input) => Session.Service<PauseHeldButtons>().Take(input, Data().Int("held_repeat_delay"));
+
+    /// <summary>
+    /// The action of play on one of the cartridge's buttons. The pages are turned by its own L and R, whatever the player
+    /// has put on them, as the cartridge reads those buttons themselves: each carries one action of play, held while it
+    /// is held.
+    /// </summary>
+    private GameAction OnButton(string control) => Actions.Play.Single(action => Session.Options.ControlOf(action.Name) == control);
 
     /// <summary>Whether pause, held long enough, leaves the screen; the buttons then show only the way out lit.</summary>
     private bool Leaves()

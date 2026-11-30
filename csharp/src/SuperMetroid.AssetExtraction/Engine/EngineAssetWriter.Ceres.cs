@@ -8,6 +8,7 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -57,6 +58,52 @@ public sealed partial class EngineAssetWriter
     }
 
     /// <summary>
+    /// Writes what each of Ridley's wing pictures leaves behind as his getaway draws it, in the order the getaway shows
+    /// them (raised, then lowered): the lengths of the pictures of Samus's stride at the pace the cartridge never
+    /// wrote, which it reads from where the getaway lays the wings out.
+    /// </summary>
+    private void WriteCeresGetawayWings()
+    {
+        InstalledScreenContent screens = _installation.LoadMaps();
+        var strideUpdates = new JsonArray();
+        foreach (CeresGetawayWingBeat beat in new[] { CeresGetawayWingBeat.Raised, CeresGetawayWingBeat.Lowered })
+            strideUpdates.Add(new JsonArray([.. screens.CeresRidleyGetawayBoostDelays.LeftBy(beat).Select(updates => (JsonNode)updates)]));
+        _tree.WriteData("objects/ceres_getaway_wings.json", new JsonObject { ["stride_updates"] = strideUpdates });
+    }
+
+    /// <summary>
+    /// The steps of the elevator room's glow, which its blocked door cycles, in order: each the colours the step shows
+    /// changed on the room's own pictures, place by place. The old game lays each step's shade over the room's
+    /// pictures: its blocks and its turning floor with what is shown on it, the sheets that have the glow.
+    /// </summary>
+    /// <exception cref="InvalidDataException">No room places the elevator door over the elevator's turning floor.</exception>
+    private JsonArray CeresElevatorRoomGlow()
+    {
+        var places = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach ((RoomDefinition _, RoomStateSettings state) in EngineLayouts.States())
+        {
+            if (state.TurningFloor != RoomTurningFloor.ElevatorShaft ||
+                !state.EnemyPopulation.Placements.ToArray().Any(placed => placed.DefinitionId == EnemyDefinitionId.CeresElevatorDoor))
+            {
+                continue;
+            }
+
+            string set = GraphicsFolder(state), floorSheet = RoomFloorSheet.NameOf(RoomTilesets.Get(state.GraphicsSet));
+            places[$"tiles/{set}"] = state.GraphicsSet.ToString();
+            places[$"backdrops/{set}/ceres_elevator_shaft.png"] = floorSheet;
+            foreach (CeresFloorActorPicture picture in Enum.GetValues<CeresFloorActorPicture>())
+                places[CeresFloorPicture(set, picture)] = floorSheet;
+        }
+
+        if (places.Count == 0)
+            throw new InvalidDataException("No room places the elevator door over the elevator's turning floor.");
+        var steps = new JsonArray();
+        for (int step = 0; step < CeresDoorShades.ElevatorRoomGlowSteps; step++)
+            steps.Add(ShadeChange(CeresDoorShades.ElevatorRoomGlow(step).Key, places));
+        return steps;
+    }
+
+    /// <summary>
     /// Writes the looks of what sets Samus down in the station: the pad under her feet, which flickers, and the
     /// platform she is lowered to.
     /// </summary>
@@ -95,7 +142,9 @@ public sealed partial class EngineAssetWriter
             _tree.WriteData(file, new JsonObject
             {
                 ["damage"] = old.Damage,
-                ["speed"] = EngineNames.Number(CeresFallingDebrisDefinitions.StartingFallSpeed),
+                // The old piece gains speed before it first moves; the Godot one after. So it is launched with the
+                // first gain already in its speed.
+                ["speed"] = EngineNames.Number(CeresFallingDebrisDefinitions.StartingFallSpeed + CeresFallingDebrisDefinitions.FallAcceleration),
                 ["projectile"] = new JsonObject
                 {
                     ["width"] = old.Radius.X * 2,
@@ -103,11 +152,18 @@ public sealed partial class EngineAssetWriter
                     ["meeting_target"] = old.Properties.HasFlag(EnemyProjectilePropertyFlags.PersistsOnContact) ? "passes_through_and_rehits" : "ends",
                     ["met_by_shot"] = "ignored",
                     ["view_margin"] = -1,
+                    ["standing"] = EngineEnemy.StandingOf(old),
+
+                    // A piece starts with its top in the hall's ceiling. It meets the room's blocks as the cartridge's
+                    // enemy shots do: by the side it leads with, where each move ends.
+                    ["terrain_by"] = "leading_side",
                     ["motion"] = "falling",
                     ["acceleration"] = EngineNames.Number(CeresFallingDebrisDefinitions.FallAcceleration),
                     ["picture"] = pictures.Of(frame),
                     ["picture_offset"] = new JsonObject { ["x"] = pictures.OffsetX, ["y"] = pictures.OffsetY },
                     ["ending_effect"] = DustFile(DustExplosionAnimation.SmallDustCloud),
+                    // The old piece is deleted and its dust is then one more of the things the enemies launch.
+                    ["ending_effect_holds_place"] = true,
                     ["ending_sound"] = EngineNames.Sound(EnemySound.CeresTileFall),
                 },
             });

@@ -18,6 +18,8 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Runtime.Attract;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
@@ -55,7 +57,6 @@ public sealed partial class EngineAssetWriter
         WriteTypedWarnings();
         WriteTitle();
         WriteGameOver();
-        WriteMenuWords();
     }
 
     /// <summary>
@@ -130,7 +131,32 @@ public sealed partial class EngineAssetWriter
                 ["updates_per_letter"] = EscapeTypewriterDefinitions.CharacterDelayFrames + 1,
                 ["undelayed_letters"] = EscapeTypewriterDefinitions.UndelayedOpeningCharacters,
                 ["letters_per_sound"] = EscapeTypewriterDefinitions.GlyphClick.Period,
+                // The station's click is asked for at the low priority, the planet's at the usual one.
+                ["letter_sound"] = id == EscapeTypewriterMessageId.Ceres
+                    ? EngineNames.Sound(EscapeTypewriterDefinitions.CeresClick, SuperMetroid.Core.Compatibility.SoundRequestPriority.Low)
+                    : EngineNames.Sound(EscapeTypewriterDefinitions.ZebesClick, SuperMetroid.Core.Compatibility.SoundRequestPriority.Normal),
             };
+            if (id == EscapeTypewriterMessageId.Zebes)
+            {
+                // The planet's second wording is one picture, put up where the old game pins it once the warning has
+                // been typing as long as Mother Brain's wait before it.
+                string frame = SuperMetroid.Core.Enemies.Artwork.EnemySheetDefinitions.ProjectileFrameName(
+                    SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId.MotherBrainEscapeSubtitle);
+                EngineSheetPictures subtitle = _sheets.CutSpawned(_tree, $"{folder}/{name}_subtitle", EngineSheets.SharedSpawner, [frame]);
+                JsonObject at = At(
+                    SuperMetroid.Core.Bosses.MotherBrain.MotherBrainDeathDefinitions.SubtitleX + subtitle.OffsetX,
+                    SuperMetroid.Core.Bosses.MotherBrain.MotherBrainDeathDefinitions.SubtitleY + subtitle.OffsetY);
+                at["picture"] = subtitle.Of(frame);
+                layout["second_wordings"] = new JsonObject
+                {
+                    ["zebes_time_bomb_subtitle"] = new JsonObject
+                    {
+                        ["languages"] = new JsonArray(Languages[1]), ["pictures"] = new JsonArray(at),
+                        ["shown_after"] = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainLateFightDefinitions.EscapeTextDelayUpdates,
+                    },
+                };
+            }
+
             if (id == EscapeTypewriterMessageId.Ceres)
             {
                 var lines = new JsonArray();
@@ -162,17 +188,17 @@ public sealed partial class EngineAssetWriter
         if (TitleSequenceDefinitions.Scenes.Rotation != RotationAngle.Zero)
             throw new InvalidDataException("The title's backdrop is turned, which the Godot title does not turn it.");
 
-        JsonObject Sprite(string frame, Offset16<ScreenPixels> origin, TitleSpriteColouring colouring, string name, params string[] over)
-        {
-            (int _, int _, int originX, int originY) = _sheets.SpriteSize(SpriteSheetId.Title, frame);
-            JsonObject at = At(origin.X - originX, origin.Y - originY);
-            at["picture"] = _sheets.WriteSprite(_tree, SpriteSheetId.Title, frame, $"{folder}/{name}.png", [TitleShades.Drawn(colouring).Key, .. over]);
-            return at;
-        }
-
+        // The sets the title goes through, and those that follow them once the game has been completed: the old
+        // playlist of a completed game is the ordinary one with more sets after it.
+        IReadOnlyList<AttractDemoSet> ordinary = StockAttractDemoScenes.Playlist(completionSetUnlocked: false);
+        IReadOnlyList<AttractDemoSet> completed = StockAttractDemoScenes.Playlist(completionSetUnlocked: true);
+        if (completed.Count < ordinary.Count || !ordinary.SequenceEqual(completed.Take(ordinary.Count)))
+            throw new InvalidDataException("The demos of a completed game are not the ordinary ones with more after them.");
         var sets = new JsonArray();
-        foreach (AttractDemoSet set in StockAttractDemoScenes.Playlist(completionSetUnlocked: false))
+        var completedSets = new JsonArray();
+        for (int index = 0; index < completed.Count; index++)
         {
+            AttractDemoSet set = completed[index];
             var files = new JsonArray();
             for (int scene = 0; scene < set.Scenes.Count; scene++)
             {
@@ -181,7 +207,7 @@ public sealed partial class EngineAssetWriter
                 files.Add(file);
             }
 
-            sets.Add(files);
+            (index < ordinary.Count ? sets : completedSets).Add(files);
         }
 
         // The title's backdrop comes to rest at its own size.
@@ -193,17 +219,13 @@ public sealed partial class EngineAssetWriter
             ["floor_per_pixel"] = 1,
             ["floor_centre"] = At(TitleSequenceDefinitions.Scenes.FloorCentre.X, TitleSequenceDefinitions.Scenes.FloorCentre.Y),
             ["floor_scroll"] = At(resting.Position.X, resting.Position.Y),
-            // The copyright is never at rest in its drawn colours alone: come to rest by itself it keeps its fade's last
-            // look, which lies over the restored colours, and rebuilt it shows the restored colours.
-            ["pictures"] = new JsonArray(
-                Sprite("Title.SuperMetroidLogo", TitleSequenceDefinitions.Sprites.LogoOrigin, TitleSequenceDefinitions.Sprites.LogoColouring, "logo")),
-            // The copyright with its colours as the old game restores them once a skip has rebuilt the title.
-            ["restored_copyright"] = Sprite("Title.NintendoCopyright", TitleSequenceDefinitions.Sprites.CopyrightOrigin,
-                TitleSequenceDefinitions.Sprites.CopyrightColouring, "copyright_restored", TitleShades.RestoredCopyright.Key),
+            // At rest the title and the copyright show the colours their fades end on (the opening's "logo" and
+            // "copyright"), which is how the old game restores them once a skip has rebuilt the title.
             ["opening"] = TitleOpening(folder),
             ["baby"] = TitleBaby(folder),
             ["demo_after_updates"] = TitleSequenceDefinitions.Timing.TitleScreenIdleTimeoutFrames,
             ["demo_sets"] = sets,
+            ["completed_demo_sets"] = completedSets,
         });
     }
 
@@ -222,12 +244,61 @@ public sealed partial class EngineAssetWriter
         };
         JsonObject start = At(scene.Samus.Position.X, scene.Samus.Position.Y);
         start["facing"] = pose is { } posedAs && posedAs.ToString().Contains("Left", StringComparison.Ordinal) ? "left" : "right";
+
+        // How she is staged: the place given is her middle in that body.
+        start["as"] = scene.Samus.Setup switch
+        {
+            AttractDemoSamusSetup.ForwardFacing => "facing_forward",
+            AttractDemoSamusSetup.Posed { Pose: SamusPoseId.FacingRightNormalPose or SamusPoseId.FacingLeftNormalPose } => "standing",
+            AttractDemoSamusSetup.Posed { Pose: SamusPoseId.MorphBallMovingLeftPose } => "rolling",
+            AttractDemoSamusSetup.Posed { Pose: SamusPoseId.FallingLeftPose } => "falling",
+            AttractDemoSamusSetup.Shinespark { Launch: var launch } when launch == SuperMetroid.Core.Samus.Abilities.ShinesparkLaunch.DiagonalRight => "shinespark_diagonal",
+            AttractDemoSamusSetup.Shinespark { Launch: var launch } when launch == SuperMetroid.Core.Samus.Abilities.ShinesparkLaunch.HorizontalLeft => "shinespark_across",
+            _ => throw new InvalidDataException($"A demo stages Samus as {scene.Samus.Setup}, which the Godot demo has no start for."),
+        };
         data["start"] = start;
+
+        // The demo says where the view is as it begins; it is not put about her.
+        data["view"] = At(scene.CameraPosition.X, scene.CameraPosition.Y);
         data["lasts_updates"] = scene.Duration;
 
-        // One demo plays in Kraid's room with Kraid already beaten.
-        if (scene.RoomSetup == AttractDemoRoomSetup.DefeatedKraid)
-            data["facts"] = new JsonArray(EngineSheets.FileName(nameof(SuperMetroid.Core.Progression.AreaBoss.Kraid)) + "_defeated");
+        // The demo's room is loaded through a door, whose setup may set screens of the room; a demo's room is entered
+        // by no door in the Godot game, so the demo says them itself.
+        var screens = new JsonArray();
+        void Sets(Position16<RoomScreens> screen, RoomScrollState state)
+        {
+            JsonObject set = At(screen.X, screen.Y);
+            set["scroll"] = ScrollStateName(state);
+            screens.Add(set);
+        }
+
+        if (!ReferenceEquals(scene.Door.Setup.RoomEvent, DoorRoomEvent.None))
+            throw new InvalidDataException($"The door a demo's room {scene.Room.Name} is loaded through sets off an event, which the Godot demo has nothing for.");
+        foreach (ScreenScrollChange change in scene.Door.Setup.ScreenChanges)
+            Sets(change.Screen, change.State);
+
+        // What a demo does to its room. One plays in the statues' hall with Kraid beaten: the old game counts him beaten
+        // once the room is built, and nothing of the Godot hall is built by that fact, so it is so before the room is
+        // entered. One closes a screen of its room to the view, and one has Kraid wait less before he rises.
+        switch (scene.RoomSetup)
+        {
+            case null:
+                break;
+            case AttractDemoRoomSetup.DefeatedKraid:
+                data["facts"] = new JsonArray(EngineSheets.FileName(nameof(SuperMetroid.Core.Progression.AreaBoss.Kraid)) + "_defeated");
+                break;
+            case AttractDemoRoomSetup.ChargeBeamScroll:
+                Sets(AttractDemoDefinitions.ChargeBeamClosedScreen, RoomScrollState.Closed);
+                break;
+            case AttractDemoRoomSetup.KraidTimer:
+                data["kraid_waits_updates"] = AttractDemoDefinitions.KraidPhaseWaitUpdates;
+                break;
+            default:
+                throw new InvalidDataException($"A demo sets its room up by {scene.RoomSetup}, which the Godot demo has nothing for.");
+        }
+
+        if (screens.Count > 0)
+            data["screens"] = screens;
 
         var equipment = new JsonArray();
         var off = new JsonArray();
@@ -322,22 +393,4 @@ public sealed partial class EngineAssetWriter
         });
     }
 
-    /// <summary>
-    /// The words of the Godot game's own list of buttons. The old game's page of buttons is pictures of the old
-    /// controller's buttons; the Godot game binds its actions to whatever buttons there are, and lists each action
-    /// with its button in the game's font. These are those lines, in the old page's own terms where it has them.
-    /// </summary>
-    private void WriteMenuWords()
-    {
-        Words("options_press_a_button", "PRESS A BUTTON");
-        Words("options_exit", "EXIT");
-        (string Action, string Shown)[] actions =
-        [
-            ("left", "LEFT"), ("right", "RIGHT"), ("up", "UP"), ("down", "DOWN"), ("jump", "JUMP"), ("attack", "SHOT"), ("pause", "START"),
-            ("confirm", "CONFIRM"), ("cancel", "CANCEL"), ("run", "DASH"), ("item_select", "ITEM SELECT"), ("item_cancel", "ITEM CANCEL"),
-            ("angle_up", "ANGLE UP"), ("angle_down", "ANGLE DOWN"),
-        ];
-        foreach ((string action, string shown) in actions)
-            Words("options_action_" + action, shown + "   {button}");
-    }
 }

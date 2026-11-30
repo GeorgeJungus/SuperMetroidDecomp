@@ -8,7 +8,10 @@ namespace Game.Enemies;
 
 /// <summary>
 /// A claw thrown by a ninja Space Pirate: it flies out, slowing to a stop, and comes back the way it went, gathering
-/// speed, sinking a pixel each update all the while. Its settings let it through terrain and end it out of view.
+/// speed, sinking a pixel each update all the while. Its settings let it through terrain. Its flight begins with the
+/// move after the cue "throw" of its timeline, which comes once it has moved; and it is gone once a move of its flight
+/// leaves it outside the enemies' view, which only its flight asks, so one thrown from outside the view lasts the turn
+/// after it is thrown.
 /// </summary>
 public partial class PirateClaw : Projectile, IHasValues
 {
@@ -31,6 +34,9 @@ public partial class PirateClaw : Projectile, IHasValues
     private Pixels _speed;
     private bool _comingBack;
 
+    /// <summary>Whether its timeline has thrown it: it flies from its next move.</summary>
+    private bool _flying;
+
     /// <inheritdoc/>
     public void ReadValues(DataNode data)
     {
@@ -50,8 +56,18 @@ public partial class PirateClaw : Projectile, IHasValues
     }
 
     /// <inheritdoc/>
+    protected override void OnCue(Room room, string cue)
+    {
+        if (cue == "throw")
+            _flying = true;
+    }
+
+    /// <inheritdoc/>
     protected override void BeforeTravel(Room room)
     {
+        if (!_flying)
+            return;
+
         int pixels = _comingBack ? -_speed.Whole : _speed.Whole;
         Pixels change = Pixels.FromNumber(SpeedChange);
         if (_comingBack)
@@ -72,5 +88,7 @@ public partial class PirateClaw : Projectile, IHasValues
         }
 
         Position += PixelOffset.FromWhole(_thrown == Facing.Left ? -pixels : pixels, Sink);
+        if (!Compatibility.EnemyView.ContainsBeforeFarEdges(room, Position.X.Whole, Position.Y.Whole))
+            Leave(room);
     }
 }

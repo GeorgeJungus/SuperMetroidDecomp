@@ -21,7 +21,9 @@ namespace Game.Enemies;
 /// As well as what both fights share it plays "death_roar_left" and "death_roar_right". Its data lists
 /// "arena_colours", the changes of colours of the room's own pictures: "hidden", shown from the moment it is set up,
 /// and the steps of the "reveal", the first shown on the first update of its roar's hold and each for
-/// "arena_reveal_step_updates"; the last stays. It lists
+/// "arena_reveal_step_updates"; the last stays. Its "liquid" says where the room's liquid heads as the room comes out
+/// of the dark ("rise") and as its death roar ends ("drain"): each a "height" in pixels down from the room's top, a
+/// "speed" in pixels an update and a "delay" in updates. It lists
 /// "health_bands", lowest first, each for health "below" a number, with how hard it flies when it hovers
 /// ("hover_divisor") and lunges ("grab_divisor"), the "colours" of its pictures once it has shown itself, and its
 /// four "pogo" launches, each with its speed "across" and "up" and the speed it gains each update rising ("rise_gain") and falling
@@ -50,6 +52,12 @@ public partial class Ridley
 
     /// <summary>The name the arena's colours are changed under.</summary>
     private const string ArenaColours = "RidleyArena";
+
+    /// <summary>
+    /// Where the room's liquid heads as the room comes out of the dark, and as his death roar ends: the height, in
+    /// pixels down from the room's top, how far it moves an update, and how many updates it waits first.
+    /// </summary>
+    private (int Height, double Speed, int Delay) _liquidRise, _liquidDrain;
 
     /// <summary>The arena's own pictures hidden in black, and each step of their coming out of the dark.</summary>
     private ColourChange _arenaHidden = ColourChange.None;
@@ -86,6 +94,22 @@ public partial class Ridley
     /// <summary>How many things it drops when it is gone.</summary>
     [Export, DataValue("death_drops")]
     public int DeathDrops { get; set; } = 16;
+
+    /// <summary>How far left of the view's corner the window in which it meets Samus begins, in pixels.</summary>
+    [Export, DataValue("touch_margin_across")]
+    public int TouchMarginAcross { get; set; } = 32;
+
+    /// <summary>How far above the view's corner that window begins, in pixels.</summary>
+    [Export, DataValue("touch_margin_down")]
+    public int TouchMarginDown { get; set; } = 32;
+
+    /// <summary>How wide that window is, in pixels.</summary>
+    [Export, DataValue("touch_window_width")]
+    public int TouchWindowWidth { get; set; } = 320;
+
+    /// <summary>How tall that window is, in pixels.</summary>
+    [Export, DataValue("touch_window_height")]
+    public int TouchWindowHeight { get; set; } = 288;
 
     private enum Phase
     {
@@ -142,7 +166,7 @@ public partial class Ridley
     private readonly List<Band> _bands = [];
     private readonly List<PixelOffset> _deathExplosions = [];
     private readonly List<Piece> _breakup = [];
-    private readonly List<(Effect Sprite, PixelVelocity Speed, int Left)> _pieces = [];
+    private readonly List<(Effect Sprite, PixelVelocity Speed, int Left, int Moved)> _pieces = [];
     private Phase _phase;
     private Mode _mode;
     private Band _band = null!;
@@ -170,6 +194,8 @@ public partial class Ridley
     {
         DataNode arena = data.Get("arena_colours");
         _arenaHidden = ColourChange.Read(arena.Get("hidden"));
+        static (int, double, int) Motion(DataNode motion) => (motion.Int("height"), motion.Distance("speed").ToNumber(), motion.Int("delay"));
+        (_liquidRise, _liquidDrain) = (Motion(data.Get("liquid").Get("rise")), Motion(data.Get("liquid").Get("drain")));
         _arenaReveal.Clear();
         _arenaReveal.AddRange(arena.List("reveal").Select(ColourChange.Read));
         _bands.Clear();
@@ -197,9 +223,24 @@ public partial class Ridley
         _dropDown = Field(scatter.Get("down"));
     }
 
+    /// <summary>How many of the map's rows his arena takes, from his room's own cell down: the cartridge marks them explored as he begins.</summary>
+    private const int ArenaMapRows = 2;
+
     /// <summary>Sets it up for its fight in Norfair.</summary>
     private void EnterNorfair()
     {
+        // His arena is marked explored as he begins, since the map explores nothing while he is there.
+        for (int row = 0; row < ArenaMapRows; row++)
+        {
+            Room.Session.Progress.MarkExplored(Room.Area, Room.MapCell.X, Room.MapCell.Y + row);
+            Compatibility.KeptExploredMaps.Of(Room.Session).MarkLive(Room.MapCell.X, Room.MapCell.Y + row);
+        }
+        // In Norfair it stands behind Samus, where its data has it in front of her as aboard Ceres. The cartridge
+        // draws it in front of the room's tiles as well, which one order of drawing cannot show together with its
+        // standing behind her: here it is drawn among the room's things, behind her.
+        InFrontOfTiles = false;
+        Standing = Standing.Behind;
+
         // The capsule is only in its claws aboard Ceres.
         GetNodeOrNull<Engine.Actors.Components.ActorVisual>("Baby")?.SetShown(false);
         Position = PixelPosition.FromWhole(96, 394);
@@ -223,19 +264,22 @@ public partial class Ridley
             Room.Recolour(ArenaColours, _arenaReveal[held / ArenaRevealStepUpdates]);
         if (--_revealLeft > 0)
             return false;
-        // The lava rises as the room comes out of the dark.
-        Room.Liquid?.Triggered("rise");
+        // The room's liquid rises as the room comes out of the dark.
+        Room.Liquid?.HeadFor(_liquidRise.Height, _liquidRise.Speed, _liquidRise.Delay);
         return true;
     }
 
-    /// <summary>One update of it in Norfair.</summary>
-    private void BehaveInNorfair()
+    /// <summary>One update of it in Norfair; <paramref name="hurt"/> says its hurt holds, which is not as long as its flash.</summary>
+    private void BehaveInNorfair(bool hurt)
     {
         Player samus = Room.Player;
-        bool hurt = IsFlashing;
         // Hurt, it acts only every other update, and loses its grip on how it carries Samus.
         bool acts = !hurt || Updates % 2 == 0;
         _hurtLag = hurt ? Math.Min(8, _hurtLag + 1) : Math.Max(0, _hurtLag - 4);
+
+        // Its pieces move before it acts, so those it breaks into this update first move on the next, as the
+        // cartridge's enemies made in a turn first take theirs on the next update.
+        StepPieces();
         if (acts)
         {
             UpdateIntangibility();
@@ -257,7 +301,6 @@ public partial class Ridley
 
         if (_holdsSamus && (!hurt || _hurtLag >= 8))
             CarrySamus(samus);
-        StepPieces();
         _band = _bands.First(band => Health.Current < band.Below);
     }
 
@@ -267,13 +310,25 @@ public partial class Ridley
     private Projectile? PowerBomb() => Room.Projectiles.FirstOrDefault(shot =>
         shot.Side == HitSide.Player && !shot.HasEnded && shot.Hit.Carries(new HitKind(HitKinds.PowerBomb)));
 
-    /// <summary>Out of the view it cannot touch or be touched.</summary>
+    /// <summary>Out of the window in which it meets Samus it cannot touch or be touched.</summary>
     private void UpdateIntangibility()
     {
         if (_mode == Mode.Dying)
             return;
         if (_mode != Mode.NotFighting)
-            IsIntangible = !IsInView(64);
+            IsIntangible = !IsInTouchWindow();
+    }
+
+    /// <summary>
+    /// Whether it lies in the window in which it meets Samus: from its margins left of and above the view's corner, as
+    /// wide and as tall as the window, the far edges outside, and nothing above or left of the room.
+    /// </summary>
+    private bool IsInTouchWindow()
+    {
+        Camera camera = Room.Session.Camera;
+        int x = Position.X.Whole, y = Position.Y.Whole;
+        int across = x + TouchMarginAcross - camera.Left, down = y + TouchMarginDown - camera.Top;
+        return x >= 0 && y >= 0 && across >= 0 && down >= 0 && across < TouchWindowWidth && down < TouchWindowHeight;
     }
 
     /// <summary>One update of its fight.</summary>
@@ -415,9 +470,9 @@ public partial class Ridley
                 if (!TailTouchesTerrain())
                     break;
                 if (DustEffect.Length > 0)
-                    LeaveEffect(DustEffect, Tail.Tip.Position + PixelOffset.FromWhole(0, 12));
+                    LeaveHoldingPlace(DustEffect, Tail.Tip.Position + PixelOffset.FromWhole(0, 12));
                 Sound(BounceSound);
-                Room.Shake(2, 4, ShakeWay.Down);
+                Room.Shake(2, 4, ShakeWay.Down, ShakeReach.TilesAndBackdrops);
                 ChoosePogoWay(samus);
                 LaunchPogo();
                 foreach (RidleyTail.Link link in Tail.Links)
@@ -527,7 +582,7 @@ public partial class Ridley
                 if (--_timer > 0)
                     break;
                 Velocity = PixelVelocity.Zero;
-                Room.Liquid?.Triggered("fall");
+                Room.Liquid?.HeadFor(_liquidDrain.Height, _liquidDrain.Speed, _liquidDrain.Delay);
                 (_explosionWait, _nextExplosion) = (1, 0);
                 (_phase, _timer) = (Phase.DeathExplosions, 161);
                 goto case Phase.DeathExplosions;
@@ -629,7 +684,14 @@ public partial class Ridley
         return true;
     }
 
-    /// <summary>Turns about, if it has its back to the middle of the room.</summary>
+    /// <summary>How many updates the picture he shows is held before his turn's own pictures begin.</summary>
+    private const int TurnHeldUpdates = 1;
+
+    /// <summary>
+    /// Turns about, if it has its back to the middle of the room. The turn's pictures, and his facing out of the
+    /// screen with them, begin an update later than any other of his timelines would: the cartridge starts the turn
+    /// after two updates where it starts the rest after one, the picture he shows held meanwhile.
+    /// </summary>
     private void TurnToFaceRoom()
     {
         if (IsTurning)
@@ -637,7 +699,7 @@ public partial class Ridley
         bool rightHalf = Position.X.Whole >= 128;
         if (Facing == Facing.Left ? rightHalf : !rightHalf)
             return;
-        Play(Facing == Facing.Left ? "turn_left_to_right" : "turn_right_to_left", restart: true);
+        PlayAfterHolding(Facing == Facing.Left ? "turn_left_to_right" : "turn_right_to_left", TurnHeldUpdates);
     }
 
     /// <summary>Begins its bouncing on its tail.</summary>
@@ -709,14 +771,17 @@ public partial class Ridley
             restsFalling = !Velocity.Y.IsNegative;
             if (restsFalling && doing == RidleyTail.Doing.ReadyingStab)
             {
+                // The readied stab is drawn out straight down, and only then is the tail set swinging again, from its
+                // base: at rest otherwise it stays at rest, which is what lets it be found resting while he falls.
                 foreach (RidleyTail.Link link in Tail.Links)
                 {
                     link.TargetDistance = Pixels.FromWhole(10);
                     link.Angle = 0;
                 }
+
+                Tail.Base.Activate();
             }
 
-            Tail.Base.Activate();
             (Tail.LeftwardTarget, Tail.RightwardTarget) = (null, null);
             Tail.SwingStep = 0;
         }
@@ -744,25 +809,42 @@ public partial class Ridley
 
     private bool Probe(PixelPosition at) => Room.Terrain.IsSolidIn(new PixelRect(at.X.Whole, at.Y.Whole, 1, 1), SlopeTreatment.Wall);
 
-    /// <summary>Whether Samus is doing anything it can take hold of her in: not spinning, grappling, or already knocked or held.</summary>
-    private static bool CanSeize(Player samus) => samus.State is not (SpinJumpingState or GrapplingState or DamageBoostState or GrabbedState);
+    /// <summary>
+    /// Whether Samus is doing anything it can take hold of her in: not spinning, on the grapple beam (swinging, held
+    /// in place by it or against a wall by it), damage boosting, or seized by Draygon.
+    /// </summary>
+    private static bool CanSeize(Player samus) =>
+        samus.State is not (SpinJumpingState or GrapplingState or GrappleLockedState or GrappleWallGrabState or DamageBoostState or GrabbedState);
+
+    /// <summary>
+    /// How far Samus is from its claws, by the whole pixels each is on: the cartridge measures between the two whole
+    /// places, and what part of a pixel either is at takes no part.
+    /// </summary>
+    private (int Across, int Down) FromClaws(Player samus)
+    {
+        PixelPosition claws = ClawPosition;
+        return (samus.Position.X.Whole - claws.X.Whole, samus.Position.Y.Whole - claws.Y.Whole);
+    }
 
     /// <summary>Whether its claws are within a reach of Samus's body.</summary>
     private bool ClawsReach(Player samus, int across, int down)
     {
-        PixelOffset fromClaw = samus.Position - ClawPosition;
+        (int x, int y) = FromClaws(samus);
         PixelRect body = samus.BodyRect;
-        return Math.Abs(fromClaw.X.Whole) < body.Width / 2 + across && Math.Abs(fromClaw.Y.Whole) < body.Height / 2 + down;
+        return Math.Abs(x) < body.Width / 2 + across && Math.Abs(y) < body.Height / 2 + down;
     }
 
     /// <summary>Takes hold of Samus. With its health gone that is the end of it; otherwise it carries her off.</summary>
     private void Seize(Player samus)
     {
-        PixelOffset fromClaw = samus.Position - ClawPosition;
-        _grabOffset = PixelOffset.FromWhole(fromClaw.X.Whole, fromClaw.Y.Whole);
+        (int x, int y) = FromClaws(samus);
+        _grabOffset = PixelOffset.FromWhole(x, y);
         _holdsSamus = true;
-        // She cannot move in its claws, but she can still aim and fire.
-        samus.ChangeState(new GrabbedState(0));
+        // In its claws she is held as she is: her pose and speed kept, neither moving, animating nor acting.
+        samus.HoldAsTheyAre();
+        // As on the cartridge, from the grab it passes through her shots until it next acts, so through those of its
+        // next turn, which are tried before it acts.
+        IsIntangible = true;
         if (Health.IsEmpty)
         {
             BeginDying();
@@ -790,11 +872,18 @@ public partial class Ridley
         _timer--;
     }
 
-    /// <summary>Keeps Samus in its claws, drawing her in to them a little each update.</summary>
+    /// <summary>
+    /// Keeps Samus in its claws, drawing her in to them a little each update. She is put on the whole pixel the claws'
+    /// whole place and her hold give, and keeps what part of a pixel she was at, as the cartridge sets only the whole
+    /// of her place.
+    /// </summary>
     private void CarrySamus(Player samus)
     {
         _grabOffset = PixelOffset.FromWhole(TowardNothing(_grabOffset.X.Whole), TowardNothing(_grabOffset.Y.Whole));
-        samus.Position = ClawPosition + _grabOffset;
+        PixelPosition claws = ClawPosition;
+        samus.Position = new PixelPosition(
+            samus.Position.X.WithWhole(claws.X.Whole + _grabOffset.X.Whole),
+            samus.Position.Y.WithWhole(claws.Y.Whole + _grabOffset.Y.Whole));
 
         static int TowardNothing(int offset) => offset > 0 ? Math.Max(0, offset - 4) : Math.Min(0, offset + 4);
     }
@@ -805,7 +894,7 @@ public partial class Ridley
         _holdsSamus = false;
         Tail.WhipOrdered = true;
         Tail.Action = RidleyTail.Doing.Neutral;
-        if (samus.State is GrabbedState)
+        if (samus.State is HeldState)
             samus.Release();
     }
 
@@ -871,42 +960,61 @@ public partial class Ridley
         PixelOffset at = _deathExplosions[_nextExplosion];
         _nextExplosion = (_nextExplosion + 1) % _deathExplosions.Count;
         if (ExplosionEffect.Length > 0)
-            LeaveEffect(ExplosionEffect, Position + at);
+            LeaveHoldingPlace(ExplosionEffect, Position + at);
         Sound(ExplosionSound);
     }
 
-    /// <summary>Breaks it into its pieces, each flung a little to one side.</summary>
+    /// <summary>
+    /// Leaves dust or a blast: on the cartridge each is one of the enemies' shots, which holds one of the room's places
+    /// while it plays and is not made with none free.
+    /// </summary>
+    private void LeaveHoldingPlace(string effect, PixelPosition at) =>
+        Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), at, holdsPlace: true));
+
+    /// <summary>
+    /// Breaks it into its pieces, each flung a little to one side. Caught turning to face out of the screen, it breaks
+    /// up as though it faced right, as on the cartridge.
+    /// </summary>
     private void BreakUp()
     {
+        bool right = Facing == Facing.Right || IsTurning;
         foreach (Piece piece in _breakup)
         {
+            // From the number drawn: none up to three sixteenths of a pixel from its fifth and sixth places, a whole
+            // pixel or none from its ninth, and left or right from its highest.
             RandomDraw draw = Random.Draw();
-            Pixels across = Pixels.FromNumber(draw.Part(0, 4) / 16.0 + draw.Part(8, 1));
+            Pixels across = Pixels.FromNumber(draw.Part(4, 2) / 16.0 + draw.Part(8, 1));
             PixelPosition at = piece.TailLink >= 0
                 ? Tail.Links[piece.TailLink].Position
-                : Position + PixelOffset.FromWhole(Facing == Facing.Right ? -piece.X : piece.X, piece.Y);
+                : Position + PixelOffset.FromWhole(right ? -piece.X : piece.X, piece.Y);
+            // A piece starts on the whole pixel it is made at.
             Effect sprite = LeaveEffect(
-                piece.Effect.Replace("{side}", Side, StringComparison.Ordinal)
+                piece.Effect.Replace("{side}", right ? "right" : "left", StringComparison.Ordinal)
                     .Replace("{tip}", TailTipPicture.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal),
-                at);
-            _pieces.Add((sprite, new PixelVelocity(draw.Part(15, 1) == 1 ? -across : across, Pixels.Zero), piece.Updates));
+                PixelPosition.FromWhole(at.X.Whole, at.Y.Whole));
+            // It is not seen until its first move, on the next update.
+            sprite.Visible = false;
+            _pieces.Add((sprite, new PixelVelocity(draw.Part(15, 1) == 1 ? -across : across, Pixels.Zero), piece.Updates, 0));
         }
     }
 
-    /// <summary>Moves its pieces: they slow across, fall, flicker, and each in its time goes off.</summary>
+    /// <summary>
+    /// Moves its pieces: they slow across, fall, show on their first move and every other one after, and each goes
+    /// off as it makes its last.
+    /// </summary>
     private void StepPieces()
     {
         Pixels drag = Pixels.FromNumber(0.015625);
         for (int index = _pieces.Count - 1; index >= 0; index--)
         {
-            (Effect sprite, PixelVelocity speed, int left) = _pieces[index];
+            (Effect sprite, PixelVelocity speed, int left, int moved) = _pieces[index];
+            sprite.Visible = moved % 2 == 0;
             Pixels across = speed.X.Abs() <= drag ? Pixels.Zero : speed.X.IsNegative ? speed.X + drag : speed.X - drag;
             speed = new PixelVelocity(across, speed.Y + drag);
             sprite.Position += speed.OverOneUpdate;
-            sprite.Visible = left % 2 == 0;
             if (--left > 0)
             {
-                _pieces[index] = (sprite, speed, left);
+                _pieces[index] = (sprite, speed, left, moved + 1);
                 continue;
             }
 

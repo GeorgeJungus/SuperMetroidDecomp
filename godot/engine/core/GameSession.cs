@@ -87,8 +87,15 @@ public sealed class GameSession
     /// <summary>The player's settings.</summary>
     public Options Options { get; }
 
-    /// <summary>The save slot this session's game is saved to, numbered from 1.</summary>
-    public int Slot { get; set; } = 1;
+    /// <summary>
+    /// The save slot this session's game is saved to, numbered from 1: the slot last chosen, which the saves keep
+    /// (<see cref="SaveFile.ChosenSlot"/>), so a game started again begins on the slot it was last played in.
+    /// </summary>
+    public int Slot
+    {
+        get => Saves.ChosenSlot;
+        set => Saves.ChosenSlot = value;
+    }
 
     /// <summary>The game's words in the language they were last asked for in.</summary>
     private GameText? _text;
@@ -128,6 +135,7 @@ public sealed class GameSession
     {
         Progress = new Progress();
         EnemyPasses = 0;
+        PlaceLeftovers = [];
         // A player left in a room went with the room; one that is in no room is done with here.
         if (_player is not null && GodotObject.IsInstanceValid(_player) && _player.GetParent() is null)
             _player.Free();
@@ -139,10 +147,31 @@ public sealed class GameSession
         // The screen is fully lit again, its fade at no pace, whatever the game before left it.
         Darkness.Restart(0, 0);
         _messages.Clear();
-        (_pauseRequested, _whenPauseOver) = (false, null);
+        (_pauseAskedBy, _whenPauseOver) = (null, null);
         SaveRequested = null;
         foreach (ISessionService service in Services)
             service.BeginAgain();
+    }
+
+    /// <summary>
+    /// Makes the player anew within the game being played: a new one as the game definition makes it, carrying only
+    /// what the one before carried (<see cref="Inventory.TakeAllOf"/>). Whatever else the one before was doing, held
+    /// or had left of a hurt goes with it, and what has happened in the game stays. For a game that sets its player
+    /// up afresh partway through, between rooms.
+    /// </summary>
+    public void RenewPlayer()
+    {
+        Player before = Player;
+        Player made = Definition.CreatePlayer();
+        made.Inventory.TakeAllOf(before.Inventory);
+
+        // As when the game begins again: a player left in a room goes with the room; one in no room is done with here.
+        if (before.GetParent() is null)
+            before.Free();
+        _player = made;
+
+        // The view's measure of how far the player last moved across starts again with the new player.
+        Camera.TakePlayerAsNew();
     }
 
     /// <summary>
@@ -187,9 +216,6 @@ public sealed class GameSession
     /// <summary>The player. One lasts the whole session, going from room to room.</summary>
     public Player Player => _player ??= Definition.CreatePlayer();
 
-    /// <summary>The node modes and rooms are shown under.</summary>
-    public Node Host => _host;
-
     /// <summary>The messages asked for and not yet shown, by name, in the order they were asked for.</summary>
     private readonly Queue<(string Message, string Fanfare, int HoldUpdates)> _messages = new();
 
@@ -211,19 +237,21 @@ public sealed class GameSession
     /// <summary>Takes the next message waiting to be shown, with its fanfare and how long it is held, or null when none is.</summary>
     public (string Message, string Fanfare, int HoldUpdates)? TakeMessage() => _messages.Count > 0 ? _messages.Dequeue() : null;
 
-    private bool _pauseRequested;
+    /// <summary>Who asked for the pause that waits to be taken; null when none was asked for.</summary>
+    private PauseAsker? _pauseAskedBy;
 
     /// <summary>What whoever asked for the pause left to be done as it ends; null for nothing.</summary>
     private Action? _whenPauseOver;
 
     /// <summary>
-    /// Asks for the game to be paused, on its pause screen, as soon as no message is waiting to be shown.
-    /// <paramref name="whenOver"/> is done as that pause ends, before play shows again: a station that holds the
-    /// player through the pause it asks for lets them go so.
+    /// Asks for the game to be paused, on its pause screen, as soon as no message is waiting to be shown, and says
+    /// who asks (<paramref name="by"/>), which the game's pause is told. <paramref name="whenOver"/> is done as that
+    /// pause ends, before play shows again: a station that holds the player through the pause it asks for lets them
+    /// go so.
     /// </summary>
-    public void RequestPause(Action? whenOver = null)
+    public void RequestPause(PauseAsker by, Action? whenOver = null)
     {
-        _pauseRequested = true;
+        _pauseAskedBy = by;
         _whenPauseOver = whenOver;
     }
 
@@ -238,12 +266,12 @@ public sealed class GameSession
         whenOver?.Invoke();
     }
 
-    /// <summary>Whether a pause was asked for; asking takes the request.</summary>
-    public bool TakePauseRequest()
+    /// <summary>Who asked for a pause, or null when none was asked for; asking takes the request.</summary>
+    public PauseAsker? TakePauseRequest()
     {
-        bool requested = _pauseRequested;
-        _pauseRequested = false;
-        return requested;
+        PauseAsker? by = _pauseAskedBy;
+        _pauseAskedBy = null;
+        return by;
     }
 
     /// <summary>The question asked and not yet shown, with who is to be given its answer.</summary>
@@ -303,6 +331,13 @@ public sealed class GameSession
     /// </summary>
     public long EnemyPasses { get; private set; }
 
+    /// <summary>
+    /// What the room last left had in each of its places for what the enemies launch and leave, for the next room's
+    /// first holder of each place to start from (<see cref="World.PlaceLeftover"/>): nothing, as a game begins. The
+    /// room being left gives it and the room entered takes it.
+    /// </summary>
+    internal IReadOnlyList<World.PlaceLeftover> PlaceLeftovers { get; set; } = [];
+
     /// <summary>Counts an enemies' pass that has just ended. The room does this.</summary>
     internal void CountEnemyPass() => EnemyPasses++;
 
@@ -342,6 +377,15 @@ public sealed class GameSession
                     done.Add(mode);
             }
 
+            // The player lasts the session. One standing in a room that goes with a mode done with is taken out of
+            // it first, as on leaving any room, to go on to whatever room comes next; a player the session has already
+            // replaced goes with its room.
+            if (_player is not null && GodotObject.IsInstanceValid(_player) && _player.GetParent() is Room left
+                && done.Any(mode => mode.IsAncestorOf(left)))
+            {
+                left.Teardown();
+            }
+
             foreach (GameMode mode in done)
             {
                 _host.RemoveChild(mode);
@@ -378,5 +422,8 @@ public sealed class GameSession
     {
         _host.AddChild(mode);
         mode.TakeControl(this);
+
+        // Said on the console, so that whoever plays can name where they were when they report something.
+        GD.Print($"[update {UpdateNumber}] in control: {mode.GetType().Name}");
     }
 }

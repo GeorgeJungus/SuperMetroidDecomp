@@ -35,7 +35,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/crab_hole.tscn"
 LeadsToExit = "ToWestSandHallTunnel"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -47,7 +46,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/west_sand_hall.tscn"
 LeadsToExit = "ToWestSandHallTunnel"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -60,14 +58,17 @@ StartsOn = 2
 PressesLeft = true
 PressesUp = false
 CrawlSpeed = 1.25
+Look = "main_street"
 
 [node name="BlueCap" parent="." instance=ExtResource("6")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToCrabHole"
 
 [node name="BlueCap2" parent="." instance=ExtResource("6")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToWestSandHall"
 
 [node name="Liquid" type="Node2D" parent="."]
 script = ExtResource("7")

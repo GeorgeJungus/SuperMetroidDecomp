@@ -49,11 +49,14 @@ public sealed partial class EngineAssetWriter
         foreach (KeyValuePair<CompassDirection, PhantoonPartSegment> gaze in PhantoonPatternDefinitions.EyeGazeAnimations)
             Part("eye_looking_" + EngineSheets.FileName(gaze.Key.ToString()), gaze.Value);
 
-        // Where it can be touched and shot: its body, its eye and its three tentacles, each from its place.
+        // Where it can be touched and shot: its body, its eye and its three tentacles, each from its place. The old
+        // probe meets a shot and Samus's touch on different edges of a box, a pixel apart, so each is written twice.
+        void Sized(string name, JsonObject rect) => phantoon.Collider(
+            name, rect["left"]!.GetValue<int>(), rect["top"]!.GetValue<int>(), rect["width"]!.GetValue<int>(), rect["height"]!.GetValue<int>());
         void Area(string name, EnemyCollisionHitbox box)
         {
-            phantoon.Collider(name, box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top);
-            phantoon.Collider(name == "EyeHurt" ? "EyeTouch" : name + "Touch", box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top);
+            Sized(name, EngineEnemy.ShotRect(box));
+            Sized(name == "EyeHurt" ? "EyeTouch" : name + "Touch", EngineEnemy.TouchRect(box));
         }
 
         Area("Body", PhantoonCollisionDefinitions.Body);
@@ -61,6 +64,11 @@ public sealed partial class EngineAssetWriter
         Area("LeftTentacle", PhantoonCollisionDefinitions.LeftTentacle);
         Area("RightTentacle", PhantoonCollisionDefinitions.RightTentacle);
         Area("CentreTentacle", PhantoonCollisionDefinitions.CenterTentacle);
+
+        // The point at its middle, which alone takes shots on the update its body turns solid: a box of no size in
+        // the old game, which a shot meets as it meets any box's left and top edge.
+        Sized("Centre", EngineEnemy.ShotRect(
+            PhantoonSolidifyingCentre.Centre.X, PhantoonSolidifyingCentre.Centre.Y, PhantoonSolidifyingCentre.Centre.X, PhantoonSolidifyingCentre.Centre.Y));
 
         // Its path: a digit a step, as on a number pad, which is how the Godot Phantoon reads it.
         (char Digit, int X, int Y)[] pad = [('1', -1, 1), ('2', 0, 1), ('3', 1, 1), ('4', -1, 0), ('6', 1, 0), ('7', -1, -1), ('8', 0, -1), ('9', 1, -1)];
@@ -91,6 +99,9 @@ public sealed partial class EngineAssetWriter
             .Value("fade_steps", PhantoonColorDefinitions.BodyFadeSteps)
             .Value("round_damage", PhantoonPatternDefinitions.RoundDamageThreshold)
             .Value("death_drops", PhantoonArenaDefinitions.DeathDropCount)
+            // Where the cartridge puts his body as what is left of him is cleared away, by its whole pixels: read off
+            // the 13% movie's trace, as the old code does not keep it.
+            .Group("cleared_place", new JsonObject { ["x"] = 384, ["y"] = 128 })
             .Value("big_explosion_effect", DustFile(DustExplosionAnimation.BigExplosion))
             .Value("small_explosion_effect", DustFile(DustExplosionAnimation.SmallExplosion))
             .Value("flame_sound", EngineNames.Sound(PhantoonSoundDefinitions.CasualFlame))
@@ -99,6 +110,14 @@ public sealed partial class EngineAssetWriter
             .Value("rage_sound", EngineNames.Sound(PhantoonRageDefinitions.WaveSound))
             .Value("big_explosion_sound", EngineNames.Sound(PhantoonSoundDefinitions.DeathExplosionSounds[DustExplosionAnimation.BigExplosion]))
             .Value("small_explosion_sound", EngineNames.Sound(PhantoonSoundDefinitions.DeathExplosionSound))
+            // His door's changes: the top block of its column is held solid from his turn (PhantoonDoorObjects), and
+            // the door is drawn, for the fight or as it was, on the change's first update, as the room's objects take theirs.
+            .Group("fight_door", new JsonObject
+            {
+                ["held"] = FightDoorHeldPatch,
+                ["closes"] = new JsonObject { ["steps"] = new JsonArray(new JsonObject { ["reverts"] = FightDoorHeldPatch, ["patch"] = FightDoorPatch }) },
+                ["opens"] = new JsonObject { ["steps"] = new JsonArray(new JsonObject { ["reverts"] = FightDoorPatch }) },
+            })
             .Group("path", PhantoonPathDefinitions.Directions)
             .Group("rain_patterns", EngineNames.List(rains.Select(rain => (JsonNode)new JsonObject
             {
@@ -111,6 +130,12 @@ public sealed partial class EngineAssetWriter
             .Group("health_bands", EngineNames.List(bands.Select(band => band.MinimumHealth)))
             .PictureSets("{health}")
             .Group("scattered_drops", Drops(phantoon.Definition.Drops) ?? throw new InvalidDataException("Phantoon scatters nothing when it is gone."))
+
+            // The ship's power coming back over its room once it is gone: the room's own pictures at each step of
+            // the way to their powered colours, the last of which stays.
+            .Group("power_on", EngineNames.List(Enumerable.Range(1, PhantoonColorDefinitions.PowerOnSteps).Select(step => (JsonNode)ChangePartWay(
+                ShadeChange(PhantoonShades.Powered.Key, RoomPlacesOf(EnemyDefinitionId.PhantoonBody)),
+                new SuperMetroid.Core.Assets.FadeLevel(step, PhantoonColorDefinitions.PowerOnSteps)))))
             .Group("drop_scatter", new JsonObject
             {
                 ["x"] = (int)PhantoonArenaDefinitions.DeathDropOrigin.X,
@@ -133,6 +158,19 @@ public sealed partial class EngineAssetWriter
         string Flame(string name, PhantoonFlameSegment segment) =>
             phantoon.SpawnedTimeline(name, PhantoonFlameAnimations.Segments, PhantoonFlameAnimations.StartingWith(segment), FlameCue);
 
+        // A dropped flame that hits the ground shows its splash and rests on it: the old game's list holds that one
+        // picture until the flame's own routine sets it leaping. The Godot timeline rests on it too and never ends,
+        // for a flame whose timeline ended would be gone with it.
+        string Landing()
+        {
+            Animation<PhantoonFlameSegment> hitGround = PhantoonFlameAnimations.StartingWith(PhantoonFlameSegment.CasualHitGround);
+            (List<IAnimationBeat<EnemyProjectileFrameId, PhantoonFlameCue>> shown, List<IAnimationBeat<EnemyProjectileFrameId, PhantoonFlameCue>>? round) =
+                EngineTimelines.Played(PhantoonFlameAnimations.Segments, hitGround);
+            if (hitGround.End != AnimationEnd.Holds || round is not null || shown.Count != 1 || shown[0].ShownFrame is not { } splash)
+                throw new InvalidDataException("A dropped flame of Phantoon's that hits the ground does not hold one picture, as the Godot flame's landing does.");
+            return phantoon.SpawnedPicture("flame_landing", splash);
+        }
+
         string burning = Flame("flame_burning", PhantoonFlameSegment.Burning);
         phantoon.ProjectileData("bosses/phantoon_flame.json", "PhantoonFlame",
             ("gravity", EngineNames.Number(PhantoonFlameMotionDefinitions.FlameGravity)),
@@ -144,7 +182,7 @@ public sealed partial class EngineAssetWriter
             ("leap_speed", (int)-PhantoonArenaDefinitions.CasualRiseSpeed.Pixels),
             ("drift_speed", EngineNames.Number(PhantoonArenaDefinitions.CasualDriftSpeed)),
             ("falling_timeline", Flame("flame_falling", PhantoonFlameSegment.CasualFallingKindling)),
-            ("landing_timeline", Flame("flame_landing", PhantoonFlameSegment.CasualHitGround)),
+            ("landing_timeline", Landing()),
             ("burning_timeline", burning),
             ("resting_timeline", Flame("flame_resting", PhantoonFlameSegment.CasualResting)),
             ("rain_impact_timeline", Flame("flame_rain_impact", PhantoonFlameSegment.RainImpact)),

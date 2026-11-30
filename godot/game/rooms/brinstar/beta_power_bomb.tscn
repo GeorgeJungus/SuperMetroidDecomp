@@ -51,7 +51,6 @@ position = Vector2(496, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/caterpillar.tscn"
 LeadsToExit = "ToBetaPowerBomb"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 3)
@@ -93,6 +92,7 @@ DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r2")
 RememberedAs = "beta_power_bomb_grey_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToCaterpillar"
 
 [node name="ZebesWakes" type="Node" parent="."]
 script = ExtResource("10")
@@ -120,7 +120,7 @@ script = ExtResource("12")
 position = Vector2(112, 224)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -128,7 +128,7 @@ script = ExtResource("12")
 position = Vector2(112, 224)
 Size = Vector2i(32, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Backdrop" type="Node2D" parent="."]

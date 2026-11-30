@@ -21,8 +21,8 @@ namespace Game.Enemies;
 /// Her brain plays "bomb_phase3", "four_onion_rings_phase3", "hyper_beam_recoil", "dying_drool", "decapitated" and
 /// "corpse" here. Her data gives "death_explosions", groups of four places from her body where she bursts;
 /// "escape_door_dust", the places of the dust at the way out; "escape_door_fragments", the pieces thrown from it,
-/// each with how far "down" from the door it starts and its "rise"; and "escape_door_patch", the terrain patch that
-/// opens it. As the alarm starts she tells what listens "escape" and what writes the warning out to "start"; once
+/// each with how far "down" from the door it starts and its "rise"; and "escape_door_change", the change to the
+/// terrain that opens it, which the room plays at the terrain's own turn of the update she blows the door up on. As the alarm starts she tells what listens "escape" and what writes the warning out to "start"; once
 /// that has done, or she is told "escape_text_done", she starts the escape's countdown.
 /// </remarks>
 public partial class MotherBrain : ITriggerTarget
@@ -123,7 +123,7 @@ public partial class MotherBrain : ITriggerTarget
     private readonly List<DoorFragment> _doorFragments = [];
     private readonly List<FlyingFragment> _flyingFragments = [];
     private readonly List<(Effect Blast, PixelOffset From)> _bodyBlasts = [];
-    private string _escapeDoorPatch = "";
+    private PatchSequence? _escapeDoorChange;
     private Third _third;
     private ThirdWalk _thirdWalk;
     private ThirdNeck _thirdNeck;
@@ -131,12 +131,8 @@ public partial class MotherBrain : ITriggerTarget
     private int _thirdTargetX;
     private Death _death;
     private int _burstWait = 1;
-
-    /// <summary>
-    /// The place the last of her ascent's dust, her death's bursts or the escape door's dust took, counted back from the
-    /// end of its list. The three share it, as the old game's one counter, so each starts where the one before left off.
-    /// </summary>
-    private int _burstPlace;
+    private int _nextBurst;
+    private int _nextDoorDust;
     private int _fadeStep;
     private int _fadeWait;
     private Pixels _brainFall;
@@ -156,7 +152,7 @@ public partial class MotherBrain : ITriggerTarget
         _escapeDoorDust.AddRange(data.List("escape_door_dust").Select(place => PixelPosition.FromWhole(place.Int("x"), place.Int("y"))));
         _doorFragments.Clear();
         _doorFragments.AddRange(data.List("escape_door_fragments").Select(piece => new DoorFragment(piece.Int("down"), piece.Distance("rise"))));
-        _escapeDoorPatch = data.Text("escape_door_patch");
+        _escapeDoorChange = PatchSequence.Read(data.Get("escape_door_change"));
     }
 
     /// <inheritdoc/>
@@ -351,7 +347,7 @@ public partial class MotherBrain : ITriggerTarget
                 (_lowerMove, _upperMove) = (NeckMove.None, NeckMove.None);
                 (_drools, _breathes, _showsHealth) = (false, false, false);
                 (_brainDetached, _headTint) = (true, Colors.White);
-                (_burstPlace, _burstWait) = (0, 1);
+                _burstWait = 1;
                 _death = Death.ExplodesBeforeBodyFades;
                 return true;
 
@@ -397,7 +393,7 @@ public partial class MotherBrain : ITriggerTarget
                     return false;
                 }
 
-                Room.Shake(1, 20);
+                Room.Shake(1, 20, ShakeWay.Both, ShakeReach.Tiles);
                 _head = new PixelPosition(_head.X, Pixels.FromWhole(196));
                 (_death, _timer) = (Death.BrainSettles, 6);
                 return false;
@@ -459,9 +455,9 @@ public partial class MotherBrain : ITriggerTarget
                     return false;
                 if (EscapeMusic.Length > 0)
                     Room.Session.Sounds.RequestMusic(EscapeMusic);
-                Room.Shake(2, 600);
+                Room.ChangeShake(2, ShakeWay.Both, ShakeReach.Tiles);
+                Room.RunShakeOn();
                 _escapeTextDone = false;
-                TellRoom("escape");
                 foreach (NodePath path in ToldWhenEscapeBegins)
                 {
                     (GetNode(path) as ITriggerTarget ?? throw new InvalidOperationException($"Mother Brain is to tell \"{path}\" that her alarm begins, but that is nothing that can be told."))
@@ -476,7 +472,7 @@ public partial class MotherBrain : ITriggerTarget
                 // She waits until she is told the warning has been written out, or until what writes it has done.
                 if (!_escapeTextDone && ToldWhenEscapeBegins.Any(path => GetNode(path) is RoomSequence { IsRunning: true }))
                     return false;
-                // The door's dust goes on from the place and the wait her last bursts left.
+                // The door's dust goes on from the wait her last bursts left.
                 (_death, _timer) = (Death.EscapeDoorBursts, 33);
                 return false;
 
@@ -490,7 +486,6 @@ public partial class MotherBrain : ITriggerTarget
                 Room.Session.Progress.Record(StoryEvents.EscapeStarted);
                 Room.MarkGone(Name);
                 Room.Session.Service<Escape>().Begin(Escape.ZebesTime);
-                (_burstPlace, _burstWait) = (0, 1);
                 _death = Death.BlowUpEscapeDoor;
                 return false;
 
@@ -499,19 +494,18 @@ public partial class MotherBrain : ITriggerTarget
                 foreach (DoorFragment piece in _doorFragments)
                 {
                     PixelPosition at = PixelPosition.FromWhole(EscapeDoorPlace.X, EscapeDoorPlace.Y + piece.Down);
-                    if (DoorFragmentEffect.Length > 0)
-                        _flyingFragments.Add(new FlyingFragment(LeaveEffect(DoorFragmentEffect, at), new PixelVelocity(Pixels.FromWhole(5), piece.Rise)));
+                    if (DoorFragmentEffect.Length > 0 && LeaveHoldingPlace(DoorFragmentEffect, at) is { } fragment)
+                        _flyingFragments.Add(new FlyingFragment(fragment, new PixelVelocity(Pixels.FromWhole(5), piece.Rise)));
                 }
 
-                Room.Terrain.ApplyPatch(_escapeDoorPatch);
+                // The door opens at the terrain's own turn, after Samus has moved, as the cartridge's escape door is a
+                // room object her step asks for.
+                Room.Play((_escapeDoorChange ?? throw new InvalidOperationException("Mother Brain's data gives no change that opens her escape door.")).FromStart());
                 _death = Death.KeepEarthquakeGoing;
                 return false;
 
             case Death.KeepEarthquakeGoing:
                 KeepShaking();
-                // Whatever else the room would play now, the escape's music stays.
-                if (EscapeMusic.Length > 0 && Room.Session.Sounds.Music != EscapeMusic)
-                    Room.Session.Sounds.RequestMusic(EscapeMusic);
                 return false;
 
             default:
@@ -519,11 +513,14 @@ public partial class MotherBrain : ITriggerTarget
         }
     }
 
-    /// <summary>The room does not stop shaking once the alarm has started.</summary>
+    /// <summary>
+    /// The room does not stop shaking once the alarm has started: whenever something has given its shake a length
+    /// and that has run out, it shakes on again with no length, with whatever look the room's shake has by then.
+    /// </summary>
     private void KeepShaking()
     {
         if (Room.ShakeStrength == 0)
-            Room.Shake(2, 600);
+            Room.RunShakeOn();
     }
 
     /// <summary>
@@ -535,18 +532,21 @@ public partial class MotherBrain : ITriggerTarget
         if (--_burstWait > 0 || _deathExplosions.Count == 0)
             return;
         _burstWait = mixed ? 9 : 17;
-        PixelOffset[] group = NextBurstOf(_deathExplosions);
+        PixelOffset[] group = _deathExplosions[_nextBurst];
+        _nextBurst = (_nextBurst + 1) % _deathExplosions.Count;
         for (int place = 0; place < (mixed ? 4 : 2); place++)
         {
-            string effect = SmokeEffect;
-            if (mixed)
-            {
-                int roll = Random.Draw().Part(13, 3);
-                effect = roll < 2 ? ExplosionEffect : roll < 7 ? SmokeEffect : BigExplosionEffect;
-            }
+            // Each place draws a number, smoke's as much as a mixed burst's, as the cartridge draws one for every blast
+            // whether or not it chooses by it.
+            int roll = Random.Draw().Part(13, 3);
+            string effect = !mixed ? SmokeEffect : roll < 2 ? ExplosionEffect : roll < 7 ? SmokeEffect : BigExplosionEffect;
 
-            if (effect.Length > 0)
-                _bodyBlasts.Add((LeaveEffect(effect, Position + group[place]), group[place]));
+            // The blasts of her death lie behind everything that stands in the room, as the cartridge draws them.
+            if (effect.Length > 0 && LeaveHoldingPlace(effect, Position + group[place], Standing.Hindmost) is { } blast)
+            {
+                blast.SpeedLeftInPlace = SpeedLeftByFollowing(group[place]);
+                _bodyBlasts.Add((blast, group[place]));
+            }
             Sound(ExplosionSound, SoundPriority.Low);
         }
     }
@@ -576,27 +576,14 @@ public partial class MotherBrain : ITriggerTarget
         return !_rot.IsOver;
     }
 
-    /// <summary>
-    /// The next entry of a list of places her bursts take in turn: the shared place steps back one, round from the
-    /// first to the last, and is counted back from the list's end, so one list alone is shown first to last.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The place left by another list lies past the end of this one.</exception>
-    private T NextBurstOf<T>(IReadOnlyList<T> places)
-    {
-        _burstPlace = _burstPlace - 1 < 0 ? places.Count - 1 : _burstPlace - 1;
-        int index = places.Count - 1 - _burstPlace;
-        if (index < 0)
-            throw new InvalidOperationException($"Mother Brain's bursts are at place {_burstPlace}, past the end of a list of {places.Count}.");
-        return places[index];
-    }
-
     /// <summary>Dust and blasts go off at the way out, at its places in turn.</summary>
     private void BurstAtEscapeDoor()
     {
         if (--_burstWait > 0 || _escapeDoorDust.Count == 0)
             return;
         _burstWait = 5;
-        PixelPosition at = NextBurstOf(_escapeDoorDust);
+        PixelPosition at = _escapeDoorDust[_nextDoorDust];
+        _nextDoorDust = (_nextDoorDust + 1) % _escapeDoorDust.Count;
         Leave((Random.Draw().Number & 0xFFFF) < 16384 ? SmokeEffect : ExplosionEffect, at);
         Sound(ExplosionSound, SoundPriority.Low);
     }
@@ -613,9 +600,10 @@ public partial class MotherBrain : ITriggerTarget
             piece.Sprite.Position += piece.Speed.OverOneUpdate;
             if (--piece.Left > 0)
                 continue;
-            Leave(DustEffect, piece.Sprite.Position - PixelOffset.FromWhole(0, 4));
+            // The piece is gone before its dust is left, which may so take the place it held.
             Room.Remove(piece.Sprite);
             _flyingFragments.Remove(piece);
+            Leave(DustEffect, piece.Sprite.Position - PixelOffset.FromWhole(0, 4));
         }
     }
 }

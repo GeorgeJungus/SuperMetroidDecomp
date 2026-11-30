@@ -41,7 +41,9 @@ public sealed partial class EngineAssetWriter
             .Write();
 
         // The Holtz: it has one swoop, takes a moment to land, and its flames only show or hide, always as far below it.
+        // Unlike the Geruta, it shows its idle on every update it stays perched.
         Enemy("enemies/holtz.json", "Swooper", EnemyDefinitionId.Holtz).BodyColliders(Ordinary)
+            .Value("idles_whenever_perched", true)
             .Value("reach", RioLaunchDefinitions.LowerNorfairTriggerDistance)
             .Value("across_speed", EngineNames.Number(RioLaunchDefinitions.LowerNorfairXVelocity))
             .Value("dive_speed", EngineNames.Number(RioLaunchDefinitions.LowerNorfairYVelocity))
@@ -73,6 +75,8 @@ public sealed partial class EngineAssetWriter
             .Value("drain_hundredths", Hundredths(MetroidBehaviorDefinitions.PowerSuitDrainFraction))
             .Value("feeding_sound_every", MetroidCadenceDefinitions.DrainSound.Period)
             .Value("drop_count", MetroidBehaviorDefinitions.FrozenDeathDropCount)
+            .Value("ice_flash_updates", MetroidBehaviorDefinitions.IceFlashDuration)
+            .Value("escape_flash_updates", MetroidBehaviorDefinitions.EscapeFlashDuration)
             .Value("feeding_sound", EngineNames.Sound(RoomSound.IncrementalEnergy))
             .Value("recoil_sound", EngineNames.Sound(EnemySoundEffectDefinitions.MetroidRecoilSoundEffect))
             // The eight cries its cry is picked from by a number drawn.
@@ -137,6 +141,14 @@ public sealed partial class EngineAssetWriter
             .Value("rest_updates", PowampMotionDefinitions.RestDuration)
             .Value("inflation_updates", PowampMotionDefinitions.InflationDuration)
             .Value("death_delay", PowampMotionDefinitions.DeathDelay)
+            // Its delayed death, by a shot, a bomb or a power bomb, takes its explosion from the place its burst's last
+            // spike took among the enemies' shots (LeftoverNumberDeathExplosion, which reads twice the place): the first
+            // place names the small explosion, the second the normal one, the third the big one, and any later place,
+            // or a last spike the places ran out for, the small one again.
+            .Group("death", Death(EnemyDeathExplosion.Small, raisedBySuperMissile: false))
+            .Value("burst_death", DeathFile(EnemyDeathExplosion.Small))
+            .Value("burst_death_second_place", DeathFile(EnemyDeathExplosion.Normal))
+            .Value("burst_death_third_place", DeathFile(EnemyDeathExplosion.Big))
             .Value("wiggle_step_updates", PowampMotionDefinitions.WiggleStepDuration)
             .Value("rise_speed", EngineNames.Number(-PowampMotionDefinitions.RiseVelocity))
             .Value("sink_speed", EngineNames.Number(PowampMotionDefinitions.SinkVelocity))
@@ -178,8 +190,10 @@ public sealed partial class EngineAssetWriter
         powamp.Write();
 
         // The work robot: all it does is written in its animations, so each of its timelines is named for the old
-        // segment it plays, and its cues name the timelines they lead to. The robot without power is the same thing
-        // standing in one of three poses, whose pictures are on a sheet of their own.
+        // segment it plays, and its cues name the timelines they lead to. The robot without power is an enemy of its
+        // own in the old game's list, read by the same class from a file of its own: it stands in one of three poses,
+        // drawn from sheets of its own, in a look for each room that places it.
+        WorkRobotSegment[] unpoweredPoses = [WorkRobotSegment.NoPowerNeutral, WorkRobotSegment.NoPowerLeaningLeft, WorkRobotSegment.NoPowerLeaningRight];
         static string RobotLook(WorkRobotSegment segment) => segment switch
         {
             WorkRobotSegment.StandingFacingLeft => "standing_left",
@@ -212,9 +226,10 @@ public sealed partial class EngineAssetWriter
             projectile["picture_offset"] = EngineEnemy.NoOffset();
         }
 
-        EngineEnemy robot = Enemy("enemies/work_robot.json", "WorkRobot", EnemyDefinitionId.WorkRobot, "WorkRobot", "UnpoweredWorkRobot")
+        EngineEnemy robot = Enemy("enemies/work_robot.json", "WorkRobot", EnemyDefinitionId.WorkRobot)
             .BodyColliders("Body", "Solid", "Hurtbox")
             .Value("gravity", EngineNames.Number(WorkRobotMotionDefinitions.Gravity))
+            .Value("touch_push", WorkRobotMotionDefinitions.TouchPush)
             .Value("laser_cooldown", WorkRobotLaserDefinitions.CooldownBase)
             .Value("turn_delay", WorkRobotLaserDefinitions.TurnDelay)
             .Value("recoil_delay", WorkRobotLaserDefinitions.RecoilDelay)
@@ -226,8 +241,57 @@ public sealed partial class EngineAssetWriter
             .Shot("laser_level", RoomEnemyProjectileKind.WorkRobotLaserHorizontal, RobotLaser)
             .Shot("laser_diagonal", RoomEnemyProjectileKind.WorkRobotLaserDiagonal, RobotLaser);
         foreach ((WorkRobotSegment segment, SuperMetroid.Core.Animation.Animation<WorkRobotSegment> animation) in WorkRobotAnimations.StartingAt)
-            robot.Timeline(RobotLook(segment), WorkRobotAnimations.Segments, animation, RobotCue);
+        {
+            if (unpoweredPoses.Contains(segment))
+                continue;
+            if (segment != WorkRobotSegment.StandingFacingLeft)
+            {
+                robot.Timeline(RobotLook(segment), WorkRobotAnimations.Segments, animation, RobotCue);
+                continue;
+            }
+
+            // A powered robot is set up with its list to be read on its fourth turn: through the three before it
+            // shows nothing and its list waits. The timeline it is set up on, and never comes back to, waits those
+            // turns first, showing nothing.
+            robot.TimelineAfter(RobotLook(segment), WorkRobotAnimations.Segments, animation, RobotCue, WorkRobotMotionDefinitions.FirstStepDelay - 1);
+        }
+
+        // The glow a powered robot shows, as its setup starts it: resting a step on its last place, then its steps from
+        // the first, over and over. Each step is a change of the robot's colours.
+        const string robotFamily = Installation.GameInstallationLayout.EnemySheetDirectoryName;
+        var robotPlaces = new Dictionary<string, IReadOnlyList<string>>
+        {
+            [robot.Folder] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.WorkRobot))],
+        };
+        var glowSteps = new JsonArray();
+        foreach (WorkRobotGlowSegment segment in new[] { WorkRobotGlowSegment.Restarting, WorkRobotGlowSegment.Glowing })
+        {
+            foreach (SuperMetroid.Core.Animation.AnimationBeat<WorkRobotGlowPlace, SuperMetroid.Core.Animation.NoAnimationCue> beat in
+                     WorkRobotGlowAnimations.Segments.Beats(segment))
+            {
+                if (beat is not SuperMetroid.Core.Animation.AnimationBeat<WorkRobotGlowPlace, SuperMetroid.Core.Animation.NoAnimationCue>.Frame shown)
+                    throw new InvalidDataException($"The Work Robots' glow has a beat this does not know: {beat}.");
+                glowSteps.Add(new JsonObject
+                {
+                    ["updates"] = shown.Duration,
+                    ["colours"] = ShadeChange(SuperMetroid.Core.Enemies.WorkRobots.Artwork.WorkRobotShades.Glow(shown.Shown).Key, robotFamily, robotPlaces),
+                });
+            }
+        }
+
+        robot.Group("glow", new JsonObject
+        {
+            ["steps"] = glowSteps,
+            ["loops_to"] = WorkRobotGlowAnimations.Segments.Beats(WorkRobotGlowSegment.Restarting).Count,
+        });
         robot.Write();
+
+        // The robot without power stands in its pose where it is placed and does nothing else: it never falls.
+        EngineEnemy unpowered = Enemy("enemies/work_robot_unpowered.json", "WorkRobot", EnemyDefinitionId.UnpoweredWorkRobot)
+            .BodyColliders("Body", "Solid", "Hurtbox");
+        foreach (WorkRobotSegment pose in unpoweredPoses)
+            unpowered.Timeline(RobotLook(pose), WorkRobotAnimations.Segments, WorkRobotAnimations.StartingWith(pose), RobotCue);
+        unpowered.Write();
     }
 
     /// <summary>An amount of energy as a whole number of hundredths of a point.</summary>

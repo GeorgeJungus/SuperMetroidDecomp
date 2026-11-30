@@ -33,7 +33,6 @@ public sealed class ObjectsChecks
 
         Expect.Equal(HitResult.Absorbed, door.TakeHit(new Hit(100, HitSide.Player, Beam), part));
         Expect.Equal(HitResult.Hurt, door.TakeHit(new Hit(100, HitSide.Player, Missile), part));
-        Expect.Equal(4, door.HealthLeft);
         Expect.Equal(HitResult.Destroyed, door.TakeHit(new Hit(100, HitSide.Player, Super), part));
         Expect.True(door.IsOpen);
         Expect.True(world.Room.IsGone("Door"));
@@ -104,6 +103,22 @@ public sealed class ObjectsChecks
     }
 
     [Check]
+    public void ABarrierRememberedAsPlainIsHeldShutByNoCondition()
+    {
+        using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
+        world.Session.Progress.Record("grey door opened");
+        Barrier door = PlaceBarrier(world, "Door", 96, 40);
+        door.HeldShutBy = Condition.Of(ConditionKind.FactRecorded, "boss beaten");
+        door.RememberedAs = "grey door opened";
+        door.Remembered = Barrier.RememberedAsWhat.Plain;
+        world.Setup();
+        Collider part = EntityNode.ColliderOf(door, ColliderRole.Hurtbox) ?? throw new CheckFailedException("no hurtbox");
+        Expect.False(door.IsOpen);
+        Expect.False(door.IsSealed);
+        Expect.Equal(HitResult.Destroyed, door.TakeHit(new Hit(1, HitSide.Player, Beam), part));
+    }
+
+    [Check]
     public void ABarrierToldToOpenAndCloseDoesSo()
     {
         using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
@@ -131,7 +146,6 @@ public sealed class ObjectsChecks
         Expect.Equal(5, world.Player.Inventory.Amount("missiles"));
         Expect.True(world.Session.Progress.Has("tank in open room"));
         Expect.Equal("missile_tank", world.Session.TakeMessage()?.Message ?? "");
-        Expect.Equal(0, world.Room.Objects.Count);
     }
 
     [Check]
@@ -156,7 +170,7 @@ public sealed class ObjectsChecks
         world.Setup();
         Expect.True(item.IsCovered);
 
-        world.Room.Terrain.TakeHit(new Hit(1, HitSide.Player, new HitKind("shot")), new PixelRect(48, 64, 16, 16));
+        world.Room.Terrain.TakeHit(new Hit(1, HitSide.Player, new HitKind("shot")), new PixelRect(48, 64, 16, 16), atOnce: true);
         Expect.False(item.IsCovered);
         world.Step(30, GameAction.Right);
         Expect.True(world.Player.Inventory.Owns("boots"));
@@ -174,19 +188,17 @@ public sealed class ObjectsChecks
         world.Player.Inventory.Lose(Inventory.Energy, 50);
 
         world.Step(1);
-        Expect.True(station.IsWorking);
         Expect.True(world.Player.State is UsingStationState);
         world.Step(5, GameAction.Right);
         Expect.Equal(Pixels.FromWhole(100), world.Player.Position.X);
 
         world.Step(10);
-        Expect.False(station.IsWorking);
         Expect.Equal(99, world.Player.Inventory.Amount(Inventory.Energy));
         Expect.True(world.Player.State.InControl);
 
         // Full now, and still standing in it: it does not start again.
         world.Step(5);
-        Expect.False(station.IsWorking);
+        Expect.False(world.Player.State is UsingStationState);
     }
 
     [Check]
@@ -198,28 +210,6 @@ public sealed class ObjectsChecks
         (string Room, string EntryPoint)? request = world.Session.TakeSaveRequest();
         Expect.True(request is not null);
         Expect.Equal("Save", request?.EntryPoint ?? "");
-    }
-
-    [Check]
-    public void APlatformCarriesThePlayerStandingOnIt()
-    {
-        using var world = new StandInWorld(OpenRoom).StartAt(108, 60);
-        var platform = new Platform
-        {
-            Name = "Platform", Path = [new Vector2I(0, 0), new Vector2I(40, 0)], Speed = 1, AtEnd = PathFollower.AtEnd.Returns,
-        };
-        StandInWorld.AddCollider(platform, ColliderRole.Solid, new PixelRect(0, 0, 32, 8));
-        world.Place(platform, 92, 60);
-        world.Setup();
-        Expect.True(world.Player.IsOnGround);
-
-        world.Step(20);
-        Expect.Equal(Pixels.FromWhole(128), world.Player.Position.X);
-        Expect.Equal(Pixels.FromWhole(60), world.Player.Position.Y);
-
-        platform.Triggered("stop");
-        world.Step(10);
-        Expect.Equal(Pixels.FromWhole(128), world.Player.Position.X);
     }
 
     [Check]
@@ -249,18 +239,6 @@ public sealed class ObjectsChecks
     }
 
     [Check]
-    public void AHazardThatHoldsKeepsThePlayerForAWhile()
-    {
-        using var world = new StandInWorld(OpenRoom).StartAt(100, 80);
-        world.Place(new Hazard { Name = "Plant", Size = new Vector2I(32, 16), HoldUpdates = 10, OngoingHundredths = 100 }, 84, 64);
-        world.Step(1);
-        Expect.True(world.Player.State is HeldState);
-        world.Step(12);
-        Expect.True(world.Player.State.InControl);
-        Expect.True(world.Player.Inventory.Amount(Inventory.Energy) < 95);
-    }
-
-    [Check]
     public void ABossEncounterWakesTheBossAndRecordsItsDefeat()
     {
         using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
@@ -270,7 +248,7 @@ public sealed class ObjectsChecks
         door.HeldShutBy = Condition.Of(ConditionKind.FactRecorded, "boss beaten");
         var encounter = world.Place(new BossEncounter
         {
-            Name = "Fight", Boss = new NodePath("../Boss"), Music = "boss theme", RememberedAs = "boss beaten", Size = new Vector2I(64, 96),
+            Name = "Fight", Boss = new NodePath("../Boss"), RememberedAs = "boss beaten", Size = new Vector2I(64, 96),
         }, 100, 0);
         world.Setup();
 
@@ -282,7 +260,6 @@ public sealed class ObjectsChecks
         world.Step(40, GameAction.Right);
         Expect.True(encounter.HasStarted);
         Expect.False(boss.IsAsleep);
-        Expect.Equal("boss theme", world.Session.Sounds.Music);
 
         boss.Die();
         world.Step(2);

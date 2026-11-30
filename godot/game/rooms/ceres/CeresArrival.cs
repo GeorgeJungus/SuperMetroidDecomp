@@ -30,8 +30,18 @@ public partial class CeresArrival : RoomSequence
     /// <summary>How far below her the pad is, how far down the room the platform is, and where she is set down.</summary>
     private const int PadBelow = 28, PlatformY = 97, LandingY = 72;
 
-    /// <summary>She faces forward on the pad from the moment the room is set up, before any update of hers is played.</summary>
-    protected override void OnStarted() => ((Room)GetParent()).Player.ChangeState(new FacingForwardState());
+    /// <summary>
+    /// She faces forward on the pad from the moment the room is set up, before any update of hers is played: put in
+    /// the front view where she is, at the room's top, as the cartridge puts her, and not moved down clear of its edge.
+    /// </summary>
+    protected override void OnStarted()
+    {
+        var room = (Room)GetParent();
+        room.Player.ChangeState(new FacingForwardState());
+
+        // The shaft is set up level as she arrives, as whenever its room is entered.
+        CeresShaft.LeaveLevelStep(room.Session);
+    }
 
     /// <summary>She is lowered before the view follows her, so it follows each pixel on the update it is made.</summary>
     public override bool PlaysBeforeView => true;
@@ -45,6 +55,10 @@ public partial class CeresArrival : RoomSequence
         {
             pad.Bind(room.Content);
             platform.Bind(room.Content);
+            // Both lie in front of Samus and of whatever stands in front of her: the cartridge draws them with what
+            // its enemies launch in front, before the enemies that stand there.
+            RoomDepth.Stand(pad, Standing.Foremost);
+            RoomDepth.Stand(platform, Standing.Foremost);
             _pad = new TimelinePlayer(FrameTimeline.Read(room.Content.ReadData(PadTimeline)));
             _platform = new TimelinePlayer(FrameTimeline.Read(room.Content.ReadData(PlatformTimeline)));
             platform.Position = new Vector2(samus.Position.X.Whole, PlatformY);
@@ -54,10 +68,10 @@ public partial class CeresArrival : RoomSequence
 
         TimelinePlayer padLook = _pad ?? throw new InvalidOperationException("The arrival has not begun.");
         TimelinePlayer platformLook = _platform ?? throw new InvalidOperationException("The arrival has not begun.");
-        pad.Show(padLook.Current);
-        platform.Show(platformLook.Current);
         padLook.Step();
         platformLook.Step();
+        pad.Show(padLook.Shown);
+        platform.Show(platformLook.Shown);
         // The pad is put under where she stands before she is lowered; the wait's last update is the first that lowers her.
         pad.Position = new Vector2(samus.Position.X.Whole, samus.Position.Y.Whole + PadBelow);
         if (elapsed < WaitUpdates - 1)

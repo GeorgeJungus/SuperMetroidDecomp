@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://engine/collision/Collider.cs" id="3"]
 
 [node name="CeresDoor" type="Node2D"]
+z_index = 10
 script = ExtResource("1")
 DataFile = "objects/ceres_door_left.json"
 OpensWhenNear = 48
@@ -15,3 +16,7 @@ script = ExtResource("2")
 [node name="Solid" type="Node2D" parent="."]
 script = ExtResource("3")
 Role = 3
+
+[node name="Hurtbox" type="Node2D" parent="."]
+script = ExtResource("3")
+Role = 1

@@ -54,7 +54,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/final_missile_bombway.tscn"
 LeadsToExit = "ToFinalMissile"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -64,12 +63,14 @@ SamusStep = 0.78125
 position = Vector2(50, 120)
 Faces = 1
 MountedOn = 0
+Look = "final_missile_default"
 TurnsWithEnemies = true
 PresentWhen = SubResource("r4")
 
 [node name="BlueCap" parent="." instance=ExtResource("7")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToFinalMissileBombway"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("8")

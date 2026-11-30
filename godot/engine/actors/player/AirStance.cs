@@ -61,25 +61,30 @@ public readonly record struct AirStance(Aim Aim, AirArm Arm)
     /// <summary>
     /// Moves the player down under gravity and lands them when a fall is stopped by ground: their speed across comes
     /// to rest, they are steered, a held jump may count as pressed afresh, and they stand, settling for as long as a
-    /// landing out of <paramref name="from"/>, the state they are in, takes (<see cref="Player.SettlingUpdatesAfter"/>).
+    /// landing out of <paramref name="from"/>, the state they are in, takes (<see cref="Player.SettlingPicturesAfter"/>).
+    /// A rise a ceiling stops is over, and the answer is <paramref name="from"/> itself: the player goes on as they
+    /// are, whatever the input asked of them on that update.
     /// </summary>
     public static PlayerState? FallAndLand(Player owner, PlayerState from)
     {
-        bool falling = !owner.Velocity.Y.IsNegative;
+        bool falling = owner.GoesDownUnderGravity;
         MoveResult down = owner.MoveDownUnderGravity(keepsSpeedWhenStopped: true);
 
         // A body whose moves are tried only where they end has landed only when ground stopped its move: it may come
-        // to lie on the ground an update before that.
+        // to lie on the ground an update before that. A fall whose move leaves the feet in what holds them up is
+        // stopped there (Player.MoveDownUnderGravity).
         bool landed = down.Blocked || (owner.BodyMoves.Tries == WayTried.EveryPixel && owner.IsOnGround);
         if (falling && landed)
         {
             owner.Land(owner.Velocity.Y);
-            return new StandingState(owner.SettlingUpdatesAfter(from));
+            return new StandingState(PictureCount.Begin(owner, owner.SettlingPicturesAfter(from)));
         }
 
-        // A ceiling ends a rise.
-        if (down.Blocked)
-            owner.FallFromRest();
-        return null;
+        if (!down.Blocked)
+            return null;
+
+        // A ceiling ends a rise, and meeting it outranks what the input asked on this update.
+        owner.FallFromRest();
+        return from;
     }
 }

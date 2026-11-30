@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Animals;
+using SuperMetroid.Core.Enemies.Animals.Artwork;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Spatial;
 using SoundRequestPriority = SuperMetroid.Core.Compatibility.SoundRequestPriority;
@@ -57,20 +58,22 @@ public sealed partial class EngineAssetWriter
             .Timeline("falling_left", Look(DachoraSegment.FallingLeft))
             .Timeline("falling_right", Look(DachoraSegment.FallingRight));
 
-        // The echoes it leaves behind as it shoots up: its own stretched picture, there for a moment.
-        const string echo = "objects/dachora_echo.json";
-        _tree.WriteData(echo, new JsonObject
+        // Its glows: each frame of its speed's and its shine's colours, as changes of the colours of its pictures.
+        string sheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Dachora));
+        JsonArray Glow(DachoraColourPhase phase)
         {
-            ["steps"] = new JsonArray(new JsonObject
-            {
-                ["picture"] = PictureOf(pictures, EnemyFrameId.DachoraStretchedUpFacingRight),
-                ["updates"] = DachoraTimingDefinitions.EchoLifetime,
-            }),
-            ["offset"] = new JsonObject { ["x"] = pictures.OffsetX, ["y"] = pictures.OffsetY },
-        });
+            var frames = new JsonArray();
+            for (int frame = 0; frame < DachoraColorDefinitions.AnimatedFrameCount; frame++)
+                frames.Add(EnemySheetSwaps(sheet, DachoraShades.Of(phase, frame).Key));
+            return frames;
+        }
 
         dachora
-            .Value("echo_effect", echo)
+            .Group("glow_colours", new JsonObject { ["speed"] = Glow(DachoraColourPhase.Speed), ["shine"] = Glow(DachoraColourPhase.Shine) })
+            // The echoes it leaves as it shoots up play its shinespark's timeline: how long each lasts, and how many
+            // updates apart it leaves them (it waits so many updates between one and the next).
+            .Value("echo_updates", DachoraTimingDefinitions.EchoLifetime)
+            .Value("echo_spacing", DachoraTimingDefinitions.EchoPlacementInterval + 1)
             .Value("activation_sound", EngineNames.SoundOrStop(EnemySoundEffectDefinitions.DachoraActivationSound))
             .Value("speed_sound", EngineNames.SoundOrStop(EnemySoundEffectDefinitions.DachoraSpeedBoosterSound))
             .Value("speed_stop_sound", EngineNames.SoundOrStop(EnemySoundEffectDefinitions.DachoraSpeedBoosterSoundStop))
@@ -190,6 +193,8 @@ public sealed partial class EngineAssetWriter
 
     private void WriteEscapeEtecoon()
     {
+        // It stands solid to no one: the old one is set up solid to Samus and ignoring her at once, so it is never one
+        // of the enemies she meets, and gives her no solid body.
         EngineObjectFile etecoon = Creature("objects/escape_etecoon.json", "EscapeEtecoon", EnemyDefinitionId.EtecoonEscape, out EngineSheetPictures pictures);
         static string Cue(EscapeEtecoonCue cue) => cue switch
         {

@@ -65,9 +65,9 @@ public sealed partial class EngineAssetWriter
                     return EngineNames.SoundCue(EnemySoundEffectDefinitions.ChozoGrabsSamusSound);
                 case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.PlayFootstepSound }:
                     return EngineNames.SoundCue(EnemySoundEffectDefinitions.ChozoFootstepsSound);
-                // The room's liquid comes to rest where its own setting has it low.
+                // The room's liquid is put where it lies lowered at once, however far it has yet to fall.
                 case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.SetLoweredAcidPosition }:
-                    return null;
+                    return "settle_liquid";
                 default:
                     throw new InvalidDataException($"A Chozo statue's animation raises {cue}, which this does not know.");
             }
@@ -80,11 +80,11 @@ public sealed partial class EngineAssetWriter
 
         foreach ((ChozoStatueSite site, ChozoStatueSiteDefinition definition) in ChozoStatueSiteDefinitions.Sites)
         {
-            // Where the old game stands the statue, and the rooms it stands in.
+            // Where the old game stands the statue, the rooms it stands in, and the enemy populations that place it there.
             var stands = EngineLayouts.States()
                 .SelectMany(placed => placed.State.EnemyPopulation.Placements.ToArray()
                     .Where(placement => placement.DefinitionId == EnemyDefinitionId.Chozo && placement.SpawnSettings is ChozoStatueSpawnSettings settings && settings.Site == site)
-                    .Select(placement => (placed.Room, Placing: placement.Placing)))
+                    .Select(placement => (placed.Room, Placing: placement.Placing, Population: placed.State.EnemyPopulation.Name)))
                 .ToList();
             Position16<RoomPixels> at = stands.Select(stood => stood.Placing is EnemyPlacedAt placedAt
                     ? placedAt.Position
@@ -98,7 +98,10 @@ public sealed partial class EngineAssetWriter
             Position16<RoomPixels> hand = handBlock.ToRoomPixels();
 
             string file = $"enemies/chozo_statue_{EngineSheets.FileName(site.ToString())}.json";
-            EngineEnemy statue = Enemy(file, "ChozoStatue", EnemyDefinitionId.Chozo).BodyColliders("Body", "Solid")
+            // Its hurtbox is there for Samus's shots to be spent on, as the cartridge's are on its size: its reactions
+            // harm it by none. Each statue is drawn from the sheet its own rooms draw it from, which is not the other's.
+            EngineEnemy statue = EnemyPlacedIn(file, "ChozoStatue", EnemyDefinitionId.Chozo, stands.Select(stood => stood.Population))
+                .BodyColliders("Body", "Solid", "Hurtbox")
                 .Collider("Hand", hand.X - at.X, hand.Y - at.Y, EngineRoomObjects.Block, EngineRoomObjects.Block)
                 .Value("footstep_depth", ChozoStatueRoomDefinitions.FootstepDepth)
                 .Value("lowering_delay", ChozoStatueFxData.LoweringDelay)
@@ -109,37 +112,66 @@ public sealed partial class EngineAssetWriter
                 .Timeline("activated", ChozoStatueAnimations.Segments, ChozoStatueAnimations.StartingWith(definition.Activated), Cue)
                 .Timeline("lowered", ChozoStatueAnimations.Segments, ChozoStatueAnimations.StartingWith(definition.Idle), Done);
 
+            // A plug's breaking up, which the old game draws over its block from the update the block is made empty:
+            // the shot block's own pictures, each for as long as the old frame stood. Its last frame, the block gone,
+            // shows nothing, as the block itself now does.
+            TerrainChange crumble = ChozoStatueObjectDefinitions.CrumblePlug;
+            if (crumble.FirstFrameDelay != 1)
+                throw new InvalidDataException($"A Chozo statue's plug first breaks up {crumble.FirstFrameDelay} updates after it is made, where its effect shows from the update it is left.");
+            var crumbling = new JsonArray();
+            for (int index = 0; index < crumble.Frames.Count; index++)
+            {
+                TerrainChangeFrame frame = crumble.Frames[index];
+                if (frame.SoundBefore is not null)
+                    throw new InvalidDataException("A Chozo statue's plug breaks up with a sound, which its effect does not ask for.");
+                if (Layouts.BreakupPicture(frame.Draw) is { } picture)
+                    crumbling.Add(new JsonObject { ["picture"] = picture, ["updates"] = frame.Updates });
+                else if (index != crumble.Frames.Count - 1)
+                    throw new InvalidDataException("A Chozo statue's plug is gone before its last frame of breaking up.");
+            }
+
+            string crumbleFile = $"{statue.Folder}/plug_crumble.json";
+            _tree.WriteData(crumbleFile, new JsonObject { ["steps"] = crumbling });
+            statue.Value("plug_crumble", crumbleFile);
+
             IEnumerable<(RoomDefinition Room, RoomStateSettings State)> everyState = EngineLayouts.States().Where(placed => rooms.Contains(placed.Room));
             switch (site)
             {
                 case ChozoStatueSite.LowerNorfair:
+                {
                     foreach ((RoomDefinition room, RoomStateSettings state) in everyState)
                         Layouts.Patch(room, state, ChozoPlugGonePatch, definition.HandBlock, Layouts.PatchCells(directory, Drawn(ChozoStatueDraw.LowerNorfairClearedHand)));
-                    statue.Value("hand_patch", ChozoPlugGonePatch);
+                    // The plug its hand pulls, which breaks up where it was.
+                    Position16<RoomPixels> plug = definition.HandBlock.ToRoomPixels();
+                    statue.Value("hand_patch", ChozoPlugGonePatch)
+                        .Group("hand_plug", new JsonObject { ["x"] = plug.X, ["y"] = plug.Y });
                     break;
+                }
 
                 case ChozoStatueSite.WreckedShip:
                 {
-                    // Its way: the old game clears a run of blocks and then makes two blocks the slope down, which the
-                    // level says they are; shutting it, it fills the run in and makes the two solid again. Both keep
-                    // each block's picture.
+                    // Its way: the old game clears a run of blocks and then makes two blocks the slope down, writing
+                    // each its slope; shutting it, it fills the run in and makes the two spike blocks with no
+                    // behaviour of their own, which a spike block reads as a heavy spike. Both keep each block's picture.
                     Position16<RoomBlocks> origin = ChozoStatueRoomDefinitions.WreckedShipSlopeAccessBlock;
                     Position16<RoomBlocks> first = ChozoStatueRoomDefinitions.FirstSlopeBlock, second = first + Offset16<RoomBlocks>.OneRight;
                     foreach ((RoomDefinition room, RoomStateSettings state) in everyState)
                     {
-                        EngineLayouts.PatchCell Slope(Position16<RoomBlocks> block, RoomCollisionType kind) =>
-                            Layouts.Kept(state, origin, block.X - origin.X, block.Y - origin.Y, kind);
+                        EngineLayouts.PatchCell Written(Position16<RoomBlocks> block, RoomCollisionType kind, RoomBlockBehavior does) =>
+                            Layouts.Kept(state, origin, block.X - origin.X, block.Y - origin.Y, kind) with { Behavior = does };
                         List<EngineLayouts.PatchCell> open =
                         [
                             .. Layouts.PatchCells(directory, Drawn(ChozoStatueDraw.ClearSlopeAccess)),
-                            Slope(first, RoomCollisionType.Slope), Slope(second, RoomCollisionType.Slope),
+                            Written(first, RoomCollisionType.Slope, ChozoStatueRoomDefinitions.FirstSlopeBehavior),
+                            Written(second, RoomCollisionType.Slope, ChozoStatueRoomDefinitions.SecondSlopeBehavior),
                         ];
                         Layouts.Patch(room, state, ChozoWayOpenPatch, origin, open);
                         Layouts.Patch(room, state, ChozoWayShutPatch, origin,
                         [
                             .. Layouts.PatchCells(directory, Drawn(ChozoStatueDraw.BlockSlopeAccess)),
-                            // The old game makes these two spikes that do nothing a spike does: they are solid.
-                            Slope(first, RoomCollisionType.SolidBlock), Slope(second, RoomCollisionType.SolidBlock),
+                            // Heavy spikes: they hurt once the ship has power, and are plain solid blocks before.
+                            Written(first, RoomCollisionType.SpikeBlock, RoomBlockBehavior.None),
+                            Written(second, RoomCollisionType.SpikeBlock, RoomBlockBehavior.None),
                         ]);
 
                         // What its feet break through: the block a foot comes down in, wherever the block below it

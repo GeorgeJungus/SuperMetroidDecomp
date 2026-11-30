@@ -44,19 +44,6 @@ public partial class Station : RoomObject
         RunningAgainst,
     }
 
-    /// <summary>Which way the player must face to use a station.</summary>
-    public enum Faces
-    {
-        /// <summary>Either way.</summary>
-        EitherWay,
-
-        /// <summary>Left.</summary>
-        Left,
-
-        /// <summary>Right.</summary>
-        Right,
-    }
-
     /// <summary>What the station does.</summary>
     [Export]
     public Does Kind { get; set; }
@@ -76,10 +63,6 @@ public partial class Station : RoomObject
     /// <summary>How many updates the station works for.</summary>
     [Export]
     public int WorkUpdates { get; set; } = 60;
-
-    /// <summary>Which way the player must face to use it.</summary>
-    [Export]
-    public Faces MustFace { get; set; }
 
     /// <summary>
     /// For a station that saves: the entry point of its room a game saved here resumes at. Empty for the station
@@ -111,7 +94,10 @@ public partial class Station : RoomObject
     [Export(PropertyHint.File)]
     public string RestTimeline { get; set; } = "";
 
-    /// <summary>The data file of the timeline its visuals show while it works; empty for none.</summary>
+    /// <summary>
+    /// The data file of the timeline its visuals show while it works; empty for a station whose display at rest runs
+    /// on unbroken through its work.
+    /// </summary>
     [Export(PropertyHint.File)]
     public string WorkingTimeline { get; set; } = "";
 
@@ -136,6 +122,13 @@ public partial class Station : RoomObject
     /// <summary>Where that effect is left, in pixels from where the station stands.</summary>
     [Export]
     public Vector2I WorkingEffectAt { get; set; }
+
+    /// <summary>
+    /// Whether that effect holds one of the room's places for what its enemies launch and leave, and so is not left
+    /// when none is free (<see cref="Room.Spawn"/>). It does not, unless the station says.
+    /// </summary>
+    [Export]
+    public bool WorkingEffectHoldsPlace { get; set; }
 
     /// <summary>The sound of it starting to work, by name; empty for none.</summary>
     [Export]
@@ -162,15 +155,20 @@ public partial class Station : RoomObject
     private Countdown _resting = Countdown.Over;
     private bool _busy;
     private bool _asking;
-    private bool? _answer;
     private bool _usedThisVisit;
+
+    /// <summary>
+    /// Whether one who stands in it stood plainly in it on the update before, as the cartridge's station floor is
+    /// touched by their movement and taken by the station on its next update.
+    /// </summary>
+    private bool _stoodInLastUpdate;
     private TimelinePlayer? _timeline;
+
+    /// <summary>Whether its first update in the room is still to come: what it showed as the room was set up stands through that one.</summary>
+    private bool _beforeFirstUpdate;
 
     /// <summary>The fact recorded when an area's map is revealed, for <paramref name="area"/>.</summary>
     public static string MapRevealedFact(string area) => $"map revealed: {area}";
-
-    /// <summary>Whether the station is holding the player.</summary>
-    public bool IsWorking => _busy || _asking;
 
     /// <summary>The region of the room the station covers.</summary>
     public PixelRect Area => new(Position.X.Whole, Position.Y.Whole, Size.X, Size.Y);
@@ -178,7 +176,7 @@ public partial class Station : RoomObject
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
-        (_busy, _asking, _answer) = (false, false, null);
+        (_busy, _asking) = (false, false);
         (_doneSoundWait, _resting) = (Countdown.Over, Countdown.Over);
         // A game that resumes at a station begins with the player standing in it.
         _usedThisVisit = HowUsed == Use.StandingIn && Room.Entry is { } entry && entry.EntryPoint == (ResumesAt.Length > 0 ? ResumesAt : Name);
@@ -190,13 +188,19 @@ public partial class Station : RoomObject
         }
 
         ShowAtRest();
+        _beforeFirstUpdate = true;
     }
 
     /// <inheritdoc/>
     protected override void OnStep()
     {
         Player player = Room.Player;
-        StepTimeline();
+
+        // Its first picture is the one its first update shows; its display moves on from the update after.
+        if (_beforeFirstUpdate)
+            _beforeFirstUpdate = false;
+        else
+            StepTimeline();
 
         // The sound of its finishing comes a set time after it, and until it is back at rest it takes no one.
         if (_doneSoundWait.IsRunning)
@@ -208,22 +212,9 @@ public partial class Station : RoomObject
 
         _resting = _resting.Stepped();
         bool resting = _resting.IsRunning;
+        // A question still up is answered as it hands back, not here.
         if (_asking)
-        {
-            // The room is not stepped while the question is up; by now it has been answered.
-            if (_answer is not { } yes)
-                return;
-            (_asking, _answer) = (false, null);
-            if (!yes)
-            {
-                _usedThisVisit = true;
-                return;
-            }
-
-            Hold(player);
-            BeginWork(WorkingEffect);
             return;
-        }
 
         if (_busy)
         {
@@ -242,20 +233,29 @@ public partial class Station : RoomObject
             if (DoneMessage.Length > 0)
                 Room.Session.RequestMessage(DoneMessage, holdUpdates: MessageHoldUpdates);
             // A station that pauses the game keeps hold of the player through the pause, and lets them go as it ends.
+            // One a pause has let go of meanwhile is not taken from what they now do.
             if (PausesAfter)
-                Room.Session.RequestPause(whenOver: player.Release);
-            else
+                Room.Session.RequestPause(Engine.Core.PauseAsker.Room, whenOver: player.Release);
+            else if (player.State is UsingStationState)
                 player.Release();
             return;
         }
 
-        if (resting || !FacesRightWay(player) || !CanBeUsed(player))
+        if (resting || !CanBeUsed(player))
             return;
         string effect;
         if (HowUsed == Use.StandingIn)
         {
-            if (_usedThisVisit || player.State is not StandingState || !Area.Contains(player.Position.X.Whole, player.Position.Y.Whole))
+            // Only one who stands plainly is taken: not settling from a landing, and aiming straight ahead as they
+            // moved, as the cartridge's station is a block their movement reaches in the pose they had then. It takes
+            // them on the update after, as the cartridge's station takes the touch of its floor on its next update.
+            bool stoodBefore = _stoodInLastUpdate;
+            _stoodInLastUpdate = !_usedThisVisit && player.State is StandingState { IsSettling: false } && player.AimAsUpdateBegan == Aim.Forward
+                && Area.Contains(player.Position.X.Whole, player.Position.Y.Whole);
+            if (!stoodBefore || _usedThisVisit)
                 return;
+            _stoodInLastUpdate = false;
+
             effect = WorkingEffect;
         }
         else
@@ -267,9 +267,21 @@ public partial class Station : RoomObject
 
         if (AsksFirst.Length > 0)
         {
-            // The room is not stepped while the question is up, so the player is held only once it is answered yes.
+            // The answer is acted on as the question hands back, in the update that asked it and before the rest of
+            // that update is played: a yes takes hold of the player and begins the work there.
             _asking = true;
-            Room.Session.RequestQuestion(AsksFirst, answer => _answer = answer);
+            Room.Session.RequestQuestion(AsksFirst, yes =>
+            {
+                _asking = false;
+                if (!yes)
+                {
+                    _usedThisVisit = true;
+                    return;
+                }
+
+                Hold(Room.Player);
+                BeginWork(effect);
+            });
             return;
         }
 
@@ -296,32 +308,35 @@ public partial class Station : RoomObject
         return null;
     }
 
-    /// <summary>Takes hold of the player; one who stands in the station is put at the middle of its width, facing out.</summary>
+    /// <summary>
+    /// Takes hold of the player; one who stands in the station is put at the middle of its width, facing out. One who
+    /// runs against it is held as they stood against it, and goes on so as they are let go.
+    /// </summary>
     private void Hold(Player player)
     {
         bool standsIn = HowUsed == Use.StandingIn;
+        // Only the whole of their place across is moved, to its middle: what they had of a pixel is kept, across and down.
         if (standsIn)
-            player.Position = PixelPosition.FromWhole(Position.X.Whole + Size.X / 2, player.Position.Y.Whole);
-        player.UseStation(facingOut: standsIn);
+            player.Position = new PixelPosition(player.Position.X.WithWhole(Position.X.Whole + Size.X / 2), player.Position.Y);
+        player.UseStation(facingOut: standsIn, overWhatTheyDo: !standsIn);
     }
 
     private void BeginWork(string effect)
     {
+        // A save is made as the work begins, as the cartridge writes it as its question is answered: what the work
+        // then shows and sounds comes after it, and a game ended meanwhile is saved all the same.
+        if (Kind == Does.Saves)
+            Room.Session.RequestSave(Room.SceneFilePath, ResumesAt.Length > 0 ? ResumesAt : Name);
         _busy = true;
         _working = Countdown.Of(WorkUpdates);
-        Show(WorkingTimeline.Length > 0 ? WorkingTimeline : RestTimeline);
+        if (WorkingTimeline.Length > 0)
+            Show(WorkingTimeline);
         Sound(StartSound);
         if (effect.Length > 0)
-            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), Position + PixelOffset.FromWhole(WorkingEffectAt.X, WorkingEffectAt.Y)));
+            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), Position + PixelOffset.FromWhole(WorkingEffectAt.X, WorkingEffectAt.Y),
+                holdsPlace: WorkingEffectHoldsPlace));
     }
 
-    private bool FacesRightWay(Player player) => MustFace switch
-    {
-        Faces.EitherWay => true,
-        Faces.Left => player.Facing == Facing.Left,
-        Faces.Right => player.Facing == Facing.Right,
-        _ => throw new InvalidOperationException($"Undefined facing {MustFace}."),
-    };
 
     /// <summary>
     /// Whether the station has anything to do for the player: a refill station does nothing for one who is full, and
@@ -347,7 +362,7 @@ public partial class Station : RoomObject
         switch (Kind)
         {
             case Does.Saves:
-                Room.Session.RequestSave(Room.SceneFilePath, ResumesAt.Length > 0 ? ResumesAt : Name);
+                // Saved as its work began.
                 break;
             case Does.RevealsMap:
                 if (Room.Area.Length == 0)
@@ -385,7 +400,7 @@ public partial class Station : RoomObject
         if (_timeline is null)
             return;
         foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
-            visual.Show(_timeline.Current);
+            visual.Show(_timeline.Shown);
     }
 
     private void Sound(string sound)

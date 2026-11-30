@@ -13,7 +13,8 @@ namespace Game.Menus;
 /// stopping and the title's set of music loading) and the music's queue empties, and then it comes up out of black with
 /// its own music: its page, with the larva crying over its egg, and a cursor beside yes or no. Item select, up and down move the cursor; confirming fades the
 /// screen out, the larva holding its look, and yes goes back to the saved game by the map of where it was saved,
-/// no to the title. A yes for a game saved where the map marks nothing starts it at once, with no fade. Its fades go a level of brightness an update.
+/// no to the title. A yes for the game saved on arriving at Ceres starts it at once, with no fade; one for the game
+/// saved as Ceres was left fades out and takes it up with Ceres blowing up. Its fades go a level of brightness an update.
 /// </summary>
 /// <remarks>
 /// Its data names its "music", its "backdrop" colour, its "page" picture, the sound of the cursor moving
@@ -40,7 +41,6 @@ public partial class GameOverMode : GameMode
     private bool? _continues;
     private SaveMapMode? _map;
     private int _levels;
-    private int _lit;
     private int _holdLeft;
     private int _blackUpdates;
     private bool _setUp;
@@ -70,9 +70,10 @@ public partial class GameOverMode : GameMode
         layer.AddChild(_cursor);
         _fade = new ScreenFade { Name = "Fade", Layer = 20 };
         AddChild(_fade);
+        // Its fades go a level of brightness an update, by the engine's own stepped fade.
         _levels = _data.Int("fade_levels");
-        _lit = 0;
-        _fade.Cover(_levels, _levels);
+        _fade.Levels = _levels;
+        _fade.FadeIn(_levels);
     }
 
     /// <inheritdoc/>
@@ -92,9 +93,9 @@ public partial class GameOverMode : GameMode
         ScreenFade fade = _fade ?? throw NotShown();
         if (_blackUpdates < Data().Int("entry_black_updates"))
         {
-            // The room's sounds stop on its first update; the old game asks only the room's library here.
+            // Every sound stops on its first update.
             if (_blackUpdates++ == 0)
-                Session.Sounds.Request(Sounds.RoomStop, channel: "room");
+                Session.Sounds.StopAll();
             return this;
         }
 
@@ -129,21 +130,20 @@ public partial class GameOverMode : GameMode
         StepSprites();
         if (_continues is { } continues)
         {
-            _lit--;
-            fade.Cover(_levels - _lit, _levels);
-            if (_lit > 0)
+            fade.Step();
+            if (!fade.IsDone)
                 return this;
             if (!continues)
                 return new TitleMode();
 
-            // A saved game shows where it was saved before it starts again, as from the options.
-            return _map ?? throw new InvalidOperationException("The game over screen continues with no map to show.");
+            // A saved game shows where it was saved before it starts again, as from the options; the one saved as
+            // Ceres was left is taken up with Ceres blowing up.
+            return _map is { } map ? map : GameLoad.OfSlot(appears: false);
         }
 
-        if (_lit < _levels)
+        if (!fade.IsDone)
         {
-            _lit++;
-            fade.Cover(_levels - _lit, _levels);
+            fade.Step();
             return this;
         }
 
@@ -160,12 +160,14 @@ public partial class GameOverMode : GameMode
             if (_yes)
             {
                 _map = SaveMapMode.Of(Session);
-                // A game saved where the map marks nothing (at Ceres) starts on this update, with no hold and no fade.
-                if (_map is null)
+                // The game saved on arriving at Ceres starts on this update, with no hold and no fade; the one saved as
+                // Ceres was left fades out first, as one the map shows does.
+                if (_map is null && !GameLoad.SavedLeavingCeres(Session))
                     return GameLoad.OfSlot(appears: false);
             }
 
             _continues = _yes;
+            fade.FadeOut(_levels);
             _holdLeft = Data().Int("answer_hold_updates");
         }
 

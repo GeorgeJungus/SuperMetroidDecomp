@@ -42,7 +42,6 @@ position = Vector2(496, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/lower_norfair_escape_power_bombs.tscn"
 LeadsToExit = "ToLowerNorfairFireflea"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -54,7 +53,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/lower_norfair_spring_ball_maze.tscn"
 LeadsToExit = "ToLowerNorfairFireflea"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(1, 1)
@@ -66,7 +64,6 @@ position = Vector2(256, 864)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/red_kihunter_shaft.tscn"
 LeadsToExit = "ToLowerNorfairFireflea"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -171,14 +168,17 @@ RememberedAs = "lower_norfair_fireflea_exposed_energy_tank"
 [node name="BlueCap" parent="." instance=ExtResource("9")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToLowerNorfairSpringBallMaze"
 
 [node name="BlueCap2" parent="." instance=ExtResource("9")]
 position = Vector2(480, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToLowerNorfairEscapePowerBombs"
 
 [node name="BlueCap3" parent="." instance=ExtResource("9")]
 position = Vector2(272, 864)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToRedKihunterShaft"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("10")
@@ -255,7 +255,7 @@ script = ExtResource("11")
 position = Vector2(496, 864)
 Size = Vector2i(16, 48)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x3")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -263,7 +263,7 @@ script = ExtResource("11")
 position = Vector2(688, 912)
 Size = Vector2i(48, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x3")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -271,7 +271,7 @@ script = ExtResource("11")
 position = Vector2(688, 912)
 Size = Vector2i(48, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x4")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -279,7 +279,7 @@ script = ExtResource("11")
 position = Vector2(688, 912)
 Size = Vector2i(48, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x4")
 
 [node name="Scroll5" type="Node2D" parent="."]
@@ -287,7 +287,7 @@ script = ExtResource("11")
 position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll6" type="Node2D" parent="."]
@@ -295,7 +295,7 @@ script = ExtResource("11")
 position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Scroll7" type="Node2D" parent="."]
@@ -303,7 +303,7 @@ script = ExtResource("11")
 position = Vector2(320, 176)
 Size = Vector2i(128, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll8" type="Node2D" parent="."]
@@ -311,7 +311,7 @@ script = ExtResource("11")
 position = Vector2(320, 176)
 Size = Vector2i(128, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -332,6 +332,20 @@ Target = NodePath("../Screen1x0")
 script = ExtResource("11")
 position = Vector2(0, 0)
 AtEntry = "ToLowerNorfairSpringBallMaze"
+What = "close"
+Target = NodePath("../Screen1x1")
+
+[node name="Arriving4" type="Node2D" parent="."]
+script = ExtResource("11")
+position = Vector2(0, 0)
+AtEntry = "ToLowerNorfairEscapePowerBombs"
+What = "open_to_top"
+Target = NodePath("../Screen1x0")
+
+[node name="Arriving5" type="Node2D" parent="."]
+script = ExtResource("11")
+position = Vector2(0, 0)
+AtEntry = "ToLowerNorfairEscapePowerBombs"
 What = "close"
 Target = NodePath("../Screen1x1")
 

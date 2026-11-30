@@ -8,7 +8,8 @@ namespace Game.Enemies;
 
 /// <summary>
 /// A shot from one of the cannons in Draygon's walls. It gathers at the muzzle until the cue "fire" of its timeline,
-/// and then flies the way it was aimed when it appeared, until it has left the chamber.
+/// and then flies the way it was aimed when it appeared, until it has left the chamber. Its first move is the one after
+/// the cue, which comes once the update's move is made.
 /// </summary>
 public partial class DraygonCannonShot : Projectile, IHasValues
 {
@@ -21,6 +22,8 @@ public partial class DraygonCannonShot : Projectile, IHasValues
     public int ChamberSize { get; set; } = 512;
 
     private PixelVelocity _aimed;
+
+    /// <summary>Whether its timeline has let it loose: it flies from its next move.</summary>
     private bool _flying;
 
     /// <inheritdoc/>
@@ -52,6 +55,7 @@ public partial class DraygonCannonShot : Projectile, IHasValues
     {
         if (!_flying)
             return;
+
         Position += _aimed.OverOneUpdate;
         int x = Position.X.Whole, y = Position.Y.Whole;
         // A place before the room's corner counts as beyond its far side, as the old game's unsigned test has it.

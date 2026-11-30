@@ -36,7 +36,8 @@ namespace Game.Enemies;
 /// "emitters": [ { "x": -96, "y": -104, "drift": "right" } ]
 /// </code>
 /// Its hurtboxes are "UpperShell", "LowerShell", "Core" and "Crown", and a shot that reaches several meets the first of
-/// them in that order. Only "Core" can be hurt, and only in a pose that says so; every other part turns shots away. A
+/// them in that order. Each has a hitbox named for it with "Touch" after, which Samus's touch meets, a pixel down
+/// and right of the hurtbox as the cartridge meets the two. Only "Core" can be hurt, and only in a pose that says so; every other part turns shots away. A
 /// pose that does not name a part leaves it switched off. "health_shades" lists, most health first, the changes of the
 /// colours of its body ("body") and its stalk ("stalk") it shows from the first hurt of an opening on, by the least
 /// health each is shown at (<see cref="ColourChange"/>); a step of its hardening ("hardening_colours") changes them in
@@ -162,8 +163,17 @@ public partial class SporeSpawn : Enemy
     private bool _coreTakesShots;
     private TimelinePlayer? _stalk;
 
-    /// <summary>Where each link of its stalk was last placed, in the room.</summary>
-    private readonly (int X, int Y)[] _stalkPlaces = new (int X, int Y)[StalkLinks];
+    /// <summary>
+    /// What holds each link of its stalk's place among the room's places for what enemies launch, for good: on the
+    /// cartridge each is a shot of its own. Null for a link the room had no place for, which is not there.
+    /// </summary>
+    private readonly Effect?[] _stalkHolds = new Effect?[StalkLinks];
+
+    /// <summary>
+    /// What holds each emitter's place among the room's places for what enemies launch, until it dies: on the cartridge
+    /// each is a shot of its own. Null for an emitter the room had no place for, which is not there and lets out nothing.
+    /// </summary>
+    private readonly Effect?[] _emitterHolds = new Effect?[Emitters];
 
     /// <inheritdoc/>
     /// <remarks>Shots pass it from its death until it hardens; the husk turns them away.</remarks>
@@ -208,13 +218,29 @@ public partial class SporeSpawn : Enemy
         AlwaysActive = true;
         // Its parts are nowhere until its first pose puts them.
         foreach (string part in Parts)
+        {
             GetNode<Collider>(part).Enabled = false;
+            GetNode<Collider>(part + "Touch").Enabled = false;
+        }
+
+        // Its stalk's links take their places as it is set up, the husk's as well, the lowest first and the one at the
+        // ceiling last.
+        for (int link = StalkLinks - 1; link >= 0; link--)
+            _stalkHolds[link] = HoldPlace();
+
+        // Its stalk and the places its spores come from are things it launched and keeps by it, which the cartridge
+        // draws behind Samus; the pod itself stands in front of her.
+        foreach (string launched in new[] { "Stalk1", "Stalk2", "Stalk3", "Stalk4", "Emitter1", "Emitter2", "Emitter3", "Emitter4" })
+        {
+            if (GetNodeOrNull<ActorVisual>(launched) is { } visual)
+                RoomDepth.Stand(visual, Standing.Hindmost);
+        }
+
         if (Husk)
         {
             Play("husk");
             if (Solid is { } shell)
                 shell.Enabled = true;
-            PlaceStalk();
             ShowParts();
             // A room where it has been beaten, and the husk in it, are in the colours of its last step of hardening
             // from the moment it is set up, so through the door's passage too.
@@ -226,10 +252,22 @@ public partial class SporeSpawn : Enemy
             inert.Enabled = false;
         Play("awaiting_descent");
         Position -= PixelOffset.FromWhole(0, StartRise);
+        // Then its emitters take theirs, in order.
         for (int emitter = 0; emitter < Emitters; emitter++)
-            _emitterPlayers[emitter] = new TimelinePlayer(Timelines.Get("emitter_closed"));
-        PlaceStalk();
+        {
+            _emitterHolds[emitter] = HoldPlace();
+            if (_emitterHolds[emitter] is not null)
+                _emitterPlayers[emitter] = new TimelinePlayer(Timelines.Get("emitter_closed"));
+        }
+
         ShowParts();
+    }
+
+    /// <summary>Takes one of the room's places for what enemies launch, for a part of it; null when none is free.</summary>
+    private Effect? HoldPlace()
+    {
+        Effect place = Effect.HoldingPlace(Position);
+        return Room.Spawn(place) ? place : null;
     }
 
     /// <inheritdoc/>
@@ -275,17 +313,28 @@ public partial class SporeSpawn : Enemy
     /// <inheritdoc/>
     protected override bool DiesAtOnce(Hit hit)
     {
+        // The hit that kills it is a hit on its core like any other first: it is set swinging, the faster and the
+        // other way as any such hit sets it, and with its hurt ended it swings one step on this turn before its
+        // death moves it, as the cartridge answers the hit before it looks whether its health is gone.
+        ReactWhileFlashing();
         _dying = true;
         _sporesHeldBack = false;
-        // Its death begins at once, not when the flash of the hit that killed it is over.
+        // Its death begins at once, not when the flash of the hit that killed it is over, and ends any time the hit left
+        // it unhittable for: that time would stand while it cannot be reached, and meet its hardened husk.
         EndHurt();
-        foreach (Projectile spore in Room.Projectiles.Where(projectile => projectile.Side == HitSide.Enemies).ToList())
-            Room.Remove(spore);
-        // The places its spores came from go with them.
+        BeUnhittableFor(0);
+        // Everything the enemies have launched or left goes with its death, whatever it is and whoever made it:
+        // spores, dust, blasts, drops. Only its stalk stays, for its death to show, and its emitters, which go next.
+        foreach (IRoomEntity held in Room.PlaceHolders.Where(held => !_stalkHolds.Contains(held as Effect) && !_emitterHolds.Contains(held as Effect)).ToList())
+            Room.Remove(held);
+        // The places its spores came from go with them, and give back the room's places they held.
         for (int emitter = 0; emitter < Emitters; emitter++)
         {
             _emitterPlayers[emitter] = null;
             GetNode<ActorVisual>($"Emitter{emitter + 1}").Show("");
+            if (_emitterHolds[emitter] is { } held)
+                Room.Remove(held);
+            _emitterHolds[emitter] = null;
         }
 
         Play("death", restart: true);
@@ -357,7 +406,9 @@ public partial class SporeSpawn : Enemy
 
                 break;
             case "hardening_dust":
-                Scatter(DustEffect, 7, 7, 64, 64);
+                // Its dust is one of the enemies' shots on the cartridge, which holds one of the room's places; its
+                // explosions are not.
+                Scatter(DustEffect, 7, 7, 64, 64, holdsPlace: true);
                 Sound(HardeningSound);
                 break;
             case "dying_explosion":
@@ -412,9 +463,7 @@ public partial class SporeSpawn : Enemy
     {
         switch (_moving)
         {
-            // While it lowers itself or swings, its stalk is placed before it moves, so it trails it by an update.
             case Moving.Descending:
-                PlaceStalk();
                 Position += PixelOffset.FromWhole(0, DescentSpeed);
                 if (Position.Y.Whole >= _centre.Y.Whole)
                     Play("fight_started", restart: true);
@@ -422,7 +471,6 @@ public partial class SporeSpawn : Enemy
                 break;
 
             case Moving.Swinging:
-                PlaceStalk();
                 // Across it swings once for every twice it swings up and down: a figure of eight.
                 int behind = Turns.Wrap(_angle - Turns.PerTurn / 4);
                 Position = PixelPosition.FromWhole(
@@ -440,8 +488,6 @@ public partial class SporeSpawn : Enemy
                 Position += new PixelOffset(Velocity.X, Velocity.Y);
                 if (Math.Abs(Position.X.Whole - _centre.X.Whole) < 8 && Math.Abs(Position.Y.Whole - _centre.Y.Whole) < 8)
                     _moving = Moving.Idle;
-                // Drifting home as it dies, its stalk follows it in the same update.
-                PlaceStalk();
                 if (Room.Session.Clock.Updates % 16 == 0 && CeilingDustEffect.Length > 0)
                 {
                     RandomDraw draw = Random.Draw();
@@ -468,12 +514,20 @@ public partial class SporeSpawn : Enemy
         ShowParts();
     }
 
-    /// <summary>Leaves an effect at a random place about itself: a fresh number gives how far across and down, within the given bit widths, less the centring.</summary>
-    private void Scatter(string effect, int acrossBits, int downBits, int centreAcross, int centreDown)
+    /// <summary>Held off from outside, as by the grapple's line, its emitters and stalk go on as through a hurt.</summary>
+    protected override void WhileHeldOff() => WhileHurt();
+
+    /// <summary>
+    /// Leaves an effect at a random place about itself: a fresh number gives how far across and down, within the given
+    /// bit widths, less the centring. One that holds a place is not made when the room has none free.
+    /// </summary>
+    private void Scatter(string effect, int acrossBits, int downBits, int centreAcross, int centreDown, bool holdsPlace = false)
     {
         RandomDraw draw = Random.Draw();
-        if (effect.Length > 0)
-            LeaveEffect(effect, PixelPosition.FromWhole(Position.X.Whole, Position.Y.Whole) + PixelOffset.FromWhole(draw.Part(0, acrossBits) - centreAcross, draw.Part(8, downBits) - centreDown));
+        if (effect.Length == 0)
+            return;
+        PixelPosition at = PixelPosition.FromWhole(Position.X.Whole, Position.Y.Whole) + PixelOffset.FromWhole(draw.Part(0, acrossBits) - centreAcross, draw.Part(8, downBits) - centreDown);
+        Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(effect)), at, holdsPlace));
     }
 
     /// <summary>Counts each emitter's wait down, and opens any whose wait has run out.</summary>
@@ -483,6 +537,9 @@ public partial class SporeSpawn : Enemy
             return;
         for (int emitter = 0; emitter < Emitters; emitter++)
         {
+            // An emitter that is not there draws no number.
+            if (_emitterHolds[emitter] is null)
+                continue;
             if (_emitterWait[emitter] == 0)
             {
                 _emitterPlayers[emitter] = new TimelinePlayer(Timelines.Get("emitter_release"));
@@ -494,28 +551,30 @@ public partial class SporeSpawn : Enemy
         }
     }
 
-    /// <summary>Places the links of its stalk between the ceiling and where it is now: the first at the ceiling, the others a quarter, a half and three quarters of the way from the stalk's bend.</summary>
-    private void PlaceStalk()
-    {
-        (int X, int Y) anchor = (_centre.X.Whole, _centre.Y.Whole - StalkAnchorAbove);
-        int across = Position.X.Whole - anchor.X, down = Position.Y.Whole - StalkBodyGap - anchor.Y;
-        _stalkPlaces[0] = (_centre.X.Whole, _centre.Y.Whole - CeilingAbove);
-        _stalkPlaces[1] = (anchor.X + across / 4, anchor.Y + down / 4);
-        _stalkPlaces[2] = (anchor.X + across / 2, anchor.Y + down / 2);
-        _stalkPlaces[3] = (anchor.X + across / 4 + across / 2, anchor.Y + down / 4 + down / 2);
-    }
-
-    /// <summary>Shows its stalk where it was last placed and its emitters where they are, and lets go the spore of any emitter that has opened.</summary>
+    /// <summary>
+    /// Puts its stalk and its emitters where they are, and lets go the spore of any emitter that has opened. The links
+    /// of its stalk run from the ceiling to where it is now: the first at the ceiling, the others a quarter, a half and
+    /// three quarters of the way from the stalk's bend.
+    /// </summary>
     private void ShowParts()
     {
         _stalk?.Step();
+        (int X, int Y) anchor = (_centre.X.Whole, _centre.Y.Whole - StalkAnchorAbove);
+        int across = Position.X.Whole - anchor.X, down = Position.Y.Whole - StalkBodyGap - anchor.Y;
         for (int link = 0; link < StalkLinks; link++)
         {
             if (_stalk is null || GetNodeOrNull<ActorVisual>($"Stalk{link + 1}") is not { } visual)
                 continue;
-            (int x, int y) = _stalkPlaces[link];
+            (int x, int y) = link switch
+            {
+                0 => (_centre.X.Whole, _centre.Y.Whole - CeilingAbove),
+                1 => (anchor.X + across / 4, anchor.Y + down / 4),
+                2 => (anchor.X + across / 2, anchor.Y + down / 2),
+                _ => (anchor.X + across / 4 + across / 2, anchor.Y + down / 4 + down / 2),
+            };
             visual.Position = new Vector2(x - Position.X.Whole, y - Position.Y.Whole);
-            visual.Show(_stalk.Current);
+            visual.Show(_stalk.Shown);
+            visual.SetShown(_stalkHolds[link] is not null);
         }
 
         for (int emitter = 0; emitter < Emitters; emitter++)
@@ -535,7 +594,7 @@ public partial class SporeSpawn : Enemy
 
             visual.Position = new Vector2(at.X.Whole - Position.X.Whole, at.Y.Whole - Position.Y.Whole);
             // An emitter keeps the colours the fight began in.
-            visual.Show(player.Current);
+            visual.Show(player.Shown);
         }
     }
 }

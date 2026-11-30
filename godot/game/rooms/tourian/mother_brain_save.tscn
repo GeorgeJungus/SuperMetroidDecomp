@@ -36,7 +36,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/tourian/rinka_shaft.tscn"
 LeadsToExit = "ToMotherBrainSave"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 1)
@@ -49,6 +48,7 @@ ResumesAt = "AtMotherBrainSave"
 [node name="BlueCap" parent="." instance=ExtResource("6")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToRinkaShaft"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("7")

@@ -63,7 +63,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/blue_brinstar_energy_tank.tscn"
 LeadsToExit = "ToConstructionZone"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 2)
@@ -75,7 +74,6 @@ position = Vector2(0, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/first_missile.tscn"
 LeadsToExit = "ToConstructionZone"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -87,7 +85,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/morph_ball.tscn"
 LeadsToExit = "ToConstructionZone"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(7, 2)
@@ -99,6 +96,7 @@ Speed = 3
 Heading = 138
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug2" parent="." instance=ExtResource("6")]
@@ -107,6 +105,7 @@ Speed = 3
 Heading = 200
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug3" parent="." instance=ExtResource("6")]
@@ -115,6 +114,7 @@ Speed = 2
 Heading = 248
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug4" parent="." instance=ExtResource("6")]
@@ -123,6 +123,7 @@ Speed = 2
 Heading = 236
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug5" parent="." instance=ExtResource("6")]
@@ -131,6 +132,7 @@ Speed = 3
 Heading = 244
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug6" parent="." instance=ExtResource("6")]
@@ -139,6 +141,7 @@ Speed = 2
 Heading = 196
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug7" parent="." instance=ExtResource("6")]
@@ -147,6 +150,7 @@ Speed = 3
 Heading = 208
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug8" parent="." instance=ExtResource("6")]
@@ -155,6 +159,7 @@ Speed = 3
 Heading = 220
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug9" parent="." instance=ExtResource("6")]
@@ -163,6 +168,7 @@ Speed = 2
 Heading = 187
 ActivationDistance = 80
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="Sbug10" parent="." instance=ExtResource("6")]
@@ -171,47 +177,56 @@ Speed = 3
 Heading = 3
 ActivationDistance = 128
 Runs = 0
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="FaceBlock" parent="." instance=ExtResource("7")]
 position = Vector2(72, 136)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="FaceBlock2" parent="." instance=ExtResource("7")]
 position = Vector2(184, 136)
 TriggerDistance = 0
 StartsFacing = 1
+Look = "climb_default"
 PresentWhen = SubResource("r5")
 
 [node name="FaceBlock3" parent="." instance=ExtResource("7")]
 position = Vector2(232, 278)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="FaceBlock4" parent="." instance=ExtResource("7")]
 position = Vector2(232, 358)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 
 [node name="FaceBlock5" parent="." instance=ExtResource("7")]
 position = Vector2(24, 278)
 TriggerDistance = 0
 StartsFacing = 0
-
-[node name="BlueCap" parent="." instance=ExtResource("8")]
-position = Vector2(16, 96)
-DataFile = "objects/door_cap_blue_right.json"
+Look = "climb_default"
 
 [node name="RedCap" parent="." instance=ExtResource("8")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_red_left.json"
 RememberedAs = "construction_zone_red_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToBlueBrinstarEnergyTank"
+
+[node name="BlueCap" parent="." instance=ExtResource("8")]
+position = Vector2(16, 96)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToMorphBall"
 
 [node name="BlueCap2" parent="." instance=ExtResource("8")]
 position = Vector2(16, 352)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToFirstMissile"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("9")
@@ -228,7 +243,7 @@ script = ExtResource("10")
 position = Vector2(64, 176)
 Size = Vector2i(128, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -236,7 +251,7 @@ script = ExtResource("10")
 position = Vector2(64, 176)
 Size = Vector2i(128, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x1")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -286,4 +301,5 @@ PresentWhen = SubResource("r1")
 position = Vector2(184, 136)
 TriggerDistance = 0
 StartsFacing = 0
+Look = "climb_default"
 PresentWhen = SubResource("r1")

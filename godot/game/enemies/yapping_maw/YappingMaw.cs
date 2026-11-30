@@ -82,6 +82,12 @@ public partial class YappingMaw : Enemy
 
     private readonly Dictionary<string, PixelOffset> _heldOffsets = new(StringComparer.Ordinal);
     private readonly PixelOffset[] _linkAt = new PixelOffset[Links];
+
+    /// <summary>
+    /// What holds each link's place among the room's places for what enemies launch: on the cartridge each link of
+    /// its neck is a shot of its own. Null for a link the room had no place for, which shows nothing.
+    /// </summary>
+    private readonly Effect?[] _linkPlaces = new Effect?[Links];
     private SpeedCurve? _curve;
     private Doing _doing;
     private PixelPosition _origin;
@@ -96,6 +102,12 @@ public partial class YappingMaw : Enemy
     private bool _drawingBack;
     private bool _holds;
     private int _cooldown;
+
+    /// <summary>
+    /// Whether its mouth was in the enemies' view as its last behaviour began, before it moved: its bite is heard only
+    /// then, as the cartridge reads it.
+    /// </summary>
+    private bool _inViewAsTurnBegan = true;
     private Countdown _drawnBack;
     private TimelinePlayer? _link;
     private TimelinePlayer? _root;
@@ -117,6 +129,14 @@ public partial class YappingMaw : Enemy
         _drawnBack = Countdown.Of(RetractedHold);
         _link = new TimelinePlayer(Timelines.Get(Oriented("link")));
         _root = new TimelinePlayer(Timelines.Get(Oriented("root")));
+
+        // Its links take their places as it is set up, the one at its mouth first.
+        for (int link = Links - 1; link >= 0; link--)
+        {
+            Effect place = Effect.HoldingPlace(Position);
+            _linkPlaces[link] = Room.Spawn(place) ? place : null;
+        }
+
         Play(StrikesDown ? "attack_down" : "attack_up");
         ShowNeck();
     }
@@ -126,7 +146,7 @@ public partial class YappingMaw : Enemy
     {
         if (cue == "bite")
         {
-            if (IsInView(0))
+            if (_inViewAsTurnBegan)
                 Sound(BiteSound);
         }
         else if (cue.StartsWith("hold:", StringComparison.Ordinal))
@@ -138,12 +158,34 @@ public partial class YappingMaw : Enemy
     /// <inheritdoc/>
     protected override void Touch(Collider part)
     {
+        // As every enemy's touch on the cartridge, it meets a Samus still safe from her last hurt only while her body is
+        // a weapon, and that meeting ends her safety.
+        Engine.Actors.Player samus = Room.Player;
+        bool bodyIsWeapon = samus.BodyPowers.Any(power => power.IsActive);
+        if (samus.IsInvincible && !bodyIsWeapon)
+            return;
+        if (bodyIsWeapon)
+            samus.BeInvincibleFor(0);
+
         // It can catch her only while its cooldown reads below nothing; having caught her, not again until the strike is over.
         if (_cooldown >= 0 || _holds || IsDead)
             return;
         _cooldown = 0;
         _holds = true;
-        Room.Player.Hold();
+
+        // The cartridge's Maw only stops her taking part: what she was doing, and the speed she had, are hers again
+        // as it lets her go. Out of a spin or a wall jump it stands her up first, body and all.
+        if (samus.State is SpinJumpingState or WallJumpingState)
+        {
+            // Held as one standing: that is how she is shown, and letting go leaves her at rest. The standing body is
+            // hers at once, as the cartridge's Maw sets the standing pose's size as it stands her up.
+            samus.ChangeState(new HeldState(new StandingState()));
+            samus.TrySetForm(Engine.Actors.Player.Standing, atOnce: true);
+        }
+        else
+        {
+            samus.HoldAsTheyAre();
+        }
     }
 
     /// <inheritdoc/>
@@ -154,7 +196,18 @@ public partial class YappingMaw : Enemy
     }
 
     /// <inheritdoc/>
-    protected override void OnDied() => LetGo();
+    protected override void OnDied()
+    {
+        LetGo();
+
+        // Its links go with it, and their places are free again.
+        for (int link = 0; link < Links; link++)
+        {
+            if (_linkPlaces[link] is { } place)
+                Room.Remove(place);
+            _linkPlaces[link] = null;
+        }
+    }
 
     /// <inheritdoc/>
     protected override void Behave()
@@ -162,6 +215,7 @@ public partial class YappingMaw : Enemy
         // The cooldown counts down every update with no floor, within 65536: past nothing it lets it catch Samus for
         // 32768 updates, then reads as above nothing again and refuses for 32768, and so on until it starts again.
         _cooldown = unchecked((short)(_cooldown - 1));
+        _inViewAsTurnBegan = EnemyView.Contains(Room, Position.X.Whole, Position.Y.Whole);
         switch (_doing)
         {
             case Doing.Watching:
@@ -328,8 +382,17 @@ public partial class YappingMaw : Enemy
     /// <summary>Where the <paramref name="link"/>th of its links is, the last being its mouth: the root, then each link's far end as last bent.</summary>
     private PixelPosition Along(int link) => link == 0 ? _origin : _origin + _linkAt[link - 1];
 
-    /// <summary>Keeps Samus in its mouth.</summary>
-    private void HoldSamus() => Room.Player.Position = PixelPosition.FromWhole(Position.X.Whole, Position.Y.Whole) + _heldAt;
+    /// <summary>Keeps Samus in its mouth: at the whole pixel its hold puts her, with the part of a pixel she had.</summary>
+    private void HoldSamus()
+    {
+        PixelPosition at = PixelPosition.FromWhole(Position.X.Whole, Position.Y.Whole) + _heldAt;
+        Engine.Actors.Player samus = Room.Player;
+        samus.Position = new PixelPosition(samus.Position.X.WithWhole(at.X.Whole), samus.Position.Y.WithWhole(at.Y.Whole));
+
+        // Each placing drops a grapple she has out, and holds the view to following her by twelve pixels and one more.
+        (samus as Samus)?.Grapple?.Release();
+        Samus.CapViewOfHeld(samus);
+    }
 
     /// <summary>Lets Samus go, if it holds her.</summary>
     private void LetGo()
@@ -359,7 +422,7 @@ public partial class YappingMaw : Enemy
         if (_root is not null && GetNodeOrNull<ActorVisual>("Root") is { } root)
         {
             root.Position = new Vector2(_origin.X.Whole - Position.X.Whole, _origin.Y.Whole + (StrikesDown ? -RootDistance : RootDistance) - Position.Y.Whole);
-            root.Show(_root.Current);
+            root.Show(_root.Shown);
         }
 
         for (int link = 0; link < Links; link++)
@@ -369,7 +432,8 @@ public partial class YappingMaw : Enemy
             // The links stay where they were last bent, as the mouth does.
             PixelPosition at = Along(link);
             visual.Position = new Vector2(at.X.Whole - Position.X.Whole, at.Y.Whole - Position.Y.Whole);
-            visual.Show(_link.Current);
+            visual.Show(_link.Shown);
+            visual.SetShown(_linkPlaces[link] is not null);
         }
     }
 }

@@ -34,6 +34,18 @@ public sealed partial class EngineAssetWriter
         _ => EngineSheets.FileName(segment.ToString()),
     };
 
+    /// <summary>
+    /// Where one of the effects her fight lays on her room's acid has it go: the height, in pixels down from the
+    /// room's top, how far it moves an update, and how many updates it waits first.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The effect gives the acid nowhere to go, or no speed.</exception>
+    private static JsonObject AcidMotion(SuperMetroid.Core.Fx.RoomEffectDefinition effect)
+    {
+        if (effect.LiquidTargetLevel is not int height || effect.LiquidLevelSpeed.Pixels == 0)
+            throw new InvalidDataException("An effect of Mother Brain's fight gives her room's acid nowhere to go, or no speed.");
+        return new JsonObject { ["height"] = height, ["speed"] = Math.Abs(effect.LiquidLevelSpeed.Pixels), ["delay"] = effect.LiquidMoveDelay };
+    }
+
     /// <summary>Writes Mother Brain, everything of hers, and the giant Metroid of her fight.</summary>
     private void WriteMotherBrain()
     {
@@ -60,10 +72,14 @@ public sealed partial class EngineAssetWriter
             throw new InvalidDataException($"Mother Brain's far leg is kept as {farLegOfStanding}, which is not her frame's name with something before it.");
         EngineSheetPictures pictures = _sheets.CutWithBossBodyAndBehind(_tree, _installation.ContentDirectory, folder, "MotherBrain",
             farLegOfStanding[..^standing.Length], _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MotherBrainBody)));
-        var mother = new EngineEnemy(_tree, _sheets, file, "MotherBrain", EnemyDefinitionId.MotherBrainHead, pictures);
-        EngineSheetPictures head = _sheets.Cut(_tree, family, $"{folder}/head",
-            _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MotherBrainHead)));
+        var mother = new EngineEnemy(_tree, _sheets, file, "MotherBrain", EnemyDefinitionId.MotherBrainHead, pictures, EngineEnemy.NoPlaces);
+        string headSheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MotherBrainHead));
+        EngineSheetPictures head = _sheets.Cut(_tree, family, $"{folder}/head", headSheet);
         JsonObject HeadOffset() => new() { ["x"] = head.OffsetX - pictures.OffsetX, ["y"] = head.OffsetY - pictures.OffsetY };
+
+        // Her head, alone of her, shows the cartridge's one flash shade as she is hurt; the rest of her keeps its colours.
+        mother.Group("hurt_colours", ShadeChange(SuperMetroid.Core.Enemies.Drawing.EnemyShades.HurtFlash.Key, family,
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [$"{folder}/head"] = [headSheet] }));
 
         // ---- Her body ----
         static string? BodyCue(MotherBrainBodyCue cue) => cue switch
@@ -110,7 +126,8 @@ public sealed partial class EngineAssetWriter
                 for (int box = 0; box < parts[part].Length; box++)
                 {
                     EnemyCollisionHitbox hitbox = component.Hitboxes[box];
-                    colliders[parts[part][box]] = Rect(component.Offset.X + hitbox.Left, component.Offset.Y + hitbox.Top,
+                    // These take shots alone (her touch goes by her own rule), so each is written as a shot meets it.
+                    colliders[parts[part][box]] = EngineEnemy.ShotRect(component.Offset.X + hitbox.Left, component.Offset.Y + hitbox.Top,
                         component.Offset.X + hitbox.Right, component.Offset.Y + hitbox.Bottom);
                 }
             }
@@ -202,6 +219,8 @@ public sealed partial class EngineAssetWriter
             projectile["meeting_terrain"] = "passes_through";
             projectile["meeting_target"] = "ends";
             projectile["ending_effect"] = DustFile(DustExplosionAnimation.SmallExplosion);
+            // The old ring is deleted before its explosion is made, which is one more of the things the enemies launch.
+            projectile["ending_effect_holds_place"] = true;
             projectile["ending_sound"] = burstSound;
         });
         mother.ProjectileData("bosses/mother_brain_ring.json", "MotherBrainRing",
@@ -240,7 +259,9 @@ public sealed partial class EngineAssetWriter
                 projectile["drops"] = drops;
         });
         mother.ProjectileData("bosses/mother_brain_bomb.json", "MotherBrainBomb",
-            ("flare", flare), ("dust_effect", DustFile(DustExplosionAnimation.SmallDustCloud)),
+            // The old game gives each flame of the fire the harm of Ridley's fire in the room's area, which is hers.
+            ("flare", flare), ("flame_damage", RidleyProjectileDamage.ForArea(SuperMetroid.Core.Progression.AreaId.Tourian)),
+            ("dust_effect", DustFile(DustExplosionAnimation.SmallDustCloud)),
             ("explosion_effect", DustFile(DustExplosionAnimation.SmallExplosion)), ("explosion_sound", burstSound),
             ("floor", MotherBrainBombBounceDefinitions.FloorY), ("right_wall", MotherBrainBombBounceDefinitions.RightWallX));
 
@@ -369,12 +390,26 @@ public sealed partial class EngineAssetWriter
             switch (drop)
             {
                 case MotherBrainTopTubeDrop top:
-                    listed["effect"] = mother.SpawnedTimeline($"tube_{EngineSheets.FileName(top.Segment.ToString())}", MotherBrainTopTubeAnimations.Segments,
+                {
+                    // A pipe from the top is one of her shots: it falls itself through everything to its floor, ends
+                    // there in smoke that holds a place, and its touch knocks Samus back for the damage its kind gives.
+                    string name = $"tube_{EngineSheets.FileName(top.Segment.ToString())}";
+                    string timeline = mother.SpawnedTimeline(name, MotherBrainTopTubeAnimations.Segments,
                         MotherBrainTopTubeAnimations.StartingAt[top.Segment], static (NoAnimationCue _) => null);
+                    mother.Shot(name, top.Kind, (_, shot, projectile) =>
+                    {
+                        shot["scene"] = "res://game/bosses/mother_brain/mother_brain_ceiling_pipe.tscn";
+                        projectile["timeline"] = timeline;
+                        projectile["picture_offset"] = EngineEnemy.NoOffset();
+                        projectile["meeting_terrain"] = "passes_through";
+                        projectile["ending_effect"] = DustFile(DustExplosionAnimation.Smoke);
+                        projectile["ending_effect_holds_place"] = true;
+                    });
+                    listed["shot"] = name;
                     (listed["x"], listed["y"]) = (top.Start.X, top.Start.Y);
-                    listed["floor"] = MotherBrainTubeCollapseDefinitions.CeilingTubeFloorY;
-                    listed["top"] = true;
                     break;
+                }
+
                 case MotherBrainBottomTubeDrop bottom:
                     Fallen(listed, bottom.Piece);
                     break;
@@ -389,6 +424,10 @@ public sealed partial class EngineAssetWriter
             drops.Add(listed);
         }
 
+        mother.ProjectileData("bosses/mother_brain_ceiling_pipe.json", "MotherBrainCeilingPipe",
+            ("gravity", EngineNames.Number(MotherBrainTubeCollapseDefinitions.TubeGravity)),
+            ("floor", MotherBrainTubeCollapseDefinitions.CeilingTubeFloorY));
+
         void Fallen(JsonObject listed, MotherBrainTubePiece piece)
         {
             Position16<RoomPixels> at = MotherBrainFallingTubePopulationDefinitions.Positions[piece];
@@ -396,6 +435,9 @@ public sealed partial class EngineAssetWriter
             listed["effect"] = Piece(piece);
             (listed["x"], listed["y"]) = (at.X, at.Y);
             listed["floor"] = body.Floor;
+
+            // A pipe that falls as one of her enemies is solid to Samus as it falls, by its radius.
+            (listed["half_width"], listed["half_height"]) = (body.Radius.X, body.Radius.Y);
             if (body.FallWaitUpdates is { } wait)
                 listed["delay"] = wait;
         }
@@ -411,7 +453,8 @@ public sealed partial class EngineAssetWriter
 
         EnemyCollisionHitbox brain = MotherBrainCollisionDefinitions.BrainHitboxes.Single();
         mother.BodyColliders("Body")
-            .Collider("Brain", brain.Left, brain.Top, brain.Right - brain.Left, brain.Bottom - brain.Top)
+            // Her brain's hurtbox, written as a shot meets the old box: a pixel more at its left and top.
+            .Collider("Brain", brain.Left - 1, brain.Top - 1, brain.Right - brain.Left + 1, brain.Bottom - brain.Top + 1)
             .Value("first_phase_health", MotherBrainFightDefinitions.FirstPhaseHealth)
             .Value("second_phase_health", MotherBrainFightDefinitions.SecondPhaseHealth)
             .Value("third_phase_health", MotherBrainFightDefinitions.ThirdPhaseHealth)
@@ -466,7 +509,36 @@ public sealed partial class EngineAssetWriter
                 ["down"] = piece.Offset.Y,
                 ["rise"] = EngineNames.Number(piece.Velocity.Y),
             })))
-            .Group("escape_door_patch", JsonValue.Create(escapeDoor))
+            // The way out opens at the terrain's own turn of the update she blows it up on, after Samus's move: the
+            // cartridge's escape door is a room object her step asks for.
+            .Group("escape_door_change", new JsonObject { ["steps"] = new JsonArray(new JsonObject { ["patch"] = escapeDoor }) })
+
+            // Her room's acid: up as her body is set up, and drained as her false death starts the room's flash. Her
+            // fight gives it where to go, how fast and after how long; her room's own effect only has it at rest.
+            .Group("liquid", new JsonObject
+            {
+                ["rise"] = AcidMotion(MotherBrainRoomFxDefinitions.AcidRises),
+                ["drain"] = AcidMotion(MotherBrainRoomFxDefinitions.AcidDrains),
+            })
+
+            // Her room's flash as her false death starts: its colours at each image, each shown so many updates and over
+            // again, until her brain lands and the room keeps its steady grey. The changes are of her room's own pictures.
+            .Group("room_flash", new JsonObject
+            {
+                ["images"] = EngineNames.List(MotherBrainRoomFlashImage.All.Select(
+                    image => (JsonNode)ShadeChange(MotherBrainShades.Flash(image).Key, RoomPlacesOf(EnemyDefinitionId.MotherBrainBody)))),
+                ["image_updates"] = MotherBrainRoomFlashDefinitions.FlashImageTicks,
+                ["grey"] = ShadeChange(MotherBrainShades.FinalRoom.Key, RoomPlacesOf(EnemyDefinitionId.MotherBrainBody)),
+            })
+
+            // Her room's lights: out as the giant Metroid is struck its last, and each step of their coming back,
+            // the last of which stays. The changes are of her room's own pictures, its blocks and what lies behind.
+            .Group("room_lights", new JsonObject
+            {
+                ["out"] = ShadeChange(MotherBrainShades.LightsOut.Key, RoomPlacesOf(EnemyDefinitionId.MotherBrainBody)),
+                ["back"] = EngineNames.List(MotherBrainFadeDefinitions.RecoveryLights.Images.Select(
+                    image => (JsonNode)ShadeChange(MotherBrainShades.Fade(image).Key, RoomPlacesOf(EnemyDefinitionId.MotherBrainBody)))),
+            })
             .Write();
     }
 

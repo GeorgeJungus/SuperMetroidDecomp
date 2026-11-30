@@ -38,7 +38,6 @@ position = Vector2(496, 864)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/aqueduct.tscn"
 LeadsToExit = "ToCrabShaft"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 1)
@@ -50,7 +49,6 @@ position = Vector2(0, 608)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/mt_everest.tscn"
 LeadsToExit = "ToCrabShaft"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(5, 0)
@@ -62,7 +60,6 @@ position = Vector2(96, 0)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/maridia/pseudo_plasma_spark.tscn"
 LeadsToExit = "ToCrabShaft"
-Style = 1
 ArrivalOffset = Vector2i(32, 40)
 Travel = 3
 ToScreen = Vector2i(0, 2)
@@ -76,6 +73,7 @@ PressesLeft = false
 PressesUp = false
 CrawlSpeed = 1
 AlwaysActive = true
+Look = "main_street"
 
 [node name="Sciser2" parent="." instance=ExtResource("5")]
 position = Vector2(48, 952)
@@ -84,6 +82,7 @@ StartsOn = 0
 PressesLeft = true
 PressesUp = false
 CrawlSpeed = 0.5
+Look = "main_street"
 
 [node name="Sciser3" parent="." instance=ExtResource("5")]
 position = Vector2(224, 871)
@@ -92,6 +91,7 @@ StartsOn = 2
 PressesLeft = true
 PressesUp = false
 CrawlSpeed = 0.5
+Look = "main_street"
 
 [node name="Sciser4" parent="." instance=ExtResource("5")]
 position = Vector2(128, 184)
@@ -101,20 +101,24 @@ PressesLeft = true
 PressesUp = false
 CrawlSpeed = 1.25
 AlwaysActive = true
-
-[node name="BlueCap" parent="." instance=ExtResource("6")]
-position = Vector2(16, 608)
-DataFile = "objects/door_cap_blue_right.json"
-
-[node name="BlueCap2" parent="." instance=ExtResource("6")]
-position = Vector2(96, 32)
-DataFile = "objects/door_cap_blue_down.json"
+Look = "main_street"
 
 [node name="GreenCap" parent="." instance=ExtResource("6")]
 position = Vector2(480, 864)
 DataFile = "objects/door_cap_green_left.json"
 RememberedAs = "crab_shaft_green_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToAqueduct"
+
+[node name="BlueCap" parent="." instance=ExtResource("6")]
+position = Vector2(16, 608)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToMtEverest"
+
+[node name="BlueCap2" parent="." instance=ExtResource("6")]
+position = Vector2(96, 32)
+DataFile = "objects/door_cap_blue_down.json"
+ClosesBehindEntry = "ToPseudoPlasmaSpark"
 
 [node name="Screen1x0" type="Node2D" parent="."]
 script = ExtResource("7")
@@ -146,7 +150,7 @@ script = ExtResource("8")
 position = Vector2(112, 720)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x2")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -154,7 +158,7 @@ script = ExtResource("8")
 position = Vector2(112, 720)
 Size = Vector2i(32, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x3")
 
 [node name="Arriving" type="Node2D" parent="."]

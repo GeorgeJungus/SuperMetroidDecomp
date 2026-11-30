@@ -24,6 +24,9 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
     /// <summary>The name of the move values a spin jump is steered by.</summary>
     public const string Moves = "spin_jumping";
 
+    /// <summary>A knockback that goes on carrying her in a spin carries her by the spin's own move values.</summary>
+    public override string? MovesWhenThrown => Moves;
+
     /// <summary>The name, in each medium's speeds, of the least falling speed at which the space jump works.</summary>
     public const string SpaceJumpLeastFall = "space_jump_least_fall";
 
@@ -61,7 +64,7 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
     private bool _looksForWalls;
 
     /// <summary>The updates left in which the spin is ready to jump off a wall.</summary>
-    private Countdown _ready;
+    private PictureCount _ready;
 
     /// <summary>Whether this update's input asked the spin to turn.</summary>
     private bool _turnAsked;
@@ -74,34 +77,47 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
     /// <summary>A spin that begins as <paramref name="start"/> says.</summary>
     public SpinJumpingState(Start start) => _start = start;
 
-    /// <summary>The look of the spin she is in: the screw attack's, the space jump's or the plain one.</summary>
-    public string Look { get; private set; } = "spin_jumping";
+    /// <summary>The kind of spin she is in, by its look: the screw attack's, the space jump's or the plain one.</summary>
+    private string _spin = "spin_jumping";
+
+    /// <summary>Whether this update is one on which the spin is ready to jump off a wall it has found.</summary>
+    private bool _showsReady;
+
+    /// <summary>
+    /// The look of the spin she is in, or of that spin braced against a wall on the updates it is ready to jump off
+    /// one: the picture a wall jump is waited for in.
+    /// </summary>
+    public string Look => _showsReady ? _spin + "_wall_ready" : _spin;
 
     /// <summary>
     /// The sound of the spin she shows, asked for again as a door's passage ends: chosen by her look alone, never the
     /// underwater one, as the cartridge picks it from her pose.
     /// </summary>
-    public string ShownSound => Look switch
+    public string ShownSound => _spin switch
     {
         "screw_attacking" => Sounds.ScrewAttack,
         "space_jumping" => Sounds.SpaceJump,
         _ => Sounds.SpinJump,
     };
 
-    /// <inheritdoc/>
-    public override FormAsked? EntersIn(Player owner) => new FormAsked(owner.FormOr(Samus.Spinning), AroundMiddle: true);
+    /// <summary>
+    /// The spin's smaller body, about her middle. A spin a moonwalk's turn runs out into is hers with that body at
+    /// once, as the cartridge sets the spin pose's size as the turn's end takes it up.
+    /// </summary>
+    public override FormAsked? EntersIn(Player owner) =>
+        new FormAsked(owner.FormOr(Samus.Spinning), AroundMiddle: true, AtOnce: _start == Start.Adrift);
 
     /// <inheritdoc/>
     public override void Enter(Player owner)
     {
         bool swamped = owner.IsWhollyInLiquid;
         bool screw = !swamped && owner.Inventory.IsOn(Equipment.ScrewAttack), space = !swamped && owner.Inventory.IsOn(Equipment.SpaceJump);
-        Look = screw ? "screw_attacking" : space ? "space_jumping" : "spin_jumping";
+        _spin = screw ? "screw_attacking" : space ? "space_jumping" : "spin_jumping";
         switch (_start)
         {
             case Start.FromGround:
-                owner.Rise(owner.LaunchSpeed(offWall: false));
-                owner.Room.Session.Sounds.Request(SpinSound(owner), channel: "samus");
+                owner.Rise(owner.LaunchSpeed(offWall: false, owner.FormOr(Samus.Spinning)));
+                AskForSpinSound(owner);
                 break;
 
             case Start.AfterWallJump:
@@ -120,7 +136,7 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
             case Start.Adrift:
                 // The cartridge takes up the spin's pose here without starting a jump: she has no way up or down.
                 owner.Drift();
-                owner.Room.Session.Sounds.Request(SpinSound(owner), channel: "samus");
+                AskForSpinSound(owner);
                 break;
 
             default:
@@ -195,7 +211,7 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
 
     /// <summary>
     /// With nothing asked, the spin goes on as it is. A spin looks for a wall to jump from only once it has done so,
-    /// or turned, or come out of a wall jump: one held steadily from the ground does not.
+    /// or turned, or come out of a wall jump, or met a ceiling as it rose: one held steadily from the ground does not.
     /// </summary>
     public override PlayerState? Unasked(Player owner)
     {
@@ -204,13 +220,18 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
         return null;
     }
 
-    /// <summary>Turns the spin: the dash is added into her speed, her momentum ends, and she reverses.</summary>
+    /// <summary>
+    /// Turns the spin: the dash is added into her speed, her momentum ends, and she reverses. The spin's pictures
+    /// start over, as the cartridge's do with the change of pose, so a spin that was ready to jump off a wall no
+    /// longer is until it finds one again.
+    /// </summary>
     private void Turn(Player owner)
     {
         owner.TurnAround();
         owner.EndMomentum();
         _looksForWalls = true;
-        if (Look == "space_jumping")
+        _ready = PictureCount.Over;
+        if (_spin == "space_jumping")
             owner.Room.Session.Sounds.Request(Sounds.SpaceJump, channel: "samus");
     }
 
@@ -226,7 +247,7 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
             TrySpaceJump(owner);
             if (owner.Inventory.IsOn(Equipment.ScrewAttack) && samus.Power(HitKinds.ScrewAttack) is { } screw)
                 screw.IsActive = true;
-            else if (owner.Weapons.ChargedFor >= samus.ChargedSpinUpdates && samus.Power(HitKinds.ChargedSpin) is { } charged)
+            else if (samus.ChargeReaches(samus.ChargedSpinUpdates) && samus.Power(HitKinds.ChargedSpin) is { } charged)
                 charged.IsActive = true;
         }
 
@@ -243,14 +264,24 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
             owner.Steering = Steering.Unsteered;
         owner.MoveAcross();
 
-        if (JumpsOffWall(owner))
+        switch (JumpsOffWall(owner))
         {
-            // The wall jump takes the place of this update's rise or fall.
-            owner.Room.Session.Sounds.Request(Sounds.Land, channel: "samus");
-            return new WallJumpingState();
+            case OffWall.Launched:
+                // The wall jump takes the place of this update's rise or fall.
+                owner.Room.Session.Sounds.Request(Sounds.Land, channel: "samus");
+                return new WallJumpingState();
+            case OffWall.NoRoom:
+                // With no room above or below for the wall jump's taller body she is put in the crouch, as the
+                // cartridge's fitting answers: the state is asked for and its fitting crouches her, with no launch.
+                return new WallJumpingState();
         }
 
-        return AirStance.FallAndLand(owner, this);
+        // Her rise stopped by a ceiling, the cartridge takes her pose up afresh though it is the pose she is in, and
+        // the pose she had before it is then a spin's: from her next update the spin looks for walls.
+        PlayerState? met = AirStance.FallAndLand(owner, this);
+        if (ReferenceEquals(met, this))
+            _looksForWalls = true;
+        return met;
     }
 
     /// <summary>
@@ -258,39 +289,76 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
     /// the spin ready from the next update, for as long as its ready picture lasts; ready, a fresh press of the jump
     /// with the wall still there jumps off it.
     /// </summary>
-    private bool JumpsOffWall(Player owner)
+    private OffWall JumpsOffWall(Player owner)
     {
         var samus = (Samus)owner;
         bool ready = _ready.IsRunning;
-        _ready = _ready.Stepped();
-        if (!_looksForWalls || !owner.MayWallJump || FeelForWall(owner) is not { } gap)
-            return false;
+        _showsReady = ready;
+        _ready = _ready.Stepped(samus);
+        if (!_looksForWalls || FeelForWall(owner, out Enemy? enemy) is not { } gap)
+            return OffWall.No;
 
         // Ready, a fresh press of the jump launches her if the wall is nearer than her reach; something solid found
-        // at her reach's very end is felt but not jumped from.
+        // at her reach's very end is felt but not jumped from. An enemy she launches from, solid or frozen, is
+        // shaken for a while where it is shown.
         if (ready)
-            return owner.JumpPressed && gap < owner.WallJumpReach;
-        _ready = Countdown.Of(samus.InMedium("wall_jump_ready_updates", samus.WallJumpReadyUpdates));
-        return false;
+        {
+            if (!owner.JumpPressed || gap >= owner.WallJumpReach)
+                return OffWall.No;
+
+            // The wall jump's taller body is fitted as the cartridge fits it: with room she launches; blocked above
+            // and below, where the fitting answers with the crouch, she takes the crouch; blocked otherwise she
+            // spins on.
+            string body = owner.FormOr(Player.Jumping);
+            string? answered = owner.FormAnsweredFor(body, aroundMiddle: true);
+            if (answered is null)
+                return OffWall.No;
+            if (answered != body)
+                return OffWall.NoRoom;
+            enemy?.ShakeFor(LaunchShakeUpdates);
+            return OffWall.Launched;
+        }
+
+        _ready = PictureCount.Begin(samus, samus.WallJumpReadyPictures, asChangeBegins: false);
+        return OffWall.No;
     }
+
+    /// <summary>What a fresh press of the jump at a wall comes to.</summary>
+    private enum OffWall
+    {
+        /// <summary>Nothing: she spins on.</summary>
+        No,
+
+        /// <summary>She jumps off the wall.</summary>
+        Launched,
+
+        /// <summary>The wall jump's body has no room above or below: she is put in the crouch.</summary>
+        NoRoom,
+    }
+
+    /// <summary>For how many updates an enemy she launches a wall jump from is shown shaken.</summary>
+    private const int LaunchShakeUpdates = 64;
 
     /// <summary>
     /// Feels for a wall as the cartridge does: by trying a move of her reach to the side away from the direction
     /// held, to the right when left is held and otherwise to the left when right is. Returns the whole pixels
     /// between her and what would stop that move, or null when nothing would or no direction is held. The trying
     /// leaves her where she is but for her part of a pixel: terrain that would stop her leaves it across as a stop
-    /// against it would, and a solid she lies exactly against takes it away up and down.
+    /// against it would, and a solid she lies exactly against takes it away up and down. It is tried as her move across
+    /// is made, as the cartridge's is: a block her body power breaks, as the screw attack does a bomb block, is broken
+    /// by it and stops nothing.
     /// </summary>
-    private static int? FeelForWall(Player owner)
+    private static int? FeelForWall(Player owner, out Enemy? enemy)
     {
+        enemy = null;
         bool left = owner.Input.IsHeld(GameAction.Left);
         if (!left && !owner.Input.IsHeld(GameAction.Right))
             return null;
         Facing side = left ? Facing.Right : Facing.Left;
-        MoveResult tried = owner.Room.Mover.TryAcross(
-            owner.Body, side.Toward(Pixels.FromWhole(owner.WallJumpReach)), owner.BodyMoves, out PixelPosition rest);
+        MoveResult tried = owner.TryBodyAcross(side.Toward(Pixels.FromWhole(owner.WallJumpReach)), owner.BodyMoves, out PixelPosition rest, clearsWay: true);
         if (!tried.Blocked)
             return null;
+        enemy = tried.BlockedBy?.CollisionOwner as Enemy;
         if (tried.BlockedByTerrain)
             owner.Position = owner.Position with { X = owner.Position.X.WithFraction(rest.X.Fraction) };
         else
@@ -310,14 +378,31 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
         // The least speed is the medium's she was in as her last update ended, as the cartridge remembers it.
         if (falling < ((Samus)owner).MediumLastEntered.Speed(SpaceJumpLeastFall) || falling >= owner.Medium.Speed(SpaceJumpMostFall))
             return;
-        owner.Rise(owner.LaunchSpeed(offWall: false));
-        owner.Room.Session.Sounds.Request(SpinSound(owner), channel: "samus");
+        owner.Rise(owner.LaunchSpeed(offWall: false, owner.Form));
+        AskForSpinSound(owner);
     }
 
-    /// <summary>The sound of the spin she is in.</summary>
+    /// <summary>
+    /// Asks for the sound of the spin she is in. Wholly under a liquid that hinders her a spin begins, turns and
+    /// jumps again in silence: the cartridge's choice of spin leaves there before it asks for any sound. The plain
+    /// spin's is not asked for while a scene is showing her, as the cartridge's cinematics leave it out.
+    /// </summary>
+    private static void AskForSpinSound(Player owner)
+    {
+        if (owner.IsWhollyInLiquid)
+            return;
+        string sound = SpinSound(owner);
+        if (sound == Sounds.SpinJump && ((Samus)owner).IsShownByScene)
+            return;
+        owner.Room.Session.Sounds.Request(sound, channel: "samus");
+    }
+
+    /// <summary>The sound of the spin she is in, out of a liquid.</summary>
     private static string SpinSound(Player owner) =>
-        owner.IsWhollyInLiquid ? Sounds.UnderwaterSpinJump
-        : owner.Inventory.IsOn(Equipment.ScrewAttack) ? Sounds.ScrewAttack
+        owner.Inventory.IsOn(Equipment.ScrewAttack) ? Sounds.ScrewAttack
         : owner.Inventory.IsOn(Equipment.SpaceJump) ? Sounds.SpaceJump
         : Sounds.SpinJump;
+
+    /// <summary>Left and right held together are read as the way ahead: the spin keeps its way.</summary>
+    public override int ReadsBothAcross(Player owner) => Forward(owner);
 }

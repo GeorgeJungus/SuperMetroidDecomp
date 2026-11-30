@@ -15,8 +15,8 @@ namespace Game.Enemies;
 /// ways. Only the burst of one of Samus's bombs destroys it, and then it may leave something behind.
 /// </summary>
 /// <remarks>
-/// Its data names the shot of its "flare", the fire it leaves, and the effects of its "dust_effect" and
-/// "explosion_effect". Its settings say what it may leave when destroyed.
+/// Its data names the shot of its "flare", the fire it leaves, the "flame_damage" that fire's flames deal, and the
+/// effects of its "dust_effect" and "explosion_effect". Its settings say what it may leave when destroyed.
 /// </remarks>
 public partial class MotherBrainBomb : Projectile, IHasValues
 {
@@ -27,6 +27,10 @@ public partial class MotherBrainBomb : Projectile, IHasValues
     /// <summary>The data file of the shot of the fire it leaves.</summary>
     [Export, DataValue("flare")]
     public string Flare { get; set; } = "";
+
+    /// <summary>The damage the flames of the fire it leaves deal: that of the fire of its room's area.</summary>
+    [Export, DataValue("flame_damage")]
+    public int FlameDamage { get; set; }
 
     /// <summary>The effect it leaves when one of Samus's bombs destroys it.</summary>
     [Export, DataValue("dust_effect")]
@@ -79,9 +83,15 @@ public partial class MotherBrainBomb : Projectile, IHasValues
     {
         if (!hit.Carries(new HitKind(HitKinds.Bomb)))
             return HitResult.Ignored;
+        // It is gone first, giving back the place it held; then its dust, one of the enemies' shots on the cartridge,
+        // takes the highest free place, and is not made with none free; and what it drops comes last.
+        Room room = Room;
+        End(room);
         if (DustEffect.Length > 0)
-            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(DustEffect)), Position));
-        return base.TakeHit(hit, part);
+            room.Spawn(Effect.Of(FrameTimeline.Read(room.Content.ReadData(DustEffect)), Position, holdsPlace: true, staysWithin: Compatibility.EnemyView.Extent));
+        if (Settings.Drops is { } drops)
+            Pickup.Dropped(room, drops, Position);
+        return HitResult.Destroyed;
     }
 
     /// <inheritdoc/>
@@ -128,17 +138,20 @@ public partial class MotherBrainBomb : Projectile, IHasValues
     /// <summary>Bursts where it is, and sends its fire along the floor.</summary>
     private void Burst(Room room)
     {
+        // It is gone before its fire and its explosion are left, which may so take the place it held; the explosion
+        // is one of the enemies' shots on the cartridge, and is not made with no place free. Its fire is what it goes
+        // on into, playing its first update in this same turn, as the cartridge's place goes on with the fire.
+        Leave(room);
         if (Flare.Length > 0)
         {
-            var fire = (RidleyFireball)ShotType.Read(room.Content.ReadData(Flare)).Launch(Position, PixelVelocity.Zero, Side, Launcher, Hit.Source);
-            (fire.Afterburns, fire.RunsAcross) = (Flames, true);
-            room.Spawn(fire);
+            var fire = (RidleyFireball)ShotType.Read(room.Content.ReadData(Flare), room.Content).Launch(Position, PixelVelocity.Zero, Side, Launcher, Hit.Source);
+            (fire.Afterburns, fire.RunsAcross, fire.FlameDamage) = (Flames, true, FlameDamage);
+            GoOnInto(room, fire);
         }
 
         if (ExplosionEffect.Length > 0)
-            room.Spawn(Effect.Of(FrameTimeline.Read(room.Content.ReadData(ExplosionEffect)), Position));
+            room.Spawn(Effect.Of(FrameTimeline.Read(room.Content.ReadData(ExplosionEffect)), Position, holdsPlace: true, staysWithin: Compatibility.EnemyView.Extent));
         if (ExplosionSound.Length > 0)
             room.Session.Sounds.Request(ExplosionSound, priority: SoundPriority.Low);
-        Leave(room);
     }
 }

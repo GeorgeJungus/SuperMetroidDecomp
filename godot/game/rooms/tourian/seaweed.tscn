@@ -35,7 +35,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/tourian/big_boy.tscn"
 LeadsToExit = "ToSeaweed"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -47,7 +46,6 @@ position = Vector2(240, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/tourian/tourian_eye_door.tscn"
 LeadsToExit = "ToSeaweed"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -59,21 +57,22 @@ position = Vector2(0, 352)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/tourian/tourian_recharge.tscn"
 LeadsToExit = "ToSeaweed"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
 SamusStep = 0.78125
-
-[node name="BlueCap" parent="." instance=ExtResource("5")]
-position = Vector2(16, 352)
-DataFile = "objects/door_cap_blue_right.json"
 
 [node name="RedCap" parent="." instance=ExtResource("5")]
 position = Vector2(224, 352)
 DataFile = "objects/door_cap_red_left.json"
 RememberedAs = "seaweed_red_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToTourianEyeDoor"
+
+[node name="BlueCap" parent="." instance=ExtResource("5")]
+position = Vector2(16, 352)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToTourianRecharge"
 
 [node name="TourianGlowingArkanoidBlocksAndRedOrbs" type="Node2D" parent="."]
 script = ExtResource("6")

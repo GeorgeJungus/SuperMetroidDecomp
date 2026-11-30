@@ -14,7 +14,7 @@ namespace Engine.World;
 ///   "tiles": {
 ///     ".": { "kind": "empty" },
 ///     "#": { "kind": "solid", "picture": "tiles/rock.png" },
-///     "/": { "kind": "slope", "solid": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], "ground_share": 192, "holds": "middle" },
+///     "/": { "kind": "slope", "solid": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], "share": 192, "holds": "middle" },
 ///     "S": { "kind": "block", "block": "blocks/shot.json" },
 ///     "~": { "kind": "empty", "pictures": ["tiles/lava_1.png", "tiles/lava_2.png"], "updates": 10 },
 ///     "w": { "kind": "empty", "picture": "tiles/rock.png", "seen": "" }
@@ -143,12 +143,12 @@ public sealed class TerrainLayout
                 int[] solid = tile.List("solid").Select(column => column.AsInt()).ToArray();
                 if (solid.Length != tileSize)
                     throw tile.Get("solid").Problem($"must list {tileSize} columns, one per pixel of a tile's width");
-                if (solid.Any(pixels => pixels < 0 || pixels > tileSize))
-                    throw tile.Get("solid").Problem($"must hold 0 through {tileSize} in each column");
+                if (solid.Any(pixels => pixels < -tileSize || pixels > tileSize))
+                    throw tile.Get("solid").Problem($"must hold up to {tileSize} in each column, or as far as {-tileSize} for a surface beyond the tile");
                 bool fromTop = tile.Has("from") && tile.Get("from").AsEnum<SlopeAnchor>() == SlopeAnchor.Top;
-                int share = tile.Has("ground_share") ? tile.Int("ground_share") : SlopeShape.WholeShare;
+                int share = tile.Has("share") ? tile.Int("share") : SlopeShape.WholeShare;
                 if (share is < 1 or > SlopeShape.WholeShare)
-                    throw tile.Get("ground_share").Problem($"must be 1 through {SlopeShape.WholeShare}, the 256ths of a move across the slope that get through");
+                    throw tile.Get("share").Problem($"must be 1 through {SlopeShape.WholeShare}, the 256ths of a move along the slope that get through");
                 bool holdsMiddle = tile.Has("holds");
                 if (holdsMiddle && tile.Text("holds") != "middle")
                     throw tile.Get("holds").Problem("must be \"middle\", for a slope that holds things up by their middle, or be left out");
@@ -159,8 +159,8 @@ public sealed class TerrainLayout
             case TileKind.Block:
                 int width = tile.Has("width") ? tile.Int("width") : 1;
                 int height = tile.Has("height") ? tile.Int("height") : 1;
-                if (width is < 1 or > 2 || height is < 1 or > 2)
-                    throw tile.Problem("is a block larger than two tiles by two; anything larger is a room object");
+                if (width < 1 || height < 1)
+                    throw tile.Problem("is a block of no tiles: its width and height are each at least 1");
                 return new TileDefinition(kind, null, tile.Text("block"), width, height, picture);
             default:
                 throw tile.Get("kind").Problem("is not a kind of tile");

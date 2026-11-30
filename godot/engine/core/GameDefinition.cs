@@ -12,12 +12,8 @@ namespace Engine.Core;
 /// "engine/game_definition", and everything the engine knows about a particular game it learns from here.
 /// </summary>
 [GlobalClass]
-public partial class GameDefinition : Resource
+public abstract partial class GameDefinition : Resource
 {
-    /// <summary>The scene of the first mode: the screen the game starts on. Its root is a <see cref="GameMode"/>.</summary>
-    [Export]
-    public PackedScene? FirstMode { get; set; }
-
     /// <summary>
     /// The names of the actions this game adds to the engine's own. Each is also the name of an action in Godot's input
     /// map, where the player's buttons are bound to it.
@@ -26,24 +22,30 @@ public partial class GameDefinition : Resource
     public string[] Actions { get; set; } = [];
 
     /// <summary>
-    /// The buttons this game's own actions are bound to until the player chooses otherwise, by the action's name and
-    /// written as <see cref="Options"/> writes bindings. None, unless the game says.
+    /// The buttons this game's own controls are bound to until the player chooses otherwise, by the control's name
+    /// and written as <see cref="Options"/> writes bindings. A control is a button of the game's own controller; an
+    /// action the game puts on none of them is on its own, of the action's name.
     /// </summary>
-    public virtual Dictionary<string, List<string>> StandardBindings => [];
+    public abstract Dictionary<string, List<string>> StandardBindings { get; }
 
-    /// <summary>The number a new session's random sequence starts from.</summary>
-    [Export]
-    public uint RandomSeed { get; set; } = 1;
+    /// <summary>
+    /// The control each action is on until the player chooses otherwise, by the action's name, for the actions this
+    /// game puts on a control other than their own; none for a game whose every action is on its own.
+    /// </summary>
+    public abstract IReadOnlyDictionary<string, string> StandardControls { get; }
 
-    /// <summary>Makes the mode a new session starts in.</summary>
-    /// <exception cref="InvalidOperationException">No first mode is set, or its scene's root is not a mode.</exception>
-    public virtual GameMode CreateFirstMode()
-    {
-        PackedScene scene = FirstMode ?? throw new InvalidOperationException("The game definition names no first mode.");
-        Node root = scene.Instantiate();
-        return root as GameMode
-            ?? throw new InvalidOperationException($"The first mode's scene root is a {root.GetType().Name}, not a GameMode.");
-    }
+    /// <summary>Every action there is: the engine's own and this game's.</summary>
+    public IReadOnlyList<Engine.Input.GameAction> AllActions =>
+        [.. Engine.Input.GameAction.Standard, .. Actions.Select(name => new Engine.Input.GameAction(name))];
+
+    /// <summary>
+    /// How an exported game that starts with no assets has them made from a file the player supplies
+    /// (<see cref="AssetsSetup"/>); null for a game that only says where its assets belong. None, unless the game says.
+    /// </summary>
+    public virtual Content.AssetsMaker? AssetsMaker => null;
+
+    /// <summary>Makes the mode a new session starts in: the screen the game starts on.</summary>
+    public abstract GameMode CreateFirstMode();
 
     /// <summary>The scene of the player. Its root is a <see cref="Player"/>.</summary>
     [Export]
@@ -69,12 +71,12 @@ public partial class GameDefinition : Resource
     /// that must be remembered is without one.
     /// </summary>
     /// <exception cref="InvalidOperationException">A name is shared, or something that must be remembered has none.</exception>
-    public void CheckRememberedNames()
+    public void CheckRememberedNames(ContentLibrary content)
     {
         var names = new RememberedNames();
         foreach (string scene in Rooms)
         {
-            Room room = CreateRoom(scene);
+            Room room = CreateRoom(scene, content);
             names.Add(scene, room);
             room.Free();
         }
@@ -95,9 +97,8 @@ public partial class GameDefinition : Resource
     public string FontFile { get; set; } = "";
 
     /// <summary>
-    /// The data file, within the assets tree, of how the game's messages are shown, for a game that shows a message
-    /// as a picture in a window that opens and closes, and not as words (<see cref="Ui.MessageBoxStyle"/>). Empty for
-    /// a game whose messages are their words, shown at once.
+    /// The data file, within the assets tree, of how the game's messages are shown: each as a picture in a window
+    /// that opens and closes (<see cref="Ui.MessageBoxStyle"/>). A message asked for with none named is refused.
     /// </summary>
     [Export]
     public string MessageBoxFile { get; set; } = "";
@@ -110,28 +111,26 @@ public partial class GameDefinition : Resource
     [Export]
     public string MusicFolder { get; set; } = "music";
 
-    /// <summary>How many updates the change from one room to the next takes.</summary>
-    [Export]
-    public int TransitionUpdates { get; set; } = 30;
-
-    /// <summary>Makes the mode laid over play when the player pauses.</summary>
-    public virtual GameMode CreatePauseMode(PlayingMode playing) => new PausedMode(playing);
+    /// <summary>
+    /// Makes the mode laid over play for a pause: one the player asked for by their input, or one something of the
+    /// room asked for (<see cref="GameSession.RequestPause"/>), as <paramref name="askedBy"/> says.
+    /// </summary>
+    public abstract GameMode CreatePauseMode(PlayingMode playing, PauseAsker askedBy);
 
     /// <summary>
     /// Whether the pause may be asked for on this update of play in <paramref name="room"/>, over and above what play
-    /// itself asks of the player. Always, unless a game says otherwise.
+    /// itself asks of the player.
     /// </summary>
-    public virtual bool PauseMayBeAsked(GameSession session, World.Room room) => true;
+    public abstract bool PauseMayBeAsked(GameSession session, World.Room room);
 
-    /// <summary>Makes the mode a new game begins in. The engine's is play in the first room; a game with something to show first says so.</summary>
-    public virtual GameMode CreateModeForNewGame() => new PlayingMode();
+    /// <summary>Makes the mode a new game begins in: play in the first room, or whatever the game shows first.</summary>
+    public abstract GameMode CreateModeForNewGame();
 
     /// <summary>
     /// Makes the mode that plays the player's death. It takes control on the update the player begins to die, and is
-    /// given the play it takes over from, which it may go on playing beneath itself. The engine's shows nothing: it
-    /// reloads the session's save slot, or starts a new game, at once.
+    /// given the play it takes over from, which it may go on playing beneath itself.
     /// </summary>
-    public virtual GameMode CreateDeathMode(PlayingMode playing) => new LoadingMode();
+    public abstract GameMode CreateDeathMode(PlayingMode playing);
 
     /// <summary>The scene of what is shown over play. Its root is a <see cref="GameHud"/>. None for a game that shows nothing.</summary>
     [Export]
@@ -195,9 +194,9 @@ public partial class GameDefinition : Resource
 
     /// <summary>
     /// Whether remains holding the place numbered <paramref name="place"/>, counted from none, leave the drop they
-    /// have rolled, in a room that keeps a count of such places. They do, unless the game says otherwise.
+    /// have rolled, in a room that keeps a count of such places.
     /// </summary>
-    public virtual bool RemainsLeaveDrop(int place) => true;
+    public abstract bool RemainsLeaveDrop(int place);
 
     /// <summary>How many updates the session's clock counts before it comes round to zero; nothing for a clock that never does.</summary>
     [Export]
@@ -215,32 +214,73 @@ public partial class GameDefinition : Resource
     public int EnemyHurtEndsAtFlashLeft { get; set; }
 
     /// <summary>
-    /// Whether a status an enemy is in still lasts, apart from its time: it does, unless the game has something that
-    /// ends a status early. Each enemy in a status asks on its turn.
+    /// The side, in pixels, of the squares of a room, counted from its top left corner, in which a shot of the
+    /// player's and a shot of the enemies' must both stand to meet, whatever their sizes.
     /// </summary>
-    public virtual bool StatusLasts(GameSession session, string status) => true;
+    [Export]
+    public int ShotMeetingSquare { get; set; }
 
     /// <summary>
-    /// Makes what keeps how each screen of the room being played lets the view in, for <paramref name="session"/>. The
-    /// engine's plain keeper, which knows the room's own screens and nothing else, unless the game needs another.
+    /// How many updates the place of a spent drop goes on being held, by something that shows nothing: a pickup
+    /// taken or run out, a drop that came to nothing. What takes a destroyed thing's place arrives as it ends.
     /// </summary>
-    public virtual IScrollCells CreateScrollCells(GameSession session) => new RoomScrollCells();
+    [Export]
+    public int SpentDropUpdates { get; set; }
 
     /// <summary>
-    /// Makes what decides how the sounds and music asked for come to be heard. The engine's plain flow, where
-    /// everything starts at once, unless the game's sounds wait their turn in a way of its own, which may read the
-    /// game's data from <paramref name="content"/>.
+    /// For how many updates in turn a hurt enemy shows its flash and then its own look, by the updates its flash
+    /// has left. None: the flash shows on every update it runs.
     /// </summary>
-    public virtual ISoundFlow CreateSoundFlow(ContentLibrary content) => new ImmediateSoundFlow();
+    [Export]
+    public int EnemyFlashUpdatesEachWay { get; set; }
+
+    /// <summary>
+    /// How many updates of a freeze are left when a frozen enemy's look stops showing steadily and begins to blink,
+    /// and for how many updates in turn it then shows its frozen look and its own. No updates each way: it never
+    /// blinks.
+    /// </summary>
+    [Export]
+    public int FrozenLookSteadyUpdates { get; set; }
+
+    /// <inheritdoc cref="FrozenLookSteadyUpdates"/>
+    [Export]
+    public int FrozenLookBlinkUpdatesEachWay { get; set; }
+
+    /// <summary>
+    /// For how many updates an enemy is shown shaken (<see cref="Engine.Actors.Enemy.ShakeFor"/>) by a shake of the
+    /// room that reaches what its enemies have launched (<see cref="Engine.World.Earthquake.ThrowsThings"/>): each
+    /// update such a shake throws the room, every enemy that took its turn has its own shake started over at this
+    /// length, once it has been shown. The enemies themselves are never thrown by the shake's own distance.
+    /// </summary>
+    [Export]
+    public int ShakenEnemyShows { get; set; }
+
+    /// <summary>
+    /// Whether a status an enemy is in still lasts, apart from its time: a game may have something that ends a
+    /// status early. Each enemy in a status asks on its turn.
+    /// </summary>
+    public abstract bool StatusLasts(GameSession session, string status);
+
+    /// <summary>
+    /// Makes what keeps how each screen of the room being played lets the view in, for <paramref name="session"/>.
+    /// </summary>
+    public abstract IScrollCells CreateScrollCells(GameSession session);
+
+    /// <summary>
+    /// Makes what decides how the sounds and music asked for come to be heard, which may read the game's data from
+    /// <paramref name="content"/>.
+    /// </summary>
+    public abstract ISoundFlow CreateSoundFlow(ContentLibrary content);
 
     /// <summary>
     /// Makes the mode that takes the player from the room being played through <paramref name="exit"/> to the room it
-    /// leads to. The engine's plain change of rooms, a fade, unless the game has a passage of its own.
+    /// leads to, and hands play back there. The engine notices the player in a way out and knows where it leads and
+    /// where they arrive; how a game passes between its rooms is the game's own, and the engine has none.
     /// </summary>
-    public virtual GameMode CreateRoomTransition(PlayingMode playing, RoomExit exit) => new RoomTransitionMode(playing, exit);
+    public abstract GameMode CreateRoomTransition(PlayingMode playing, RoomExit exit);
 
-    /// <summary>Makes the session-long services this game adds, one of each. None, unless the game says.</summary>
-    public virtual IReadOnlyList<ISessionService> CreateServices() => [];
+    /// <summary>Makes the session-long services this game adds, one of each.</summary>
+    public abstract IReadOnlyList<ISessionService> CreateServices();
 
     /// <summary>Makes the session's player.</summary>
     /// <exception cref="InvalidOperationException">No player scene is set, or its root is not a player.</exception>
@@ -252,33 +292,38 @@ public partial class GameDefinition : Resource
             ?? throw new InvalidOperationException($"The player scene's root is a {root.GetType().Name}, not a Player.");
     }
 
-    /// <summary>Makes the room at <paramref name="scenePath"/>.</summary>
+    /// <summary>
+    /// Makes the room at <paramref name="scenePath"/>, from its scene, which <paramref name="content"/> loads once and
+    /// keeps (<see cref="ContentLibrary.LoadScene"/>).
+    /// </summary>
     /// <exception cref="InvalidOperationException">The scene does not exist, or its root is not a room.</exception>
-    public virtual Room CreateRoom(string scenePath)
+    public virtual Room CreateRoom(string scenePath, ContentLibrary content)
     {
-        PackedScene scene = ResourceLoader.Load<PackedScene>(scenePath)
-            ?? throw new InvalidOperationException($"There is no room scene at \"{scenePath}\".");
-        Node root = scene.Instantiate();
+        ArgumentNullException.ThrowIfNull(content);
+        Node root = content.LoadScene(scenePath).Instantiate();
         return root as Room
             ?? throw new InvalidOperationException($"The scene \"{scenePath}\" has a {root.GetType().Name} at its root, not a Room.");
     }
 
     /// <summary>
-    /// Makes the sequence a new session's random numbers come from. The engine's plain sequence unless the game needs a
-    /// particular one.
+    /// Makes the sequence a new session's random numbers come from.
     /// </summary>
-    public virtual IRandomSequence CreateRandomSequence() => new PlainRandomSequence(RandomSeed);
+    public abstract IRandomSequence CreateRandomSequence();
 
     /// <summary>
-    /// Makes the way the player's speed across is read against its limits. The engine's plain reading unless the game
-    /// needs a particular one.
+    /// Makes the way the player's speed is read against its limits.
     /// </summary>
-    public virtual ISpeedReadings CreateSpeedReadings() => new PlainSpeedReadings();
+    public abstract ISpeedReadings CreateSpeedReadings();
 
     /// <summary>
-    /// How the player's body is moved through a room on this update of <paramref name="session"/>: as
-    /// <paramref name="plain"/> says, which is how the engine's player moves, unless the game needs its player's moves
-    /// tried or stopped some other way.
+    /// Makes the way the player's body is read for the blocks it is in.
     /// </summary>
-    public virtual Collision.MoveOptions BodyMoves(GameSession session, Collision.MoveOptions plain) => plain;
+    public abstract IBodyReadings CreateBodyReadings();
+
+    /// <summary>
+    /// How the player's body is moved through a room on this update of <paramref name="session"/>, given
+    /// <paramref name="plain"/>, the engine's plain moves: those, or the same with the game's own way of trying or
+    /// stopping its player's moves.
+    /// </summary>
+    public abstract Collision.MoveOptions BodyMoves(GameSession session, Collision.MoveOptions plain);
 }

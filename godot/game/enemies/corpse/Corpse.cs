@@ -18,7 +18,7 @@ public partial class Corpse : Enemy
 {
     /// <summary>The timeline it lies in.</summary>
     [Export, DataValue("look")]
-    public string Look { get; set; } = "corpse";
+    public string LiesIn { get; set; } = "corpse";
 
     /// <summary>How many rows of it there are to crumble: the height of its picture.</summary>
     [Export, DataValue("rows")]
@@ -42,11 +42,14 @@ public partial class Corpse : Enemy
 
     private RowCrumble? _crumble;
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// A hit starts it crumbling and lands as on any enemy that nothing harms: the shot goes on as from such an enemy,
+    /// a shot that pierces enemies through it and any other ended, as the cartridge's ordinary shot reaction has it.
+    /// </summary>
     public override HitResult TakeHit(Hit hit, Collider part)
     {
         Crumble();
-        return HitResult.Absorbed;
+        return HitResult.Hurt;
     }
 
     /// <inheritdoc/>
@@ -56,7 +59,7 @@ public partial class Corpse : Enemy
     protected override void OnEnterRoom()
     {
         _crumble = null;
-        Play(Look);
+        Play(LiesIn);
     }
 
     /// <inheritdoc/>
@@ -87,13 +90,16 @@ public partial class Corpse : Enemy
         _crumble.StartNow();
     }
 
-    /// <summary>Leaves the puff of dust of a row reaching the ground.</summary>
+    /// <summary>
+    /// Leaves the puff of dust of a row reaching the ground: one of the enemies' shots on the cartridge, which holds one
+    /// of the room's places while it plays and is not made with none free.
+    /// </summary>
     private void LeaveDust()
     {
         RandomDraw roll = Random.Last;
         int spread = roll.Part(1, 1) * 2 + roll.Part(3, 2) * 8;
         if (DustEffect.Length > 0)
-            LeaveEffect(DustEffect, Position + PixelOffset.FromWhole(DustFrom.X + spread, DustFrom.Y));
+            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(DustEffect)), Position + PixelOffset.FromWhole(DustFrom.X + spread, DustFrom.Y), holdsPlace: true));
         if (Room.Session.EnemyPasses % 8 == 0)
             Sound(DustSound);
     }

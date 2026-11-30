@@ -8,10 +8,10 @@
 script = ExtResource("1")
 DataFile = "bosses/crocomire.json"
 
-[node name="Visual" type="Node2D" parent="."]
+[node name="Tongue" type="Node2D" parent="."]
 script = ExtResource("3")
 
-[node name="Tongue" type="Node2D" parent="."]
+[node name="Visual" type="Node2D" parent="."]
 script = ExtResource("3")
 
 [node name="Body" type="Node2D" parent="."]
@@ -57,3 +57,47 @@ Role = 1
 [node name="Part10" type="Node2D" parent="."]
 script = ExtResource("2")
 Role = 1
+
+[node name="Solid" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 3
+
+[node name="Part1Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part2Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part3Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part4Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part5Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part6Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part7Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part8Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part9Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2
+
+[node name="Part10Touch" type="Node2D" parent="."]
+script = ExtResource("2")
+Role = 2

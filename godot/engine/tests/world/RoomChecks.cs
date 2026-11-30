@@ -3,6 +3,7 @@ using Engine.Collision;
 using Engine.Input;
 using Engine.Shared;
 using Engine.Tests.Actors;
+using Engine.Tests.Content;
 using Engine.World;
 using Godot;
 
@@ -11,6 +12,12 @@ namespace Engine.Tests.World;
 /// <summary>Checks of the room and its parts: exits, triggers, zones, conditions, versions, liquid, room effects and sequences.</summary>
 public sealed class RoomChecks
 {
+    /// <summary>An open room two screens wide: a zone of the view placed past the first screen lies on its second.</summary>
+    private static readonly string[] TwoScreens =
+    [
+        new('.', 32), new('.', 32), new('.', 32), new('.', 32), new('.', 32), new('#', 32),
+    ];
+
     private static readonly string[] OpenRoom =
     [
         "................", "................", "................", "................", "................", "################",
@@ -39,8 +46,10 @@ public sealed class RoomChecks
     [Check]
     public void ATriggerTellsItsTargetOnceWhenThePlayerEnters()
     {
-        using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
-        var zone = world.Place(new CameraZone { Name = "Zone" }, 300, 0);
+        using var world = new StandInWorld(TwoScreens).StartAt(40, 80);
+
+        // A screen lets the view in unless something says otherwise: this one is shut as the room is set up.
+        var zone = world.Place(new CameraZone { Name = "Zone", ToldAtSetup = "close" }, 300, 0);
         world.Place(new Trigger { Name = "Trigger", Size = new Vector2I(16, 80), Target = new NodePath("../Zone"), What = "open" }, 100, 0);
         world.Setup();
         Expect.False(zone.IsOpen);
@@ -57,11 +66,11 @@ public sealed class RoomChecks
     [Check]
     public void ATriggerWithAConditionWaitsForIt()
     {
-        using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
-        var zone = world.Place(new CameraZone { Name = "Zone" }, 300, 0);
+        using var world = new StandInWorld(TwoScreens).StartAt(40, 80);
+        var zone = world.Place(new CameraZone { Name = "Zone", ToldAtSetup = "close" }, 300, 0);
         world.Place(new Trigger
         {
-            Name = "Trigger", Size = new Vector2I(16, 80), Target = new NodePath("../Zone"), What = "open", Once = false,
+            Name = "Trigger", Size = new Vector2I(16, 80), Target = new NodePath("../Zone"), What = "open",
             OnlyWhen = Condition.Of(ConditionKind.FactRecorded, "power on"),
         }, 100, 0);
         world.Setup();
@@ -168,14 +177,18 @@ public sealed class RoomChecks
     {
         using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
         world.Assets.With("water.json", """{ "name": "water" }""");
-        var water = world.Place(new Liquid { Name = "Water", TypeFile = "water.json", LowSurface = 90, HighSurface = 30, MoveSpeed = 2 }, 0, 0);
+        // A wait of one is the shortest there is: a wait of nought is the cartridge's longest, 65,536 updates.
+        var water = world.Place(
+            new Liquid { Name = "Water", TypeFile = "water.json", LowSurface = 90, HighSurface = 30, MoveSpeed = 2, MoveDelay = 1 }, 0, 0);
         world.Setup();
-        Expect.False(water.IsSubmerged(world.Player.Position));
+        Expect.False(water.IsSubmerged(world.Player.Feet));
 
+        // Its first move after the room is set up only begins its motion. Told to rise, it begins to wait on the
+        // second update, its wait runs out on the third, and it moves two pixels on each of the seven after.
         water.Triggered("rise");
         world.Step(10);
-        Expect.Equal(Pixels.FromWhole(70), water.Surface);
-        Expect.True(water.IsSubmerged(world.Player.Position));
+        Expect.Equal(Pixels.FromWhole(76), water.Surface);
+        Expect.True(water.IsSubmerged(world.Player.Feet));
         world.Step(40);
         Expect.Equal(Pixels.FromWhole(30), water.Surface);
     }
@@ -184,17 +197,17 @@ public sealed class RoomChecks
     public void OngoingDamageIsTakenALittleEachUpdateAndCancelledByEquipment()
     {
         using var world = new StandInWorld(OpenRoom).StartAt(40, 80);
-        world.Assets.With("player.json", """
-            { "half_width": 5, "standing_height": 40, "crouching_height": 28, "crawling_height": 14,
-              "run_acceleration": 0.25, "run_speed": 2, "friction": 0.5, "air_acceleration": 0.25, "crawl_speed": 1.5,
-              "jump_speed": 4.5, "jump_cut_speed": 1, "crawl_jump_speed": 3.5, "gravity": 0.125, "fall_speed_limit": 5,
-              "wall_jump_across_speed": 2, "wall_jump_up_speed": 4, "wall_jump_lock_updates": 8,
-              "knockback_across_speed": 1.5, "knockback_up_speed": 2, "knockback_updates": 12, "invincible_updates": 60,
-              "turn_updates": 0, "climb_per_pixel": 2, "follow_ground_down": 3, "starting_energy": 99,
-              "can_crouch": true, "can_crawl": false, "can_jump_while_crawling": false, "can_wall_jump": false,
-              "crouch_needs": "", "crawl_needs": "", "jump_while_crawling_needs": "", "wall_jump_needs": "",
-              "ongoing_damage_cancelled_by": { "heat": ["heat suit"] } }
-            """);
+        // A player's data file gives every value: the check's own is the values the player has, with what cancels
+        // heat's damage said over them.
+        System.Text.Json.Nodes.JsonObject data = StandInData.ValuesOf(world.Player);
+        data["forms"] = new System.Text.Json.Nodes.JsonObject(
+            world.Player.Forms.Select(form => KeyValuePair.Create(form.Key, (System.Text.Json.Nodes.JsonNode?)form.Value)));
+        data["mediums"] = new System.Text.Json.Nodes.JsonObject();
+        data["ongoing_damage_cancelled_by"] = new System.Text.Json.Nodes.JsonObject
+        {
+            ["heat"] = new System.Text.Json.Nodes.JsonArray("heat suit"),
+        };
+        world.Assets.With("player.json", data.ToJsonString());
         world.Player.DataFile = "player.json";
         world.Place(new StandInHeat { Name = "Heat", EffectName = "heat", DamageHundredths = 25 }, 0, 0);
         world.Setup();
@@ -247,17 +260,20 @@ public sealed class RoomChecks
     {
         string wide = new('.', 64);
         using var world = new StandInWorld(wide, wide, wide, wide, wide, new string('#', 64)).StartAt(40, 80);
-        var zone = world.Place(new CameraZone { Name = "Secret" }, 512, 0);
+        var zone = world.Place(new CameraZone { Name = "Secret", ToldAtSetup = "close" }, 512, 0);
         world.Setup();
         Expect.Equal(0, world.Session.Camera.Left);
 
-        world.Player.Position = PixelPosition.FromWhole(480, 80);
-        world.Step(1);
+        // The view follows the player as they go, and stops at the edge of the screen that is shut: the third
+        // screen begins at 512, so the view's left edge comes to rest a screen short of it.
+        while (world.Player.Position.X < Pixels.FromWhole(600))
+            world.Step(1, GameAction.Right);
         Expect.Equal(256, world.Session.Camera.Left);
 
+        // Opened, the screen lets the view in after the player.
         zone.Triggered("open");
-        world.Step(1);
-        Expect.Equal(480 - 128, world.Session.Camera.Left);
+        world.Step(60, GameAction.Right);
+        Expect.True(world.Session.Camera.Left > 256);
     }
 
     [Check]

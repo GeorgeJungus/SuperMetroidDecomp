@@ -1,4 +1,4 @@
-[gd_scene load_steps=24 format=3]
+[gd_scene load_steps=25 format=3]
 
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/Room.cs" id="2"]
@@ -44,6 +44,11 @@ Parts = Array[ExtResource("5")]([])
 
 [sub_resource type="Resource" id="r5"]
 script = ExtResource("5")
+Kind = 9
+About = "ToItsLeftSide"
+
+[sub_resource type="Resource" id="r6"]
+script = ExtResource("5")
 Kind = 4
 Parts = Array[ExtResource("5")]([])
 
@@ -66,7 +71,6 @@ position = Vector2(0, 1120)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/brinstar_pre_map.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 0)
@@ -78,7 +82,6 @@ position = Vector2(240, 1632)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/dachora.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -90,7 +93,6 @@ position = Vector2(240, 1120)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/early_supers.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 1)
@@ -102,7 +104,6 @@ position = Vector2(512, 2912)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/etecoon_energy_tank.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(4, 1)
@@ -114,7 +115,6 @@ position = Vector2(0, 2656)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_beetoms.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -126,7 +126,6 @@ position = Vector2(112, 0)
 Size = Vector2i(32, 16)
 LeadsToRoom = "res://game/rooms/crateria/green_brinstar_elevator.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 1
 ArrivalOffset = Vector2i(16, 40)
 Travel = 3
 ToScreen = Vector2i(0, 0)
@@ -138,7 +137,6 @@ position = Vector2(0, 1632)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_firefleas.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 0)
@@ -150,7 +148,6 @@ position = Vector2(0, 1376)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_save.tscn"
 LeadsToExit = "ToGreenBrinstarMainShaft"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -162,7 +159,6 @@ position = Vector2(256, 1888)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_main_shaft.tscn"
 LeadsToExit = "ToItsRightSide"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 7)
@@ -174,7 +170,6 @@ position = Vector2(240, 1888)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_main_shaft.tscn"
 LeadsToExit = "ToItsLeftSide"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(1, 7)
@@ -264,52 +259,62 @@ RememberedAs = "green_brinstar_main_shaft_chozo_power_bomb_tank"
 position = Vector2(960, 1952)
 PresentWhen = SubResource("r3")
 
-[node name="BlueCap" parent="." instance=ExtResource("12")]
-position = Vector2(16, 1888)
-DataFile = "objects/door_cap_blue_right.json"
-
-[node name="GreyCap" parent="." instance=ExtResource("12")]
-position = Vector2(224, 1888)
-DataFile = "objects/door_cap_grey_left.json"
-HeldShutBy = SubResource("r4")
-
 [node name="RedCap" parent="." instance=ExtResource("12")]
+position = Vector2(16, 1376)
+DataFile = "objects/door_cap_red_right.json"
+RememberedAs = "green_brinstar_main_shaft_red_door_facing_right_at1x86"
+Remembered = 1
+ClosesBehindEntry = "ToGreenBrinstarSave"
+
+[node name="RedCap2" parent="." instance=ExtResource("12")]
 position = Vector2(16, 1120)
 DataFile = "objects/door_cap_red_right.json"
 RememberedAs = "green_brinstar_main_shaft_red_door_facing_right_at1x70"
 Remembered = 1
+ClosesBehindEntry = "ToBrinstarPreMap"
 
-[node name="RedCap2" parent="." instance=ExtResource("12")]
+[node name="RedCap3" parent="." instance=ExtResource("12")]
 position = Vector2(224, 1120)
 DataFile = "objects/door_cap_red_left.json"
 RememberedAs = "green_brinstar_main_shaft_red_door_facing_left_at14x70"
 Remembered = 1
-
-[node name="RedCap3" parent="." instance=ExtResource("12")]
-position = Vector2(16, 1632)
-DataFile = "objects/door_cap_red_right.json"
-RememberedAs = "green_brinstar_main_shaft_red_door_facing_right_at1x102"
-Remembered = 1
+ClosesBehindEntry = "ToEarlySupers"
 
 [node name="RedCap4" parent="." instance=ExtResource("12")]
 position = Vector2(224, 1632)
 DataFile = "objects/door_cap_red_left.json"
 RememberedAs = "green_brinstar_main_shaft_red_door_facing_left_at14x102"
 Remembered = 1
+ClosesBehindEntry = "ToDachora"
+
+[node name="RedCap5" parent="." instance=ExtResource("12")]
+position = Vector2(16, 1632)
+DataFile = "objects/door_cap_red_right.json"
+RememberedAs = "green_brinstar_main_shaft_red_door_facing_right_at1x102"
+Remembered = 1
+ClosesBehindEntry = "ToGreenBrinstarFirefleas"
+
+[node name="GreyCap" parent="." instance=ExtResource("12")]
+position = Vector2(224, 1888)
+DataFile = "objects/door_cap_grey_left.json"
+HeldShutBy = SubResource("r4")
+ClosesBehindEntry = "ToItsRightSide"
+
+[node name="BlueCap" parent="." instance=ExtResource("12")]
+position = Vector2(16, 1888)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToItsLeftSide"
+PresentWhen = SubResource("r5")
 
 [node name="BlueCap2" parent="." instance=ExtResource("12")]
 position = Vector2(16, 2656)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToGreenBrinstarBeetoms"
 
 [node name="BlueCap3" parent="." instance=ExtResource("12")]
 position = Vector2(528, 2912)
 DataFile = "objects/door_cap_blue_right.json"
-
-[node name="RedCap5" parent="." instance=ExtResource("12")]
-position = Vector2(16, 1376)
-DataFile = "objects/door_cap_red_right.json"
-RememberedAs = "green_brinstar_main_shaft_red_door_facing_right_at1x86"
-Remembered = 1
+ClosesBehindEntry = "ToEtecoonEnergyTank"
 
 [node name="Screen1x0" type="Node2D" parent="."]
 script = ExtResource("13")
@@ -481,7 +486,7 @@ script = ExtResource("14")
 position = Vector2(112, 1808)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x7")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -489,7 +494,7 @@ script = ExtResource("14")
 position = Vector2(112, 1808)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x7")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -497,7 +502,7 @@ script = ExtResource("14")
 position = Vector2(256, 2688)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x7")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -505,7 +510,7 @@ script = ExtResource("14")
 position = Vector2(256, 2688)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x7")
 
 [node name="Scroll5" type="Node2D" parent="."]
@@ -513,7 +518,7 @@ script = ExtResource("14")
 position = Vector2(256, 2688)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x10")
 
 [node name="Scroll6" type="Node2D" parent="."]
@@ -521,7 +526,7 @@ script = ExtResource("14")
 position = Vector2(528, 2688)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x7")
 
 [node name="Scroll7" type="Node2D" parent="."]
@@ -529,7 +534,7 @@ script = ExtResource("14")
 position = Vector2(528, 2688)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x7")
 
 [node name="Scroll8" type="Node2D" parent="."]
@@ -537,7 +542,7 @@ script = ExtResource("14")
 position = Vector2(528, 2688)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x10")
 
 [node name="Scroll9" type="Node2D" parent="."]
@@ -545,7 +550,7 @@ script = ExtResource("14")
 position = Vector2(208, 2752)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x6")
 
 [node name="Scroll10" type="Node2D" parent="."]
@@ -553,7 +558,7 @@ script = ExtResource("14")
 position = Vector2(208, 2752)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x7")
 
 [node name="Scroll11" type="Node2D" parent="."]
@@ -561,7 +566,7 @@ script = ExtResource("14")
 position = Vector2(208, 2752)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x7")
 
 [node name="Scroll12" type="Node2D" parent="."]
@@ -569,7 +574,7 @@ script = ExtResource("14")
 position = Vector2(208, 2752)
 Size = Vector2i(16, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x10")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -582,11 +587,39 @@ Target = NodePath("../Screen1x7")
 [node name="Arriving2" type="Node2D" parent="."]
 script = ExtResource("14")
 position = Vector2(0, 0)
+AtEntry = "ToItsRightSide"
+What = "open_fully"
+Target = NodePath("../Screen0x6")
+
+[node name="Arriving3" type="Node2D" parent="."]
+script = ExtResource("14")
+position = Vector2(0, 0)
+AtEntry = "ToItsRightSide"
+What = "open_fully"
+Target = NodePath("../Screen0x7")
+
+[node name="Arriving4" type="Node2D" parent="."]
+script = ExtResource("14")
+position = Vector2(0, 0)
+AtEntry = "ToGreenBrinstarBeetoms"
+What = "open_fully"
+Target = NodePath("../Screen0x6")
+
+[node name="Arriving5" type="Node2D" parent="."]
+script = ExtResource("14")
+position = Vector2(0, 0)
+AtEntry = "ToGreenBrinstarBeetoms"
+What = "open_fully"
+Target = NodePath("../Screen0x7")
+
+[node name="Arriving6" type="Node2D" parent="."]
+script = ExtResource("14")
+position = Vector2(0, 0)
 AtEntry = "ToEtecoonEnergyTank"
 What = "open_to_top"
 Target = NodePath("../Screen1x7")
 
-[node name="Arriving3" type="Node2D" parent="."]
+[node name="Arriving7" type="Node2D" parent="."]
 script = ExtResource("14")
 position = Vector2(0, 0)
 AtEntry = "ToGreenBrinstarElevator"
@@ -607,7 +640,7 @@ ScrollShare = Vector2(1, 0.75)
 
 [node name="Plants" type="Node" parent="."]
 script = ExtResource("17")
-StartsWhen = SubResource("r5")
+StartsWhen = SubResource("r6")
 DataFile = "objects/samus_eater.json"
 
 [node name="AtGreenBrinstarMainShaftElevator" type="Marker2D" parent="."]

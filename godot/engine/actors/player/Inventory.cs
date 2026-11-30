@@ -48,11 +48,22 @@ public sealed class Inventory
     /// <summary>Whether the player owns a piece of equipment.</summary>
     public bool Owns(string equipment) => _owned.Contains(equipment);
 
-    /// <summary>Whether a piece of equipment is owned and switched on.</summary>
+    /// <summary>Whether a piece of equipment is switched on: owned and switched on, or lent (<see cref="Lend"/>).</summary>
     public bool IsOn(string equipment) => _switchedOn.Contains(equipment);
 
-    /// <summary>Whether any of the named pieces of equipment is owned and switched on.</summary>
+    /// <summary>Whether any of the named pieces of equipment is switched on.</summary>
     public bool IsAnyOn(IEnumerable<string> equipment) => equipment.Any(_switchedOn.Contains);
+
+    /// <summary>
+    /// Switches a piece of equipment on whether or not the player owns it: one they do not own is lent, theirs to use
+    /// and not to keep. It is on and still not owned, so nothing counts it among what they have collected, and a save
+    /// keeps nothing of it.
+    /// </summary>
+    public void Lend(string equipment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(equipment);
+        _switchedOn.Add(equipment);
+    }
 
     /// <summary>Switches a piece of owned equipment on or off.</summary>
     /// <exception cref="InvalidOperationException">The player does not own it.</exception>
@@ -84,14 +95,6 @@ public sealed class Inventory
         _amounts[amount] = Math.Min(Amount(amount), capacity);
     }
 
-    /// <summary>Raises the most of an amount the player can hold, and gives them that much more of it.</summary>
-    public void Expand(string amount, int by)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(by);
-        SetCapacity(amount, Capacity(amount) + by);
-        Add(amount, by);
-    }
-
     /// <summary>Adds to an amount, up to its capacity, and returns how much was added.</summary>
     public int Add(string amount, int quantity)
     {
@@ -105,14 +108,36 @@ public sealed class Inventory
     /// <summary>Fills an amount to its capacity.</summary>
     public void Fill(string amount) => _amounts[amount] = Capacity(amount);
 
-    /// <summary>Takes from an amount if the player has that much, and returns whether they did.</summary>
+    /// <summary>
+    /// Takes from an amount if the player has that much, and returns whether they did. A count run below nought
+    /// (<see cref="TakeOneRunningBelowZero"/>) still has some to spend, and runs on below it by what is taken.
+    /// </summary>
     public bool Spend(string amount, int quantity)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(quantity);
+        if (Amount(amount) < 0)
+        {
+            for (int each = 0; each < quantity; each++)
+                TakeOneRunningBelowZero(amount);
+            return true;
+        }
+
         if (Amount(amount) < quantity)
             return false;
         _amounts[amount] = Amount(amount) - quantity;
         return true;
+    }
+
+    /// <summary>
+    /// Takes one of an amount whether any is left or not, as the cartridge takes one from a count it keeps in a
+    /// signed word: below nought it runs on, down to the least such a word holds, and past that it comes round to the
+    /// most. A count run below nought still has some: it can be spent (<see cref="Spend"/>), and what is added to it
+    /// is added to what it is.
+    /// </summary>
+    public void TakeOneRunningBelowZero(string amount)
+    {
+        int left = Amount(amount);
+        _amounts[amount] = left == short.MinValue ? short.MaxValue : left - 1;
     }
 
     /// <summary>Takes from an amount, stopping at nothing left.</summary>
@@ -122,6 +147,33 @@ public sealed class Inventory
         _amounts[amount] = Math.Max(0, Amount(amount) - quantity);
     }
 
-    /// <summary>Puts an amount back to a saved value, within its capacity.</summary>
-    public void Restore(string amount, int quantity) => _amounts[amount] = Math.Clamp(quantity, 0, Capacity(amount));
+    /// <summary>
+    /// Puts an amount back to a saved value, up to its capacity. A count saved run below nought
+    /// (<see cref="TakeOneRunningBelowZero"/>) comes back as it was saved.
+    /// </summary>
+    public void Restore(string amount, int quantity) => _amounts[amount] = Math.Min(quantity, Capacity(amount));
+
+    /// <summary>
+    /// Takes everything <paramref name="other"/> holds in place of what this one held: what is owned and what is
+    /// switched on, each amount and the most of it, and each need. For a player made anew who carries what the one
+    /// before carried.
+    /// </summary>
+    public void TakeAllOf(Inventory other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (ReferenceEquals(other, this))
+            return;
+        _owned.Clear();
+        _owned.UnionWith(other._owned);
+        _switchedOn.Clear();
+        _switchedOn.UnionWith(other._switchedOn);
+        _needs.Clear();
+        _needs.UnionWith(other._needs);
+        _capacities.Clear();
+        foreach ((string amount, int capacity) in other._capacities)
+            _capacities[amount] = capacity;
+        _amounts.Clear();
+        foreach ((string amount, int quantity) in other._amounts)
+            _amounts[amount] = quantity;
+    }
 }

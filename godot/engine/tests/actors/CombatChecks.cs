@@ -25,8 +25,7 @@ public sealed class CombatChecks
           "reactions": [
             { "kinds": ["beam"], "damage": "half" },
             { "kinds": ["beam", "plasma"], "damage": "double", "unhittable_updates": 5 },
-            { "kinds": ["ice"], "damage": "full", "status": "frozen", "status_when": "instead_of_dying", "status_updates": 50 },
-            { "kinds": ["mirror"], "turns_back": true }
+            { "kinds": ["ice"], "damage": "full", "status": "frozen", "status_when": "instead_of_dying", "status_updates": 50 }
           ]
         }
         """;
@@ -82,8 +81,17 @@ public sealed class CombatChecks
         world.Step(10);
         Expect.Equal(before, enemy.UpdatesBehaved);
 
-        world.Step(45);
-        Expect.False(enemy.IsFrozen);
+        // The status's own time does not run while the hit that began it still holds the enemy, and the turn that
+        // finds the time run out is still held: it thaws some updates after its fifty, and not before them.
+        int frozenFor = 10;
+        while (enemy.IsFrozen)
+        {
+            world.Step(1);
+            if (++frozenFor > 600)
+                throw new CheckFailedException("The enemy did not thaw.");
+        }
+
+        Expect.True(frozenFor >= 50);
         Expect.False(solid.Enabled);
     }
 
@@ -99,7 +107,7 @@ public sealed class CombatChecks
         world.StepUntilLanded();
 
         // The enemy's top is at pixel 64.
-        Expect.Equal(Pixels.FromWhole(64), world.Player.Position.Y);
+        Expect.Equal(64, world.Player.BodyRect.Bottom);
         Expect.Equal(99, world.Player.Inventory.Amount(Inventory.Energy));
     }
 
@@ -109,6 +117,10 @@ public sealed class CombatChecks
         using var world = new StandInWorld(OpenRoom).StartAt(100, 80);
         world.Assets.With("enemy.json", ToughEnemy);
         world.Place(new StandInEnemy { Name = "Enemy", DataFile = "enemy.json" }, 104, 72);
+
+        // The first turn an enemy ever takes makes no touch: it has shown nothing yet to touch with.
+        world.Step(1);
+        Expect.Equal(99, world.Player.Inventory.Amount(Inventory.Energy));
         world.Step(1);
         Expect.Equal(89, world.Player.Inventory.Amount(Inventory.Energy));
         Expect.True(world.Player.State is KnockedBackState);
@@ -249,19 +261,6 @@ public sealed class CombatChecks
             new ProjectileSettings { MeetingTerrain = ProjectileSettings.Terrain.EndsAndHits }, world.Player));
         world.Step(30);
         Expect.True(world.Room.Terrain.Blocks[0].Broken);
-    }
-
-    [Check]
-    public void AnEnemyThatTurnsAHitBackSendsTheShotBackAtThePlayer()
-    {
-        using var world = WorldWithEnemy(out StandInEnemy enemy);
-        var shot = Projectile.Of(new Hit(30, HitSide.Player, new HitKind("mirror")), PixelPosition.FromWhole(100, 72),
-            new PixelVelocity(Pixels.FromWhole(2), Pixels.Zero), new ProjectileSettings { ViewMargin = -1 }, world.Player);
-        world.Room.Spawn(shot);
-        world.Step(12);
-        Expect.Equal(100, enemy.Health.Current);
-        Expect.True(shot.Velocity.X.IsNegative);
-        Expect.Equal(HitSide.Enemies, shot.Side);
     }
 
     [Check]

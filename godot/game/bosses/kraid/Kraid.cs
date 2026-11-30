@@ -41,7 +41,7 @@ namespace Game.Enemies;
 /// "spit", where its rocks leave it from, how fast they rise and the eight speeds across that chance picks from;
 /// "health_shades", most health first, the changes of the colours of its body and head ("body") and of its parts
 /// ("parts") it shows at each least "health" (<see cref="ColourChange"/>), and the colours of its "eyes" there;
-/// "hurt_colours", the same two changes for the flash of a hit in the mouth; "death_colours", the change of its body's
+/// "mouth_hit_colours", the same two changes for the flash of a hit in the mouth; "death_colours", the change of its body's
 /// and head's colours as it dies; "eye_colours", the colours each of those changes but the last shows its eyes in
 /// ("pictured"), which its eyes' colours are shown in place of, its eyes' colours in the flash of a hit ("hurt"), and
 /// the "steps" a channel of a colour moves through as its eyes glow and dim, darkest first; and "hurt_flash", the
@@ -83,6 +83,15 @@ public partial class Kraid : Enemy
     /// <summary>How far down the room it has sunk away.</summary>
     [Export]
     public int SunkY { get; set; } = 608;
+
+    /// <summary>
+    /// Whether it is what is left of it in a room where it has been beaten: sunk already and never seen, it takes
+    /// the last steps of its sinking over each time the room is entered: the wait, the steps of the room's last fade
+    /// by the count every fade shares, and its victory's music asked for. The fade shows nothing, the room having
+    /// those colours already; but a door's fade in, sharing the count, lasts the longer for it.
+    /// </summary>
+    [Export]
+    public bool Sunk { get; set; }
 
     /// <summary>How far across the room its lunge carries it.</summary>
     [Export]
@@ -188,7 +197,6 @@ public partial class Kraid : Enemy
 
     private enum Death
     {
-        Begin,
         FadeOut,
         ShowBody,
         StartSinking,
@@ -248,8 +256,20 @@ public partial class Kraid : Enemy
     /// <summary>The colours of its body and head, and of its parts, in the flash of a hit; and of its body and head as it dies.</summary>
     private ColourChange _hurtBody = ColourChange.None, _hurtParts = ColourChange.None, _deathColours = ColourChange.None;
 
-    /// <summary>The colours its body and head, and its parts, show while it lives; none, its room's own.</summary>
+    /// <summary>The colours its body and head, and its parts, show while it lives.</summary>
     private ColourChange _bodyColours = ColourChange.None, _partColours = ColourChange.None;
+
+    /// <summary>The name its room's colours are shown under as its backdrop fades.</summary>
+    private const string BackdropColours = "KraidBackdrop";
+
+    /// <summary>
+    /// Its room's colours at each step of its backdrop's fades: into its colours as it grows; to black as it dies, from
+    /// its colours or, killed before its room has faded into them, from the room's own; and back once it has sunk.
+    /// </summary>
+    private readonly List<ColourChange> _growingBackdrop = [], _dyingBackdrop = [], _dyingUngrownBackdrop = [], _sunkBackdrop = [];
+
+    /// <summary>How many steps the backdrop's fade under way has taken of its own.</summary>
+    private int _backdropStep;
 
     /// <summary>For each of its visuals, the colours last shown on it.</summary>
     private readonly Dictionary<ActorVisual, ColourChange> _shownColours = [];
@@ -269,9 +289,7 @@ public partial class Kraid : Enemy
     private int _hurtFlashWait;
     private int _flashStep = -1;
     private int _flashLeft;
-
-    /// <summary>Whether it still shows its room's own colours, as it does until its flash first shows a frame or its health is gone.</summary>
-    private bool _inRoomColours;
+    private bool _flashShowsHurt;
     private readonly List<Crumble> _ceilingRocks = [];
     private readonly List<Crumble> _sinkCrumbles = [];
     private readonly Dictionary<int, List<Walk>> _walks = [];
@@ -292,10 +310,14 @@ public partial class Kraid : Enemy
     private int _footWait;
     private int _footThink;
     private int _openLeft;
-    private int _fade;
+    /// <summary>The count every gradual fade shares, by which his backdrop's fades are over.</summary>
+    private Compatibility.SharedFadeCount FadeCount => Room.Session.Service<Compatibility.SharedFadeCount>();
     private int _nextCeilingRock;
     private int _mouthReopens;
     private bool _mouthReopenMarked;
+
+    /// <summary>Whether the hit being taken did it no harm and left its own sign of that where the shot was.</summary>
+    private bool _leftDud;
     private bool _walkEnd;
     private bool _headOver;
     private int _initialHealth;
@@ -356,9 +378,19 @@ public partial class Kraid : Enemy
             (band.Int("health"), ColourChange.Read(band.Get("body")), ColourChange.Read(band.Get("parts")), ReadEyes(band, "eyes"))));
         if (_healthShades.Count == 0)
             throw data.Problem("must give at least one of its health shades");
-        DataNode hurt = data.Get("hurt_colours");
+        DataNode hurt = data.Get("mouth_hit_colours");
         (_hurtBody, _hurtParts) = (ColourChange.Read(hurt.Get("body")), ColourChange.Read(hurt.Get("parts")));
         _deathColours = ColourChange.Read(data.Get("death_colours"));
+        DataNode fades = data.Get("backdrop_fades");
+        foreach ((List<ColourChange> fade, string name) in new[]
+            { (_growingBackdrop, "growing"), (_dyingBackdrop, "dying"), (_dyingUngrownBackdrop, "dying_before_grown"), (_sunkBackdrop, "sunk") })
+        {
+            fade.Clear();
+            fade.AddRange(fades.List(name).Select(ColourChange.Read));
+            if (fade.Count == 0)
+                throw fades.Problem($"must give at least one step of its backdrop's fade \"{name}\"");
+        }
+
         if (_hurtEyes.Length != _picturedEyes.Length || _healthShades.Any(band => band.Eyes.Length != _picturedEyes.Length))
             throw data.Problem("must give the colours of each of its eyes, as many as its pictures have, wherever it gives its eyes' colours");
         DataNode flash = data.Get("hurt_flash");
@@ -412,26 +444,26 @@ public partial class Kraid : Enemy
         // A power bomb is not met by its arm or its foot.
         if ((IsArmShield(part) || IsFootShield(part)) && hit.Carries(new HitKind(HitKinds.PowerBomb)))
             return HitResult.Ignored;
-        // Its foot stops every other shot, and leaves nothing.
+        // Its foot stops every other shot, and the shot is gone with nothing left of it or of the foot.
         if (IsFootShield(part))
-            return HitResult.Absorbed;
+            return HitResult.Dud;
         // A beam that is not charged goes through its open mouth as if the mouth were not there.
         if (part.Name == "Mouth" && !hit.Carries(new HitKind(HitKinds.Charged)) &&
             hit.CarriesAny([new HitKind(HitKinds.Beam), new HitKind(HitKinds.Ice), new HitKind(HitKinds.Wave), new HitKind(HitKinds.Spazer), new HitKind(HitKinds.Plasma)]))
             return HitResult.Ignored;
+        _leftDud = false;
         HitResult result = base.TakeHit(hit, part);
         if (part.Name == "Mouth" && result is HitResult.Hurt or HitResult.Destroyed)
             MarkMouthHit();
-        return result;
+
+        // A shot that does it no harm leaves only what it shows for that: nothing of the shot's own.
+        return result == HitResult.Absorbed && _leftDud ? HitResult.Dud : result;
     }
 
-    /// <summary>
-    /// A hit in the mouth, harmful or not, sets its colours flashing from the start, keeping those it shows until the
-    /// flash's first frame, and marks an opening yet to come.
-    /// </summary>
+    /// <summary>A hit in the mouth, harmful or not, sets its colours flashing and marks an opening yet to come.</summary>
     private void MarkMouthHit()
     {
-        (_flashStep, _flashLeft) = (0, _hurtFlashWait);
+        (_flashStep, _flashLeft, _flashShowsHurt) = (0, _hurtFlashWait, false);
         if (_mouthReopens > 0)
             _mouthReopenMarked = true;
     }
@@ -439,13 +471,16 @@ public partial class Kraid : Enemy
     /// <inheritdoc/>
     protected override Reaction ReactionTo(Hit hit, Collider part)
     {
-        Reaction reaction = base.ReactionTo(hit, part);
+        // No hit leaves it unhittable: the cartridge gives its body such a time, but its body heeds Samus only once it
+        // has sunk, so the time never runs, and neither its mouth nor its arm waits on it.
+        Reaction reaction = base.ReactionTo(hit, part) with { UnhittableUpdates = 0 };
         return part.Name == "Mouth" ? reaction : reaction with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never };
     }
 
     /// <inheritdoc/>
     protected override void OnAbsorbed(Hit hit, Collider part)
     {
+        _leftDud = hit.At is not null;
         if (part.Name == "Mouth")
         {
             // A shot in its mouth that does no harm leaves the dud's own effect, not its body's explosion.
@@ -458,9 +493,11 @@ public partial class Kraid : Enemy
 
         // A shot at its arm or its body does no harm and leaves its explosion; one at its body also makes its eye glow
         // and its mouth open, and a charged one, three times over.
+        // The explosion is one of the enemies' shots on the cartridge: it holds one of the room's places while it plays,
+        // and is not made with none free.
         string dud = hit.CarriesAny([new HitKind(HitKinds.SuperMissile), new HitKind(HitKinds.PowerBomb)]) ? BigDudEffect : DudEffect;
         if (dud.Length > 0 && hit.At is { } shotAt)
-            LeaveEffect(dud, shotAt);
+            Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(dud)), shotAt, holdsPlace: true));
         Sound(DudSound);
         if (IsArmShield(part) || _stage != Stage.Fighting || _fight != Fight.FirstThinking)
             return;
@@ -474,10 +511,18 @@ public partial class Kraid : Enemy
     {
         if (_stage is Stage.Fighting or Stage.Growing)
         {
+            // Its death is set going by the killing shot itself, on this very update: its arm and head take up
+            // their dying, and the spikes of the floor start to crumble. Its hurt then holds it still like any other,
+            // and the room starts to fade once that is over.
             _stage = Stage.Dying;
-            _death = Death.Begin;
+            _death = Death.FadeOut;
             (_mouthReopens, _mouthReopenMarked) = (0, false);
             ShowShields();
+            PlayPart("Arm", "arm_dying_or_preparing_to_lunge", restart: true);
+            PlayPart("Head", "head_death", restart: true);
+            if (_deathSpikes is { } spikes)
+                Room.Play(spikes.FromStart());
+            _backdropStep = 0;
         }
 
         return false;
@@ -499,10 +544,34 @@ public partial class Kraid : Enemy
         base.Touch(part);
     }
 
+    /// <summary>
+    /// Has it wait <paramref name="updates"/> updates before it rises, in place of its own wait: the demonstration
+    /// that plays in its room shortens it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is no longer waiting to rise.</exception>
+    public void WaitBeforeRising(int updates)
+    {
+        if (_stage != Stage.Rising || _rise != Rise.Wait)
+            throw new InvalidOperationException("Kraid can be told how long to wait before rising only while it waits to rise.");
+        _wait = updates;
+    }
+
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
         AlwaysActive = true;
+        if (Sunk)
+        {
+            foreach (string part in new[] { "Visual", "Arm", "Foot", "Head" })
+                GetNodeOrNull<ActorVisual>(part)?.SetShown(false);
+            _armPoses?.TakeNone();
+            _footPoses?.TakeNone();
+            _headPoses?.TakeNone();
+            _stage = Stage.Sunk;
+            _sinking = Sinking.HideBody;
+            return;
+        }
+
         // Its fight keeps Samus where a boss's does in the view, from its setup until it has sunk.
         Room.KeepPlayerInViewAt(SamusInViewFacingRight, SamusInViewFacingLeft);
         _initialHealth = Health.Current;
@@ -510,11 +579,16 @@ public partial class Kraid : Enemy
         _stage = Stage.Rising;
         _rise = Rise.Wait;
         _wait = RiseWaitUpdates;
+
+        // Its setup only gives the room the look of its rise's shake; the rise runs it later, with whatever look the
+        // room's shake has by then: a super missile against a wall in between changes how the rise shakes.
+        Room.ChangeShake(2, ShakeWay.Both, ShakeReach.Tiles);
+        // Its body, and its head with it, are hidden until its body first shows. Small, its body lies behind the room's
+        // tiles, the spikes among them, and its head lies with its body until it first shows a pose.
         Visual?.SetShown(false);
-        if (Visual is { } body)
-            body.ZIndex = RoomDepth.Things;
-        // Its head is drawn with its body until it first shows a pose.
-        SetPartDepth("Head", RoomDepth.Things);
+        GetNodeOrNull<ActorVisual>("Head")?.SetShown(false);
+        SetPartDepth("Visual", RoomDepth.BehindRoom);
+        SetPartDepth("Head", RoomDepth.BehindRoom);
         Play("body");
         PlayPart("Arm", "arm_rising_or_sinking");
         PlayPart("Foot", "foot_initial");
@@ -526,10 +600,9 @@ public partial class Kraid : Enemy
         ShowMouth("closed", 0);
         // Its mouth and body let every shot through while it rises.
         _headPoses?.TakeNone();
-        // It shows its room's own colours, with none of its eyes' own, until its flash first shows a frame or its
-        // health is gone; its eyes start in the colours of its band all the same.
-        _inRoomColours = true;
-        (_bodyColours, _partColours) = (ColourChange.None, ColourChange.None);
+        // It starts in the colours of its band, its eyes with them.
+        _flashShowsHurt = false;
+        (_bodyColours, _partColours) = (BandShade().Body, BandShade().Parts);
         _eyes = [.. BandShade().Eyes];
         if (GetNodeOrNull<ActorVisual>("Arm") is { } arm)
             arm.Position = new Vector2(0, -44);
@@ -580,7 +653,12 @@ public partial class Kraid : Enemy
     private void StepRise(Player samus)
     {
         if (samus.Position.X.Whole >= 256)
-            samus.Position = new PixelPosition(Pixels.FromWhole(256), samus.Position.Y);
+        {
+            // Only her whole pixels across are set, and the view takes her to have stood there, so that her next move
+            // away from the screen's edge is followed as her own.
+            samus.Position = new PixelPosition(samus.Position.X.WithWhole(256), samus.Position.Y);
+            Room.Session.Camera.TakePlayerToHaveStoodAtX(256);
+        }
         switch (_rise)
         {
             case Rise.Wait:
@@ -590,6 +668,7 @@ public partial class Kraid : Enemy
 
             case Rise.ShowBody:
                 Visual?.SetShown(true);
+                GetNodeOrNull<ActorVisual>("Head")?.SetShown(true);
                 _rise = Rise.StartQuake;
                 break;
 
@@ -597,7 +676,7 @@ public partial class Kraid : Enemy
                 _rise = Rise.SlowRocks;
                 _rocksWait = 120;
                 _wait = 496;
-                Room.Shake(2, 496);
+                Room.RunShake(496);
                 if (FightMusic.Length > 0)
                     Room.Session.Sounds.RequestMusic(FightMusic);
                 break;
@@ -677,9 +756,13 @@ public partial class Kraid : Enemy
                 }
 
                 // While its mouth is wide open a rock comes out every so many updates, from the update it opens. How
-                // fast it flies across is read from the second through fourth digits of the number last drawn.
+                // fast it flies across is read from the second through fourth digits of the number last drawn. It is heard
+                // even when no place is free in the room for the rock, as the cartridge's is.
                 if (_mouth == "open" && _openLeft > 0 && _openLeft-- % SpitCadenceUpdates == 0)
+                {
                     Fire("spit_rock", Position + _spitFrom, new PixelVelocity(_spitSpeeds[Random.Last.Part(1, 3)], _spitRise));
+                    Sound(RockSound);
+                }
 
                 break;
 
@@ -755,9 +838,8 @@ public partial class Kraid : Enemy
                 break;
 
             case Growth.BringInFront:
-                // Its grown body comes in front of what stands in the room, still behind the room's front tiles.
-                if (Visual is { } body)
-                    body.ZIndex = 1;
+                // Its grown body comes in front of Samus and of what is launched, still behind the room's front tiles.
+                SetPartDepth("Visual", RoomDepth.OverLaunched);
                 _armHarmless = false;
                 // Its arm meets shots again where its pose has it.
                 if (ArmPoses.Current.Length > 0)
@@ -771,12 +853,14 @@ public partial class Kraid : Enemy
                 break;
 
             case Growth.ShowBackdrop:
-                _fade = 0;
+                // His room is drawn anew before its backdrop fades, which starts the fades' shared count over.
+                FadeCount.Restart();
+                _backdropStep = 0;
                 _growth = Growth.FadeBackdrop;
                 break;
 
             case Growth.FadeBackdrop:
-                if (++_fade <= BackdropFadeSteps)
+                if (!StepBackdropFade(_growingBackdrop))
                     break;
                 _stage = Stage.Fighting;
                 _fight = Fight.SecondThinking;
@@ -800,23 +884,14 @@ public partial class Kraid : Enemy
     {
         switch (_death)
         {
-            case Death.Begin:
-                PlayPart("Arm", "arm_dying_or_preparing_to_lunge", restart: true);
-                PlayPart("Head", "head_death", restart: true);
-                _fade = 0;
-                if (_deathSpikes is { } spikes)
-                    Room.Play(spikes.FromStart());
-                _death = Death.FadeOut;
-                break;
-
             case Death.FadeOut:
                 StepHead();
-                if (++_fade <= BackdropFadeSteps)
+                // The room fades from what it shows: its colours once its growth's fade is done, its own before.
+                if (!StepBackdropFade(HasGrown ? _dyingBackdrop : _dyingUngrownBackdrop))
                     break;
-                // With the room dark its body is drawn behind what stands in the room again, grown or not.
+                // With the room dark its body is drawn behind the room's tiles again, grown or not.
                 _death = Death.ShowBody;
-                if (Visual is { } body)
-                    body.ZIndex = RoomDepth.Things;
+                SetPartDepth("Visual", RoomDepth.BehindRoom);
                 break;
 
             case Death.ShowBody:
@@ -828,7 +903,7 @@ public partial class Kraid : Enemy
                 StepHead();
                 _death = Death.Sink;
                 _sinkSound = 43;
-                Room.Shake(1, 256);
+                Room.Shake(1, 256, ShakeWay.Down, ShakeReach.Tiles);
                 PlayPart("Arm", "arm_rising_or_sinking", restart: true);
                 PlayPart("Foot", "foot_initial", restart: true);
                 _foot = FootDoing.Resting;
@@ -861,6 +936,10 @@ public partial class Kraid : Enemy
 
                 foreach (string part in new[] { "Arm", "Foot", "Head" })
                     GetNodeOrNull<ActorVisual>(part)?.SetShown(false);
+
+                // Its room is drawn anew before its last fade too, and the shared count starts over.
+                FadeCount.Restart();
+                _backdropStep = 0;
                 _stage = Stage.Sunk;
                 _sinking = Sinking.HideBody;
                 break;
@@ -883,16 +962,21 @@ public partial class Kraid : Enemy
 
             case Sinking.Wait:
                 if (--_wait <= 0)
-                    (_sinking, _fade) = (Sinking.FadeIn, 0);
+                    _sinking = Sinking.FadeIn;
                 break;
 
             case Sinking.FadeIn:
-                if (++_fade <= BackdropFadeSteps)
+                // What is left of it in a room it was beaten in takes the count's steps alone: the room has the
+                // fade's last colours already.
+                if (!(Sunk ? FadeCount.TakeStep(BackdropFadeSteps - 1) : StepBackdropFade(_sunkBackdrop)))
                     break;
                 if (VictoryMusic.Length > 0)
                     Room.Session.Sounds.RequestMusic(VictoryMusic);
                 _sinking = Sinking.Finished;
-                Die();
+
+                // Beaten here and now, it is gone. What was left of it stays as it is, and does nothing more.
+                if (!Sunk)
+                    Die();
                 break;
 
             case Sinking.Finished:
@@ -901,6 +985,26 @@ public partial class Kraid : Enemy
             default:
                 throw new InvalidOperationException($"Kraid's sinking has no step {_sinking}.");
         }
+    }
+
+    /// <summary>
+    /// Takes one step of a fade of its room's backdrop by the count every fade shares, showing the room's colours as
+    /// far as the fade's own steps have taken it: its first step shows the room unmoved. Once the count has passed the
+    /// fade's last step the fade is done and the room keeps the colours it ends on, however few steps it took, as a
+    /// door's fade sharing the count makes it. Returns whether it is done.
+    /// </summary>
+    private bool StepBackdropFade(List<ColourChange> fade)
+    {
+        if (FadeCount.TakeStep(BackdropFadeSteps - 1))
+        {
+            Room.Recolour(BackdropColours, fade[^1]);
+            _backdropStep = 0;
+            return true;
+        }
+
+        Room.Recolour(BackdropColours, fade[Math.Min(_backdropStep, fade.Count - 1)]);
+        _backdropStep++;
+        return false;
     }
 
     /// <summary>What its legs are doing: lunging and backing off at first, and walking to and fro once it has grown.</summary>
@@ -1074,7 +1178,7 @@ public partial class Kraid : Enemy
             return false;
         _fight = Fight.HeadBeforeGrowth;
         _wait = 180;
-        Room.Shake(2, 340);
+        Room.Shake(2, 340, ShakeWay.Down, ShakeReach.Tiles);
         PlayPart("Foot", "foot_initial", restart: true);
         _foot = FootDoing.Resting;
         PlayPart("Arm", "arm_normal", restart: true);
@@ -1135,8 +1239,11 @@ public partial class Kraid : Enemy
         if (draw.Part(0, 1) == 0)
             across = -(across + 1);
         Pixels side = Pixels.FromNumber(draw.Part(4, 6) / 16.0);
-        Fire(draw.Part(4, 1) == 1 ? "rising_rock_small" : "rising_rock", PixelPosition.FromWhole(Position.X.Whole + across, 432), new PixelVelocity(side, Pixels.FromWhole(-5)));
-        Sound(RockSound);
+        Projectile rock = Fire(draw.Part(4, 1) == 1 ? "rising_rock_small" : "rising_rock", PixelPosition.FromWhole(Position.X.Whole + across, 432), new PixelVelocity(side, Pixels.FromWhole(-5)));
+
+        // A rock with no place free in the room is not thrown, and not heard.
+        if (rock.GetParent() == Room)
+            Sound(RockSound);
     }
 
     /// <summary>Lets a rock fall from the ceiling.</summary>
@@ -1204,13 +1311,13 @@ public partial class Kraid : Enemy
 
     /// <summary>
     /// Shows the colours it is in on its body, head, arm and foot at once, and its parts' on the spikes and nails of
-    /// its room; over its body's and head's, its eyes' colours, save in its room's own colours and as it dies. A change
-    /// is worked out for a visual by the pictures it shows, so one that shows none yet is shown it once it does.
+    /// its room; over its body's and head's, its eyes' colours, save as it dies. A change is worked out for a visual
+    /// by the pictures it shows, so one that shows none yet is shown it once it does.
     /// </summary>
     private void ShowColours()
     {
         ColourChange body = IsFinished ? _deathColours : _bodyColours;
-        bool eyesShown = !IsFinished && !_inRoomColours;
+        bool eyesShown = !IsFinished;
         foreach (ActorVisual visual in new[] { Visual, GetNodeOrNull<ActorVisual>("Head") }.OfType<ActorVisual>())
         {
             if (visual.Picture.Length == 0)
@@ -1230,6 +1337,13 @@ public partial class Kraid : Enemy
             lint.ShowColours(_partColours);
         foreach (KraidNail nail in Room.Enemies.OfType<KraidNail>())
             nail.ShowColours(_partColours);
+    }
+
+    /// <summary>Shows its parts' colours on a nail of its room made since its turn, so that it never shows its own.</summary>
+    public void ShowPartColoursOn(KraidNail nail)
+    {
+        ArgumentNullException.ThrowIfNull(nail);
+        nail.ShowColours(_partColours);
     }
 
     /// <summary>Shows a change of colours on one of its visuals, in place of the one shown there before.</summary>
@@ -1318,51 +1432,49 @@ public partial class Kraid : Enemy
     }
 
     /// <summary>
-    /// Moves the flash of a hit in the mouth on. Only as the flash shows a frame does it take the colours of that
-    /// frame, or of its band as hurt as it is then, its eyes with them, as it does on every update once its health is
-    /// gone; between, it keeps the colours it last took, and until the first such time it shows its room's own.
+    /// Moves the flash of a hit in the mouth on, and shows its hurt colours while the flash says so and the colours of
+    /// its band as hurt as it is otherwise. Each time the flash shows other colours its eyes take that set's colours at
+    /// once, as they do on every update once its health is gone.
     /// </summary>
     private void StepColours()
     {
         if (Health.IsEmpty)
         {
             // Dying, it flashes no more.
-            _flashStep = -1;
-            ShowFlashColours(hurt: false);
+            (_flashStep, _flashShowsHurt) = (-1, false);
+            _eyes = [.. BandShade().Eyes];
         }
         else if (_flashStep >= 0 && --_flashLeft <= 0)
         {
-            bool hurt = false;
             if (_flashStep < _hurtFlash.Count)
-                (hurt, _flashLeft) = _hurtFlash[_flashStep++];
+                (_flashShowsHurt, _flashLeft) = _hurtFlash[_flashStep++];
             else
-                _flashStep = -1;
-            ShowFlashColours(hurt);
+                (_flashStep, _flashShowsHurt) = (-1, false);
+            _eyes = [.. _flashShowsHurt ? _hurtEyes : BandShade().Eyes];
         }
 
+        (_bodyColours, _partColours) = _flashShowsHurt ? (_hurtBody, _hurtParts) : (BandShade().Body, BandShade().Parts);
         ShowColours();
-    }
-
-    /// <summary>Takes the colours of the flash of a hit, or of its band as hurt as it is, and its eyes those colours' own.</summary>
-    private void ShowFlashColours(bool hurt)
-    {
-        _inRoomColours = false;
-        (_bodyColours, _partColours) = hurt ? (_hurtBody, _hurtParts) : (BandShade().Body, BandShade().Parts);
-        _eyes = [.. hurt ? _hurtEyes : BandShade().Eyes];
     }
 
     /// <summary>Shows one of its parts as its timeline has it.</summary>
     private void ShowPart(string part)
     {
-        TimelineStep step = _parts[part].Current;
+        TimelineStep step = _parts[part].Shown;
         GetNodeOrNull<ActorVisual>(part)?.Show(step);
     }
 
-    /// <summary>Sets the depth in the room one of its parts is drawn at.</summary>
+    /// <summary>
+    /// Sets the depth in the room one of its visuals is drawn at, its body ("Visual") or a part, whatever depth it has
+    /// as a whole: each takes its own as the fight goes.
+    /// </summary>
     private void SetPartDepth(string part, int depth)
     {
         if (GetNodeOrNull<ActorVisual>(part) is { } visual)
+        {
+            visual.ZAsRelative = false;
             visual.ZIndex = depth;
+        }
     }
 
     /// <summary>Moves its head's timeline on by one update.</summary>
@@ -1382,13 +1494,14 @@ public partial class Kraid : Enemy
         _partPlaying[part] = timeline;
         _parts[part] = new TimelinePlayer(Timelines.Get(timeline));
         // Its arm and foot are in front of every tile of the room, but behind the room's front tiles while it rises or
-        // sinks; its head, from the first pose its fight shows on, is in front of what stands in the room for good.
+        // sinks. Its head, from the first pose its fight shows on, is in front of Samus and of what is launched and
+        // behind the room's front tiles for good, so the ledge hides it as it grows and the floor as it sinks.
         if (part == "Arm")
             SetPartDepth(part, timeline == "arm_rising_or_sinking" ? RoomDepth.Things : RoomDepth.InFrontOfRoom);
         else if (part == "Foot")
             SetPartDepth(part, timeline == "foot_initial" ? RoomDepth.Things : RoomDepth.InFrontOfRoom);
         else if (part == "Head" && _stage != Stage.Rising)
-            SetPartDepth(part, RoomDepth.InFrontOfRoom);
+            SetPartDepth(part, RoomDepth.OverLaunched);
         ShowPart(part);
         if (part == "Head")
             _headOver = false;
@@ -1411,7 +1524,8 @@ public partial class Kraid : Enemy
                     Sound(parts[1]);
                     break;
                 case "mouth":
-                    ShowMouth(parts[1], player.Current.Updates);
+                    // Held for the length of the step the cue belongs to, which the player may already have passed.
+                    ShowMouth(parts[1], player.Shown.Updates);
                     break;
                 case "pose":
                     // The pieces of its foot move with where the foot is drawn.
@@ -1449,7 +1563,7 @@ public partial class Kraid : Enemy
                     break;
                 case "lower_body":
                     Position += PixelOffset.FromWhole(0, 1);
-                    Room.Shake(1, 10);
+                    Room.Shake(1, 10, ShakeWay.Down, ShakeReach.Tiles);
                     break;
                 case "walk_end":
                     _walkEnd = true;

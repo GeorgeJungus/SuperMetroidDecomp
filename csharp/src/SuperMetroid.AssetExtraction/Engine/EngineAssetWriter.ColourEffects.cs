@@ -141,6 +141,84 @@ public sealed partial class EngineAssetWriter
         return data;
     }
 
+    /// <summary>
+    /// The frames of a colour effect that plays once through and asks for nothing as it plays, in order: the shade
+    /// each shows and the updates it shows for, a part played several times over given as often.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The effect comes round again, or plays a beat that is not a frame.</exception>
+    private static IEnumerable<(SuperMetroid.Core.Assets.PictureShade Shade, int Updates)> ColourFramesPlayedOnce(ColourEffectId effect)
+    {
+        ColourEffectDefinition definition = ColourEffectAnimations.Definition(effect);
+        Animation<ColourEffectSegment> animation = definition.Frames.Played;
+        if (animation.End is AnimationEnd.Loop)
+            throw new InvalidDataException($"The colour effect {effect} comes round again, where one that plays once through was asked for.");
+        foreach (AnimationPhase<ColourEffectSegment> phase in animation.Phases)
+        {
+            IReadOnlyList<AnimationBeat<int, ColourEffectCue>> beats = ColourEffectAnimations.Segments.Beats(phase.Segment);
+            for (int play = 0; play < phase.Plays; play++)
+            {
+                for (int beat = phase.FirstBeat; beat < phase.FirstBeat + phase.BeatCount; beat++)
+                {
+                    if (beats[beat] is not AnimationBeat<int, ColourEffectCue>.Frame shown)
+                        throw new InvalidDataException($"The colour effect {effect} plays a beat that is not a frame: {beats[beat]}.");
+                    yield return (ColourEffectShades.Of(definition.Colours, new ColourEffectFrame(effect, shown.Shown)), shown.Duration);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A change of colours taken part of the way, as the old game's fades between two colourings go: each colour the
+    /// change shows otherwise is shown so far toward what the change shows for it, each of its three parts by the old
+    /// game's own steps of brightness. A colour that has not yet moved is left out, and so is a place none has moved in.
+    /// </summary>
+    /// <param name="change">The whole change, as <see cref="ShadeChange(string, IReadOnlyDictionary{string, string})"/> writes one.</param>
+    /// <param name="progress">How far along the way.</param>
+    private static JsonObject ChangePartWay(JsonObject change, SuperMetroid.Core.Assets.FadeLevel progress) => ChangeBetween([], change, progress);
+
+    /// <summary>
+    /// A fade between two changes of colours taken part of the way, as the old game's fades between two colourings
+    /// go: each colour as the pictures have it is shown so far from what <paramref name="from"/> shows it as toward
+    /// what <paramref name="to"/> shows it as, each of its three parts by the old game's own steps of brightness; a
+    /// colour a change leaves alone is shown by it as the pictures have it. A colour shown as the pictures have it is
+    /// left out, and so is a place none is shown otherwise in.
+    /// </summary>
+    /// <param name="from">The change the fade starts from, as <see cref="ShadeChange(string, IReadOnlyDictionary{string, string})"/> writes one; empty for the pictures' own colours.</param>
+    /// <param name="to">The change the fade ends on, written the same way.</param>
+    /// <param name="progress">How far along the way.</param>
+    private static JsonObject ChangeBetween(JsonObject from, JsonObject to, SuperMetroid.Core.Assets.FadeLevel progress)
+    {
+        static SuperMetroid.Core.Assets.RgbColor Read(string written)
+        {
+            int colour = int.Parse(written.AsSpan(0, 6), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+            return new SuperMetroid.Core.Assets.RgbColor((colour >> 16) & 0xFF, (colour >> 8) & 0xFF, colour & 0xFF);
+        }
+
+        static IEnumerable<string> Keys(JsonObject? group) => group?.Select(entry => entry.Key) ?? [];
+
+        var partWay = new JsonObject();
+        foreach (string place in Keys(from).Union(Keys(to)).OrderBy(place => place, StringComparer.Ordinal))
+        {
+            JsonObject? starts = from[place]?.AsObject(), ends = to[place]?.AsObject();
+            var moved = new JsonObject();
+            foreach (string colour in Keys(starts).Union(Keys(ends)).OrderBy(colour => colour, StringComparer.Ordinal))
+            {
+                string own = colour[..6];
+                SuperMetroid.Core.Compatibility.FadeLevelColour start = SuperMetroid.Core.Compatibility.FadeLevelColour.Of(Read(starts?[colour]?.GetValue<string>() ?? own));
+                SuperMetroid.Core.Compatibility.FadeLevelColour end = SuperMetroid.Core.Compatibility.FadeLevelColour.Of(Read(ends?[colour]?.GetValue<string>() ?? own));
+                SuperMetroid.Core.Assets.RgbColor shown = start.Map((channel, level) => level + ((end[channel] - level) * progress.Step / progress.Steps)).ToColour();
+                string written = ((shown.Red << 16) | (shown.Green << 8) | shown.Blue).ToString("x6", System.Globalization.CultureInfo.InvariantCulture);
+                if (written != own)
+                    moved[colour] = written;
+            }
+
+            if (moved.Count > 0)
+                partWay[place] = moved;
+        }
+
+        return partWay;
+    }
+
     /// <summary>The most colours a thing drawn in the engine shows changed at once (its <c>Recolouring.MostSwaps</c>).</summary>
     private const int MostSwapsShown = 64;
 

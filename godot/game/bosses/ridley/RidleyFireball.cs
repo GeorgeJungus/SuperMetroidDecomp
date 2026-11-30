@@ -51,7 +51,12 @@ public partial class RidleyFireball : Projectile, IHasValues
     private PixelVelocity _speed;
     private bool _stopped;
     private bool _leapt;
-    private int _flameDamage;
+
+    /// <summary>
+    /// The damage its flames deal, which is the fire of its area's: a fireball of Ridley's gives them its own, and a
+    /// bomb of Mother Brain's gives it as it bursts.
+    /// </summary>
+    public int FlameDamage { get; set; }
 
     /// <summary>How many more flames follow from it, one after another.</summary>
     public int Afterburns { get; set; }
@@ -75,7 +80,7 @@ public partial class RidleyFireball : Projectile, IHasValues
         _speed = Velocity;
         Velocity = PixelVelocity.Zero;
         if (Is == "fireball")
-            _flameDamage = Hit.Damage;
+            FlameDamage = Hit.Damage;
     }
 
     /// <inheritdoc/>
@@ -95,11 +100,11 @@ public partial class RidleyFireball : Projectile, IHasValues
             case "flames":
                 Pixels speed = Pixels.FromWhole(FlameSpeed);
                 foreach (Pixels way in new[] { speed, -speed })
-                    LeaveFire(room, Flame, RunsAcross ? new PixelVelocity(way, Pixels.Zero) : new PixelVelocity(Pixels.Zero, -way), Afterburns, RunsAcross, _flameDamage);
+                    LeaveFire(room, Flame, RunsAcross ? new PixelVelocity(way, Pixels.Zero) : new PixelVelocity(Pixels.Zero, -way), Afterburns, RunsAcross);
                 break;
             case "next":
                 if (Afterburns > 0)
-                    LeaveFire(room, Flame, _speed, Afterburns - 1, RunsAcross, _flameDamage);
+                    LeaveFire(room, Flame, _speed, Afterburns - 1, RunsAcross);
                 Afterburns = Math.Max(0, Afterburns - 1);
                 break;
             default:
@@ -131,9 +136,20 @@ public partial class RidleyFireball : Projectile, IHasValues
                 bool struckFloor = !struckWall && MoveDownMeetingTerrain(room, _speed.Y);
                 if (!struckWall && !struckFloor)
                     break;
-                // Where it strikes a wall its flames run up and down; on a floor or ceiling, across.
+                // Where it strikes a wall its flames run up and down; on a floor or ceiling, across. It goes on as
+                // the flare: the flare holds the place the fireball held among what the enemies have launched, and
+                // has its first turn here, within the fireball's, as the cartridge's fireball carries on where it is
+                // with the flare's part to play. The flames it sends off then take places after its own, and each
+                // has its first turn on the update it appears.
                 if (Afterburns > 0)
-                    LeaveFire(room, struckWall ? FlareDown : FlareAcross, PixelVelocity.Zero, Afterburns, !struckWall, null);
+                {
+                    RidleyFireball flare = Fire(room, struckWall ? FlareDown : FlareAcross, PixelVelocity.Zero, Afterburns, !struckWall, null);
+                    room.SpawnInPlaceOf(this, flare);
+                    Leave(room);
+                    flare.Step();
+                    break;
+                }
+
                 Leave(room);
                 break;
 
@@ -145,12 +161,16 @@ public partial class RidleyFireball : Projectile, IHasValues
         }
     }
 
-    /// <summary>Leaves another piece of fire where it is, doing the harm given, or its own shot's when none is.</summary>
-    private void LeaveFire(Room room, string shotFile, PixelVelocity speed, int afterburns, bool runsAcross, int? damage)
+    /// <summary>Leaves a flame where it is, doing the harm of its fire's flames.</summary>
+    private void LeaveFire(Room room, string shotFile, PixelVelocity speed, int afterburns, bool runsAcross) =>
+        room.Spawn(Fire(room, shotFile, speed, afterburns, runsAcross, FlameDamage));
+
+    /// <summary>Makes another piece of fire where it is, not yet in the room.</summary>
+    private RidleyFireball Fire(Room room, string shotFile, PixelVelocity speed, int afterburns, bool runsAcross, int? damage)
     {
-        ShotType shot = ShotType.Read(room.Content.ReadData(shotFile));
+        ShotType shot = ShotType.Read(room.Content.ReadData(shotFile), room.Content);
         var fire = (RidleyFireball)shot.LaunchDoing(damage ?? shot.Damage, Position, speed, Side, Launcher, Hit.Source);
-        (fire.Afterburns, fire.RunsAcross, fire._flameDamage) = (afterburns, runsAcross, _flameDamage);
-        room.Spawn(fire);
+        (fire.Afterburns, fire.RunsAcross, fire.FlameDamage) = (afterburns, runsAcross, FlameDamage);
+        return fire;
     }
 }

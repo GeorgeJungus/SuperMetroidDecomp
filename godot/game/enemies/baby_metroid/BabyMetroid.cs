@@ -25,6 +25,9 @@ namespace Game.Enemies;
 /// </remarks>
 public partial class BabyMetroid : Enemy
 {
+    /// <summary>A plasma beam stops on it, as the cartridge's does: it is one of the few a beam does not pass through.</summary>
+    public override bool Stops(Hit hit) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
+
     /// <summary>The Sidehopper it feeds on.</summary>
     [Export]
     public NodePath Victim { get; set; } = new();
@@ -121,7 +124,6 @@ public partial class BabyMetroid : Enemy
     private static readonly PixelOffset[] ShakeOffsets = [PixelOffset.FromWhole(0, 0), PixelOffset.FromWhole(-1, 1), PixelOffset.FromWhole(0, -1), PixelOffset.FromWhole(1, 1)];
     private static readonly PixelOffset OnItsPrey = PixelOffset.FromWhole(0, -32);
     private static readonly Pixels Kick = Pixels.FromWhole(4);
-    private static readonly Pursuit Flight = new();
 
     private Doing _doing;
     private int _timer;
@@ -142,12 +144,10 @@ public partial class BabyMetroid : Enemy
         if (!_reactsToSamus)
             return HitResult.Absorbed;
         StopFollowing();
-        // Whatever hit it, it is knocked away from the first of Samus's shots still in the room, harder the more the
-        // hit would have hurt.
-        if (Room.Projectiles.FirstOrDefault(shot => shot.Side == HitSide.Player) is not { } first)
-            return HitResult.Absorbed;
+        // Whatever hit it, a bomb as much as a shot, it is knocked away from what holds the first of Samus's shots'
+        // places, and from the room's corner when nothing holds it; harder the more the hit would have hurt.
         double strength = Math.Min(hit.Damage / 32.0, 15 / 16.0);
-        PushAwayFrom(first.Position, Pixels.FromNumber(strength));
+        PushAwayFrom(((Samus)Room.Player).FirstShotStands, Pixels.FromNumber(strength));
         return HitResult.Absorbed;
     }
 
@@ -269,13 +269,13 @@ public partial class BabyMetroid : Enemy
                 if (!CloseOn(latch))
                     return false;
                 Velocity = PixelVelocity.Zero;
-                Position = latch;
+                StandOver(latch);
                 Play("latched_on", restart: true);
                 (_doing, _feeding, _reactsToSamus, _sidehopperDrain) = (Doing.DrainSidehopper, true, false, 320);
                 return false;
 
             case Doing.DrainSidehopper:
-                Position = Prey().Position + shake + OnItsPrey;
+                StandOver(Prey().Position + shake + OnItsPrey);
                 if (--_sidehopperDrain > 0)
                     return false;
                 _doing = Doing.ActivateSidehopperCorpse;
@@ -375,9 +375,10 @@ public partial class BabyMetroid : Enemy
             case Doing.HoldSamusBeforeRelease:
                 if (--_timer <= 0)
                 {
-                    // She gets to her feet and is her own again.
+                    // She is released, as from the rainbow beam: she shows the release's place in the crouch she lies
+                    // in, gets to her feet and is her own again.
                     if (samus.State is DrainedState drained)
-                        drained.Put(DrainedState.Pose.GettingUp);
+                        drained.Put(DrainedState.Pose.Released);
                     (_reactsToSamus, _doing) = (true, Doing.ReleasedFollow);
                 }
 
@@ -411,7 +412,14 @@ public partial class BabyMetroid : Enemy
             (samus as Samus)?.SetDrainFlash(false);
             if (samus is Samus givenBack)
                 givenBack.ScopeWithheld = false;
-            samus.ChangeState(new DrainedState(DrainedState.Pose.Kneeling, canStand: false));
+            // Let fall, she kneels with her feet where they were, as the cartridge raises her by the difference of
+            // the two heights as it lets her fall. A shinespark's crash still playing out goes on carrying her until
+            // her fall comes, and if it ends first it stands her up as any crash's end does.
+            samus.TakeFormOutright(Player.Standing, feetKept: true);
+            if (samus.State is ShinesparkState { IsCrashing: true } crash)
+                crash.LetFallDrained(DrainedState.LetFallUpdates(samus.Facing));
+            else
+                samus.ChangeState(DrainedState.LetFall(samus.Facing, canStand: false));
             Room.Session.Sounds.RequestMusic(AfterwardMusic);
             return;
         }
@@ -420,11 +428,17 @@ public partial class BabyMetroid : Enemy
         samus.SpeedHalvings = 2;
         // Rising or falling, a speed of four pixels or more an update is cut to two, and for that update it sits a
         // pixel to the right.
-        Pixels speed = samus.Velocity.Y.Abs();
-        bool fast = speed.Whole >= 4;
-        if (fast)
+        // The cut goes by the cartridge's reading of her speed, which reads one worn past rest, at the top of a rise or
+        // in a moonfall, as below four. The pixel to the right goes by the speed's whole pixels as a plain count, which
+        // such a speed, held at the top of its range, is far above.
+        bool right = Game.Compatibility.CartridgeSpeedReadings.WholeAsCount(samus.HeldSpeedUpOrDown) >= 4;
+        if (samus.MovesUpOrDownAtLeast(4))
+        {
+            Pixels speed = samus.Velocity.Y.Abs();
             samus.Velocity = samus.Velocity.WithY(samus.Velocity.Y.IsNegative ? -speed.WithWhole(2) : speed.WithWhole(2));
-        Position = samus.Position + shake + PixelOffset.FromWhole(fast ? 1 : 0, -20);
+        }
+
+        StandOver(samus.Position + shake + PixelOffset.FromWhole(right ? 1 : 0, -20));
         int taken = inventory.IsOn(Equipment.VariaSuit) ? 2 : 4;
         inventory.Lose(Inventory.Energy, taken >= energy ? energy - 1 : taken);
     }
@@ -436,7 +450,7 @@ public partial class BabyMetroid : Enemy
     private bool FollowSamus(Player samus)
     {
         BuildLock(samus, 2);
-        Velocity = Flight.Toward(Position, Velocity, HoverTarget(samus.Position + PixelOffset.FromWhole(0, -18)), 8, Kick, Room.Session.Camera.View);
+        Velocity = GradualFlight.Toward(Position, Velocity, HoverTarget(samus.Position + PixelOffset.FromWhole(0, -18)), 8, Kick, Room.Session.Camera.View);
         return _lock >= 1024 || samus.Position.X.Whole < 128;
     }
 
@@ -468,6 +482,9 @@ public partial class BabyMetroid : Enemy
     /// <summary>Its membrane beats, slowly or fast; every few beats it cries.</summary>
     private void StepMembrane()
     {
+        // The membrane waits while a fade's count runs, as through a door's fade, when its turns go on.
+        if (Room.Session.Service<SharedFadeCount>().IsPastStart)
+            return;
         if (--_pulseWait > 0)
             return;
         _pulseWait = _feeding ? FeedingPulseUpdates : CalmPulseUpdates;
@@ -496,7 +513,7 @@ public partial class BabyMetroid : Enemy
 
     /// <summary>Draws it toward a place.</summary>
     private void FlyToward(PixelPosition target, int divisor) =>
-        Velocity = Flight.Toward(Position, Velocity, target, divisor, Kick, Room.Session.Camera.View);
+        Velocity = GradualFlight.Toward(Position, Velocity, target, divisor, Kick, Room.Session.Camera.View);
 
     /// <summary>Whether it is over something at <paramref name="place"/> reaching that far from its middle.</summary>
     private bool IsOver(PixelPosition place, int reachAcross, int reachDown)
@@ -522,6 +539,13 @@ public partial class BabyMetroid : Enemy
 
     /// <summary>A distance given in 256ths of a pixel.</summary>
     private static Pixels FromTwoFiftySixths(int twoFiftySixths) => Pixels.FromParts(twoFiftySixths >> 8, (twoFiftySixths & 0xFF) << 8);
+
+    /// <summary>
+    /// Puts it at the whole pixels of <paramref name="spot"/>, keeping the parts of a pixel it has, as the cartridge
+    /// sets the place it holds on to: what it holds is followed only to the whole pixel.
+    /// </summary>
+    private void StandOver(PixelPosition spot) =>
+        Position = new PixelPosition(Position.X.WithWhole(spot.X.Whole), Position.Y.WithWhole(spot.Y.Whole));
 
     /// <summary>
     /// Closes the last of the way to a place, gaining speed toward it and stopping dead as it gets there. Returns

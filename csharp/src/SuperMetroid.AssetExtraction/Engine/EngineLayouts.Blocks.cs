@@ -129,7 +129,9 @@ internal sealed partial class EngineLayouts
     /// <summary>
     /// Writes what a level draws behind itself as one picture, for a state whose room has no picture of its own behind
     /// it: every block of the level's background, where it lies. A level that draws nothing there gets a picture of
-    /// one clear block, which shows as nothing.
+    /// one clear block, which shows as nothing. The part of those blocks that lies in front of what stands in the
+    /// room is written beside the picture as a tile's is, where any block has one: the cartridge draws that part of
+    /// its background over the things in the room and over the part of the room's own blocks that lies behind them.
     /// </summary>
     private void WriteLevelBackground(RoomStateSettings state, InstalledRoomLevel level, string tileset)
     {
@@ -143,7 +145,9 @@ internal sealed partial class EngineLayouts
 
         // Where the set's sheet tells regions apart, the picture has its map of them, put together as it is.
         int[]? canvasRegions = _sheets.HasRegions(GameInstallationLayout.RoomBlockSheetDirectoryName, tileset) ? new int[width * height] : null;
-        bool any = false;
+        var front = new RgbaPixel[width * height];
+        int[]? frontRegions = canvasRegions is null ? null : new int[width * height];
+        bool any = false, anyInFront = false;
         for (int cell = 0; cell < level.Background.Length; cell++)
         {
             RoomBlockAppearance shown = level.Background[cell];
@@ -157,6 +161,22 @@ internal sealed partial class EngineLayouts
             int left = cell % level.Size.X * Block, top = cell / level.Size.X * Block;
             for (int y = 0; y < Block; y++)
                 pixels.AsSpan(y * Block, Block).CopyTo(canvas.AsSpan((top + y) * width + left, Block));
+            if (EngineRoomObjects.NamedBlockFrontPixels(_sheets, tileset, EngineRoomObjects.BlockFrame(shown.Block),
+                    shown.Mirroring.HasFlag(BlockMirroring.Horizontal), shown.Mirroring.HasFlag(BlockMirroring.Vertical)) is { } part)
+            {
+                anyInFront = true;
+                for (int y = 0; y < Block; y++)
+                    part.AsSpan(y * Block, Block).CopyTo(front.AsSpan((top + y) * width + left, Block));
+                if (frontRegions is not null)
+                {
+                    int[] partRegions = EngineRoomObjects.NamedBlockFrontRegions(_sheets, tileset, EngineRoomObjects.BlockFrame(shown.Block),
+                            shown.Mirroring.HasFlag(BlockMirroring.Horizontal), shown.Mirroring.HasFlag(BlockMirroring.Vertical))
+                        ?? throw new InvalidDataException($"The block {shown.Block} of the graphics {tileset} has a part in front and no regions for it.");
+                    for (int y = 0; y < Block; y++)
+                        partRegions.AsSpan(y * Block, Block).CopyTo(frontRegions.AsSpan((top + y) * width + left, Block));
+                }
+            }
+
             if (canvasRegions is null)
                 continue;
             int[] regions = EngineRoomObjects.NamedBlockRegions(_sheets, tileset, EngineRoomObjects.BlockFrame(shown.Block),
@@ -171,6 +191,13 @@ internal sealed partial class EngineLayouts
             _tree.WritePicture(path, width, height, canvas);
             if (canvasRegions is not null)
                 _tree.WriteRegionMap(path, width, height, canvasRegions);
+            if (anyInFront)
+            {
+                string frontPath = EngineAssetTree.FrontPath(path);
+                _tree.WritePicture(frontPath, width, height, front);
+                if (frontRegions is not null)
+                    _tree.WriteRegionMap(frontPath, width, height, frontRegions);
+            }
         }
         else
         {
@@ -231,6 +258,53 @@ internal sealed partial class EngineLayouts
     }
 
     /// <summary>
+    /// Gives the layout of one state of a room the patch that is its treadmill running one way, as the old game's
+    /// entrance treadmill makes it once the area has power: the row of blocks it runs along, which show nothing and
+    /// carry what is on foot that way, and every block of the room the belt's animation moves, shown moving that
+    /// way. The state's own effect does not set that animation going; the door come in by does.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The layout has not been built.</exception>
+    internal void PatchTreadmill(RoomDefinition room, RoomStateSettings state, string name, WreckedShipTreadmillDirection direction)
+    {
+        string path = PathOf(room, state);
+        Layout layout = _layouts.TryGetValue(path, out Layout? built)
+            ? built
+            : throw new InvalidDataException($"The layout {path} has not been built, and is given the treadmill {name}.");
+        BlockAnimation belt = BlockAnimationLoopDefinitions.TreadmillAnimations[direction];
+        var origin = new Position16<RoomBlocks>(
+            SuperMetroid.Core.Enemies.WreckedShip.WreckedShipTreadmillBlockDefinitions.BlockX,
+            SuperMetroid.Core.Enemies.WreckedShip.WreckedShipTreadmillBlockDefinitions.BlockY);
+        var cells = new List<PatchCell>();
+
+        // The blocks the belt's animation moves, each as the level has it.
+        _moving = [belt];
+        for (int y = 0; y < layout.Level.Size.Y; y++)
+        {
+            for (int x = 0; x < layout.Level.Size.X; x++)
+            {
+                RoomTerrainBlock block = layout.Level.Foreground[y * layout.Level.Size.X + x];
+                if (block.Appearance.Shows == RoomBlockShown.Block
+                    && MovingPictures(layout.Tileset, block.Appearance.Block, block.Appearance.Mirroring) is { } moving && moving.Pictures.Count > 1)
+                {
+                    cells.Add(new PatchCell(x - origin.X, y - origin.Y, block.Collision, block.Appearance.Block, block.Appearance.Mirroring));
+                }
+            }
+        }
+
+        // The row it runs along, over whatever else is there.
+        RoomBlockBehavior carries = direction == WreckedShipTreadmillDirection.Rightwards
+            ? SuperMetroid.Core.Enemies.WreckedShip.WreckedShipTreadmillBlockDefinitions.RightwardsBehavior
+            : SuperMetroid.Core.Enemies.WreckedShip.WreckedShipTreadmillBlockDefinitions.LeftwardsBehavior;
+        for (int across = 0; across < SuperMetroid.Core.Enemies.WreckedShip.WreckedShipTreadmillBlockDefinitions.BlockCount; across++)
+        {
+            cells.Add(new PatchCell(
+                across, 0, SuperMetroid.Core.Enemies.WreckedShip.WreckedShipTreadmillBlockDefinitions.RunningCollision, null, BlockMirroring.None, carries));
+        }
+
+        Patch(room, state, name, origin, cells, alsoMoving: belt);
+    }
+
+    /// <summary>
     /// The rules of the surface of quicksand, from the old game's own: one whose feet are in it stands there and is
     /// drawn down, faster while rising or falling; it lets her rise only so fast and takes her momentum; and the
     /// Gravity Suit eases it.
@@ -248,6 +322,11 @@ internal sealed partial class EngineLayouts
             ["holds_up"] = true,
             ["feet_only"] = true,
             ["stops_momentum"] = true,
+            // A Samus whose body is the Speed Booster's weapon is stopped by it outright, and so runs over it: the power's
+            // name is the one her own data gives it ("body_powers").
+            ["stops_body_powers"] = new JsonArray("speed_boost"),
+            // Standing on it she sinks only this far an update, the downward probe of a standing Samus being held to it.
+            ["standing_limit"] = EngineNames.Number(QuicksandDefinitions.StationarySurfaceProbeLimit),
             ["eased"] = new JsonObject
             {
                 ["by"] = new JsonArray("gravity_suit"),
@@ -391,10 +470,26 @@ internal sealed partial class EngineLayouts
             return new BreakupFrame(true, null);
         if (draw.Frame.Stage == BlockBreakupStage.Gone)
             return new BreakupFrame(false, null);
-        int block = FrameBlock(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockVisualFiles.VisualId(draw), 0, 0)?.Block
-            ?? throw new InvalidDataException($"The breaking block's frame {draw.Frame.Stage} draws nothing.");
-        return new BreakupFrame(false, block);
+        return new BreakupFrame(false, BreakupBlock(draw));
     }
+
+    /// <summary>
+    /// The picture one of the old game's frames of a block breaking up shows, as a block type names it; none for the
+    /// frame where the block is gone, which shows nothing.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The frame is not a stage of a block breaking up, or draws nothing.</exception>
+    internal string? BreakupPicture(RoomObjectDraw draw)
+    {
+        if (draw is not RoomObjectFrameDraw<ShotBlockObjectDraws.BreakupDraw> breakup)
+            throw new InvalidDataException($"The frame {draw} is not a stage of a block breaking up.");
+        return breakup.Frame.Stage == BlockBreakupStage.Gone ? null : SharedPicture(BreakupBlock(breakup));
+    }
+
+    /// <summary>The block one stage of a block breaking up, short of its being gone, draws.</summary>
+    /// <exception cref="InvalidDataException">The stage draws nothing.</exception>
+    private int BreakupBlock(RoomObjectFrameDraw<ShotBlockObjectDraws.BreakupDraw> draw) =>
+        FrameBlock(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockVisualFiles.VisualId(draw), 0, 0)?.Block
+            ?? throw new InvalidDataException($"The breaking block's frame {draw.Frame.Stage} draws nothing.");
 
     /// <summary>The blocks the X-ray scope shows a reacting block as, by the kind of block and what it does: one for each of its tiles, row by row.</summary>
     private Dictionary<(string Collision, string Reaction), int[]>? _sight;
@@ -486,6 +581,10 @@ internal sealed partial class EngineLayouts
     /// <summary>The frames of a change to a block that undoes itself.</summary>
     private IEnumerable<(BreakupFrame Shown, int Updates, SoundEffectId? Sound, SoundRequestPriority Priority)> Frames(BlockReactionChange change) =>
         change.Frames.Select(frame => (Shown(frame.Image), frame.Updates, frame.SoundBefore, frame.SoundPriority));
+
+    /// <summary>The frames of a change to the terrain that is a single block breaking up.</summary>
+    private IEnumerable<(BreakupFrame Shown, int Updates, SoundEffectId? Sound, SoundRequestPriority Priority)> Frames(TerrainChange change) =>
+        change.Frames.Select(frame => (Shown(new BlockReactionImage.Drawn(frame.Draw)), frame.Updates, frame.SoundBefore, frame.SoundPriority));
 
     /// <summary>The frames of a change to a block that lasts.</summary>
     private IEnumerable<(BreakupFrame Shown, int Updates, SoundEffectId? Sound, SoundRequestPriority Priority)> Frames(LastingBlockReactionChange change) =>

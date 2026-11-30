@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/Room.cs" id="2"]
@@ -11,9 +11,12 @@
 [ext_resource type="Script" path="res://engine/world/CameraZone.cs" id="9"]
 [ext_resource type="Script" path="res://engine/world/Trigger.cs" id="10"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="11"]
-[ext_resource type="Script" path="res://engine/world/OverlayEffect.cs" id="12"]
-[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="13"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="14"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="12"]
+[ext_resource type="Script" path="res://engine/world/OverlayEffect.cs" id="13"]
+[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="14"]
+[ext_resource type="Script" path="res://game/rooms/RisingLiquidQuake.cs" id="15"]
+[ext_resource type="Script" path="res://game/rooms/LavaBubbling.cs" id="16"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="17"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -31,6 +34,11 @@ About = "ToKronicBoost"
 script = ExtResource("5")
 Kind = 6
 Parts = Array[ExtResource("5")]([SubResource("r2")])
+
+[sub_resource type="Resource" id="r4"]
+script = ExtResource("5")
+Kind = 4
+Parts = Array[ExtResource("5")]([])
 
 [node name="Volcano" type="Node2D"]
 script = ExtResource("2")
@@ -52,7 +60,6 @@ position = Vector2(0, 608)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/kronic_boost.tscn"
 LeadsToExit = "ToVolcano"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(1, 0)
@@ -64,7 +71,6 @@ position = Vector2(512, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/norfair/spiky_platforms_tunnel.tscn"
 LeadsToExit = "ToVolcano"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(3, 0)
@@ -121,10 +127,12 @@ position = Vector2(264, 712)
 [node name="BlueCap" parent="." instance=ExtResource("8")]
 position = Vector2(528, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToSpikyPlatformsTunnel"
 
 [node name="BlueCap2" parent="." instance=ExtResource("8")]
 position = Vector2(16, 608)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToKronicBoost"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("9")
@@ -166,7 +174,7 @@ script = ExtResource("10")
 position = Vector2(512, 656)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x2")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -174,7 +182,7 @@ script = ExtResource("10")
 position = Vector2(512, 656)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x2")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -182,7 +190,7 @@ script = ExtResource("10")
 position = Vector2(496, 656)
 Size = Vector2i(16, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x2")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -190,7 +198,7 @@ script = ExtResource("10")
 position = Vector2(400, 576)
 Size = Vector2i(16, 96)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen2x2")
 
 [node name="Scroll5" type="Node2D" parent="."]
@@ -198,7 +206,7 @@ script = ExtResource("10")
 position = Vector2(608, 608)
 Size = Vector2i(16, 64)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x2")
 
 [node name="Arriving" type="Node2D" parent="."]
@@ -230,46 +238,46 @@ LowSurface = 736
 HighSurface = 608
 MoveSpeed = 0.0390625
 MoveDelay = 64
+SetsOffAtOnce = true
 PresentWhen = SubResource("r2")
 
-[node name="LiquidMoves" type="Node2D" parent="."]
-script = ExtResource("10")
+[node name="BackdropWave" type="Node2D" parent="."]
+script = ExtResource("12")
 position = Vector2(0, 0)
-Size = Vector2i(768, 768)
-What = "rise"
-Target = NodePath("../Liquid")
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_heat.json"
 PresentWhen = SubResource("r2")
 
 [node name="Heat" type="Node2D" parent="."]
-script = ExtResource("12")
+script = ExtResource("13")
 position = Vector2(0, 0)
 EffectName = "heat"
 DamageHundredths = 25
 PresentWhen = SubResource("r2")
 
 [node name="NorfairForegroundAndHeatPhase" type="Node2D" parent="."]
-script = ExtResource("13")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_foreground_and_heat_phase"
 StepsFile = "colours/{graphics}/norfair_foreground_and_heat_phase.json"
 PresentWhen = SubResource("r2")
 
 [node name="NorfairGreenForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("13")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_green_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_green_foreground_heat_glow.json"
 PresentWhen = SubResource("r2")
 
 [node name="NorfairPurpleForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("13")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_purple_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_purple_foreground_heat_glow.json"
 PresentWhen = SubResource("r2")
 
 [node name="NorfairDarkForegroundHeatGlow" type="Node2D" parent="."]
-script = ExtResource("13")
+script = ExtResource("14")
 position = Vector2(0, 0)
 EffectName = "norfair_dark_foreground_heat_glow"
 StepsFile = "colours/{graphics}/norfair_dark_foreground_heat_glow.json"
@@ -283,8 +291,19 @@ LowSurface = 616
 HighSurface = 616
 PresentWhen = SubResource("r3")
 
+[node name="LiquidQuake" type="Node" parent="."]
+script = ExtResource("15")
+StartsWhen = SubResource("r4")
+Sound = "enemy_lavaquake"
+
+[node name="LavaBubbling" type="Node" parent="."]
+script = ExtResource("16")
+StartsWhen = SubResource("r4")
+Interval = 112
+Sounds = Array[String](["enemy_lava_bubbling_burst", "enemy_lava_bubbling_falling", "enemy_lava_bubbling_rising"])
+
 [node name="Backdrop" type="Node2D" parent="."]
-script = ExtResource("14")
+script = ExtResource("17")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/level_volcano.png"
 ScrollShare = Vector2(1, 1)

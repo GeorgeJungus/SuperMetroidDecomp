@@ -44,7 +44,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/big_pink.tscn"
 LeadsToExit = "ToSporeSpawnFarming"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(4, 5)
@@ -56,7 +55,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/spore_spawn_super.tscn"
 LeadsToExit = "ToSporeSpawnFarming"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 8)
@@ -96,15 +94,17 @@ PressesLeft = false
 PressesUp = false
 CrawlSpeed = 0
 
-[node name="BlueCap" parent="." instance=ExtResource("8")]
-position = Vector2(736, 96)
-DataFile = "objects/door_cap_blue_left.json"
-
 [node name="GreenCap" parent="." instance=ExtResource("8")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_green_right.json"
 RememberedAs = "spore_spawn_farming_green_door_facing_right"
 Remembered = 1
+ClosesBehindEntry = "ToBigPink"
+
+[node name="BlueCap" parent="." instance=ExtResource("8")]
+position = Vector2(736, 96)
+DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToSporeSpawnSuper"
 
 [node name="Spores" type="Node2D" parent="."]
 script = ExtResource("9")

@@ -151,7 +151,8 @@ Where play is to go on beneath such a mode for a while (this game's pause screen
 that is still running, and brightens it again the same way), the mode laid over steps the playing mode itself for
 those updates (`PlayingMode.PlayBeneath`), on terms that say what it holds off meanwhile (`PlayTerms`: the
 player's death, a save from it, the pause, a session service's taking over, the count of the play time), and hands over at once to whatever
-play names instead.
+play names instead; on its own last update it may take that as its game has it (this game's pause, on the last
+update of each of its fades, as the cartridge's does).
 A state that stops only some things while play goes on is the playing mode's answer to "what is stopped this
 update", which the room is given with the update's input.
 
@@ -233,6 +234,8 @@ rotation. That is small enough to own.
 **Moving**
 
 - Positions are fixed-point: whole pixels plus a fraction, in one position type. No floats in gameplay movement.
+  A thing is shown at the whole pixel its place lies in (`PixelPosition.ToDisplay`), as the cartridge shows it: the
+  fraction is for moving, never for where a picture is drawn.
 - One mover moves a body along one axis by a displacement and reports how far it got and what stopped it. The
   player, enemies and projectiles all use it.
 - Any actor may have a solid collider. A solid blocks the player and can be stood on, and when a solid moves, the
@@ -323,7 +326,12 @@ it is remembered.
   error, not silence.
 - What waits to be heard is game state where the game reads it. This game's flow is the cartridge's
   (`CartridgeSounds`, in the compatibility layer): an update opens with the music's turn, the mode plays it, and it
-  closes with the sounds' turns and the sound program's clock. The engine's plain flow starts everything at once.
+  closes with the sounds' turns and the sound program's clock. The flow is the game's (`GameDefinition.CreateSoundFlow`); the engine has none of its own.
+  The sound program the flow's libraries wait on is given to the flow (`ISoundProgram`): when it answers is the
+  timing of the hardware it ran on. The game's own answers by the program's clock (`SoundProgramClock`); the host
+  of a recorded movie gives one that answers when the recording's did (`MovieGame`, with the movie check). The
+  time a set of music takes to load is given to the flow the same way (`IMusicLoadTime`) and passes on the
+  session's clock with no update played (`GameClock.Pass`): none in the game, the console's in a recorded movie.
 
 ## Presentation
 
@@ -350,7 +358,14 @@ it is remembered.
 - A meaningful blank frame keeps its identity and duration. Missing artwork is an error, never a silent blank.
 - No node per tile, and no baking of every possible combination of parts.
 - Assets never ship with the exported project. They are loaded from the installed assets folder, through
-  `ContentLibrary` only.
+  `ContentLibrary` only: a folder named `assets` beside the exported game's executable, or on Android in the
+  game's own folder of the device's storage (`ContentLibrary.InstalledFolder`). An exported game that finds none
+  has them made first, if its definition says how (`GameDefinition.AssetsMaker`): `AssetsSetup` asks the player for
+  the file they are made from, keeps it, has the maker make them, showing how far it has come, and then lets the
+  game begin. It does the same, without asking, when the assets there were made by another version of the maker,
+  so a new version of the game never plays on an old one's assets. One whose definition gives no maker says where
+  its assets belong and starts nothing. This game's Android build makes them on the device from the ROM the player
+  chooses (`Game.RomAssets`); its Windows build has a program beside it that makes them.
 
 **Why, and extending it.** Presentation follows the game and never leads it: the game must play identically with
 the screen off. So everything shown is derived from gameplay state at the end of an update, and nothing shown is
@@ -375,6 +390,11 @@ freely for the look; they are only off limits as a clock or as a source of gamep
 
 - The Godot project is built and run from the command line without opening the editor. `godot/build.ps1` builds it
   and `godot/check.ps1` builds it and then runs its checks; they are the only way the agent builds or checks.
+- The build also fails on what compiles and still cannot load in the editor (`godot/check-editor-types.ps1`, run by
+  `build.ps1`): a class made in the editor (`[Tool]`) whose exported property is of a script type that is not made
+  there. The editor hands such a property a placeholder it cannot take and reports an invalid cast. The owner's rule:
+  "These errors shouldn't be possible in the editor, and should be caught by whatever \"build\" script you're using."
+  A script type held by a `[Tool]` class is marked `[Tool]` as well.
 - The scripts find Godot through the `GODOT4_BIN` environment variable, set at user scope to the Godot .NET
   executable (the main one, not the `_console` launcher, which fails when its path contains a space).
 - Checks run with `--headless`: no window opens and nothing is drawn, so running them does not use the graphics

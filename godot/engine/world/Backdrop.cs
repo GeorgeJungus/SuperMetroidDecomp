@@ -5,7 +5,9 @@ namespace Engine.World;
 
 /// <summary>
 /// One layer drawn behind or in front of a room: a picture that may scroll more slowly than the room, as distant
-/// scenery does. It affects nothing in play.
+/// scenery does. It affects nothing in play. A picture may have beside it the part of it that lies in front of the
+/// things standing in the room, as a tile's may: the picture stays whole where it is, and that part is drawn again
+/// at its own depth (<see cref="RoomDepth.BackdropInFront"/>), over the room's things and the tiles behind them.
 /// </summary>
 [Tool]
 public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
@@ -30,6 +32,19 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
     [Export]
     public Vector2 ScrollShare { get; set; } = Vector2.One;
 
+    /// <summary>
+    /// The data file of the pictures the layer steps through, as a path within the assets tree; empty for a layer
+    /// that shows its one picture. It lists the whole picture as it is shown by turns ("pictures") and how many
+    /// updates each is shown ("updates"), counted as a room's moving tiles are, so the two keep time.
+    /// </summary>
+    [Export(PropertyHint.File)]
+    public string MovingFile { get; set; } = "";
+
+    /// <summary>The pictures the layer steps through, none for one that shows one picture; how long each is shown; and the updates it has been stepped.</summary>
+    private Texture2D[] _moving = [];
+    private int _movingUpdates = 1;
+    private long _updates;
+
     /// <summary>Whether the picture repeats to fill the room.</summary>
     [Export]
     public bool Repeats { get; set; } = true;
@@ -38,20 +53,9 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
     [Export]
     public Vector2I LiesAt { get; set; }
 
-    /// <summary>The width and height it fills from there, in pixels; zero for as far as the room goes.</summary>
-    [Export]
-    public Vector2I Fills { get; set; }
-
-    /// <summary>How far the picture drifts each update, in pixels, as clouds do: a picture that repeats comes round again.</summary>
-    [Export]
-    public Vector2 Drift { get; set; }
-
     /// <inheritdoc/>
     [Export]
     public Condition? PresentWhen { get; set; }
-
-    /// <summary>How far the picture has drifted.</summary>
-    private Vector2 _drifted;
 
     /// <summary>The loaded picture.</summary>
     private Texture2D? _texture;
@@ -59,49 +63,102 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
     /// <summary>The loaded picture, for a kind of backdrop that draws it its own way.</summary>
     protected Texture2D? Texture => _texture;
 
+    /// <summary>The part of the picture that lies in front of the room's things; null for a picture with none.</summary>
+    private Texture2D? _textureInFront;
+
+    /// <summary>What draws that part, made the first time a picture has one.</summary>
+    private BackdropFront? _front;
+
     /// <summary>The size of the room the layer fills, in pixels.</summary>
     private Vector2I _roomSize;
+
+    /// <summary>The size of the room the layer fills, for a kind of backdrop that draws its picture its own way.</summary>
+    protected Vector2I RoomSize => _roomSize;
 
     /// <summary>Loads the layer's picture.</summary>
     internal virtual void Setup(ContentLibrary content, Vector2I roomSize)
     {
         _roomSize = roomSize;
-        // A backdrop lies behind everything else in its room, wherever it comes among the room's things.
-        ZIndex = RoomDepth.Backdrop;
         _texture = Picture.Length > 0 ? content.LoadTexture(Picture) : null;
+        _textureInFront = Picture.Length > 0 ? content.LoadFrontOf(Picture) : null;
         _pictureNamed = Picture.Length > 0 ? content.Named(Picture) : "";
+        (_moving, _updates) = ([], 0);
+        if (MovingFile.Length > 0)
+        {
+            DataNode moving = content.ReadData(MovingFile);
+            _moving = [.. moving.List("pictures").Select(picture => content.LoadTexture(picture.AsText()))];
+            _movingUpdates = moving.Int("updates");
+            if (_moving.Length == 0 || _movingUpdates < 1)
+                throw moving.Problem("lists no pictures, or shows each for no time");
+            _texture = _moving[0];
+        }
+
+        if (_textureInFront is not null && _front is null)
+        {
+            _front = new BackdropFront { Name = "Front", Of = this, ZAsRelative = false, ZIndex = RoomDepth.BackdropInFront, UseParentMaterial = true };
+            AddChild(_front, forceReadableName: false, InternalMode.Back);
+        }
+
+        QueueRedraw();
+        _front?.QueueRedraw();
+    }
+
+    /// <summary>
+    /// Waves the layer's rows as <paramref name="wave"/> says, or not at all for null: what a room's
+    /// <see cref="BackdropWaveEffect"/> asks of what lies behind the room. A kind that places its picture some other
+    /// way than by its share of the view's place is not waved.
+    /// </summary>
+    internal virtual void ShowWave(Ui.RowWave? wave)
+    {
+        if (wave is null && _recolouring is null)
+            return;
+        (_recolouring ??= new Ui.Recolouring(this)).Wave(wave);
+    }
+
+    /// <summary>Moves a layer that steps through pictures on by one update, with the room's tiles.</summary>
+    internal void Step()
+    {
+        if (_moving.Length == 0)
+            return;
+        _updates++;
+        Texture2D shown = _moving[(int)(_updates / _movingUpdates % _moving.Length)];
+        if (ReferenceEquals(shown, _texture))
+            return;
+        _texture = shown;
         QueueRedraw();
     }
 
     /// <summary>Places the layer for a view whose top-left corner is at <paramref name="viewTopLeft"/> in the room.</summary>
-    internal virtual void Follow(Vector2I viewTopLeft)
+    internal virtual void Follow(Vector2I viewTopLeft, Vector2I thrown)
     {
-        _drifted += Drift;
-        if (Repeats && _texture is not null)
-        {
-            Vector2 size = _texture.GetSize();
-            _drifted = new Vector2(Mathf.PosMod(_drifted.X, size.X), Mathf.PosMod(_drifted.Y, size.Y));
-        }
-
         Position = new Vector2(
-            LiesAt.X + Mathf.Floor(_drifted.X) + viewTopLeft.X * (1 - ScrollShare.X),
-            LiesAt.Y + Mathf.Floor(_drifted.Y) + viewTopLeft.Y * (1 - ScrollShare.Y));
+            LiesAt.X + viewTopLeft.X * (1 - ScrollShare.X) + thrown.X,
+            LiesAt.Y + viewTopLeft.Y * (1 - ScrollShare.Y) + thrown.Y);
     }
 
     /// <inheritdoc/>
     public override void _Draw()
     {
-        if (_texture is null)
-            return;
+        if (_texture is not null)
+            Lay(this, _texture);
+    }
+
+    /// <summary>Draws, on <paramref name="front"/>, the part of the picture that lies in front of the room's things, laid as the picture is.</summary>
+    internal void DrawFront(CanvasItem front)
+    {
+        if (_textureInFront is not null)
+            Lay(front, _textureInFront);
+    }
+
+    /// <summary>Lays a picture where the layer lies: once, or over and over as far as the layer fills.</summary>
+    private void Lay(CanvasItem on, Texture2D texture)
+    {
         if (!Repeats)
         {
-            DrawTexture(_texture, Vector2.Zero);
+            on.DrawTexture(texture, Vector2.Zero);
             return;
         }
 
-        // One that drifts is laid a picture's width and height further back, so its drift uncovers nothing.
-        Vector2 fills = new(Fills.X > 0 ? Fills.X : _roomSize.X, Fills.Y > 0 ? Fills.Y : _roomSize.Y);
-        Vector2 back = new(Drift.X != 0 ? _texture.GetSize().X : 0, Drift.Y != 0 ? _texture.GetSize().Y : 0);
-        DrawTextureRect(_texture, new Rect2(-back, fills + back), tile: true);
+        on.DrawTextureRect(texture, new Rect2(Vector2.Zero, _roomSize), tile: true);
     }
 }

@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/Room.cs" id="2"]
@@ -13,8 +13,9 @@
 [ext_resource type="Script" path="res://engine/world/CameraZone.cs" id="11"]
 [ext_resource type="Script" path="res://engine/world/Trigger.cs" id="12"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="13"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="14"]
-[ext_resource type="Script" path="res://game/rooms/brinstar/SamusEaters.cs" id="15"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="14"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="15"]
+[ext_resource type="Script" path="res://game/rooms/brinstar/SamusEaters.cs" id="16"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -47,7 +48,6 @@ position = Vector2(1776, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/big_pink.tscn"
 LeadsToExit = "ToWaterwayEnergyTank"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 9)
@@ -60,21 +60,25 @@ StartsFacing = 1
 Radius = 1
 AngleStep = 16
 AlwaysActive = true
+Look = "west_ocean"
 
 [node name="Puyo" parent="." instance=ExtResource("7")]
 position = Vector2(361, 179)
 HopCooldown = 2
 BigHopDistance = 1
+Look = "crab_maze"
 
 [node name="Puyo2" parent="." instance=ExtResource("7")]
 position = Vector2(503, 179)
 HopCooldown = 2
 BigHopDistance = 1
+Look = "crab_maze"
 
 [node name="Puyo3" parent="." instance=ExtResource("7")]
 position = Vector2(548, 181)
 HopCooldown = 2
 BigHopDistance = 1
+Look = "crab_maze"
 
 [node name="Skultera2" parent="." instance=ExtResource("6")]
 position = Vector2(587, 174)
@@ -82,6 +86,7 @@ Speed = 1
 StartsFacing = 1
 Radius = 1
 AngleStep = 16
+Look = "west_ocean"
 
 [node name="Zero" parent="." instance=ExtResource("8")]
 position = Vector2(1072, 184)
@@ -107,6 +112,7 @@ RememberedAs = "waterway_energy_tank_exposed_energy_tank"
 [node name="BlueCap" parent="." instance=ExtResource("10")]
 position = Vector2(1760, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToBigPink"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("11")
@@ -118,7 +124,7 @@ script = ExtResource("12")
 position = Vector2(240, 144)
 Size = Vector2i(16, 48)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Liquid" type="Node2D" parent="."]
@@ -129,13 +135,19 @@ Drifts = true
 LowSurface = 168
 HighSurface = 168
 
-[node name="Backdrop" type="Node2D" parent="."]
+[node name="BackdropWave" type="Node2D" parent="."]
 script = ExtResource("14")
+position = Vector2(0, 0)
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_water.json"
+
+[node name="Backdrop" type="Node2D" parent="."]
+script = ExtResource("15")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/brinstar_thin_horizontal_pattern.png"
 ScrollShare = Vector2(0.75, 0)
 
 [node name="Plants" type="Node" parent="."]
-script = ExtResource("15")
+script = ExtResource("16")
 StartsWhen = SubResource("r2")
 DataFile = "objects/samus_eater.json"

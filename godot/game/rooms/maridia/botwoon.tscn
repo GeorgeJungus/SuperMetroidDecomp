@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://engine/world/Condition.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="2"]
@@ -11,8 +11,9 @@
 [ext_resource type="Script" path="res://engine/world/CameraZone.cs" id="9"]
 [ext_resource type="Script" path="res://engine/world/Trigger.cs" id="10"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="11"]
-[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="12"]
-[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="13"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="12"]
+[ext_resource type="Script" path="res://engine/world/ColourEffect.cs" id="13"]
+[ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="14"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -26,6 +27,7 @@ LayoutFile = "rooms/maridia/botwoon_in_sandy_maridia.json"
 Screens = PackedInt32Array(2, 0)
 ScrollLayout = "Botwoon"
 Music = "elevator"
+HasBoss = true
 Patches = PackedStringArray("wall_down")
 
 [sub_resource type="Resource" id="r3"]
@@ -35,6 +37,7 @@ Screens = PackedInt32Array(2, 0)
 ScrollLayout = "Botwoon"
 Music = "mini_boss_battle"
 MusicSet = "mini_boss_fight"
+HasBoss = true
 
 [sub_resource type="Resource" id="r4"]
 script = ExtResource("1")
@@ -60,7 +63,6 @@ position = Vector2(496, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/botwoon_energy_tank.tscn"
 LeadsToExit = "ToBotwoon"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -72,7 +74,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/botwoon_hallway.tscn"
 LeadsToExit = "ToBotwoon"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(3, 0)
@@ -98,10 +99,12 @@ DataFile = "objects/door_cap_grey_right.json"
 HeldShutBy = SubResource("r1")
 RememberedAs = "botwoon_grey_door_facing_right"
 Remembered = 1
+ClosesBehindEntry = "ToBotwoonHallway"
 
 [node name="BlueCap" parent="." instance=ExtResource("8")]
 position = Vector2(480, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToBotwoonEnergyTank"
 
 [node name="Screen1x0" type="Node2D" parent="."]
 script = ExtResource("9")
@@ -126,8 +129,14 @@ TideReach = 8
 TideTurnAbove = 0.75
 TideTurnBelow = 1.125
 
-[node name="MaridiaSandFalls" type="Node2D" parent="."]
+[node name="BackdropWave" type="Node2D" parent="."]
 script = ExtResource("12")
+position = Vector2(0, 0)
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_water.json"
+
+[node name="MaridiaSandFalls" type="Node2D" parent="."]
+script = ExtResource("13")
 position = Vector2(0, 0)
 EffectName = "maridia_sand_falls"
 StepsFile = "colours/{graphics}/maridia_sand_falls.json"
@@ -145,7 +154,7 @@ ToldAtSetup = "open_to_top"
 PresentWhen = SubResource("r1")
 
 [node name="Backdrop" type="Node2D" parent="."]
-script = ExtResource("13")
+script = ExtResource("14")
 position = Vector2(0, 0)
 Picture = "backdrops/{graphics}/level_botwoon.png"
 ScrollShare = Vector2(1, 1)

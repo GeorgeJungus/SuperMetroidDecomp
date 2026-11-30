@@ -41,6 +41,12 @@ public partial class TimeUpMode : GameMode
     /// <inheritdoc/>
     public override GameMode? Keeps => _playing;
 
+    /// <summary>
+    /// Has the time up begin at its fade to black, with no white-out: time ran out on the update the pause's darkening
+    /// went black, and the cartridge goes on from the black screen.
+    /// </summary>
+    public void BeginAtBlackOut() => _blackingOut = true;
+
     /// <inheritdoc/>
     public override GameMode Step(GameInput input)
     {
@@ -49,7 +55,7 @@ public partial class TimeUpMode : GameMode
         {
             // A whole update of play, and then the white-out's step, which it takes whatever the update led to.
             GameMode? next = _playing.PlayBeneath(input, BeneathTheWhiteOut);
-            bool whitened = escape.StepWhiteOut();
+            bool whitened = escape.StepWhiteOut(Session.Service<Compatibility.SharedFadeCount>());
             _playing.Hud?.Refresh(Session, _playing.Room);
             if (next is not null)
                 return next;

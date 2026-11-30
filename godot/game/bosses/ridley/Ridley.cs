@@ -8,6 +8,7 @@ using Engine.World;
 using Game.Compatibility;
 using Game.Data;
 using Godot;
+using static Game.Compatibility.SeekingSteps;
 
 namespace Game.Enemies;
 
@@ -29,15 +30,20 @@ namespace Game.Enemies;
 /// "tail_tip_arc_start", in turn toward the right. Its hurtboxes "TailTip" and "TailJoint" stop shots. Its shot is
 /// "fireball".</para>
 /// <para>It has one set of pictures, and the colours it is in are changes of their colours, shown on all its
-/// visuals at once. Its data's "colours" gives them: "hidden", the dark it waits in from the moment it is set up;
-/// "eyes", each step of its eyes coming out of the dark; and "body", each step of the rest of it doing so but the
-/// last, which is its own colours as its fight gives them. Under "pose_boxes" its data gives, for each picture of
+/// visuals at once. Its data's "colours" gives them: "hidden", in which none of it is seen, from the moment it is
+/// set up; "eyes", each step of its eyes fading in alone; and "body", each step of the rest of it fading in but the
+/// last, which is its own colours as its fight gives them. The fade is one of opacity: it stands where it always
+/// stands among the room's things, unseen and then seen, and what is behind it shows through it until it is. Under
+/// "pose_boxes" its data gives, for each picture of
 /// its body, the parts of it that can be touched and shot in that pose, each from its place; they are its colliders
 /// "Part1" and on, which shots meet, and "Part1Touch" and on, which hurt. "flight_bounds" gives the least and
 /// greatest places its middle may be ("left", "top", "right", "bottom"), in the room's pixels.</para>
 /// </remarks>
 public partial class Ridley : Enemy
 {
+    /// <summary>A plasma beam stops on it, as the cartridge's does: it is one of the few a beam does not pass through.</summary>
+    public override bool Stops(Hit hit) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
+
     /// <summary>Whether this is its fight aboard Ceres station, not the one in Norfair.</summary>
     [Export]
     public bool OnCeres { get; set; }
@@ -200,7 +206,6 @@ public partial class Ridley : Enemy
             throw colours.Problem("must give its eyes' colours for each step of their showing, and its body's for each step of its showing but the last");
         if (OnCeres)
         {
-            _retreatColours = ColourChange.Read(data.Get("retreat_colours"));
             _ownColours = ColourChange.Read(colours.Get("own"));
             ReadCeresBands(data);
         }
@@ -236,6 +241,12 @@ public partial class Ridley : Enemy
         return step.Picture;
     }
 
+    /// <summary>
+    /// Once its timeline has moved on, the parts of it that can be touched and shot are where the pose it now shows has
+    /// them: its next turn's hits meet those, as the cartridge's meet the frame its last animation set.
+    /// </summary>
+    protected override void AfterTimeline() => PlacePose();
+
     /// <summary>Puts the parts of it that can be touched and shot where the pose it shows has them.</summary>
     private void PlacePose()
     {
@@ -250,17 +261,49 @@ public partial class Ridley : Enemy
             if (!name.StartsWith("Part", StringComparison.Ordinal))
                 continue;
             string number = name["Part".Length..];
-            if (number.EndsWith("Touch", StringComparison.Ordinal))
+            bool touch = number.EndsWith("Touch", StringComparison.Ordinal);
+            if (touch)
                 number = number[..^"Touch".Length];
             int part = int.Parse(number, System.Globalization.CultureInfo.InvariantCulture) - 1;
             collider.Enabled = part < boxes.Count;
+
+            // His data has each box as a shot meets it. Her touch meets the same box a pixel down and right of that,
+            // as the cartridge meets the two on different edges.
             if (part < boxes.Count)
-                collider.Rect = boxes[part];
+                collider.Rect = touch ? boxes[part].MovedBy(1, 1) : boxes[part];
         }
     }
 
-    /// <inheritdoc/>
-    public override HitResult TakeHit(Hit hit, Collider part) => OnCeres ? CeresTakeHit(hit, part) : base.TakeHit(hit, part);
+    /// <summary>
+    /// The armour of his tail and the rest of him answer her shots at different moments of his turn: the rest before
+    /// he acts, as any enemy does, and the armour once his tail has moved (<see cref="MeetShotsWithTailArmour"/>),
+    /// where it stops one shot a turn.
+    /// </summary>
+    public override HitResult TakeHit(Hit hit, Collider part)
+    {
+        if (OnCeres)
+            return CeresTakeHit(hit, part);
+        if (IsTailArmour(part) != _armourMeetsShots || _armourStopped)
+            return HitResult.Ignored;
+        HitResult result = base.TakeHit(hit, part);
+        _armourStopped = _armourMeetsShots && result != HitResult.Ignored;
+        return result;
+    }
+
+    /// <summary>Whether it is the armour of his tail that her shots are being tried against, and whether it has stopped one on this turn.</summary>
+    private bool _armourMeetsShots, _armourStopped;
+
+    /// <summary>
+    /// Tries her shots against the armour of his tail where the tail now lies, as the cartridge does once his tail has
+    /// moved, late in his own turn: the tip and the joint behind it stop the first shot that reaches them, unless he
+    /// passes through her shots altogether just then.
+    /// </summary>
+    private void MeetShotsWithTailArmour()
+    {
+        (_armourMeetsShots, _armourStopped) = (true, false);
+        TryPlayerShotsNow();
+        (_armourMeetsShots, _armourStopped) = (false, false);
+    }
 
     /// <inheritdoc/>
     public override bool IsHitBy(HitSide side) => !IsIntangible && base.IsHitBy(side);
@@ -276,10 +319,13 @@ public partial class Ridley : Enemy
     /// <summary>Whether a part of it is one of the armoured places of its tail.</summary>
     private static bool IsTailArmour(Collider part) => part.Name == "TailTip" || part.Name == "TailJoint";
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Its body hurts Samus by touch whenever it is not intangible, while it carries her too, as the cartridge's body
+    /// contact asks only her safety and the overlap; only the tip of its tail spares her while it carries her.
+    /// </summary>
     protected override void Touch(Collider part)
     {
-        if (!IsIntangible && !CarriesSamus && !IsTailArmour(part))
+        if (!IsIntangible && !IsTailArmour(part))
             base.Touch(part);
     }
 
@@ -290,24 +336,34 @@ public partial class Ridley : Enemy
         Revealing = Reveal.Delay;
         _wait = RevealDelay;
         Play($"standing_{Side}", restart: true);
+        // The map is hidden for as long as his room lasts, and nothing of it is explored there.
+        Room.MapShown = false;
         if (OnCeres)
             EnterCeres();
         else
             EnterNorfair();
 
-        // It arrives with its own colours hidden in black.
+        // It arrives unseen: every colour of it shown wholly see-through.
         _fadeColours = _hiddenColours;
         ShowColours();
     }
 
     /// <inheritdoc/>
-    protected override void Behave()
+    protected override void Behave() => BehaveAs(hurt: false);
+
+    /// <summary>
+    /// Hurt, it is not held still: the cartridge runs its own hurt behaviour in place of its behaviour, which in
+    /// Norfair is the same at half the pace, its tail and its colours on every update.
+    /// </summary>
+    protected override void WhileHurt() => BehaveAs(hurt: true);
+
+    /// <summary>One update of it, in its hurt or out of it.</summary>
+    private void BehaveAs(bool hurt)
     {
-        PlacePose();
         if (OnCeres)
             BehaveOnCeres();
         else
-            BehaveInNorfair();
+            BehaveInNorfair(hurt);
         ShowColours();
     }
 
@@ -341,21 +397,26 @@ public partial class Ridley : Enemy
         switch (Revealing)
         {
             case Reveal.Delay:
+                // Its wait begins once Samus has come through the door: while the room still fades in round her its
+                // behaviour runs, as every enemy's does, and it holds.
+                if (Room.Session.Mode is DoorTransitionMode)
+                    break;
                 if (--_wait <= 0)
                     (Revealing, _fade) = (Reveal.FadeInEyes, 0);
                 break;
 
             case Reveal.FadeInEyes:
-                // Its eyes brighten a step at a time, and then glow alone a while.
+                // Its eyes fade in a step at a time, and then glow alone a while; the fade is over on the update
+                // after the last of those.
                 _fadeColours = _eyeColours[Math.Min(FadeSteps - 1, _fade / EyeFadeStepUpdates)];
-                if (++_fade < FadeSteps * EyeFadeStepUpdates + EyeHoldUpdates)
+                if (++_fade <= FadeSteps * EyeFadeStepUpdates + EyeHoldUpdates)
                     break;
                 (Revealing, _fade) = (Reveal.FadeInBody, 0);
                 IsInMotion = true;
                 break;
 
             case Reveal.FadeInBody:
-                // The rest of it brightens a step at a time; its last step is its own colours. Each step, the first
+                // The rest of it fades in a step at a time; its last step is its own colours. Each step, the first
                 // too, shows on the last of its updates, as the old game's fade starts a step's length late.
                 if (++_fade % BodyFadeStepUpdates != 0)
                     break;
@@ -522,7 +583,7 @@ public partial class Ridley : Enemy
     }
 
     /// <remarks>
-    /// The cartridge adds the steps one at a time (<see cref="Raise"/>, <see cref="Lower"/>); the reversal's boost and
+    /// The cartridge adds the steps one at a time (<see cref="SeekingSteps.Raise"/>, <see cref="SeekingSteps.Lower"/>); the reversal's boost and
     /// its check each start afresh, dropping any unit owed before them.
     /// </remarks>
     private static Pixels Seek(Pixels speed, int at, int target, int divisor, Pixels reversalBoost)
@@ -559,39 +620,6 @@ public partial class Ridley : Enemy
 
         Raise(ref speed, ref owed, step);
         return speed >= MostSpeed ? MostSpeed : speed;
-    }
-
-    /// <summary>The finest step of a speed the cartridge holds: a 256th of a pixel an update.</summary>
-    private static readonly Pixels FinestStep = Pixels.FromParts(0, Pixels.FractionsPerPixel / 256);
-
-    /// <summary>
-    /// Raises a seek's speed by one step, and by a 256th of a pixel more when one is owed. The cartridge carries a
-    /// unit from a step into the next: a raise that takes the speed from below nothing to nothing or above owes one.
-    /// </summary>
-    private static void Raise(ref Pixels speed, ref bool owed, Pixels amount)
-    {
-        Pixels raised = speed + amount + (owed ? FinestStep : Pixels.Zero);
-        owed = speed.IsNegative && !raised.IsNegative;
-        speed = raised;
-    }
-
-    /// <summary>Lowers a seek's speed as <see cref="Raise"/> raises it: a lowering from nothing or above to below nothing owes a unit.</summary>
-    private static void Lower(ref Pixels speed, ref bool owed, Pixels amount)
-    {
-        Pixels lowered = speed - amount - (owed ? FinestStep : Pixels.Zero);
-        owed = !speed.IsNegative && lowered.IsNegative;
-        speed = lowered;
-    }
-
-    /// <summary>
-    /// Whether a seek's first step is owed a unit: the cartridge counts places within 65536, and does so when the
-    /// way to the target across that count is the other way round from the places' order, as for a target above
-    /// the room's top.
-    /// </summary>
-    private static bool WrapReversesOrder(int at, int target)
-    {
-        int from = at & 0xFFFF, to = target & 0xFFFF;
-        return unchecked((short)(from - to)) < 0 != from < to;
     }
 
     /// <summary>
@@ -696,6 +724,8 @@ public partial class Ridley : Enemy
         Position = new PixelPosition(x, y);
         BeatWings();
         StepTail();
+        if (!OnCeres)
+            MeetShotsWithTailArmour();
     }
 
     /// <summary>Called as it is about to move to a place, before the edges of where it may fly have stopped it.</summary>
@@ -823,11 +853,14 @@ public partial class Ridley : Enemy
         if (CarriesSamus || samus.IsInvincible || IsIntangible || !IsInMotion)
             return;
         PixelRect body = samus.BodyRect;
-        PixelOffset fromTip = samus.Position - Tail.Tip.Position;
-        if (Math.Abs(fromTip.X.Whole) >= body.Width / 2 + 14 || Math.Abs(fromTip.Y.Whole) >= body.Height / 2 + 14)
+        // The cartridge measures from the whole pixel the tip is on to the whole pixel she is on.
+        PixelPosition tip = Tail.Tip.Position;
+        if (Math.Abs(samus.Position.X.Whole - tip.X.Whole) >= body.Width / 2 + 14 || Math.Abs(samus.Position.Y.Whole - tip.Y.Whole) >= body.Height / 2 + 14)
             return;
-        var away = PixelOffset.FromWhole(samus.Position.X.Whole >= Tail.Tip.Position.X.Whole ? 1 : -1, 0);
-        samus.TakeHit(new Hit(TailDamage, HitSide.Enemies, HitKind.Contact) { Direction = away, Source = this }, samus.Hurtbox);
+        // The tip hurts her as a thing apart from its body, whatever her body is: no attack of her body answers it,
+        // as the cartridge's tail lands its touch on her directly.
+        var away = PixelOffset.FromWhole(samus.Position.X.Whole >= tip.X.Whole ? 1 : -1, 0);
+        samus.TakeHit(new Hit(TailDamage, HitSide.Enemies, HitKind.Contact) { Direction = away }, samus.Hurtbox);
     }
 
     /// <summary>Which of its tail tip's pictures shows, by the way the tip points.</summary>

@@ -50,15 +50,56 @@ public partial class Room : Node2D
 
     private readonly List<Enemy> _enemies = [];
 
-    /// <summary>Who takes a turn in the enemies' pass, in the order they joined: the enemies, and the objects that act with them.</summary>
+    /// <summary>
+    /// Who takes a turn in the enemies' pass, in the order they joined: the enemies, and the objects that act with
+    /// them. One that joins in another's stead takes its turn where that one did (<see cref="GiveTurnOf"/>).
+    /// </summary>
     private readonly List<IRoomEntity> _enemyPass = [];
+
+    /// <summary>Where each of those in the enemies' pass stands in it, and where each still to join in another's stead will.</summary>
+    private readonly Dictionary<IRoomEntity, long> _turnRanks = new(ReferenceEqualityComparer.Instance);
+    private long _nextTurnRank;
+
+    /// <summary>
+    /// Has <paramref name="successor"/>, when it joins the room, take its turns where <paramref name="of"/> takes
+    /// them now, and not after everything that joined meanwhile: as what comes back in the place of an enemy
+    /// destroyed does, the cartridge keeping the enemy's own slot for it.
+    /// </summary>
+    public void GiveTurnOf(IRoomEntity of, IRoomEntity successor)
+    {
+        ArgumentNullException.ThrowIfNull(of);
+        ArgumentNullException.ThrowIfNull(successor);
+        if (_turnRanks.TryGetValue(of, out long rank))
+            _turnRanks[successor] = rank;
+    }
+
+    /// <summary>Puts something into the enemies' pass: where the one it succeeds stood, or last.</summary>
+    private void JoinEnemyPass(IRoomEntity entity)
+    {
+        if (!_turnRanks.TryGetValue(entity, out long rank))
+        {
+            _turnRanks[entity] = _nextTurnRank++;
+            _enemyPass.Add(entity);
+            return;
+        }
+
+        int before = _enemyPass.FindIndex(other => _turnRanks[other] > rank);
+        _enemyPass.Insert(before < 0 ? _enemyPass.Count : before, entity);
+    }
+
+    /// <summary>Takes something out of the enemies' pass.</summary>
+    private void LeaveEnemyPass(IRoomEntity entity)
+    {
+        if (_enemyPass.Remove(entity))
+            _turnRanks.Remove(entity);
+    }
     private readonly List<Projectile> _projectiles = [];
     private readonly List<Pickup> _pickups = [];
     private readonly List<Effect> _effects = [];
     private readonly List<Remains> _remains = [];
 
     /// <summary>The places of what the enemies launch and leave behind, which decide whether each is made and when it takes its turn.</summary>
-    private Places _places = new(0);
+    private Places _places = new(0, []);
 
     /// <summary>Things waiting to be added to the room: each once what it waits for has gone, and then after its count of updates.</summary>
     private readonly List<(Node2D Node, List<Node> After, int Updates)> _arriving = [];
@@ -70,6 +111,9 @@ public partial class Room : Node2D
     private readonly List<Trigger> _triggers = [];
     private readonly List<RoomEffect> _roomEffects = [];
     private readonly List<RoomSequence> _sequences = [];
+
+    /// <summary>What takes its turn among the enemies and was left to enter later (<see cref="RoomEntry.EnemiesEnterLater"/>), in the order it is placed.</summary>
+    private readonly List<IRoomEntity> _enemiesToEnter = [];
     private readonly List<Backdrop> _backdrops = [];
     private readonly List<IRoomEntity> _leaving = [];
     private readonly List<PatchSequence> _terrainChanges = [];
@@ -108,6 +152,15 @@ public partial class Room : Node2D
     /// <summary>The version of the room's settings in use.</summary>
     public RoomVersion? Version { get; private set; }
 
+    /// <summary>
+    /// Whether the room's blocks show to an ability that reveals by sight (<see cref="RoomVersion.HidesBlocksFromSight"/>).
+    /// What reveals asks before it shows anything of the terrain.
+    /// </summary>
+    public bool ShowsBlocksToSight => Version is not { HidesBlocksFromSight: true };
+
+    /// <summary>Whether the room is a boss's, as the version of it in place says (<see cref="RoomVersion.HasBoss"/>).</summary>
+    public bool HasBoss => Version is { HasBoss: true };
+
     /// <summary>The exit the player has entered, once they have; the mode in control begins the transition.</summary>
     public RoomExit? ExitEntered { get; private set; }
 
@@ -123,7 +176,11 @@ public partial class Room : Node2D
         ExitEntered ??= exit;
     }
 
-    /// <summary>The live enemies, in the order they joined the room.</summary>
+    /// <summary>
+    /// The live enemies, in the order they take their turns: the order they joined the room, but for one that came back
+    /// in the place of an enemy destroyed, which stands where that enemy stood (<see cref="GiveTurnOf"/>), as the
+    /// cartridge keeps the enemy's own slot for it and goes through its enemies by slot.
+    /// </summary>
     public IReadOnlyList<Enemy> Enemies => _enemies;
 
     /// <summary>The live projectiles, in the order they were launched.</summary>
@@ -137,6 +194,28 @@ public partial class Room : Node2D
 
     /// <summary>The room's exits.</summary>
     public IReadOnlyList<RoomExit> Exits => _exits;
+
+    /// <summary>
+    /// Whether a way out of the room lies over any of <paramref name="area"/>. A way out is open to whoever leaves
+    /// by it, and a wall to a shot that meets terrain by its middle or by the edge it leads with.
+    /// </summary>
+    public bool HasExitOver(PixelRect area) => _exits.Any(exit => exit.Area.Overlaps(area));
+
+    /// <summary>
+    /// Whether a solid that stands as part of the room, as a door's cap or a gate does, lies over any of
+    /// <paramref name="area"/>: other than <paramref name="except"/>'s own. To a shot that meets terrain by its middle
+    /// or by the edge it leads with, the square of the room such a thing lies in is a wall.
+    /// </summary>
+    public bool HasStandingSolidOver(PixelRect area, ICollisionOwner? except = null) =>
+        Collision.Overlapping(area, ColliderRole.Solid, except: except).Any(solid => solid.StandsAsTerrain);
+
+    /// <summary>
+    /// Whether <paramref name="target"/> is a thing that stands as part of a room, as a door's cap, a gate or an
+    /// item's shell does: one with a solid that stands as terrain. What meets terrain where its move ends meets such
+    /// a thing by the squares it lies in, as it meets blocks.
+    /// </summary>
+    public static bool IsStandingThing(IHittable target) =>
+        target is Node node && EntityNode.CollidersOf(node).Any(collider => collider.Role == ColliderRole.Solid && collider.StandsAsTerrain);
 
     /// <summary>How many enemies have been killed in the room since it was set up, counting each time one that comes back is killed.</summary>
     public int EnemiesKilled { get; private set; }
@@ -161,7 +240,7 @@ public partial class Room : Node2D
         _session = session;
         _player = player;
         _gone.Clear();
-        _places = new Places(session.Definition.EnemyPlaces);
+        _places = new Places(session.Definition.EnemyPlaces, session.PlaceLeftovers);
         EnemiesKilled = 0;
         Entry = entry;
         ShownTurn = null;
@@ -169,6 +248,9 @@ public partial class Room : Node2D
 
         _terrain = GetChildren().OfType<Terrain>().SingleOrDefault()
             ?? throw new InvalidOperationException($"The room \"{Name}\" must have exactly one Terrain.");
+
+        // The room's tiles lie behind everything standing in it, wherever the terrain comes among its things.
+        _terrain.ZIndex = RoomDepth.Tiles;
         // The conditions that choose a version, and that decide which placed things are present, are asked before the
         // room has any enemies: they are about what has happened, not about what is in the room.
         _world = new CollisionWorld(_terrain);
@@ -209,28 +291,53 @@ public partial class Room : Node2D
             AddChild(player);
         }
 
+        // The player has a depth of their own, so nothing is in front of them or behind them by when it came in.
+        player.ZIndex = RoomDepth.Player;
+
         Join(player);
+
+        // Said on the console, so that whoever plays can name the room when they report something.
+        GD.Print($"[update {session.UpdateNumber}] room: {(SceneFilePath.Length > 0 ? SceneFilePath : Name.ToString())}, entered at {(entry.EntryPoint.Length > 0 ? entry.EntryPoint : "a place given")}");
         // The player is put where they arrive before anything else enters, so that what enters finds them there.
         PlacePlayer(entry);
         _playerAtUpdateStart = Player.Position;
 
         // Whoever brings the player in keeping the view puts the view where it belongs.
         // A place play begins at may say where the view is put; otherwise it is put about the player.
-        if (!entry.KeepsView)
+        void PlaceFirstView()
         {
-            if (entry.At is null && GetNodeOrNull(entry.EntryPoint) is EntryPoint { PlacesView: true } begun)
-                Session.Camera.Place(begun.ViewAt.X, begun.ViewAt.Y, keepsFractions: true);
-            else
-                Session.Camera.Place(Player.Position.X.Whole - Session.Camera.Width / 2, Player.Position.Y.Whole - Session.Camera.Height / 2);
+            if (!entry.KeepsView)
+            {
+                if (entry.ViewAt is { } view)
+                    Session.Camera.Place(view.X, view.Y);
+                else if (entry.At is null && GetNodeOrNull(entry.EntryPoint) is EntryPoint { PlacesView: true } begun)
+                    Session.Camera.Place(begun.ViewAt.X, begun.ViewAt.Y, keepsFractions: true);
+                else
+                    Session.Camera.Place(Player.Position.X.Whole - Session.Camera.Width / 2, Player.Position.Y.Whole - Session.Camera.Height / 2);
+            }
+
+            if (ViewHeld)
+                Session.Camera.MoveTo(ViewHeldAt.X, ViewHeldAt.Y);
         }
-        if (ViewHeld)
-            Session.Camera.MoveTo(ViewHeldAt.X, ViewHeldAt.Y);
+
+        PlaceFirstView();
 
         // The room's own pictures are ready before anything enters, so that what enters may change their colours.
         foreach (Backdrop backdrop in GetChildren().OfType<Backdrop>())
         {
+            // A backdrop lies behind everything else in its room, wherever it comes among the room's things. The
+            // depth is the room's to give: a backdrop a screen shows by itself, as the title's floor, has none.
+            backdrop.ZIndex = RoomDepth.Backdrop;
             backdrop.Setup(Content, new Vector2I(_terrain.WidthInPixels, _terrain.HeightInPixels));
             _backdrops.Add(backdrop);
+        }
+
+        // The room's liquid is there before anything enters, so that what enters may ask it or act on it, wherever
+        // the liquid comes among the room's things.
+        foreach (Liquid liquid in GetChildren().OfType<Liquid>())
+        {
+            liquid.Setup(Content);
+            Liquid = liquid;
         }
 
         foreach (Node child in GetChildren())
@@ -239,11 +346,15 @@ public partial class Room : Node2D
             {
                 case global::Engine.Actors.Player:
                 case global::Engine.World.Terrain:
+                case global::Engine.World.Liquid:
                     break;
                 case IRoomEntity entity:
                     if (HoldsPlace(entity) && !_places.TryTake(entity))
                         throw new InvalidOperationException($"The room \"{Name}\" places more of what enemies launch and leave than it has places for: \"{child.Name}\" has none.");
-                    Join(entity);
+                    if (entry.EnemiesEnterLater && entity is Enemy or RoomObject { ActsWithEnemies: true })
+                        _enemiesToEnter.Add(entity);
+                    else
+                        Join(entity);
                     break;
                 case RoomExit exit:
                     _exits.Add(exit);
@@ -259,10 +370,6 @@ public partial class Room : Node2D
                     trigger.Setup();
                     _triggers.Add(trigger);
                     break;
-                case Liquid liquid:
-                    liquid.Setup(Content);
-                    Liquid = liquid;
-                    break;
                 case RoomEffect effect:
                     effect.Setup(this);
                     _roomEffects.Add(effect);
@@ -273,6 +380,17 @@ public partial class Room : Node2D
             }
         }
 
+        // Where the room's ways out lie is a wall to the enemies' and creatures' own moves, as a doorway's blocks are.
+        _world.WaysOut = [.. _exits.Select(exit => exit.Area)];
+
+        // What the way in changes of the room, it changes now that everything of the room is in it, and the first
+        // view is settled again by what it left: a screen it closed or held to its top is so from the first picture.
+        bool arrivalChanged = false;
+        foreach (Trigger trigger in _triggers)
+            arrivalChanged |= trigger.FireOnArrival(this);
+        if (arrivalChanged)
+            PlaceFirstView();
+
         foreach (RoomSequence sequence in _sequences)
             sequence.Setup(this);
         ShowAll();
@@ -281,30 +399,66 @@ public partial class Room : Node2D
     /// <summary>
     /// Plays one update of the room, in a fixed order: the opening, in which the liquid moves, the sequences and
     /// projectiles with a part in it play that part, and then the session services that open an update play
-    /// theirs; the first part of the player's
+    /// theirs; the room's effects, all but those that step as the update ends, and the liquid's pictures; the first
+    /// part of the player's
     /// update, in which their input is read and their weapons fire; the player's own shots; enemies; the rest of the
     /// player's update, in which they move; triggers and exits; every other projectile, pickups and the remains of
-    /// the destroyed; room objects, the terrain, the liquid's pictures, the room's effects and its sequences; then
-    /// effects. Groups named in
+    /// the destroyed; room objects, the terrain, the room's sequences and the effects that step as the update ends,
+    /// as its shaking does. Groups named in
     /// <paramref name="stopped"/> do not run; the services that open the update always do.
     /// </summary>
     /// <param name="input">The update's input.</param>
     /// <param name="stopped">The groups of things that do not run.</param>
     /// <param name="play">Whoever plays the room and settles what of the update is play's; null for a room stepped by itself.</param>
-    public void Step(GameInput input, Stopped stopped = Stopped.Nothing, IRoomPlay? play = null)
+    /// <param name="opensStill">Whether the room's part of the opening waits though the room is not stopped: its liquid does not move.</param>
+    public void Step(GameInput input, Stopped stopped = Stopped.Nothing, IRoomPlay? play = null, bool opensStill = false)
     {
         if (_suspended is not null)
             throw new InvalidOperationException($"The room \"{Name}\" was given a new update while one was still suspended for a message.");
+        if (_enemiesToEnter.Count > 0)
+            throw new InvalidOperationException($"The room \"{Name}\" is played while {_enemiesToEnter.Count} of its enemies, left to enter later, have not been brought in.");
         _play = play;
         EnergySettled = EmptyEnergy.NotGone;
         _playerAtUpdateStart = Player.Position;
-        OpenUpdate(movesLiquid: !stopped.HasFlag(Stopped.Room), opensProjectiles: !stopped.HasFlag(Stopped.Projectiles));
+        // A projectile's part in the opening is played whatever is held still: what it does there is no shot's flight,
+        // and goes on through held time as a blast already loosed goes on growing.
+        OpenUpdate(movesLiquid: !opensStill && !stopped.HasFlag(Stopped.Room), opensProjectiles: true);
+
+        SettleWhoTakesTurns();
+
+        // The room's conditions play on before anyone acts, and then the liquid's pictures: one that is started or
+        // told something during an update first shows it in the next. A kind that says it steps as the update ends
+        // waits until then.
+        if (!stopped.HasFlag(Stopped.Room))
+        {
+            foreach (RoomEffect effect in _roomEffects)
+            {
+                if (!effect.StepsAsUpdateEnds)
+                    effect.Step(this);
+            }
+
+            Liquid?.Step();
+        }
 
         if (!stopped.HasFlag(Stopped.Player))
+        {
             Player.BeginUpdate(input);
 
+            // A state that holds things still from the moment it is asked for holds them through the rest of this
+            // update: what was played before the player was asked has been played.
+            stopped |= Player.StopsAsAsked;
+        }
+        else
+        {
+            // Held, the player plays nothing; what moves them on this update is counted afresh all the same.
+            Player.BeginUnplayedUpdate();
+        }
+
+        // Played or held still, the player has now read what they read of the update before: this one's input is seen.
+        Player.SeeInput(input);
+
         // The player's shots move, and hit, before the enemies act; a shot fired this update among them.
-        if (!stopped.HasFlag(Stopped.Projectiles))
+        if (!stopped.HasFlag(Stopped.PlayerShots))
         {
             foreach (Projectile projectile in _projectiles.ToList())
             {
@@ -314,7 +468,23 @@ public partial class Room : Node2D
         }
 
         if (!stopped.HasFlag(Stopped.Enemies))
+        {
             StepEnemyPass();
+
+            // What has been left to be seen takes its turn as the enemies' pass ends, and stands still when they do.
+            // An effect left later in the update first takes a turn on the next.
+            StepEffects();
+        }
+        else
+        {
+            // Held still, the enemies whose turn it would have been do nothing but count on the time they cannot be
+            // hit for: the cartridge's pass still goes through them while time is frozen, and counts that alone.
+            foreach (Enemy enemy in _enemyPass.OfType<Enemy>().ToList())
+            {
+                if (_takingTurns.Contains(enemy) && !_leaving.Contains(enemy))
+                    enemy.CountWhileHeldStill();
+            }
+        }
 
         // The pass is counted whether or not the enemies were held still through it.
         Session.CountEnemyPass();
@@ -331,7 +501,7 @@ public partial class Room : Node2D
             MeetExits();
         }
 
-        if (!stopped.HasFlag(Stopped.Projectiles))
+        if (!stopped.HasFlag(Stopped.Launched))
             StepWhatEnemiesLaunched();
 
         if (!stopped.HasFlag(Stopped.Room))
@@ -340,9 +510,10 @@ public partial class Room : Node2D
             foreach (PatchSequence change in _terrainChanges.ToList())
                 change.Step(this);
             _terrainChanges.RemoveAll(change => change.IsOver);
-            Terrain.Step(rect => Collision.Overlapping(rect, ColliderRole.Body).Count > 0);
-            foreach (string sound in Terrain.TakeBreakSounds())
-                Session.Sounds.Request(sound, channel: "room");
+            Terrain.Step();
+            foreach (Backdrop backdrop in _backdrops)
+                backdrop.Step();
+            TakeWhatBroke();
         }
 
         // A message asked for by now is shown before the update goes on: the rest of the update waits for it.
@@ -352,13 +523,16 @@ public partial class Room : Node2D
             return;
         }
 
+        FinishWhatWaited();
         Finish(stopped);
     }
 
     /// <summary>
-    /// Tests the player's body against the room's exits, as each update does once the player has moved: the exit
-    /// they arrived by does not take them until they have left it in control of themselves, and a state that meets
-    /// no exits is taken by none. For whoever moves the player later in an update than their own movement.
+    /// Tests the player against the room's exits, as each update does once the player has moved: an exit takes a
+    /// player who reaches into it (<see cref="Player.Reaches"/>), by their body or by a move of it tried into the exit
+    /// that something beside the exit stopped short, as a jump at a doorway that the wall under it stops. The exit
+    /// they arrived by does not take them until their body has left it in control of themselves, and a state that
+    /// meets no exits is taken by none. For whoever moves the player later in an update than their own movement.
     /// </summary>
     public void MeetExits()
     {
@@ -366,7 +540,7 @@ public partial class Room : Node2D
         if (_arrivedAt is not null && Player.State.InControl && !_arrivedAt.Area.Overlaps(body))
             _arrivedAt = null;
         if (Player.State.MeetsExits)
-            ExitEntered ??= _exits.FirstOrDefault(exit => exit != _arrivedAt && exit.Area.Overlaps(body));
+            ExitEntered ??= _exits.FirstOrDefault(exit => exit != _arrivedAt && Player.Reaches(exit.Area));
     }
 
     /// <summary>What the room's playing sequences hold still between them.</summary>
@@ -394,7 +568,30 @@ public partial class Room : Node2D
     {
         Stopped stopped = _suspended ?? throw new InvalidOperationException($"The room \"{Name}\" has no suspended update to finish.");
         _suspended = null;
+        FinishWhatWaited();
         Finish(stopped);
+    }
+
+    /// <summary>What has asked to finish once this update's messages have been shown, in the order it asked.</summary>
+    private readonly List<IFinishesAfterMessages> _finishing = [];
+
+    /// <summary>
+    /// Has something of the room finish what it began this update once every message asked for by the time the
+    /// room's objects have played has been shown: as this same update goes on, before its end, whether a message was
+    /// shown or none was asked for.
+    /// </summary>
+    public void FinishAfterMessages(IFinishesAfterMessages who)
+    {
+        ArgumentNullException.ThrowIfNull(who);
+        _finishing.Add(who);
+    }
+
+    private void FinishWhatWaited()
+    {
+        IFinishesAfterMessages[] waited = [.. _finishing];
+        _finishing.Clear();
+        foreach (IFinishesAfterMessages one in waited)
+            one.FinishAfterMessages();
     }
 
     /// <summary>The end of an update, after the room's objects and its terrain.</summary>
@@ -402,7 +599,8 @@ public partial class Room : Node2D
     {
         // The enemies' shots are tried against the player only now, each once where it stands: all have moved, and
         // the room's objects have played. The player says first whether any is tried at all.
-        if (!stopped.HasFlag(Stopped.Projectiles) && Player.BeginEnemyShots())
+        // While the enemies themselves are held still, what they launched strikes no one, though it may go on moving.
+        if ((stopped & (Stopped.Launched | Stopped.Enemies)) == 0 && Player.BeginEnemyShots())
         {
             foreach (Projectile projectile in EnemyShotsInTurn())
             {
@@ -415,27 +613,31 @@ public partial class Room : Node2D
 
         // Then the player's shots against the enemies' shots, each of the enemies' in turn against each of the
         // player's, whether or not any was tried against the player.
-        if (!stopped.HasFlag(Stopped.Projectiles) && !Player.IsDying)
+        if ((stopped & (Stopped.Projectiles | Stopped.Enemies)) == 0 && !Player.IsDying)
         {
-            var shots = _projectiles.Where(projectile => projectile.Side == HitSide.Player).ToList();
+            List<Projectile> shots = PlayerShotsInPlaceOrder();
             foreach (Projectile enemyShot in EnemyShotsInTurn())
             {
-                if (_leaving.Contains(enemyShot))
-                    continue;
-                foreach (Projectile shot in shots)
-                {
-                    if (!_leaving.Contains(shot))
-                        shot.MeetShot(enemyShot);
-                }
+                if (!_leaving.Contains(enemyShot))
+                    enemyShot.MeetShots(shots.Where(shot => !_leaving.Contains(shot)));
             }
         }
 
-        // Then whatever a projectile has left for the end of the update.
-        if (!stopped.HasFlag(Stopped.Projectiles) && !Player.IsDying)
+        // Then whatever a projectile has left for the end of the update, and then whatever an enemy has.
+        if (!stopped.HasFlag(Stopped.PlayerShots) && !Player.IsDying)
         {
             foreach (Projectile projectile in _projectiles.ToList())
             {
                 if (projectile is IClosingStep closing && !_leaving.Contains(projectile))
+                    closing.StepClosing(this);
+            }
+        }
+
+        if (!stopped.HasFlag(Stopped.Enemies))
+        {
+            foreach (Enemy enemy in _enemies.ToList())
+            {
+                if (enemy is IClosingStep closing && !_leaving.Contains(enemy) && !enemy.IsAsleep && _takingTurns.Contains(enemy))
                     closing.StepClosing(this);
             }
         }
@@ -456,13 +658,13 @@ public partial class Room : Node2D
 
         // Play's own part of the update that comes here: whatever lasts beyond the room plays its update.
         _play?.AfterView(this);
-        if (!stopped.HasFlag(Stopped.Room))
+        foreach (RoomSequence sequence in _sequences)
         {
-            foreach (RoomSequence sequence in _sequences)
-            {
-                if (!sequence.PlaysBeforeView)
-                    sequence.Step(this);
-            }
+            // Held still, the room's sequences do not move on; each plays only what it keeps going through that.
+            if (stopped.HasFlag(Stopped.Room))
+                sequence.StepHeld(this);
+            else if (!sequence.PlaysBeforeView)
+                sequence.Step(this);
         }
 
         // Only now is a player with no energy left asked what follows: they die, unless the update has also taken
@@ -473,23 +675,35 @@ public partial class Room : Node2D
         bool energyGone = EnergySettled is EmptyEnergy.Saved or EmptyEnergy.Dying;
         if (EnergySettled == EmptyEnergy.Saved)
             ExitEntered = null;
+        // Held still, the room is shown still: a shake neither counts on nor throws anything on such an update.
+        _shownStill = stopped.HasFlag(Stopped.Room);
+        bool shakesEnemies = false;
         if (!stopped.HasFlag(Stopped.Room) && !energyGone)
         {
-            Liquid?.Step(Session.Camera.View);
             foreach (RoomEffect effect in _roomEffects)
-                effect.Step(this);
-        }
+            {
+                if (!effect.StepsAsUpdateEnds)
+                    continue;
 
-        foreach (Effect effect in _effects.ToList())
-        {
-            if (!_leaving.Contains(effect))
-                effect.Step();
+                // A shake with updates left throws the room on this step of it.
+                shakesEnemies |= effect is Earthquake { IsShaking: true, ThrowsThings: true };
+                effect.Step(this);
+            }
         }
 
         RemoveLeaving();
-        AddArriving();
+        CountArriving(counts: !stopped.HasFlag(Stopped.Launched));
         MarkExplored();
         ShowAll();
+
+        // A shake that reaches what the enemies have launched does not throw the enemies: it starts the own shake of
+        // each that took its turn over, once they have been shown, so that they are shown shaken from the next update
+        // and for their shake's length after the room's last.
+        if (shakesEnemies)
+        {
+            foreach (Enemy enemy in _takingTurns)
+                enemy.ShakeFor(Session.Definition.ShakenEnemyShows);
+        }
     }
 
     /// <summary>
@@ -504,9 +718,12 @@ public partial class Room : Node2D
         {
             if (Liquid is { } liquid)
             {
-                liquid.Move();
-                foreach (ILiquidWatcher watcher in Session.Services.OfType<ILiquidWatcher>())
-                    watcher.LiquidMoved(Session, liquid);
+                // Its first move after the room is set up only begins its motion, and is told to no one.
+                if (liquid.Move())
+                {
+                    foreach (ILiquidWatcher watcher in Session.Services.OfType<ILiquidWatcher>())
+                        watcher.LiquidMoved(Session, liquid);
+                }
             }
 
             foreach (RoomSequence sequence in _sequences)
@@ -529,19 +746,25 @@ public partial class Room : Node2D
     /// <summary>
     /// Plays the parts of an update a passage between rooms asks for, with the player and the view left where they
     /// are: the terrain's own changes, the enemies, the enemies' projectiles, the room's objects, each only when
-    /// asked. What left or arrived is settled and everything is shown where it stands.
+    /// asked. The effects go on with the enemies, and those that hold a place with the enemies' projectiles. What
+    /// left or arrived is settled and everything is shown where it stands.
     /// </summary>
     public void StepForTransition(bool terrain = false, bool enemies = false, bool enemyProjectiles = false, bool objects = false)
     {
         if (terrain)
         {
-            Terrain.Step(rect => Collision.Overlapping(rect, ColliderRole.Body).Count > 0);
-            foreach (string sound in Terrain.TakeBreakSounds())
-                Session.Sounds.Request(sound, channel: "room");
+            Terrain.Step();
+            foreach (Backdrop backdrop in _backdrops)
+                backdrop.Step();
+            foreach (RoomSequence sequence in _sequences)
+                sequence.StepBlocks(this);
+            TakeWhatBroke();
         }
 
         if (enemies)
         {
+            // Through a door the list of who takes a turn is made as the pass begins.
+            SettleWhoTakesTurns();
             StepEnemyPass();
             Session.CountEnemyPass();
         }
@@ -549,11 +772,29 @@ public partial class Room : Node2D
         if (enemyProjectiles)
             StepWhatEnemiesLaunched(shotsOnly: true);
 
+        // What has been left to be seen plays on with the enemies; an effect that holds one of the places of what
+        // the enemies launch has had its turn among their projectiles.
+        if (enemies)
+            StepEffects();
+
         if (objects)
             StepObjects();
         RemoveLeaving();
-        AddArriving();
+        CountArriving(counts: enemyProjectiles);
         ShowAll();
+    }
+
+    /// <summary>
+    /// The effects that hold no place take their turns, in the order they were left. One that holds a place takes
+    /// its turn in the order of the places, with everything else that holds one.
+    /// </summary>
+    private void StepEffects()
+    {
+        foreach (Effect effect in _effects.ToList())
+        {
+            if (!effect.HoldsPlace && !_leaving.Contains(effect))
+                effect.Step();
+        }
     }
 
     /// <summary>
@@ -569,23 +810,26 @@ public partial class Room : Node2D
             if (entity is Enemy enemy)
             {
                 // One that acts with the room's objects takes its turn with them.
-                if (!enemy.ActsWithObjects && IsActive(enemy))
+                if (!enemy.ActsWithObjects && _takingTurns.Contains(enemy))
                     enemy.Step();
             }
             else
             {
-                ((RoomObject)entity).Step();
+                // An object that takes its turn only in view takes none outside the window, as an enemy does not.
+                var roomObject = (RoomObject)entity;
+                if (!roomObject.TurnsOnlyInView || _objectsInView.Contains(roomObject))
+                    roomObject.Step();
             }
         }
     }
 
     /// <summary>
     /// What the enemies have launched and left takes its turns: first every projectile not the player's that holds no
-    /// place, in the order launched, and then whatever holds a place, their shots, the remains of the destroyed and
-    /// the pickups, in the order of the places. What takes the place of something that has just had its turn, as a
-    /// pickup takes that of the remains that leave it, waits for the next update.
+    /// place, in the order launched, and then whatever holds a place, their shots, the remains of the destroyed, the
+    /// pickups and the effects left to hold one, in the order of the places. What takes the place of something that
+    /// has just had its turn, as a pickup takes that of the remains that leave it, waits for the next update.
     /// </summary>
-    /// <param name="shotsOnly">Whether only the projectiles take a turn.</param>
+    /// <param name="shotsOnly">Whether only the projectiles, and the effects that hold a place as they do, take a turn.</param>
     private void StepWhatEnemiesLaunched(bool shotsOnly = false)
     {
         // What took a place over since the last turns were taken has waited its update.
@@ -606,13 +850,23 @@ public partial class Room : Node2D
                 case Remains remains when !shotsOnly:
                     remains.Step();
                     break;
+                case Effect effect:
+                    effect.Step();
+                    break;
             }
         });
         _takenOver.Clear();
+        JoinArrived();
     }
 
     /// <summary>What has taken over a place during the turns being taken, and so waits for the next update's.</summary>
     private readonly HashSet<IRoomEntity> _takenOver = [];
+
+    /// <summary>
+    /// Whether <paramref name="entity"/> has just taken over the place of something that left it, since the turns were
+    /// last taken: in its place (<see cref="SpawnInPlaceOf"/>), or given the place whose turn was being taken (<see cref="Spawn"/>).
+    /// </summary>
+    public bool TakesOverPlace(IRoomEntity entity) => _takenOver.Contains(entity);
 
     /// <summary>
     /// Whether something holds one of the room's places for what the enemies launch and leave: a pickup, the remains
@@ -624,8 +878,19 @@ public partial class Room : Node2D
     /// <summary>Whether the room has a place free for something more the enemies launch or leave.</summary>
     public bool HasFreePlace => _places.HasFree;
 
+    /// <summary>Everything that holds one of the room's places for what its enemies launch and leave, in the order of their turns.</summary>
+    public IReadOnlyList<IRoomEntity> PlaceHolders => _places.Held();
+
     /// <summary>The place something the enemies launched or left holds in the room, counted from none; null when it holds none.</summary>
     public int? PlaceOf(IRoomEntity entity) => _places.PlaceOf(entity);
+
+    /// <summary>
+    /// What something that holds one of the room's places found there as it took it: where the place's last holder
+    /// was and the speed it had, in this room or the one before (<see cref="PlaceLeftover"/>). A thing that sets no
+    /// place or speed of its own as it is made starts from them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The thing holds no place.</exception>
+    public PlaceLeftover FoundInPlace(IRoomEntity holder) => _places.FoundBy(holder);
 
     /// <summary>The enemies' projectiles in the order they are tried: that of their places.</summary>
     private List<Projectile> EnemyShotsInTurn() =>
@@ -653,7 +918,9 @@ public partial class Room : Node2D
 
     /// <summary>
     /// Adds something to the room later: once everything in <paramref name="after"/> has left the room, and then
-    /// <paramref name="updates"/> updates on. The room owns it until then, and frees it if the room is left first.
+    /// <paramref name="updates"/> updates on, counting only those on which what the enemies launch plays. The room owns it until then, and frees it if the room is left first.
+    /// It joins as what the enemies launch and leave take their turns on the update it is due, after them: what plays
+    /// later in that update, as a power bomb's blast does, finds it there.
     /// </summary>
     public void SpawnLater(Node2D node, IEnumerable<Node> after, int updates)
     {
@@ -664,39 +931,67 @@ public partial class Room : Node2D
         _arriving.Add((node, [.. after], updates));
     }
 
-    /// <summary>Counts down what is waiting to be added to the room, and adds what is due.</summary>
-    private void AddArriving()
+    /// <summary>
+    /// Counts down what is waiting to be added to the room, as the update ends. The wait after what it waited on has
+    /// gone is held by a spent drop, one of what the enemies launch and leave: it is counted only when
+    /// <paramref name="counts"/> says those play on this update.
+    /// </summary>
+    private void CountArriving(bool counts)
+    {
+        if (!counts)
+            return;
+        for (int index = _arriving.Count - 1; index >= 0; index--)
+        {
+            (Node2D node, List<Node> after, int updates) = _arriving[index];
+            if (LeftToWaitFor(after) == 0 && updates > 0)
+                _arriving[index] = (node, after, updates - 1);
+        }
+    }
+
+    /// <summary>
+    /// Adds what is due of what waits to be added: as the spent drop that holds its wait does on the cartridge, at
+    /// the end of its count, among what the enemies launch and leave, so it is in the room for the rest of the update.
+    /// </summary>
+    private void JoinArrived()
     {
         for (int index = _arriving.Count - 1; index >= 0; index--)
         {
             (Node2D node, List<Node> after, int updates) = _arriving[index];
-            after.RemoveAll(waited => !IsInstanceValid(waited) || waited.GetParent() != this);
-            if (after.Count > 0)
+            if (LeftToWaitFor(after) > 0 || updates > 0)
                 continue;
-            if (updates > 0)
-            {
-                _arriving[index] = (node, after, updates - 1);
-                continue;
-            }
-
             _arriving.RemoveAt(index);
             Spawn(node);
         }
     }
 
+    /// <summary>How many of what something waits for are still in the room, forgetting those that have left.</summary>
+    private int LeftToWaitFor(List<Node> after)
+    {
+        after.RemoveAll(waited => !IsInstanceValid(waited) || waited.GetParent() != this);
+        return after.Count;
+    }
+
     /// <summary>
     /// Adds something to the room while it is being played. It first takes part in the phase after the one it was added
     /// in. Something that holds one of the places of what the enemies launch and leave is not added when the room has
-    /// none free: it is done with, and this returns false.
+    /// none free: it is done with, and this returns false. One given the place whose turn is being taken, what held it
+    /// having just left it, takes that place over (<see cref="TakesOverPlace"/>), as the cartridge's pass hands the
+    /// rest of a place's turn to whatever holds the place then.
     /// </summary>
     public bool Spawn(Node2D node)
     {
         if (node is not IRoomEntity entity)
             throw new ArgumentException($"A {node.GetType().Name} is not something that lives in a room.", nameof(node));
-        if (HoldsPlace(entity) && !_places.TryTake(entity))
+        if (HoldsPlace(entity))
         {
-            node.QueueFree();
-            return false;
+            if (!_places.TryTake(entity))
+            {
+                node.QueueFree();
+                return false;
+            }
+
+            if (_places.HoldsTurnUnderWay(entity))
+                _takenOver.Add(entity);
         }
 
         AddChild(node);
@@ -717,6 +1012,32 @@ public partial class Room : Node2D
         Remove(leaving);
         AddChild(node);
         Join(entity);
+    }
+
+    /// <summary>
+    /// Has a free place of the room held, for the pause of a spent drop (<see cref="GameDefinition.SpentDropUpdates"/>),
+    /// by something that shows nothing at <paramref name="at"/>: what a drop that rolled nothing leaves where it was
+    /// to be a thing of its own. With no pause, or no place free, nothing is held.
+    /// </summary>
+    public void HoldFreePlace(PixelPosition at)
+    {
+        int updates = Session.Definition.SpentDropUpdates;
+        if (updates > 0)
+            Spawn(Effect.HoldingPlace(at, updates));
+    }
+
+    /// <summary>
+    /// Takes a spent drop out of the room and has the place it held go on being held, for the pause the game's
+    /// definition gives (<see cref="GameDefinition.SpentDropUpdates"/>), by something that shows nothing. With no
+    /// pause it is only taken out.
+    /// </summary>
+    public void HoldPlaceOf(IRoomEntity spent, PixelPosition at)
+    {
+        int updates = Session.Definition.SpentDropUpdates;
+        if (updates > 0 && PlaceOf(spent) is not null)
+            SpawnInPlaceOf(spent, Effect.HoldingPlace(at, updates));
+        else
+            Remove(spent);
     }
 
     /// <summary>
@@ -752,7 +1073,8 @@ public partial class Room : Node2D
     /// <summary>
     /// Lands a hit on everything that can be hit within <paramref name="area"/>: each owner of a hurtbox there that
     /// takes hits from the hit's side, once, in the order the hurtboxes were registered. Each decides what the hit
-    /// does to it.
+    /// does to it. An owner whose part takes no notice of the hit (<see cref="HitResult.Ignored"/>) is tried again by
+    /// its next part there: the hit has not landed on it yet.
     /// </summary>
     /// <param name="hit">The hit.</param>
     /// <param name="area">Where it lands, in room pixels.</param>
@@ -767,7 +1089,7 @@ public partial class Room : Node2D
         foreach (Collider hurtbox in Collision.Overlapping(area, ColliderRole.Hurtbox, except: from))
         {
             ICollisionOwner owner = hurtbox.CollisionOwner;
-            if (owner is not IHittable target || !target.IsHitBy(hit.Side) || !seen.Add(owner))
+            if (owner is not IHittable target || !target.IsHitBy(hit.Side) || seen.Contains(owner))
                 continue;
             if (skipping is not null && skipping.Contains(target))
                 continue;
@@ -775,24 +1097,34 @@ public partial class Room : Node2D
                 continue;
             if (owner is IRoomEntity entity && _leaving.Contains(entity))
                 continue;
-            results.Add((target, target.TakeHit(hit, hurtbox)));
+            HitResult result = target.TakeHit(hit, hurtbox);
+            if (result != HitResult.Ignored)
+                seen.Add(owner);
+            results.Add((target, result));
         }
 
         return results;
     }
 
     /// <summary>
-    /// Tries the player's shots against one enemy, each where it stands. An enemy asks this in its own turn, before
-    /// it acts: the player's shots do not hit enemies as they move.
+    /// Tries the player's shots against one enemy, each where it stands, in the order they are in the room, until
+    /// one is answered: an enemy answers one shot on a turn, by ignoring it too, and the shots after it are not tried
+    /// against it then, as the cartridge's test of an enemy leaves at the first shot that meets it. An enemy asks
+    /// this in its own turn, before it acts: the player's shots do not hit enemies as they move.
     /// </summary>
     internal void TryPlayerShotsAgainst(Enemy enemy)
     {
-        foreach (Projectile projectile in _projectiles.ToList())
+        // They are tried in the order of their places, and the first that meets the enemy is the only one this turn.
+        foreach (Projectile projectile in PlayerShotsInPlaceOrder())
         {
-            if (projectile.Side == HitSide.Player && !_leaving.Contains(projectile))
-                projectile.MeetEnemy(enemy);
+            if (!_leaving.Contains(projectile) && projectile.MeetEnemy(enemy))
+                return;
         }
     }
+
+    /// <summary>The player's shots, in the order of their places (<see cref="Weapons.InPlaceOrder"/>).</summary>
+    private List<Projectile> PlayerShotsInPlaceOrder() =>
+        [.. Player.Weapons.InPlaceOrder(_projectiles.Where(projectile => projectile.Side == HitSide.Player))];
 
     /// <summary>
     /// Plays a change to the terrain that takes some updates. The room steps it once an update until it is over,
@@ -819,10 +1151,61 @@ public partial class Room : Node2D
     }
 
     /// <summary>How hard the room is shaking right now; zero when it is still.</summary>
-    public int ShakeStrength => _roomEffects.OfType<Earthquake>().FirstOrDefault(quake => quake.IsActive)?.Strength ?? 0;
+    public int ShakeStrength => _roomEffects.OfType<Earthquake>().FirstOrDefault(quake => quake.IsShaking)?.Strength ?? 0;
 
-    /// <summary>Starts the room shaking. A room with no earthquake of its own is given one.</summary>
-    public void Shake(int strength, int updates, ShakeWay way = ShakeWay.Across)
+    /// <summary>
+    /// Whether the room has just begun to shake as <paramref name="shake"/> says: a shake of that strength, length,
+    /// way and reach was started on this update and has not yet taken an update of its own. For what answers one kind of
+    /// shake, as it starts, and no other.
+    /// </summary>
+    public bool HasJustBegunShaking(RoomShake shake)
+    {
+        ArgumentNullException.ThrowIfNull(shake);
+        return _roomEffects.OfType<Earthquake>().Any(quake =>
+            quake.HasJustBegun && quake.Strength == shake.Strength && quake.Updates == shake.Updates && quake.Way == shake.Way
+            && quake.Reach == shake.Reach);
+    }
+
+    /// <summary>
+    /// Starts the room shaking: so hard, for so long, thrown which way, and what of it is thrown (its tiles, its
+    /// backdrops, what its enemies have launched and left). A room with no earthquake of its own is given one.
+    /// </summary>
+    public void Shake(int strength, int updates, ShakeWay way, ShakeReach reach) => OwnEarthquake().Shake(strength, updates, way, reach);
+
+    /// <summary>
+    /// Keeps the room shaking for at least so many updates more without starting its shake over
+    /// (<see cref="Earthquake.Sustain"/>). A room with no earthquake of its own is given one.
+    /// </summary>
+    public void SustainShake(int strength, int atLeast, ShakeWay way, ShakeReach reach) =>
+        OwnEarthquake().Sustain(strength, atLeast, way, reach);
+
+    /// <summary>
+    /// Changes the look of the room's shake, leaving its run (<see cref="Earthquake.Change"/>): what is running goes
+    /// on with it, and a still room keeps it for whatever next runs its shake. A room with no earthquake of its own
+    /// is given one.
+    /// </summary>
+    public void ChangeShake(int strength, ShakeWay way, ShakeReach reach) => OwnEarthquake().Change(strength, way, reach);
+
+    /// <summary>
+    /// Runs the room's shake for so many updates with the look it has (<see cref="Earthquake.RunFor"/>); none stills
+    /// the room, its look kept. A room with no earthquake of its own is given one.
+    /// </summary>
+    public void RunShake(int updates) => OwnEarthquake().RunFor(updates);
+
+    /// <summary>
+    /// Runs the room's shake with the look it has and no length, until something gives it one
+    /// (<see cref="Earthquake.RunOn"/>). A room with no earthquake of its own is given one.
+    /// </summary>
+    public void RunShakeOn() => OwnEarthquake().RunOn();
+
+    /// <summary>
+    /// Takes its length from the room's shake, which goes on from where it is until something gives it one
+    /// (<see cref="Earthquake.KeepOn"/>). A room with no earthquake of its own is given one.
+    /// </summary>
+    public void KeepShakeOn() => OwnEarthquake().KeepOn();
+
+    /// <summary>The room's earthquake, made where it has none.</summary>
+    private Earthquake OwnEarthquake()
     {
         Earthquake? quake = _roomEffects.OfType<Earthquake>().FirstOrDefault();
         if (quake is null)
@@ -833,7 +1216,7 @@ public partial class Room : Node2D
             _roomEffects.Add(quake);
         }
 
-        quake.Shake(strength, updates, way);
+        return quake;
     }
 
     /// <summary>
@@ -864,13 +1247,29 @@ public partial class Room : Node2D
     }
 
     /// <summary>
+    /// Gives the room's terrain up as the room is left, to whoever goes on showing it: a door's passage keeps the
+    /// screen of the room left in sight while the next scrolls in. The terrain is taken out of the room and is the
+    /// taker's to place and to free. The room is done with after this: it is taken down and freed, and nothing more
+    /// is asked of it.
+    /// </summary>
+    public Terrain ReleaseTerrain()
+    {
+        Terrain terrain = Terrain;
+        RemoveChild(terrain);
+        return terrain;
+    }
+
+    /// <summary>
     /// Takes the room down as it is left: the player is taken out of it to go on to the next room, and everything else
     /// goes with the room.
     /// </summary>
     public void Teardown()
     {
+        // What each place holds as the room is left is there for the next room's first holder of that place.
+        Session.PlaceLeftovers = _places.Leftovers();
         if (_player is not null && _player.GetParent() == this)
         {
+            _player.OnLeavingRoom(this);
             foreach (Collider collider in EntityNode.CollidersOf(_player))
                 Collision.Unregister(collider);
             RemoveChild(_player);
@@ -882,20 +1281,73 @@ public partial class Room : Node2D
     }
 
     /// <summary>
+    /// The enemies that take a turn on the update being played. It is settled once, as the update opens and before
+    /// the player's input, from where each enemy stands, whether it is frozen and where the view lies then, as the
+    /// cartridge makes its list of them once a frame: an enemy that something moves across the edge of the view's
+    /// reach later in the update is not asked again until the next.
+    /// </summary>
+    private readonly HashSet<Enemy> _takingTurns = [];
+
+    /// <summary>
+    /// The objects that take their turn only in view (<see cref="RoomObject.TurnsOnlyInView"/>) and lie within the
+    /// window on the update being played, settled with the enemies.
+    /// </summary>
+    private readonly HashSet<RoomObject> _objectsInView = [];
+
+    /// <summary>Settles which enemies, and which objects that take their turn only in view, take a turn on this update.</summary>
+    private void SettleWhoTakesTurns()
+    {
+        _takingTurns.Clear();
+        foreach (Enemy enemy in _enemies)
+        {
+            if (IsActive(enemy))
+                _takingTurns.Add(enemy);
+        }
+
+        _objectsInView.Clear();
+        foreach (RoomObject roomObject in _objects)
+        {
+            if (roomObject.TurnsOnlyInView && IsWithinTurnReach(roomObject.Position, roomObject.TurnHalfWidth))
+                _objectsInView.Add(roomObject);
+        }
+    }
+
+    /// <summary>
     /// Whether an enemy takes its turn this update: one that is always active or frozen does, and otherwise one whose
     /// middle lies within the view widened as the game's definition says, and to either side by the enemy's own
     /// half-width besides. The edges count as within.
     /// </summary>
-    private bool IsActive(Enemy enemy)
+    private bool IsActive(Enemy enemy) => enemy.AlwaysActive || enemy.IsFrozen || IsWithinTurnReach(enemy);
+
+    /// <summary>
+    /// Whether an enemy's middle lies within the window in which enemies take their turns: the view widened as the
+    /// game's definition says, and to either side by the enemy's own half-width besides. The edges count as within.
+    /// </summary>
+    internal bool IsWithinTurnReach(Enemy enemy) => IsWithinTurnReach(enemy.Position, enemy.BodyHalfWidth);
+
+    /// <summary>
+    /// Whether <paramref name="place"/> lies within the window in which enemies take their turns, widened to either
+    /// side by <paramref name="halfWidth"/>. The edges count as within.
+    /// </summary>
+    private bool IsWithinTurnReach(PixelPosition place, int halfWidth)
     {
-        if (enemy.AlwaysActive || enemy.IsFrozen)
-            return true;
         PixelRect view = Session.Camera.View;
         GameDefinition game = Session.Definition;
-        int across = enemy.BodyHalfWidth + game.EnemyTurnMarginAcross;
-        int x = enemy.Position.X.Whole, y = enemy.Position.Y.Whole;
+        int across = halfWidth + game.EnemyTurnMarginAcross;
+        int x = place.X.Whole, y = place.Y.Whole;
         return x >= view.Left - across && x <= view.Left + view.Width + across &&
             y >= view.Top - game.EnemyTurnMarginAbove && y <= view.Top + view.Height + game.EnemyTurnMarginBelow;
+    }
+
+    /// <summary>
+    /// Brings in what a way in left to enter later (<see cref="RoomEntry.EnemiesEnterLater"/>): each enters now, in
+    /// the order it is placed. With nothing left to enter it does nothing.
+    /// </summary>
+    public void BringInEnemies()
+    {
+        foreach (IRoomEntity entity in _enemiesToEnter)
+            Join(entity);
+        _enemiesToEnter.Clear();
     }
 
     /// <summary>Makes something part of the room: registers its colliders, lists it, and tells it it has entered.</summary>
@@ -904,8 +1356,10 @@ public partial class Room : Node2D
         switch (entity)
         {
             case Enemy enemy:
-                _enemies.Add(enemy);
-                _enemyPass.Add(enemy);
+                JoinEnemyPass(enemy);
+                long rank = _turnRanks[enemy];
+                int before = _enemies.FindIndex(other => _turnRanks[other] > rank);
+                _enemies.Insert(before < 0 ? _enemies.Count : before, enemy);
                 break;
             case Projectile projectile:
                 _projectiles.Add(projectile);
@@ -922,7 +1376,7 @@ public partial class Room : Node2D
             case RoomObject roomObject:
                 _objects.Add(roomObject);
                 if (roomObject.ActsWithEnemies)
-                    _enemyPass.Add(roomObject);
+                    JoinEnemyPass(roomObject);
                 break;
         }
 
@@ -968,7 +1422,7 @@ public partial class Room : Node2D
             {
                 case Enemy enemy:
                     _enemies.Remove(enemy);
-                    _enemyPass.Remove(enemy);
+                    LeaveEnemyPass(enemy);
                     break;
                 case Projectile projectile:
                     _projectiles.Remove(projectile);
@@ -984,7 +1438,7 @@ public partial class Room : Node2D
                     break;
                 case RoomObject roomObject:
                     _objects.Remove(roomObject);
-                    _enemyPass.Remove(roomObject);
+                    LeaveEnemyPass(roomObject);
                     break;
             }
 
@@ -995,13 +1449,33 @@ public partial class Room : Node2D
         _leaving.Clear();
     }
 
-    /// <summary>Records the map cell the player is in as explored.</summary>
+    /// <summary>
+    /// Whether the room's map is shown and explored. Something of the room may say it is not for as long as the
+    /// room lasts, as a boss whose room hides the map does; the cell the player is in is then not marked explored.
+    /// </summary>
+    public bool MapShown { get; set; } = true;
+
+    /// <summary>Asks for the sounds of the blocks that have broken since last asked, and records the facts their breaking records.</summary>
+    private void TakeWhatBroke()
+    {
+        foreach (string sound in Terrain.TakeBreakSounds())
+            Session.Sounds.Request(sound, channel: "room");
+        foreach (string fact in Terrain.TakeBrokenFacts())
+            Session.Progress.Record(fact);
+    }
+
+    /// <summary>
+    /// Records the map cell the player is in as explored. Nothing is recorded while the player's place lies outside
+    /// the room's blocks: beyond an edge they are in no cell of the room's.
+    /// </summary>
     private void MarkExplored()
     {
-        if (Area.Length == 0)
+        if (Area.Length == 0 || !MapShown)
             return;
-        Session.Progress.MarkExplored(
-            Area, MapCell.X + Player.Position.X.Whole / MapCellSize.X, MapCell.Y + Player.Position.Y.Whole / MapCellSize.Y);
+        int x = Player.Position.X.Whole, y = Player.Position.Y.Whole;
+        if (x < 0 || y < 0 || x >= Terrain.WidthInPixels || y >= Terrain.HeightInPixels)
+            return;
+        Session.Progress.MarkExplored(Area, MapCell.X + x / MapCellSize.X, MapCell.Y + y / MapCellSize.Y);
     }
 
     /// <summary>
@@ -1047,9 +1521,11 @@ public partial class Room : Node2D
         }
         else
         {
+            // The view leads a player on the way up, which a rise gravity has slowed to rest or past it still is
+            // until their state turns it into a fall: by their own word for it, not by the sign of their speed.
             var tracking = new ViewTracking(
                 Player.ViewFacing == Facing.Right ? _playerInView.X : _playerInView.Y,
-                Player.Velocity.Y.IsNegative, ViewAboveWhileRising, ViewAboveOtherwise);
+                Player.IsRising, ViewAboveWhileRising, ViewAboveOtherwise);
             Session.Camera.Track(_playerAtUpdateStart, Player.Position, tracking, frozen);
         }
 
@@ -1061,17 +1537,32 @@ public partial class Room : Node2D
     }
 
     /// <summary>Puts every node where its exact place says, with the room where the view has it.</summary>
+    /// <summary>Whether the update last played held the room still, so that it is shown with nothing thrown by a shake.</summary>
+    private bool _shownStill;
+
     private void ShowAll()
     {
         var viewTopLeft = new Vector2I(Session.Camera.Left, Session.Camera.Top);
 
-        // The room is put on screen where the view has it, thrown about by any shaking. The player is not thrown about
-        // with it: they are shown where they would be were the room still.
-        Vector2I shake = _roomEffects.OfType<Earthquake>().FirstOrDefault(quake => quake.IsActive)?.ViewOffset ?? Vector2I.Zero;
-        Position = new Vector2(shake.X - viewTopLeft.X, shake.Y - viewTopLeft.Y);
+        // The room is put on screen where the view has it. A shake throws about what it reaches of the room: its
+        // tiles, its backdrops, what its enemies have launched and left. The player and the enemies themselves are
+        // never thrown, and on an update the room is held still nothing is.
+        Earthquake? quake = _shownStill ? null : _roomEffects.OfType<Earthquake>().FirstOrDefault(quake => quake.IsActive);
+        Vector2I thrown = quake?.Thrown ?? Vector2I.Zero;
+        Position = new Vector2(-viewTopLeft.X, -viewTopLeft.Y);
+        Terrain.Thrown = quake is { ThrowsTiles: true } ? thrown : Vector2I.Zero;
+        BackdropWaveEffect? waver = _roomEffects.OfType<BackdropWaveEffect>().FirstOrDefault(effect => effect.IsActive);
         foreach (Backdrop backdrop in _backdrops)
-            backdrop.Follow(viewTopLeft);
-        EntityNode.Show(Player, (ShownTurn is { } turn ? turn.Turned(Player.Position) : Player.Position) - PixelOffset.FromWhole(shake.X, shake.Y));
+        {
+            backdrop.Follow(viewTopLeft, quake is { ThrowsBackdrops: true } ? thrown : Vector2I.Zero);
+
+            // What lies behind the room wavers as the room's effect for that says, row by row of the screen.
+            backdrop.ShowWave(waver?.WaveOver(this, viewTopLeft.Y, Mathf.FloorToInt(backdrop.Position.Y)));
+        }
+        foreach (OverlayEffect overlay in _roomEffects.OfType<OverlayEffect>())
+            overlay.Follow(Session.Camera.View);
+        Liquid?.Follow(Session.Camera.View);
+        EntityNode.Show(Player, ShownTurn is { } turn ? turn.Turned(Player.Position) : Player.Position);
         foreach (Enemy enemy in _enemies)
             enemy.ShowPosition();
         foreach (Projectile projectile in _projectiles)
@@ -1082,10 +1573,18 @@ public partial class Room : Node2D
             effect.ShowPosition();
         foreach (Remains remains in _remains)
             remains.ShowPosition();
+
+        // What the enemies have launched and left, each of which holds one of the room's places, is shown thrown by a
+        // shake that reaches it.
+        if (quake is { ThrowsThings: true })
+        {
+            foreach (Node2D held in _places.Held().OfType<Node2D>())
+                held.Position += thrown;
+        }
         foreach (RoomObject roomObject in _objects)
         {
             roomObject.ShowPosition();
-            if (ShownTurn is { } turned)
+            if (ShownTurn is { } turned && turned.Turns(roomObject))
                 EntityNode.Show(roomObject, turned.Turned(roomObject.Position));
         }
     }

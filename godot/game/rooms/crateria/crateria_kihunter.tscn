@@ -38,7 +38,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/crateria_tube.tscn"
 LeadsToExit = "ToCrateriaKihunter"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -50,7 +49,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/moat.tscn"
 LeadsToExit = "ToCrateriaKihunter"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -62,7 +60,6 @@ position = Vector2(352, 752)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/crateria/red_brinstar_elevator.tscn"
 LeadsToExit = "ToCrateriaKihunter"
-Style = 1
 ArrivalOffset = Vector2i(32, -24)
 Travel = 2
 ToScreen = Vector2i(0, 0)
@@ -90,6 +87,7 @@ PressesLeft = false
 PressesUp = false
 CrawlSpeed = 0.5
 AlwaysActive = true
+Look = "crateria_kihunter"
 
 [node name="Sciser2" parent="." instance=ExtResource("6")]
 position = Vector2(357, 538)
@@ -98,22 +96,26 @@ StartsOn = 0
 PressesLeft = true
 PressesUp = false
 CrawlSpeed = 0.5
-
-[node name="BlueCap" parent="." instance=ExtResource("7")]
-position = Vector2(16, 96)
-DataFile = "objects/door_cap_blue_right.json"
+Look = "crateria_kihunter"
 
 [node name="YellowCap" parent="." instance=ExtResource("7")]
 position = Vector2(736, 96)
 DataFile = "objects/door_cap_yellow_left.json"
 RememberedAs = "crateria_kihunter_yellow_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToMoat"
 
 [node name="YellowCap2" parent="." instance=ExtResource("7")]
 position = Vector2(352, 720)
 DataFile = "objects/door_cap_yellow_up.json"
 RememberedAs = "crateria_kihunter_yellow_door_facing_up"
 Remembered = 1
+ClosesBehindEntry = "ToRedBrinstarElevator"
+
+[node name="BlueCap" parent="." instance=ExtResource("7")]
+position = Vector2(16, 96)
+DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToCrateriaTube"
 
 [node name="Screen1x0" type="Node2D" parent="."]
 script = ExtResource("8")
@@ -150,7 +152,7 @@ script = ExtResource("9")
 position = Vector2(368, 240)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -158,7 +160,7 @@ script = ExtResource("9")
 position = Vector2(368, 240)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -166,7 +168,7 @@ script = ExtResource("9")
 position = Vector2(352, 192)
 Size = Vector2i(64, 16)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -174,7 +176,7 @@ script = ExtResource("9")
 position = Vector2(352, 192)
 Size = Vector2i(64, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x1")
 
 [node name="Arriving" type="Node2D" parent="."]

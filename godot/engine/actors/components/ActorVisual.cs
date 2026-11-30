@@ -44,11 +44,15 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
     /// <summary>Which row of the picture shows at each row down from its top, when it is shown row by row.</summary>
     private IReadOnlyList<int?>? _rows;
 
-    /// <summary>Gives the visual where to load pictures from and shows its starting picture.</summary>
+    /// <summary>
+    /// Gives the visual where to load pictures from, and loads from there the picture it shows. What it shows and
+    /// where is left as it is: a visual that goes on from one room to the next, as the player's does through a door,
+    /// is bound again to the next room's library with a timeline's step still showing.
+    /// </summary>
     public void Bind(ContentLibrary content)
     {
         _content = content;
-        Show(Picture);
+        Load();
     }
 
     /// <summary>Shows the picture at <paramref name="path"/>; empty shows nothing.</summary>
@@ -56,8 +60,38 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
     {
         _stepOffset = Vector2I.Zero;
         Picture = path;
-        _texture = path.Length > 0 && _content is not null ? _content.LoadTexture(path) : null;
+        Load();
+    }
+
+    /// <summary>Loads the picture it shows from its library, with the part of it in front if it has one, and has it drawn again.</summary>
+    private void Load()
+    {
+        bool shows = Picture.Length > 0 && _content is not null;
+        _texture = shows ? _content!.LoadTexture(Picture) : null;
+        _frontTexture = shows ? _content!.LoadFrontOf(Picture) : null;
+        if (_frontTexture is not null && _front is null)
+        {
+            _front = new VisualFront { Name = "Front", Of = this, ZAsRelative = false, ZIndex = World.RoomDepth.TilesInFront, UseParentMaterial = true };
+            AddChild(_front, forceReadableName: false, InternalMode.Back);
+        }
+
+        Redraw();
+    }
+
+    /// <summary>
+    /// The part of its picture that lies in front of the things standing in a room, where the picture has one beside
+    /// it: a picture made from the room's blocks, as a station's display or a door's cap is.
+    /// </summary>
+    private Texture2D? _frontTexture;
+
+    /// <summary>What draws that part at its own depth, made the first time a picture has one.</summary>
+    private VisualFront? _front;
+
+    /// <summary>Has the picture drawn again, the part of it in front too.</summary>
+    private void Redraw()
+    {
         QueueRedraw();
+        _front?.QueueRedraw();
     }
 
     /// <summary>Shows the picture of a timeline's step, where the step puts it.</summary>
@@ -72,7 +106,7 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
     public void Mirror(bool mirrored)
     {
         _mirrored = mirrored;
-        QueueRedraw();
+        Redraw();
     }
 
     /// <summary>
@@ -82,7 +116,7 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
     public void ShowRows(IReadOnlyList<int?>? rows)
     {
         _rows = rows;
-        QueueRedraw();
+        Redraw();
     }
 
     /// <summary>Tints the picture; white leaves it as it is.</summary>
@@ -100,23 +134,30 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
     }
 
     /// <inheritdoc/>
-    public override void _Draw()
+    public override void _Draw() => DrawPicture(this, _texture);
+
+    /// <summary>Draws the part of its picture that lies in front, for what shows it at that depth.</summary>
+    internal void DrawFront(CanvasItem front) => DrawPicture(front, _frontTexture);
+
+    /// <summary>Draws one of its picture's textures where the picture lies, mirrored and row by row as the picture is.</summary>
+    private void DrawPicture(CanvasItem on, Texture2D? texture)
     {
-        if (_texture is null)
+        if (texture is null)
             return;
-        var size = _texture.GetSize();
+        var size = texture.GetSize();
         Vector2I offset = PictureOffset + _stepOffset;
         if (_rows is { } rows)
         {
-            for (int row = 0; row < rows.Count && row < (int)size.Y; row++)
+            int count = Math.Min(rows.Count, (int)size.Y);
+            for (int row = 0; row < count; row++)
             {
-                if (rows[row] is not { } shown)
+                if (rows[row] is not { } source)
                     continue;
-                var from = new Rect2(0, shown, size.X, 1);
+                var from = new Rect2(0, source, size.X, 1);
                 Rect2 at = _mirrored
                     ? new Rect2(-offset.X, offset.Y + row, -size.X, 1)
                     : new Rect2(offset.X, offset.Y + row, size.X, 1);
-                DrawTextureRectRegion(_texture, at, from);
+                on.DrawTextureRectRegion(texture, at, from);
             }
 
             return;
@@ -125,6 +166,6 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
         var area = new Rect2(offset, size);
         if (_mirrored)
             area = new Rect2(new Vector2(-offset.X, offset.Y), new Vector2(-size.X, size.Y));
-        DrawTextureRect(_texture, area, tile: false);
+        on.DrawTextureRect(texture, area, tile: false);
     }
 }

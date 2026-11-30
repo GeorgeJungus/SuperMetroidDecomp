@@ -3,6 +3,7 @@ using Engine.Actors;
 using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
+using Engine.Ui;
 using Engine.World;
 using Godot;
 
@@ -20,6 +21,8 @@ namespace Game.Enemies;
 /// "laser:&lt;up|level|down&gt;:&lt;timeline&gt;" fires if it may and then plays that timeline. "footstep" sounds its
 /// step and "cool" counts its cooldown down. It starts on "standing_left"; a shot plays "shot_left_ahead",
 /// "shot_left_behind", "shot_right_ahead" or "shot_right_behind". Its shots are "laser_level" and "laser_diagonal".
+/// One without power is read from a file of its own, which holds only the timelines of the poses it stands in and
+/// no glow, and stands in its pose wherever it is placed, doing nothing else.
 /// </remarks>
 public partial class WorkRobot : Enemy
 {
@@ -31,9 +34,13 @@ public partial class WorkRobot : Enemy
     [Export]
     public string Pose { get; set; } = "no_power_neutral";
 
-    /// <summary>The downward speed it gains each update in the air, as a number of pixels.</summary>
+    /// <summary>The downward speed a powered one gains each update in the air, as a number of pixels.</summary>
     [Export, DataValue("gravity")]
     public double Gravity { get; set; } = 0.5;
+
+    /// <summary>How far its touch pushes Samus away from its middle, in pixels.</summary>
+    [Export, DataValue("touch_push")]
+    public int TouchPush { get; set; } = 4;
 
     /// <summary>The fewest updates between lasers; by chance up to 31 more.</summary>
     [Export, DataValue("laser_cooldown")]
@@ -59,7 +66,7 @@ public partial class WorkRobot : Enemy
     [Export, DataValue("laser_slant_speed")]
     public double LaserSlantSpeed { get; set; } = 0.5;
 
-    /// <summary>The sound of its step, by name, heard only while it is in view.</summary>
+    /// <summary>The sound of its step, by name, heard only from where <see cref="FootstepIsHeard"/> says.</summary>
     [Export, DataValue("footstep_sound")]
     public string FootstepSound { get; set; } = "";
 
@@ -70,22 +77,57 @@ public partial class WorkRobot : Enemy
     private int _cooldown;
     private Pixels _fallSpeed;
 
+    /// <summary>The steps of its glow, as its data gives them.</summary>
+    private DataNode? _glowSteps;
+
+    /// <summary>The glow a powered robot shows on itself; none for one without power.</summary>
+    private ColourSteps? _glow;
+
     /// <inheritdoc/>
+    public override void ReadValues(DataNode data)
+    {
+        base.ReadValues(data);
+        // The file of one without power, which has no glow, gives none.
+        _glowSteps = data.Has("glow") ? data.Get("glow") : null;
+    }
+
+    /// <summary>Set up, a powered robot begins its glow; one without power shows none.</summary>
     protected override void OnEnterRoom()
     {
         Facing = Facing.Left;
         Play(Powered ? "standing_left" : Pose);
+        _glow = null;
+        if (!Powered || Visual is not { } visual)
+            return;
+        _glow = new ColourSteps(_glowSteps ?? throw new InvalidOperationException($"The Work Robot \"{Name}\" has no data for its glow."), "work_robot_glow");
+        _glow.ShowOn(visual);
+        _glow.Restart();
     }
 
+    /// <summary>Its glow goes on while a hurt holds its behaviour off.</summary>
+    protected override void WhileHurt() => _glow?.Step();
+
     /// <inheritdoc/>
+    /// <remarks>One without power does nothing on its turn: it never moves, not even to fall.</remarks>
     protected override void Behave()
     {
+        if (!Powered)
+            return;
+        _glow?.Step();
+
         // In the air its timeline waits, and it falls faster; landed, it keeps the speed it landed with.
-        bool landed = MoveDownBy(_fallSpeed);
+        bool landed = Room.Mover.MoveDown(MovingBody(), _fallSpeed, Moves).Blocked;
         HoldsTimeline = !landed;
         if (!landed)
             _fallSpeed += Pixels.FromNumber(Gravity);
     }
+
+    /// <summary>
+    /// Its touch does no harm. It is a solid that moves: on a turn it finds Samus inside its body, as its own step
+    /// may leave her, it pushes her away from its middle, to the right when she stands level with it.
+    /// </summary>
+    protected override void Touch(Collider part) =>
+        ShiftPlayer(PixelOffset.FromWhole(Position.X.Whole < Room.Player.Position.X.Whole ? TouchPush : -TouchPush, 0));
 
     /// <inheritdoc/>
     protected override void OnHurt(Hit hit, Collider part) => Flinch();
@@ -102,7 +144,7 @@ public partial class WorkRobot : Enemy
         switch (parts[0])
         {
             case "footstep":
-                if (IsInView(0))
+                if (FootstepIsHeard())
                     Sound(FootstepSound);
                 break;
             case "cool":
@@ -148,6 +190,17 @@ public partial class WorkRobot : Enemy
             body.Top - camera.Height < 0;
     }
 
+    /// <summary>
+    /// Whether its step is heard. The cartridge asks for it only when its place lies past the view's left and top edges
+    /// and no further than a view's width and height beyond them: a pixel to the right of and below the view itself.
+    /// </summary>
+    private bool FootstepIsHeard()
+    {
+        Camera camera = Room.Session.Camera;
+        int x = Position.X.Whole, y = Position.Y.Whole;
+        return x > camera.Left && x <= camera.Left + camera.Width && y > camera.Top && y <= camera.Top + camera.Height;
+    }
+
     /// <summary>Counts its cooldown down by one.</summary>
     private void Cool()
     {
@@ -161,22 +214,18 @@ public partial class WorkRobot : Enemy
         Cool();
         int pixels = int.Parse(parts[1], CultureInfo.InvariantCulture);
         Facing = parts[2] == "left" ? Facing.Left : Facing.Right;
-        bool ridden = IsRiddenByPlayer;
-        if (MoveAcrossBy(Pixels.FromWhole(pixels)))
+        if (Room.Mover.MoveAcross(MovingBody(), Pixels.FromWhole(pixels), MovesAcross).Blocked)
         {
             _cooldown += TurnDelay;
             Play(parts[3], restart: true);
             return;
         }
 
-        if (ridden)
+        // Its step made, it takes with it whoever it finds on it then, or against its upper half: the cartridge asks
+        // where Samus is once the robot has moved, so one its step has just reached is taken too.
+        if (IsRiddenByPlayer(Riding.FeetAbove))
             ShiftPlayer(PixelOffset.FromWhole(pixels, 0));
-        if (parts.Length < 7 || Body is not { } body)
-            return;
-        // It feels for floor a body's width to one side of itself.
-        int reach = (parts[4] == "left" ? -2 : 2) * (body.Size.X / 2);
-        PixelRect under = body.RoomRect.MovedBy(reach, 1);
-        if (Room.Terrain.IsSolidIn(under, SlopeTreatment.Wall))
+        if (parts.Length < 7 || FeelsFloor(parts[4] == "left" ? Facing.Left : Facing.Right))
             return;
         _cooldown += TurnDelay;
         Facing = parts[6] == "left" ? Facing.Left : Facing.Right;
@@ -192,4 +241,31 @@ public partial class WorkRobot : Enemy
         Play($"shot_{(Facing == Facing.Left ? "left" : "right")}_{(ahead ? "ahead" : "behind")}", restart: true);
         _cooldown += RecoilDelay;
     }
+
+    /// <summary>
+    /// Whether there is floor a body's width to one side of it, felt as the cartridge feels it: by moving a pixel down
+    /// from there. It is left at its own whole pixels, with the part of a pixel that move left it at.
+    /// </summary>
+    private bool FeelsFloor(Facing side)
+    {
+        Collider body = MovingBody();
+        PixelPosition standing = Position;
+        Position = new PixelPosition(standing.X + side.Toward(Pixels.FromWhole(2 * (body.Size.X / 2))), standing.Y);
+        bool floor = Room.Mover.MoveDown(body, Pixels.FromWhole(1), Moves).Blocked;
+        Position = new PixelPosition(standing.X, Position.Y.WithWhole(standing.Y.Whole));
+        return floor;
+    }
+
+    /// <summary>
+    /// How its moves are tried, as the cartridge moves an enemy: only where each would end, and sloped ground that holds
+    /// things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Moves =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>How a step across is tried: as its other moves, and such sloped ground is no part of it.</summary>
+    private static readonly MoveOptions MovesAcross = Moves with { Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The Work Robot \"{Name}\" has no body collider.");
 }

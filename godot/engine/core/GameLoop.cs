@@ -30,7 +30,8 @@ public partial class GameLoop : Node
         if (_session is not null)
             throw new InvalidOperationException("The game loop has already been started.");
         ArgumentNullException.ThrowIfNull(definition);
-        definition.CheckRememberedNames();
+        ArgumentNullException.ThrowIfNull(content);
+        definition.CheckRememberedNames(content);
         _input = new InputSampler(source);
         _session = new GameSession(definition, this, content, saves, options);
     }
@@ -62,9 +63,41 @@ public partial class GameLoop : Node
             GameDefinition definition = ResourceLoader.Load<GameDefinition>(path)
                 ?? throw new InvalidOperationException($"\"{path}\" is not a game definition.");
 
-            var actions = GameAction.Standard.Concat(definition.Actions.Select(name => new GameAction(name))).ToList();
-            Options options = Options.Load(ProjectSettings.GlobalizePath("user://options.json"));
-            options.AddMissingBindings(definition.StandardBindings);
+#if !TOOLS
+            // An exported game with no assets installed has nothing of the game to show. One whose definition says
+            // how its assets are made has them made first, when there are none or they are another version's, and
+            // begins after; any other says where they belong and starts nothing.
+            if (definition.AssetsMaker is { } maker)
+            {
+                if (AssetsSetup.IsNeeded(maker, ContentLibrary.InstalledFolder))
+                {
+                    AddChild(AssetsSetup.Of(maker, ContentLibrary.InstalledFolder, () => Begin(definition)));
+                    return;
+                }
+            }
+            else if (!Directory.Exists(ContentLibrary.InstalledFolder))
+            {
+                ShowNoAssets(ContentLibrary.InstalledFolder);
+                return;
+            }
+#endif
+
+            Begin(definition);
+        }
+        catch (Exception exception)
+        {
+            Fail(exception);
+        }
+    }
+
+    /// <summary>Begins the game the project names, played from the player's devices, its assets being there.</summary>
+    private void Begin(GameDefinition definition)
+    {
+        try
+        {
+            IReadOnlyList<GameAction> actions = definition.AllActions;
+            Options options = Options.Load(ProjectSettings.GlobalizePath("user://options.json"), definition.StandardBindings);
+            options.AddMissingControls(definition.StandardControls);
             options.ApplyBindings(actions);
             var devices = new DeviceInputSource();
             AddChild(devices);
@@ -78,6 +111,31 @@ public partial class GameLoop : Node
             Fail(exception);
         }
     }
+
+#if !TOOLS
+    /// <summary>Fills the screen with where the game's assets belong, in the engine's own font.</summary>
+    private void ShowNoAssets(string folder)
+    {
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+        var words = new Label
+        {
+            Name = "NoAssets",
+            Text = string.Join(
+                "\n\n",
+                "The game's assets are not installed.",
+                "Make them from your own ROM on a computer and copy them to:",
+                folder),
+            AutowrapMode = TextServer.AutowrapMode.Arbitrary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Position = Vector2.Zero,
+            Size = size,
+        };
+        words.AddThemeFontSizeOverride("font_size", 8);
+        AddChild(words);
+        GD.PrintErr($"No assets are installed at \"{folder}\".");
+    }
+#endif
 
     /// <inheritdoc/>
     public override void _PhysicsProcess(double delta)
@@ -100,7 +158,9 @@ public partial class GameLoop : Node
     /// </summary>
     private void Fail(Exception exception)
     {
-        Console.Error.WriteLine(exception.ToString());
+        // Through Godot's own printing, so that it reaches the log file as well as standard error: an exported game has
+        // no console, and the log is all that is left of it.
+        GD.PrintErr(exception.ToString());
         SetPhysicsProcess(false);
         GetTree().Quit(1);
     }

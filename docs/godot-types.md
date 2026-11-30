@@ -96,7 +96,7 @@ godot/
     pickups/  effects/
     objects/<name>/      room object kinds only this game has
     rooms/<area>/  one scene per room, with that room's RoomSequence beside it if it has one
-    hud/  pause/  menus/  cinematics/  escape/
+    hud/  pause/  menus/  cinematics/  escape/  assists/
     data/          the names this game's code refers to: its items, story events, hit kinds, music and sounds
     compatibility/ this game's oddities that plug into the engine
     tests/         checks of this game's things
@@ -148,11 +148,22 @@ something that leaves the room.
   every frame before Samus, the enemies and the room acted: much of this game reads the number last drawn
   (`GameRandom.Last`) without drawing, and sees a fresh one each update only so.
   It also stirs the number each time lava or acid moves (`ILiquidWatcher`), in view or out of it and before the
-  update's number is drawn: the two halves of the number change places, as the cartridge's liquid step does.
+  update's number is drawn: the two halves of the number change places, as the cartridge's liquid step does. The
+  first move of a room's liquid after the room is set up stirs nothing, as the cartridge's first pass only starts its
+  liquid: the engine's liquid only begins its motion on that move and tells no watcher of it.
+  `CartridgeBodyReadings` is how the cartridge reads Samus's body for the blocks she is in (`IBodyReadings`, which
+  the engine asks of the game and has no reading of its own for): her feet; her middle where it lies in another row
+  of tiles; and her head only where it lies in another row than her feet and the two rows' numbers, combined bit by
+  bit, do not give her middle's row, so that thorns at her head pass her over at some heights and hurt her three
+  pixels on.
   `CartridgeSpeedReadings` is how the cartridge reads Samus's speed across against its limits (`ISpeedReadings`,
-  which the engine answers plainly with one comparison): whole pixels and fraction each on its own, by the sign of
+  which the engine asks of the game and has no reading of its own for): whole pixels and fraction each on its own, by the sign of
   their difference within one pixel's range, so that a fraction more than half a pixel over a limit's reads as
-  under it.
+  under it. It reads how fast she moves up or down the same way (`ReachesWhole`), from the size of her speed the
+  way she is held to be going (`Player.HeldSpeedUpOrDown`): the speed of a moonfall, or of a rise worn past its
+  top, is a rise's run below nothing, which the cartridge holds at the top of its range and reads as below
+  whatever a fall is asked about. So a moonfalling ball does not rebound, the landing is no hard one, no fast fall
+  shows, and the Baby's drain does not cut it.
   Samus's body is moved as the cartridge moves it (`SuperMetroid.BodyMoves`): each move is tried only where it
   would end (section 7, "How much of its way a move tries"), so she keeps her part of a pixel beside what she has
   not yet run into, rests at the far end of her pixel on the ground and against a wall to her right, passes what a
@@ -169,18 +180,52 @@ something that leaves the room.
   `EnergyFraction` is the part of one energy she holds beyond her whole energy: ongoing damage (heat, lava,
   acid, spikes, a chewing plant) comes off it first and borrows a whole energy the moment it asks for more than is
   held, so such damage takes an energy on its first update; a suit divides the damage counted in 256ths.
+  `LeftoverStridePace` is the pace of Samus's stride that the cartridge never wrote: the boost's echo let in with as
+  many sounds waiting as the boost has stages picks a stage past the last, whose first picture lasts what Ridley's
+  getaway from Ceres left there as it last drew his wings (`CeresGetaway`, from `objects/ceres_getaway_wings.json`,
+  telling it), or nought before it has. It is one of the session's services, and a game begun again leaves it as it stands: the cartridge keeps it from power-on.
   `CartridgeAngles` is the cartridge's own sines, its aim at a point and the products it makes with them, for
-  every enemy, boss and shot that reckons with an angle: the half wave in 65535ths and in 256ths with what is finer
+  everything of this game that reckons with an angle (every enemy, boss and shot, Samus's grapple beam, the cone
+  of her X-ray scope and the edges of the beams drawn as wedges, the sparks of the statue hall): the half wave in 65535ths and in 256ths with what is finer
   dropped, the fine sine that peaks at 32767, the aim read from a slope counted round, a speed along an angle in
   256ths, a whole speed's share along an axis, a length's reach rounded down, the short product that places a thing
   on a circle, and the grapple beam's own angle, counted clockwise from up. The engine's
   `Turns` are the engine's (rounded, in 65536ths) and give other numbers; an enemy takes the member its cartridge
   code takes (the engine hands out the sine's share of any peak, `Turns.HalfWave`, for such a table).
+  `CartridgeColours` is the cartridge's arithmetic on a picture's colours, for a boss whose colours depend on what
+  it is doing: such a boss works out the colours it shows from changes of colours written as data, each settled
+  colouring once, and shows them on its visuals under its own name (`IRecoloured.Recolour`), not by steps that play
+  by themselves (`ColourSteps`). One change laid over another takes the later's word on every colour it names; a fade
+  part of the way from one to another moves each of a colour's red, green and blue by the cartridge's own thirty-two
+  steps of brightness, the difference times the fade's step over its steps, cut off toward nothing, as the
+  extractor's fades written ahead of time do. The Torizos' colourings, fades and belly's glow are worked out so.
+  `EnemyView` is the cartridge's view for its enemies, which is not the screen: a square of 256 pixels each way from
+  the camera's corner, so reaching further below than the screen shows, its right and bottom edges counted in
+  (`Contains`, widened on every side by a margin where an enemy asks for one). An
+  enemy that counts as on screen by it, or is heard only inside it, asks it (the pipe bugs, the Zoa, the shutters,
+  the Evir's spine ball, the small Kraid, the Magdollite's hand, the Yapping Maw); one whose cartridge code has a
+  window of its own (the Rinka, Ridley in Norfair, Mother Brain's turrets and rings, the work robot) keeps that in
+  itself.
   `KeptScrollCells` is the cartridge's fifty scroll cells, which outlive each room: a room with an explicit scroll
   layout loads all fifty (its own screens and what the layout's load writes after them, from
   `rooms/scroll_layouts.json`), a room with none writes only its own, and the camera reads the cells past a room's
-  own screens at its edges. A read past the fifty, which on the cartridge reads the stored maps, is not built and
-  fails.
+  own screens at its edges. A read past the fifty reads, as the cartridge's does, the copies of the explored map it
+  keeps (`KeptExploredMaps`), area by area, each run of eight cells of a row as one screen; a read past the eighth
+  copy is of memory this game does not keep, and fails.
+  `KeptExploredMaps` is those maps, apart from what the game shows as explored (`Progress`, the pause's map and the
+  minimap, which it does not change): one live map, which a session service's update marks where Samus is (and
+  Ridley's arena, as he begins in Norfair) whatever area she is in, and a copy for each area. A door into another
+  area stores the live map as the copy of the area left and loads it from the copy of the area entered, with the
+  next room loaded and before it plays, unless the door says it does not (`Door.ExchangesExploredMaps`, written by
+  the room generator: only the escape's door from the Climb down into Tourian). Saving stores it as the copy of the
+  area saved in; choosing a saved game sets the Zebes areas' copies from what the cartridge's save would have kept
+  of it (an area's exploration in runs of eight cells of a row, from every eighth column, only the runs with a cell
+  that can be discovered, which is a cell the area's map charts, `Area.Cells`; the game's own save keeps all that
+  was explored), clears Ceres's and loads the live map from the copy of the area it is kept in
+  (`GameLoad.SavedArea`), and loading a game sets the copies so again; the
+  landing on Zebes after Ceres loads the live map from the landing's area. A new file clears the copies; a cleared
+  file and the title's start clear them and the live map; a demo clears the Zebes areas' copies. A death or a load
+  begins nothing of it again, so the live map carries what one game or demo explored into the next.
   `CartridgeSounds` is the cartridge's way with sound (`ISoundFlow`), which is part of how the game plays: a door
   waits for the sounds and the music waiting to run out, and the speed booster reads how many sounds were waiting.
   Every sound belongs to one of three libraries, told by the first part of its name ("samus", "enemy", "room"); a
@@ -189,8 +234,10 @@ something that leaves the room.
   nine or fifteen; fifteen is the most that wait), and one let in is dropped all the same while a door's passage,
   a demonstration or a power bomb's blast turns sounds away. On each turn a library hands its oldest waiting sound
   to the sound program and goes through a fixed exchange with it before the next (`SoundLibraryQueue`); the program
-  takes up what it is asked every 512 of its samples, 534 of which pass in an update (`SoundProgramClock`), and a
-  sound is heard when the program starts it, on the channel of its library. Music waits in a queue of its own, each
+  takes up what it is asked every 512 of its samples, 534 of which pass in an update (`SoundProgramClock`). All of
+  that is a count kept for the waits play depends on, and decides nothing that is heard: a sound is heard on the
+  update it is asked for, on the channel of its library, whatever its priority and however many wait, unless a
+  door's passage, a demonstration or a power bomb's blast is turning sounds away. Music waits in a queue of its own, each
   piece at least eight turns once at the front (`MusicQueue`), and a change of music withdraws what every library
   asks for eight turns.
   The cartridge's music comes in sets, one loaded at a time (`audio/music_sets.json`: the set loaded at power-on
@@ -221,8 +268,8 @@ Ask these in order and stop at the first yes.
 4. Is it collected by touching it? Temporary: **`Pickup`.** Permanent: **`Item`.**
 5. Does it have health that the player's weapons reduce, and does it act on its own? **`Enemy`.**
 6. Is it solid, does damage or a signal open it, and does it otherwise do nothing? **`Barrier`.**
-7. Is it part of the tile grid, at most two tiles by two, and is everything it does one of the block rules?
-   **A block.**
+7. Is it part of the tile grid, and is everything it does one of the block rules? **A block**, however many
+   tiles it covers.
 8. Is it a region with no body? A screen whose scrolling something changes: **`CameraZone`.** A height the view is kept below: **`ViewFloor`.** Leads to another room: **`RoomExit`.** Does one
    thing on entry: **`Trigger`.** A body of liquid: **`Liquid`.** A room-wide condition: **`RoomEffect`.**
 9. Is it a scripted sequence that belongs to one room? **`RoomSequence`.**
@@ -312,12 +359,12 @@ it settled, and new code follows them.
 | `Facing`, `Aim` | Left or right; where a weapon points | Plain enums used by every actor. No per-actor direction enums. |
 | `Countdown` | A timer in updates | Counts down, reports when it ends. |
 | `GameRandom` | The gameplay random generator | One per session. Cosmetics never use it. It draws from an `IRandomSequence`: the engine's plain one by default, or one the `GameDefinition` supplies when a game's outcomes must follow a particular sequence. |
-| `GameAction`, `GameInput` | An action by name; one update's input | The engine names its standard actions; a game adds its own by name. A `GameInput` says which actions are held and which were newly pressed, and whether anything at all is held or was pressed; it can be given on without one action, for something that must not see it. |
-| `GameClock` | The count of updates played that count | One per session. Anything that acts "every N updates" reads it. Nothing keeps its own global counter. An update counts unless the mode that played it says otherwise (`GameMode.CountsOnClock`): a message box's updates do not, the one that hands back among them, so what is timed by the clock stands still with what the message covers. A game that starts over within a session starts the count over (`Restart`). The count may come round to zero after a number of updates the game's definition gives (`ClockPeriod`; never, unless it says). Beside it runs a second, short count of the same updates (`ShortUpdates`, with its own `ShortClockPeriod`), which a game may start over by itself (`RestartShort`): this game's door does on every update from placing Samus for the next room's load to finishing its scroll, so that what is timed by the short count begins together in the next room. To tell one update from another, whatever the clock counts, there is the session's `UpdateNumber`. What is timed by the enemies' passes and not by the clock reads the session's `EnemyPasses`: one for each update of a room, held still or not, and one for each update of a passage between rooms on which the enemies take their turns; kept from room to room and started over with the game. |
+| `GameAction`, `GameInput` | An action by name; one update's input | The engine names its standard actions; a game adds its own by name. A `GameInput` says which actions are held and which were newly pressed, and whether anything at all is held or was pressed, and which of the devices' buttons went down since the update before, by the names bindings use (`GameInput.ButtonsPressed`, which each input source gives: `IInputSource.TakeButtonsPressed`); it can be given on without one action, for something that must not see it. |
+| `GameClock` | The count of updates played that count | One per session. Anything that acts "every N updates" reads it. Nothing keeps its own global counter. An update counts unless the mode that played it says otherwise (`GameMode.CountsOnClock`): a message box's updates do not, the one that hands back among them, so what is timed by the clock stands still with what the message covers. A game that starts over within a session starts the count over (`Restart`). Time that passed for the game with no update of it, as while its host loaded something, is passed on it (`Pass`). The count may come round to zero after a number of updates the game's definition gives (`ClockPeriod`; never, unless it says). Beside it runs a second, short count of the same updates (`ShortUpdates`, with its own `ShortClockPeriod`), which a game may start over by itself (`RestartShort`): this game's door does on every update from placing Samus for the next room's load to finishing its scroll, so that what is timed by the short count begins together in the next room. To tell one update from another, whatever the clock counts, there is the session's `UpdateNumber`. What is timed by the enemies' passes and not by the clock reads the session's `EnemyPasses`: one for each update of a room, held still or not, and one for each update of a passage between rooms on which the enemies take their turns; kept from room to room and started over with the game. |
 | `HitKind` | A named kind of damage | The engine provides contact and hazard. The game names the rest (here: each beam property, missile, super missile, bomb, power bomb, each special attack, each body power). |
 | `Hit` | One hit being delivered | A damage amount, the set of `HitKind`s it carries, its direction, who caused it (`Source`: a shot's launcher, not the shot), where what delivers it is as it lands (`At`, a shot's place), whether what it harms makes no cry of its own (`Quiet`), and how many updates fewer than usual what it harms shows the hurt (`FlashFewer`). |
 | `Condition` | A yes-or-no question about the game's state, held as data | One of: a named fact in `Progress` is set; this room has no live enemies; the player owns a named piece of equipment; the player can carry some of a named amount; at least so many enemies have been killed in this room since it was set up; the room was entered at a named entry point; a named thing placed in this room is dead or open; the player's middle is above a height in this room; or all, any or none of a list of conditions. |
-| `RoomEntry` | How the player arrives in a room | Which room, through which exit or station, and what the player carries in (speed, state). The room transition builds it; the room and the player read it. An arrival by no way in gives the place itself (`At`): a demonstration that begins in the middle of a room. |
+| `RoomEntry` | How the player arrives in a room | Which room, through which exit or station, and what the player carries in (speed, state). The room transition builds it; the room and the player read it. An arrival by no way in gives the place itself (`At`): a demonstration that begins in the middle of a room. A passage that sets the room up and shows it before its enemies are set up says so (`EnemiesEnterLater`): what takes its turn among the enemies then enters when the passage brings it in (`Room.BringInEnemies`). |
 
 **Hits carry several kinds.** One shot can be several things at once. A hit carries every kind that is true of it,
 general and particular together: a charged beam that is ice, wave and plasma carries beam, plasma, ice, wave and
@@ -330,8 +377,37 @@ charged.
   - how much of the damage is taken: none, a fraction, all, a multiple;
   - any status it puts the thing in (frozen, for one), and when: always, only in place of dying, or never;
   - whether the thing is briefly unhittable afterwards, and for how long: after taking the damage, and after
-    being put in the status;
-  - whether the projectile that delivered it is turned back.
+    being put in the status. An enemy's time counts on only on its turns, and the updates it is held still
+    through, on which the player's side can hit it at all (`IsHitBy`): the cartridge's settling of hits passes
+    over an enemy that ignores Samus, and its time stands meanwhile. An enemy of several parts whose time is one
+    part's says when it runs (`Enemy.UnhittableTimeRuns`), as this game's Botwoon's runs only while his head is in
+    reach, his body's segments taking shots all the while. A part that keeps a time of its own beside the enemy's
+    counts it itself, on its turns and on the updates it is held still through (`Enemy.WhileHeldStill`), as this
+    game's Mother Brain's head does; and a hit such a part takes no notice of is tried on the enemy's next part
+    where the hit lands (`Room.DeliverHit`), so her body still stops a shot her head lets by;
+  - whether the hit passes: it takes no notice of the thing, nothing is done to it, and what delivered the hit
+    goes on unspent (`Reaction.Passes`, "passes" in data). Doing no damage is not that: such a hit is a dud or
+    is absorbed, and is spent. This game's extractor writes a passing reaction for what the cartridge's enemy
+    ignores and leaves unmarked: a power bomb, Samus's body as a weapon, the grapple's line, a plasma beam, and
+    every shot on the face block and the Spark;
+  - whether the thing swallows the hit: nothing is done to it and nothing is shown, and what delivered the hit is
+    spent on it and gone (`Reaction.Swallows`, "swallows" in data; the answer is a dud that leaves nothing). The
+    extractor writes it for the other shots of an enemy the cartridge's shots are ignored by: there a beam that is
+    not plasma, a missile or a super missile is marked as collided and deleted, and the super missile shakes the room.
+- What is hit may say, for a hit, that what delivered it and would pass through stops on it (`IHittable.Stops`):
+  a shot that goes on through what it hurts ends there as a shot that does not. This game's Ridley, Mother Brain
+  and baby say so of a beam's hit, which is why a plasma beam does not pass them; a blast's hit still sweeps on.
+- What is hit may say it is part of the room as its blocks are (`IHittable.IsOfTheRoom`): a shot whose hit lands
+  on it is felt as terrain is, shaken and sounded (`terrain_sound`), not as a target. A door's cap, a gate and the
+  glass tube say so; of the enemies, this game's eye door's eye does, as the cartridge's eye is its door's blocks,
+  so a super missile striking it shakes the room as a wall does, and the crawlers let go.
+- What is hit may turn the shot another way (`HitResult.TurnedBack`). It then says which way (`ITurnsShots`), and
+  the player whose shot it is launches it anew that way from where it is (`Weapons.LaunchAnew`): at the speed the
+  weapon gives a shot fired that way, in the picture and size of one, still the player's. A projectile of its
+  own class that is no weapon's shot says itself what becomes of it (`Projectile.OnTurned`). No reaction in data
+  turns a shot; what does decides it in its own class. This game's gold ninja pirate does, by the box of its
+  picture the shot lands on (its poses name each box "plain", "vulnerable" or "armour"): a beam or missile that
+  would do it no harm, and any on its armour, goes up and away when it was fired level and straight down otherwise.
 - So a simple enemy needs one or two reactions ("beam: none", "plasma: all") and an awkward one lists the exact
   combination it treats specially. Nothing is computed from the parts.
 - Barriers and blocks use the same hits: each lists the kinds it accepts and the amount each takes off.
@@ -357,12 +433,12 @@ Each is a set of values, and so comes from a data file for this game (section 8,
 | `PickupType` | A kind of drop | Which inventory amount it adds to, and how much. |
 | `BlockType` | A reactive tile | Its rules (section 5). |
 | `LiquidType` | A kind of liquid | How it slows movement, the ongoing damage it does, which equipment cancels each, and how it looks: the timeline of the strip drawn along its surface and that of the picture tiled under it, whether they brighten, darken or cover what is under them, and how far they move across each update where a room's liquid drifts. Liquids of one kind that are coloured differently are types of their own with one name. |
-| `Area` | An area of the world as its map shows it | Its name, the fact that reveals its map, the cells of the map and the small picture each shows, which cells are secret, its markers (`AreaMarker`: a sign at a cell, one of the map's small pictures over the cell or a picture of its own at a place in the map's pixels, showing while its cell shows, only once its cell has been explored, or always), and the sheet the pictures come from. A room says which area it is in and which cell its top-left corner is. It may give a second sheet for cells that show but are not explored and a third for the cell the player is in; without them such cells are the explored pictures, dimmed. It may give labels (`AreaLabel`): pictures of their own laid over the map at a place in its pixels, each showing while one fact is held and another is not. |
+| `Area` | An area of the world as its map shows it | Its name, the fact that reveals its map, the cells of the map and the small picture each shows, which cells are secret and which have the cell above explored with them (`AreaCell.ExploresAbove`), its markers (`AreaMarker`: a sign at a cell, one of the map's small pictures over the cell or a picture of its own at a place in the map's pixels, showing while its cell shows, only once its cell has been explored, or always), and the sheet the pictures come from. A room says which area it is in and which cell its top-left corner is. It may give a second sheet for cells that show but are not explored and a third for the cell the player is in; without them such cells are the explored pictures, dimmed. It may give labels (`AreaLabel`): pictures of their own laid over the map at a place in its pixels, each showing while one fact is held and another is not. |
 | `FrameTimeline` | A timed sequence gameplay follows | Ordered steps, each with a picture to show, how many updates it lasts, and optional named cues; and where it loops or ends. |
 | `DemoRecording` | One title-screen demo | The room it plays in, the entry point the player starts at, and the actions held for each stretch of updates. An action is newly pressed when it is first held; a stretch may say otherwise ("pressed": one pressed again without being let go, or held and never pressed). A recording may end "holding" its last stretch for good. `RecordedInputSource` plays it, giving each update's input. |
 | `PixelFont` | One font | A picture of its characters, each one cell of the same size, in the order the font lists them. The game definition names the font the game's words are drawn in (`FontFile`); anything with a font of its own names it in its data. |
 | `GameText` | The game's words | Every message, menu label, narration line and credit, by name, per language. |
-| `GameDefinition` | The game the engine is running | The one thing the engine is pointed at: the first screen, the player's scene, the HUD, this game's lists (equipment and ammunition kinds, hit kinds, item types, bosses and story events, areas, music and sounds, input actions, options, extra game modes and session services) and its compatibility answers. Everything the engine knows about a particular game, it learns from this. |
+| `GameDefinition` | The game the engine is running | The one thing the engine is pointed at: the first screen, the player's scene, the HUD, this game's lists (equipment and ammunition kinds, hit kinds, item types, bosses and story events, areas, music and sounds, input actions, options, extra game modes and session services) and its compatibility answers. Everything the engine knows about a particular game, it learns from this. It makes the rooms (`CreateRoom`), from scenes the content library loads and keeps. |
 
 **Drops follow need.** A `DropTable` is rolled with `GameRandom`, and what it offers depends on the player:
 
@@ -380,39 +456,40 @@ Each is a set of values, and so comes from a data file for this game (section 8,
 | `GameSession` | `Progress`, `GameRandom`, `GameClock`, `SoundRequests`, the current `Room`, the player, `Camera`, and any session-long service the `GameDefinition` adds | Building everything a play session needs from the `GameDefinition` and handing each object what it depends on. | Hold gameplay rules, or name anything of a particular game. |
 | `GameLoop` | The fixed order of phases, and which of them run this update | Advancing the game one update at a time. Groups of things (enemies, projectiles, room objects, the player) can be stopped while the rest run; the game says what stops what. | Know what any participant does inside its call. |
 | `GameMode` (base) | Its own state and screen | One top-level state of the game. Exactly one is in control; each names what it hands over to. It says what of the sounds' own work each of its updates does: as the update begins, whether the music waiting gets its turn, and once it has played it, what closes it (the usual, unless the mode says otherwise). A mode laid over another hands control back through that mode's `TakeBack`, within the update that ends it: the mode beneath does then whatever of its own update it had left undone and says what is in control next. A mode beneath another plays, when the one over it says so, what of it goes on while covered (`StepBeneath`; nothing, unless it says otherwise). | Reach into another mode's state. |
-| `Progress` | Every remembered fact, by name, plus the map explored and play time | Answering and recording "has this happened". The play time counts the updates of play, up to the most the `GameDefinition` says it counts (`MostPlayUpdates`; this game's stops at 99:59:59 and 59 updates, and what is timed by it stops with it), or without end when it says none. | Decide consequences. |
-| `SaveFile` | The save slots; in each, the saved form of `Progress`, the player's `Inventory`, and where the player resumes | Reading, writing, copying and clearing slots. | Exist as live state during play. |
-| `Options` | Button bindings, language, and the toggles the `GameDefinition` lists | Reading and writing them outside any save slot. | Change during an update. |
+| `Progress` | Every remembered fact, by name, plus the map explored and play time | Answering and recording "has this happened", and taking a fact back (`Forget`), as this game's tester's assists do to bring a boss back. The play time counts the updates of play, up to the most the `GameDefinition` says it counts (`MostPlayUpdates`; this game's stops at 99:59:59 and 59 updates, and what is timed by it stops with it), or without end when it says none. | Decide consequences. |
+| `SaveFile` | The save slots; in each, the saved form of `Progress`, the player's `Inventory`, and where the player resumes; and, beside the slots, the record that the game has been completed and the slot last chosen (`ChosenSlot`, which is the session's `Slot`: the choice of saved game begins on it when the game is started again, as the cartridge's does) | Reading, writing, copying and clearing slots; keeping and dropping that record, which a game asks for what it shows only afterwards (this game's last set of demos). | Exist as live state during play. |
+| `Options` | Which buttons stand for which control, which control each action is on, language, and the toggles the `GameDefinition` lists | Reading and writing them outside any save slot. A control is a button of the game's own controller, by name: an action is on one control (its own, of the action's name, unless the game puts it on another, `Controls`), and the player's keys and controller's buttons are bound to controls (`Bindings`). A control with no binding yet takes its standard buttons as the options are read: the game's where the game names some, for its own controls and for any of the engine's it puts elsewhere (this game puts the menus' confirming on the cartridge's A and cancelling on its B), or else the engine's. So which control an action is on can be the game's, kept with a save, while which button stands for a control belongs to the machine. A save carries the controls, the language and the toggles as they stood when it was made (`SaveData.Controls`, `SaveData.Toggles`, `SaveData.Language`), and a game may give a chosen save's back to them: this game's are the chosen file's from its choosing on, and a new file's are as the cartridge's new file has its special settings (the moonwalk off, and icon cancel off, which is this game's manual item cancel on: its sense is the other way about) and in English, as the cartridge keeps its special settings and its language with each file; and the seven actions of play are on the controls the file kept, or in a new file on the cartridge's own layout, as the cartridge keeps its controller setting with each file. The options' page of buttons puts the row's action on the control whose button is pressed, swapping with the action that was there, and takes a button that stands for no control as the new button of the control the action is on. | Change during an update. |
 | `SoundRequests` | The session's `ISoundFlow` | Being where gameplay asks to hear something: a sound by name, on a named channel, with a `SoundPriority` (how readily it gives way when sounds are waiting), answered with a `SoundAdmission` (whether it was let in, and how many were waiting); a name may say its own priority after a colon ("enemy_cry:low"), as a sound named in a data file or a timeline's cue does when its priority is not the usual one, and is then asked with that; every sound to stop (the music plays on), as when the game is paused; music by name, with a wait. Answering whether sounds or music asked for are still waiting. | Play anything, or decide by itself what is let in or when it starts. |
-| `ISoundFlow` | Whatever a game's way with sound keeps: what waits, and what is playing as gameplay sees it | Deciding how what is asked for comes to be heard: whether each sound is let in, how long it and the music wait, and on which update each starts. A room set up to be played asks it for the room's music once its version is chosen and before anything of the room enters, so that music the room's things ask for as they enter comes after the room's own (`EnterRoom`; the engine's own asks for the version's music at once unless the version keeps what plays). The session opens every update with it before the mode in control plays (the music's turn) and closes every update with it after (the sounds' turns); the mode says, as its update begins, whether the music gets its turn (`GameMode.GivesMusicItsTurn`), and once it has played the update, what closes it: whether the music gets a turn there, and how many turns the sounds get (`SoundWorkAtClose`, a `ClosingSoundWork`; one turn of the sounds unless the mode says otherwise). The engine's own, `ImmediateSoundFlow`, lets everything in and starts it at once on the channel asked, and nothing waits; a game supplies another through `GameDefinition.CreateSoundFlow`, which is handed the game's content to read its data from. It is game state, moved on once an update. | Depend on a sound device, or play anything. |
+| `ISoundFlow` | Whatever a game's way with sound keeps: what waits, and what is playing as gameplay sees it | Deciding how what is asked for comes to be heard: whether each sound is let in, how long it and the music wait, and on which update each starts. A room set up to be played asks it for the room's music once its version is chosen and before anything of the room enters, so that music the room's things ask for as they enter comes after the room's own (`EnterRoom`; a plain flow asks for the version's music at once unless the version keeps what plays). The session opens every update with it before the mode in control plays (the music's turn) and closes every update with it after (the sounds' turns); the mode says, as its update begins, whether the music gets its turn (`GameMode.GivesMusicItsTurn`), and once it has played the update, what closes it: whether the music gets a turn there, and how many turns the sounds get (`SoundWorkAtClose`, a `ClosingSoundWork`; one turn of the sounds unless the mode says otherwise). The engine's own, `ImmediateSoundFlow`, lets everything in and starts it at once on the channel asked, and nothing waits; a game supplies another through `GameDefinition.CreateSoundFlow`, which is handed the game's content to read its data from. It is game state, moved on once an update. | Depend on a sound device, or play anything. |
 | `ISessionService` | Nothing; it is what a session-long service of a game's is | Being begun again with the session; stepped once for each update of play, by the room as play's part of its update, once the view has followed the player and before the room's sequences play; saying, without changing anything, whether it wants a mode of its own in control (`WantsToTakeOver`), which play asks before the player's energy is settled; and making that mode at the update's end when play lets it (`TakesOver`). The `GameDefinition` makes them; anything asks the session for one by type. One with something to do before the room acts is an `IUpdateOpener` as well: the room calls it as each of its updates opens, before the player's input is read, whatever is stopped. One with something to do each time the room's liquid has moved is an `ILiquidWatcher`: the room calls it right after the liquid's move, wherever the liquid is moved. | Belong to a room. |
 | `PlayTerms` | What may follow from one update of play: whether a player with no energy may begin to die, whether what they are may save them, whether the pause may be asked for, whether a session service may take play over, whether the update counts toward the play time | Nothing; `PlayingMode` reads it. Play in its own hands is on the usual terms, on which everything may; a mode that plays play beneath itself gives the terms it holds play to (`PlayingMode.PlayBeneath`) | Say what of the room is stopped (that is `Stopped`), or step anything. |
 | `IRoomPlay` | Nothing; it is what plays a room and has a part of its own in the room's update | Being asked by the room at the two points of its update that are play's: once the view has followed the player, when the session's services play their update; and when a player with no energy is settled, for whether they may begin to die and whether they may be saved. `PlayingMode` is it; a room stepped by nothing else is given none | Step the room's own things. |
 | `Escape` (this game's) | The escape countdown | Starting, counting, showing and ending the timed escape, and reporting that it is running. It plays, and shows, only on the updates Samus is in her own hands: held for a refill, dying, riding an elevator, putting on a suit or aboard her ship, it stands still and is not shown, unless whoever has her says it still shows, as Ceres's elevator does. A session service; when time is up it hands over to its time-up mode. | Know which room the player is in. |
 | `ElevatorJourney` (this game's, `game/objects/elevator/`) | The elevator ride under way, and whether an elevator's door is armed | Outlasting the room a ride begins in: begun by the elevator left, turned into an arrival by the door's passage, ended by the elevator reached. A session service. Every elevator of a room reads the one ride, as the cartridge's do. | Move an elevator or Samus. |
+| `SharedFadeCount` (this game's, `game/compatibility/`) | The count of steps the cartridge's gradual fades share | Saying when a fade completes: a door's fade out and in, the black-out of Samus's death, the time up's white-out, the fades of Kraid's backdrop and a Torizo's body each take their step by it, move it on, and put it back to nothing as they complete; none puts it back as it starts, but Kraid, whose room is drawn anew first. A fade begun after one that stopped part way so completes sooner (a Torizo's waking leaves the count at one). What a fade shows on the way is its own count of steps. A session service, begun again with each game; the giant Metroid's membrane holds still while it is past nothing. It is here because recordings can tell: when a death's black-out ends decides when the game over takes input. |
+| `CeresDebrisCount` (this game's, `game/rooms/ceres/`) | The count the Ceres hall's falling pieces go by | Keeping it from room to room: the elevator shaft leaves each step of its turn, the hall waits for its first piece by what it finds and leaves the updates before its next, so a hall entered again goes on from there. It is the escape's `HarderShakeLeft` over again: a count the cartridge keeps where no one room owns it. | Know anything of the rooms but the two that leave it. |
 
 `SaveData` is the saved form itself: what a slot's file holds, captured from a session and put back into one. It
 can give what it remembers as `Progress` of its own, for showing a saved game without loading it. A game saved to
 resume at an entry point records the fact that it has been saved there (`SaveData.SavedAtFact`), which is in the
 save.
-`RoomVersion` is one set of a room's settings (its layout file, which of the layout's patches are in place, its music) with the `Condition` it applies under. Its music is a piece by name, silence, or keeping whatever plays; for a game whose music comes in sets it also names the set its music is of (`MusicSet`, empty for none) and says whether it asks for the theme of whatever set is loaded (`MusicIsTheme`), which the engine's own flow of sound does not read.
+`RoomVersion` is one set of a room's settings (its layout file, which of the layout's patches are in place, its music) with the `Condition` it applies under. A version may show none of its blocks to an ability that reveals by sight (`HidesBlocksFromSight`, asked through `Room.ShowsBlocksToSight`), as this game's scope shows none in the statues' room, the glass tunnel, and a room one of five bosses is in. A version may say the room is a boss's (`HasBoss`, asked through `Room.HasBoss`): one of the things it places is a boss, beaten or not, which this game's generator writes from the cartridge's own list and its Samus asks before her footsteps are heard. Its music is a piece by name, silence, or keeping whatever plays; for a game whose music comes in sets it also names the set its music is of (`MusicSet`, empty for none) and says whether it asks for the theme of whatever set is loaded (`MusicIsTheme`), which the engine's own flow of sound does not read.
 
 **The engine's modes.** The engine provides the modes any game has. This game adds title, attract demo, file
 select, options, game over, time up, and one per cinematic.
 
 | Mode | Does | Hands over to |
 | --- | --- | --- |
-| `PlayingMode` | Owns the room being played and steps it. A message asked for by the time the room's objects have played stops the update there (`Room.UpdateIsSuspended`): the message is shown at once, the sounds get no turn on that update, and the rest of it, the room's (the shots tried against the player and against one another, what a projectile leaves for the update's end, the view following the player, the session's services, the room's sequences, the settling of a player with no energy, its shaking, its effects, and what leaves and arrives, in that order) and play's own (play time, unless the update withheld what follows from the player's energy running out; a save asked for; the HUD; death; a service taking over; a message; the pause; an exit entered), is played on the update the message hands back, with the input the update began with. Another message waiting then opens as the first hands back, and the rest waits for it too. A message asked for later in the update is shown with nothing left to play. While a message covers play the room opens an update of its own only when the message says so, with nothing of the session's. Writes a save when one was asked for, recording first that the game has been saved at that place. What of the room waits while the rest runs is what the state the player is in holds still (`PlayerState.Stops`: nothing, unless the state says so, as Samus's X-ray scope and her refill from the reserves hold the enemies, every shot and pickup and the room itself still); a game's own play may say otherwise by overriding one method. While the room waits the view does not drift by itself. It can be started in a room at a given `RoomEntry`. | The mode after death when the player has died; a `MessageBoxMode` when a message was asked for; a `RoomTransitionMode` when the player entered an exit; the pause mode when pause is pressed while the player is in control.  |
-| `RoomTransitionMode` | Fades out, takes the old room down and sets the next up with the player arriving at the exit the old one led to, fades in. Neither room is stepped meanwhile. | The same `PlayingMode`. |
-| `DoorTransitionMode` (this game's) | The passage through a `Door`, update for update as the cartridge makes it: the room being left fades out over fifteen updates while its enemies go on; the view is brought square to a screen a pixel an update; the next room is set up and scrolls in, four pixels an update, while Samus is carried along the door's way at the door's own speed from her place within her screen; she is aligned and moved clear of the doorway; and the room fades in over fifteen updates while its enemies and their shots go on. Each update opens as an update of play does, with the random number alone, or with neither, as the old one does. A game supplies its own passage through `GameDefinition.CreateRoomTransition`; a room's parts are played for it by `Room.OpenUpdate` and `Room.StepForTransition`, and the player is brought in at a place with the view kept (`RoomEntry.At`, `KeepsView`). | The same `PlayingMode`. |
-| `PausedMode` | Nothing; play is still beneath it. A game's pause screen is its own mode doing the same. | The same `PlayingMode`, on pause. |
-| `MessageBoxMode` | Shows a message from `GameText`; one that asks yes or no gives the answer to whoever asked. A message may come with a fanfare, after which the music there was comes back, when the session's flow of sound says (`ISoundFlow.AskFanfare`, `EndFanfare`: the engine's plain flow as the message closes, a game's by a count of its own), and may be held up a set time before it can be dismissed. A game that names how its messages are shown (`GameDefinition.MessageBoxFile`, read as a `MessageBoxStyle`) has each shown as a picture through a window that opens and closes about a line of the screen: nothing shows for a set time, the window opens a step an update, the message is held, a plain message then goes at any action held and a question looks at the player's presses every so many updates (confirm answers with the choice showing, cancel answers no, the style's move actions show the other choice, with a sound the update after), the window closes a step an update, and after a set time more the mode beneath takes control back, playing then what it had left of its own update. Such a message does the sounds' work itself while it covers play: the music gets no turn as its updates open, and each of its updates closes with a turn of the music and one of the sounds, but for the update that shows a question's choice moved, which gives neither, and for the updates on which nothing shows before the window opens and after it has closed, each of which does what the style says of it (`MessagePauseUpdate`: the music's turn, the sounds' turns, and whether the room beneath opens an update). A style may have every sound asked to stop as a message is shown, unless the message opens as another hands back. A question may name what follows a yes (`MessageAfterYes`: a sound, a wait and a second message), after which the answer is given. | The mode it was laid over: on confirm for a game whose messages are their words, once its window has closed for a game with a style. |
-| `LoadingMode` | Begins the session's game again and puts the session's save slot into it, if the slot holds one (`GameSession.LoadSlot`, which a game's own loading mode calls too). | A new `PlayingMode` in the saved room, or the mode a new game begins in. |
+| `PlayingMode` | Owns the room being played and steps it. A message asked for by the time the room's objects have played stops the update there (`Room.UpdateIsSuspended`): the message is shown at once, the sounds get no turn on that update, and the rest of it, the room's (the shots tried against the player and against one another, what a projectile leaves for the update's end, the view following the player, the session's services, the room's sequences, the settling of a player with no energy, its shaking, its effects, and what leaves and arrives, in that order) and play's own (play time, unless the update withheld what follows from the player's energy running out; a save asked for; the HUD; death; a service taking over; a message; the pause; an exit entered), is played on the update the message hands back, with the input the update began with. Another message waiting then opens as the first hands back, and the rest waits for it too. A message asked for later in the update is shown with nothing left to play. While a message covers play the room opens an update of its own only when the message says so, with nothing of the session's. Writes a save when one was asked for, recording first that the game has been saved at that place. What of the room waits while the rest runs is what the state the player is in holds still (`PlayerState.Stops`: nothing, unless the state says so, as Samus's X-ray scope and her refill from the reserves hold the enemies, every shot and pickup and the room itself still); a game's own play may say otherwise by overriding one method. While the room waits the view does not drift by itself. It can be started in a room at a given `RoomEntry`. | The mode after death when the player has died; a `MessageBoxMode` when a message was asked for; a `RoomTransitionMode` when the player entered an exit; the pause mode when pause is pressed in a state of the player's that lets it be asked for (`PlayerState.LetsPause`: any, unless the state says not, as one in which play is in other hands does; a knockback lets it, as this game's shinespark, crystal flash and Draygon's hold do, the cartridge refusing the pause only while her input is locked).  |
+| `DoorTransitionMode` (this game's) | The passage through a `Door`, update for update as the cartridge makes it: the room being left fades out over fifteen updates while its enemies, and the effects left in it, go on; the view is brought square to a screen a pixel an update; the next room is set up (a door into another area exchanging the explored maps the cartridge keeps, `KeptExploredMaps`, unless it says it does not) and scrolls in, four pixels an update, while Samus is carried along the door's way at the door's own speed from her place within her screen; she is aligned and moved clear of the doorway; and the room fades in over fifteen updates while its enemies, their shots and its effects go on. Each update opens as an update of play does, with the random number alone, or with neither, as the old one does. A game supplies its own passage through `GameDefinition.CreateRoomTransition`; a room's parts are played for it by `Room.OpenUpdate` and `Room.StepForTransition`, and the player is brought in at a place with the view kept (`RoomEntry.At`, `KeepsView`). The room is set up without its enemies (`RoomEntry.EnemiesEnterLater`): the main loop's turn that follows the load, and the enemies' setting up after it, come at the pace the passage is given (`IRoomLoadPace`), which is the time the console took over the room. The game's own is at once, on the update the room is loaded; the host of a recorded movie gives the console's (`MovieGame`, with the movie check). | The same `PlayingMode`. |
+| `MessageBoxMode` | Shows a message from `GameText`; one that asks yes or no gives the answer to whoever asked. It lies over the mode it was made over and hands back to it, or to a mode laid over that one that says so (`HandBackTo`, as this game's pause takes a message play opened beneath its darkening or its brightening): the mode beneath is told of every update the message plays (`GameMode.StepCovered`), so a fade of the whole screen goes on beneath the box. A message may come with a fanfare, after which the music there was comes back, when the session's flow of sound says (`ISoundFlow.AskFanfare`, `EndFanfare`: the engine's plain flow as the message closes, a game's by a count of its own), and may be held up a set time before it can be dismissed. The game names how its messages are shown (`GameDefinition.MessageBoxFile`, read as a `MessageBoxStyle`), and each is shown as a picture through a window that opens and closes about a line of the screen: nothing shows for a set time, the window opens a step an update, the message is held, a plain message then goes at any action held and a question looks at the player's presses every so many updates (confirm answers with the choice showing, cancel answers no, the style's move actions show the other choice, with a sound the update after), the window closes a step an update, and after a set time more the mode beneath takes control back, playing then what it had left of its own update. Such a message does the sounds' work itself while it covers play: the music gets no turn as its updates open, and each of its updates closes with a turn of the music and one of the sounds, but for the update that shows a question's choice moved, which gives neither, and for the updates on which nothing shows before the window opens and after it has closed, each of which does what the style says of it (`MessagePauseUpdate`: the music's turn, the sounds' turns, and whether the room beneath opens an update). A style may have every sound asked to stop as a message is shown, unless the message opens as another hands back. A question may name what follows a yes (`MessageAfterYes`: a sound, a wait and a second message), after which the answer is given. | The mode it was laid over: on confirm for a game whose messages are their words, once its window has closed for a game with a style. |
 | `Cinematic` (base, `engine/ui/`) | Plays update by update; confirm skips it unless it says otherwise. | The mode it names. |
 
 - **Laid over, or replacing.** A mode says which mode it is laid over (`Keeps`). That mode stays on screen, is not
   stepped, and is told when control comes back (`Resume`). Any other hand-over ends the mode that finished, and
-  everything it was laid over. A new mode may be handed to already laid over a mode that has not had control
+  everything it was laid over. The player lasts the session: one standing in a room that goes with a mode ended so
+  is taken out of the room first (`Room.Teardown`), as on leaving any room, and goes on to whatever room comes
+  next, as Samus does from Ceres to her landing; a player the session has already replaced goes with its room. A new mode may be handed to already laid over a mode that has not had control
   either, as this game's arrival is over the play its load made: each is put on screen and enters on that update,
   from the one at the bottom up, the mode handed to last.
 - **Play beneath another mode.** A mode laid over play that lets play go on beneath it for a while plays it by
@@ -421,7 +498,11 @@ select, options, game over, time up, and one per cinematic.
   laid over, which is done with. This game's pause screen holds off death and the pause while it darkens and
   brightens the picture; its time up holds off death, the pause and the escape's own take-overs under its
   white-out; its departure from Ceres holds off those and the reserves too. A player saved by what they are on
-  such an update takes the update from the mode laid over (`Room.EnergySettled`), which hands back to play.
+  such an update takes the update from the mode laid over (`Room.EnergySettled`), which hands back to play. A
+  mode laid over may take what play hands over to on its own last update as its game has it: this game's pause
+  hands a time up begun as its darkening goes black to the time up's fade to black (`TimeUpMode.BeginAtBlackOut`)
+  and a door to its passage with no elevator's wait, and as its brightening is done it hands back to play over a
+  door or a time up, which play names again on its next update: the door at its end, the time up only on Zebes.
 - **One thing follows from an update.** Where more than one thing would take play elsewhere on the same update,
   the order is: a save from having no energy, which takes the place of everything else the update began; a
   session service's mode; a message; an exit entered; the pause, which is not given on an update that entered an
@@ -433,8 +514,10 @@ select, options, game over, time up, and one per cinematic.
 - **Asking, not reaching.** A room object does not start a mode. It asks the session: `RequestMessage` for a
   message, `RequestQuestion` for one answered yes or no (the answer comes back to whoever asked, after the sound, wait and
   second message the asker may name to follow a yes), `RequestSave`
-  for a save, `RequestPause` for the pause screen once the messages asked for with it have been shown. The mode in
-  control takes the request and acts on it.
+  for a save, `RequestPause` for the pause screen once the messages asked for with it have been shown: it has control from the update after the one that asked for it, that update played out first, as a pause the player asks for has. A pause says
+  who asked for it (`PauseAsker`: the player by their input, or something of the room, as a station), and the game's
+  pause is told (`GameDefinition.CreatePauseMode`): this game's map station's pause darkens at the pace the screen's
+  last fade left, where the player's sets its own. The mode in control takes the request and acts on it.
 - **Energy gone.** A hit that takes the last of the player's energy is a hit like any other: they are knocked back,
   play the update on, can be hit again and can be given energy back. What follows from having none is settled
   once in each update, by the room, when its sequences have played (`Player.SettleEmptyEnergy`), on what whoever
@@ -444,7 +527,9 @@ select, options, game over, time up, and one per cinematic.
   asked again after. What was settled is the room's to tell (`Room.EnergySettled`: not gone, saved, dying or
   withheld). The room does not shake on the update a save or a death begins.
 - **Death.** There is no death mode in the engine. A player who begins to die is in `DyingState`, in which they
-  neither move nor act and time stands still for everything else, and on that update `PlayingMode` hands to the
+  neither move of themselves nor act and time stands still for everything else; a throw that was carrying them
+  goes on carrying them until the game playing the death ends it (`Player.EndThrow`), and the game's player is
+  told what they were doing as they began to die (`Player.OnDying`). On that update `PlayingMode` hands to the
   mode the `GameDefinition` makes to play the death (`CreateDeathMode`), which is given the play it takes over
   from and says what comes after. The engine's default reloads at once. This game's is `DeathMode`
   (`game/samus/`): a last update of play, everything but Samus going black over play that still goes on with
@@ -453,8 +538,12 @@ select, options, game over, time up, and one per cinematic.
   and shows through `SamusVisual.ShowDying` and her death's colourings, the last black-out on the screen's
   darkness, and the game-over screen.
 - **Where a game plugs in** is always the `GameDefinition`: the pause mode, the mode that plays a death, the first mode,
-  how a room is made, the folders its words, sounds and music are in, how many save slots it has, its own actions
-  and the buttons they are bound to until the player chooses otherwise.
+  how a room is made, the folders its words, sounds and music are in, how many save slots it has, its own actions,
+  the controls they are on and the buttons those are bound to until the player chooses otherwise. The definition is abstract, and what a
+  game must always say has no default of the engine's behind it: the first mode, the mode a new game begins in, the
+  mode that plays a death, the passage between rooms, whether a pause may be asked, the session's services, the
+  standard bindings and controls, whether a status lasts, whether remains leave their drop, and how the player's body moves. An
+  engine default behind a member this game always answers was never reached, and is not kept (#3124, #3326).
 
 **What is remembered.** A room forgets everything when it is left: enemies return, blocks regrow, barriers close.
 The only things that survive are facts in `Progress`.
@@ -489,8 +578,14 @@ A scene. One per room of the game.
   `CollisionWorld`, and the lists of live enemies, projectiles, pickups and effects.
 - **Manages:** setting itself up when entered, placing the player from the `RoomEntry`, admitting and removing live
   things, deciding which enemies are active (one far enough outside the camera's view does not update), marking the
-  map cell the player is in as explored, starting an earthquake when something asks, putting itself on screen
-  where the camera's view has it (thrown about by an earthquake, which does not throw the player about), and
+  map cell the player is in as explored (unless something of the room has said its map is hidden, `Room.MapShown`,
+  as Ridley does, whose room shows and explores none of it), starting an earthquake when something asks (a shake has a look, how far it throws, which way and what of the room, and a run, a
+  length or none, and either may be changed apart from the other: `Room.Shake` gives both, `Room.ChangeShake` the look
+  alone, `Room.RunShake` a length for the look the room has, none stilling it, `Room.RunShakeOn` no length, and
+  `Room.KeepShakeOn` takes the length from what runs; `Room.SustainShake` keeps one going), putting itself on screen
+  where the camera's view has it (thrown about by an earthquake, which does not throw the player about, nor the
+  enemies: one that reaches what the enemies have launched starts the own shake of each enemy that took its turn
+  over on every update it throws the room, for the game's `GameDefinition.ShakenEnemyShows`), and
   tearing itself down when left.
 - **Steps, in this order:** the opening of the update: the liquid moves, each running sequence and then each live
   projectile with a part in the opening (`IOpeningStep`) plays it, and then the session services that open an
@@ -498,6 +593,11 @@ A scene. One per room of the game.
   first part of the player's update; the player's own shots; the enemies; the rest of the player's update; triggers
   and exits; every other projectile, pickups and remains; room objects, terrain, the liquid's pictures, the room effects and the sequence;
   effects.
+- **Its liquid** may lie below the room all through (`Liquid.LiesBelowRoom`): nothing is ever under it and it is
+  drawn nowhere, but it moves, and what watches a liquid's moves is told. This game's rooms with lava's or acid's
+  effect and no level have one, because the cartridge stirs its random number in them as in any lava room.
+- **Its liquid** may set off for its other level by itself as the room is set up (`Liquid.SetsOffAtOnce`), after
+  its wait: its moves begin with the room's, through the passage into it too, as this game's rising lava's do.
 - **Its liquid** may be held back from the player (`Liquid.HeldBack`): it is there, moves and is drawn, and the
   player moves as though it were not, until something of the room lets it in (`Liquid.LetIn`). This game's water
   behind Maridia's glass tube is let in by the tube, as it breaks or as it finds itself broken; the other room
@@ -511,12 +611,28 @@ A scene. One per room of the game.
   otherwise the view is put about the player.
 - **Draws at set depths** (`RoomDepth`), from the back: the colour shown wherever nothing of the room is drawn
   (a layout may give one as its "backdrop"; the terrain spreads it behind everything, and it changes colour with
-  the tiles); the backdrop; what lies behind the room; the room's tiles
-  and, after them in the order they stand in the room, everything in it; the part of the tiles that lies in front
+  the tiles); the backdrop; what lies behind the room; the room's tiles; what a thing shows behind everything
+  standing in the room (a larva circling behind the player, a shot told to go behind); what stands far behind;
+  everything in the room, in the order it stands there; what stands just behind the player; the player, whom the
+  room gives a depth of their own as it takes them in (`Player`), so nothing is in front of them or behind them by
+  when it came into the room; what the player passes behind (`InFrontOfThings`, as a Ceres door's shutter); what is
+  frontmost; what is launched and left in play (`Launched`: shots, and what a shot or a death leaves),
+  in front of all of those; a pickup, which lies in front of every tile of the room so that nothing of the room
+  hides it (`InFrontOfRoom`, #3480); and, for something launched that is told to lie behind, behind all of those that stand
+  behind (`BehindAllThings`);
+  the part of
+  the backdrop's picture that lies in front of what stands in the room (`BackdropInFront`: a backdrop's picture may
+  have that part beside it as a tile's may, the backdrop makes a `BackdropFront` and draws it again there, and so
+  it covers the room's things and the tiles behind them, as the cartridge's background does where its blocks are
+  drawn in front); the part of
+  the tiles that lies in front
   of what stands in the room (`TerrainFront`, which the terrain makes and draws: a tile's picture may have that
   part beside it, and it is drawn again over the room's things); what a thing puts in front of every tile; the
-  liquid; the overlays. A thing has the depth of the room's things unless it takes another of these, as a boss's
-  head in front of everything does. No thing picks a depth of its own outside them.
+  liquid; the overlays. A thing has the depth of the room's things unless it takes another of these, as Kraid's
+  head, once it shows a pose, lies over what is launched and behind the tiles' front, and his small body behind the
+  room's tiles. No thing picks a depth of its own outside them. A backdrop's depth is given
+  by its room as the room sets it up: a backdrop shown by a screen with no room (the title's floor, the opening's
+  flight, Ceres's destruction, the ending) has none, and is drawn in its place among that screen's own things.
 - **Does not:** contain any enemy's or object's behaviour, or carry state to the next room. What crosses an exit is
   carried by the room transition, explicitly.
 
@@ -539,30 +655,49 @@ turns the player's position into a cell; `Progress` records it; `MapView` draws 
 - The tile layout is an asset. A room names its layout; `Terrain` loads it, in the editor and in the game. A room
   scene never stores its tiles.
 - A plain tile is data: empty, solid, or a slope with a height per pixel column: the pixels of the column that are
-  solid, counted up from the tile's bottom, or down from its top for a ceiling. A floor's slope may let only a share
-  of a move across it through (`ground_share`, in 256ths), which the player's movement takes off. A slope may say
+  solid, counted up from the tile's bottom, or down from its top for a ceiling. A column of none has its surface on
+  the tile's far edge, and a move that would end exactly on that edge rests there; a column of fewer than none has
+  its surface that many pixels beyond the tile, and nothing comes to rest in it: the cartridge's steep shapes have
+  such columns, and a rise under one goes on where a column of none would stop it. A slope may let only a share of a
+  move along it through (`share`, in 256ths): the player's movement takes it off a move across a floor's slope, and
+  the surface crawl goes along a floor's or a ceiling's by that share of its speed. A slope may say
   that it holds things up by their middle (`"holds": "middle"`): to a mover that treats slopes so
-  (`SlopeTreatment.ClimbUnderMiddle`, which the player's body does) only the middle column of the body meets it, so
+  (`SlopeTreatment.ClimbUnderMiddle`, which the player's body does; a mover may instead take such a slope for a whole
+  wall to its move across, `WallMiddleHeld`, as this game's Oum does) only the middle column of the body meets it, so
   the body's edges pass into it and the mover stands where its surface is under their middle, and such a mover
   climbs only slopes of that kind; a slope that does not say so is a step or a wall and meets the whole body. To
-  everything else a slope is solid along its surface, whichever kind it is.
-- A **block** is a reactive piece of terrain, one or two tiles wide and high, placed as one unit with a
-  `BlockType`. It is not a node. `Terrain` owns whether each block is intact, broken, hidden or regrowing.
+  everything else a slope is solid along its surface, whichever kind it is; but what is asked about by where it
+  lies may take a slope that does not hold by the middle for solid all through its tile
+  (`SlopeTreatment.WholeUnlessMiddleHeld`), as this game's thrown bombs do, which meet the room by their middle
+  point alone.
+- A **block** is a reactive piece of terrain, as many tiles wide and high as its layout says (the cartridge's
+  own are one or two each way, and the wall the animals leave by in the escape is three high), placed as one unit
+  with a `BlockType`. It is not a node. `Terrain` owns whether each block is intact, broken, hidden or regrowing.
+- A `BlockType` may say that it stays solid once broken (only what it shows changes, and nothing strikes it again), may
+  give a picture for each of its tiles at a step of its breaking, and records its fact on the update after the last
+  picture of its breaking has shown (at once where it has none): this game's wall the animals leave by in the escape is
+  all three, as the cartridge's goes on standing while it cracks and the animals are free only once it has.
 - A `BlockType` is a combination of these rules and nothing else. The rules are the engine's; the hit kinds, powers
   and abilities a block type names are the game's:
 
 | Rule | Choices |
 | --- | --- |
 | Solid or passable | Solid; passable. |
-| Broken by | Nothing; a `Hit` carrying a listed kind; being stood on (crumble). |
-| After breaking | Gone until the room is next set up; regrows after a set time. |
+| Broken by | Nothing; a `Hit` carrying a listed kind; being stood on (crumble). One a hit breaks stands in the way until the terrain's own step, after the player has moved: a shot or a burst that struck it earlier in the update has not opened it to that update's moves, as the cartridge's struck block is solid until its block handler's turn. What the player's body breaks by moving into it opens at once (`Terrain.TakeHit`, `atOnce`). |
+| After breaking | Gone until the room is next set up; regrows after a set time, whatever stands in its space by then. |
+| Remembered | Nothing; or a fact recorded as it breaks (`records`), for a wall whose breaking the game goes on by: the wall the animals leave by in the escape records that they have. |
 | Hidden until | Never hidden; hit by a listed kind; seen by a revealing ability, which shows it for what it is only for as long as it sees it. A block with a picture of its own for what it is starts hidden whether or not anything reveals it, and shows that picture once it has broken and come back, unless its type says it hides again. |
 | How it looks | The pictures of the tiles it lies on; a picture of its own once revealed, or one for each of its tiles; a timeline of pictures from the moment it breaks; a timeline of pictures up to the moment it comes back. |
 | Heard | Nothing; a sound as it breaks; a sound of its own for a hit of a listed kind that breaks it (a block one weapon breaks silently and another with a crumble). |
-| On contact | Nothing; hurts, by a hit that is not repeated while its victim is still safe from the last (spike), by ongoing damage, or both; carries sideways, always or only what is not rising or falling (conveyor); pulls down (sand), and may hold up what has its feet in it as ground does, pull harder what rises or falls in it, cap how fast it lets anything rise, take away momentum, and be eased by equipment (quicksand); the player is moved by the blocks their body is in each update, over and above their own movement; can be latched onto; can be latched onto once and then breaks, when it is let go of or a set time after it was first latched onto. |
+| On contact (with the player: a block they are in at their feet, their middle or their head, down the middle column of their body, whichever of the three the game counts for a body lying as theirs does (`IBodyReadings`, from the `GameDefinition`; the engine has no reading of its own), or a solid one that was the first to stop a move of their body on that update; one beside that column or only lain against is not in contact) | Nothing; hurts, by a hit that is not repeated while its victim is still safe from the last (spike), by ongoing damage, or both, and may spare a player whose body is an attack on that update (`spares_body_powers`, this game's spike air); carries sideways, always or only what is not rising or falling (conveyor); pulls down (sand), and may hold up what has its feet in it as ground does (a fall whose move leaves the player's feet in it has landed there, the move kept), stop outright the bearer of a body power it names, who then moves down into it not at all (`BlockType.StopsBodyPowers`, as sand's surface stops a Samus whose body is the Speed Booster's weapon, who runs over it), or end the speed up and down of whoever's move reaches it, whichever way the move went and across too, without holding them up (`BlockType.StopsVerticalSpeed`, as the sand beneath the surface does, at once as the move is made, leaving them heading up or down as they were: who is in it is in the air and goes down by its pull alone), pull harder what rises or falls in it (and a bouncing low form goes by its pull alone, from rest, and a pixel
+further, as the cartridge's ball does: `Player.MoveByGivenAlone`), give the most a player standing still is pressed into it on an update (`BlockType.StandingLimit`: who stands still is taken down by the pull and one pixel more, held to that limit where the press would leave their feet in such a block, so this game's Samus sinks a little at a time through sand's surface and faster once her feet are under it), cap how fast it lets anything rise, take away momentum (and the dash's speed, and of the speed across all but the part
+of a pixel below a half, as the cartridge's quicksand surface does), and be eased by equipment (quicksand); the blocks the player is in (never a solid one, which acts only on whoever meets it, as the cartridge's look at the blocks Samus is in answers only air kinds) are settled as their update begins: the hardest hit of those that hurt lands then, before they attack and before the enemies act, so that what touches them later in the update finds them safe, and their ongoing damage is taken with the update's, once they have moved; what an enemy that carries or pushes them gives them to move by in its turn (`Enemy.ShiftPlayer`, `Player.MoveFromOutside`) joins it, while their own move of the update is still to come, each way it gives taking the place of what was given that way before (one extra move each way, the last to give it deciding), and moves them at once at any other time; taken upward so, one pressed to the ground goes up by as much and stands as they stood; one move across, their own speed and what is given them together, goes no more whole pixels than the player's data says (`Player.MostWholeAcross`), its part of a pixel kept; what those blocks give them to move by is noted as their update begins (by the body the form just published gives them, before they attack and before the enemies act, and not while their state holds the room still) and is part of that update's own movement: a carry is added to their move across and a pull to their move down as each is made, one pressed to the ground goes down by the pull in place of the press, and what their state made no move of is moved by itself once they have moved, so that the game's player is told of one move each way (`Player.OnBodyMoved`), as a shot of this game's Samus inherits it; can be latched onto; can be latched onto once and then breaks, when it is let go of or a set time after it was first latched onto. |
 
 - A block is drawn at every tile it covers, and its type's pictures are the same at each. A type's pictures may
   name the room's set of graphics by its placeholder, so one type serves every set.
+- `Terrain` says whether the tile at a point draws a picture now (`ShowsTileAt`): scenery, as against open space,
+  where a block broken away shows none. This game's escape asks it, whose blasts out of doors go off only over
+  scenery.
 - `Terrain` hands the room the sounds of the blocks that broke each update, one for each block in the order they
   broke, and the room asks for each: several blocks broken together ask several times.
 - `Terrain` does not know the player, enemies or weapons by name. It is told "this rectangle touched you" or "this
@@ -583,7 +718,11 @@ tile data. A patch applied for good is remembered like anything else.
 
 **Terrain that changes over some updates.** A change that plays out, such as a wall crumbling through several
 pictures before it is gone, is a `PatchSequence`: named patches applied one after another, each standing its own
-number of updates, with a sound a step may ask for. It is data of whatever sets it off, which hands it to the room
+number of updates, with a sound a step may ask for; a step may take a patch back as well as, or in place of,
+applying one, so a change set off in an enemy's turn that the cartridge shows at the terrain's own turn (Phantoon's
+door drawn shut for his fight) is a sequence of one step; one that only applies a patch a thing has by name is
+made in code (`PatchSequence.Applying`), as Mother Brain's changes to her room are, each a room object of hers on the
+cartridge that changes the room once Samus has moved. It is data of whatever sets it off, which hands it to the room
 to play; the room steps it once an update until it is over, so it outlasts a boss that is gone before its wall has
 finished falling. The patch that is left is the one a room that begins after the change is given.
 
@@ -600,21 +739,26 @@ for a kind any game would use, `game/objects/<name>/` for one only this game has
   enemies (`ActsWithEnemies`) takes its turn among them instead, in the order all joined the room: before the
   player moves, held still when the enemies are, and on the updates of a passage between rooms on which the
   enemies take their turns. A thing the player's movement must find already moved, as an elevator, is such a kind;
-  and any object does where its placing says so (`TurnsWithEnemies`), which this game's rooms say for everything
+  and any object does where its placing says so (`TurnsWithEnemies`), and may take that turn only while it lies within
+  the window the enemies take theirs in (`TurnsOnlyInView`, `TurnHalfWidth`), as this game's steam vents and gunship
+  do, which the cartridge does not play out of view; the rooms say `TurnsWithEnemies` for everything
   the cartridge steps as an enemy: the gunship, Ceres's doors and steam, the animals, the morph ball's eye, the
   Rinka sources. The other way about, an enemy whose kind says it acts with the room's objects
   (`Enemy.ActsWithObjects`) takes its whole turn after them, wherever the view is, and none in the enemies' pass:
-  what takes hits and acts as an enemy but was a fitting of the cartridge's room, as an eye door's eye.
+  what takes hits and acts as an enemy but was a fitting of the cartridge's room, as an eye door's eye. An
+  enemy's hits are settled in its turn before it acts, unless its kind says they are settled after
+  (`Enemy.SettlesHitsAfterActing`), once it has acted and its timeline has moved on: one whose part that touches was
+  an enemy of the cartridge's own, placed after the one that shapes it, as this game's Hibashi, whose flame's
+  eruption sets the unseen part's box on the update that part then touches with it.
 
 | Kind | Manages | Settings |
 | --- | --- | --- |
 | `Barrier` | A solid object with health that only certain damage wears down, or that opens when told to. | Below. |
-| `Item` | Granting its `ItemType` when the player touches it, recording it in `Progress`, showing its message. | `ItemType`; remembered as. |
-| `Station` | Holding the player while it works, then granting or recording the result. The sound of its finishing may come a set number of updates after it, and for a set number of updates after finishing it takes no one, until it is back at rest. One that pauses the game afterwards keeps hold of the player through that pause: whoever asks for a pause may say what is done as it ends (`GameSession.RequestPause`), and the mode that was the pause says when (`GameSession.EndPause`). One that is run against takes a player who moved through the update as one who has run into a wall (`Player.MovedAgainstWall`: running, for the engine's player; in the wall-stop pose, for Samus, which is the update after the wall stopped her), facing it and against it, whether or not a direction is still held. | What it does: save (and the entry point a game saved there resumes at); reveal the area's map; refill listed inventory amounts. How it is used: by standing in it (it puts the player at its middle, facing out; used or refused, it waits for the room to be entered anew, as it does when the game resumed at it), or by running against either side of it, facing it and aiming ahead (it is then solid over its own area, by the solid collider of its scene). Which way the player must face; a question it asks first; the message it shows when done, how long that is held, and whether the game then pauses on its pause screen; how it looks at rest, at work, and at rest once it has nothing more to do (a map station whose area's map is revealed, which cannot be used again); an effect it leaves as it starts, which may be another for its right side; and its sounds. A refill station does nothing for a player who is full. |
-| `Platform` | A solid surface that moves, and so carries what stands on it. | Path; whether it reacts to weight. |
-| `Spawner` | Producing enemies at a place by a rule. | What it spawns; how often; how many at once. |
-| `Hazard` | Hurting or grabbing the player on contact, without being killable. Its data's timelines show it at rest, holding and letting go; one that holds by its timeline bites on that timeline's cues, and one whose reach changes as it is shown says so by cues ("area:left:top:width:height", "safe"). | The `Hit` or ongoing damage it does (and whether its contact is a hit even when it does no damage), or its hold: for how long, whether at one place, what each bite takes, and how long the player is safe after; the most updates it waits, by chance, before it first appears. |
-| `BossEncounter` | Changing the music, starting the boss, and recording the defeat in `Progress`. | Which boss; remembered as. |
+| `Item` | Granting its `ItemType` when the player touches it (`Player.Reaches`: their body lies in it, or a move of their body on that update was tried into it though something beside it stopped them short, as when they run against the block an item stands on), recording it in `Progress`, showing its message. While something covers it, it is neither seen nor touched, and on the update it is uncovered its looks start again from the first. Its pickup ends as its message closes, on the update it was touched (it is an `IFinishesAfterMessages`: the room calls what asked, as the update goes on after its objects, once every message asked for by then has been shown). The player is told at both ends (`Player.OnItemCollected`, `OnItemPickupEnded`: this game's Samus clears her charge and shows a new beam's colours at the first and begins putting a suit on at the second). As it ends the item tells what its scene names (`Tells`, `TellsWhat`: the Speed Booster's room sets its lava rising so), shows nothing for one update and leaves the room on the next. | `ItemType`; remembered as; what it tells as its pickup ends. |
+| `Station` | Holding the player while it works, then granting or recording the result. The effect it leaves as it starts to work may hold one of the room's places (`WorkingEffectHoldsPlace`), and is then not left where none is free: this game's save station's electricity does, as the cartridge's is one of the enemies' shots. The sound of its finishing may come a set number of updates after it, and for a set number of updates after finishing it takes no one, until it is back at rest. The picture it shows as the room is set up stands through its first update there, its display moving on from the update after; and one with no look for working keeps its display at rest running unbroken through its work. One that pauses the game afterwards keeps hold of the player through that pause: whoever asks for a pause may say what is done as it ends (`GameSession.RequestPause`), and the mode that was the pause says when (`GameSession.EndPause`). A player a pause has let go of while the station worked, as this game's pause does whoever a station holds, is not taken from what they then do as the work ends; the work goes on without them. One that is run against takes a player who moved through the update as one who has run into a wall (`Player.MovedAgainstWall`, which the game answers: in the wall-stop pose, for Samus, which is the update after the wall stopped her), facing it and against it, whether or not a direction is still held. | What it does: save (and the entry point a game saved there resumes at), the save made as its work begins, as the cartridge writes it as its question is answered; reveal the area's map; refill listed inventory amounts. How it is used: by standing in it (one who stood in it plainly, aiming ahead as they moved, `Player.AimAsUpdateBegan`, is taken on the update after, as the cartridge's station takes the touch of its floor on its next update; it moves the whole of their place across to its middle, keeping what they had of a pixel, and turns them to face out, `Player.TurnToFaceOut`; used or refused, it waits for the room to be entered anew, as it does when the game resumed at it), or by running against either side of it, facing it and aiming ahead (it is then solid over its own area, by the solid collider of its scene), which holds them as they stood against it, over what they were doing (`Player.UseStation`, `overWhatTheyDo`), so that they go on in it as they are let go. A question it asks first, whose yes takes hold of the player and begins the work as the question hands back, within the update that asked; the message it shows when done, how long that is held, and whether the game then pauses on its pause screen; how it looks at rest, at work, and at rest once it has nothing more to do (a map station whose area's map is revealed, which cannot be used again); an effect it leaves as it starts, which may be another for its right side; and its sounds. A refill station does nothing for a player who is full. |
+| `Spawner` | Producing enemies at a place by a rule; its first is there as the room is set up, among the room's enemies from its first update, as enemies placed in the room are (this game's Rinka sources: the cartridge's Rinkas are enemies of the room's own). | What it spawns; how often; how many at once. |
+| `Hazard` | Hitting the player on contact, without being killable. Its touch is an enemy's: a player whose body is an attack (a body power at work) is not hit by it, and it takes nothing. Its data's timeline shows it at rest; one whose reach changes as it is shown says so by cues ("area:left:top:width:height", "safe"). | The `Hit` it does, and whether its contact is a hit even when it does no damage; the most updates it waits, by chance, before it first appears. |
+| `BossEncounter` | Starting the boss and recording the defeat in `Progress`. It asks for no music: the music of a fight and of its end is the boss's own to ask for, as each of the cartridge's bosses asks its own. | Which boss; remembered as. |
 | `Creature` | A harmless animal that moves by its own behaviour and cannot be hurt. The base shows the timelines its data names, passes it their cues, and moves it through terrain. | — |
 | `Gunship` (this game's) | Landing, taking off, saving and refilling. Its question of saving, answered yes, is followed by the sound of saving, a wait and its message of having saved before its hatch opens again. | — |
 
@@ -623,13 +767,19 @@ Every kind here is the engine's except `Gunship`.
 **Barriers and exits.** A door is two separate things, and neither knows about the other.
 
 - This game's exits are `Door`s (`game/rooms/doors/`): a `RoomExit` that also says the way Samus travels through it, the screen of the next room the view comes to rest on, and how far she is moved on each update of its scroll. Every door of this game is passed by the door's own passage. An elevator's door is passed as any other: entered while an elevator's door is armed, the passage first lets a ride down go on for its wait, and as it sets the next room up it turns a ride that was leaving into one arriving.
-- A `RoomExit` is a region at the edge of a room. When the player enters it, the room transition begins. Its
-  settings are the room and exit it leads to, and how the transition looks: scrolling across, scrolling up or down,
-  or fading. Every way out of a room is one, whether or not anything stands in front of it. The exit a player
+- A `RoomExit` is a region at the edge of a room. When the player enters it, play asks the game for the mode that
+  takes them through (`GameDefinition.CreateRoomTransition`). Its settings are the room and exit it leads to and
+  where the player arrives. Every way out of a room is one, whether or not anything stands in front of it.
+  The engine has no change of rooms of its own. The split this section is about is between what stands in the way
+  (a `Barrier`) and the way out (a `RoomExit`); it does not need the engine to carry a passage, and how a game
+  passes between its rooms is that game's own look and timing. The engine once had a plain fade
+  (`RoomTransitionMode`, with a style on the exit and a length on the definition); every way out of this game is a
+  `Door` with its own passage, so nothing reached it but the engine's own checks, and it was removed (#3124). The exit a player
   arrived at takes no one until they have been in control and clear of it once, so that a player something brings
   in through it is not taken straight back.
 - A `Barrier` is a solid object with health that only certain damage wears down. It stands wherever something must
-  be got through. It knows nothing about exits. One opened and remembered as plain comes back as a plain one: its
+  be got through. It knows nothing about exits. One opened and remembered as plain comes back as a plain one,
+  which no condition holds shut any more: its
   data may give it other timelines and other kinds of hit that open it for then, as a red door's cap comes back
   blue.
 
@@ -638,12 +788,23 @@ Every kind here is the engine's except `Gunship`.
 | Health | How much damage opens it. | A blue door, 1. A red door, 5. |
 | What damages it | The amount each accepted `HitKind` takes off. A kind not listed does nothing. | Blue: any, 1. Red: missile 1, super missile 5. Green: super missile only. Yellow: power bomb only. |
 | Held shut by | An optional `Condition`. While it is false, nothing damages the barrier and it shows as sealed. | Grey doors: enemies cleared, a boss defeated, a story event. Eye doors: the eye, an ordinary enemy, is dead. |
-| Opened by | Its health running out; or being told to open by a trigger, a switch or a sequence; or the player coming within a set distance of it, in which case it closes again when they have gone. | Shutters and gates are told to. The Ceres doors open when Samus is near. |
+| Opened by | Its health running out; or being told to open by a trigger, a switch or a sequence; or the player coming within a set distance of it, in which case it closes again when they have gone. One that opens so does not look for the player on every update: it looks each time the look it rests in, shut, held shut or open, has played through (none of them loops), and the look that follows is played from that very update; whether it is held shut is looked at then too. As its room is set up it stands open and unseen; at its first look it stays so, or is shut at once with no closing shown, or, held shut, shows itself shutting. Where it takes its turns with the enemies, its solid part stands out the update on which its opening ends: the cartridge counts what Samus can run into once a frame, before any enemy's turn, so she is stopped by it once more. | Shutters and gates are told to. The Ceres doors open when Samus is near: they look every second update, slide open over twenty from the update they see her, and stop her on the twenty-first. |
 | When open | Gone; or slid aside and able to close again. | A door cap is gone; a gate slides. |
 | Comes back | Never; when the player has passed; when its room is next set up. | A door cap returns when the room is next set up. |
-| Remembered as | A name; once opened and remembered, it is set up open, or as a plain barrier. | A red door, once opened, is a blue door from then on. |
+| Remembered as | A name; once opened and remembered, it is set up open, or as a plain barrier. One set up open stands open with no opening shown (`StandOpen`), as one does in play begun in a room where it was opened before. | A red door, once opened, is a blue door from then on. |
 | Tells when opened | Things told a word as it opens. | A gate's switch tells its gate to open. |
-| Looks and sounds | From its data: how it shows shut, held shut, hurt, opening, open and closing, and the sounds of opening, closing, a hit that wears it down and a hit while it is held shut. One that shows itself opening goes on blocking until it has, and one held shut as its room is entered may show itself shutting first. | A door cap flashes when a missile wears it down and swings open. |
+| Looks and sounds | From its data: how it shows shut, held shut, hurt, opening, open and closing, and the sounds of opening, closing, a hit that wears it down and a hit while it is held shut. One that shows itself opening goes on blocking until it has, and one held shut as its room is entered may show itself shutting first. A look
+that plays once gives way on the update after its last, so a barrier hit on one update whose opening lasts eighteen
+stops blocking as the eighteenth update after that one is played, and what moves next passes. A look's
+steps may say whether the barrier stands in the way meanwhile, by the cues "passable" and "blocking" (an item's
+shell is air, then solid, then air as it bursts), and how far down from its top its solid part reaches, by
+"solid_height:" and the pixels (a gate is solid a block further at each image of its closing, and its housing
+stays solid while it is open); what the first step of its open or shut look says holds from the moment the look is
+taken up. One whose data says so (`opens_around_player`) opens, resting shut, as the player's middle comes to lie
+inside its solid part: a gate never keeps the player in its column. An `Item` under a barrier that has not finished opening
+(`Barrier.HasOpened`) can be neither seen nor touched, however passable the barrier is. A `BlockType` that
+`blocks_while_crumbling` goes on blocking, broken, while the pictures of its breaking or regrowing show: the block
+an item is hidden in does, so the item can be reached only between them. | A door cap flashes when a missile wears it down and swings open. |
 
 Door caps, gates, shutters, breakable walls and the shell around a held item are all `Barrier`s.
 
@@ -651,9 +812,15 @@ Door caps, gates, shutters, breakable walls and the shell around a held item are
 
 - **An elevator** of this game is not built from these: it is the game's own `Elevator` (`game/objects/elevator/`),
   because the cartridge's ride is its own thing, update for update. Samus arms it by standing on the blocks it
-  rests on, as she moved upright and settled; the elevator hears of that on its next turn, and a fresh press of its
-  way on that turn starts the ride (without one the door is disarmed again). She then rides in a state of her own
-  (`RidingElevatorState`): facing forward, held a set height above the elevator each time it takes its turn, and
+  rests on, as she moved upright and settled, or as she stood up from a crouch there (the cartridge's change of pose
+  tests the ground under her as the standing pose, an update before her first move upright, and makes the test even
+  for a stand-up then refused for want of room); the elevator hears of
+  that on its next turn, and a fresh press of its way on that turn starts the ride (without one the door is disarmed
+  again). The ride's start takes every shot and bomb of hers away, her charge and the wait her shots and bombs share,
+  ends a charged or hyper shot's glow of her suit where it stands and starts a full charge's pulse over
+  (`Samus.EndShotGlow`), and ends her run's speed but not her boost, which outlasts the ride as the cartridge's count
+  of it does. She then
+  rides in a state of her own (`RidingElevatorState`): facing forward, held a set height above the elevator each time it takes its turn, and
   moved by her own step down of one pixel, which only the terrain under her feet stops. While the ride is leaving
   that step is what meets the door of the shaft, so the door is entered when her feet reach it and not when her
   body first overlaps it; she meets no exit by overlapping it while she rides. The ride itself is the session's
@@ -672,7 +839,11 @@ Door caps, gates, shutters, breakable walls and the shell around a held item are
 - **An item held in a shell** (a statue's orb) is an `Item` with a `Barrier` around it. The item cannot be touched
   until the barrier is open, because the barrier is solid.
 - **An item hidden in the wall** is an `Item` behind a block. It cannot be seen or touched until the block is gone.
-- **A boss room's locked doors** are `Barrier`s held shut by "this boss is not defeated". The `BossEncounter` does
+- **A door's cap closes behind the player.** A `Barrier` may name the entry point of its room that lies through
+  it (`ClosesBehindEntry`): entered there, it stands open as the room is set up and plays its "closing_behind"
+  look, letting through until the step that shuts it. This game's caps all do, as the cartridge's door closes
+  behind Samus: its doorway is air for the first updates of play in the room.
+- **A boss room's locked doors** are `Barrier`s held shut by "this boss is not defeated". One that does not shut behind the player until something has happened is held open by a condition as well (`HeldOpenBy`): it stands open from the room's setting up, nothing remembered and no one told, showing its `held_open` look over and over; the condition is looked at each time that look has played through, and once it no longer holds the barrier plays its `let_go` look, standing open still until the step of it that shuts it (`shut`). So the Bomb Torizo's door does not shut until Samus has the Bombs, and then stands open forty updates more, in which she may leave by it. The `BossEncounter` does
   not touch them.
 - **A switch** is a `Barrier` with one health and no body to speak of, whose opening tells another barrier to open.
   A gate's switch never opens itself: each hit that would open it tells its gate to "toggle", which opens a shut
@@ -686,9 +857,12 @@ A scripted sequence belonging to one room. It lives beside its room's scene.
 - **Manages:** calling the methods of the room's objects, terrain, effects and camera at the right moments, and
   recording a story event when it finishes. One with something that must happen before anything else in an update
   is an `IOpeningStep` as well: the room calls that part as the update opens, while the sequence is running, and
-  the rest where every sequence is stepped. One that holds part of the room still while it plays says so
+  the rest where every sequence is stepped. One with a part the game plays as the room's animated blocks are played
+  is an `IStepsWithBlocks`: that part is stepped with the terrain wherever the room steps it outside play, as
+  through a door's passage, while the sequence is running, and in play the sequence plays it itself; this game's
+  statue hall's guardians are, as the cartridge animates them among the room's blocks. One that holds part of the room still while it plays says so
   (`Stops`), as a ride that moves a player whose own update must not run; play adds that to what the player's
-  state holds still. What must hold from the first moment, before any update is played, is done as it starts (`OnStarted`), as the room is set up for one that starts by itself; it knows its room from then on (`Room`). One that moves the player for the view to follow on the same update plays before the view does (`PlaysBeforeView`); every other plays after. One that moves the player has the room test its exits again (`Room.MeetExits`), since the
+  state holds still. What must hold from the first moment, before any update is played, is done as it starts (`OnStarted`), as the room is set up for one that starts by itself; it knows its room from then on (`Room`). One that moves the player for the view to follow on the same update plays before the view does (`PlaysBeforeView`); every other plays after. On an update the room is held still a sequence does not move on; one with something that goes on all the same plays that part then (`WhileRoomHeld`), as this game's escape rooms keep their shaking's count and its draw of a random number going under the X-ray scope and a refill. One that moves the player has the room test its exits again (`Room.MeetExits`), since the
   room's own test came earlier in the update.
 - **Does not:** hold behaviour that belongs to an object in the room, or exist outside its room.
 
@@ -697,16 +871,22 @@ A scripted sequence belonging to one room. It lives beside its room's scene.
 | Type | Owns and manages | Does not |
 | --- | --- | --- |
 | `RoomExit` | Above. | Have a body or a look, or know what stands in front of it. |
-| `Liquid` | A room's body of liquid, of a `LiquidType`: its level, its rise and fall, and answering "is this point submerged". Its surface moves as an update opens, before anything acts; its pictures play on with the room's effects. Its type names the splash of something crossing its surface and the sounds of going under and of coming out, which the player leaves as their feet do. It may wait a set time before it moves once told, and may have a tide that lifts and lowers its surface. It draws itself across the view as its type says, and says whether its pictures drift. | Apply physics or damage. The player and enemies ask it and act on the answer. |
-| `RoomEffect` (base) | A room-wide condition: its look, and reporting that it is active and any ongoing damage it does. It is stepped as an update ends, after everything that may start it or tell it something. The engine provides the base, the earthquake (side to side, up and down, or corner to corner) and `OverlayEffect` (pictures tiled over the view and drifting, as the data file of its look says: which pictures in turn, how far they move each update and with which of several winds, how much they stay with the room as the view moves, whether they brighten, darken or cover what is under them, and whether they lie behind the room's terrain: fog, rain, spores, a haze; one with no look shows nothing: heat); a condition with rules of its own is the game's. `ColourEffect` is a change of colours over time: it plays the steps of its data file, each showing some colours of the room's pictures as others for a number of updates, on the room's terrain, its backdrops and the placed things it names; it shows its first step on its first update, goes back to the step its data names or stays on its last, ends once a `Condition` it is given holds (its colours taken back), and begins again at its first step on every update another holds. Whatever starts one that the scene does not place adds it to the room (`Room.AddEffect`); it takes its turns here, before the player, and so first shows on the update after it is added, as a change the cartridge plays from its list of colour animations does. A change the cartridge's enemy writes to the colours itself is not an effect: its owner shows it at once (`Room.Recolour`). | Reach into the player or enemies. |
-| `Backdrop` | What is drawn behind and in front of the room: background layers, a scrolling sky, parallax. A layer may lie at a place in the room, fill only a band of it, and drift by itself, which is how a sky's bands of cloud are made. `TurningFloor` is the backdrop that can be turned and brought nearer or farther about a point, with the visuals under it turning with it. | Affect play. |
-| `RoomTurn` | A turn the room is shown with (`Room.ShownTurn`): the player and the room's objects are drawn where turning them about a point puts them. | Change where anything is. |
-| `Camera` | The view onto the room. A room is a grid of screens, 256 pixels each way, each closed to the view, open, or open with the view aligned to its top (`ScreenScroll`). Each update, once everything has moved, the view follows the player by how far they moved and a pixel more, toward keeping them at the place in the view the room gives (`Room.PlayerInView` by the way the view leads, `ViewAboveWhileRising`, `ViewAboveOtherwise`); it is stopped by the room's edges and by closed screens, and on an update the player did not move a whole pixel it drifts clear of a closed screen by itself. Its place has a fraction of a pixel. It can be placed (`Place`), moved by a script (`MoveTo`), told where the player is to be taken to have stood (`TakePlayerToHaveStoodAtX`, `...Y`: a door's passage tells it where its scroll left her, and the player tells it whenever a change of form moves the middle of their body, so crouching, curling up, standing up and landing are not followed as moves), made to follow slowly (`TrackSlowly`), and kept at or below a height (`ViewFloor`). A room may hold the view at one place instead (`Room.ViewHeld`, `ViewHeldAt`). One per session. | Affect play. |
-| `IScrollCells` | How each screen of the room being played lets the view in: what the camera reads and what zones write. The engine's plain keeper (`RoomScrollCells`) holds the room's own screens, loaded from the room's version (`RoomVersion.Screens`), and every screen outside the room is closed. | Know why a screen changes. |
+| `Liquid` | A room's body of liquid, of a `LiquidType`: its level, its rise and fall, and answering "is this point submerged". Its first move after its room is set up only begins its motion: no stage of a rise or fall, no turn of its tide, and no watcher told (`ILiquidWatcher`). A rise or fall goes by stages (an update that only begins its wait, the wait, the move), and the liquid says whether its last update was one of a rise or fall under way (`IsAstir`); what goes with a rising liquid, as this game's quake of lava and acid, keeps the room shaking by that (`Room.SustainShake`, which keeps a shake going for at least so long without starting it over). Its surface moves as an update opens, before anything acts; its pictures play on with the room's effects. Its level, its tide and how far the tide has turned can be read, for play begun in a room under way, which plays the liquid's own motion on to where it stood. Its type names the splash of something crossing its surface and the sounds of going under and of coming out, which the player leaves as their feet do. It may wait a set time before it moves once told, and may have a tide that lifts and lowers its surface. Its level begins half a pixel down its line and keeps its part of a pixel when put at a height; a rise or fall that arrives leaves it on its line exactly. Something of the room may also set it heading for a height at a speed and after a wait of that thing's own (`Liquid.HeadFor`), as Norfair's Ridley raises the acid for his fight and drains it at his death; and still it for good (`Liquid.Still`), after which it neither moves nor turns its tide and no watcher is told, as Mother Brain's brain landing stills her acid and the number it stirred. It draws itself across the view as its type says, and says whether its pictures drift. | Apply physics or damage. The player and enemies ask it and act on the answer. |
+| `RoomEffect` (base) | A room-wide condition: its look, and reporting that it is active and any ongoing damage it does. It is stepped as an update opens, before anyone acts, so that one started or told something during an update first shows it on the next, as the cartridge's haze, overlays and colour effects do; a kind that says so (`RoomEffect.StepsAsUpdateEnds`) is stepped as the update ends instead, after everything that may start it, as the earthquake is. The engine provides the base, the earthquake (side to side, up and down, or corner to corner) and `OverlayEffect` (pictures tiled over the view and drifting, as the data file of its look says: which pictures in turn, how far they move each update and with which of several winds (read from the number the room's chance last drew, at the digits its look names, with no number drawn: what is only for show never moves the chance on), how much they stay with the room as the view moves, whether they brighten, darken or cover what is under them, and whether they lie behind the room's terrain: fog, rain, spores, a haze; one with no look shows nothing: heat); a condition with rules of its own is the game's. `ColourEffect` is a change of colours over time: it plays the steps of its data file, each showing some colours of the room's pictures as others for a number of updates, on the room's terrain, its backdrops and the placed things it names; it shows its first step on its first update, goes back to the step its data names or stays on its last, ends once a `Condition` it is given holds (its colours taken back), and begins again at its first step on every update another holds. Whatever starts one that the scene does not place adds it to the room (`Room.AddEffect`); it takes its turns here, before the player, and so first shows on the update after it is added, as a change the cartridge plays from its list of colour animations does. A change the cartridge's enemy writes to the colours itself is not an effect: its owner shows it at once (`Room.Recolour`). | Reach into the player or enemies. |
+| `Backdrop` | What is drawn behind and in front of the room: background layers, a scrolling sky, parallax. A layer may lie at a place in the room. A layer may step through pictures (`MovingFile`: a data file of the whole picture as it is shown by turns and how many updates each is shown), stepped with the room's tiles and counted as their moving pictures are, so the two keep time. `TurningFloor` is the backdrop that can be turned and brought nearer or farther about a point, with the visuals under it turning with it. | Affect play. |
+| `BandedBackdrop` | A `Backdrop` whose picture slides sideways in bands of rows, each at its own speed, as the layers of a sky do: the picture lies in the room as its scroll share says and each band is shown moved along by how far it has drifted, in whole pixels. | Its bands' drifts, from its data file. A backdrop that only drifts as one piece is a plain `Backdrop`. This game's scrolling sky is one: its rows are the room's, so it moves down the screen with the room, and it does not follow the view across. |
+| `VisualFront` | The part of an `ActorVisual`'s picture that lies in front of the things standing in a room, drawn at the depth of the tiles' own such part: a picture made from the room's blocks (a station's display, a door's cap, a gate) has that part beside it as a tile's has, and the visual makes this the first time its picture has one. Without it such a picture lay under the front part of the tiles it stands on. | Be made or placed by anything but its visual. |
+| `Enemy.InFrontOfTiles` | That an enemy's pictures lie in front of every tile of the room, as its data says ("in_front_of_tiles", written where the cartridge draws every one of its frames so): it is drawn at `RoomDepth.InFrontOfRoom`, over the player too, whatever its standing. The cartridge can show a sprite over the front tiles and still under the player; a room here draws in one order, so the tiles win, and an enemy for which standing behind the player matters more says so in its class (Ridley in Norfair). | Be said for one picture of an enemy and not another. |
+| `Standing` | Where something stands among what stands in a room, against the player: rearmost, far behind, behind (where a thing stands unless it says otherwise), just behind, in front, frontmost; and, for what is launched, hindmost and foremost, behind and in front of all of those, and topmost, in front of everything launched too. Foremost is where what is launched and left lies when nothing says otherwise: the cartridge draws the dust, the blasts, the drops and most of what its enemies launch over Samus and over every enemy, and the few it draws behind say so (the eye door's smoke, Mother Brain's death blasts, the Ceres debris). A projectile's settings name its own ("standing") and that of the effect it leaves on ending ("ending_effect_standing"), which need not be the same: this game's shots of Samus's lie just behind her and burst topmost, as her bombs lie: the cartridge draws her bombs and the blasts of her bombs and shots before all else, over what its enemies launch in front as well. This game's extractor gives each thing an enemy launches one of the last two from the cartridge's own depth for its kind, which draws nearly all of them behind Samus and behind the enemies. Each is one of the room's depths (`RoomDepth.Of`), and the player has a depth of their own between them, so which is drawn over the other does not depend on when each came into the room. An enemy's data names its own ("standing") and its class sets it where it changes in play (`Enemy.Standing`); one picture of a thing stands apart from the rest by `RoomDepth.Stand`. | Order things of one standing, which stand in the order they are in the room; say where a picture lies against the room's tiles. |
+| `RoomTurn` | A turn the room is shown with (`Room.ShownTurn`): the player, and the objects of the room the turn names, are drawn where turning them about a point puts them; what it does not name is shown where it stands. Ceres's tilting shaft names its steam and not its doors, and shows them at its picture's own tilt. | Change where anything is. |
+| `Camera` | The view onto the room. A room is a grid of screens, 256 pixels each way, each closed to the view, open, or open with the view aligned to its top (`ScreenScroll`). Each update, once everything has moved, the view follows the player by how far they moved and a pixel more, toward keeping them at the place in the view the room gives (`Room.PlayerInView` by the way the view leads, `ViewAboveWhileRising`, `ViewAboveOtherwise`; rising is the player's own word for it, `Player.IsRising`, which a rise slowed to rest or past it still is until their state turns it into a fall); it is stopped by the room's edges and by closed screens, and on an update the player did not move a whole pixel it drifts clear of a closed screen by itself. Its place has a fraction of a pixel. It can be placed (`Place`), moved by a script (`MoveTo`), told where the player is to be taken to have stood (`CapFollowAcross` and `CapFollowUpOrDown` (which hold the view to following a player by so many pixels and one more, as the grapple's line holds it to twelve where it places Samus, and her shinespark's flight to fifteen across and fourteen upward), `TakePlayerToHaveStoodAtX`, `...Y`, `ShiftWherePlayerStoodDown`, and asked where that is (`PlayerTakenToHaveStoodAt`, from which this game works out the cap of its own for a Yapping Maw's and Draygon's hold): a door's passage tells it where its scroll left her, and the player tells it whenever a change of form moves the middle of their body, so crouching, curling up, standing up and landing are not followed as moves. A form fitted as a state is entered comes once that update's movement is made, and says outright where they stood, which hides the update's way down; a change that keeps the feet where they were shifts where they stood by its own lift), made to follow slowly (`TrackSlowly`), and kept at or below a height (`ViewFloor`). A room may hold the view at one place instead (`Room.ViewHeld`, `ViewHeldAt`). One per session. | Affect play. |
+| `IScrollCells` | How each screen of the room being played lets the view in: what the camera reads and what zones write. The game supplies the keeper (`GameDefinition.CreateScrollCells`), which is given the room's own screens from the room's version (`RoomVersion.Screens`); the engine has none of its own. | Know why a screen changes. |
 | `CameraZone` | One screen of a room, by where it stands, as something that can be told how to let the view in: "close", "open" (the way the zone opens, `OpensTo`), "open_fully", "open_to_top". It may be told something as the room is set up (`ToldAtSetup`). It may stand below the room's last row, for a game that keeps such a screen's state. | Hold the screen's state, which is the room's. |
 | `ViewFloor` | A height the view's top is kept at or below while it holds; told to "release" or "hold". | Anything else. |
-| `Trigger` | A region that calls one named method when the player enters it, optionally only when a `Condition` holds. | Hold logic. |
-| `Relay` | Turning a word it is told into what the room does about it, by its rules: telling another thing a word, putting a terrain patch in place or taking one back, changing the music, shaking the room, putting a thing into the room, recording a fact. A boss that only knows it has woken tells a relay; the relay's rules open the camera zone and close the door. | Hold behaviour, or accept a word it has no rule for. |
+| `Trigger` | A region that calls one named method the first time the player enters it, optionally only when a `Condition` holds; or, where it says so (`WhileTouched`), on every update the player touches it, by a move of their body tried into it or by their own place lying in it, or, in a state that has a reach of its own, by that reach alone: a change of the view's limits is told so, and so goes on holding against another's while the player stays in it. It is the player's body that enters it, or, where it says so (`MeetsMiddle`), their own place: the escape's wall and rising acid are set off by where Samus is. | Hold logic. |
+| `Barrier`'s reactions | A barrier's data may list reactions as an enemy's does, for the hits that pass it or that it swallows; they are asked before it is worn, opened or refuses. This game's Ceres doors have them, written from the old enemy they were: shut, a shot that is not plasma is spent on one unseen and a plasma beam flies on. |
+| `Barrier`'s solid by its look | A barrier's timeline may say, step by step, how it stands in the way: "passable" or "blocking"; "solid_height:" and so many pixels from its top; "solid_ends:" and so many pixels at each end of its length, the middle letting through (its far end is a second solid collider of its scene), and "solid_whole" again. This game's door caps are solid at their two end blocks only while nearly open, where the cartridge's are. |
+| `Relay` | Turning a word it is told into what the room does about it, by its rules: putting a terrain patch in place. A door come in by tells a relay to start the treadmill it starts; the escape tells one to open the animals' passage. | Hold behaviour, or accept a word it has no rule for. |
 
 **Why, and extending it.** A room is a container that forgets. That one decision is why "remembered as" and
 "present when" exist: instead of each object managing its own persistence and each room having variants, there is
@@ -723,7 +903,15 @@ with a rule" or has become an object; if it needs its own state machine, it is a
 ### Player (base)
 
 The engine's player controller: what a metroidvania's player character is. A real class with real behaviour. Lives
-in `engine/actors/player/`.
+in `engine/actors/player/`. It is abstract: eleven things are a game's to say and have no answer here, since this
+game gives its own for every one. They are how gravity adds to a fall and where it stops (`AfterGravity`), the aim
+the input asks for (`AimFromInput`), what a hurt does beyond its damage (`OnHurt`), the state a wall leaves a
+runner in and when the player has moved as one run into a wall (`StoppedByWall`, `MovedAgainstWall`), how ongoing
+damage becomes whole points (`OngoingPointsTaken`), what a shot inherits of the player's movement
+(`ShotVelocity`), the energy a hit takes (`DamageFrom`), the state the player is in next as one gives way to
+another (`Entering`), and whether a knockback asked for renews one the player still carries with no throw
+(`RenewsKnockbackCarried`: this game's Samus out of a damage boost, whom Mother Brain's push then knocks back no more), and what turning to face out of the screen does to the player's body and place, as a station they stand in turns them (`TurnToFaceOut`: this game's front pose, lifting her as the cartridge's turn does; let go in that body she is at rest standing facing the screen, `StateAtRest`). The engine's checks play a stand-in player that gives the plainest answer to each
+(`StandInPlayer`, with the checks).
 
 - **Owns:** position and velocity, facing and aim, the state machine that says what the player is doing, the
   `Inventory`, the `Weapons`, health, hurt and invincibility, ongoing damage, colliders, and the `ActorVisual`.
@@ -736,6 +924,12 @@ in `engine/actors/player/`.
   writes: whether the player can wall jump, crouch, crawl, or jump while crawling, and each one's numbers. Crawling
   is the low form: a smaller body that fits low gaps, with its own movement on the ground and in the air, and the
   change into and out of it. A game that shows its low form as something else supplies the look, not the mechanic.
+  An enemy says its own size where it stands (`Enemy.OwnRect`) and whether no hit can land on it for the moment
+  (`Enemy.IsSafeFromHits`), for what measures itself against the enemy and not against what its pose gives of it to be
+  hit: Samus's grapple line reaches an enemy by its own size and eight pixels more each way, as the cartridge's does.
+  The crawling state says whether the low form is off the ground by what it is doing (`CrawlingState.IsAirborne`: fallen
+  off a floor, jumped or bouncing), for a game whose enemies choose by what the player is doing and not by what lies
+  under them, as Mother Brain chooses her attacks by Samus's movement (`Samus.MovesAsAirborne`).
 - **A mechanic may need equipment.** Each of those mechanics has a second setting naming the equipment that must be
   switched on for it to work, empty when it needs none. The states ask "may the player do this now", which is the
   switch and the equipment together. A game ties an item to a mechanic by naming it there, with no code.
@@ -743,8 +937,8 @@ in `engine/actors/player/`.
 | System | What the engine does | What the game supplies |
 | --- | --- | --- |
 | States | The state machine, the standard states, and the rule that a state holds its own data. | Extra states of its own. |
-| `Inventory` | Equipment owned and switched on, energy and reserves, ammunition and capacities; saving and loading. | Which equipment and ammunition kinds exist. |
-| `Weapons` | The selected weapon, charge, cooldown, cost, the limit on live projectiles, combining switched-on properties into one `Hit`, and spawning the `Projectile`. A weapon whose shots inherit the player's movement asks the player for the speed a shot leaves at (`Player.ShotVelocity`): the engine's player adds their speed across to a shot fired the way they move, and Samus gives the cartridge's rule, kept in `game/compatibility/` (`ShotInheritance`: the whole pixels of her last move the shot's way, the part of a pixel of the record before it, a quarter for a shot upward), fed by each move of her body (`Player.OnBodyMoved`). The limit is a pool of places (a projectile a game launches for the player by itself can be had to hold one, `Weapons.HoldPlace`, and a pool's size asked, `PlacesIn`: a shinespark's echoes, let go, each take one of her shots' places): weapons that name the same pool share its places (this game's beams, missiles and super missiles share five), one firing takes the places its weapon says (a beam one however many projectiles show it, a super missile two) or one for each projectile, and a place is given up only once the projectile has ended and what it left on ending, its effect or its burst, is gone too. A weapon that charges fires a plain shot on the first update its attack is held and counts the hold from there; let go, it fires charged, or plain where its data says a part charge fires. One that does not charge fires on a press, and while held where its data gives a wait for that. A variant may have its own sounds and waits, and may say the weapon does not charge while it applies. | Each weapon and each property. |
+| `Inventory` | Equipment owned and switched on, and equipment lent (switched on and not owned: `Inventory.Lend`, which a save does not keep), energy and reserves, ammunition and capacities, and a count run below nought as the cartridge's signed words run (`Inventory.TakeOneRunningBelowZero`), which still has some to spend and is saved and loaded as it is; saving and loading. | Which equipment and ammunition kinds exist. |
+| `Weapons` | The selected weapon, charge, cooldown, cost, the limit on live projectiles, combining switched-on properties into one `Hit`, and spawning the `Projectile`. A weapon may list pools the wait between shots holds it back only with something out of (`unwaited_with_none_out`): this game's first bomb is laid whatever wait a beam's shot left. A weapon that fires on a press and says so in its data (`press_carries_over`) takes a press seen on the update before as well (`Player.InputBefore`, which the room gives on each of its updates and a door on each of its waits and fades), so one made an update before the weapon could fire, or on the last update of a door, still fires it; a weapon that fires while held besides (`held_cooldown`) fires only while held, and a press of this update or the one before leaves the plain wait after its shot where the hold alone leaves the longer. A projectile of the player's that is no weapon's shot may become one where it is (`Weapons.Become`: the weapon's shot for equipment that is named, not what the player has on, in the places the projectile held), as this game's shinespark echo and a special attack's light become an ordinary beam shot when a gold ninja turns them away. A weapon whose shots inherit the player's movement asks the player for the speed a shot leaves at (`Player.ShotVelocity`), which is the game's rule to give: Samus gives the cartridge's, kept in `game/compatibility/` (`ShotInheritance`: the whole pixels of her last move the shot's way, the part of a pixel of the record before it, a quarter for a shot upward), fed by each move of her body (`Player.OnBodyMoved`). The limit is a pool of places (a projectile a game launches for the player by itself can be had to hold one, `Weapons.HoldPlace`, and a pool's size asked, `PlacesIn`: a shinespark's echoes, let go, each take one of her shots' places): weapons that name the same pool share its places (this game's beams, missiles and super missiles share five), and a weapon may besides give a limit of its own firings out (`most_out`: this game's power bomb takes one of its bombs' five places, and only one of it may be out), one firing takes the places its weapon says (a beam one however many projectiles show it, a super missile two) or one for each projectile, and a place is given up only once the projectile has ended and what it left on ending, its effect or its burst, is gone too. The wait before the next shot can be made at least so long by whatever has hold of the player (`WaitAtLeast`), or set outright, shorter or longer, by something that takes the weapons over for a while (`SetWait`: this game's special attacks, whose lights each set it while they live). A weapon that charges fires a plain shot on the first update its attack is held and counts the hold from there; let go, it fires charged, or plain where its data says a part charge fires. One that does not charge fires on a press, and while held where its data gives a wait for that. A variant may have its own sounds and waits, and may say the weapon does not charge while it applies. A state may refuse the shot while the weapons still run (`PlayerState.LaunchesShots`): the charge counts and the wait counts down, and only the shot is refused, at no cost, as this game's hold by Draygon refuses it while Samus struggles, so that an attack pressed then and let go fires the plain shot the press could not. | Each weapon and each property. A charge being built is the player's and not the selection's: it stands through a change of weapon and while a weapon that does not charge, or one that cannot be used, is selected, and ends only when it is let go or dropped (`DropCharge`). |
 | Abilities | Equipment changing what a state does, and an ability with its own lifetime running as a child of the player. | Each ability. |
 | Body powers | Below. | Each power. |
 | Ongoing damage | Below. | Which equipment cancels which source. |
@@ -756,43 +950,54 @@ in `engine/actors/player/`.
   what the blocks they are in do to them, the room's ongoing damage); and only then does a change take effect, by
   this rank: the state's own end (`Ended`, a turn done); something that interrupts the player (`Player.Interrupt`:
   a knockback, and whatever else a game throws them with), which stays waiting when the state's end comes first;
-  what the movement itself met (a landing, a floor walked off); what the input asked for; and last, when the input
+  what the movement itself met (a landing, a floor walked off, or a ceiling met in the air, which leaves them in the state they are in; a landing an interruption outranks is not taken, and the player's speed across is not brought to rest by it: `Player.LeaveLandingUntaken`); what the input asked for; and last, when the input
   asked for nothing, what the state does unasked (`Unasked`). The state entered sets itself up as the update ends
   and first moves on the next, so a jump asked for while running still runs that update and rises on the next. A
   game's player asks for states of its own through `ChooseState`, ahead of the state's own asking. `ChangeState`
   is for whatever takes the player over at once (a hold, a script, a station) and drops an interruption that was
-  waiting. A state names the form it is entered in (`PlayerState.EntersIn`), and the form is fitted before anything of the state is entered (`Player.FitForm`): fitted, the player is put where the fitting leaves them and the state is entered; not fitted, they stay in the state they were in and nothing of the new one happens; and where the fitting answers with another form (a game's own fitting may: a body with no room to stand is put in a crouch) they are in the state that goes with that form instead (`Player.StateFor`). The state machine asks its owner what it makes of each state before leaving the current one (`StateMachine`'s `admits`). A form changed in the midst of a state is asked for by `TrySetForm`, which says whether it was taken and takes no other form in its place. The engine's own fitting takes the first place the form fits, with the feet where they are on the ground, and about the middle, then the feet, then the head in the air. A change of form moves the middle of the body at once, but the body and the hurtbox keep the shape they had until the player's next update begins, so whatever meets the player in between (the room's exits, the enemies' shots, pickups, objects) meets the body they had. The player keeps the state they last moved as (`MovedAs`), for whoever must know what they were doing
+  waiting. The places of a pool of the player's shots are numbered from nought and what is fired takes the lowest free, so a game can ask where what holds a place stands (`Weapons.StandsIn`), as this game's Metroids are pushed from the first. A place is held until its shot has ended and what the shot left is gone, as a burst against a wall holds it; of the places a firing takes together, what is left holds only as many as its weapon says (`places_left_held`), the lowest, as a super missile's explosion holds the missile's own place and its unseen link's comes free as it ends; what a shot leaves when an enemy's answer ended it (`Projectile.EndedOnEnemy`) holds nothing, and the place is free as the shot goes. A hold may keep what the player was doing (`Player.HoldAsTheyAre`): the state is covered, neither left nor played (`StateMachine.Cover`, `Uncover`), and letting go has them go on in it with the speed they had, as this game's Yapping Maw lets Samus go. Left and right held together are no direction of their own: the player's intent reads them as the state they are in reads them (`PlayerState.ReadsBothAcross`: the way ahead running, crouched, turning and in a spin; the way behind standing, in a jump and falling upright; in the low form rightward on the ground and, in the air, the way ahead for one that cannot jump, neither through a jump of its own and the way behind as it falls for one that can; neither where a state does not say). A state names the form it is entered in (`PlayerState.EntersIn`), and the form is fitted before anything of the state is entered (`Player.FitForm`): fitted, the player is put where the fitting leaves them and the state is entered; not fitted, they stay in the state they were in and nothing of the new one happens; and where the fitting answers with another form (a game's own fitting may: a body with no room to stand is put in a crouch) they are in the state that goes with that form instead (`Player.StateFor`). The state machine asks its owner what it makes of each state before leaving the current one (`StateMachine`'s `admits`). A form changed in the midst of a state is asked for by `TrySetForm`, which says whether it was taken and takes no other form in its place. The engine's own fitting takes the first place the form fits, with the feet where they are on the ground, and about the middle, then the feet, then the head in the air. A change of form moves the middle of the body at once, but the body and the hurtbox keep the shape they had until the player's next update begins, so whatever meets the player in between (the room's exits, the enemies' shots, pickups, objects) meets the body they had. The player keeps the state they last moved as (`MovedAs`), for whoever must know what they were doing
   through the latest movement whatever they have become since. A state says whether the player is in another's hands in it (`InAnothersHands`: held, at a station or dying, and not a knockback or any move of their own), which whatever runs only while the player plays reads. A state says what of the player the room's triggers are tried against (`TriggerReach`: their body, unless it says otherwise, or nothing). A state may say the player meets no exit by
-  overlapping it (`MeetsExits`); whoever moves the player then takes them through one (`Room.EnterExit`).
+  overlapping it (`MeetsExits`); whoever moves the player then takes them through one (`Room.EnterExit`). A held
+  player meets none: carried over an exit they stay in the room with what holds them, which alone lets them go.
 - **The update has two parts, with the enemies between them.** In the first (`BeginUpdate`) weapons fire, from the
   state, the place and the aim the last update left the player in, and then the input is asked. The room steps the
   player's own shots, then the enemies. In the second (`FinishUpdate`) the player moves, the change takes effect,
   and active body powers are delivered. So an enemy acts on where the player stood before this update's movement,
   a touch it lands interrupts the player on this same update, and a state an enemy puts the player into moves them
   on this update, having been asked nothing. A game says which body powers are at work as the second part begins
-  (`BeforeMoving`), so they hold for whatever touches the player until then.
+  (`BeforeMoving`) and as that update's movement goes, so they hold for whatever touches the player until then;
+  one that belongs to the dash it says as a state steps the dash (`OnDashStepped`), so that movement which steps
+  none, a change of posture or a knockback, leaves the body no attack.
 - **Speed across.** A state that steers keeps the player's own speed across as a size, carried the way they
   travel, with one of three conditions (`Steering`): *steered* (it gains by the state's move values, and the top
   speed replaces a speed that reads as past it); *unsteered* (nothing drives it: on the ground it slows to rest and
   is steered again, in the air it carries on as if steered); *reversing* (the player has turned and still moves the
   old way, against the way they now face, slowing to rest, then steered). A speed slowed exactly to rest keeps its
   condition one update more. `Player.Steer` and `SteerInAir` are the two rules; how a speed is read against its top
-  and a dash against its cap is the game's to say (`ISpeedReadings`, from the `GameDefinition`; the engine's own is
-  a plain comparison). A dash is a second speed on top, carried the same way, kept through the air while the player
+  and a dash against its cap is the game's to say (`ISpeedReadings`, from the `GameDefinition`; the engine has no
+  reading of its own), and so is whether a speed up or down reaches so many whole pixels, which the ball's rebound
+  asks of the speed it came down at (`Player.LandedAtLeast`) and a game may ask of the speed now
+  (`MovesUpOrDownAtLeast`). A dash is a second speed on top, carried the same way, kept through the air while the player
   has momentum; `FoldDash` adds it into the player's own speed and leaves none. Meeting a wall brings all of it to
   rest. States that throw the player about (a knockback, a push, a script) set `Velocity` outright.
 - **Standing** keeps no speed: each update a dash's speed alone still carries the player, and then everything across
-  is at rest. **Running** builds the dash while its action is held. A runner whose input asks for nothing still moves
-  that update at full speed; then, if they had speed, they stay running, the dash is folded into their speed, their
+  is at rest. A game may leave the player a dash's speed outright (`Player.BeGivenDash`), as this game does when
+  Samus is taken out of a shinespark that has not crashed: she stands, or is let go, with the spark's speed across
+  still to carry her one move. **Running** builds the dash while its action is held. A runner whose input asks for nothing still moves
+  that update at full speed; then, if they had speed, they stay running, aiming as they aimed, the dash is folded into their speed, their
   momentum ends, and they slow, unsteered, each update, even if steered again, until past rest; they then gain one
-  step and stand. A runner who lets the direction go but still aims stands at once. A runner stopped by a wall
+  step and stand. Whether the update's movement left the player with momentum is kept apart from what their input
+  then does to it (`Player.MovedWithMomentum`, beside `MovedAs`), for what a game times by the movement: this game's
+  run times and counts its stride by it, as the cartridge animates Samus before it answers her input. A runner who lets the direction go but still aims stands at once. A runner stopped by a wall
   stands. **Turning** on the ground faces the new way from its first update and reverses by the turn's own move
   values for as long as the turn lasts, ending the player's momentum on each of its updates; it ends standing, or in
   whatever state it was given to lead to (`TurningState(then)`), and its end gives way to a jump asked for on its
   last update. Letting the new direction go during a turn makes the
   player steered for the rest of it. With no turn time set the player turns at once and runs on, reversing.
 - As a change the input asked for (or the state's unasked carrying on) is about to take effect, the game's player
-  is told (`Entering`) and may do something of its own or name another state. A state the input asked to carry on
+  is told (`Entering`) and may do something of its own or name another state. Of every change of state, however it
+  comes about (asked for, met by the movement, or an interruption), the game's player is told as the state is
+  admitted, before the one is left and the other entered (`Leaving`). A state the input asked to carry on
   is told so (`CarriedOn`), which is where a change within a state takes effect.
 - **Up and down.** A rise is a rise until something ends it (`Player.IsRising`): gravity slowing it to rest, or past
   rest, does not. The state the player is in turns it into a fall from rest on the update after it has passed rest
@@ -806,51 +1011,96 @@ in `engine/actors/player/`.
   down as it wears a rise away, with no fastest fall and no top to be turned at; a jump is not cut short; a turn in
   the air and a change of posture press them down as they do on the ground, gravity left out; the low form is
   taken as on the ground, and falls from rest on its first move. They are adrift until they land or something
-  gives them a rise, a fall or a speed up or down of its own.
+  gives them a rise, a fall or a speed up or down of its own. A player falling from rest is on the way down
+  (`Player.IsFalling`) until they land, are pressed onto the ground, drift or rise, as the cartridge's vertical
+  direction says: sand pulls them as one who moves, and its surface does not hold them as it holds one standing
+  still.
 - **In the air.** A jump keeps the jump's own move values from its start until the player lands: `JumpingState` is
   the whole jump, and `FallingState` is for walking off a floor and for being let go in the air. A jump from the
-  ground may first gather itself for `jump_start_updates`, moving nothing of the player's own. Both steer by the air
+  ground may first gather itself for as long as `jump_start_pictures` last, moving nothing of the player's own. Both steer by the air
   rule (`SteerAndMoveInAir`): steered with neither direction held, the player stops across at once and does not move
   across that update; unsteered or reversing they carry on. A player taking up a new stance in the air (`AirStance`:
   their aim, and aiming level in a jump whether they steer the way they face or hold the attack, `AirArm`; a stance
   with the arm held out keeps itself until some other stance than the arm at rest is asked for) has their
   steering set afresh: unsteered while a dash still carries them, else steered. A jump holds a stance from its
   start: one from the ground starts in the stance of the aim the player has as it begins, their arm at rest, and
-  holds it while it gathers, the input asked nothing; as the gathering ends the game's player is told
-  (`JumpGathered`) and may name another state, which takes effect as a state's own end does. A jump that carries on
+  holds it while it gathers, the input asked nothing but on the updates of a gathering before its last
+  (`GatheringListens`; only where it lasts more than one, as in a liquid), when the jump held with the way behind
+  turns the player and the jump with an aim or the way ahead, or the attack, ends it; a jump aimed straight down keeps that aim with the jump alone held; as the gathering ends the game's player is told
+  (`JumpGathered`) and may name another state, which takes effect as a state's own end does; the stance the jump is
+  then taking up (`StanceAsked`) is the one it gathered in, or the one that was held for where what is held ended it. A jump that carries on
   from something else starts in the stance it is given (`JumpingState(AirStance)`), or failing that the one the
-  input asks for as it begins. A change of stance within a jump takes effect only when the body can take the form
+  input asks for as it begins, and sets the player's steering afresh unless it is made to keep the steering the
+  player has (`keepsSteering`): for a jump that only takes over the moving of a player already shown jumping,
+  whose speed across was being carried. A change of stance within a jump takes effect only when the body can take the form
   of the new one, and the jump says so for that update (`TookUpStance`), which the game's player can read as it is
-  told (`Entering`). An update with nothing at all held makes a jumper who has speed unsteered
-  (the dash is folded into their speed and their momentum ends) and takes a faller's dash and momentum. It also has a
-  jump that aims up, or diagonally either way, let its aim go for the stance of steering the way the player faces,
-  so that the same aim asked again is a stance taken up anew. Steering
+  told (`Entering`). An update with nothing at all held, or with the jump alone held by a jumper whose arm is held
+  out, makes a jumper who still has speed unsteered
+  (the dash is folded into their speed and their momentum ends) and takes a faller's dash and momentum. A jumper who
+  had no speed as the update began, before it moved them, whose jump aims up or diagonally either way, lets that aim
+  go for the stance of steering the way the player faces, so that the same aim asked again is a stance taken up anew;
+  one who had speed then keeps the stance it has, even where the update's move brought that speed to rest, as the
+  cartridge asks for the speed as it looks up the pose the input chooses. Steering
   against the way they face turns them in the air (`AirTurningState`): they face the new way at once and reverse by
   the turn's move values for as long as a turn lasts, ending their momentum each update; the turn cannot land, is
   not cut short, keeps its upward speed against a ceiling, and gives way to the jump or the fall it came from, a
   jump aiming level then being in the stance of steering the way they now face, and a turn made aiming diagonally
-  down coming out aiming straight down. A landing ends standing whatever is held.
-- **Postures.** Crouching down, standing up, taking the low form and leaving it each take the updates the game
-  gives them (`crouch_updates`, `stand_updates`, `crawl_enter_updates`, `crawl_leave_updates`; none is at once). For
-  that long the player is in `ChangingPostureState`: the body has its new form from the first update, the input is
-  not asked, they cannot attack, and they move across only as far as a dash carries them, their own speed kept; a
-  change into or out of the low form made in the air goes on rising and falling. The low form is taken as from a
-  crouch wherever the player is: the body shrinks about its middle and the middle drops by as much as a crouch is
-  taller, or as far as there is room. Leaving it leads to a crouch even in the air, which then walks off into a fall
+  down coming out aiming straight down. A turn in the air is made aiming as the player aimed before it: the jump
+  and the fall test the turn before they read the aim from what is held. A fall with the arm held out level, or
+  aiming straight down, reads up and down before the way behind (`PlayerState.PassesOverBehind`, which
+  `Player.Intent` asks): with either held the player aims straight up or down and does not turn. A landing ends
+  standing whatever is held.
+- **Postures.** Crouching down, standing up, taking the low form and leaving it each last as long as the pictures the game
+  gives them (`crouch_pictures`, `stand_pictures`, `crawl_enter_pictures`, `crawl_leave_pictures`; none is at once). For
+  that long the player is in `ChangingPostureState`: they have the new form from the first update (a smaller form's body at once, a taller one's from their next update, as the cartridge sets a crouch's and a morph's size at once and a stand's a frame later; the drop into the low form is tried with the low body), the input is
+  not asked, and they move across only as far as a dash carries them, their own speed kept. Through a change between
+  crouching and standing they can attack, aiming as they did when it began (this game's Samus fires from heights of
+  the change's own, `changing_to_crouch` and `changing_to_stand` in her shot heights); through one into or out of the
+  low form they cannot. A stand asked of a crouch with no room to stand is refused and the player stays as they
+  are: it was asked, so nothing else is that update, and their momentum is not ended. A
+  change into or out of the low form made in the air goes on rising and falling; a fall of its that ground stops
+  leaves the player at rest up and down, neither rising nor about to fall, so that the state the change leads to
+  takes them as on the ground, as the low form does one adrift, where a slope leaves no ground to be found a
+  pixel under them. A smaller form is taken as the body shrinks about its middle and the middle drops by as much
+  as the body it shrinks from is taller, or as far as there is room, so feet the update's press left in sloped ground
+  come up to its surface; the low form is taken so as from a crouch wherever the player is. How the room is felt for
+  is the game's player's (`Player.DropIntoSmallerForm`), and this game's Samus feels for it in two goes, as for any
+  change of her body of half a block or more. Leaving it leads to a crouch even in the air, which then walks off into a fall
   from rest. **Crouching** keeps no speed across: a dash still carries the player for the update and is then spent,
   while their momentum lasts until an update whose input asks nothing of the crouch. A press of the direction
   behind turns them round crouched (`TurningState`, crouched, which ends in a crouch and listens only for whether
-  anything is held); the direction ahead held stands them at once, with no change between. A fall entered by
+  anything is held), aiming as they aimed before it; the direction ahead held stands them at once, with no change
+  between. A crouched turn made aiming anywhere but level moves up and down as a turn in the air does
+  (`AirTurningState.MoveDown`): gravity builds on the speed down, and the ground stops the move but keeps the speed,
+  so this game's Samus falls by it as she next leaves the ground, as the cartridge's aimed crouched turn (its jumping
+  turn's movement) leaves her. A fall entered by
   walking off a floor starts from rest unless the player is rising.
 - **The low form** rolls on the ground while a direction is held, by the ground rule, turning by reversal; let go,
   it loses everything across after that update's move and sits still. Rolled off a floor it falls from rest. In the
   air, steered with no direction held it loses everything across; where it cannot jump it otherwise keeps falling
-  unsteered once an update has asked nothing of it. Coming down at `crawl_bounce_fall_speed` or faster it bounces
+  unsteered once an update has asked nothing of it. A state that carries it in the ground's pose has it come to rest
+  across for an update that asked nothing once that state has moved it (`CrawlingState.ComeToRestAcross`), as this
+  game's bomb jump does a ball thrown from the ground. Coming down at `crawl_bounce_fall_speed` or faster it bounces
   at `crawl_bounce_speed`, and on its next landing once more at `crawl_second_bounce_speed`, and is on the ground
-  at the landing after; slower, it is on the ground at once, at rest across. Where it can jump, the jump is a rise
+  at the landing after; slower, it is on the ground at once, at rest across (a rest that, like any landing's, is
+  not taken where a knockback takes the landing's place on the same update). Where it can jump, the jump is a rise
   cut short like any jump and steered by its own move values (`crawling_jumping`) for the whole jump, and landing
   with the jump held jumps again at once. Up leaves the low form, and so does the jump for a player who cannot jump
-  in it.
+  in it. A game may take a low form that is in the air to be on the ground (`CrawlingState.TakeAsOnGround`): until
+  it lands or jumps it rolls across by the ground's rule, may jump as from the ground, and goes on under gravity as
+  it was, as this game's ball does when the spring ball is switched on or off in a pause; its first move that is
+  not up and meets nothing leaves it falling from rest, in the air as any low form. A game that threw the
+  player off the ground in the low form and kept them in its ground's pose can have them enter it again as they
+  left it (`CrawlingState.ComeBackOffGround`): on the ground whatever speed they have, with the one move a throw
+  off the ground leaves, as this game's ball does where a ceiling ends a bomb's throw. One let go while still rising
+  enters it taken as on the ground (`CrawlingState.ComeBackRising`), as this game's ball does where its input ends
+  a bomb's throw. One a game carried through
+  the air can be entered in the air whatever lies under the player (`new CrawlingState(inAir: true)`), and falls
+  from rest though the ground is within a pixel. The crawling state says
+  whether what its input last asked of it changes how it goes (`CrawlingState.AskedAChange`: a turn, a jump of
+  its own, or a roll begun from rest as on the ground), for a game that carries the low form along and gives it
+  up as its input changes it: this game's bomb jump asks the ball it threw, once the ball's input is read again,
+  and ends as the ball is asked for another pose, with no move on that update.
 - **On the ground.** The player's body meets terrain in one way everywhere (`Player.BodyMoves`): sloped ground
   that holds things up by their middle holds only its middle column, and is no wall to it. A move across climbs
   such ground by up to `climb_per_pixel` for each pixel. A player with no
@@ -861,36 +1111,132 @@ in `engine/actors/player/`.
   already that far down, and fall from rest.
 - **In a liquid.** The player is in a liquid when the pixel row tested (their feet's, or their head's) lies below
   its surface line, not on it (`Player.IsUnder`). Their medium is found afresh each update, before they move. A
-  medium may give its own lengths for the timed changes (`"updates"`, by the name of the value that gives the length
-  elsewhere: a turn, a change of posture, a jump's gathering), which a state reads as the change begins
-  (`Player.InMedium`).
+  timed change (a turn, a change of posture, a jump's gathering, a landing's settling) is counted picture by picture
+  (`PictureCount`): the game gives how many updates each of its pictures is held, and each is held as much longer
+  as the player's pictures are held as that picture begins (`Player.PictureHold`): by the medium they are then in
+  (`"picture_hold"`), or out of any that holds them, by what clings to them; the first picture of a change of
+  posture by the medium at the lowest row of the form it takes, reckoned from the player's middle where it is as the
+  change begins (`Player.MediumBelow`). A change the player is in as they
+  enter or leave a liquid so goes on from its next picture by where they then are. This game's Samus, with her feet
+  under a liquid that does not hinder her, holds a picture that follows another no longer at all
+  (`Samus.PictureHold`), and her stride's pictures are held by the same rule.
 - A player aiming straight down in a jump or a fall takes the form `aiming_down` where the game gives one, a
-  smaller body, and the form of the jump or the fall again when they aim elsewhere and it fits.
+  smaller body, and the form of the jump or the fall again when they aim elsewhere and it fits. Aiming so, the down
+  direction pressed afresh takes the low form in the air where they may take it (`Player.TakeLowForm`), before
+  anything else the input asks, as the cartridge's aimed-down jump and fall morph.
 - **A jump held a little early.** Where the game sets `jump_buffer_updates`, a jump that has been held for fewer
   updates than that as the player lands on their feet, or as a turn on the ground ends, counts as pressed afresh on
   the next update (`Player.JumpPressed`, which every state asks instead of the input). A jump pressed on the very
-  update of the landing is not counted. A player who has stood since landing for as long as a landing takes to
-  settle (`landing_updates`) is given the same chance once more. How long a landing takes to settle may differ by
-  the state it ends, which the game's player says (`SettlingUpdatesAfter`, asked by `AirStance.FallAndLand`).
-- A wall jump of the plain kind leaves the wall at a set speed, facing away, with steering locked for a moment, and
-  then carries on as a jump. One of the steered kind (`wall_jump_steered`) leaves it with the player's own speed
-  across at rest (a dash and momentum kept) and the way they face unchanged, gains speed by the wall jump's own move
-  values whether or not a direction is held, and lasts for as long as the jump is held; let go, it carries on as a
-  jump.
+  update of the landing is not counted. A mode that passes updates the player does not play tells them what is
+  held on each (`Player.NoteHeld`, as this game's pause screen does): the jump goes on counting from where it
+  stood. One that shows the player without playing them counts what is held on each such update
+  (`Player.CountHeldWhileShown`, as this game's door does on its waits and its fades, where the cartridge draws
+  her): the jump's hold goes on being counted as on an update of play, and what of the game's player goes on as
+  they are drawn goes on then too (`Player.WhileShownUnplayed`), as this game's Samus's breath bubble's wait counts
+  down, the cartridge's drawing pass counting it. A player who has stood since landing for as long as a landing takes to
+  settle (`landing_pictures`) is given the same chance once more. How long a landing takes to settle may differ by
+  the state it ends, which the game's player says (`SettlingPicturesAfter`, asked by `AirStance.FallAndLand`).
+- A wall jump leaves the wall with the player's own speed across at rest (a dash and momentum kept) and the way
+  they face unchanged, gains speed by the wall jump's own move values whether or not a direction is held, and lasts
+  for as long as the jump is held; let go, it carries on as a jump. The engine does not find the wall: the game's
+  player says when one is within reach (`wall_jump_reach`) and enters the state, as this game's spin does.
 - **A knockback** interrupts: it takes the player when they have next moved. It throws them away from the hit,
-  facing as they were, for as long as the player's knockbacks do unless whoever knocks them back says how long. It
-  does not start from rest: whatever speed across they had goes on changing by the usual ground rule with the
-  knockback's own move values and carries them the way they are thrown, a dash still on top; each update they are
-  made steered again and their momentum ends. It rises by the medium's knockback speed under gravity with no turn
-  at its top, unless the player was holding the way they face as it began, which keeps it low: they are pressed
-  down by as far as they move across and a pixel more each update instead. A floor or ceiling stops the speed
-  across and the rise, not the knockback. When its time is up they fall from rest, and whatever the input asked
-  that update is dropped; an upright player is then set down for one update (pressed down once more) and stands if
-  that met ground or falls from rest. The low form is thrown in its own form by its own move values, always
-  upward, and goes straight back to its own movement. Some states hold an interruption off (`HoldsOffInterruptions`:
-  the turns and the changes of posture); it waits, and a knockback that waited is shorter by as long as it waited
-  (`StillInterrupts`).
+  facing as they were, for as long as the player's knockbacks do unless whoever knocks them back says how long.
+  The side a hit comes from is where it is, when it says (`Hit.At`, a shot's own place, compared with the player's
+  in whole pixels, the player thrown right when level with it); else behind the way it was travelling
+  (`Hit.Direction`, which an enemy's touch sets by where the two stand in whole pixels).
+  The throw is a thing of its own (`Throw`, `Player.Thrown`), not a state: while it lasts it moves the player in
+  place of the state they are in (`PlayerState.Step`), and that state goes on otherwise. It does not start from
+  rest: whatever speed across they had goes on changing by the usual ground rule with the throw's own move values
+  and carries them the way they are thrown, a dash still on top and that way too, even with their own speed at
+  rest (`Player.MoveAcrossAt`). It rises by the medium's knockback speed under
+  gravity with no turn at its top, unless it is kept low: they are pressed down by as far as they move across and
+  a pixel more each update instead. A floor or ceiling stops the speed across and the rise, not the throw, and
+  leaves the player adrift for what is left of it (`Player.Drift`), drawn down with no fastest fall. When
+  its time is up they fall from rest, and whatever the input asked that update is dropped; for the rest of that
+  update the player says so (`Player.ThrowRanOut`). A knockback that arrives
+  while a throw is under way does not begin again (`Player.Admit`, `Throw.Renew`): the throw takes the new one's way
+  and its time from the start and goes on as it was, with no new rise, the player in the state they are in. One asked for outright (`Player.KnockBack(from, updates)`) renews the throw at once, whatever the player is doing, where one that comes with a hit waits as any interruption does; its time is counted from after the player's next movement, as a fresh one's is, so the renewed throw is given an update more for that movement: this game's Mother Brain's push renews it so on every touch, and leads the view backward through the same updates, as the cartridge's does.
+  - *An upright player* is put in `KnockedBackState` for it, out of their control. The state is entered in the
+    upright form, fitted as any taller form is: where that does not fit they are not knocked back, are put in
+    whatever form the fitting answers with, and the knockback goes on waiting for as long as it would have lasted,
+    beginning the shorter for its wait on the first update the form fits. Each update they are made
+    steered again and their momentum ends; the throw is low if they were holding the way they face as it began;
+    and after it they are set down for one update (pressed down once more) and stand if that met ground, or left
+    their feet in something that holds them up as a fall's landing does, or fall from rest. Leaving that state
+    ends the throw.
+  - *The low form* is thrown as it is, in its own state (`Player.Admit`), always upward, by its own move values:
+    it goes on being asked its input, so it turns, rolls on, jumps where it can and may leave the low form, and
+    the throw goes on carrying whatever it becomes, by the move values that state names for a throw where it names
+    any (`PlayerState.MovesWhenThrown`: a change of posture, by `changing_posture`, and every state that steers
+    by one set of move values, by that set, so that one who stands still gains nothing across) and otherwise by
+    those the throw began with, as the knocked-back state and the low form are. A state told it is thrown notes it (`PlayerState.OnThrown`):
+    the low form forgets its bounces as the throw ends and not before, so one left in the middle of a throw is
+    still left in the middle of its bounce; and one that lasts a time of its own goes on
+    counting it (`PlayerState.WhileThrown`: a change of posture, and a jump's gathering, at whose end the game's
+    player is told as at any other). The state is told as the throw runs out and leaves the player falling from rest
+    in it (`PlayerState.OnThrowOver`): a change of posture that falls in the air goes on in the air from then, as this
+    game's Samus, knocked back in the ball and unmorphing, is moved by gravity through the rest of her unmorph as the
+    cartridge's knockback's end leaves her.
+  - A game's player is told as a throw begins (`Player.OnThrown`). Being put into a state from outside
+    (`ChangeState`) ends a throw.
+
+  Some states hold an interruption off (`HoldsOffInterruptions`:
+  the turns, the changes of posture, a jump's gathering, and standing on the update a landing's settling ends of itself); it waits, and a knockback that waited is shorter by as long as it waited
+  (`StillInterrupts`). An interruption has waited an update for each update that begins with it waiting
+  (`Player.BeginUpdate`): so has one asked for only once the player had moved on an update, as by a shot that hits
+  them after their movement, which is taken on the next and is an update shorter than one a touch gave them
+  before they moved. A knockback does not happen at all when the input asks for a state that holds time still from
+  the moment it is asked, as this game's X-ray scope does: the cartridge starts none while time stands still.
+- A state names the form it is entered in (`PlayerState.EntersIn`), and the player fits it first (`FitForm`):
+  where it does not fit the state is not entered. A wall jump is one of them, and is not begun at all where its
+  body has no room (the game asks what the fitting would answer, `Player.FormAnsweredFor`, a question that meets nothing: a block that hits whoever meets it, as a spike does, hits a body fitted against it only as a state's form is really taken, and of a state entered as an update ends the knockback then waits for the player's next move): the player goes on as
+  they were, with no sound of a launch; and where this game's fitting answers with the crouch, blocked above and
+  below, she is put in the crouch, with no launch.
+  A taller form that has no room leaves a crouching player in the plain crouch, their aim level for the update:
+  whether the input asked for it (`CrouchingState.Asked`) or a state from outside did (`Player.Admit`).
+  A state's movement may go on moving the player once they have begun to die (`PlayerState.MovesOnWhileDying`): the
+  state is kept beneath the dying one, not left, and its move alone is played until it would hand over to another
+  state or the game playing the death ends it (`DyingState.EndMovement`). This game's shinespark and grapple swing go
+  on so through her death's last pass of play, as a knockback's throw does.
+  A state may move the player in the first part of the update, before the enemies act, in place of the second
+  (`PlayerState.MovesBeforeEnemies`): this game's grapple swing and its held poses do, and her grapple's line is
+  played there too, before her weapons fire, as the cartridge plays the grapple's whole step in her input's part of
+  the update, so that the enemies meet her where the swing has put her.
+  A state may give way to what the input asks before the update's movement (`PlayerState.GivesWayBeforeMoving`):
+  the player is then in the state asked for from the first part of the update, before the enemies act, and moves
+  as it. This game's flight off a grapple line let go gives way so to a jump her input asks for. A state asked for
+  may instead take the player as they stand (`PlayerState.TakesPlayerUnmoved`): the state they are in does not move
+  them on that update, and the state asked for is entered as the update ends. This game's X-ray scope does, as it
+  stops everything else from the update it is asked for on.
+  A state asked for from outside whose form does not fit may go on waiting to interrupt
+  (`PlayerState.WaitsWhenItDoesNotFit`), tried again each update until it is entered or says it interrupts no longer:
+  this game's upright bomb jump does, as the cartridge keeps a bomb's request until her pose handling takes it or
+  turns it down.
+  A state about to interrupt is told what that update's input asked of the state the player moved as
+  (`PlayerState.StillInterrupts`), and may give way to it: this game's upright bomb jump is given up for good on
+  an update whose input asks her for another pose (`Samus.AsksAnotherPose`: another state, another aim, or a
+  taller form a crouch had no room for, `CrouchingState.RefusedTaller`), and what the input asked is done, as the
+  cartridge drops a bomb's request when her input names a pose she is not in.
+  A form may also be taken outright in the midst of a state, or just before a state whose form it is
+  (`Player.TakeFormOutright`), the middle kept or the feet: this game's Draygon lets Samus go standing where she is,
+  and her shinespark's crash ends with her stood by her feet, each with no room felt for, as the cartridge sets those
+  poses.
+  A state may ask for its form unfitted (`FormAsked.Unfitted`):
+  the body changes about its middle where it is, into whatever is there, as this game's crystal flash stands
+  her up out of the ball.
 - The effect left at the player's feet on landing may come from their data.
+- The game's player is told as a shot of theirs ends where it is (`Player.OnShotEnded`: stopped by terrain, spent on
+  what it struck, or run out): this game's Samus has a missile's or a super missile's explosion cut a longer wait
+  between her shots to twenty updates (`Weapons.WaitAtMost`), as the cartridge's missile does.
+- The game's player is told as a shot of theirs is launched (`Player.OnFired`), with the projectiles launched,
+  which hold their numbered places by then (`Weapons.PlaceOf`): this game's Samus holds her own bombs off her for a
+  count from each beam or missile fired, as the cartridge does, and starts a beam fired straight left a pixel
+  further left, as the cartridge's check at the muzzle leaves it.
+- The game's player is told as the room they are in is left, their shots still in it (`Player.OnLeavingRoom`): this
+  game's Samus has each of her shot places keep the part of a pixel across of what holds it then, and the next beam
+  fired straight left from a place that kept enough starts at the muzzle and not a pixel left of it, as on the
+  cartridge.
 - Facing and aim are separate values, never part of a state's name.
 - Something that has hold of the player can ask what a hit would cost them as equipped (`EnergyLostTo`), make them
   wait before their next shot (`Weapons.WaitAtLeast`), and halve their speed across a number of times
@@ -898,23 +1244,30 @@ in `engine/actors/player/`.
 - **Does not:** know any enemy, boss, room object or item by type. It contains nothing only Samus does.
 
 **The body as a weapon.** A body power, while active, makes the player's own body deliver a `Hit` of a named kind
-to whatever it touches: enemies, barriers and blocks alike. The engine knows that a power is active, what hit it
-gives, and that the player takes no contact damage from what that hit kills. The game says what makes each power
+to whatever it touches: enemies, barriers and blocks alike. An enemy is struck in its own turn, as its touch is
+tried against the player, and nowhere else; barriers and blocks as the player's update ends. The engine knows that a power is active, what hit it
+gives, and that the player then takes no contact damage from an enemy, whatever the enemy makes of the hit, nor from
+anything else that hit harms: an enemy's touch on a body that is an attack is the player's attack and not the enemy's.
+What the enemies have launched is no part of this: while a power is active their shots do not land on the player,
+and the body's attack strikes neither the shots nor those who launched them. The game says what makes each power
 active, whether what a power harms makes no cry (`BodyPower.Quiet`) and shows the hurt for less (`FlashFewer`), and what follows each blow
 (`Player.OnBodyPowerLanded`, told what became of it: here the contact's sound and the end of her invincibility after one that harms, and a charged spin's charge spent by any touch on an enemy). Nothing else treats the
 player's body as an attack. An active power's hit is also delivered to the blocks in
 the way of each move before the player makes it, so the body breaks what it can as it meets it and is not stopped by
-what it breaks.
+what it breaks. A game may have a power clear its way by itself (`BodyPower.ClearsWay`) on an update when the body is
+no attack on what touches it.
 
 **Ongoing damage.** Damage that arrives a little every update (heat, a damaging liquid, spikes held against) is
 not a stream of hits. Each source adds its amount to the player's ongoing damage for the update, naming itself;
 equipment cancels sources by name; the total is taken off once, at one point in the update, with fractions carried
-to the next. Enemies that take ongoing damage use the same mechanism. On each update, for each thing of the room itself (its heat, its liquid) that does the player ongoing damage, the player is told so with its name (`OnRoomDamage`), which the game's player answers with its sound, at a priority of the source's own.
+to the next. Enemies that take ongoing damage use the same mechanism. What the room's blocks and what carries the player give them to move by moves them in any state, by a move of their own where the state made none (and it is the way of the move made, the player's speed and what they were given together, that says whether ground or a ceiling stopped it: one rising by their own speed and pulled down faster lands, `Player.GoesDownUnderGravity`), unless the state says nothing from outside moves them (`PlayerState.MovedFromOutside`), as this game's shinespark does winding up and crashed. A damaging liquid harms the player while the lowest row of their body is under its surface, the test of being in a liquid at all, and not in a state that says it does not (`PlayerState.HarmedByLiquid`): held as they are, nothing of theirs plays, as this game's Ridley carries Samus down into his room's lava unharmed by it. A state may play a part as an update of play begins, before the pause and what the update holds still are decided (`PlayerState.AsUpdateBegins`), and give way there to the state the whole update is then played in: this game's refill from the reserves gives its energy there, so the update that empties the tanks is played whole. While the player's state holds the room still (`PlayerState.Stops`, as this game's X-ray scope and refill from reserves do), the room does nothing to them: its blocks neither carry nor pull them, and the damage the update gathered is let go untaken, as the cartridge drops it while its time is frozen. A state may also hold things still from the moment the input asks for it (`PlayerState.StopsAsItIsAsked`), on the update that asks and before it is entered: what was played before the player was asked has been played and the rest of that update waits, as this game's X-ray scope holds the enemies from the update it is taken up on, and it lets go as the update after its closing begins (`AsUpdateBegins`), which is then played whole but for the room's opening, its liquid's move, which a state may say still waits on that update (`HoldsOpeningAsItGivesWay`). What a state holds still is said by group (`Stopped`): the player, the enemies, the player's own shots, what the enemies launch and leave, and the room. The scope holds every shot; the refill and a death hold the enemies and the player's shots but not what the enemies had launched, which goes on moving and counting, and strikes no one while the enemies themselves are held. On each update, for each thing of the room itself (its heat, its liquid) that does the player ongoing damage, the player is told so with its name (`OnRoomDamage`), which the game's player answers with its sound, at a priority of the source's own.
 
 **Input actions.** The engine names the actions its standard states need: move in four directions, jump, attack,
 aim, crouch, and pause, confirm and cancel for menus. The game adds its own to the `GameDefinition` (here: run,
 item select, item cancel, angle up, angle down). States read actions, never buttons; `InputSampler` turns buttons
-into actions by the player's bindings.
+into actions by the player's bindings: an action is given by the buttons bound to the control it is on (`Options.ButtonsOf`).
+The page that gives actions their buttons reads the buttons pressed from the update's input as well
+(`GameInput.ButtonsPressed`), and never the devices, so a replay plays it as a player does.
 
 ### Samus
 
@@ -927,8 +1280,9 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
 | Abilities | Grappling, shinesparking, crystal flash, X-ray. |
 | Done to her | Bomb jumping, drained, grabbed, shoved (thrown aside by Ridley as he leaves Ceres). |
 | Her weapons' own ways | A full charge with power bombs selected and just one of the wave, ice, spazer and plasma beams carried lets loose that beam's special attack (`SpecialAttack`, four lights that move about her by their kind). A full charge carried into the morph ball throws a spread of five bombs, higher the longer down is held (`Bomb` can be thrown). A shinespark's crash holds her while two echoes of her circle, and then lets them fly (`ShinesparkEcho`). |
-| Stopped by a wall | A wall she runs into leaves her in the cartridge's wall-stop pose (`WallStoppedState`; the engine asks the player what a runner stopped by a wall becomes, `Player.StoppedByWall`): she moves as she does standing, and her input is asked in an order of its own, in which a jump is always a plain one and walking backwards needs an angle action. Set down by an elevator she stands in the front view until right or left turns her (`StandingForwardState`). |
-| Not in control | Facing forward where something puts her (in the gunship, on the pad that sets her down in Ceres), collecting a suit, refilling from reserves. |
+| Appearing | Where a saved game is taken up from its map she appears (`AppearingState`, set by the arrival before play's first update): facing out of the screen, in no hands of her own, for 360 of her updates, her appearance's pictures playing through to the one they rest on (`appearing`) while her suit comes to its colours through the glow of the suit she wears (`loading_power` and its fellows among her glows). On the last of those updates she is her own again, standing in the front view (`StandingForwardState`) still shown as the appearance left her, until she is turned. A game saved at the arrival on Ceres does not. |
+| Stopped by a wall | A wall she runs into leaves her in the cartridge's wall-stop pose (`WallStoppedState`; the engine asks the player what a runner stopped by a wall becomes, `Player.StoppedByWall`): she moves as she does standing, and her input is asked in an order of its own, in which a jump is always a plain one and walking backwards needs an angle action. Set down by an elevator, or let go by the light that puts a suit on her, she stands in the front view until right or left turns her (`StandingForwardState`). |
+| Not in control | Facing forward where something puts her (in the gunship, on the pad that sets her down in Ceres), collecting a suit, refilling from reserves. The refill is put on top of what she was doing (`Player.CoverWith`), which is kept as it was and gone on in afterwards. |
 
 - **The morph ball is the engine's crawl**, shown as a ball; the morph ball item switches it on, and spring ball
   switches on jumping while crawling. Wall jumping and crouching are the engine's, switched on for her. Her scene
@@ -944,16 +1298,25 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   of the boost she is at (`boost_stride_updates`); a run taken up afresh starts the stride again. Each stride
   completed with momentum and the dash held counts one off the stage (`boost_stride_counts`), and with none left
   the stage is done; at the last she is boosting. A dash begun partway through a stride reaches its first stage as
-  that stride ends.
+  that stride ends. Reaching the last stage asks for the echo, and the stride then counts down from, and starts at
+  the pace of, the stage numbered by how many sounds the request found waiting; the fourth (`3`) when it was turned
+  away; and with as many waiting as there are stages, none to count and a first picture of the pace the cartridge
+  never wrote (`LeftoverStridePace`). A stride counted off a stage with none left takes the boost down a stage, with
+  255 strides to climb back. Out of any liquid each picture of the stride lasts as many updates longer as she is
+  slowed (`SpeedHalvings`).
 - **Her liquids.** Her feet in lava end a run the speed booster has begun to boost, and its dash, whatever suit she
   wears. Her landing, on her feet or as a ball, leaves its dust and makes its sound only if it is a hard one or came
-  down at other than a whole number of pixels an update.
+  down at other than a whole number of pixels an update. Her dust rises a pixel on each update it shows, its first
+  among them: its timeline has a step for each update, each placed a pixel higher than the one before.
 - **Her damage boost.** In a knockback, the jump and the direction behind her held together turn her that way and
   carry her off steered like a jump by the boost's own move values, with the speed and the rise the knockback gave
   her. What the input asks of it is the first of these that holds: the jump with left, then the jump with right,
   each keeping the boost when it is the way the boost carries her and otherwise leaving it, facing as she did, for
   a jump in the stance of steering that way; anything else leaves it for a jump with her arm at rest. When the
   knockback she left runs out her rise ends at once, and she flies on and falls. It holds off interruptions.
+- **Her aimed crouched turn.** A crouched turn made aiming, up or on a slant, is given up on an update with
+  nothing held: she is left crouched with her arm level, facing left whichever way she was turning
+  (`Samus.Entering`). A crouched turn made with her arm level goes on.
 - **Her jumps.** A jump from standing or a crouch is a plain jump whatever is held, gathered for one update; a jump
   from a run is a spin, and so is a turn on the ground while the jump and the way she then faces are held. The
   first pose of a plain jump aims as the press chose (`Samus.Entering`): from standing, up with up held, else
@@ -974,15 +1337,17 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   out of a jump, its first pose included, the windup starts `shinespark_lift` pixels higher, moved there whatever
   is above her.
 - **Her wall jump** is from a spin only. A wall within `wall_jump_reach` on the side away from the direction held
-  makes the spin ready from the next update for `wall_jump_ready_updates`; ready, a fresh jump with the wall still
+  makes the spin ready from the next update for as long as `wall_jump_ready_pictures` last; ready, a fresh jump with the wall still
   there jumps off it, and that update she moves neither up nor down. A spin held steadily from the ground does not
   look for walls: it does once an update's input has asked nothing of it, or it has turned, or it came out of a
   wall jump. What the input asks of the wall jump is the first of these that holds: a press of down curls her up;
   the direction behind her makes it a spin that way; the angle-up action makes it a jump aiming diagonally up, the
   angle-down action one aiming diagonally down, the attack one with her arm held out level; the jump held keeps it;
   anything else lets it go into a spin, which keeps what the wall jump gave her across only as a space jump or a
-  screw attack. The wall jump is heard as a landing. A wall jump that lands settles as a spin's landing does
-  (`spin_landing_updates`, by `Samus.SettlingUpdatesAfter`) and is shown by the spin's landing pictures.
+  screw attack. The wall jump is heard as a landing, and as it begins it kicks up dust (`wall_jump_effect`) at the
+  bottom row of her body, `wall_jump_effect_behind` pixels behind the way she then faces, unless her feet are in a
+  liquid, whatever her suit. A wall jump that lands settles as a spin's landing does
+  (`spin_landing_pictures`, by `Samus.SettlingPicturesAfter`) and is shown by the spin's landing pictures.
 - **Her equipment** changes what a state does; it does not add states. Space jump lets a spin jump again. The suits
   cancel sources of ongoing damage and what liquids do to movement.
 - **Her run's one pixel.** As the cartridge does, a run about to be taken up in a pose she is not already running
@@ -995,23 +1360,79 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   faces are held; with the attack let go she turns, with the jump if it is held; steering the way she faces she
   runs; walking off a floor she falls facing the way she was going. A turn made with the jump that runs out leads
   to a spin with no jump begun (`SpinJumpingState.Start.Adrift`): she is adrift in the spin's smaller body, cannot
-  space jump, and is drawn down with no fastest fall until she lands, which is the cartridge's moonfall.
+  space jump, and is drawn down with no fastest fall until she lands, which is the cartridge's moonfall. A hurt
+  that knocks her back out of a moonwalk turns her to face the way she walked (`Samus.Leaving`), and the view,
+  which in the moonwalk leads the way she faces, leads through the knockback as it does behind anyone knocked back.
+  Every turn out of a moonwalk hands a shot to the next update's firing, whatever is pressed: on that update the
+  turn, which cannot otherwise attack, plays the attack (`Player.AttacksNow`) for the beam alone (not for the hyper
+  beam, which takes no handed shot), and the shot leaves the way the moonwalk aimed and from that way's muzzle
+  (`Player.AimDirection`), not the way she now faces, raised by the height of the turn's look for the moonwalk's
+  aim; the turn made with the jump has a look of its own and heights with it (`moonwalk_jump_turn`). A beam that
+  charges lets its charge go at once, as for the shot a jump's pose is handed on a fresh press of the attack.
+  Unfired, the handed shot is lost. With the grapple beam selected, a fresh press of the attack on that update fires
+  the line from a pose that aims nowhere, which gives it up at once: it ends on the next update, heard as any line's
+  end (`SamusGrapple.FireAimingNowhere`). Every turn out of a moonwalk aims as the moonwalk did before that update's
+  input, as the cartridge's turn takes its pose from the moonwalk's.
 - **Her aim in the air.** An aim straight down stays, with nothing held or only the jump, until a direction,
-  another aim or the attack is asked; her body is compact for as long (`aiming_down`).
+  another aim or the attack is asked; her body is compact for as long (`aiming_down`). Thrown upright by a bomb she
+  aims as in a jump, keeping her jump's pose, and input that ends the throw leaves her in the jump aiming as it asks. Coming down so she lands
+  aiming level from the landing's own update (`Samus.OnLanded`), as the cartridge's plain landing does.
 - **Her aim on the ground.** Running with a direction held she aims level or diagonally, never straight up; down
   aims diagonally down only with a direction held. Standing with both angle actions held she aims straight up and a
-  direction the way she faces does not start a run.
+  direction the way she faces does not start a run. Crouched, up does not aim: a press of it stands her up with her
+  arm level, and she aims up once she has stood; only both angle actions aim a crouching Samus up, and while both are held the way she faces does not stand her up. Settling from
+  a landing she came down aiming up or diagonally in, she keeps that aim while nothing is held that the landing
+  answers (no direction, no aim, no fresh jump or press of down; the attack alone is nothing to it), and stands
+  aiming so as the settling ends: the standing state is then not asked at all (`Samus.KeepsLandingAim`), as asking
+  it would lower her aim. A press of down crouches her before the moonwalk or the aim of both angle actions is tried.
+  Out of a moonwalk, a fresh press of down crouches her with her arm level, whatever angle is held, as it does out of
+  a run.
 - **Her weapons:** the beam, whose switched-on properties (charge, ice, wave, spazer, plasma) combine into one
   `Hit`; missiles, super missiles, bombs, power bombs; the special attacks.
 - **Her body powers:** screw attack while spin jumping, speed boost at full run, the shinespark, and a charged
   spin. Each update's movement says anew which are at work, and they stay so for whatever touches her until her
-  next update; the speed boost's is at work from the update after she reaches full boost.
-- **Her own children:** `SamusGrapple`, `SamusXray`, `SamusVisual`.
+  next update; the speed boost's is at work on what touches her from the update after she reaches full boost, on
+  each update whose movement steps her dash (`OnDashStepped`), and on the blocks in her way for as long as she is
+  boosting, whatever her movement, as the cartridge's enemies and blocks each read their own of the two.
+- **Her own children:** `SamusGrapple`, `SamusXray`, `SamusVisual`, `SamusFlare`, `SamusSuitLight`.
+- **The light that puts a suit on her** (`SamusSuitLight`, her data's "suit_light") is a part her scene must have. It
+  is stepped once on each update of collecting a suit (`CollectingSuitState`) and shown as her update ends; on an
+  update it is not stepped it shows nothing. Collecting a suit lasts until the light has gone out, and the suit is
+  first seen on her on the update the light shows it, as the cartridge's pickup has no length of its own and ends
+  with its light. It adds its colour over everything of the room, in rows counted from the top of the screen: after a wait
+  a one-column beam reaches in from the top and the bottom until its halves meet; it widens evenly, then by rounded
+  sides (an oval about its middle line) to the whole screen while its colour whitens; the suit is shown; it closes
+  from the top and, a line less, the bottom while its colour settles to the suit's; and its middle line narrows from
+  both ends, its left edge carried round from the row's last column to its start on the first narrowing, until that
+  edge reaches the column the pickup lets her go at.
+- **The flare at the end of her arm cannon** (`SamusFlare`): while she holds a charge, a glow and two rings of
+  sparks, each on a timeline and a count of its own, drawn in front of her from the pictures of the beams she has
+  switched on and in her colours. It starts as the charge does, shows from the updates her data gives, moves on by
+  her updates whether or not the charge's count does, and is hidden, still moving on, while her pose does not hold
+  her arm out (`Samus.HoldsArmOut`). It lies where her data places it by how she stands, faces and aims
+  (`Samus.FlarePoint`), raised as a shot's start is; its sparks are the set of the way she faces, and moonwalking
+  the other way's, as the cartridge's moonwalk poses face away from their aim. While her grapple beam is out it shows the glow alone, on a
+  count of its own taken up where the glow loops, where the line leaves her (`Samus.GrappleFlarePoint`), which is
+  also where the line is laid from; the charge's flare neither shows nor moves on meanwhile. With the hyper beam on
+  it counts every part back instead, through its timeline's steps as written and no further than the first, the
+  fast ring in front: from each part's last step after a hyper shot, and otherwise from where each part stands, as a
+  charge kept through the gift of the hyper beam is. Its fast ring stepping back onto its first picture ends the
+  count (`Samus.FlareCountedBack`). From a hyper shot until then her charge reads as past every count to every rule
+  of hers that asks of it (`Samus.ChargeReaches`): the charged spin, the morph ball's cancelling of a charge and its
+  spread of bombs, the charge's sound asked for again, the shinespark windup's cancel and the door's passage; and a
+  charge kept through the gift is gone as the count ends.
 - **The X-ray scope starts** (`Samus.ScopeStarts`) with the scope chosen and the run action held, from a Samus who
-  stands, runs, crouches or is stopped by a wall and was so as her update before ended as well. It does not start
+  stands, runs, crouches or is stopped by a wall and was so as her update before ended as well. Once started it
+  takes its opening updates before the run action is looked at at all (`XrayWarmUpUpdates`); the first update after
+  them that finds it held looks through a cone no wider than a ray, which opens from the next. Once the run action is found
+  let go it holds her and the room its closing updates more and lets go on the update after
+  (`XrayClosingUpdates`). It does not start
   while she settles from a landing (`StandingState.IsSettling`), while she moves up or down, with her grapple beam
   out, while a power bomb's blast is under way, or while something that has hold of her withholds it
   (`Samus.ScopeWithheld`, which the giant Metroid sets for as long as it drains her).
+- **The grapple beam's end takes up pickups** (`SamusGrapple.TakePickups`): while the line is out, every pickup
+  that has lain `PickupDelay` updates and lies within `PickupReach` pixels of the line's end, across and down, is
+  collected (`Pickup.Collect`), judged as the pickup's own turn of that update would find it.
 - **Her swing on the grapple beam** (`GrapplingState`) is the cartridge's, not a weight on a string: a line of a set
   length turning about what holds it, its angle counted clockwise from straight up in 65536ths of a turn and its
   turning in 256ths of an angle step. She is put at the line's end each update, by the way the line runs and the
@@ -1020,15 +1441,32 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   of the grapple's values). A line that takes hold swings her when she was moving up or down or it was fired
   upward, and otherwise holds her in place as she stands or crouches (`GrappleLockedState`); let go of a swing she
   flies by a movement of its own (`GrappleReleasedState`), begun on the update she lets go. The line itself
-  (`SamusGrapple`) reaches out in tested substeps and ends on the update after it is given up or let go.
+  (`SamusGrapple`) reaches out in tested substeps and ends on the update after it is given up or let go. What ends
+  a hold by the line is done on that later update too, as the cartridge's teardown is, and she does not move
+  meanwhile: a drop from a swing hanging still, which stands her, in the air too; the end of being held in place,
+  which stands or crouches her as she was; and, against a wall, the drop as its window runs out, which crouches her
+  aiming diagonally down, and the wall jump, which lets go of a charge she held. Only the flight out of a swing
+  begins at once.
 - **How she is shown.** `SamusVisual` plays the timeline named for her look, the way she faces and her aim, falling
   back to the look and facing, then the look alone; with "_low" after any of them while her energy is low. As her
   look changes, a timeline named `<from>_to_<to>_<facing>` is played once between the two if there is one (a
   landing, a crouch, curling up); with "_suited" after any of them while she wears the varia or the gravity suit
-  (she faces out of the screen in another pose). Her pictures are written once, in their sheet's own colours.
+  (she faces out of the screen in another pose). Running, the timeline is not played by itself: its step shown is
+  the picture of the stride play counts her boost by (`Samus.StridePicture`), so the stride shown quickens through
+  the boost's stages as play's does. Her pictures are written once, in their sheet's own colours.
+  `SamusVisual` shows her arm cannon's cover too (her data's "arm_cannon"): with missiles, super missiles or the
+  grapple beam selected, once what she has selected has stayed so for its updates (the changing one counted), it
+  opens over three updates, a picture each, and with anything else selected it closes the same way back; it moves on
+  every update she is shown, the ride of an elevator included. Each step of each of her timelines says where it lies
+  from her place, the way it aims and whether in front of her body or behind it, or that the step shows none; it is
+  in her colours, flickers after a hit, and is not shown on an elevator's ride or in her death.
 - **The view's measure of her last move across** (`Camera.Speed`) is one pixel whenever the session's game starts
   afresh and its player is a new one (`GameSession.BeginAgain`, `Camera.TakePlayerAsNew`): what reads it before
   the view next follows a move, as a kicked Yard does, reads that.
+- **Landing on Zebes after Ceres she is made anew** (`GameSession.RenewPlayer`, which a game calls between rooms to
+  set its player up afresh partway through): a new player as the game definition makes one, carrying only what the
+  one before carried (`Inventory.TakeAllOf`), her energy filled by the landing's load. Her speeds, a charge held,
+  the safety a hurt left and what she had selected do not come with her, as on the cartridge.
 - **How far a spin's pictures have got** is counted by her, not asked of her visual (`Samus.CountSpin`, as her
   update ends, where the visual steps the same pictures): how many updates she has been in a spin, and how many
   since a wall jump began, through the spin state it lets go into. A wall jump shows its launch and then, chosen
@@ -1039,9 +1477,55 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   crystal flash begins she keeps the bomb, which goes on holding its place among her power bombs, and as the
   flash's rise is done the same bomb plays the flash's own blast from where she has risen to
   (`PowerBomb.BeginFlashBlast`, by its `flash_blast_reaches`): it sweeps the enemies as any blast does, strikes
-  no terrain and offers no flash. With no flash the bomb leaves on the update its blast ended.
+  no terrain and offers no flash. With no flash the bomb leaves on the update its blast ended. The sounds a blast
+  turned away are asked for again as it ends, once the flash has been offered and by what she is doing then; a
+  blast that ends beneath a message offers the flash at once, by what was held on the last update she played, and
+  asks for nothing again.
+- **A crystal flash is upright where she is, and is no shield** (`CrystalFlashState`). She takes her upright
+  form as it begins with no feeling for room (`FormAsked.Unfitted`), and with its body at once, rises two pixels an update for ten through
+  whatever is there, and finishes for nine updates after the one that takes the last of her ammunition: three
+  pictures, then standing, set down a pixel an update while she is off the height she rose to; she is let go standing
+  (`StandingState`), in the air too, and falls from standing on her next update if nothing is under her. What a hurt
+  left her is ended as it begins, as the rise ends, on every update of the taking and as it lets her go, so
+  whatever touches her while her ammunition is taken hurts her every update; nothing knocks her back. Each kind of
+  ammunition is taken until a countdown of its drains runs out, counted on the word the cartridge shares with a
+  grip's struggles (`EscapeAndDrainCount`, this game's, `game/compatibility/`); one is taken on each drain whatever is
+  left, a count taken past nought running on below it (`Inventory.TakeOneRunningBelowZero`). A grip she can struggle
+  out of, as Draygon's claws are (`Grip`, `Samus.Seize`, `Samus.LetGoOf`), holds her whatever she does in it, a
+  crystal flash too: her struggles are tried once she has moved, on the same word, so a flash begun in Draygon's grip
+  goes on draining the kind it is on, and Draygon carries her until she breaks free. A flash locks what her input
+  asks of her state (`Player.LockInputFromState`, `IsInputLockedFromState`): her state is kept as it is and still
+  moves her by what is held. A flash cut short, as by her breaking free, leaves the lock, until its finish, the
+  X-ray, an elevator or a bomb's throw lets her input ask again (`UnlockInputToState`), or a jump buffer armed by a
+  landing or a turn's end is taken.
+- **Some of her states take their form outright** (`FormAsked.Unfitted`), as the cartridge sets those poses with no
+  feeling for room: the damage boost (the jump's body, out of the knockback's), the grapple beam's swing (in a
+  form of its own, `swinging`, shorter than the jump's, as the cartridge's swinging pose is) and its holding her in
+  place and against a wall (whose bodies are hers wherever the line puts her; against a wall the crouch's, as compact
+  as the cartridge's wall pose), the flight out of a swing (the jump's body, as the
+  cartridge sets its release pose once the flight's first move is made in the swing's), Draygon's grab, Ridley's shove
+  (the upright body, her feet kept where they were), collecting a suit (the
+  front view's body, before she is put at her place of the screen), and the front view (`FacingForwardState`,
+  `StandingForwardState`, `RidingElevatorState`, `AppearingState`). The front view is taken about her middle where
+  something puts her in it (Ceres's start, the landing on Zebes, a saved game taken up); where she turns to it
+  where she stands (going aboard her gunship, boarding an elevator or arriving through its door, a demo that starts
+  her so) she is also lifted three pixels unless the body she had was the front view's already
+  (`Samus.TurnToFaceForward`, her own: the states in which she turns so call it as they are entered), as the cartridge's turn to face the screen does. An upright bomb jump
+  and a shinespark's windup fit their form as a jump's is fitted: a bomb jump with no room for the jump's body is
+  not taken, and with none above or below she is put in the crouch.
+- **Some changes of her form take their body at once** (`FormAsked.AtOnce`, or `atOnce` given to `TrySetForm`), as
+  the cartridge sets the size of those poses as it puts her in them, so that what meets her for the rest of the
+  update meets the new body: a shinespark's windup, Draygon's grab, a Yapping Maw standing her up out of a spin or
+  a wall jump, a crystal flash's start, the spin a moonwalk's turn runs out into with no jump begun, the jump's
+  pose an upright bomb jump throws her in, the damage boost, the grapple beam's swing and its holding her in place and against a
+  wall, the flight out of a swing, and collecting a suit; with crouching and curling up, which the engine's change of posture takes so. A landing, standing up, leaving the ball on the ground, a jump from the ground or from a crouch, a wall
+  jump, an aim taken up in the air, a turn in the air and a knockback take their body from her next update, as the
+  cartridge's do.
 - **Leaving water in a spin** asks for her spin's sound again, right after the splash's own: the engine's player
   tells the game's as its feet have crossed a liquid's surface (`Player.OnSplashed`).
+- **Lava ends a boosted run** as her movement is settled, before a change of state the movement met takes effect:
+  the engine's player tells the game's then (`Player.OnMovementSettled`), so a fall her run met is taken up with no
+  dash to carry her on, as the cartridge's liquid step runs after her movement and before her pose changes.
 - **Her colours** (`SamusColours`) hold the colouring her suit shows and the colouring her beams show. Every colouring,
   her suits' own among them, is a change of the colours of her one set of pictures, named in `samus/colours.json`
   with every glow (`SamusGlow`: the colourings it shows in turn, each for so many updates, and the step it goes
@@ -1049,22 +1533,29 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   data has. What makes her glow keeps its own place in its glow and shows the next colouring in its turn.
 - **What colours her is chosen once an update** (`Samus.StepColours`), after she has moved and just before she
   is shown, from what she is doing, and set nowhere else while she is played. Each of her glows moves on while
-  what makes it glow holds, and her suit shows the first that holds of: the flash of whatever drains her
+  what makes it glow holds, and her suit shows the first that holds of: a drained Samus's glow in the hyper
+  beam's colours (`DrainedState.Glows`), the flash of whatever drains her
   (`SetDrainFlash`), a hurt's flash, the shine's glow (the shinespark's, or the stored shine's), the screw
   attack's glow, the speed booster's, a shot's glow (a charged shot's flash, a hyper shot's glow) and a full
   charge's pulse; with none, the colours of the suit she wears, which is also all she shows while a suit is
   being put on. A crystal flash's colouring is laid over her beams' colours. This is the Godot design, not the
   cartridge's order of palette writes: which update a colouring shows on is presentation and is not matched.
-  The stored shine's time is the shine's own (`CountStoredShine`), counted every update with its sound. The
-  count of a hurt's flash is kept with her colours: a knockback or energy found lost after she is shown starts
-  it, a flying shinespark holds it, and it times her hurt's sound and the asking again of the sound the hurt cut short. A family not yet moved here is a ticket, not a tint to copy.
+  The stored shine's time is the shine's own (`CountStoredShine`), counted with its sound on every update but
+  those the cartridge skips it: while a drained Samus glows, and the update a shot's glow ends. A
+  hurt is counted the same way (`CountHurt`), just before her colours are chosen: a knockback or energy found lost
+  after she is shown starts it, a flying shinespark holds it, and its count times her hurt's sound and the asking
+  again of the sound the hurt cut short; her colours read the count it stood at for the hurt's flash. A family not yet moved here is a ticket, not a tint to copy.
   Some looks carry more than the state: the spin is `spin_jumping`, `space_jumping` or `screw_attacking` by her
   equipment; aiming level, a look may have pictures for how her arm is held (`Samus.HoldName`: `moving` in a
   jump steering the way she faces, `arm_out` with the attack held in the air or once held in a run); a turn in the
-  air is `air_turning_jump` or `air_turning_fall`; swinging is `grappling_<n>` for the way the line runs from her, of thirty-two; the X-ray looks end in
+  air is `air_turning_jump` or `air_turning_fall`; the turn a moonwalk makes with the jump is `moonwalk_jump_turn`; swinging is `grappling_<n>` for the way the line runs from her, of thirty-two; the X-ray looks end in
   `_up`, `_raised`, `_level`, `_lowered` or `_down` for how the scope is swung.
 - **Where her shots leave her** is data: `muzzles` and `grapple_origins` by stance, facing and aim, raised by the
-  `shot_heights` of her look (and of her look and aim where an aim has its own). In the morph ball what she lays is
+  `shot_heights` of her look (and of her look and aim where an aim has its own); while she settles from a landing
+  the height is the one named `landing`, and while a jump from the ground gathers itself (from its start until
+  `Samus.JumpGathered`) the one named `jump_start`, as the cartridge's landing and jump-start poses have heights of
+  their own; in the turn a moonwalk makes with the jump, the one named `moonwalk_jump_turn` (and its aims'). In
+  the morph ball what she lays is
   laid where she is.
 - **Her bomb jump** interrupts the ball. Its first update only sets the rise; then the ball rises out of her
   control, taking up the speed across it had when thrown to a side; a wall stops that speed and not the rise; the
@@ -1072,21 +1563,59 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   bomb.
 - **Her bombs.** A bomb throws the morph ball lying against it when its fuse has `bomb_jump_fuse_left` updates left,
   and its burst strikes the block it lies in and the four beside that one. A power bomb's blast reaches as far on
-  each update as its data lists (`blast_reaches`), and can hit the same thing again after `rehit_after` updates.
+  each update as its data lists (`blast_reaches`). It passes an enemy still in its own wait after a hit
+  (`Enemy.IsSafeFromHits`), as the cartridge's sweep passes an enemy whose invincibility runs, the blast's own hit
+  leaving it that wait; what is not an enemy it can hit again after `rehit_after` updates.
 - **A special attack** is let loose while the attack is still held, once it has been held `special_attack_updates`.
 - **A shinespark** gains the pull of gravity across each update up to its top speed; rising, its gain itself grows
-  by gravity and it rises no more than `shinespark_most_rise` whole pixels an update.
+  by gravity and it rises no more than `shinespark_most_rise` whole pixels an update. Its windup stops her and sets
+  her rising, at rest, so that the view follows what she moved on that update as it follows a rise. It ends a knockback she
+  carries as it begins (a throw, and what she carries of one she let a damage boost go with,
+  `Samus.EndCarriedKnockback`; left to run out, the carried one keeps her on its last update in the state she is in,
+  whatever her movement met or her input asked (`Player.StaysInStateThisUpdate`, which outranks both and leaves only
+  a state's own end), and ends with her falling from rest, her feet kept where
+  the body she began that update with had them when the form taken since is of another height); begun on the very update a knockback's time runs out, the throw's
+  (`Player.ThrowRanOut`) or the carried one's, it is left standing, never counted down and open to hits, until a
+  direction launches her, as the cartridge's knockback ending takes her movement back from the windup just set up.
+  That ending leaves her falling from rest, and the flight out of such a windup is no rise of hers: her speed is
+  held as a fall's, and the view follows the flight as it follows a fall.
+  Each update of it that launches nothing lets her run's momentum go, as the
+  cartridge's does: her boost ends then if she had momentum as the windup began, and her speed echoes are sent
+  closing on her (`ShinesparkState.SendsEchoesOff`).
 - **Hurts.** A hit from the room itself (a spike) has its own invincibility and knockback lengths. The low-energy
-  warning is started once as her energy falls low and stopped once as it recovers.
+  warning is started once as her energy falls low and stopped once as it recovers. Her states that the cartridge
+  refuses a knockback in hold it off, and it begins once she is out of them if its time has not run out: the turns,
+  the changes of posture, the damage boost, every state of the grapple beam's hold (the swing, held in place by the
+  line, and against a wall), a boss's grip, the shinespark and being drained; and, where the cartridge looks at no
+  knockback at all until it lets her go, her appearance where a saved game is taken up (to its last update, on
+  which the knockback is taken in place of her standing), the front view she is put in at Ceres's start and the
+  landing on Zebes. Ridley's shove holds one off too, as its knockback pose refuses it.
 - **A jump with the speed booster on** adds half the dash's whole pixels and all of its fraction to the jump's
   speed, each on its own with no carry, as the cartridge does.
 - **Grabbed** is being seized and carried by something that still lets her aim and fire (Draygon, Ridley). The
-  holder says how many fresh presses of a direction free her, or none.
+  holder says how many fresh presses of a direction free her, or none. How she holds herself is chosen by what is
+  held, in the cartridge's order, and aims as its grabbed poses do: diagonally up or down, or level; struggling
+  (a direction held without the attack) she cannot fire.
+- **Shoved** (`ShovedState`) is Ridley throwing her aside as he leaves Ceres, and takes only her movement: she is in
+  control, cannot attack (the knockback's look she is in does not shoot), and a knockback waits. As it begins she
+  takes the upright form unfitted, her feet kept where they were; its first update chooses the side by where she is
+  on the screen; from the next she is carried that way as a knockback's throw carries her (her speed across gained
+  by the knockback's move values, a dash on top), falling five pixels an update, and each update after the first
+  is steered again with her momentum ended. A wall ends it: met on the first update that carries her, it lifts her
+  once more by what the first lifted her, as the cartridge lines her feet up with her pose before the shove; she is
+  then set down as a knockback that has run out sets her down.
 - **Drained** is what Mother Brain's beam and the giant Metroid leave her in. Whatever drains her puts her in a
-  pose: pinned in the beam, on her knees, standing, or frozen while she takes in the hyper beam. On her knees, Up
+  pose: pinned in the beam, on her knees, standing, frozen while she takes in the hyper beam, or released by what
+  drained her (`DrainedState.Pose.Released`), which shows the release's place for its timer and then gets her up as
+  a press of Up does. Let go from the
+  beam (`DrainedState.Release`), she moves that update as a knockback that has ended (`KnockedBackState.MoveOnceOver`), as
+  the cartridge pins her in its knockback's pose, and Mother Brain puts her back on her knees on the next. One let
+  fall on her knees (`DrainedState.LetFall`) is held still through her collapse (`DrainedState.LetFallUpdates`) and
+  then falls by herself, whatever else is moving her, as the cartridge's collapse hands her her fall. On her knees, Up
   gets her to her feet and back in control if she has the strength, and otherwise she sinks back. She can glow
   through every colour, slower as told. `DrainedState.GiveHyperBeam` gives her the hyper beam: the equipment
-  `hyper_beam`, which nothing collects or switches, with charge, wave and plasma on and ice and spazer off; her
+  `hyper_beam`, which nothing collects or switches, with charge, wave and plasma on and ice and spazer off, each
+  lent where she does not own it, as the cartridge's gift equips them and collects nothing; her
   beam's data says what it fires while `hyper_beam` is on.
 
 If something here turns out to be what any metroidvania player would do, it moves down into `Player`.
@@ -1101,15 +1630,57 @@ The base is the engine's. One scene per enemy in `game/enemies/<name>/`, per bos
   visuals.
 - **Does not:** read or write another enemy's state, depend on its place in any list, or reach into the player. If
   two enemies must cooperate, one owns the other as a child, or they share a link set when the room places them.
-- **Which enemies take a turn.** One that is always active, or frozen, does. Any other does while its middle lies
+- **Which enemies take a turn.** It is settled once, as the update opens and before the player's input, from where each enemy stands and where the view lies then, as the cartridge makes its list once a frame; through a door, as the enemies' pass begins. One that is always active, or frozen, does. Any other does while its middle lies
   within the view widened as the game's definition says (`EnemyTurnMarginAcross`, `EnemyTurnMarginAbove`,
-  `EnemyTurnMarginBelow`), and to either side by the enemy's own half-width besides; the edges count as within.
+  `EnemyTurnMarginBelow`), and to either side by the enemy's own half-width besides (its body collider's, which
+  no pose reshapes; of one with no body, its first hurtbox's); the edges count as within.
   This game's are nothing across, eight pixels above and twenty-four below, which is the cartridge's window.
+  An enemy may ask whether its place is inside that window now, whatever else has it take turns
+  (`Enemy.IsWithinTurnReach`): one that is always active and yet is heard, or seen, only from inside the window
+  asks so, as this game's Rio's dive is heard and its pipe bugs wait to be seen.
+  On an update the enemies are held still, each that would have taken a turn still counts on the time it cannot
+  be hit for, and does nothing else: the cartridge's pass goes through its enemies in frozen time and counts that alone.
+- **Through a freeze.** A frozen enemy's behaviour is not played. What of it goes on all the same it says itself
+  (`Enemy.WhileFrozen`, called in the behaviour's place on each turn that begins with it frozen and no hurt holding
+  it, the turn that ends the freeze among them), as this game's Ki-Hunter's loose wings flutter on, its Squeept's
+  flame takes its random number and its Metroid counts its escape; and it may end its own freeze at once
+  (`Enemy.EndFreeze`), as a Rinka frozen outside its flight's window does.
+- **Kills the room counts.** An enemy's death counts it among the room's killed (`Room.EnemiesKilled`), which a
+  condition on so many kills reads, unless its kind leaves its death out of that count (`Enemy.CountsAmongKilled`),
+  as this game's Rinka does: the cartridge's Rinka dies by a death of its own that leaves the count alone, so
+  killing Rinkas opens no grey door.
+- **An enemy replaced when killed** (`RespawnsWhenKilled`) is replaced by a copy of it as it was placed. As it dies
+  it is told of that copy (`Enemy.OnReplacedBy`), so that a kind something of which its setup does not set afresh
+  hands that on: this game's Beetom the way it last faced, and its Bull what is left of its guard against a knock.
+  The copy takes its turns among the enemies where the one it replaces took them (`Room.GiveTurnOf`), not after
+  everything that joined the room meanwhile: the cartridge brings such an enemy back in its own slot, so five
+  Gamets killed and come back still take their turns leader first. The room's list of its enemies is in that same
+  order (`Room.Enemies`), so what goes through them all goes as the cartridge goes through its slots: a power
+  bomb's sweep of them, in reverse, reaches a Rinka come back in its own slot where the cartridge's does. The copy's wait after its drop is spent is the
+  spent drop's own, one of what the enemies launch and leave, and is counted only on updates those play
+  (`Room.SpawnLater`): held still under an x-ray scope, it waits. The count runs down as each update ends, and
+  the copy joins the room on the update it is due as what the enemies launch and leave take their turns, after
+  them, as the cartridge's spent drop rebuilds the enemy among its projectiles: a power bomb's blast still
+  sweeping finds it on that update.
+- **A hit carried onto another enemy.** An enemy may be given what a hit left of another, or of a part another keeps
+  to itself (`Enemy.TakeAftermath`, a `HitAftermath`: the shake, the time of not being hit, the hurt flash and the
+  status, each with its updates), or be taken out of the room at another's word with no death (`BeTakenOut`). This
+  game's Dragon does both to the enemy its room lists after its wing, when a power bomb's blast strikes the wing: the
+  rooms' generator tells it which enemy that is (`ListedAfterWing`).
 - **An enemy's turn.** The room steps each such enemy once an update. Its timers move on; then, unless it could
   not be hit as its turn began (lately hurt, the update that ends that too), its hits are settled, before it acts
-  and where it stood before moving: the player's shots are tried against it, each where the shot stands, and then
-  its touch against the player (not while frozen). Then it behaves and its timeline moves on, unless a status or
-  its hurt stops it. A hurt holds it from the turn the hit lands on; its flash runs down a step at the end of each
+  and where it stood before moving: the player's shots are tried against it, each where the shot stands, in the order of their places (`Weapons.InPlaceOrder`: by pool as the weapons first name them, then the lower place first), until one is answered, by being ignored too (an enemy answers one shot on a turn; not on the first turn it ever takes, which has shown nothing yet to be hit or to touch with), and then
+  its touch against the player (not while frozen, and not while the player is still safe from a hurt: the touch is
+  not looked for then, so nothing an enemy does on touching them happens, as this game's Kraid's arm does not
+  knock Samus back). An enemy a part of which meets shots at a moment of its own
+  turn has them tried against it again then (`Enemy.TryPlayerShotsNow`) and says in its own answer which parts answer
+  when, as the armour of this game's Ridley's tail does once his tail has moved, and this game's Mother Brain's brain,
+  an enemy of its own after her body on the cartridge, once her body's turn is over. A shot an earlier try of the turn
+  spent on the enemy is tried again then too, as the cartridge's later test does not ask whether a shot is spent. Then it behaves, unless a status or its hurt stops it, and
+  its timeline moves on, unless it is frozen: a hurt holds the behaviour and not the timeline. What of it goes by
+  where its timeline has left it then takes its place (`Enemy.AfterTimeline`), as this game's Mother Brain's head, an
+  enemy of its own after her body on the cartridge, is placed from where her body's timeline has moved it. A hurt holds it
+  from the turn the hit lands on; its flash runs down a step at the end of each
   turn, once the turn has been shown, and the hurt lets go when no more of the flash is left than the game's
   definition says (`EnemyHurtEndsAtFlashLeft`: none, so the whole flash, unless it says; this game's is eight).
   A status's time is counted after the hits, and not while a hurt holds the enemy; the turn that finds the time
@@ -1117,17 +1688,40 @@ The base is the engine's. One scene per enemy in `game/enemies/<name>/`, per bos
   once the ice beam is switched off), is still held by the status, which ends with it. Being frozen ends the
   hurt's flash. The player's shots do not hit enemies as they move, an enemy out of view or asleep is not
   hit, and an enemy's body is no wall to a shot: an enemy stops a shot only by what it does when the shot hits it.
+- **An enemy's part of the update's end.** An enemy with a part of its own to play once everything in the room has
+  had its turn is an `IClosingStep`, as a projectile is ("When it hits", below): the room calls it after the shots
+  have been tried against the player and one another and the projectiles' own closing parts, unless enemies are
+  stopped, and only an enemy that takes its turn. What it launches there first takes a turn on the next update, and
+  the last random number it finds is the update's last. This game's Mother Brain plays her brain there: its timeline
+  and cues, her breath, and what shows it; her neck and where her head is are her turn's.
 - **A shot that does it no harm** leaves what the enemy's data gives for that (`"dud"`: an effect where the shot
   is and a sound) and is spent: the enemy answers `HitResult.Dud`, and the shot is gone with nothing of its own
-  left, where a hit merely absorbed ends the shot with its own ending. A hit that comes of nothing with a place
+  left, where a hit merely absorbed ends the shot with its own ending. A projectile whose data says it stays through
+  all it meets (`"meeting_target": "stays_through_all"`, as a shinespark's echo does) is ended by nothing an enemy
+  answers, and is shown the dud again on every update it is met. A hit that comes of nothing with a place
   (the player's body, a blast) leaves none. An enemy whose class leaves its own, part by part, has no `"dud"`.
 - **Colour and strength variants** are one scene with different data files.
+- **An enemy's look by the room.** One the cartridge draws in colours of the room's own, a look for some rooms and
+  another for others, has one data file with a set of its pictures for each look, its pictures' names holding
+  "{look}" where the look's word goes, and the colours of its hurt, its freeze and any change of colours of its own
+  written for each set; the room places it with the look its version draws it in (`Enemy.Look`), which the base puts
+  in place of "{look}" in its timelines' pictures as it reads them (`TimelineSet.WithPictures`). This game's extractor writes which look each room's enemy population draws such an enemy in
+  (`enemies/looks_by_room.json`), and the room generator places them by it. An enemy every room draws alike has no
+  "{look}" and no look; one of which each data file serves rooms of one look is cut in that look (the Chozo statues).
+  A room object of this game's that the cartridge drew as one of its enemies, and in colours of the room's own, is
+  drawn the same way by a setting of its own (the morph ball eye's `Look`), its looks written into the same file.
 - **What the base offers a concrete enemy** beyond the above: starting a timeline and acting on its cues, with a cue
-  that starts another timeline taking effect in the same update; marking its place in a timeline and resuming there;
+  that starts another timeline taking effect in the same update; having a timeline begin where the step showing
+  ends (`PlayAfterStep`), so that the picture showing stays out its time, as this game's Yard turns round when it
+  is touched, or once the picture showing has been held a given number of updates more (`PlayAfterHolding`), as
+  this game's Ridley begins his turn an update later than his other timelines; marking its place in a timeline and
+  resuming there;
   judging a hit itself (`TakeHit` can be overridden, part by part); keeping health part by part (`HealthOf` says
   which health a hit on a part is taken from); firing its data's shots; leaving effects and
-  drops; moving by the shared `Mover` or carrying the player with it; flashing for a set time; and asking whether
-  the player rests against its solid.
+  drops; moving by the shared `Mover` or carrying the player with it; flashing for a set time, and, for one that
+  shows its hurt its own way, how much of the flash is left (`HurtFlashLeft`, as this game's Mother Brain times her
+  brain's white and her shake by it); whether it is hurt (`IsHurt`, as this game's Phantoon answers a harmless shot
+  that meets him hurt as he answers one that hurts); and asking whether the player rests against its solid.
 - **An enemy's own visual** is its `ActorVisual` child named "Visual", wherever it stands among its visuals, so a
   part drawn behind the body can come before it in the scene; with none of that name, its first.
 - **A boss is an `Enemy`.** One scene. Its parts are child nodes with their own hurtboxes, and the boss decides what
@@ -1138,7 +1732,22 @@ The base is the engine's. One scene per enemy in `game/enemies/<name>/`, per bos
 **Solid actors.** Any actor may have a solid collider, switched on or off. A solid blocks the player and can be
 stood on, and a solid that moves carries what stands on it; that is the `Mover`'s job, the same for a platform, a
 frozen enemy and a boss's back. Frozen is a status: the enemy stops, its solid switches on, and a countdown ends
-it. There is no special case for standing on enemies.
+it. An enemy whose scene gives it no solid is given one by the engine for that status alone, the shape of its own
+size (its body, or its hurtbox where it never meets terrain and has no body), made as it freezes and taken away
+as it thaws, so that no class going through its own colliders ever meets it: the cartridge's frozen enemy is solid whatever else it is, and no scene
+has to say so. There is no special case for standing on enemies. A solid actor is solid to the player: an
+enemy's or a creature's own move is stopped by terrain and by the solids that stand as part of the room (a door's
+cap, a gate, an item's shell) and by no other (`MoveOptions.AmongBlocks`), as the cartridge's enemies meet blocks only.
+A way out of the room is a wall to such a move as well (`MoveOptions.StoppedByWaysOut`, `CollisionWorld.WaysOut`, which
+the room gives from its exits): on the cartridge a doorway's blocks are solid to every enemy and only the player passes
+into them, so behind a door's opened cap an enemy finds a wall where the way out begins. Nothing else is stopped by a
+way out unless its move says so. The block an `Item` lies in is a wall to the same moves for as long as the item
+lies there (`CollisionWorld.HoldBlock`, which the item calls as it enters the room and gives up as it is taken):
+the cartridge's item blocks are solid to its enemies too, so a Waver turns back at an Energy Tank.
+An enemy that does something when the player stands on it asks `Enemy.IsRiddenByPlayer(feetAbove)`: the two overlap
+across, the player's feet are no more than so many pixels over its top, and the player's middle, reckoned as many
+pixels lower, lies above its own, so that a rider sunk into its top rides still and one that close over it rides
+already. How close is the game's to say: this game's enemies reckon her three pixels (`Riding.FeetAbove`).
 
 **Shared movement.** Ways of moving that more than one enemy uses are components in `engine/actors/movement/`, each
 moving its owner by the shared `Mover` and reporting what happened (hit a wall, reached an edge, landed). The enemy
@@ -1147,15 +1756,13 @@ decides what to do about it.
 | Component | Moves its owner by |
 | --- | --- |
 | Surface crawl | Following the surface it is on, around corners, in a set direction. It can be started pressing any way across and down; one started pressing away from its surface turns about until it finds something to cling to. It can feel for its surface some way ahead of itself, so that it meets a corner early; its owner can ask which way it presses. |
-| Hop | Jumping in arcs, with settings for height, distance and the wait between. |
-| Dive | Waiting, then dropping or swooping at a target and returning or not. |
-| Patrol | Walking or flying back and forth, turning at walls or edges. |
-| Orbit | Circling a point or another thing at a set radius and speed. |
-| Bounce | Travelling straight and reflecting off what it meets. |
-| Pursuit | Working out the speed of a flier drawn toward a place: harder the farther off, turned about sharply when going the wrong way, more sharply when well out of view. The flier moves itself. |
+| Hop | Jumping in arcs, with settings for height, distance and the wait between. A hop whose speeds come from a curve meets sloped ground that holds things up by their middle under its middle alone going up or down, resting against it, and not at all going across. |
 
 Taking hold of the player (a Metroid, a Beetom, a Yapping Maw) is not a movement component. The enemy asks the
-player to enter the held state, moves with them, and adds ongoing damage while it holds.
+player to enter the held state, moves with them, and, where it is one that hurts by its hold, adds ongoing damage
+while it holds (a Yapping Maw only holds: its touch on the cartridge takes hold of her and does nothing else). The
+held state keeps what the player was doing as they were taken hold of (`HeldState.Was`), and this game goes on
+showing Samus so while she is held.
 
 This set was checked against the old code by counting which enemies do each: every one of the nine is used by
 several enemies. The old code shares almost none of it, so each must be worked out from the enemies that use it,
@@ -1165,12 +1772,24 @@ not lifted from a shared routine.
 
 - **Owns:** its position and velocity, its side (the player's or the enemies'), the `Hit` it delivers, its
   lifetime, its collider and its visual.
-- **Manages:** moving, hitting what it meets, and removing itself.
+- **Manages:** moving, hitting what it meets, and removing itself. It can be shown a change of colours
+  (`IRecoloured`), which its visual shows: this game shows Samus's colours on a shot as she fires it, and on the
+  effect and the burst the shot leaves as it ends (an `Effect` can be shown a change of colours as well), so that
+  the opening's flashbacks show her missiles and their blasts in the opening's own colours.
 - **Does not:** decide what its target does about the hit, or know its target's type.
 - **When it hits.** The player's shot delivers its hit as it moves, to whatever it comes upon but an enemy or an
   enemy's shot: each enemy tries the player's shots against itself in its own turn ("An enemy's turn", above), and
   the room tries the player's shots against the enemies' shots, each of the enemies' in turn against each of the
   player's where they stand, at the end of its update, after the enemies' shots have been tried against the player.
+  The two meet when they stand in the same square of the room, squares of `GameDefinition.ShotMeetingSquare` pixels
+  counted from its top left corner, whatever their sizes: a shot just over a square's edge passes the other by.
+  What the enemy's shot makes of the hit is its own; the player's shot is only marked spent, and goes on its own
+  next step with nothing left behind, and one that passes through what it meets is not even marked. A projectile
+  of its own class that meets no shot of the other side says so (`Projectile.MeetsShots`: this game's bombs). One
+  that an enemy's answer has spent on that update is still tried against their shots, as the answer only marks it
+  and it lies there until its own next update, unless its class says it is not (`Projectile.MeetsShotsWhenSpent`:
+  this game's super missile is while it has its second point, a shot of its own on the cartridge that the enemy's
+  answer leaves whole).
   A projectile with a part of its own to play there, after both, is an `IClosingStep` (as one with a part in the
   update's opening is an `IOpeningStep`): this game's power bomb grows its blast as the update opens, strikes the
   terrain along the blast's border in its own step among the player's shots, and lands its hit on what the blast
@@ -1189,18 +1808,22 @@ How a projectile behaves is settings, not code:
 | Setting | Choices |
 | --- | --- |
 | Meeting terrain | Ends; ends and delivers its hit to the tile; passes through; passes through and still delivers its hit to each tile it crosses; bounces. |
+| What of it meets terrain | Its whole body at every pixel of its way, stopped by anything solid in it and by the room's edge; its middle point alone, once for each way it moves, where the move ended, so that a fast one passes what it steps over and one that is stopped ends inside what it met, as this game's missiles do; or the edge it leads with, once for each way it moves, where the move ended (`Terrain.MeetShotEdge`, answering with a `ShotEdgeMeeting`): it is stopped only when every tile across that edge stops it, its hit lands on every tile the edge reached, and it is tried once where it was launched before it first moves. By its middle or its edge nothing outside the room stops it, and a way out of the room does (`Room.HasExitOver`). Samus's missiles meet terrain by their middle and her beams by their edge; a beam fired down beside a wall flies past it. Or the side it leads with, as the cartridge's enemy shots do: tried where each move ended, stopped by any tile in it that stops a body (`Terrain.StopsEdge`), and resting against that tile on whole pixels; the pieces of Ceres's ceiling fall so, out of the ceiling they start in. A projectile whose own class moves it may ask for one such move that does not end it (`Projectile.MoveAgainstTerrain`), as this game's falling spark feels for the floor by a creeping move before it falls; and a class that moves it wholly says so (`MovesItself`), its speed then carrying it nowhere of itself, as the Ki-Hunter's acid moves down and then across. A class may also try a point besides the projectile's middle, after each move that was tried against the terrain where it ended (`Projectile.OnMovedToMeetTerrain`, `StrikeTerrainAt`), feel what stops it there as terrain is felt (`FeelTerrain`), and have the projectile burst there while it flies on (`BurstAgainstTerrainAt`): this game's `SuperMissile` does, which once it moves eleven whole pixels or more along an axis tries the point ten pixels on from where that move began, the cartridge's unseen link, so that a block its middle stepped over is struck all the same. |
 | Meeting a target | Ends; passes through and can hit others; passes through and can hit the same one again once that one can be hit again. A target that takes no damage from it, or turns it back, stops it either way. |
-| Met by the other side's shot | Destroyed; stops the shot and is unharmed; ignored. |
-| Motion | Straight; accelerating; in a wave; homing; does not travel (a bomb); with gravity. |
-| Lifetime | Until it leaves the view by a margin; a set number of updates; until its animation ends. |
-| Ending | Nothing; an `Effect`; another `Projectile` (an explosion with its own hit). |
-| Size | Its settings' own; a step of its timeline may give it another with the cue `size:<width>:<height>`, so a shot can swell or spread as it flies. |
+| Met by the other side's shot | Destroyed; ignored. |
+| Motion | Straight; accelerating; homing; does not travel (a bomb); with gravity. |
+| Lifetime | Until it leaves the view by a margin, which its middle point is measured against, whatever its size; a set number of updates; until its animation ends: it is there through the last update of its timeline's last step, still moving and still harming what meets it, and goes as the update after begins. |
+| Ending | Nothing; an `Effect`; another `Projectile` (an explosion with its own hit), which plays its first update in the turn that leaves it, being the projectile gone on to its end, where it holds the very place whose turn that is or holds none; given another of the room's places, the first free from the top, it plays in that place's turn, so from the next update for a place whose turn has passed. A projectile of a game's own goes on into another so too (`Projectile.GoOnInto`), as this game's Mother Brain's bomb goes on into the fire of its burst. Either is left at its middle, or at its front: half its size on along each way it was launched, as a beam's burst is. |
+| Size | Its settings' own; a step of its timeline may give it another with the cue `size:<width>:<height>`, so a shot can swell or spread as it flies. The size a step gives on the projectile's first update is its own at once; one given later is its own once that update's move is made, so the move, and the terrain and the room's fittings met on it, go by the size it had, as the cartridge moves a shot and then plays its pictures. |
+| Where it stands | In front of the player with whatever else is launched, or a `Standing` of its own against the player: Samus's beams and missiles stand just behind her, as the cartridge draws them. |
 | Gaining speed | One gain along each axis; one launched diagonally may have its own. |
-| Shaking the room | A `RoomShake` (strength, length, way) started as terrain or a solid ends it, and one started the first time its hit lands. |
+| Shaking the room | A `RoomShake` (strength, length, way, and reach: what of the room it throws, `ShakeReach`) started as terrain or a solid ends it, and one started the first time its hit lands. |
 
 A projectile needs its own class only for behaviour no setting gives it. One whose timelines drive it (its harm
 turned on and off, stopped, shifted, scattered by `GameRandom.Scatter`, ended, each by a cue) and that moves its own way is a
-`CuedProjectile`, the engine's: by itself a burst that plays out where it is, and the base of those that fly.
+`CuedProjectile`, the engine's: by itself a burst that plays out where it is, and the base of those that fly. A cue of its timeline may say that it stays through every touch of its target from then on ("stays"), shot down or not, as the bursts of this game's Torizos' orbs and the Golden Torizo's super missile do.
+
+A projectile's update has two parts, its move and its timeline's step, in the order the cartridge runs them, which runs the enemies' projectiles and the player's apart. One of the enemies' moves and then plays its step: the cues of a step come once it has moved, so a cue that sets it going takes effect with its next move, and a timeline its move turns it to, as a sonic boom's burst at the wall it meets, begins on that same update. One of the player's plays its step and then moves.
 
 ### Pickup (base), Effect (base) and Remains
 
@@ -1208,6 +1831,17 @@ turned on and off, stopped, shifted, scattered by `GameRandom.Scatter`, ended, e
   gives itself to the player on contact and expires. It records nothing in `Progress`.
 - An `Effect` is a short-lived visual. It owns its position and animation. It does not collide, deal damage, change
   gameplay state or use `GameRandom`. Its timeline's cues may ask for sounds, and may change how it drifts.
+  Being left is the first update of its first picture, and it shows the step each update belongs to
+  (`TimelinePlayer.Shown`), so a later picture and the cues that come with it come together; one that does not
+  loop is gone on the update after its last. The room gives the effects their turns as the enemies' pass ends, and
+  not while the enemies are held still; one left later in an update first takes a turn on the next. An effect that
+  holds a place takes its turn in the order of the places, with the enemies' shots, the remains and the pickups
+  that hold the others, and stands still when they do: the cartridge steps it as one of them.
+- An enemy dies in the death its data gives for what destroyed it (`Enemy.Die()`), or in one it names itself as it
+  dies (`Enemy.Die(death)`), as this game's Powamp names its by the place its burst's last spike took among the
+  room's places. An end that does not strike it dies it in the death its data gives when no hit decides it
+  (`Enemy.DieUnstruck`), whatever hit last emptied its health: Mother Brain's end of her first form ends her Rinkas
+  so, each on its next turn of its own, in the small death the cartridge gives them, with its drop.
 - `Remains` are what a destroyed enemy leaves where it died, when its data names a death to play: the timeline of
   that death, which may differ by the kind of hit that destroyed it. The enemy itself is gone at once. The remains
   play the death, asking for the sounds its cues name and scattering the effects they name, placed by `GameRandom`;
@@ -1219,26 +1853,73 @@ turned on and off, stopped, shifted, scattered by `GameRandom.Scatter`, ended, e
 its hit's damage and kinds, its size and its timeline or picture become that type's. The spazer attack's leading
 lights become the trailing pair's shot so as they start to fall.
 
-**A projectile shot down** is gone at once, leaving what it drops, unless its data gives it an end to play
-(`"shot_timeline"`). Then it stays what it is and where it is while that plays: it holds still, stops shots no
-longer, harms what it touches whatever its data said of it and ends on it; and as the timeline ends what it drops
-is rolled and left in the place it held. Phantoon's flames and the Torizos' orbs end so.
+**A projectile that stops shots** (`"met_by_shot": "stops"`) takes nothing from a shot of the other side that meets
+it: the shot is spent on it as on anything it is stopped by, and it stays as it was, as this game's Botwoon's segments
+do (`BotwoonSegment`, whose class says which shots meet it, and sounds the dud).
+
+**A projectile shot down** stays what it is and where it is: it holds still, stops shots no longer, and harms
+what it touches whatever its data said of it and ends on it. The rest of the player's shots that stand in its
+square on the update it is shot down are spent on it all the same (`Projectile.MeetShots`: whether it stops shots is
+asked once, as its turn in the room's pass begins). A shot of the player's spent on one of the enemies' shots in
+that pass is only marked: it shoots down every other of their shots that stands in its square on that update too. One whose data gives it no end to play (`"shot_timeline"`) is
+gone on its next update, leaving what it drops then: until then it is still shown and still holds its place. One
+with an end plays it, from the start again for each shot that strikes it; and on the update after the end's last
+picture has shown its time through what it drops
+is rolled and left as a thing of its own: it takes a free place of the room while the projectile still holds its own, and where none is free nothing is rolled and nothing left, as the cartridge makes such a drop a new projectile before it deletes the old. A roll of nothing takes that place too, for the pause of a spent drop. Phantoon's flames, the Torizos' orbs, the Golden Torizo's eggs and the
+super missiles it throws back, Crocomire's fire, the rocks Kraid spits, Draygon's goop and what an eye door spits end so, and so does the bug a Kago lets out (`KagoBug`, one of the hive's shots with a class of its own: it moves itself against the blocks, and its timelines' cues read the random number as its last turn left it, since the cartridge's bug plays its pictures once it has moved). A Magdollite's lava has no end to play: the cartridge's shows nothing of its own and leaves its drop on its next update.
 
 **Places for what enemies launch and leave.** A room may keep a count of places (`GameDefinition.EnemyPlaces`;
 none, unless the game says) for the enemies' shots, the remains of the destroyed and the pickups dropped. Each
 holds one place while it is in play; every projectile of the enemies' holds one, and an effect holds one where whoever leaves it says so (`Effect.Of`, as the dust and
-sparkles the cartridge counts among its enemies' projectiles do), playing with the room's other effects all the same. A thing takes the highest free place, and with none free it is not made (`Room.Spawn`
+sparkles the cartridge counts among its enemies' projectiles do), playing with the room's other effects all the same. An effect may be left as one that must lie in a square of the view to go on (`Effect.StaysWithin`): the first update of its own that finds it outside, it is gone and its place free, as the cartridge's dust and explosions are gone outside the view its enemies count; this game leaves the bubble by Draygon's eye so. The effect a projectile leaves on ending holds one where its settings say so ("ending_effect_holds_place"); the projectile is then out of play first, so the place it held is free for it. A thing takes the highest free place, and with none free it is not made (`Room.Spawn`
 says so): a shot is not fired, a death leaves no remains, and a drop made outright is neither made nor rolled.
 They take their turns from the highest place down, each place asked as its turn comes, so what takes a lower
 place during the turns has its turn among them and what takes a higher one waits an update; the enemies' shots
 are tried against the player, and the player's shots against them, in the same order. A place is free the moment
-what held it is taken out of play. The pickup remains leave takes the place they held (`Room.SpawnInPlaceOf`)
+what held it is taken out of play. Where the places are counted, each keeps what its last holder left there
+(`PlaceLeftover`): where it was, in whole pixels, and the speed it had. A projectile leaves its own; an effect
+leaves where it is with the speed it found, unless its leaver gave it a speed to leave (`Effect.SpeedLeftInPlace`,
+as Mother Brain's blasts that follow her or Samus leave how far from them they lie) or it holds the place for an
+enemy (`Effect.HoldingPlaceFor`), whose place and speed it then leaves; anything else that holds a place says what it
+leaves by `ILeavesInPlace`, or leaves where it is with the speed it found. What takes a place is told what it finds
+(`Room.FoundInPlace`), and a thing that sets no speed of its own as it is made starts from it, as this game's Kago
+bug does. The session carries the leftovers from the room left to the room entered (`GameSession.PlaceLeftovers`),
+and a game begun again has none. An effect left in a free place plays its first update on its first turn among them, not as it is left (`Effect.EnterRoom`): on the update it is left if its place's turn is still to come, and on the next if the turns have passed it, as the cartridge counts its projectiles. One left in the place of what leaves it (`Room.SpawnInPlaceOf`, asked of with `Room.TakesOverPlace`) goes on from that thing and plays its first update as it is left; so does one given the place whose turn is being taken, what held it having just left it in that turn (`Places.HoldsTurnUnderWay`), as the cartridge's pass hands the rest of a place's turn to whatever holds the place then: this game's Mother Brain's bomb's explosion, left in the place the bomb gave up as it burst, lasts as long as the cartridge's. This game's Rinka puff left in the enemies' turns, and its glass shard's sparkle in a place the turns have passed, last as long as the cartridge's. The pickup remains leave takes the place they held (`Room.SpawnInPlaceOf`)
 and waits an update for its first turn; the game may say that remains in some place leave no drop though they
-roll for it (`GameDefinition.RemainsLeaveDrop`). This game keeps eighteen places, and its remains in the first
+roll for it (`GameDefinition.RemainsLeaveDrop`). A spent drop goes on holding its place: when a pickup is taken or
+runs out, when remains leave nothing, and when a drop made outright rolls nothing, something that shows nothing
+holds the place for `GameDefinition.SpentDropUpdates` more updates (`Room.HoldPlaceOf`, `Effect.HoldingPlace`). A part of an enemy that the cartridge makes one of the enemy's shots, and that meets the player's shots and touches the player as those do, is a shot of the enemy's own of a class of its own (a `Projectile`), which the enemy places itself and which says itself when it meets either: Botwoon's thirteen segments (`BotwoonSegment`), each taking its place as he is set up, one the room has no place for not being there, met in the room's pass of the player's shots against the enemies' (squares of `GameDefinition.ShotMeetingSquare`) while out of his wall, and handing its place to its explosion as it lands. A part of an enemy or a fitting of the room that the game counts among those places holds one the same way, by something that shows nothing until its owner takes it out (`Effect.HoldingPlace(at)`), and goes without where none is free; one that the cartridge steps as one of its enemies' shots may act on its place's turn, after the enemies have had theirs (`Effect.HoldingPlace(at, onTurn)`), as this game's Mother Brain's turrets go once she has asked, so that her Rinkas, ending on the same update, find their places still held: this game's Yapping Maw holds four for the links of its neck, a Nuclear Waffle four for its burning links, as it is set up; Spore Spawn one for each link of its stalk, for good, and one for each place in the ceiling its spores come from, until it dies; the Tourian statue's hall one for each of its base and its two guardians that stand in the room, as it is set up, and one for each puff of its sinking dust while the dust is raised, its lights, sparks, tails, splashes and spirits being effects that hold their own; each turret of Mother Brain's room one from as it is set up until it is put out, one the room has no place for not being there; and each bug a Kago lets out, an enemy here, holds one for as long as it lives, and is not let out without one; the downward gate (`Gate`) one while its column stands, and the save station one for its electricity while it saves (`Station.WorkingEffectHoldsPlace`). The eye door's eye leaves its smoke and the puffs of its destruction as effects that hold their own, and draws its number for one only when it was made. And
+what takes a destroyed enemy's place arrives as that pause ends. This game keeps eighteen places, and its remains in the first
 leave none, as the cartridge's death explosion in its first place never becomes a pickup.
 
-**A shot meets what is solid and hittable.** A projectile that reaches something solid that is not terrain, such as
-a door's cap or a frozen enemy, delivers its hit to what is there before the solid stops it. Terrain stops it first.
+**A shot meets what is solid and hittable.** A projectile that reaches a solid that stands as part of the room, such
+as a door's cap, delivers its hit to what is there before the solid stops it. Terrain stops it first. A shot of a
+class of its own that moves itself and meets terrain its own way (`Projectile.MoveAcrossMeetingTerrain`,
+`MoveDownMeetingTerrain`) is stopped by such a solid as by the room's blocks. A shot reaches
+such a thing by what of it meets terrain: its body, or its middle point alone for one tried by its middle, so that
+a missile flying a pixel clear of a cap's column passes it though its body overlaps; and so it reaches an enemy
+that takes its turn with the room's objects (`Enemy.ActsWithObjects`), as this game's eye of an eye door is the
+two blocks it lies in. One that meets
+terrain where each move ends by the edge it leads with meets such things the same way and at the same moment, as
+the blocks they are on the cartridge (one tried by its middle gathers speed enough to step over a whole square in a
+move, and still meets them as it moves): the square of the room one lies in stops the edge as a way out does, the shot's hit lands on whatever of them lies in the squares reached (once on each), and what the
+thing answers does not end the shot; as it moves it neither hits nor is stopped by them. An enemy may stand so
+too, as this game's wall cannons of Draygon's do: then no shot is tried against it in its own turn
+(`Projectile.MeetEnemy`), only as the blocks it is. A shot whose settings say
+it meets nothing of the room (`ProjectileSettings.MeetsRoomThings`, "meets_room_things") reaches none of these, the
+thing that stands as part of the room or the enemy that takes its turn with the room's objects: it is a shot the
+cartridge never tries against its blocks, as this game's echoes of a shinespark are, which open no door. A solid that
+does not stand as part of the room, an enemy's or a thing's that was an enemy on the cartridge, is solid to the
+player alone and no wall to a shot: it stops one only by what it answers when the shot's hit lands on its hurtbox.
+
+**Where an enemy's shot starts.** An enemy's shot starts on the whole pixels of the place it is fired from
+(`Enemy.Fire`), as the cartridge starts nearly everything its enemies launch. One fired with `keepsPartPixel` starts
+exactly there, part of a pixel and all: a Cacatac's spike starts with the part of a pixel its shuffle left it.
+
+**What a shot sounds as.** A projectile's settings give the sound asked for as it ends, however it ends
+(`ending_sound`, as a bomb's blast has), and the one asked for only where terrain or a thing of the room meets it
+(`terrain_sound`), as they give the room's shake for terrain and for a target: the cartridge sounds a beam's or a
+missile's impact against its blocks, and not as its hit lands on an enemy.
 
 **A shot's harm is its own, unless its launcher settles it.** A `ShotType` launches its projectile with the damage
 its data gives (`Launch`). Fire that does the harm of what it came of is launched with that harm in its place
@@ -1261,9 +1942,11 @@ drawn where the timeline's offset puts it; one shown by a lone picture has it ce
 | `Collider` | A rectangle with a role: body, hurtbox, hitbox or solid. Holds no behaviour. |
 | `Mover` | Moving a body through terrain and solids, one axis at a time, carrying what stands on a moving solid, and reporting what stopped it. |
 | `Health` | Current and maximum health, and reporting when it runs out. |
-| `Enemy`'s turn while hurt | A hurt holds an enemy's behaviour and its timeline off while it flashes, where its data says it is stunned so. What of it goes on meanwhile it does in `WhileHurt`, called in the behaviour's place on those turns: parts of it that are things of their own on the cartridge, or what its hurt itself does (Draygon takes the current of Samus's grapple there). An enemy may make itself hurt with no hit (`BeHurtFor`), and may end its hurt and its flash at once (`EndHurt`), as one whose death begins on the hit that killed it does. A hurt that has no flash ends with the turn it began on. The flash is shown as the turn ends, on every other update while it runs, and a frozen enemy shows its frozen look for as long as it is frozen; an enemy that shows its hurt its own way says so (`ShowsHurtFlash`, as Kraid does). Which updates a flash shows on is presentation and is not matched to the cartridge's. An enemy's own count of its turns (`Updates`) reads, while a turn is played, the turns it had before that one, so its first turn reads none: the count moves on once the turn's behaviour has been played, a hurt's or a frozen turn too, and before its timeline moves on. What an enemy times by its own count (a cadence, a choice a number drawn is added to) reads it so. |
+| `Enemy`'s turn while hurt | A hurt holds an enemy's behaviour off while it flashes, where its data says it is stunned so; its timeline goes on, with its cues, as the cartridge's animation does through a hurt, and stops only while the enemy is frozen. What else of it goes on meanwhile it does in `WhileHurt`, called in the behaviour's place on those turns: parts of it that are things of their own on the cartridge, or what its hurt itself does (Draygon takes the current of Samus's grapple there). An enemy may make itself hurt with no hit (`BeHurtFor`), and may end its hurt and its flash at once (`EndHurt`), as one whose death begins on the hit that killed it does. A hurt that has no flash ends with the turn it began on. The flash is shown as the turn ends, while it still runs once the turn has counted it down, on the updates the game's definition gives it (`EnemyFlashUpdatesEachWay`: for this game two updates of every four, by the updates its own flash has left), and a frozen enemy's look shows steadily until few updates of the freeze are left and then blinks (`FrozenLookSteadyUpdates`, `FrozenLookBlinkUpdatesEachWay`); on an update a frozen enemy's flash shows, the flash is what it shows, over its own look, so that a frozen enemy that is hurt shows its flash and its frozen look by turns; an enemy that shows its hurt its own way says so (`ShowsHurtFlash`, as Kraid does). An enemy's own count of its turns (`Updates`) reads, while a turn is played, the turns it had before that one, so its first turn reads none: the count moves on once the turn's behaviour has been played, a hurt's or a frozen turn too, and before its timeline moves on. What an enemy times by its own count (a cadence, a choice a number drawn is added to) reads it so. |
 | `StateMachine`, `State` (base) | One current state; each state holds its own data and names what it changes to. An owner with a say in what it enters is asked what it makes of each state before the current one is left: it gives the state asked for, another in its place, or the current one when it stays as it is. |
-| `TimelinePlayer` | Stepping a `FrameTimeline` once per update when its owner says, and reporting the step and any cue reached. The owner acts on the cue. |
+| `TimelinePlayer` | Stepping a `FrameTimeline` once per update when its owner says, and reporting the step and any cue reached. The owner acts on the cue. It gives two steps: the one it is on (`Current`), which the next update falls in and which is already the following step as a step's last update is played; and the one the update last played belongs to (`Shown`), which is what is shown, so that a step's picture comes on the update its cues do. An owner whose start itself counts as the first update of its first step plays one update as it starts. Another timeline may be made to follow the step it is on (`FollowWith`): the step keeps its updates, and the other begins from its first step where this one's next would have. |
+| `Enemy`'s shake | An enemy may be shown shaken for a number of updates (`Enemy.ShakeFor`): a pixel to the right or left by turns, two of its turns each way by its own count. Only what is seen moves. This game shakes an enemy Samus launches a wall jump from. |
+| `Enemy`'s hold from outside | An enemy may be held off what it does of its own for a number of its turns (`Enemy.HoldOff`): it takes the turns, its hits are settled and its count moves on, but it does not behave, and its timeline stands through as many of the first of them as are asked. Its own size (`OwnRect`) is the box it moves through the room by, failing one its solid box, failing that a box that can be hit. This game's grapple line holds the enemy that gives it up, or shocks Samus through it, for two turns, the timeline standing through the first. |
 | `ActorVisual` | Showing the frame gameplay selects, hurt flashes, glows, colour changes and dissolves. It can show its picture row by row, each row naming the row of the picture drawn there. Never advances gameplay. |
 | `RowCrumble` | Working out which rows of a picture show where as it crumbles away from the bottom up, after an optional wait. An `ActorVisual` shows them. |
 | `ColliderPoses` | Where a thing's collider nodes are in each of its named poses, from its data. Taking a pose moves the colliders it names and switches off the others any pose names. A timeline's cue takes the pose that goes with the picture it shows; the owner decides what else a pose means. |
@@ -1296,13 +1979,26 @@ owner presses down to it by a pixel. A shape with no step is met pixel by pixel.
 **How much of its way a move tries** is an option on the call (`MoveOptions.Tries`, a `WayTried`). The plain move
 tries every pixel of the way: it stops flush against the first thing it comes to, at the start of the pixel it stops
 in, and never carries part of a pixel into what stopped it. A move tried only where it ends (`WhereItEnds`) is the
-other way:
+other way. Such a move says what it reached (`MoveResult.Reached`): the stretch of the body's leading edge, where
+the move was tried, that came before whatever stopped it, in the order the edge is asked about (from the top for a
+move across, from the left for a move down unless it is tried from the right). Every move of the player's body goes
+through the player (`MoveBodyAcross`, `MoveBodyDown`, `TryBodyAcross`, `TryBodyDown`), which keeps what the update's
+moves reached, made or only tried, so that what is taken by a touch can ask (`Player.Reaches`): an `Item` asks it,
+and the room asks it of each of its exits. The count starts afresh on every update, one the player is held through
+included (`Player.BeginUnplayedUpdate`), as a room's tube ride holds Samus and moves her itself. The rest of the way:
 
 - Solids are tried first. The first registered that the body would overlap where the move is tried, and does not
   overlap already, stops it: the body goes the whole pixels between them and keeps its part of a pixel, losing its
   part of a pixel up and down when it lies exactly against the solid. The move is tried one pixel beyond the one it
   reaches, unless it ends exactly on a pixel. Terrain is then not tried. A move up or down asks after solids even
-  when it goes nowhere.
+  when it goes nowhere, downward unless its mover says upward (`stillUp`: the last try of a taller form's fitting,
+  made away from the solid that stopped the first, whatever is left of the growth). A move across that goes nowhere asks after them the way its mover says it is tried
+  (`stillToward`), and not at all when it says none: the player's own moves say the way their speed would carry
+  them, as the cartridge feels for a solid enemy ahead of Samus on every move of hers across, so one standing
+  against something solid, part of a pixel into their own, is stopped by it and loses their part of a pixel down.
+  A mover may also say the solids are felt for another way than the move's own, by its size (`feltToward`): the
+  player's own moves feel for them the way their own speed goes, as the cartridge does, so a block carrying them
+  back is stopped by something solid just ahead of them.
 - Otherwise only the terrain the body's leading edge would end in stops the move (`ITerrainShape.StopsEdge`): what
   lies on the way, short of the end, is passed, and a move that ends beside something, part of a pixel short of it,
   is not stopped. The tiles the edge would lie in are tried in turn from its top or left end, or for a move up or
@@ -1310,11 +2006,15 @@ other way:
   odd updates, as the cartridge's scans alternate), and the first that stops the move decides and is reported
   (`MoveResult.StoppedByTile`), so a player stopped by one tile of the ground stands on that tile alone. Stopped,
   the body rests against that tile, never further back than where it began: at the far end of its pixel when it
-  was going right or down, at the pixel's start going left or up. A move so stopped went whole pixels.
+  was going right or down, at the pixel's start going left or up. A move so stopped went whole pixels. A move may
+  say it rests at the pixel's start whichever way it went (`MoveOptions.RestsAtPixelStart`), as the cartridge's enemy
+  shots rest, their part of a pixel dropped: this game's Kago bug, an enemy that is one of those shots there, moves so.
 - A solid that stands as part of the room, as a wall does (`Collider.StandsAsTerrain`), is met as terrain is and
   not as a thing in the way: by the leading edge alone, the body resting against it at the end of its pixel. This
-  game's door caps, gates, gate switches, item shells and stations stand so, having been blocks of the cartridge's
-  rooms; what was an enemy there, frozen or solid, does not.
+  game's door caps, gates, gate switches, item shells, stations and Draygon's wall cannons stand so, having been
+  blocks of the cartridge's rooms; what was an enemy there, frozen or solid, does not. Where such a thing's own
+  blocks change in play, as a broken one of Draygon's cannons becomes the spikes it is on the cartridge, the
+  change is a patch of the room's terrain (`Terrain.ApplyPatch`), which the player meets as any terrain.
 - Sloped ground that holds things up by their middle stops no move across. A move across may be tried as going
   further than it goes (`triedAs`), as one the ground lets only a share of through is. Once it has moved, or tried
   to, the body is put where such a slope's surface is under its middle, however far (`MoveResult.PutOnSlope`): up
@@ -1322,10 +2022,12 @@ other way:
   stops only the body's middle column, and stops a move that would end resting exactly on it as well; the body then
   goes the whole pixels of its move, less what the slope takes back, and keeps its part of a pixel. Up, such a
   ceiling stops the middle column and the body does not move at all. A floor of the kind stops no rise and a
-  ceiling no fall.
+  ceiling no fall. A move may say instead that it rests against such slopes (`MoveOptions.RestsAgainstSlopes`), as
+  the cartridge's enemies do and this game's enemies' moves say: stopped by one, down or up, the body is left on
+  the slope's surface, wherever that lies from where it began, at the end of its pixel that lies against the
+  slope, as against any other terrain.
 
-The game says which way its player's body is moved (`GameDefinition.BodyMoves`; the engine's player is moved the
-plain way). The player's own code then reads only what a move reports: a player moved the second way has landed
+The game says which way its player's body is moved (`GameDefinition.BodyMoves`). The player's own code then reads only what a move reports: a player moved the second way has landed
 when ground stopped a fall, not when they come to lie on it, stands on the terrain that stopped a move down of
 their own, and, once a slope has taken hold of them, is pressed to the ground one pixel only until they next move
 up or down.
@@ -1339,28 +2041,37 @@ the non-default choice is supplied from `game/compatibility/`. The architecture 
 
 | Type | Lives in | Job | Does not |
 | --- | --- | --- | --- |
-| `MessageBox` | `engine/ui/` | Showing a message, waiting for it to be dismissed, and returning the answer when it asks yes or no. A game that keeps its messages as pictures (`GameDefinition.MessageBoxFile`) has each shown as its picture, drawn for the room's set of graphics, across the screen with its middle on the style's line, as much of it as the window about that line shows; a question has a picture of each answer chosen, and a message that names the button of an action has one for each button the style lists and one for none of them, the first listed button the player has bound to the action being the one shown. | Grant the item it announces or perform the save it asks about.  |
-| `MapView` | `engine/ui/` | Drawing an `Area`'s map from what `Progress` says is explored and revealed. The minimap, the pause map and the file-select map are all this, at different sizes. An unexplored cell and the cell the player is in (`Here`) are drawn from the area's own sheets for them where it has them. A view may draw the cells alone or the markers and labels alone, as where the cells show through an opening and what lies over them does not. | Decide what is explored.  |
+| `MessageBox` | `engine/ui/` | Showing a message, waiting for it to be dismissed, and returning the answer when it asks yes or no. Each is shown as its picture (`GameDefinition.MessageBoxFile`), drawn for the room's set of graphics, across the screen with its middle on the style's line, as much of it as the window about that line shows; a question has a picture of each answer chosen, and a message that names the button of an action has one for each control the style lists, the control the action is on being the one shown. | Grant the item it announces or perform the save it asks about.  |
+| `MapView` | `engine/ui/` | Drawing an `Area`'s map from what `Progress` says is explored and revealed. It may be told to show more than that (`Reveals`: what the area's own map would chart, or every cell), as this game's tester's assists ask of the minimap and the pause's map. The minimap, the pause map and the file-select map are all this, at different sizes. An unexplored cell and the cell the player is in (`Here`) are drawn from the area's own sheets for them where it has them. The labels lie over the cells and the markers over the labels, as the cartridge draws them by kind. A view may draw any of the three alone, as where the cells show through an opening and what lies over them does not, or where something of the game's lies between the labels and the markers: this game's map of a saved game lays the save's marker there. | Decide what is explored.  |
+| `LitColours` | `engine/ui/` | The colours of some pictures that stay lit while everything else is dark: a list of colours, by region where a colour is lit in one region of a picture and not another, and the way of drawing that shows those colours alone of whatever is drawn with it. What stays lit under a cover of the screen is drawn again over the cover with it: a room's tiles through a door's passage (`LitTiles`, in `engine/world/`, which draws a terrain's tiles a second time wherever it is put; the room left gives its terrain up for it, `Room.ReleaseTerrain`). | Fade anything, or know why a colour is lit. |
+| `ColourSteps` | `engine/ui/` | Steps of colours played over time on whatever they are shown on: each step shows some colours of the pictures as others for a number of updates, with a step to go back to after the last, and a sound a step may name, handed to its owner as the step begins. Its first update shows its first step. A room's `ColourEffect` plays one on the room's pictures; a screen that is no room makes its own and gives it its turn each update, as the flight to Ceres does for the gunship engine's flicker and the station's navigation lights. | Know what it is shown on beyond being told, or ask for a sound itself. |
 | `ScreenFade` | `engine/ui/` | Fading, flashing or whiting out the whole screen over a set number of updates, smoothly or in a set number of even steps, and reporting when it is done; or showing the screen covered so many parts of so many, for whoever paces a fade of its own. | Know why it was asked. |
-| `ScreenDarkness` | `engine/ui/` | How dark the whole screen is beneath whatever shows play, in the game's number of levels, with the pace of the fade stepping it. The session keeps one (`GameSession.Darkness`), so it outlasts whichever mode set it: a mode that darkens or brightens the screen steps it and leaves it where it stands, and whoever fades it next goes on from there (a pause's darkening cut short by a refill, a door or the time up leaves the screen that dark; the time up goes black from there; a door forces it fully lit; a game started afresh starts lit). It is drawn over everything, only while play is on screen or kept beneath the mode in control. | Fade anything but the screen beneath play: a mode that has let play go shows its own screen with a `ScreenFade`. |
+| `ScreenDarkness` | `engine/ui/` | How dark the whole screen is beneath whatever shows play, in the game's number of levels, with the pace of the fade stepping it. The session keeps one (`GameSession.Darkness`), so it outlasts whichever mode set it: a mode that darkens or brightens the screen steps it and leaves it where it stands, and whoever fades it next goes on from there (a pause's darkening cut short by a refill, a door or the time up leaves the screen that dark; the time up goes black from there; a door forces it fully lit; a game started afresh starts lit). A fade the cartridge runs from a level of its own shows that level on each of its updates and leaves it so (the departures from Ceres and from Zebes, from fully lit to black, and the arrival); a pause the player asks for sets its own pace, and one a station asks for goes at the pace the last fade left. It is drawn over everything, only while play is on screen or kept beneath the mode in control. | Fade anything but the screen beneath play: a mode that has let play go shows its own screen with a `ScreenFade`. |
 | `PixelText` | `engine/ui/` | Drawing words in a `PixelFont`, a character to a cell and line under line; showing only the first so many characters; laying each line at the left, middle or right of its width. Every word the game shows is drawn by one. | Hold the words, or draw in anything but its font: with none, words given it cannot be drawn. |
 | `TypedText` | `engine/ui/` | A `PixelText` showing its words one character at a time with its sound, for every letter or every so many; going on to the next line takes no time, and a set number of characters at the start may each be followed by the next at once. It says when all of it shows, and when the wait after its last character has passed as well. | Hold the words; they come from `GameText`. |
 | `Cinematic` | base in `engine/ui/`, each one in `game/cinematics/` | A scripted sequence with no gameplay. Each is a `GameMode`. One that waits on the player reads what they are doing this update; one that shows remembered play steps a room of its own from recorded input. | Run gameplay rules of its own. |
-| `CinematicSprite` | `engine/ui/` | One thing shown in a cinematic: a picture at a place on the screen that plays a timeline, drifts at a speed (round a loop, if it has one), and is over when its timeline has played out. Its cinematic steps it and acts on the cues it reports. | Decide what its cues mean. |
+| `CinematicSprite` | `engine/ui/` | One thing shown in a cinematic: a picture at a place on the screen that plays a timeline, drifts at a speed (round a loop, if it has one), and is over when its timeline has played out. Its cinematic steps it and acts on the cues it reports. Its picture can be shown with some of its colours changed (`IRecoloured`), so a cinematic or a menu plays steps of colours (`ColourSteps`) on it: this game's title brings its logo and copyright up so, each one picture. | Decide what its cues mean. |
 | `MosaicPicture` | `engine/ui/` | A picture that can be shown in coarse blocks, each taking the colour of its top-left pixel. | Anything else. |
+| `GradedView` | `engine/ui/` | A view of its own shown through one grading of its colours, as a filter on a camera gives a scene one look: whatever is put on its `Stage` is drawn into the view's own picture (a Godot sub-viewport), at whatever depths its things lie and on whatever layers they make, and each colour of the picture is shown as the colour of a ramp nearest it in brightness (`Grade`); the view's own tint then tints the whole, so a fade of the view comes after the grading. It is a view and not a `CanvasGroup` because Godot gathers into a group only what is drawn at the group's own depth, and a room draws its tiles, its backdrops and the player each at a depth of their own (#3456). This game's opening sees its flashbacks through one, so that the room, Samus, her shots and what she meets are each shown as they are anywhere. | Knowing what is on its stage; changing exact colours of one thing, which a thing's own `Recolouring` does. |
 | `GameHud` (base) | `engine/ui/` | Being what is shown over play: kept on screen by `PlayingMode`, presented once as play begins and told to show things as they are as each room is set up and after each update. The `GameDefinition` names a game's scene of one. | Know what a particular game shows. |
 | `Hud` | `game/hud/` | Showing energy, ammunition, the selected weapon, the minimap and, during an escape, the countdown; its places and pictures come from its data file. Under the minimap lies the picture of a cell that shows nothing; the countdown is its label and three pairs of digits about one place. | Change any of them.  |
-| `PauseScreen` | `game/pause/` | The whole of a pause: the screen darkening over play that goes on (it steps the playing mode itself, without the pause action, and gives way to whatever play hands over to), every sound stopping, the pause screen brightening, in use and darkening, and the screen brightening over play again; a level of darkness at a time, with one black update each way. The HUD stays over it. The map page shows the area's map through the opening of the page's frame, with the arrows of the ways it can be moved and the sign of where Samus is; the equipment page switches equipment through the player's `Inventory` (the selector moves first, so a press on the update it moves switches what it moved onto), and her reserves, once started pouring, pour until she is full or they are empty and are left empty. Turning the page (angle up from the map, angle down back) and leaving (pause) answer to an action only once what is held has stayed the same a while. Its backdrop, buttons, fades, the pictures of each thing switched on and off, the selector's looks and places, her suit's outline, her reserves and its sounds all come from `pause/pause.json`. | Hold inventory state. |
+| `TesterAssists` | `game/assists/` | The old game's tester's options, which are not the cartridge's: the settings (`AssistSettings`), kept in a file of their own outside any save and the options, and what each does. The opening left out of a new game; energy left at one where it would be gone, and a shinespark that does not end for want of it; ammunition never found at none (a round lent for Samus's update and taken back); the full inventory given and every item's place counted taken (`ItemLocations`, which the room generator lists); the way to Tourian open; the bosses, Shaktool's path and the eye doors back as a save is loaded; an escape's countdown held at one second; the ending's clear time; and the maps showing more than was found. Each is asked where it acts, by `Now`, which gives nothing while a demo or the opening plays. | Assist a recorded demo or the opening's scenes of play. |
+| `DebugMenuMode` | `game/assists/` | The screen the tester's settings are changed on, laid over the pause screen, where item select opens it: a row for each setting on the options' background, in the game's font. Leaving keeps the settings. | Change anything of play itself. |
+| `PauseScreen` | `game/pause/` | The whole of a pause: the screen darkening over play that goes on (it steps the playing mode itself, without the pause action, and gives way to whatever play hands over to, but for a door or the time up begun on the last update of the darkening or of the brightening, which go on as the cartridge's do), every sound stopping, the pause screen brightening, in use and darkening, and the screen brightening over play again; a level of darkness at a time, with one black update each way. The HUD stays over it. The map page shows the area's map through the opening of the page's frame, with the arrows of the ways it can be moved and the sign of where Samus is; the equipment page switches equipment through the player's `Inventory` (the selector moves first, so a press on the update it moves switches what it moved onto), and her reserves, once started pouring, pour until she is full or they are empty and are left empty. Turning the page (angle up from the map, angle down back) and leaving (pause) answer to an action only once what is held has stayed the same a while. Its backdrop, buttons, fades, the pictures of each thing switched on and off, the selector's looks and places, her suit's outline, her reserves and its sounds all come from `pause/pause.json`. | Hold inventory state. |
 | `ChoiceList` | `engine/ui/` | A list of lines with one marked: up and down move the mark, and confirm and cancel are reported to whoever steps it. The lines not chosen may be tinted (`UnchosenTint`), for a font with no mark to write before the chosen one. | Hold words or act on a choice.  |
-| Menus | `game/menus/` | Title (`TitleMode`), file select (`FileSelectMode`), options (`OptionsMode`), game over (`GameOverMode`), and how play is come into: the load (`GameLoad`) and the arrival (`Arrival`). A death the screen is already black for, as Ceres blowing up with Samus aboard and time running out on Zebes end, ends on one update of its own (`DeathBlackOut`) on which the update's random number is drawn and nothing else is done, and the game over screen opens on the next. `GameLoad` is the one update a game is loaded on, in the engine's `LoadingMode`'s place: the update's random number is drawn, then the game is set up (the save slot's, a new game, or play going on at the landing after Ceres) and play is made with its room, laid under an `Arrival`; a new game's arrival saves the game to the session's slot as it is made, its room and player set up, to resume in the game's first room at its first entry point. A saved game taken up from its map is one Samus appears in: the load says so to the sound flow (`CartridgeSounds.SavedGameAppears`), and the room's entering then asks for its set, her fanfare after fourteen turns of the music's queue and the room's music or silence after 365 more, in place of the room's music. The `Arrival` holds the screen black for the load's waits (67 updates; 76 for the landing), on which no number is drawn and neither the music nor the sounds get a turn, then plays play beneath itself for thirty updates while the screen comes up a level every other update, on terms that let nothing follow (no death, no refill, no pause, no take-over), and hands back to play. Each is a `GameMode`; their words come from `GameText`. The game starts on the title, and the game over screen is what follows a death. The title reads its opening (cards of typed words, moves across its backdrop, the backdrop drawing back, the title and the copyright fading in), its backdrop, the larva on it, its pictures at rest and its sets of demos from `menus/title.json`; a press cuts the opening short, and a demo comes back to the title at rest; `DemoSchedule`, a session service, keeps which set is due. A demo (`AttractDemoMode`) starts Samus at a place in a room with what its file gives her. The game over screen reads its page, the crying larva and the cursor from `menus/game_over.json`. File select reads its pages, what it lays over them for each saved game, its helmets, cursor and copy arrow from `menus/file_select.json`; a saved game chosen there goes on to the options. The options read their pages, what is laid over them for the language and each toggle, their headings and cursor from `menus/options.json`; their first row starts the game, and their page of buttons lists each action with its button in the game's font. A saved game shows where it was saved before it starts (`SaveMapMode`, from `menus/save_map.json`, when the game was saved at a place that file marks): black for a moment, then the planet opening from the middle of the screen with every area the game has been saved in named and the one it was saved in lit; confirm opens a window from that area's name onto the area's own map as that screen colours it (`menus/save_map/areas/`), with the place saved at pulsing, the stations found, the ship and the bosses; the directions move it, confirm there fades out and starts the game, cancel closes the window back to the planet, and cancel on the planet goes back to the options. `ScrollingMap` (`game/pause/`) is an area's map laid behind a frame and moved, which that screen and the pause screen's map page both use. | Touch a running session.  |
+| Menus | `game/menus/` | Title (`TitleMode`), file select (`FileSelectMode`), options (`OptionsMode`), game over (`GameOverMode`), and how play is come into: the load (`GameLoad`) and the arrival (`Arrival`). A death the screen is already black for, as Ceres blowing up with Samus aboard and time running out on Zebes end, ends on one update of its own (`DeathBlackOut`) on which the update's random number is drawn and nothing else is done, and the game over screen opens on the next. `GameLoad` is the one update a game is loaded on: the update's random number is drawn, then the game is set up (the save slot's, a new game, or play going on at the landing after Ceres) and play is made with its room, laid under an `Arrival`; a new game's arrival saves the game to the session's slot as it is made, its room and player set up, to resume in the game's first room at its first entry point. A saved game taken up from its map is one Samus appears in: the load says so to the sound flow (`CartridgeSounds.SavedGameAppears`), and the room's entering then asks for its set, her fanfare after fourteen turns of the music's queue and the room's music or silence after 365 more, in place of the room's music. The `Arrival` holds the screen black for the load's waits (67 updates; 76 for the landing), on which no number is drawn and neither the music nor the sounds get a turn, then plays play beneath itself for thirty updates while the screen comes up a level every other update, on terms that let nothing follow (no death, no refill, no pause, no take-over), and hands back to play. Each is a `GameMode`; their words come from `GameText`. The game starts on the title, and the game over screen is what follows a death. The title reads its opening (cards of typed words, moves across its backdrop, the backdrop drawing back, the title and the copyright fading in), its backdrop, the larva on it, its pictures at rest and its sets of demos from `menus/title.json`; a press cuts the opening short, and a demo comes back to the title at rest; `DemoSchedule`, a session service, keeps which set is due. A demo (`AttractDemoMode`) starts Samus at a place in a room with what its file gives her, and as its file says: standing, facing forward as her ship leaves her, rolling, falling, or already flying a shinespark (`ShinesparkState.Launched`); the place is her middle in that body. It also says where the view is as it begins (`RoomEntry.ViewAt`), which the room then puts there in place of about her. The game over screen reads its page, the crying larva and the cursor from `menus/game_over.json`. File select reads its pages, what it lays over them for each saved game, its helmets, cursor and copy arrow from `menus/file_select.json`; a saved game chosen there goes on to the options. The options read their pages, what is laid over them for the language and each toggle, their headings and cursor from `menus/options.json`; their first row starts the game, and their page of buttons lists each action with its button in the game's font. A saved game shows where it was saved before it starts (`SaveMapMode`, from `menus/save_map.json`, when the game was saved at a place that file marks): black for a moment, then the planet opening from the middle of the screen with every area the game has been saved in named and the one it was saved in lit; confirm opens a window from that area's name onto the area's own map as that screen colours it (`menus/save_map/areas/`), with the place saved at pulsing, the stations found, the ship and the bosses; the directions move it, confirm there fades out and starts the game, cancel closes the window back to the planet, and cancel on the planet goes back to the options. `ScrollingMap` (`game/pause/`) is an area's map laid behind a frame and moved, which that screen and the pause screen's map page both use. | Touch a running session.  |
 | `AudioDirector` | `engine/audio/` | Playing the music a room or event asks for and the sounds the session's `ISoundFlow` has started, each on its channel's player. | Affect gameplay by its timing. |
-| `InputSampler` | `engine/input/` | Producing one `GameInput` of actions per update from the player's devices and bindings, or from a recorded demo. | Let anything else read devices. |
-| `ContentLibrary` | `engine/content/` | Loading art, audio, layouts and data files, by their path in the assets tree. | Read the ROM or reference the extractor. |
-| `Recolouring`, `IRecoloured` | `engine/ui/` | Showing something drawn with some of its colours changed. A thing that can be recoloured (`ActorVisual`, `Terrain`, `Backdrop`) is told by whoever changes colours which colours to show as which (`ColourSwap`), under that one's own name, so several may change different colours of the same pictures at once and each takes back only its own; where two change the same colour, the one that asked last is shown, as the last to write a colour of a palette is. A change of colours is read from data by one reader (`ColourChange`: colours listed place by place, each thing shown those of the places it shows pictures from; `ColourChange.ReadSwaps` reads one place's). Something that changes colours in its own turn, or as the room is set up, shows the change itself, at once: on its own visuals (`ColourChange.ShowOn`, `Recolour`) and on the room's terrain and backdrops (`Room.Recolour`), so it is seen on the update it is made and through a door's passage; the room's terrain and backdrops are set up before anything enters the room, so what enters may change their colours as it does (Ridley's arena is hidden in black so, and comes out of the dark by his own count). The change is made by a shader where the pictures are drawn, which swaps exact colours: no picture is kept twice for it. A swap may hold in one region of a picture only, which the shader reads from the picture's map of regions; and each thing says which places it shows pictures from, so a change written for one place's pictures is shown only there. | Decide which colours change, or when. |
+| `InputSampler` | `engine/input/` | Producing one `GameInput` of actions, and of the devices' buttons pressed, per update from the player's devices and bindings, or from a recorded demo. | Let anything else read devices. |
+| `ContentLibrary` | `engine/content/` | Loading art, audio, layouts and data files, by their path in the assets tree, and the project's scenes by theirs (`LoadScene`). A picture or a scene is loaded once and kept: everything made from a scene named by its path (a room, a shot's projectile, a weapon's) is made through it, and nothing loads a scene by path for itself, because a scene let go is found again by Godot's loader while it exists, and one found after the collector took its managed half and before its finalizer ran is an error for the scene and ends the process for a scripted resource it carries (a room's `RoomVersion`s and `Condition`s). | Read the ROM or reference the extractor. |
+| `AssetsMaker` (base) | `engine/content/` | How a game's assets are made from a file the player supplies: what the player is asked for, its version (assets made under another are made again), and the making itself, into the installed folder, all of them or none, telling how far it has come (`MakingProgress`: the step, how much is done, and a count that moves with the work). A `GameDefinition` gives one, or none. | Show anything, or choose the file. |
+| `AssetsSetup` | `engine/core/` | The start of an exported game whose assets are missing or another version's, when it has a maker for them: asking for the file with the system's own file chooser the first time, keeping it beside the assets' folder, running the maker off the main thread, showing its progress as a bar, the step and its count, noting the version made, and then letting the `GameLoop` begin the game. A failure is logged in full and said on the screen, and the player may choose again. | Know what the file is or how assets are made from it. |
+| `RomAssets` | `game/` | This game's `AssetsMaker`, in its Android build alone: it hands the ROM the player chose to the asset extractor, which the Android game carries, takes its version from the extractor's own, and turns the extractor's counts into the bar's length. It is the one place the game touches the extractor. | Exist in any other build, or use anything else of the extractor or the old code. |
+| `Recolouring`, `IRecoloured` | `engine/ui/` | Showing something drawn with some of its colours changed. A thing that can be recoloured (`ActorVisual`, `Terrain`, `Backdrop`) is told by whoever changes colours which colours to show as which (`ColourSwap`; the colour shown may be see-through, wholly or in part, which is how a thing fades in a colour at a time without changing where it stands: this game's Ridley shows himself so), under that one's own name (an `Enemy` shows its hurt flash so, in the colours its data gives for it under `hurt_colours`, and brighter only where its data gives none), so several may change different colours of the same pictures at once and each takes back only its own; where two change the same colour, the one that asked last is shown, as the last to write a colour of a palette is. A dark that covers a whole room, and what gives off light in it, is Godot's own lighting and no change of colours: a canvas modulate in the room and a light on each thing that gives off light, as this game's Fireflea rooms have (`FirefleaDarkness`). An enemy of several visuals that is seen through as a whole stands them in a group of its scene that draws them as one picture (`VisualGroup`, in `engine/actors/components/`, Godot's `CanvasGroup`), which `Enemy` looks in for its visuals. What is done to the whole picture is the group's: its opacity; its rows moved across, line of the screen by line (`VisualGroup.ShiftRows`), a row moved off the screen being gone from it; and its being shown in blocks of the screen (`VisualGroup.ShowInBlocks`), where every line of a block shows the row lying on the block's top line, each line moved by its own shift, and every pixel takes the colour at the left edge of its block. The group may also show the whole picture in one colour (`VisualGroup.ShowInOneColour`), as a flash of the whole thing, and add it to what lies behind it in place of laying it over (`VisualGroup.ShowAdded`), as something seen through that brightens what it lies over. This game's Phantoon fades so, his eye covering his body where it lies over it, wavers so as he appears, and is drawn out so as he dies, mouth, tentacles and body as one; his hurt flash is the whole of him shown white for two updates of every four, as the cartridge writes one set of colours for all of him; and he is seen through, added to his room, but while he swoops and in his turn in a flame rain, when he is solid. A change of colours is read from data by one reader (`ColourChange`: colours listed place by place, each thing shown those of the places it shows pictures from; `ColourChange.ReadSwaps` reads one place's). Something that changes colours in its own turn, or as the room is set up, shows the change itself, at once: on its own visuals (`ColourChange.ShowOn`, `Recolour`) and on the room's terrain and backdrops (`Room.Recolour`), so it is seen on the update it is made and through a door's passage; the room's terrain and backdrops are set up before anything enters the room, so what enters may change their colours as it does (Ridley's arena is hidden in black so, and comes out of the dark by his own count). The change is made by a shader where the pictures are drawn, which swaps exact colours: no picture is kept twice for it. A swap may hold in one region of a picture only, which the shader reads from the picture's map of regions; and each thing says which places it shows pictures from, so a change written for one place's pictures is shown only there. A thing drawn from one picture may also have its rows waved (`Recolouring.Wave`, a `RowWave`: from one of its rows on, each row reads the picture as many pixels further on, across or down, as a table gone round row by row says), as the cartridge moves a layer's lines one by one; an actor's pictures, which are drawn once and cannot read past their own edges, are waved and shown in blocks as the one picture they make together, by their group (`VisualGroup`), as this game's Phantoon is; a room's backdrops are waved so by the room's `BackdropWaveEffect` (`Backdrop.ShowWave`), a room effect that plays a wave's data file (a table of whole pixels gone round a row at a time, the updates each step shows for, whether rows are moved across or down, and whether only the rows below the room's liquid's surface are waved or every row in view), which this game's generator places where the cartridge's water has a background wave and where its lava or acid sways with the heat, a liquid in sight or not; and only a thing that is waved is drawn with that part of the shader. | Decide which colours change, or when. |
 
 **Assets.** Everything of this game that can live in an external file does. They come from the player's ROM, are
 never committed and never shipped, and producing them is the asset extractor's job and no part of the Godot
-project.
+project. (The Android game carries the extractor and calls it once, to make them on the device: `RomAssets`, and
+the manifesto's section on what the owner has settled.)
 
 - The line: **behaviour and structure are in the project; values are in files.** The project holds code, each
   actor's scene (which nodes it is made of), and each room's scene (what is placed where). The files hold the art
@@ -1440,27 +2151,48 @@ engine types named. The old code's grouping is shown only so each thing can be f
 One `Enemy` scene each unless noted. Names on one line are one scene with different data files.
 
 - Crawlers (surface crawl): Zoomer, Orange Zoomer, Armored Zoomer, Zeela, Sova; Sciser; Zero; Yard; Owtch.
-- Flyers: Waver; Skree; Metaree; Rio; Geruta; Holtz; Squeept; Mellow, Mella, Maridia Fly; Multiviola; Viola;
+- Flyers: Waver; Skree; Metaree; Rio; Geruta; Holtz (the flames of these two's tails are an enemy of their own,
+  `SwooperFlames`, placed right after their swooper with its data: they take their turn only within the window, by
+  where the flames themselves last stood, and draw a random number each turn, under a frozen swooper too, where they
+  are only unseen; no shot meets them and they touch nothing, but a power bomb's blast reaches and hurts them as any
+  enemy, `IReachedByBlast`, holding their turns off for the hurt and setting them to act out of the window); Squeept
+  (its flame is a room object of its own, `SqueeptFlame`, taking its turn among the enemies, never frozen itself); Mellow, Mella, Maridia Fly; Multiviola; Viola;
   Ripper, Jet Ripper, Grapple Ripper (the last can be latched onto); Fireflea; Choot; Kago; Atomic; Spark; Coven.
 - Hoppers and the rest: Sidehopper, Large Sidehopper, Tourian Sidehopper; Dessgeega, Large Dessgeega; Boyon; Puyo;
   Beetom; Powamp; Cacatac; Zoa; Skultera; Bull; Alcoon; Polyp; Fune; Namihe; Magdollite; Nuclear Waffle; Hibashi;
   Yapping Maw; Boulder; Oum; Mama Turtle with her Baby Turtles as children; Evir; Dragon; Shaktool; Work Robot (the
-  unpowered one is the same scene, switched off).
+  unpowered one is the same scene, switched off, with a data file of its own, `enemies/work_robot_unpowered.json`,
+  holding only the poses it stands in, drawn in the look of its room; a powered one steps a glow of its own, a
+  `ColourSteps` on its own visual, begun as it is set up).
 - Pipe bugs: Zeb, Zebbo, Gamet, Geega. Each pipe is a `Spawner`.
 - Metroids: Metroid; Mochtroid; the giant Metroid of Tourian (`BabyMetroid`, with the Sidehopper it feeds on,
   `DeadSidehopper`); and the giant Metroid of Mother Brain's fight (`MotherBrainBaby`, which she makes). The two
-  share only the engine's `Pursuit`.
+  share this game's own flight (`GradualFlight`, in `game/compatibility/`), whose speed changes by the cartridge's
+  seeking steps one at a time (`SeekingSteps`), as Ridley's does.
 - The husks of Tourian are enemies, not scenery, because shots and bombs set them crumbling: `Corpse` (the Zoomers,
   Rippers and Skree, one scene with a data file each), `DeadSidehopper`, and `DeadTorizo` with its heap of sand.
 - Ki-Hunters: green, yellow, red. Wings are part of the Ki-Hunter; shed wings are an `Effect`.
-- Space Pirates: wall, walking, ninja. Three scenes, their colours data files.
+- Space Pirates: wall, walking, ninja. Three scenes, their colours data files. What Samus and her shots meet of
+  one is the boxes of the picture it shows, as on the cartridge: the three share a class that takes a
+  `ColliderPoses` pose with every step of their timelines, which places two or three hurtboxes for her shots
+  and as many hitboxes for her touch: the cartridge meets a shot and a touch on different edges of a frame's box,
+  a pixel apart, so each box is written once for each (`EngineEnemy.ShotRect`, `TouchRect`).
+- Oum: met by the boxes of the picture it shows, as the pirates are (`EngineEnemy.PosedByFrame`), each pose saying
+  what each part does with a shot (its shell swallows one, its soft part answers by its reactions) and with Samus's
+  touch (its jet hurts and shoves her, any other part only shoves her); its body and solid stay one square.
 - Kzan: one enemy; its top and bottom are parts.
 - Rinka: an enemy; its source is a `RinkaSpawner`, a `Spawner` that shares its places with the others in the room.
+  One a source made is not put out when killed: it hides with its puff and gives up its source's place, its hurt
+  holds it still as any enemy's does (a death that plays out, `DiesAtOnce`), and after a short wait it forms again
+  at that place (`RinkaSpawner.HoldPlaceAgain`), as the cartridge's waits out its respawn delay.
 - Zebetite (one node that stands again as each barrier in turn); Draygon's wall cannons; the eye of an eye door
   (`EyeDoorEye`, with the growth around its door as two visuals and its spit a `Projectile` of its own): an enemy
   each. An eye door's cap is a `Barrier` held shut by "the eye placed here is gone", and the eye is placed only
   while its destroyed fact is not recorded.
-- Mini-bosses and bosses, each one scene: Bomb Torizo, Golden Torizo (one scene, two data files); Spore Spawn
+- Mini-bosses and bosses, each one scene: Bomb Torizo, Golden Torizo (one scene, two data files; its colourings,
+  the golden one's by its health, the white of its own hurt flash, which stands in for every enemy's, and its belly's
+  glow are changes of the colours of its pictures, and it works out each update its fade from one colouring to
+  another and the glow's steps laid over them and fading with them, by `CartridgeColours`); Spore Spawn
   (the pieces of its shell and its core are hurtboxes that its timelines' "pose" cues move to where each frame has
   them, a shot meeting the first of them in the scene's order; how hurt it is and each step of its hardening are
   sets of its pictures, its stalk's with them; the places its spores come from are visuals whose own timeline lets
@@ -1471,20 +2203,25 @@ One `Enemy` scene each unless noted. Names on one line are one scene with differ
   ledges of its body, and where its arm touches, are `ColliderPoses` taken as its head and arm change picture; how
   hurt it is, the flash of a hit in the mouth and its dying are changes of the colours of its one set of pictures,
   which its spikes and nails show with its arm and foot, and its eyes' own colours are shown over them; what it does
-  to its room, the ceiling it breaks, the platforms and spikes that crumble, are `PatchSequence`s; the three spikes of its belly and
+  to its room, the ceiling it breaks, the platforms and spikes that crumble, are `PatchSequence`s; its room's fades,
+  into its colours as it grows, to black as it dies and back once it has sunk, are lists of changes of the room's
+  colours (`Room.Recolour`), one for each of a fade's own steps, which the extractor blends between the two colourings
+  as the cartridge does and it shows as the shared fade count lets it step; the three spikes of its belly and
   its two nails are enemies of their own the room places, there until it is beaten; its rocks are `Projectile`s; the
-  screens it keeps the view from until it has grown are `CameraZone`s it opens); Crocomire
+  screens it keeps the view from until it has grown are `CameraZone`s it opens; its body is never solid to Samus;
+  a room where it has been beaten places the same scene as what is left of it (`Sunk`), never seen, which takes
+  its sinking's last steps over each time the room is entered, the wait, the steps of the shared fade count and
+  its victory's music asked for, so that a door's fade in there lasts the longer); Crocomire
   (its tongue is a visual; the pieces of it a shot or Samus meets are ten hurtboxes its `ColliderPoses` place for
   each picture, each pose saying what every piece does and how far its mouth is open; what it does in the acid is a
   script in its data; the bridge's blocks, the walls that hold Samus in while it dies and the opened spike wall are
   patches; the pieces of the spike wall are a `Projectile` of their own class, the bridge's pieces and its fire
   plain ones; the screens of its room its fight and death shut and open it writes to the room's scroll cells
-  itself; a room where it has been beaten places the same scene as its skeleton); Phantoon (eye, tentacles, mouth are parts; while its fight lasts the door of its room is wall, a patch of the room's terrain, and the door's cap is out of sight); Botwoon
+  itself; a room where it has been beaten places the same scene as its skeleton); Phantoon (eye, tentacles, mouth are parts, and so is the one pixel at its middle, a hurtbox that alone takes and spends shots on the update between its eye beginning to track and opening to harm; while its fight lasts the door of its room is wall, a patch of the room's terrain, and the door's cap is out of sight); Botwoon
   (its head is the enemy, sized by a cue for the way it points, and the thirteen segments of its body are visuals
   with hurtboxes that stop shots and are not hurt; how hurt it is is a set of its pictures; its wall falls as a
   `PatchSequence` the room goes on playing after it is gone, and the `CameraZone` its wall kept shut is opened as
-  the wall begins to fall); Draygon (eye, tail, arms are parts; its body's pictures are kept once for each band of its health; its tail and arms
-  are recoloured, in its opening's colours until its first hurt and in its fight's from then on; its data, not
+  the wall begins to fall); Draygon (eye, tail, arms are parts; its body's pictures are kept once for each band of its health; its data, not
   its cannons, says which cannon fires on which of its turns and from where, and each cannon in the room says which
   it is);
   Ridley and Ceres Ridley (one scene, two setups: one enemy written across three files, what both fights share and
@@ -1503,16 +2240,21 @@ One `Enemy` scene each unless noted. Names on one line are one scene with differ
 - `Barrier`: blue, red, green, yellow, grey and eye door caps, in every facing; the Ceres doors (they open by
   themselves while Samus is near, and the one to Ridley's room shows itself shutting as she comes in and is held
   shut until he has gone); the downward
-  gate, opened by its switch; the old Tourian escape wall; the wall
+  gate, opened by its switch, which is the game's `Gate` (`game/objects/gate/`), a barrier that holds one of the
+  room's places for what its enemies launch while its column stands, as the cartridge's column is one of its
+  enemies' shots: shut as the room is set up it takes one, opening it gives it back once its column has risen out of
+  sight, and shutting it takes one as its column starts down, holding none where none is free; the old Tourian
+  escape wall; the wall
   the animals break; Botwoon's wall; the shell around a statue-held item. Mother Brain's glass turned out to be an
   enemy (missiles that reach her count against it), the tubes of her room `Effect`s that fall as terrain patches
   clear where they stood, and her escape gate a terrain patch with thrown pieces as `Effect`s.
-- `RoomExit`: every door.
+- `RoomExit`: every way out, each a `Door` of this game's.
 - `Elevator` (this game's, `game/objects/elevator/`): every elevator.
 - The two Chozo statues that come to life are one enemy
   scene (`ChozoStatue`) with two setups: the one walks through terrain by its timeline's strides with
   Samus in its hand, and the other lowers the room's liquid.
-- `Platform`: none placed. The Tripper is an enemy (it can be frozen and shot), and the suspensor platform is the
+- The game has no platform that is not an enemy, and the engine has no such kind. The Tripper is an enemy (it can
+  be frozen and shot), and the suspensor platform is the
   Tripper's scene with its own data, because it sinks under Samus's weight the same way. The shutters are
   enemies too, because shots set some of them off and destroy others: `Shutter` (the shootable shutter, the Kamer
   and the destroyable shutter, one scene whose settings say what sets it moving, how far and whether it comes
@@ -1520,22 +2262,33 @@ One `Enemy` scene each unless noted. Names on one line are one scene with differ
 - `Station`: save, energy refill, missile refill, map.
 - `Item`: every upgrade and expansion.
 - `GlassTube` (this game's, `game/objects/glass_tube/`): the Maridia glass tube. It is not a barrier: a power
-  bomb only arms it, and it bursts when Samus next acts, holding her while it does.
+  bomb only arms it, and it bursts when Samus next acts, holding her while it does. The shards and bubbles it bursts
+  into are its own, not effects: visuals it moves, sways and flickers each update by their timelines' cues, drawing
+  the room's random numbers as the cartridge's pieces do, and it stays in the room until the last of them is gone.
 - `CeresElevatorDoor` (this game's, `game/objects/ceres_elevator_door/`): the blocked way to Ceres's elevator,
-  blown apart once the self-destruct has begun; it also keeps the shaft's platform and glow flickering.
+  blown apart once the self-destruct has begun; it also keeps the shaft's platform and glow flickering. The glow is
+  the steps of a change of colours its data gives ("glow"), each held eight updates, shown on the room's terrain and
+  on the floor with its parts while it is whole and again once it is gone.
 - `Gunship`: the ship, as one object (`game/objects/gunship/`). Samus aboard it is in her state of facing forward and being put where something puts her.
   It is told to "land" by the landing's room sequence and tells what is listed on it when it has left the planet.
 - `BossEncounter`: one per boss room. The Metroid rooms whose doors open when the room is cleared need none; their
   barriers are held shut by "this room has no live enemies".
 - `Spawner`: Rinka sources. The pipe bugs are enemies that go back into their pipes by themselves.
-- `Hazard`: the Samus-eating plants; Ceres steam (its reach follows its plume by its timeline's cues, and each
-  vent waits a different, chance length before it first blows).
+- `Hazard`: Ceres steam (its reach follows its plume by its timeline's cues, and each vent waits a different,
+  chance length before it first blows). The plants that seize Samus are not hazards: they are blocks of the
+  room that a sequence of its own plays (`SamusEaters`).
 - `Creature`: the Etecoons and the Dachora, during play (`Etecoon`, `Dachora`) and during the escape
-  (`EscapeEtecoon`, `EscapeDachora`), in `game/objects/etecoon/` and `game/objects/dachora/`.
+  (`EscapeEtecoon`, `EscapeDachora`), in `game/objects/etecoon/` and `game/objects/dachora/`. The Dachora's
+  glows, of speed and of the shine, are frames of changes of its pictures' colours, which its data lists
+  (`glow_colours`). The echoes it leaves as it shoots up are visuals of its own, not effects of the room: the
+  visuals under its node `Echoes`, one for each place in its trail, each left where it stood in the first place
+  whose echo is gone, lasting and spaced as its data says (`echo_updates`, `echo_spacing`), shown on the updates
+  of one parity of the short count by turns, and all playing its shinespark's timeline from its launch. The trapped Etecoons of the escape stand solid to Samus, a solid of their body's size.
 - The Tourian entrance statue is a plain node holding the pictures its hall's sequence
   shows and moves. Bomb Torizo's hand (`BombTorizoHand`) and the morph ball eye
   (`MorphBallEye`, in `game/objects/morph_ball_eye/`) are room objects of their own, each with a state
-  machine of its own; the face blocks and the corpses are enemies.
+  machine of its own; the eye is drawn in the look of its room (`MorphBallEye.Look`, as an enemy's look by the
+  room). The face blocks and the corpses are enemies.
 
 ### Terrain
 
@@ -1549,11 +2302,21 @@ One `Enemy` scene each unless noted. Names on one line are one scene with differ
 
 - `Liquid`: water, lava, acid, including the rising acid of the escape.
 - `RoomEffect`: heat, rain, fog, spores and Ceres haze are the engine's `OverlayEffect`, each with a look (heat with
-  ongoing damage as well); the earthquake is the engine's. The
+  ongoing damage as well); the earthquake is the engine's. An overlay is laid over the view by its room whenever
+  the room shows itself (`OverlayEffect.Follow`), so it is there from the moment the room is seen, before the room's
+  effects have had a turn; its pictures and its drift move on as it is stepped. The
   Fireflea rooms' dark is this game's own (`FirefleaDarkness`, in `game/effects/`), told to darken by each Fireflea
-  that dies; it looks at the deaths as it is stepped, so a death shows from the update after.
-- `Backdrop`: room backgrounds, the scrolling sky (a backdrop is drawn behind everything else in its room); the Ceres rotating floor and the tilting picture of its
-  elevator shaft are `TurningFloor`s.
+  that dies; it looks at the deaths as it is stepped, so a death shows from the update after. By the owner's wish,
+  and beyond the cartridge, which darkens only what lies behind the room, the dark covers everything in the room
+  that gives off no light: a canvas modulate takes it from everything drawn there, and each light placed in the room
+  (a Fireflea's glow, a `PointLight2D` of its scene) is lit as strongly as the room is dark. The HUD is not darkened.
+- `Backdrop`: room backgrounds, the scrolling sky (a backdrop is drawn behind everything else in its room); where a room's effect sets going an animation of blocks that changes blocks of the picture behind it, the backdrop steps through that picture's frames, as the screens of the Wrecked Ship's Attic and the lake behind Crateria's two ocean rooms do; the Ceres rotating floor and the tilting picture of its
+  elevator shaft are `TurningFloor`s (a turning floor lies where its `LiesAt` says, level or turned: the shaft's lies
+  a row above the room's own rows, where the cartridge shows a room's picture against what stands in it). What a level draws behind itself is one picture, with the part of it the
+  cartridge draws in front of the room's things beside it: Ridley's room on Ceres is all that part, over tiles
+  that are black all over. The floor he flies off over is put away until he flies, and while he does `CeresGetaway`
+  gives it the depth in front of the room's tiles (`RoomDepth.BehindThings`), where the cartridge shows it in
+  their place.
 - `CameraZone` and `Trigger`: every scroll region and scroll change.
 - Room versions: every case where the old code had more than one "state" of a room.
 
@@ -1565,10 +2328,13 @@ A sequence is told "start", and one that knows other words acts on them. Each li
 a warning across the screen, from the update after it is started, and tells what is listed once the wait after its
 last letter has passed; the words stay written. Mother Brain's room uses it. How a typed
 warning is laid out and typed (its font, where its words begin, how long a letter takes, how many letters at the
-start are followed at once, how many letters go to a sound, and the pictures of a second wording) is a data file
-named for it under `text/typed/`.
+start are followed at once, how many letters go to a sound, the sound of a letter, and the pictures of a second
+wording, with the languages it is shown in and, for `TypedWarning`, how many updates of typing pass before it shows)
+is a data file named for it under `text/typed/`.
 
-Ceres: the elevator arrival (`CeresArrival`: the pad that sets Samus down); Ridley's getaway
+Ceres: the colours its doors take once Ridley has gone (`CeresDoorColours`: given to a room's doors as the room is
+set up, as a change of colours written by the extractor, so a door there while he left keeps its own until the room
+is entered again); the elevator arrival (`CeresArrival`: the pad that sets Samus down); Ridley's getaway
 (`CeresGetaway`: he flies off over the turning floor and throws Samus aside, then the self-destruct's warning comes
 up, is typed out and stays up flashing, and the countdown begins); the station shaking once the self-destruct has
 begun (`CeresShaking`); the falling debris (`CeresDebris`); the elevator shaft tilting and the elevator taking Samus
@@ -1579,10 +2345,17 @@ rattles his wall). Maridia: the transport tube ride (`TubeRide`: Samus held as s
 statue's hall (`TourianStatueHall`: the guardians' eyes, each one's release once its boss is beaten, and the
 statue's descent, which is its part of an update's opening (`IOpeningStep`), played before the update's random
 number is drawn; the statue is the room's backdrop, which the hall sinks, with a picture over it for each
-guardian's eyes and for each turned grey, and its floor crumbles away as a change to the terrain its data gives), and the rising acid, which is a `Trigger` telling the room's `Liquid` to rise. A watch on a
+guardian's eyes and for each turned grey (those of the guardians that are part of the backdrop's picture lie behind
+the room's tiles with it, at `RoomDepth.BehindRoom`; each effect a guardian lets out is cut in the colours of the
+light of that guardian's eyes), and its floor crumbles away as a change to the terrain its data gives), and the rising acid, which is a `Trigger` telling the room's `Liquid` to rise. A watch on a
 room (`RoomWatch`, in `game/rooms/`) records facts once its condition holds: each Metroid room cleared, and Zebes
 waking when a room's guard is killed. Norfair also has the lava that chases Samus out with the Speed Booster
-(`SpeedBoosterLavaquake`). The escape:
+(`SpeedBoosterLavaquake`). Every room with lava has its bubbling (`LavaBubbling`, in `game/rooms/`): an opening step
+(`IOpeningStep`) that counts the liquid's moves, the first only starting the count, and every 112th move while the
+surface lies within the room asks for one of the three bubbling sounds, chosen by the number as it stood before lava
+stirred it on that move, read and not drawn. Acid does not bubble. Kraid's room, once he is beaten, shows the colours his death's last fade ends on from the
+moment it is set up (`KraidRoomColours`, in `game/rooms/brinstar/`: the last step of the "sunk" fade of his data, on
+the room's pictures). The escape:
 explosions and shaking in each escape room (`EscapeRoom`). The plants of Brinstar that seize Samus (`SamusEaters`, in `game/rooms/brinstar/`): one in each Brinstar room finds the blocks of the terrain that are plants, by their block type, and plays each: it holds her, shows its chewing as patches of the terrain named for where the plant is, hurts her at each bite, lets her go and stays shut a while.
 
 ### Projectiles and effects
@@ -1600,14 +2373,16 @@ explosions and shaking in each escape room (`EscapeRoom`). The plants of Brinsta
   with facing and aim as separate values.
 - `GameMode`s: section 4. `Cinematic`s: the intro, Ceres destruction, the ending and the credits.
   The departure from Ceres (`CeresDeparture`) is a mode laid over play, which goes on beneath it: Samus stands
-  held on the elevator for sixty updates, the screen darkens over the tilting shaft a level an update, and on the
+  held on the elevator for sixty updates, the screen's darkness goes from fully lit to black over the tilting shaft
+  a level an update, and on the
   update it reaches black her leaving is saved, the countdown stopped and the destruction (`CeresDestruction`)
   begun, which is also where time running out on Ceres leads, with Samus still aboard. Time running out
   (`TimeUpMode`) is laid over play too: play goes on for the eleven updates of its white-out, which is the
   countdown's own (`Escape.StepWhiteOut`) and is shown by the HUD, so that a door or a refill that takes play from
   beneath it leaves the screen as white as it was and the time up that comes back, as on Zebes it does on the
   next update of play, goes on from there; then nothing plays while the white screen goes black a level an update,
-  and on the update it is black the countdown stops and what follows begins. The intro
+  and on the update it is black the countdown stops and what follows begins. Time running out on the update the
+  pause's darkening goes black has no white-out: the time up begins at its fade to black. The intro
   (`Intro`, written across three files: its pages, the scenes between them, and the flight to the colony) is what a
   new game begins with. Its two flashbacks are rooms played by Samus herself from recorded input, each with the
   thing she met there in it: `IntroMotherBrain` (an enemy) and `IntroEgg` (a room object), both in
@@ -1616,7 +2391,8 @@ explosions and shaking in each escape room (`EscapeRoom`). The plants of Brinsta
   point `Start`. The ending and the credits are one cinematic
   (`Ending`, written across four files: its order of events and what it shows, the escape and explosion, the
   credits and Samus waiting, and her reward and sign-off). It follows the gunship leaving Zebes: the ship tells the
-  room's `ZebesDeparture` sequence, which darkens the screen and tells the `Escape` service she has left, and the
+  room's `ZebesDeparture` sequence, which takes the screen's darkness from fully lit to black a level an update
+  and tells the `Escape` service she has left, and the
   service takes down the clear time, the share of items found and whether the animals escaped for the ending to
   show. The ending does not end; the game is left on her sign-off.
 - The pause screen's map and equipment pages, the HUD, the minimap and message boxes: section 8.

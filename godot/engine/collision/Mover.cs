@@ -27,10 +27,22 @@ public sealed class Mover
     /// For a move tried only where it ends: the distance it is tried as, where that is more than it goes, as for a
     /// move the ground under it lets only a share of through. The same distance, when null.
     /// </param>
-    public MoveResult MoveAcross(Collider body, Pixels distance, MoveOptions options, Pixels? triedAs = null)
+    /// <param name="stillToward">
+    /// For a move tried only where it ends that is tried as no distance: the way it is tried all the same, for the
+    /// solids that could lie in it. The cartridge feels for a solid enemy ahead of Samus on every move of hers
+    /// across, a move of nothing among them. A move of no distance that names no way asks after no solid.
+    /// </param>
+    /// <param name="feltToward">
+    /// For a move tried only where it ends: the way the solids are felt for, by the size of the move, where that is
+    /// not the move's own way. The cartridge feels for a solid enemy on the side Samus's own speed is reckoned toward,
+    /// whichever way what carries her besides sends her. The move's own way, when null.
+    /// </param>
+    public MoveResult MoveAcross(
+        Collider body, Pixels distance, MoveOptions options, Pixels? triedAs = null, Facing? stillToward = null, Facing? feltToward = null)
     {
         if (options.Tries == WayTried.WhereItEnds)
-            return MoveWhereItEnds(body, distance, triedAs ?? distance, options, across: true);
+            return MoveWhereItEnds(body, distance, triedAs ?? distance, options, across: true, stillToward is { } way ? way == Facing.Left : null,
+                feltToward is { } felt ? felt == Facing.Left : null);
         ICollisionOwner owner = body.CollisionOwner;
         bool startedOnGround = options.FollowGroundDown > 0 && IsOnGround(body, options);
         Pixels start = owner.Position.X;
@@ -83,10 +95,14 @@ public sealed class Mover
     }
 
     /// <summary>Moves <paramref name="body"/>'s owner down by <paramref name="distance"/>, upward when negative.</summary>
-    public MoveResult MoveDown(Collider body, Pixels distance, MoveOptions options)
+    /// <param name="stillUp">
+    /// For a move tried only where it ends that is of no distance: whether it is tried upward. Such a move asks
+    /// after solids whichever way it is tried, and is tried downward unless this says otherwise.
+    /// </param>
+    public MoveResult MoveDown(Collider body, Pixels distance, MoveOptions options, bool stillUp = false)
     {
         if (options.Tries == WayTried.WhereItEnds)
-            return MoveWhereItEnds(body, distance, distance, options, across: false);
+            return MoveWhereItEnds(body, distance, distance, options, across: false, stillUp ? true : null);
         ICollisionOwner owner = body.CollisionOwner;
         Pixels start = owner.Position.Y;
         Pixels target = start + distance;
@@ -128,16 +144,33 @@ public sealed class Mover
     /// <param name="tried">The distance the move is tried as.</param>
     /// <param name="options">The ways this move differs from the plain one.</param>
     /// <param name="across">Whether the move is across; otherwise it is down.</param>
-    private MoveResult MoveWhereItEnds(Collider body, Pixels distance, Pixels tried, MoveOptions options, bool across)
+    /// <param name="stillBack">
+    /// The way a move tried as no distance is tried: back, left or up, when true, and on when false. None for a move
+    /// across that asks after no solid, and for a move up or down tried downward.
+    /// </param>
+    /// <param name="feltBack">
+    /// The way the solids are felt for, by the size of the move, where that is not the move's own: back when true.
+    /// The move's own way, when null.
+    /// </param>
+    private MoveResult MoveWhereItEnds(
+        Collider body, Pixels distance, Pixels tried, MoveOptions options, bool across, bool? stillBack = null, bool? feltBack = null)
     {
         ICollisionOwner owner = body.CollisionOwner;
         Pixels start = across ? owner.Position.X : owner.Position.Y;
-        int step = tried.IsNegative ? -1 : 1;
+        int step = tried.IsNegative || (tried.IsZero && stillBack == true) ? -1 : 1;
         MoveResult result;
 
+        // The stretch of the body's leading edge the terrain was asked about before anything stopped it, when it is asked.
+        PixelRect? reached = null;
+
         // Solids come first, and one in the way settles the move by itself. A move up or down asks after them even
-        // when it goes nowhere; a move across only when it goes somewhere.
-        (Collider Solid, int Gap)? inTheWay = options.StoppedBySolids && (!across || !tried.IsZero) ? SolidInTheWay(body, tried, across) : null;
+        // when it goes nowhere; a move across that goes nowhere asks after them the way it says it is tried, and not
+        // at all when it says none.
+        bool backFelt = feltBack ?? step < 0;
+        Pixels felt = backFelt ? -tried.Abs() : tried.Abs();
+        (Collider Solid, int Gap)? inTheWay = options.StoppedBySolids && (!across || !tried.IsZero || stillBack is not null)
+            ? SolidInTheWay(body, felt, across, back: backFelt)
+            : null;
         if (inTheWay is { } met)
         {
             // Lying exactly against the solid, the body loses its part of a pixel up and down, whichever way it moved.
@@ -150,7 +183,7 @@ public sealed class Mover
             result = new MoveResult(Pixels.FromWhole(step * met.Gap), true, false, met.Solid);
         }
         else if (!tried.IsZero && options.StoppedByTerrain &&
-            StopByTerrain(body, start, tried, step, options, across, out PixelRect? tile, out bool putsOnSlope) is { } rest)
+            StopByTerrain(body, start, tried, step, options, across, out PixelRect? tile, out bool putsOnSlope, out reached) is { } rest)
         {
             // A stopped move went whole pixels: where within its pixel the stop leaves the body is no part of it.
             Place(owner, rest, across);
@@ -164,14 +197,15 @@ public sealed class Mover
 
         // Having moved across, or tried to, the body is put where sloped ground holds it under its middle.
         bool put = across && options.Slopes == SlopeTreatment.ClimbUnderMiddle && RestUnderMiddle(body);
-        return result with { PutOnSlope = put || result.PutOnSlope };
+        return result with { PutOnSlope = put || result.PutOnSlope, Reached = reached };
     }
 
     /// <summary>
     /// Where terrain leaves a body whose move is tried only where it ends, along the axis of the move; null when the
     /// terrain its leading edge would end in does not stop it.
     /// </summary>
-    private Pixels? StopByTerrain(Collider body, Pixels start, Pixels tried, int step, MoveOptions options, bool across, out PixelRect? stoppedBy, out bool putsOnSlope)
+    private Pixels? StopByTerrain(
+        Collider body, Pixels start, Pixels tried, int step, MoveOptions options, bool across, out PixelRect? stoppedBy, out bool putsOnSlope, out PixelRect? reached)
     {
         int shift = (start + tried).Whole - start.Whole;
         PixelRect here = body.RoomRect;
@@ -181,6 +215,9 @@ public sealed class Mover
         EdgeStop stop = _world.Terrain.StopsEdge(edge, across ? step : 0, across ? 0 : step, options.Slopes, options.TriesFromRight);
         stoppedBy = stop.Tile;
         putsOnSlope = stop.PutsOnSlope;
+
+        // The edge is asked about tile by tile, and what comes after the tile that stops it is not asked about at all.
+        reached = stop.Tile is { } stopping ? Before(edge, stopping, across, options.TriesFromRight) : edge;
 
         // A solid that stands as part of the room stops the edge as a tile of terrain would, and is met with the
         // terrain: by a move the terrain stops, whether or not other solids stop it.
@@ -195,38 +232,71 @@ public sealed class Mover
                     ? (step > 0 ? edge.Left - other.Left + 1 : other.Right - edge.Left)
                     : (step > 0 ? edge.Top - other.Top + 1 : other.Bottom - edge.Top);
                 stop = new EdgeStop(true, into, false);
+                reached = Before(edge, other, across, options.TriesFromRight);
                 break;
             }
+        }
+
+        // A way out of the room stops the edge as a tile of terrain would, for a move that says it does.
+        if (!stop.Stopped && options.StoppedByWaysOut && _world.OpenToPlayerAloneOver(edge) is { } wayOut)
+        {
+            int into = across
+                ? (step > 0 ? edge.Left - wayOut.Left + 1 : wayOut.Right - edge.Left)
+                : (step > 0 ? edge.Top - wayOut.Top + 1 : wayOut.Bottom - edge.Top);
+            stop = new EdgeStop(true, into, false);
+            reached = Before(edge, wayOut, across, options.TriesFromRight);
         }
 
         if (!stop.Stopped)
             return null;
 
-        // Stopped keeping its part of a pixel, the body goes only the whole pixels of the move, less what the stop
-        // takes back, and never backwards.
-        if (stop.KeepsFraction)
+        if (stop.BySlopeUnderMiddle)
         {
-            int kept = stop.Back is { } taken && step > 0 ? Math.Max(0, tried.Whole - taken) : 0;
+            // A move that rests against slopes leaves the body on the slope's surface, wherever that lies from where
+            // it began, at the end of its pixel that lies against the slope.
+            if (options.RestsAgainstSlopes && stop.Back is { } surface)
+            {
+                int rested = step > 0 ? shift - surface : shift + surface;
+                return Pixels.FromParts(start.Whole + rested, step > 0 && !options.RestsAtPixelStart ? Pixels.FractionsPerPixel - 1 : 0);
+            }
+
+            // Otherwise the body keeps its part of a pixel: going down it goes only the whole pixels of the move,
+            // less what the stop takes back, and never backwards; going up it stays where it began.
+            int kept = stop.Back is not { } taken ? 0 : step > 0 ? Math.Max(0, tried.Whole - taken) : 0;
             return start + Pixels.FromWhole(kept);
         }
 
         // Otherwise it rests against what stopped it, never further back than where it began: at the far end of its
-        // pixel going right or down, at the pixel's start going left or up.
-        int moved = stop.Back is not { } back ? 0 : step > 0 ? Math.Max(0, shift - back) : Math.Min(0, shift + back);
-        return Pixels.FromParts(start.Whole + moved, step > 0 ? Pixels.FractionsPerPixel - 1 : 0);
+        // pixel going right or down, unless the move says it rests at the pixel's start, and at the pixel's start going
+        // left or up.
+        // A move that rests as the cartridge's enemies do takes a tile only part of which is solid for a whole one
+        // here: it rests against the tile's edge, or where it began when that lies further back.
+        int? rests = options.RestsAgainstSlopes && stop.BackToTile is { } wholeTile ? wholeTile : stop.Back;
+        int moved = rests is not { } back ? 0 : step > 0 ? Math.Max(0, shift - back) : Math.Min(0, shift + back);
+        return Pixels.FromParts(start.Whole + moved, step > 0 && !options.RestsAtPixelStart ? Pixels.FractionsPerPixel - 1 : 0);
     }
+
+    /// <summary>
+    /// The stretch of a leading edge that comes before what stopped it, in the order the edge is asked about: from its
+    /// top for a move across; for a move down from its left, or from its right when it is tried from the right.
+    /// </summary>
+    private static PixelRect Before(PixelRect edge, PixelRect stopper, bool across, bool fromRight) =>
+        across ? new PixelRect(edge.Left, edge.Top, edge.Width, Math.Max(0, stopper.Top - edge.Top))
+        : fromRight ? new PixelRect(stopper.Right, edge.Top, Math.Max(0, edge.Right - stopper.Right), edge.Height)
+        : new PixelRect(edge.Left, edge.Top, Math.Max(0, stopper.Left - edge.Left), edge.Height);
 
     /// <summary>
     /// The solid that stops a move tried only where it ends, and the whole pixels between it and the body: the first
     /// registered that the body would overlap where the move is tried and does not overlap already. The move is tried
     /// one pixel beyond the one it reaches, unless it ends exactly on a pixel without the part of a pixel it began
     /// with having carried it over an edge; and carried so onto the room's first row or column, it is tried there.
+    /// A move of no distance is tried so too, the way <paramref name="back"/> says: a pixel on from a body with part
+    /// of a pixel to its place, and where it lies from one with none.
     /// </summary>
-    private (Collider Solid, int Gap)? SolidInTheWay(Collider body, Pixels tried, bool across)
+    private (Collider Solid, int Gap)? SolidInTheWay(Collider body, Pixels tried, bool across, bool back)
     {
         ICollisionOwner owner = body.CollisionOwner;
         Pixels centre = across ? owner.Position.X : owner.Position.Y;
-        bool back = tried.IsNegative;
         Pixels reached = centre + tried;
         bool crossed = back
             ? centre.Fraction < tried.Abs().Fraction
@@ -313,14 +383,15 @@ public sealed class Mover
     /// <param name="options">The ways the move differs from the plain one.</param>
     /// <param name="rest">Where the move would have left the owner.</param>
     /// <param name="shapedAs">The rectangle the body is taken to have for the try, about its owner's place; its own when null.</param>
-    public MoveResult TryDown(Collider body, Pixels distance, MoveOptions options, out PixelPosition rest, PixelRect? shapedAs = null)
+    /// <param name="stillUp">Whether a try of no distance is tried upward (<see cref="MoveDown"/>).</param>
+    public MoveResult TryDown(Collider body, Pixels distance, MoveOptions options, out PixelPosition rest, PixelRect? shapedAs = null, bool stillUp = false)
     {
         ICollisionOwner owner = body.CollisionOwner;
         PixelPosition before = owner.Position;
         PixelRect shape = body.Rect;
         if (shapedAs is { } other)
             body.Rect = other;
-        MoveResult result = MoveDown(body, distance, options);
+        MoveResult result = MoveDown(body, distance, options, stillUp);
         rest = owner.Position;
         owner.Position = before;
         body.Rect = shape;
@@ -330,10 +401,6 @@ public sealed class Mover
     /// <summary>Whether <paramref name="body"/> rests on terrain or a solid: the pixel row below it is not free.</summary>
     public bool IsOnGround(Collider body, MoveOptions options) =>
         FindObstacle(body.RoomRect.MovedBy(0, 1), body.CollisionOwner, options).Found;
-
-    /// <summary>Whether <paramref name="body"/> is against terrain or a solid on the given side.</summary>
-    public bool IsAgainstWall(Collider body, Facing side, MoveOptions options) =>
-        FindObstacle(body.RoomRect.MovedBy(side == Facing.Left ? -1 : 1, 0), body.CollisionOwner, options).Found;
 
     /// <summary>Whether <paramref name="rect"/> is free of terrain and of solids other than <paramref name="owner"/>'s own.</summary>
     public bool IsFree(PixelRect rect, ICollisionOwner owner, MoveOptions options) => !FindObstacle(rect, owner, options).Found;
@@ -383,11 +450,19 @@ public sealed class Mover
     {
         if (options.StoppedByTerrain && _world.Terrain.IsSolidIn(rect, options.Slopes))
             return new Obstacle(true, null);
-        if (options.StoppedBySolids)
+
+        // A way out of the room is a wall, as terrain is, to a move that says so.
+        if (options.StoppedByTerrain && options.StoppedByWaysOut && _world.OpenToPlayerAloneOver(rect) is not null)
+            return new Obstacle(true, null);
+        if (!options.StoppedByTerrain && !options.StoppedBySolids)
+            return new Obstacle(false, null);
+
+        // A solid that stands as part of the room is met with the terrain: by what the terrain stops, whether or not
+        // other solids stop it, and not by what only other solids stop.
+        foreach (Collider solid in _world.Overlapping(rect, ColliderRole.Solid, except: owner))
         {
-            IReadOnlyList<Collider> solids = _world.Overlapping(rect, ColliderRole.Solid, except: owner);
-            if (solids.Count > 0)
-                return new Obstacle(true, solids[0]);
+            if (solid.StandsAsTerrain ? options.StoppedByTerrain : options.StoppedBySolids)
+                return new Obstacle(true, solid);
         }
 
         return new Obstacle(false, null);

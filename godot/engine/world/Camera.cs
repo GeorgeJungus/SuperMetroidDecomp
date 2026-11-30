@@ -21,12 +21,18 @@ public sealed class Camera
     /// <summary>Half a screen: how far in from the view's corner the screen it checks across and down is taken.</summary>
     private const int HalfScreen = Screen / 2;
 
-    private IScrollCells _cells = new RoomScrollCells();
+    private IScrollCells? _cells;
+
+    /// <summary>What keeps how each screen lets the view in, once the camera has been given a room's.</summary>
+    private IScrollCells Cells => _cells ?? throw new InvalidOperationException("The camera has been given no room's screens.");
     private int _columns = 1;
     private int _rows = 1;
     private PixelPosition? _tracked;
     private int? _trackedXWritten;
     private int? _trackedYWritten;
+
+    /// <summary>How far down where the player is taken to have stood has been shifted since the view last tracked, where nothing was written outright.</summary>
+    private int _shiftedY;
 
     /// <summary>A camera whose view is <paramref name="width"/> by <paramref name="height"/> pixels.</summary>
     public Camera(int width, int height)
@@ -104,7 +110,7 @@ public sealed class Camera
             ? new PixelPosition(Pixels.FromParts(left, Position.X.Fraction), Pixels.FromParts(top, Position.Y.Fraction))
             : PixelPosition.FromWhole(left, top);
         (IdealLeft, IdealTop) = (left, top);
-        (_tracked, _trackedXWritten, _trackedYWritten) = (null, null, null);
+        (_tracked, _trackedXWritten, _trackedYWritten, _shiftedY) = (null, null, null, 0);
     }
 
     /// <summary>Moves the view's whole pixels to a place, keeping its fractions, with no regard to the room: what a scripted move of the view does.</summary>
@@ -121,7 +127,57 @@ public sealed class Camera
     public void TakePlayerToHaveStoodAtX(int x) => _trackedXWritten = x;
 
     /// <summary>The same, for how far down the player is taken to have stood.</summary>
-    public void TakePlayerToHaveStoodAtY(int y) => _trackedYWritten = y;
+    public void TakePlayerToHaveStoodAtY(int y) => (_trackedYWritten, _shiftedY) = (y, 0);
+
+    /// <summary>
+    /// Moves where the player is taken to have stood down by <paramref name="by"/> pixels, up when negative, whatever
+    /// it was: for a change that moves the player's place without their having moved, made before they move on that
+    /// update, as a change of form that keeps the feet where they were moves the middle. The rest of the update's way
+    /// is followed, where saying outright where they stood (<see cref="TakePlayerToHaveStoodAtY"/>) would hide it.
+    /// </summary>
+    public void ShiftWherePlayerStoodDown(int by)
+    {
+        if (_trackedYWritten is { } written)
+            _trackedYWritten = written + by;
+        else
+            _shiftedY += by;
+    }
+
+    /// <summary>
+    /// Where, in whole pixels, the view takes the player to have stood when it last tracked them, with whatever it
+    /// has been told of that since; null when it has tracked nothing since it was placed.
+    /// </summary>
+    public (int X, int Y)? PlayerTakenToHaveStoodAt =>
+        _tracked is { } tracked ? (_trackedXWritten ?? tracked.X.Whole, _trackedYWritten ?? tracked.Y.Whole + _shiftedY) : null;
+
+    /// <summary>
+    /// Caps how fast the view follows across a player now at <paramref name="now"/>: where they stand more than
+    /// <paramref name="most"/> whole pixels from where the view takes them to have stood, they are taken to have stood
+    /// exactly that far off, so that the view follows by that and its one pixel more. For something that moves the
+    /// player faster than the view should follow. A view that has tracked nothing since it was placed is left as it is.
+    /// </summary>
+    public void CapFollowAcross(Pixels now, int most)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(most);
+        if (_tracked is not { } tracked)
+            return;
+        int moved = now.Whole - (_trackedXWritten ?? tracked.X.Whole);
+        if (Math.Abs(moved) > most)
+            _trackedXWritten = now.Whole - Math.Sign(moved) * most;
+    }
+
+    /// <summary>
+    /// The same, up and down; with <paramref name="risingOnly"/>, only a move upward is capped.
+    /// </summary>
+    public void CapFollowUpOrDown(Pixels now, int most, bool risingOnly = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(most);
+        if (_tracked is not { } tracked)
+            return;
+        int moved = now.Whole - (_trackedYWritten ?? tracked.Y.Whole + _shiftedY);
+        if (moved < -most || (!risingOnly && moved > most))
+            (_trackedYWritten, _shiftedY) = (now.Whole - Math.Sign(moved) * most, 0);
+    }
 
     /// <summary>
     /// Follows the player for one update, across and then down.
@@ -137,7 +193,9 @@ public sealed class Camera
             before = new PixelPosition(before.X.WithWhole(x), before.Y);
         if (_trackedYWritten is { } y)
             before = new PixelPosition(before.X, before.Y.WithWhole(y));
-        (_trackedXWritten, _trackedYWritten) = (null, null);
+        else if (_shiftedY != 0)
+            before = new PixelPosition(before.X, before.Y.WithWhole(before.Y.Whole + _shiftedY));
+        (_trackedXWritten, _trackedYWritten, _shiftedY) = (null, null, 0);
 
         TrackAcross(before, now, tracking, frozen);
         TrackDown(before, now, tracking, frozen);
@@ -150,6 +208,9 @@ public sealed class Camera
     /// </summary>
     public void TrackSlowly(PixelPosition now, int step, PixelRect middle, bool frozen)
     {
+        // Where the player was taken to have stood is used up by an update's tracking of either kind: it does not
+        // last into the ordinary tracking that follows a swing.
+        (_trackedXWritten, _trackedYWritten, _shiftedY) = (null, null, 0);
         if (now.X.Whole >= 0)
         {
             SetLeft(TowardMiddle(Left, now.X.Whole, middle.Left, middle.Right, step));
@@ -244,13 +305,13 @@ public sealed class Camera
         if (Left > last)
             SetLeft(last);
         (int column, int row) = ScreenCheckedAcross();
-        if (_cells.Read(column, row) == ScreenScroll.Closed)
+        if (Cells.Read(column, row) == ScreenScroll.Closed)
         {
             DriftThroughClosed(across: true, from, column, row);
             return;
         }
 
-        if (_cells.Read(column + 1, row) != ScreenScroll.Closed)
+        if (Cells.Read(column + 1, row) != ScreenScroll.Closed)
             return;
         DriftBackFromClosedBeyond(across: true, from, column, row, ScreenStart(Left));
     }
@@ -264,7 +325,7 @@ public sealed class Camera
         // How far below a screen's top the view may rest is chosen before the view is kept inside the room, and
         // holds for this update.
         (int firstColumn, int firstRow) = ScreenCheckedDown();
-        int rest = _cells.Read(firstColumn, firstRow) == ScreenScroll.OpenAlignedToTop ? 0 : LowerRest;
+        int rest = Cells.Read(firstColumn, firstRow) == ScreenScroll.OpenAlignedToTop ? 0 : LowerRest;
         int from = Top;
         if (Top < 0)
             SetTop(0);
@@ -272,13 +333,13 @@ public sealed class Camera
         if (Top > last)
             SetTop(last);
         (int column, int row) = ScreenCheckedDown();
-        if (_cells.Read(column, row) == ScreenScroll.Closed)
+        if (Cells.Read(column, row) == ScreenScroll.Closed)
         {
             DriftThroughClosed(across: false, from, column, row);
             return;
         }
 
-        if (_cells.Read(column, row + 1) != ScreenScroll.Closed)
+        if (Cells.Read(column, row + 1) != ScreenScroll.Closed)
             return;
         int boundary = ScreenStart(Top) + rest;
 
@@ -303,7 +364,7 @@ public sealed class Camera
         }
 
         (int column, int row) = ScreenCheckedAcross();
-        if (_cells.Read(column + 1, row) != ScreenScroll.Closed)
+        if (Cells.Read(column + 1, row) != ScreenScroll.Closed)
             return;
         DriftBack(across: true, from, ScreenStart(Left));
     }
@@ -312,7 +373,7 @@ public sealed class Camera
     {
         int from = Top;
         (int column, int row) = ScreenCheckedDown();
-        int rest = _cells.Read(column, row) == ScreenScroll.OpenAlignedToTop ? 0 : LowerRest;
+        int rest = Cells.Read(column, row) == ScreenScroll.OpenAlignedToTop ? 0 : LowerRest;
         if (IdealTop < Top)
             SnapToIdeal(across: false);
         int boundary = (_rows - 1) * Screen + rest;
@@ -321,7 +382,7 @@ public sealed class Camera
         if (!pastRoomBottom)
         {
             // A view already past the room's bottom is not asked about the screen below.
-            stoppedBelow = _cells.Read(column, row + 1) == ScreenScroll.Closed;
+            stoppedBelow = Cells.Read(column, row + 1) == ScreenScroll.Closed;
             if (stoppedBelow)
             {
                 boundary = ScreenStart(Top) + rest;
@@ -346,7 +407,7 @@ public sealed class Camera
         }
 
         (int column, int row) = across ? ScreenCheckedAcross() : ScreenCheckedDown();
-        if (_cells.Read(column, row) != ScreenScroll.Closed)
+        if (Cells.Read(column, row) != ScreenScroll.Closed)
             return;
         int boundary = ScreenStart(Whole(across)) + Screen;
         int candidate = from + SpeedAlong(across) + ClosedScreenDrift;
@@ -363,7 +424,11 @@ public sealed class Camera
     {
         int boundary = ScreenStart(Whole(across)) + Screen;
         int candidate = from + SpeedAlong(across) + ClosedScreenDrift;
-        if (candidate >= boundary)
+
+        // A view that began above or left of the room and has not drifted back into it goes to the boundary: the
+        // cartridge keeps the view's place as a number that cannot be below nothing, and one counted back from
+        // nothing reads as far past any boundary.
+        if (candidate < 0 || candidate >= boundary)
         {
             SetWhole(across, boundary);
             return;
@@ -371,7 +436,7 @@ public sealed class Camera
 
         // Should the screen past the one it lands in be closed too, it stays at that screen's near edge.
         (int landsColumn, int landsRow) = across ? (ScreenOf(candidate), row) : (column, ScreenOf(candidate));
-        bool beyondOpen = _cells.Read(across ? landsColumn + 1 : landsColumn, across ? landsRow : landsRow + 1) != ScreenScroll.Closed;
+        bool beyondOpen = Cells.Read(across ? landsColumn + 1 : landsColumn, across ? landsRow : landsRow + 1) != ScreenScroll.Closed;
         SetWhole(across, beyondOpen ? candidate : ScreenStart(candidate));
     }
 
@@ -385,7 +450,7 @@ public sealed class Camera
         }
 
         (int landsColumn, int landsRow) = across ? (ScreenOf(candidate), row) : (column, ScreenOf(candidate));
-        SetWhole(across, _cells.Read(landsColumn, landsRow) != ScreenScroll.Closed ? candidate : ScreenStart(candidate) + Screen);
+        SetWhole(across, Cells.Read(landsColumn, landsRow) != ScreenScroll.Closed ? candidate : ScreenStart(candidate) + Screen);
     }
 
     /// <summary>The screen whose state decides the view's way across: the one its left edge is in, half a screen down from its top.</summary>

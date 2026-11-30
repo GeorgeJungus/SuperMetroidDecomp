@@ -19,6 +19,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Spatial;
+using SuperMetroid.Core.World.RoomStates;
 
 namespace SuperMetroid.AssetExtraction.Engine;
 
@@ -57,8 +58,11 @@ public sealed partial class EngineAssetWriter
 
         string? Cue(DraygonCue cue) => cue switch
         {
-            // The Godot Draygon starts its parts and turns its eye itself.
-            DraygonCue.StartPartAnimations or DraygonCue.TrackWithEye => null,
+            // The Godot Draygon starts its parts itself.
+            DraygonCue.StartPartAnimations => null,
+            // Its eye follows Samus from here, looking out to the side named, which the eye's blink names as left
+            // whichever way Draygon faces.
+            DraygonCue.TrackWithEye track => "track_eye:" + (track.Facing == HorizontalDirection.Right ? "right" : "left"),
             DraygonCue.ShiftBodyPicture shift => string.Create(CultureInfo.InvariantCulture, $"shift:{(int)shift.Shift.X}:{(int)shift.Shift.Y}"),
             DraygonCue.QueueSound sound => EngineNames.SoundCue(sound.Sound)
                 ?? throw new InvalidDataException($"Draygon's animation asks for the sound {sound.Sound}, which has no name."),
@@ -101,6 +105,8 @@ public sealed partial class EngineAssetWriter
             throw new InvalidDataException("Draygon's rest shows something, which the Godot Draygon's does not.");
         draygon.Timeline("rest", NothingShown());
 
+        OfBody("eye_idle_left", Starting(DraygonSegment.EyeFacingLeftIdle));
+        OfBody("eye_idle_right", Starting(DraygonSegment.EyeFacingRightIdle));
         OfBody("eye_left_looking_up", Starting(DraygonSegment.EyeFacingLeftLookingUp));
         OfBody("eye_left_looking_down", Starting(DraygonSegment.EyeFacingLeftLookingDown));
         OfBody("eye_left_looking_left", Starting(DraygonSegment.EyeFacingLeftLookingLeft));
@@ -116,6 +122,8 @@ public sealed partial class EngineAssetWriter
 
         OfPart("tail_left", tail, Starting(DraygonSegment.TailFacingLeftIdle));
         OfPart("tail_right", tail, Starting(DraygonSegment.TailFacingRightIdle));
+        // Its tail's feint as the fight opens, which the cartridge plays only facing left, before it swings idly.
+        OfPart("tail_fake_whip_left", tail, Starting(DraygonSegment.TailFacingLeftInitialFakeWhip));
         OfPart("tail_whip_left", tail, Starting(DraygonSegment.TailFacingLeftWhip));
         OfPart("tail_whip_right", tail, Starting(DraygonSegment.TailFacingRightWhip));
         OfPart("tail_final_whips_left", tail, DraygonAnimations.TailFacingLeftFinalWhips);
@@ -135,18 +143,28 @@ public sealed partial class EngineAssetWriter
                 || boxes.Skip(1).Any(shell => !ReferenceEquals(shell.Touch, DraygonReactions.Touch) || !shell.Shot.IsDud))
                 throw new InvalidDataException("Draygon is not a belly that shots hurt and three parts of a shell that stop them, as the Godot Draygon is.");
             var placed = new JsonObject();
-            void Place(string name, EnemyCollisionHitbox box)
+            // The old probe meets a shot and Samus's touch on different edges of a box, a pixel apart: a hurtbox is
+            // written for the one and a hitbox for the other.
+            void Place(string name, EnemyCollisionHitbox box, bool touch)
             {
-                placed[name] = new JsonObject { ["left"] = box.Left, ["top"] = box.Top, ["width"] = box.Right - box.Left, ["height"] = box.Bottom - box.Top };
+                JsonObject rect = touch ? EngineEnemy.TouchRect(box) : EngineEnemy.ShotRect(box);
                 if (sized)
-                    draygon.Collider(name, box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top);
+                {
+                    draygon.Collider(
+                        name, rect["left"]!.GetValue<int>(), rect["top"]!.GetValue<int>(), rect["width"]!.GetValue<int>(), rect["height"]!.GetValue<int>());
+                }
+
+                placed[name] = rect;
             }
 
-            Place("Belly", boxes[0]);
+            // The belly is met by her touch too, before the shell, as the old game tries a frame's boxes in order and
+            // the first she touches decides: it harms her not at all.
+            Place("Belly", boxes[0], touch: false);
+            Place("BellyTouch", boxes[0], touch: true);
             for (int shell = 1; shell < boxes.Length; shell++)
             {
-                Place($"Shell{shell}", boxes[shell]);
-                Place($"Shell{shell}Touch", boxes[shell]);
+                Place($"Shell{shell}", boxes[shell], touch: false);
+                Place($"Shell{shell}Touch", boxes[shell], touch: true);
             }
 
             return placed;
@@ -159,31 +177,19 @@ public sealed partial class EngineAssetWriter
         for (int band = 0; band < bands.Count; band++)
             _sheets.CutShade(_tree, family, folder + "_health_" + band.ToString(CultureInfo.InvariantCulture), sheet, DraygonShades.Health(bands[band]).Key);
 
-        // The colours its tail and arms show: its opening's, and from its first hurt on its own laid over them.
-        string tailSheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonTail));
-        string armsSheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonArms));
-        JsonObject PartSwaps(string partSheet, string shade)
-        {
-            IReadOnlyList<ShadeSwap> swaps = _sheets.ShadeSwaps(GameInstallationLayout.EnemySheetDirectoryName, partSheet, shade);
-            if (swaps.Count > MostSwapsShown)
-                throw new InvalidDataException($"The shade {shade} changes {swaps.Count} colours of {partSheet}; a thing shows at most {MostSwapsShown} changed at once.");
-            var written = new JsonObject();
-            foreach (ShadeSwap swap in swaps)
+        // His hurt flash, shown on the updates the engine's flash shows: his tail and his arms in his sprites' white laid
+        // over his opening's colours, and his body and eye in his body's white, whichever band of his health they are in.
+        draygon.Group("hurt_colours", ShadeChange(DraygonShades.Intro.Key + "+" + DraygonShades.SpriteWhite.Key, GameInstallationLayout.EnemySheetDirectoryName,
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
             {
-                if (swap.Region != ShadeSwap.Everywhere)
-                    throw new InvalidDataException($"The shade {shade} changes a colour of {partSheet} in one region of its pictures only, and Draygon's tail and arms have no map of regions.");
-                written[swap.From.ToString("x6", CultureInfo.InvariantCulture)] = swap.To.ToString("x6", CultureInfo.InvariantCulture);
-            }
-
-            return written;
-        }
-
-        JsonObject PartColours(string shade) => new() { ["Tail"] = PartSwaps(tailSheet, shade), ["Arms"] = PartSwaps(armsSheet, shade) };
-        var partColours = new JsonObject
+                [folder + "_tail"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonTail))],
+                [folder + "_arms"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.DraygonArms))],
+            }));
+        for (int band = 0; band < bands.Count; band++)
         {
-            ["opening"] = PartColours(DraygonShades.Intro.Key),
-            ["fought"] = PartColours($"{DraygonShades.Intro.Key}+{DraygonShades.Sprite.Key}"),
-        };
+            draygon.FlashShaded(folder + "_health_" + band.ToString(CultureInfo.InvariantCulture), family, sheet,
+                DraygonShades.Health(bands[band]).Key, DraygonShades.BodyWhite.Key);
+        }
 
         static JsonObject Field(RandomSampleField field) => new() { ["from"] = field.Shift, ["digits"] = field.Width };
 
@@ -246,7 +252,6 @@ public sealed partial class EngineAssetWriter
             .Value("smoke_effect", Effect(RoomEffectActorKind.BigDustCloud))
             .Group("facing_colliders", new JsonObject { ["left"] = left, ["right"] = right })
             .Group("health_bands", EngineNames.List(bands.Select(band => band.MinimumHealth)))
-            .Group("part_colours", partColours)
             .Group("intro_dance", EngineNames.List(DraygonIntroDanceDefinitions.TracedPath.Select(step => (JsonNode)new JsonObject { ["x"] = (int)step.X, ["y"] = (int)step.Y })))
             .Group("intro_dancer_delays", EngineNames.List(DraygonIntroDanceDefinitions.DancerStartDelays))
             .Group("burial_brood", buriers)
@@ -276,9 +281,10 @@ public sealed partial class EngineAssetWriter
         // Its goop. A gob flies, sticks to Samus, and a shot bursts it, which may leave something.
         static string? GoopCue(DraygonProjectileCue cue) => cue switch
         {
-            // The Godot gob sticks by itself, and what a burst one leaves is in its shot.
-            DraygonProjectileCue.StickToSamus or DraygonProjectileCue.SpawnDrops => null,
-            DraygonProjectileCue.Delete => "end",
+            // The Godot gob sticks by itself, and what a burst one leaves is in its shot: it leaves it and is gone
+            // as its burst's last picture has shown its time, which is the update the old game's burst takes it
+            // away on. A step for that would hold it an update longer.
+            DraygonProjectileCue.StickToSamus or DraygonProjectileCue.SpawnDrops or DraygonProjectileCue.Delete => null,
             DraygonProjectileCue.Fire => "fire",
             _ => throw new InvalidDataException($"Something Draygon launches raises {cue}, which this does not know."),
         };
@@ -303,8 +309,10 @@ public sealed partial class EngineAssetWriter
                 projectile["timeline"] = goop;
                 projectile["picture_offset"] = EngineEnemy.NoOffset();
                 projectile["meeting_terrain"] = "passes_through";
-                projectile["ending_effect"] = Launched("goop_burst", DraygonProjectileSegment.GoopShot);
-                // What a burst gob leaves is what the old game lists for Draygon's eye.
+                // A shot one stops where it is and bursts, harming to the touch while it does; touching Samus it is
+                // only taken away.
+                projectile["shot_timeline"] = Launched("goop_burst", DraygonProjectileSegment.GoopShot);
+                // What a burst gob leaves, as its burst ends, is what the old game lists for Draygon's eye.
                 if (Drops(RoomEnemyDefinitionCatalog.ById[EnemyDefinitionId.DraygonEye].Drops) is { } drops)
                     projectile["drops"] = drops;
             });
@@ -324,17 +332,53 @@ public sealed partial class EngineAssetWriter
                 ["meeting_terrain"] = "passes_through",
                 ["meeting_target"] = turret.Properties.HasFlag(EnemyProjectilePropertyFlags.PersistsOnContact) ? "passes_through_and_rehits" : "ends",
                 ["met_by_shot"] = turret.Properties.HasFlag(EnemyProjectilePropertyFlags.BlocksShots) ? "destroyed" : "ignored",
+                ["standing"] = EngineEnemy.StandingOf(turret),
                 // It is taken away once out of the chamber, wherever the view is, which its own data says.
                 ["view_margin"] = -1,
                 ["timeline"] = Launched("cannon_shot", DraygonProjectileSegment.WallTurretBloom),
                 ["picture_offset"] = EngineEnemy.NoOffset(),
-                // One her shot meets bursts.
-                ["ending_effect"] = DustFile(DustExplosionAnimation.SmallExplosion),
+                // One that touches her is gone with nothing left. Her shots pass through it, so the burst the old
+                // game names for one they meet never shows.
             },
         };
         draygon.ProjectileData("bosses/draygon_cannon_shot.json", "DraygonCannonShot", ("chamber_size", DraygonArenaDefinitions.ArenaSize));
         draygon.Write();
         WriteDraygonCannon(cannonShot);
+        WriteDraygonCannonPatches();
+    }
+
+    /// <summary>
+    /// The patch of the room's terrain that makes the two blocks of a cannon of Draygon's chamber spikes once it is
+    /// broken, by the name its scene gives (the room generator's <c>draygon_cannon_broken_patch</c>).
+    /// </summary>
+    private static string DraygonCannonBrokenPatch(DraygonWallCannon cannon) => $"draygon_cannon_{EngineSheets.FileName(cannon.ToString())}_broken";
+
+    /// <summary>
+    /// Gives every state of a room with a cannon of Draygon's chamber the patch each of its cannons applies as it
+    /// breaks: its block and the one below become the destroyed cannon's spikes, with the pictures they had, as the
+    /// old cannon writes their collision and behaviour and nothing they show.
+    /// </summary>
+    private void WriteDraygonCannonPatches()
+    {
+        DraygonCannonTerrain broken = DraygonCannonDefinitions.DestroyedCannon;
+        bool any = false;
+        foreach ((RoomDefinition room, RoomStateSettings state) in EngineLayouts.States())
+        {
+            foreach (RoomObjectPlacement placement in state.ObjectPopulation.Placements.Span)
+            {
+                if (placement.Setup is not DraygonWallCannonSetup cannon)
+                    continue;
+                any = true;
+                Layouts.Patch(room, state, DraygonCannonBrokenPatch(cannon.Cannon), placement.Block,
+                [
+                    new EngineLayouts.PatchCell(0, 0, broken.Type, null, BlockMirroring.None, broken.Behavior, KeepsPicture: true),
+                    new EngineLayouts.PatchCell(0, 1, broken.Type, null, BlockMirroring.None, broken.Behavior, KeepsPicture: true),
+                ]);
+            }
+        }
+
+        if (!any)
+            throw new InvalidDataException("No room has a cannon of Draygon's chamber to give its broken patch.");
     }
 
     /// <summary>
@@ -399,7 +443,6 @@ public sealed partial class EngineAssetWriter
 
         EngineObjectFile cannon = new EngineObjectFile(_tree, file, "DraygonCannon")
             .Value("health", DraygonCannonDefinitions.HitsToDestroy * missile.Value)
-            .Value("contact_damage", SpikeHazardDefinitions.LightSpikeDamage)
             .Value("grapple_drain", drain.WholeEnergy * 100)
             .Group("reactions", reactions)
             .Group("picture_offsets", new JsonObject { ["left"] = Corner(DraygonCannonDraw.LeftShield), ["right"] = Corner(DraygonCannonDraw.RightShield) })

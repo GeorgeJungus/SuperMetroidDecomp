@@ -38,7 +38,6 @@ position = Vector2(112, 240)
 Size = Vector2i(32, 16)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_main_shaft.tscn"
 LeadsToExit = "ToGreenBrinstarElevator"
-Style = 1
 ArrivalOffset = Vector2i(16, -24)
 Travel = 2
 ToScreen = Vector2i(0, 0)
@@ -50,7 +49,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/lower_mushrooms.tscn"
 LeadsToExit = "ToGreenBrinstarElevator"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -66,6 +64,7 @@ RestsOn = Rect2i(112, 160, 32, 16)
 [node name="BlueCap" parent="." instance=ExtResource("6")]
 position = Vector2(224, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToLowerMushrooms"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("7")
@@ -82,7 +81,7 @@ script = ExtResource("8")
 position = Vector2(112, 208)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Arriving" type="Node2D" parent="."]

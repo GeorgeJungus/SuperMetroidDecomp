@@ -69,10 +69,125 @@ public sealed partial class EngineAssetWriter
         string sheet = SpriteSheetDefinitions.FileNames[ProjectileSheetFrames.For(beams)];
         if (_shotPictures.TryGetValue(sheet, out EngineSheetPictures? cut))
             return cut;
+        // The flare at the end of her arm cannon is cut from the same sheet, in the same colours.
         const string shots = "Projectile.";
-        IEnumerable<string> frames = _sheets.FramesOf(SpriteFamily, sheet).Where(frame => frame.StartsWith(shots, StringComparison.Ordinal));
+        IEnumerable<string> frames = _sheets.FramesOf(SpriteFamily, sheet)
+            .Where(frame => frame.StartsWith(shots, StringComparison.Ordinal) || frame.StartsWith(FlareFrames, StringComparison.Ordinal));
         return _shotPictures[sheet] = _sheets.CutNamed(_tree, SpriteFamily, $"samus/shots/{BeamsName(beams)}/pictures", sheet, frames, null,
-            frame => EngineSheets.FileName(frame[shots.Length..]));
+            frame => EngineSheets.FileName(frame[(frame.StartsWith(shots, StringComparison.Ordinal) ? shots : FlareFrames).Length..]));
+    }
+
+    /// <summary>What the names of the flare's frames on a sheet of her shots begin with.</summary>
+    private const string FlareFrames = "Flare.";
+
+    /// <summary>
+    /// The flare at the end of her arm cannon while she holds a charge: when it shows, its three parts' timelines,
+    /// where its pictures are for each combination of beams, and where it lies by how she stands, faces and aims.
+    /// The old flare's parts are counted down a step before they are drawn, which the Godot flare does too.
+    /// </summary>
+    private JsonObject ChargeFlareWritten()
+    {
+        const string main = "FlareMain";
+        string[] rings = ["Widest", "Wider", "Wide", "Narrow", "Narrower", "Narrowest"];
+        EngineSheetPictures power = ShotPictures(SamusBeamCombination.Power);
+
+        // A step's picture is written by its name alone: the same name in the folder of each combination of beams.
+        JsonObject Step(string part, string picture, int updates)
+        {
+            string path = power.Of($"{FlareFrames}{part}.{picture}");
+            return new JsonObject { ["picture"] = Path.GetFileNameWithoutExtension(path), ["updates"] = updates };
+        }
+
+        // The glow: embers that swell to a white ball, then the ball and its starburst in turn for good.
+        const int held = 4, embers = SuperMetroid.Core.Samus.Projectiles.ChargeFlareAnimationDefinitions.EmberGlowPlays, swelling = embers;
+        var glow = new JsonArray();
+        for (int turn = 0; turn < embers; turn++)
+        {
+            glow.Add(Step(main, "Ember", held));
+            glow.Add(Step(main, "Glow", held));
+        }
+
+        for (int turn = 0; turn < swelling; turn++)
+        {
+            glow.Add(Step(main, "WhiteBall", held));
+            glow.Add(Step(main, "Glow", held));
+        }
+
+        // The loop is written as one round of it, each of its turns: the hyper beam counts the glow back through them
+        // one by one before it reaches the swelling.
+        int loop = glow.Count;
+        for (int turn = 0; turn < SuperMetroid.Core.Samus.Projectiles.ChargeFlareAnimationDefinitions.StarburstPlays; turn++)
+        {
+            glow.Add(Step(main, "WhiteBall", held));
+            glow.Add(Step(main, "Starburst", held));
+        }
+
+        JsonObject Ring(string speed, string side, int[] updates)
+        {
+            var steps = new JsonArray();
+            for (int index = 0; index < rings.Length; index++)
+                steps.Add(Step($"Flare{speed}Sparks{side}", "Sparks" + rings[index], updates[index]));
+            return new JsonObject { ["steps"] = steps, ["loops_to"] = 0 };
+        }
+
+        int[] slow = [6, 5, 4, 4, 4, 4], fast = [5, 4, 3, 3, 3, 3];
+        // The pictures of each combination of beams: the folder they were cut into, which combinations that share a
+        // sheet share, and where a picture's corner lies from the flare's place.
+        var byBeams = new JsonObject();
+        foreach (SamusBeamCombination beams in Enum.GetValues<SamusBeamCombination>())
+        {
+            EngineSheetPictures pictures = ShotPictures(beams);
+            string ember = pictures.Of($"{FlareFrames}{main}.Ember");
+            string folder = ember[..ember.LastIndexOf('/')];
+            byBeams[BeamsName(beams)] = new JsonObject { ["folder"] = folder, ["x"] = pictures.OffsetX, ["y"] = pictures.OffsetY };
+        }
+
+        SuperMetroid.Core.Samus.Artwork.BeamFlarePlacements placed = _installation.LoadProjectiles().FlarePlacement;
+
+        // The grapple's flare has places of its own, which are also where its line is laid from.
+        ChargeFlarePlacements grapplePlaced = _installation.LoadProjectiles().Grapple.FlarePlacement;
+        JsonObject Places(bool running) => PlacesOf(placed, running);
+        static JsonObject PlacesOf(ChargeFlarePlacements placed, bool running)
+        {
+            var right = new JsonObject();
+            var left = new JsonObject();
+            foreach ((string aim, SamusProjectileDirection toRight, SamusProjectileDirection toLeft) in SamusAims)
+            {
+                Offset16<RoomPixels> rightward = placed.AtMuzzle(running, toRight), leftward = placed.AtMuzzle(running, toLeft);
+                right[aim] = new JsonObject { ["x"] = rightward.X, ["y"] = rightward.Y };
+                left[aim] = new JsonObject { ["x"] = leftward.X, ["y"] = leftward.Y };
+            }
+
+            return new JsonObject { ["right"] = right, ["left"] = left };
+        }
+
+        var turning = new JsonObject();
+        foreach ((string name, SuperMetroid.Core.Samus.Poses.SamusTurningAim aim) in new[]
+                 {
+                     ("up", SuperMetroid.Core.Samus.Poses.SamusTurningAim.Up), ("neutral", SuperMetroid.Core.Samus.Poses.SamusTurningAim.Neutral),
+                     ("down", SuperMetroid.Core.Samus.Poses.SamusTurningAim.Down),
+                 })
+        {
+            Offset16<RoomPixels> at = placed.WhileTurning(aim);
+            turning[name] = new JsonObject { ["x"] = at.X, ["y"] = at.Y };
+        }
+
+        return new JsonObject
+        {
+            ["shows_from"] = SuperMetroid.Core.Samus.Projectiles.ChargeFlareAnimationDefinitions.MainFlareShownFrom,
+            ["sparks_from"] = SuperMetroid.Core.Samus.Projectiles.ChargeFlareAnimationDefinitions.SparksShownFrom,
+            ["hyper_picture_updates"] = SuperMetroid.Core.Samus.Projectiles.ChargeFlareAnimationDefinitions.HyperBeamPictureUpdates,
+            ["hyper_first_picture_updates"] = SuperMetroid.Core.Samus.Projectiles.ChargeFlareAnimationDefinitions.HyperBeamFirstPictureUpdates,
+            ["pictures"] = byBeams,
+            ["main"] = new JsonObject { ["steps"] = glow, ["loops_to"] = loop },
+            ["slow_right"] = Ring("Slow", "Right", slow),
+            ["slow_left"] = Ring("Slow", "Left", slow),
+            ["fast_right"] = Ring("Fast", "Right", fast),
+            ["fast_left"] = Ring("Fast", "Left", fast),
+            ["places"] = new JsonObject { ["standing"] = Places(running: false), ["running"] = Places(running: true) },
+            ["grapple_places"] = new JsonObject { ["standing"] = PlacesOf(grapplePlaced, running: false), ["running"] = PlacesOf(grapplePlaced, running: true) },
+            ["turning_places"] = turning,
+        };
     }
 
     /// <summary>The picture a frame of a shot's animation shows; empty for a frame that shows nothing.</summary>
@@ -155,6 +270,10 @@ public sealed partial class EngineAssetWriter
             ["width"] = width,
             ["height"] = height,
             ["motion"] = "accelerating",
+
+            // The cartridge draws her shots straight after her, and so behind her and in front of the enemies that
+            // stand behind her: one fired from within her outline comes out from behind her.
+            ["standing"] = "just_behind",
             ["view_margin"] = margin,
             ["view_margin_below"] = SamusProjectileMotionDefinitions.MovementWindowFarEdge - ScreenGeometry.ScreenHeightPixels,
             ["timeline"] = timeline,
@@ -182,13 +301,21 @@ public sealed partial class EngineAssetWriter
         // A beam with the wave beam in it passes through walls, striking what it crosses; one with the plasma beam in
         // it passes through what it hurts and can hurt it again.
         projectile["meeting_terrain"] = passesWalls ? "passes_through_and_hits" : "ends_and_hits";
+
+        // A beam meets the room's blocks by the edge it leads with, once for each way it moves, and is stopped only
+        // when every block across that edge stops it; and what it leaves on ending is left at its front.
+        projectile["terrain_by"] = "front_edge";
+        projectile["ends_at_front"] = true;
         projectile["meeting_target"] = beams.HasPlasma ? "passes_through_and_rehits" : "ends";
         if (!passesWalls)
         {
             string burst = $"{folder}/burst.json";
             _tree.WriteData(burst, ShotTimeline(pictures, Segment.BeamExplosion, sized: false));
             projectile["ending_effect"] = burst;
-            projectile["ending_sound"] = EngineNames.Sound(EnemySound.BeamImpact);
+            // The cartridge draws the explosions of her shots and her bombs before all else, over everything.
+            projectile["ending_effect_standing"] = "topmost";
+            // The cartridge sounds a beam's impact as it meets terrain alone, not as its hit lands on an enemy.
+            projectile["terrain_sound"] = EngineNames.Sound(EnemySound.BeamImpact);
         }
 
         return projectile;
@@ -234,6 +361,9 @@ public sealed partial class EngineAssetWriter
             ["inherits_speed"] = true,
             ["cooldown"] = SamusProjectileCooldowns.Read(plain, BeamShotCooldowns.Shot.Uncharged),
             ["held_cooldown"] = SamusProjectileCooldowns.Read(plain, BeamShotCooldowns.Shot.HeldFire),
+            // A shot fired on the update of the press or on the one after waits the plain wait
+            // (BeamFiring.TryFireBeam: both input-edge latches); only one the hold alone fires waits the longer.
+            ["press_carries_over"] = true,
             ["max_live"] = SamusProjectileSystem.PlaceCount,
             // Beams and missiles share the five places: a beam takes one however many projectiles show it.
             ["pool"] = ShotPool,
@@ -317,6 +447,7 @@ public sealed partial class EngineAssetWriter
         ["strength"] = ShakeStrength(shake),
         ["updates"] = updates,
         ["way"] = ShakeWayName(shake),
+        ["reach"] = ShakeReachName(shake),
     };
 
     /// <summary>Writes the missile or the super missile.</summary>
@@ -336,12 +467,14 @@ public sealed partial class EngineAssetWriter
         projectile["diagonal_acceleration"] = EngineNames.Number(super ? Along(slanted.SuperMissile) : Along(slanted.Beam) + Along(slanted.Missile));
         projectile["meeting_terrain"] = "ends_and_hits";
         // A missile tests the terrain at its middle point, not across its width.
-        projectile["terrain_at_middle"] = true;
+        projectile["terrain_by"] = "middle";
         projectile["meeting_target"] = "ends";
         string burst = $"samus/shots/{name}_burst.json";
         _tree.WriteData(burst, ShotTimeline(pictures, super ? Segment.SuperMissileExplosion : Segment.MissileExplosion, sized: false));
         projectile["ending_effect"] = burst;
-        projectile["ending_sound"] = EngineNames.Sound(EnemySound.WeaponExplosion);
+        projectile["ending_effect_standing"] = "topmost";
+        // The cartridge sounds a missile's impact as it meets terrain alone, not as its hit lands on an enemy.
+        projectile["terrain_sound"] = EngineNames.Sound(EnemySound.WeaponExplosion);
         if (super)
         {
             projectile["terrain_shake"] = Shake(SuperMissileDefinitions.WallImpactEarthquake, SuperMissileDefinitions.EarthquakeDuration);
@@ -350,7 +483,7 @@ public sealed partial class EngineAssetWriter
 
         // The old game keeps a place among her shots for the unseen thing that trails a super missile, so she has
         // half as many of them out at once as that leaves room for.
-        _tree.WriteData(SamusWeaponFiles[super ? 2 : 1], new JsonObject
+        var weapon = new JsonObject
         {
             ["name"] = name,
             ["damage"] = SamusProjectileDamage.Read(kind),
@@ -361,15 +494,25 @@ public sealed partial class EngineAssetWriter
             ["diagonal_speed"] = EngineNames.Number(SamusProjectileMotionDefinitions.MissileIgnitionSpeed),
             ["inherits_speed"] = true,
             ["cooldown"] = super ? SamusProjectileCooldownDefinitions.SuperMissileShot : SamusProjectileCooldownDefinitions.MissileShot,
+            // A missile is fired by a press of this update or of the one before (BeamFiring.TryFireMissile).
+            ["press_carries_over"] = true,
             // A super missile takes a second place for its unseen link: none is fired with four places held.
             ["max_live"] = SamusProjectileSystem.PlaceCount,
             ["pool"] = ShotPool,
             ["places"] = super ? SamusProjectileSystem.PlaceCount - SuperMissileDefinitions.AdmissionLimit + 1 : 1,
+            // The link leaves nothing as the missile ends: its explosion holds the missile's own place alone.
+            ["places_left_held"] = 1,
             ["costs"] = super ? "super_missiles" : "missiles",
             ["cost"] = 1,
             ["sound"] = EngineNames.Sound(super ? SamusProjectileSoundRoutingDefinitions.SuperMissileRequest : SamusProjectileSoundRoutingDefinitions.MissileRequest),
             ["projectile"] = projectile,
-        });
+        };
+
+        // A super missile is a class of its own: fast, it tries a second point against the terrain (the game's
+        // SuperMissile), which the cartridge's unseen link is.
+        if (super)
+            weapon["scene"] = "res://game/samus/super_missile.tscn";
+        _tree.WriteData(SamusWeaponFiles[super ? 2 : 1], weapon);
     }
 
     /// <summary>
@@ -449,8 +592,14 @@ public sealed partial class EngineAssetWriter
                 ["width"] = burstWidth,
                 ["height"] = burstHeight,
                 ["motion"] = "still",
+                ["standing"] = "topmost",
                 ["meeting_terrain"] = "passes_through",
-                ["meeting_target"] = "passes_through",
+                // The old game strikes the room's blocks, a door's cap and a gate among them, with the bomb as it
+                // goes off, never with the blast: the blast meets nothing of the room.
+                ["meets_room_things"] = false,
+                // The old game marks a blast an enemy has answered, harmed or not, and takes the marked blast away
+                // on its next update: it reaches every enemy it covers on that one update, and grows no further.
+                ["meeting_target"] = "ends",
                 ["view_margin"] = -1,
                 ["timeline"] = burstTimeline,
             },
@@ -463,6 +612,8 @@ public sealed partial class EngineAssetWriter
             ["kinds"] = new JsonArray("bomb"),
             ["speed"] = 0,
             ["cooldown"] = MorphBallBombDefinitions.NormalBombCooldown,
+            // The first bomb is laid whatever the wait: the old game asks about the wait only with a bomb out.
+            ["unwaited_with_none_out"] = new JsonArray("bomb"),
             ["max_live"] = MorphBallBombDefinitions.PlaceCount,
             ["requires"] = "bombs",
             ["scene"] = "res://game/samus/bomb.tscn",
@@ -471,6 +622,7 @@ public sealed partial class EngineAssetWriter
                 ["width"] = width,
                 ["height"] = height,
                 ["motion"] = "still",
+                ["standing"] = "topmost",
                 ["delivers_hit"] = false,
                 ["meeting_terrain"] = "passes_through",
                 ["lasts_updates"] = MorphBallBombDefinitions.InitialBombTimer,
@@ -492,7 +644,13 @@ public sealed partial class EngineAssetWriter
             ["kinds"] = new JsonArray("power_bomb"),
             ["speed"] = 0,
             ["cooldown"] = MorphBallBombDefinitions.PowerBombCooldown,
-            ["max_live"] = 1,
+            ["unwaited_with_none_out"] = new JsonArray("bomb"),
+
+            // It is counted among the bombs out and takes one of their places ($90:C0E7 counts both in one count of
+            // five), and only one of it may be out.
+            ["max_live"] = MorphBallBombDefinitions.PlaceCount,
+            ["pool"] = "bomb",
+            ["most_out"] = 1,
             ["costs"] = "power_bombs",
             ["cost"] = 1,
             ["scene"] = "res://game/samus/power_bomb.tscn",
@@ -501,6 +659,7 @@ public sealed partial class EngineAssetWriter
                 ["width"] = powerWidth,
                 ["height"] = powerHeight,
                 ["motion"] = "still",
+                ["standing"] = "topmost",
                 ["delivers_hit"] = false,
                 ["meeting_terrain"] = "passes_through",
                 ["view_margin"] = -1,
@@ -598,6 +757,8 @@ public sealed partial class EngineAssetWriter
                 ["meeting_terrain"] = "passes_through",
                 ["meeting_target"] = beams.HasPlasma ? "passes_through_and_rehits" : "ends",
                 ["view_margin"] = -1,
+                // A light of a special attack is a shot of hers, and lies where her shots do.
+                ["standing"] = "just_behind",
                 ["timeline"] = timeline,
             },
         });
@@ -642,6 +803,7 @@ public sealed partial class EngineAssetWriter
                     ["meeting_terrain"] = "passes_through",
                     ["meeting_target"] = beams.HasPlasma ? "passes_through_and_rehits" : "ends",
                     ["view_margin"] = -1,
+                    ["standing"] = "just_behind",
                     ["timeline"] = timeline,
                 },
             });
@@ -672,8 +834,14 @@ public sealed partial class EngineAssetWriter
                 ["width"] = echoWidth,
                 ["height"] = echoHeight,
                 ["meeting_terrain"] = "passes_through",
-                ["meeting_target"] = echoes.HasPlasma ? "passes_through_and_rehits" : "ends",
+                // The old game never tries an echo against the room's blocks: it opens no door and wakes no gate.
+                ["meets_room_things"] = false,
+                // The old game marks a shot an enemy has answered as spent, and an echo's own routine never looks
+                // at the mark: nothing an enemy makes of an echo's hit ends it, and it is met again on every update.
+                ["meeting_target"] = "stays_through_all",
                 ["view_margin"] = -1,
+                // An echo is a shot of hers, and lies where her shots do.
+                ["standing"] = "just_behind",
             },
         });
     }

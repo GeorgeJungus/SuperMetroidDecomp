@@ -15,18 +15,27 @@
 - The C# port is legacy reference material: it documents what the game does. It is not a
   blueprint. The Godot project lives in its own directory with no references to the old
   code, reuses none of it, and does not copy its structure. The old code is not deleted.
+- Both games are kept, on one branch, and a release carries a build of each: the old one named
+  **Classic**, the Godot one named **Rebirth**. The owner's words, 2026-11-25: "The pipeline
+  needs to now emit both the old (named classic) EXE, as well as the new (named Rebirth) exe,
+  as well as a Rebirth APK. The APK should be properly signed and all that jazz, and the key
+  should be stored up in the github actions", "since we're maintaining both the classic and the
+  rebirth code bases"; and of the ticket that would have deleted the old code (#2910, closed):
+  "I was going to keep them on different branches but two artifacts on the same branch is a lot
+  easier."
+- The Rebirth APK makes its assets on the device. The owner's words, 2026-11-25: "Youll also
+  need to make sure the new APK handles the asset extraction properly on android". The Android
+  build alone carries the asset extractor and calls it once, through `Game.RomAssets`; see the
+  manifesto's section 1 for what that means for "no references to the old code". No other
+  build carries it, and nothing else of the Godot project touches it.
 - 0.9.x is still in testing: new 0.9.x bugs may arrive, in new milestones of their own, and
   they are fixed in `csharp/`. Apart from those the old code is frozen as a reference.
-- The asset extractor still reads the old code's definitions. It is to become self-contained,
-  holding its own definitions, once the Godot game is at parity and the old code is deleted.
-  That is v1.1.0 work (#2910); it is not part of v1.0.0 and cannot be. Isolating the
-  extractor properly means deleting the old code, since full isolation cannot be guaranteed
-  while the old references are still there to be reached; and the old code is the reference
-  the new code is written from, which it cannot be once deleted. Until then, whether a
-  value is read from the old definitions or typed does not matter, so long as it is right: a
-  typed value is not a difference from the cartridge and gets no parity ticket, and a small
-  change to the old code made so that the extractor can read a value is not a question of
-  the rules.
+- The asset extractor reads the old code's definitions. The plan to make it self-contained
+  by deleting the old code (#2910) was closed by the owner on 2026-11-25, with the words
+  above. Whether a value is read from the old definitions or typed does not matter, so long
+  as it is right: a typed value is not a difference from the cartridge and gets no parity
+  ticket, and a small change to the old code made so that the extractor can read a value is
+  not a question of the rules.
 - For Godot work, parity means the same observable results from the same inputs, not the
   same internal order or state (v1.0.0 manifesto, section 4). The recorded movies are off
   limits until the owner opens testing.
@@ -61,22 +70,34 @@
   of 1 can be identified by tests. So clean code and idiomatic design should be the default
   unless you have a reason to believe gameplay parity will break, because once tests are
   implemented all gameplay gaps will be identified, but cleanliness and idiomatic design can
-  NOT be identified with tests." Presentation is never matched at the cost of clean,
-  idiomatic code: "You can't have idiomatic design if you're trying to port archaic design
-  patterns." A change made for parity of implementation or of look, that play does not need
-  and that makes the code less clean or less idiomatic, is reverted, by a ticket of its own.
-- Parity is of gameplay. The owner's words: "parity with the old code means parity of
-  gameplay, not that all quirks of the game design need to be carried forward". Asked which
-  differences still count as work, the owner chose gameplay only:
-  - What must match is what changes play: where Samus and the enemies are on each update,
-    what fires and what is hit and when, energy and counts, random draws, and the timing of
-    input. That is what would put a recorded movie out of step.
-  - Pictures, colours and sounds are to look and sound right. They need not match the
-    cartridge update for update: its palette steps, the count of a flash, the update a sound
-    is asked for on.
-  - An old mechanism or internal order that changes nothing of play is not reproduced.
-  - A ticket that is only about how something is stepped for the eye or the ear, or about an
-    internal order, is closed or left parked. It is not worked.
+  NOT be identified with tests."
+- Presentation matters, and a presentation difference is a defect like any other. The order
+  above says only which wins when two of them conflict. The owner's words: "code cleanliness
+  and idiomatic design was more important than presentation. That means that when presentation
+  does something weird, and that weird thing is resolved by making the code quality worse, you
+  don't do that. Not that presentation doesn't matter at all." And: "you are not allowed to
+  close presentation issues unless they lead to weird, unclean, or non-idiomatic design
+  practices. You can't just ... ignore rendering bugs".
+  - Something drawn, coloured, timed or heard differently from the cartridge gets a ticket and
+    is worked, as a difference of play is.
+  - A presentation ticket is closed unworked only when matching the cartridge there would need
+    a weird, unclean or non-idiomatic design, and the ticket says which design that would be
+    and why there is no clean way. "It changes nothing of play" is never a reason to close one.
+  - No presentation ticket is closed, as done or as not to be done, without a comment that says
+    whether the resolution broke the project's idiomatic design. The owner's words: "Every
+    single ticket about a presentation level disparity needs to be closed with a comment about
+    whether or not that resolution broke the idiomatic design of the project. You will not
+    close any presentation parity issues as done, or wont do, without this justification."
+    Done: the comment says how the look was got and that the design is whole, or what it cost.
+    Not done: the comment names the design matching it would have needed and why that is
+    unclean. The same holds when a finished one is labelled for validation.
+  - An old mechanism is not copied to get a look: "You can't have idiomatic design if you're
+    trying to port archaic design patterns." The look is matched in the Godot design, or the
+    ticket is closed for the reason above.
+- The old game's quirks of design are not carried forward for their own sake. The owner's
+  words: "parity with the old code means parity of gameplay, not that all quirks of the game
+  design need to be carried forward". That is about how the old game is built inside, not
+  about what is seen or heard.
 - A known gameplay difference is a defect, never an accepted end state. "Close enough",
   "simplified", "the Godot way" and "still different, not fixed" are not outcomes of a piece
   of work. A gameplay difference is fixed, or it stays open as a ticket.
@@ -196,6 +217,11 @@ reproducing a reported bug.
   reported defect. Never add whole-game validation as an individual ticket's goal
   or per-fix gate. Scope confirmation to the changed contract and reported property;
   do not turn unspecified "remaining acceptance" into an agent-owned test campaign.
+- Running the Godot game headless to reproduce a bug the owner has specifically reported
+  is allowed, as a standing rule. The owner's words: "you may create a standing rule that
+  running a headless instance for a bug I've specifically reported is allowed". It covers
+  the reported bug and confirming its fix, not looking for others; a one-off probe written
+  for it is not committed.
 - Source inspection and compiler/type-boundary work needed to implement the
   requested task remain appropriate. They do not authorize a test-driven search
   for additional work. Mark implemented player-facing fixes
@@ -207,6 +233,32 @@ reproducing a reported bug.
 - Prefer the smallest deterministic fixture that exercises the real production code path and makes the failure observable.
 - Match the assertion to the report. Visual, positioning, animation, timing, and state-transition bugs need assertions for those exact properties; a nearby endpoint or no-crash assertion is not sufficient evidence of a fix.
 - Use a real room or recorded controller sequence when the behavior depends on retail room data, interactions across systems, or a sequence that a synthetic fixture cannot reproduce faithfully.
+
+## Ticket design declaration
+
+- The owner's rule, 2026-11-26, in the owner's words: "you need to add a hook that blocks you from opening
+  tickets on github without including a boolean as to whether or not the change is exclusively presentation.
+  If so, then it needs a boolean stating whether or not the change is idiomatic. If not, it needs a string
+  justification for the design pattern. So you can not create any presentation only change that is not
+  ideomatic without justification. If not presentation only, or it is ideomatic, then the subsequent fields
+  are not required".
+- What the justification is, in the owner's words, 2026-11-26: "the 'justification' is supposed to be 'Why is
+  implementing this more important than an ideomatic design', which for presentation only its _unlikely_ that
+  it ever will be non-ideomatic and justified. Not impossible, but unlikely. Its always justified if I say its
+  justified and its never justified if you have not cause to believe theres an actual visual difference."
+  A ticket that says only that the two games differ, without what a player would see or hear differently, is
+  not justified.
+- The justification also says why the work cannot be made idiomatic. The owner's words, 2026-11-26: "The
+  justification should also require why the work can not be made ideomatic. Its not just about why the change
+  is needed, its why the change is needed in a way that isn't ideomatic. If the agent cant produce the same
+  effect ideomatically, that should be the route taken". Where the same effect can be produced idiomatically,
+  that is the route taken and the ticket is an idiomatic one.
+- A ticket is opened only with `python tools/new-ticket.py`, which takes `--presentation-only true|false`,
+  for a change that is exclusively presentation `--idiomatic true|false`, and for one that is not idiomatic
+  both `--design-justification "..."` and `--why-not-idiomatic "..."`, and writes them into the ticket's body
+  under "Design declaration".
+- The hook `tools/require-ticket-declaration.py` (wired in `.claude/settings.json`) refuses `gh issue create`
+  by any other route, a script that calls it, and a call of the tool that lacks what the rule asks.
 
 ## Issue report versions
 
@@ -231,9 +283,8 @@ reproducing a reported bug.
 - Minor versions (`0.x.0`) are planned release bands; read each milestone's description
   for its scope. Patch versions (`0.x.y`) are reserved for bugfix releases.
 - `v1.0.0` is the game written new in Godot (umbrella #1393). `v1.1.0` collects low-hanging
-  enhancements on top of the port, widescreen support (#1394) among them, and making the
-  asset extractor self-contained (#2910); more complex enhancements go to later `1.x`
-  versions.
+  enhancements on top of the port, widescreen support (#1394) among them; more complex
+  enhancements go to later `1.x` versions.
 
 ## Issue-fix workflow
 
@@ -283,6 +334,10 @@ reproducing a reported bug.
       agent; it waits for a batch, or the coordinator makes the change itself.
     - Simple, low-effort boilerplate that has to be done to unblock `high` work may go to an
       Opus agent, when it is more than a few files' worth of work and needs no decisions.
+    - Bulk investigation goes to an Opus agent. The owner's words: "for bulk investigation work, [an] Opus
+      agent should be used when the Coordinator is Fable, as investigations as to the root cause of issues is
+      low risk work that doesn't require any actual design work. The Fable coordinator would still decide how
+      to fix the issue."
     - An edit the coordinator comes to in the course of its own work, it makes itself.
       "Low" describes who may safely make a change, not that every such change needs an agent.
     The coordinator keeps the `high` work for itself. Told to carry on with no ticket named,
@@ -314,6 +369,10 @@ reproducing a reported bug.
   one, what was done and what is left; `awaiting-player-validation` on one that is finished;
   `high` in place of `low` on one that was stopped; and a new ticket, labelled, for each
   difference an agent found.
+- That holds for agents that change code. While agents that only investigate are running (they change no file
+  and commit nothing), the main session goes on developing on main. The owner's answer, 2026-11-25, to the
+  question "May I keep fixing code on main ... while they read?", asked while three read-only investigation
+  agents ran: "Yes, develop meanwhile".
 - Every agent prompt includes the v1.0.0 manifesto's section 6 rules and this section.
 - Before branching agents off for a ticket, merge that ticket's pre-existing WIP branches into main first, so
   agents start from all existing work.

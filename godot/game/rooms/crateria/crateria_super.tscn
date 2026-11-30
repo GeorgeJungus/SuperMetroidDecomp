@@ -37,7 +37,6 @@ position = Vector2(0, 1888)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/climb.tscn"
 LeadsToExit = "ToCrateriaSuperLower"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 7)
@@ -49,7 +48,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/crateria/climb.tscn"
 LeadsToExit = "ToCrateriaSuperUpper"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(2, 0)
@@ -87,10 +85,12 @@ RememberedAs = "crateria_super_exposed_super_missile_tank"
 [node name="BlueCap" parent="." instance=ExtResource("7")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToClimbUpper"
 
 [node name="BlueCap2" parent="." instance=ExtResource("7")]
 position = Vector2(16, 1888)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToClimbLower"
 
 [node name="Screen0x1" type="Node2D" parent="."]
 script = ExtResource("8")

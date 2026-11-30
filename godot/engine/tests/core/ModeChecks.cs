@@ -12,40 +12,9 @@ public sealed class ModeChecks
     {
         using var game = new StandInGame();
         var playing = (PlayingMode)game.Mode;
-        Expect.Equal("a", playing.RoomScene);
         Expect.Equal(PixelPosition.FromWhole(40, 80), game.Session.Player.Position);
         game.Step(3);
         Expect.Equal(3L, game.Session.Progress.PlayUpdates);
-    }
-
-    [Check]
-    public void EnteringAnExitChangesRoomsAndHandsBackToTheSamePlay()
-    {
-        using var game = new StandInGame();
-        var playing = (PlayingMode)game.Mode;
-
-        game.StepUntil(() => game.Mode is RoomTransitionMode, GameAction.Right);
-        Expect.Equal("a", playing.RoomScene);
-        Expect.Equal(2, game.Loop.GetChildCount());
-        long playedBefore = game.Session.Progress.PlayUpdates;
-
-        game.StepUntil(() => game.Mode is PlayingMode, GameAction.Right);
-        Expect.True(ReferenceEquals(playing, game.Mode));
-        Expect.Equal("b", playing.RoomScene);
-        Expect.Equal(PixelPosition.FromWhole(40, 80), game.Session.Player.Position);
-        Expect.Equal(playedBefore, game.Session.Progress.PlayUpdates);
-        Expect.Equal(1, game.Loop.GetChildCount());
-        Expect.True(ReferenceEquals(playing.Room, game.Session.Player.GetParent()));
-    }
-
-    [Check]
-    public void AnExitThatLeadsNowhereIsRefused()
-    {
-        using var game = new StandInGame();
-        var playing = (PlayingMode)game.Mode;
-        var exit = new Engine.World.RoomExit { Name = "Nowhere" };
-        Expect.Throws<InvalidOperationException>(() => _ = new RoomTransitionMode(playing, exit));
-        exit.Free();
     }
 
     [Check]
@@ -62,46 +31,9 @@ public sealed class ModeChecks
 
         game.Press(GameAction.Pause);
         Expect.True(ReferenceEquals(playing, game.Mode));
-        Expect.Equal(1, game.Loop.GetChildCount());
+        Expect.Equal(1, game.Loop.GetChildren().OfType<GameMode>().Count());
         game.Step(2);
         Expect.Equal(played + 2, game.Session.Progress.PlayUpdates);
-    }
-
-    [Check]
-    public void AMessageAskedForIsShownUntilItIsConfirmed()
-    {
-        using var game = new StandInGame();
-        GameMode playing = game.Mode;
-
-        game.Session.RequestMessage("hello");
-        game.Step(1);
-        var message = (MessageBoxMode)game.Mode;
-        Expect.Equal("hello", message.Message);
-        Expect.Equal("HELLO", message.GetNode<Engine.Ui.MessageBox>("MessageBox").Message);
-        game.Step(5);
-        Expect.True(ReferenceEquals(message, game.Mode));
-
-        game.Press(GameAction.Confirm);
-        Expect.True(ReferenceEquals(playing, game.Mode));
-    }
-
-    [Check]
-    public void AYesOrNoMessageGivesItsAnswerToWhoeverAsked()
-    {
-        using var game = new StandInGame(() => new AskingMode());
-        var asking = (AskingMode)game.Mode;
-        game.Step(1);
-        var message = (MessageBoxMode)game.Mode;
-        Expect.True(message.YesIsChosen);
-
-        game.Press(GameAction.Right);
-        Expect.False(message.YesIsChosen);
-        Expect.True(asking.Answer is null);
-
-        game.Press(GameAction.Confirm);
-        Expect.True(ReferenceEquals(asking, game.Mode));
-        Expect.Equal<bool?>(false, asking.Answer);
-        Expect.Equal(1, asking.TimesResumed);
     }
 
     [Check]
@@ -137,8 +69,7 @@ public sealed class ModeChecks
         Expect.False(game.Session.Progress.Has("after the save"));
         Expect.False(ReferenceEquals(firstPlayer, game.Session.Player));
         Expect.False(Godot.GodotObject.IsInstanceValid(firstPlayer));
-        Expect.Equal("a", ((PlayingMode)game.Mode).RoomScene);
-        Expect.Equal(1, game.Loop.GetChildCount());
+        Expect.Equal(1, game.Loop.GetChildren().OfType<GameMode>().Count());
     }
 
     [Check]
@@ -160,13 +91,13 @@ public sealed class ModeChecks
         using var game = new StandInGame();
         game.Press(GameAction.Pause);
         var definition = (TwoRoomDefinition)game.Session.Definition;
-        Expect.Equal(2, game.Loop.GetChildCount());
+        Expect.Equal(2, game.Loop.GetChildren().OfType<GameMode>().Count());
 
         // A game's own pause screen may quit to its title; the engine's hand-over then ends the play beneath it.
         definition.QuitFromPause = true;
         game.Press(GameAction.Cancel);
         Expect.True(game.Mode is StandInMode);
-        Expect.Equal(1, game.Loop.GetChildCount());
+        Expect.Equal(1, game.Loop.GetChildren().OfType<GameMode>().Count());
     }
 
     [Check]

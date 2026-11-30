@@ -2,6 +2,7 @@ using Engine.Actors;
 using Engine.Content;
 using Engine.Core;
 using Engine.Shared;
+using Engine.World;
 using Game.Compatibility;
 using Godot;
 
@@ -342,9 +343,10 @@ public partial class MotherBrain
         _attackCooldown = 64;
         _attack = Attack.Cooldown;
         int roll = Random.Last.Part(0, 8);
-        if (!samus.IsOnGround)
+        if (((Samus)samus).MovesAsAirborne)
         {
-            // Samus in the air gets rings or the laser.
+            // Samus moving as one in the air gets rings or the laser: it is what she is doing that is asked, as the
+            // cartridge asks it, and not whether anything lies under her.
             if (roll >= 128)
                 PlayHead("four_onion_rings_phase2");
             else
@@ -467,9 +469,14 @@ public partial class MotherBrain
         }
     }
 
-    /// <summary>Gathers the beam at her hand and aims it at Samus.</summary>
+    /// <summary>
+    /// Gathers the beam at her hand and aims it at Samus. With no place free in the room for its glow there is no beam,
+    /// and what a beam still laying itself down goes by is left as it was.
+    /// </summary>
     private void BeginHandBeam()
     {
+        if (!Room.HasFreePlace)
+            return;
         _handBeamAt = Position + PixelOffset.FromWhole(64, -48);
         PixelPosition samus = Room.Player.Position;
         // The angle is kept from straight down toward the right: the cartridge's aim, from whole pixels to whole
@@ -496,10 +503,13 @@ public partial class MotherBrain
 
     /// <summary>
     /// Lays down the next piece of the beam from her hand: a step further along its line and knocked a little off it
-    /// by chance. One that lands outside the fighting floor blows up instead.
+    /// by chance. One that lands outside the fighting floor blows up instead. With no place free in the room for it
+    /// nothing is laid down, nothing blows up and no number is drawn, and the beam goes on from where it was.
     /// </summary>
     internal void LayHandBeamPiece()
     {
+        if (!Room.HasFreePlace)
+            return;
         _handBeamAt += _handBeamSpeed.OverOneUpdate;
         int turn = Turns.Wrap(_handBeamAngle + Random.Draw().Part(0, 8));
         int knock = Random.Draw().Part(8, 3);
@@ -508,7 +518,7 @@ public partial class MotherBrain
         {
             Leave(BigExplosionEffect, at);
             Sound(ExplosionSound, SoundPriority.Low);
-            Room.Shake(2, 10);
+            Room.Shake(2, 10, ShakeWay.Both, ShakeReach.Tiles);
             return;
         }
 
@@ -539,7 +549,8 @@ public partial class MotherBrain
                 break;
 
             case "big_breath":
-                Leave(BigBreathEffect, _head + PixelOffset.FromWhole(6, 16));
+                if (BigBreathEffect.Length > 0)
+                    LeaveHoldingPlace(BigBreathEffect, _head + PixelOffset.FromWhole(6, 16));
                 break;
 
             case "neck":
@@ -557,12 +568,16 @@ public partial class MotherBrain
 
             case "laser":
                 _neckMoves = false;
-                Fire("laser", _head + PixelOffset.FromWhole(16, 4), new PixelVelocity(Shot("laser").Speed, Pixels.Zero));
-                Sound(LaserSound);
+                // A laser with no place free in the room is not fired, and not heard.
+                if (Fire("laser", _head + PixelOffset.FromWhole(16, 4), new PixelVelocity(Shot("laser").Speed, Pixels.Zero)).GetParent() == Room)
+                    Sound(LaserSound);
                 break;
 
             case "bomb":
+                // A bomb with no place free in the room is not thrown, and is not counted among hers.
                 var bomb = (MotherBrainBomb)Fire("bomb", PixelPosition.FromWhole(_head.X.Whole + 12, _head.Y.Whole + 16), new PixelVelocity(Pixels.FromNumber(0.875), Pixels.FromWhole(1)));
+                if (bomb.GetParent() != Room)
+                    break;
                 bomb.Flames = Number(parts[1]);
                 _bombs.Add(bomb);
                 break;

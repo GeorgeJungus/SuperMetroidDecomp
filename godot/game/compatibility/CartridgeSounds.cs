@@ -5,13 +5,19 @@ using Engine.World;
 namespace Game.Compatibility;
 
 /// <summary>
-/// The cartridge's way with sound, which is part of how the game plays: a door waits for the sounds and the music
-/// waiting to run out, and the speed booster reads how many sounds were waiting. Every sound belongs to one of three
-/// libraries, told by the first part of its name ("samus", "enemy", "room"), and waits its turn in that library's
-/// queue (<see cref="SoundLibraryQueue"/>); the sound program takes up what it is asked on its own clock
-/// (<see cref="SoundProgramClock"/>); music waits in a queue of its own (<see cref="MusicQueue"/>), and a change of
-/// music withdraws what every library asks for eight turns. A sound is heard when the program starts it, on the
-/// channel of its library.
+/// The cartridge's waits for its sounds, which are part of how the game plays: a door waits for the sounds and the
+/// music waiting to run out, and the speed booster reads how many sounds were waiting. They are kept here as a count
+/// and nothing more. Every sound belongs to one of three libraries, told by the first part of its name ("samus",
+/// "enemy", "room"), and is counted as waiting its turn in that library's queue (<see cref="SoundLibraryQueue"/>);
+/// the sound program is counted as taking up what it is asked on its own clock (<see cref="SoundProgramClock"/>);
+/// music waits in a queue of its own (<see cref="MusicQueue"/>), and a change of music withdraws what every library
+/// asks for eight turns.
+/// <para>
+/// What is heard does not go through the queues. A sound is heard on the update it is asked for, on the channel of
+/// its library, whatever its priority and however many wait; only a door's passage, a demonstration or a power
+/// bomb's blast keeps it from being heard, as the game turns sounds away then. The queues say how long play waits,
+/// never what a player hears.
+/// </para>
 /// </summary>
 /// <remarks>
 /// <para>
@@ -36,13 +42,35 @@ public sealed class CartridgeSounds : ISoundFlow
     /// <summary>The data file of the sets of music: the set loaded at power-on, and each set's theme.</summary>
     private const string SetsFile = "audio/music_sets.json";
 
+    /// <summary>
+    /// The data file of the sounds a set of music plays differently: for each such sound, the sets that have a file
+    /// of it of their own, kept in a folder of the sounds named for the set.
+    /// </summary>
+    private const string VersionsFile = "audio/sound_versions.json";
+
+    /// <summary>For each sound some set of music plays differently, the sets that do.</summary>
+    private readonly Dictionary<string, HashSet<string>> _versions = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The data file of the tracks a set of music keeps differently: for each such track, the sets that have a file
+    /// of it of their own, kept in a folder of the music named for the set.
+    /// </summary>
+    private const string MusicVersionsFile = "audio/music_versions.json";
+
+    /// <summary>For each track some set of music keeps differently, the sets that do.</summary>
+    private readonly Dictionary<string, HashSet<string>> _musicVersions = new(StringComparer.Ordinal);
+
     /// <summary>The libraries, in the order their turns are taken and the program serves them.</summary>
-    private static readonly string[] Libraries = ["samus", "enemy", "room"];
+    internal static readonly string[] Libraries = ["samus", "enemy", "room"];
 
     private readonly Dictionary<string, SoundLibraryQueue> _queues =
         Libraries.ToDictionary(library => library, _ => new SoundLibraryQueue(), StringComparer.Ordinal);
 
-    private readonly SoundProgramClock _clock = new(Libraries);
+    /// <summary>The sound program the libraries' exchanges are with.</summary>
+    private readonly ISoundProgram _program;
+
+    /// <summary>How long a set of music takes to load.</summary>
+    private readonly IMusicLoadTime _loads;
     private readonly DataNode _themes;
     private readonly string _setAtPowerOn;
     private readonly MusicQueue _music;
@@ -52,15 +80,42 @@ public sealed class CartridgeSounds : ISoundFlow
     private bool _programDropsAsked;
     private int _downtime;
 
-    /// <summary>The cartridge's flow at power-on, with the sets of music read from the game's data.</summary>
-    public CartridgeSounds(ContentLibrary content)
+    /// <summary>
+    /// The cartridge's flow at power-on, with the sets of music read from the game's data, its libraries' exchanges
+    /// made with <paramref name="program"/> and its sets of music loaded in the time <paramref name="loads"/> gives.
+    /// </summary>
+    public CartridgeSounds(ContentLibrary content, ISoundProgram program, IMusicLoadTime loads)
     {
         ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(loads);
+        _program = program;
+        _loads = loads;
         DataNode sets = content.ReadData(SetsFile);
         _themes = sets.Get("themes");
         _setAtPowerOn = sets.Text("loaded_at_start");
+        _setNamed = _setAtPowerOn;
         _music = new MusicQueue(_setAtPowerOn);
+        foreach ((string sound, DataNode setsWithOne) in content.ReadData(VersionsFile).Entries())
+            _versions[sound] = [.. setsWithOne.Items().Select(set => set.AsText())];
+        foreach ((string track, DataNode setsWithOne) in content.ReadData(MusicVersionsFile).Entries())
+            _musicVersions[track] = [.. setsWithOne.Items().Select(set => set.AsText())];
     }
+
+    /// <summary>
+    /// The set of music the room being played, or the scene, last named: the power-on set until one does. It is what
+    /// a sound's version is chosen by, and is no part of the queues: it changes as the set is named, not as its
+    /// load takes its turn.
+    /// </summary>
+    private string _setNamed;
+
+    /// <summary>
+    /// The file of a sound as it is heard where it is asked for: some sounds have another version for a set of
+    /// music, kept in a folder named for the set, and the version heard is that of the set the room or the scene has
+    /// named.
+    /// </summary>
+    private string AsHeardHere(string sound) =>
+        _versions.TryGetValue(sound, out HashSet<string>? sets) && sets.Contains(_setNamed) ? $"{_setNamed}/{sound}" : sound;
 
     /// <summary>
     /// Puts the queues back as at power-on, as the game does when it starts over at its title: every sound and
@@ -73,6 +128,7 @@ public sealed class CartridgeSounds : ISoundFlow
         foreach (SoundLibraryQueue queue in _queues.Values)
             queue.Reset();
         _music.Reset(_setAtPowerOn);
+        _setNamed = _setAtPowerOn;
         _downtime = 0;
         _lastRoomAsked = "";
         SavedGameAppears = false;
@@ -105,7 +161,12 @@ public sealed class CartridgeSounds : ISoundFlow
         _room is { } room && Godot.GodotObject.IsInstanceValid(room) && room.Projectiles.OfType<PowerBomb>().Any(bomb => bomb.IsExploding);
 
     /// <inheritdoc/>
-    public string Music => _music.Playing;
+    /// <remarks>
+    /// A track the set of music loaded keeps differently from the rest is named with the set's folder before it, which
+    /// is where its file for that set is: the cartridge plays a track as the set loaded holds it.
+    /// </remarks>
+    public string Music =>
+        _musicVersions.TryGetValue(_music.Playing, out HashSet<string>? sets) && sets.Contains(_music.LoadedSet) ? $"{_music.LoadedSet}/{_music.Playing}" : _music.Playing;
 
     /// <inheritdoc/>
     public bool HasWaitingSounds => _queues.Values.Any(queue => queue.Waiting > 0);
@@ -114,12 +175,19 @@ public sealed class CartridgeSounds : ISoundFlow
     public bool HasWaitingMusic => _music.HasWaiting;
 
     /// <summary>
-    /// Takes a sound into its library's queue. Its priority is tried first, against how many wait; one let in is
-    /// then dropped all the same while the game turns sounds away. The channel its asker named is not used: its
-    /// library is its channel.
+    /// A sound asked for. It is heard at once, on its library's channel, unless the game is turning sounds away; and
+    /// it is counted into its library's queue for the waits play keeps, its priority tried against how many wait and
+    /// one let in dropped all the same while sounds are turned away. What the count answers is what is returned. The
+    /// channel its asker named is not used: its library is its channel.
     /// </summary>
-    public SoundAdmission Ask(string sound, string channel, SoundPriority priority) =>
-        _queues[LibraryOf(sound)].Admit(sound, priority, DoorTurnsSoundsAway || DemoPlaying || PowerBombExploding);
+    public SoundAdmission Ask(string sound, string channel, SoundPriority priority)
+    {
+        string library = LibraryOf(sound);
+        bool turnedAway = DoorTurnsSoundsAway || DemoPlaying || PowerBombExploding;
+        if (!turnedAway)
+            _started.Add(new AcceptedSound(AsHeardHere(sound), library));
+        return _queues[library].Admit(sound, priority, turnedAway);
+    }
 
     /// <summary>Asks each library, in order, for the sound that stops everything it is sounding.</summary>
     public void AskSilence(SoundPriority priority)
@@ -130,6 +198,22 @@ public sealed class CartridgeSounds : ISoundFlow
 
     /// <summary>Music is never turned away.</summary>
     public void AskMusic(string music, int wait) => _music.AskMusic(music, wait);
+
+    /// <summary>
+    /// Has the music stand as it does once <paramref name="set"/> has been loaded and its theme has played for a while
+    /// in <paramref name="room"/>: nothing waiting, and the room taken as the last asked about. For play begun in a
+    /// room already under way, whose music was asked for long before: the saved game it is begun from asked for its own.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The room has no version, or the set is none of the game's.</exception>
+    internal void TakeThemeAsPlaying(string set, Room room)
+    {
+        ArgumentNullException.ThrowIfNull(room);
+        RoomVersion version = room.Version ?? throw new InvalidOperationException($"The room \"{room.Name}\" has no version to take as asked about.");
+        _music.Reset(set, ThemeOf(set));
+        _setNamed = set;
+        _lastRoomAsked = $"{room.SceneFilePath}#{room.Versions.IndexOf(version)}";
+        SavedGameAppears = false;
+    }
 
     /// <summary>How many of the music's turns a fanfare is given before silence is asked for behind it.</summary>
     private const int FanfareTurns = 360;
@@ -161,6 +245,7 @@ public sealed class CartridgeSounds : ISoundFlow
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(set);
         ThemeOf(set);
+        _setNamed = set;
         _music.AskSet(set);
     }
 
@@ -187,6 +272,8 @@ public sealed class CartridgeSounds : ISoundFlow
         SavedGameAppears = false;
         if (DemoPlaying || room.Version is not { } version)
             return;
+        if (version.MusicSet.Length > 0)
+            _setNamed = version.MusicSet;
         string asked = $"{room.SceneFilePath}#{room.Versions.IndexOf(version)}";
         if (appears)
         {
@@ -236,11 +323,24 @@ public sealed class CartridgeSounds : ISoundFlow
                 _downtime = MusicChangeDowntime;
                 break;
             case MusicQueue.Turn.SetLoaded:
-                // Loading a set stops the sound program: what it was asked for is dropped.
+                // Loading a set stops the sound program: what it was asked for is dropped. The time the load takes
+                // passes on the clock, with no update played.
                 _programDropsAsked = true;
                 _downtime = MusicChangeDowntime;
+                CountLoad(_loads.UpdatesToLoad(_music.LoadedSet));
                 break;
         }
+    }
+
+    /// <summary>Passes the time a set's load took on the clock of the session whose room is being played.</summary>
+    private void CountLoad(int updates)
+    {
+        if (updates == 0)
+            return;
+        Room room = _room is { } entered && Godot.GodotObject.IsInstanceValid(entered)
+            ? entered
+            : throw new InvalidOperationException($"The set of music \"{_music.LoadedSet}\" took {updates} updates to load before any room was entered: there is no clock to pass them on.");
+        room.Session.Clock.Pass(updates);
     }
 
     /// <inheritdoc/>
@@ -254,12 +354,12 @@ public sealed class CartridgeSounds : ISoundFlow
         // The program acts on what this update asked during the update's own samples; what it reports is read by
         // the next update's turns. A set's load came first, on the music's turn.
         if (_programDropsAsked)
-            _clock.DropAsked();
+            _program.DropAsked();
         _programDropsAsked = false;
         foreach ((string library, string? sound) in _askedOfProgram)
-            _clock.Ask(library, sound);
+            _program.Ask(library, sound);
         _askedOfProgram.Clear();
-        _clock.Advance((library, sound) => _started.Add(new AcceptedSound(sound, library)));
+        _program.Advance();
     }
 
     /// <inheritdoc/>
@@ -270,7 +370,7 @@ public sealed class CartridgeSounds : ISoundFlow
         return taken;
     }
 
-    /// <summary>Nothing falls silent but by a stop taking its turn.</summary>
+    /// <summary>Nothing falls silent but by a stop being asked for.</summary>
     public bool TakeSilence() => false;
 
     /// <summary>One turn of the three libraries: withdrawn alike after a change of music, and otherwise each its own exchange.</summary>
@@ -290,7 +390,7 @@ public sealed class CartridgeSounds : ISoundFlow
 
         foreach (string library in Libraries)
         {
-            if (_queues[library].TakeTurn(_clock.Reported(library), out string? asked))
+            if (_queues[library].TakeTurn(_program.Reported(library), out string? asked))
                 _askedOfProgram.Add((library, asked));
         }
     }

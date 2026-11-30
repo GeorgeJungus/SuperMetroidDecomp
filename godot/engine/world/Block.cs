@@ -36,18 +36,34 @@ public sealed class Block
     /// <summary>How many updates it has been broken for.</summary>
     private int _brokenFor;
 
+    /// <summary>
+    /// Whether, broken by a hit that did not open it at once, it still stands in the way: from the hit until its
+    /// timers are next moved on.
+    /// </summary>
+    private bool _standsYet;
+
     /// <summary>Whether the block is solid right now.</summary>
-    public bool IsSolid => !Broken && Type.Solid;
+    public bool IsSolid => Type.Solid && (!Broken || _standsYet || Type.StaysSolid || (Type.BlocksWhileCrumbling && ShowsChange()));
+
+    /// <summary>
+    /// Whether the last picture of its breaking showed on the update before this one: the update a type that has a
+    /// breaking records its fact on. True through one update, the one its timers were moved on to.
+    /// </summary>
+    internal bool HasShownItsBreaking => Broken && Type.Breaking is { } breaking && _brokenFor == breaking.Steps.Sum(step => step.Updates);
 
     /// <summary>Shows the block for what it is.</summary>
     internal void Reveal() => Hidden = false;
 
-    /// <summary>Breaks the block and starts its regrowth, if it regrows.</summary>
-    internal void Break()
+    /// <summary>
+    /// Breaks the block and starts its regrowth, if it regrows. One that <paramref name="standsYet"/> goes on
+    /// standing in the way until its timers are next moved on, broken as it is.
+    /// </summary>
+    internal void Break(bool standsYet = false)
     {
         Broken = true;
         Hidden = false;
         _stoodOn = false;
+        _standsYet = standsYet;
         _brokenFor = 0;
         _regrow = Countdown.Of(Type.RegrowsAfter);
     }
@@ -65,8 +81,8 @@ public sealed class Block
             return own.Length > 0 ? own : tilePicture;
         }
 
-        if (Type.Breaking is { } breaking && PictureAt(breaking, _brokenFor) is { } crumbling)
-            return crumbling;
+        if (Type.Breaking is { } breaking && StepAt(breaking, _brokenFor) is { } crumbling)
+            return Type.BreakingPictureOf(crumbling, part);
         if (Type.RegrowsAfter > 0 && Type.Regrowing is { } regrowing)
         {
             int left = Type.RegrowsAfter - _brokenFor;
@@ -88,13 +104,17 @@ public sealed class Block
     }
 
     /// <summary>The picture a timeline shows so many updates in; null once it is over.</summary>
-    private static string? PictureAt(FrameTimeline timeline, int updates)
+    private static string? PictureAt(FrameTimeline timeline, int updates) =>
+        StepAt(timeline, updates) is { } step ? timeline.Steps[step].Picture : null;
+
+    /// <summary>The place of the step a timeline is at so many updates in; null once it is over.</summary>
+    private static int? StepAt(FrameTimeline timeline, int updates)
     {
-        foreach (TimelineStep step in timeline.Steps)
+        for (int index = 0; index < timeline.Steps.Count; index++)
         {
-            if (updates < step.Updates)
-                return step.Picture;
-            updates -= step.Updates;
+            if (updates < timeline.Steps[index].Updates)
+                return index;
+            updates -= timeline.Steps[index].Updates;
         }
 
         return null;
@@ -124,29 +144,34 @@ public sealed class Block
     /// <summary>Shows the block for what it is for as long as a revealing ability goes on seeing it.</summary>
     internal void SeeBySight() => _seenFor = 2;
 
-    /// <summary>Moves the block's timers on by one update. Returns whether its solidity or its look may have changed.</summary>
-    /// <param name="spaceIsClear">Whether nothing occupies the block's space, so that it may regrow.</param>
-    internal bool Step(bool spaceIsClear)
+    /// <summary>
+    /// Moves the block's timers on by one update. Returns whether its solidity or its look may have changed. One whose
+    /// time to regrow is up comes back whatever stands in its space, as the cartridge's does: what it comes back
+    /// around is held by it as by any solid it is inside.
+    /// </summary>
+    internal bool Step()
     {
         // Seen, it shows for what it is through this update; unseen the next, it looks like plain terrain again.
         bool wasSeen = _seenFor > 0;
         if (wasSeen)
             _seenFor--;
-        return StepTimers(spaceIsClear) | wasSeen;
+
+        // One a hit broke and left standing is out of the way from here.
+        _standsYet = false;
+        return StepTimers() | wasSeen;
     }
 
-    private bool StepTimers(bool spaceIsClear)
+    private bool StepTimers()
     {
         if (_stoodOn)
         {
-            if (_giveWay.IsOver)
-            {
-                Break();
-                return true;
-            }
-
+            // The update it is first stood on, or latched onto, is the first of those it lasts: it breaks as the
+            // last of them ends, and is gone from the next.
             _giveWay = _giveWay.Stepped();
-            return false;
+            if (!_giveWay.IsOver)
+                return false;
+            Break();
+            return true;
         }
 
         if (!Broken)
@@ -160,8 +185,6 @@ public sealed class Block
             return ShowsChange();
         }
 
-        if (!spaceIsClear)
-            return false;
         Broken = false;
         Hidden = Type.HidesAgain && Type.StartsHidden;
         return true;

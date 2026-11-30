@@ -22,7 +22,7 @@ namespace Game;
 /// "auto_reserve" gives where the reserves' sign goes and its "full" and "empty" pictures, and "cleared", shown
 /// when she has reserves that do not refill by themselves. "minimap_at" is the top-left of the map, whose areas'
 /// files are in "area_folder"; "minimap_backing" is the picture of a cell of it that shows nothing, which lies under
-/// every cell. "timer" gives the countdown: its "label" and the ten "digits", and where each lies from the
+/// every cell, and is all that shows of the map in a room whose map is hidden. "timer" gives the countdown: its "label" and the ten "digits", and where each lies from the
 /// countdown's place ("label_at", "minutes_at", "seconds_at", "hundredths_at": the first of each pair of digits,
 /// the second "digit_spacing" to its right). Its child "Canvas" draws them; its child "Minimap" is the map.
 /// </remarks>
@@ -32,16 +32,9 @@ public partial class Hud : GameHud, IHasValues
     [Export(PropertyHint.File)]
     public string DataFile { get; set; } = "";
 
-    /// <summary>The sound of the selection changing, by name.</summary>
-    [Export, DataValue("select_sound")]
-    public string SelectSound { get; set; } = "";
-
     /// <summary>The folder, within the assets tree, of the files of the areas' maps: one a file, named for its area.</summary>
     [Export, DataValue("area_folder")]
     public string AreaFolder { get; set; } = "areas";
-
-    /// <summary>Whether the map is hidden, as it is in a boss's room.</summary>
-    public bool MinimapHidden { get; set; }
 
     private sealed record Counter(string Amount, Vector2I At, int Digits);
 
@@ -52,6 +45,7 @@ public partial class Hud : GameHud, IHasValues
 
     /// <summary>How many cells of the map are shown, across and down, and how many updates its mark of where Samus is shows and hides for.</summary>
     private static readonly Vector2I MinimapCells = new(5, 3);
+
     private const int BlinkUpdates = 8;
 
     private readonly List<string> _digits = [];
@@ -62,6 +56,9 @@ public partial class Hud : GameHud, IHasValues
     private readonly List<string> _timerDigits = [];
     private readonly Dictionary<string, Area> _areas = new(StringComparer.Ordinal);
     private string _template = "";
+
+    /// <summary>How tall the HUD's strip at the top of the screen is, in pixels: its background's height.</summary>
+    public int StripHeight => _template.Length == 0 ? 0 : _content?.LoadTexture(_template).GetHeight() ?? 0;
     private string _tankFull = "";
     private string _tankEmpty = "";
     private Vector2I _energyAt;
@@ -74,7 +71,6 @@ public partial class Hud : GameHud, IHasValues
     private string _timerLabel = "";
     private Vector2I _timerLabelAt, _minutesAt, _secondsAt, _hundredthsAt;
     private int _timerSpacing = DigitWidth;
-    private string _lastSelected = "";
     private ContentLibrary? _content;
 
     /// <inheritdoc/>
@@ -124,7 +120,6 @@ public partial class Hud : GameHud, IHasValues
         ArgumentNullException.ThrowIfNull(session);
         _content = session.Content;
         DataValues.Fill(this, session.Content);
-        _lastSelected = "";
         if (GetNodeOrNull<MapView>("Minimap") is { } minimap)
         {
             minimap.Window = MinimapCells;
@@ -155,17 +150,6 @@ public partial class Hud : GameHud, IHasValues
                 Draw(icon.Selects == selected ? icon.SelectedPicture : icon.Picture, icon.At);
         }
 
-        if (selected != _lastSelected)
-        {
-            // The change sounds, except while she spins, clings to her beam or leaps from a wall.
-            if (_lastSelected.Length + selected.Length > 0 && SelectSound.Length > 0
-                && samus.State is not (SpinJumpingState or GrapplingState or WallJumpingState))
-            {
-                session.Sounds.Request(SelectSound, channel: "hud");
-            }
-
-            _lastSelected = selected;
-        }
 
         // Her energy: a tank for each hundred she can hold beyond the first, and what is left over as two digits.
         int energy = inventory.Amount(Inventory.Energy);
@@ -217,7 +201,8 @@ public partial class Hud : GameHud, IHasValues
                 divisor *= 10;
             for (int digit = 0; digit < digits; digit++)
             {
-                Draw(numerals[Math.Max(0, value) / divisor % 10], at + new Vector2I(digit * width, 0));
+                // A count drained below nought shows the digits of the word it stands for, as on the cartridge.
+                Draw(numerals[(value < 0 ? value + 65536 : value) / divisor % 10], at + new Vector2I(digit * width, 0));
                 divisor /= 10;
             }
         }
@@ -248,15 +233,27 @@ public partial class Hud : GameHud, IHasValues
     {
         if (GetNodeOrNull<MapView>("Minimap") is not { } minimap)
             return;
-        minimap.Visible = !MinimapHidden && room.Area.Length > 0;
+        // A room whose map is hidden, as a boss's may be, explores none of it, and its every cell shows blank: the
+        // backing beneath, which is the cartridge's own picture of a hidden cell.
+        minimap.Visible = room.MapShown && room.Area.Length > 0;
         if (!minimap.Visible)
             return;
+        minimap.Reveals = Assists.TesterAssists.Of(session).Now(session).MapReveal;
         if (!_areas.TryGetValue(room.Area, out Area? area))
             _areas[room.Area] = area = Area.Read(session.Content.ReadData($"{AreaFolder}/{room.Area}.json"));
         Player samus = room.Player;
         minimap.Centre = new Vector2I(
             room.MapCell.X + samus.Position.X.Whole / room.MapCellSize.X,
             room.MapCell.Y + samus.Position.Y.Whole / room.MapCellSize.Y);
+
+        // In the lower floor piece of a sloped hallway the cell above is explored with hers, as the cartridge has it
+        // as it reads the map around her: the hallway's upper corner is no place she can stand in.
+        Vector2I here = minimap.Centre;
+        if (here.Y > 0 && session.Progress.IsExplored(room.Area, here.X, here.Y)
+            && area.Cells.FirstOrDefault(cell => cell.Place == here) is { ExploresAbove: true })
+        {
+            session.Progress.MarkExplored(room.Area, here.X, here.Y - 1);
+        }
         // The mark blinks by the short count, which a door's scroll starts over.
         minimap.Here = session.Clock.ShortUpdates / BlinkUpdates % 2 == 0 ? minimap.Centre : null;
         minimap.Present(area, session.Progress, session.Content);

@@ -43,6 +43,7 @@ public partial class Intro : Cinematic
         FadingInFirstPage,
         PageText,
         PageAwaitingInput,
+        StartingLastPage,
         CrossfadingToScene,
         Scene,
         CrossfadingToPage,
@@ -63,6 +64,9 @@ public partial class Intro : Cinematic
     /// <summary>How long a crossfade lasts, how many steps it goes in, and how many updates each step lasts.</summary>
     private const int CrossfadeUpdates = 128, CrossfadeLevels = 32, CrossfadeStepUpdates = 4;
 
+    /// <summary>The brightest of the cartridge's steps of a colour's red, green or blue.</summary>
+    private const int BrightestColourStep = 31;
+
     /// <summary>How many updates pass between one letter and the next, and how long the last page is held.</summary>
     private const int LetterUpdates = 5, FinalPageUpdates = 128;
 
@@ -78,10 +82,17 @@ public partial class Intro : Cinematic
     private int _crossfade;
 
     private ScreenFade? _fade;
-    private Node2D? _sceneRoot;
+    private GradedView? _sceneRoot;
     private Node2D? _narration;
     private Sprite2D? _card;
     private PixelText? _words;
+
+    /// <summary>The fonts of a typed letter's glow, brightest first, and how many updates each shows for.</summary>
+    private readonly List<PixelFont> _glowFonts = [];
+    private int _glowStepUpdates;
+
+    /// <summary>The letters still glowing, each laid over its place in the page's words, with how many updates it has glowed.</summary>
+    private readonly List<(PixelText Letter, int Age)> _glowing = [];
     private PixelPosition _wordsAt;
     private int _cell;
     private CinematicSprite? _eye;
@@ -97,6 +108,9 @@ public partial class Intro : Cinematic
     private bool _awaitingSecondSubtitle;
     private int _subtitleHold;
 
+    /// <summary>Whether a flashback's room has opened this update, and with it drawn the update's random number.</summary>
+    private bool _roomOpenedUpdate;
+
     /// <inheritdoc/>
     protected override bool CanBeSkipped => false;
 
@@ -106,12 +120,17 @@ public partial class Intro : Cinematic
         _data = Session.Content.ReadData(DataFile);
         _timelines = TimelineSet.ReadFrom(_data);
 
-        var scenes = new CanvasLayer { Name = "Scenes", Layer = 1 };
-        AddChild(scenes);
+        // The colour behind the scenes lies on a layer of its own beneath them. A room shown in a scene draws its
+        // tiles and what lies behind it at depths below everything else of its layer, and a colour laid in the same
+        // layer would hide them.
+        var behind = new CanvasLayer { Name = "Backdrop", Layer = 0 };
+        AddChild(behind);
         var black = new ColorRect { Name = "Black", Color = new Color(_data.Text("backdrop")) };
         black.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        scenes.AddChild(black);
-        _sceneRoot = new Node2D { Name = "Scene", Modulate = new Color(1, 1, 1, 0) };
+        behind.AddChild(black);
+        var scenes = new CanvasLayer { Name = "Scenes", Layer = 1 };
+        AddChild(scenes);
+        _sceneRoot = new GradedView { Name = "Scene", Modulate = new Color(1, 1, 1, 0) };
         scenes.AddChild(_sceneRoot);
 
         var pages = new CanvasLayer { Name = "Pages", Layer = 2 };
@@ -131,6 +150,9 @@ public partial class Intro : Cinematic
         (_wordsAt, _cell) = (PixelPosition.FromWhole(wordsAt.Int("x"), wordsAt.Int("y")), font.Cell.X);
         _words = new PixelText { Name = "Words", Font = font, Position = new Vector2(wordsAt.Int("x"), wordsAt.Int("y")), VisibleCharacters = 0 };
         _narration.AddChild(_words);
+        _glowFonts.Clear();
+        _glowFonts.AddRange(_data.List("glow_fonts").Select(glow => PixelFont.Read(Session.Content, glow.AsText())));
+        _glowStepUpdates = _data.Int("glow_step_updates");
         _caret = CinematicSprite.Of(Session.Content, _timelines.Get("caret"), _wordsAt);
         _caret.Name = "Caret";
         _narration.AddChild(_caret);
@@ -140,13 +162,15 @@ public partial class Intro : Cinematic
         _fade.FadeOut(1);
         _fade.Step();
         _phase = Phase.Initial;
+
+        // No page is under way until the first is started.
+        _pageFinished = true;
     }
 
     /// <inheritdoc/>
     protected override bool Play(int elapsed)
     {
-        // Every update of the old introduction draws a random number before anything else of it.
-        Session.OpenUpdate();
+        _roomOpenedUpdate = false;
         ScreenFade fade = _fade ?? throw NotEntered();
         switch (_phase)
         {
@@ -231,19 +255,7 @@ public partial class Intro : Cinematic
                 break;
 
             case Phase.PageText:
-                // A page that has been typed out waits to be turned; the last is held and then fades.
-                if (!_pageFinished || _awaitingSecondSubtitle)
-                    break;
-                if (_page == LastPage)
-                {
-                    fade.FadeOut(FadeUpdates);
-                    _phase = Phase.FadingOut;
-                }
-                else
-                {
-                    _phase = Phase.PageAwaitingInput;
-                }
-
+                // The page is typed below, and what follows its last letter is settled after it.
                 break;
 
             case Phase.PageAwaitingInput:
@@ -253,10 +265,18 @@ public partial class Intro : Cinematic
                     TurnPage();
                 break;
 
+            case Phase.StartingLastPage:
+                StartLastPage();
+                break;
+
             case Phase.CrossfadingToScene:
                 if (!StepCrossfade(toScene: true))
                     break;
                 ClearWords();
+
+                // A flashback's lights come on once it has come in.
+                foreach (Engine.World.ColourEffect lights in _room?.GetChildren().OfType<Engine.World.ColourEffect>() ?? [])
+                    lights.Triggered("start");
                 _phase = Phase.Scene;
                 break;
 
@@ -268,8 +288,22 @@ public partial class Intro : Cinematic
                 break;
 
             case Phase.CrossfadingToPage:
+                // A flashback's lights go out as the page comes back, their last colours shown until then.
+                if (_crossfade == 0)
+                {
+                    foreach (Engine.World.ColourEffect lights in _room?.GetChildren().OfType<Engine.World.ColourEffect>() ?? [])
+                        lights.Triggered("stop");
+                }
+
                 if (!StepCrossfade(toScene: false))
+                {
+                    // The scene's characters are gone from the crossfade's update before its last, as the cartridge
+                    // takes them away then: its last step shows the scene's picture alone.
+                    if (_crossfade == CrossfadeUpdates - 1)
+                        SceneCharactersLeave();
                     break;
+                }
+
                 EndScene();
                 _phase = Phase.PageText;
                 break;
@@ -295,10 +329,32 @@ public partial class Intro : Cinematic
                 throw new InvalidOperationException($"The opening has no phase {_phase}.");
         }
 
-        if (_phase is >= Phase.FadingInFirstPage and <= Phase.FadingOut)
+        // The pages' eye and caret run from the update the first page is set up, while the screen is still black.
+        if (_phase is >= Phase.WaitingForPageMusic and <= Phase.FadingOut)
             StepNarration();
+
+        // A page typed out on this update waits from this update to be turned, and the last, held, fades from it.
+        if (_phase == Phase.PageText && _pageFinished && !_awaitingSecondSubtitle)
+        {
+            if (_page == LastPage)
+            {
+                fade.FadeOut(FadeUpdates);
+                _phase = Phase.FadingOut;
+            }
+            else
+            {
+                _phase = Phase.PageAwaitingInput;
+            }
+        }
+
         if (_scene.Length > 0)
             StepScene(_phase == Phase.CrossfadingToScene);
+
+        // Every update of the old introduction draws one random number. A flashback's room draws it as it opens its
+        // update, as play does; on any other update the opening draws it itself. Nothing of the opening outside a
+        // room reads the number, so it is drawn here, once the update has settled whether a room was played.
+        if (!_roomOpenedUpdate)
+            Session.OpenUpdate();
         return _phase == Phase.Finished;
     }
 
@@ -317,6 +373,7 @@ public partial class Intro : Cinematic
         _page = page;
         _text = Session.Text.Get(entry.Text("text"));
         (_typed, _letterWait, _pageFinished, _finalHold, _awaitingSecondSubtitle, _subtitleHold) = (0, 2, false, 0, false, 0);
+        ClearGlows();
         PixelText words = _words ?? throw NotEntered();
         words.Text = _text;
         words.VisibleCharacters = 0;
@@ -335,8 +392,45 @@ public partial class Intro : Cinematic
             (_eye ?? throw NotEntered()).Play(_timelines.Get("eye_closing"));
     }
 
-    /// <summary>Plays one update of the page: her eye, the caret, and the next letter when it is due.</summary>
+    /// <summary>Plays one update of the page: her eye, the caret, the next letter when it is due, and the glow of the letters lately typed.</summary>
     private void StepNarration()
+    {
+        TypeNarration();
+        StepGlows();
+    }
+
+    /// <summary>
+    /// A typed letter glows before it settles: it shows each of its glow's colourings for a while, brightest first,
+    /// from the update it is typed on, and then the colour the page's words are in.
+    /// </summary>
+    private void StepGlows()
+    {
+        for (int index = _glowing.Count - 1; index >= 0; index--)
+        {
+            (PixelText letter, int age) = _glowing[index];
+            int step = age / _glowStepUpdates;
+            if (step >= _glowFonts.Count)
+            {
+                letter.QueueFree();
+                _glowing.RemoveAt(index);
+                continue;
+            }
+
+            letter.Font = _glowFonts[step];
+            _glowing[index] = (letter, age + 1);
+        }
+    }
+
+    /// <summary>Takes away every letter's glow, as a page's words go.</summary>
+    private void ClearGlows()
+    {
+        foreach ((PixelText letter, _) in _glowing)
+            letter.QueueFree();
+        _glowing.Clear();
+    }
+
+    /// <summary>Her eye, the caret, and the next letter when it is due.</summary>
+    private void TypeNarration()
     {
         (_eye ?? throw NotEntered()).Step();
         CinematicSprite caret = _caret ?? throw NotEntered();
@@ -353,16 +447,27 @@ public partial class Intro : Cinematic
 
         if (_pageFinished)
             return;
+
+        // Each letter is shown for its time before the next comes, the last as well: what follows the last waits for it.
+        if (_letterWait > 0 && --_letterWait > 0)
+            return;
         if (_typed >= _text.Length)
         {
             FinishTyping(caret);
             return;
         }
 
-        if (--_letterWait > 0)
-            return;
         _letterWait = LetterUpdates;
         char letter = _text[_typed];
+        if (!char.IsWhiteSpace(letter) && _glowFonts.Count > 0)
+        {
+            // The letter is laid over its place in the page's words, in its glow's colourings, until it settles.
+            PixelPosition cell = CellOf(_typed);
+            var glowing = new PixelText { Name = "Glow", Font = _glowFonts[0], Text = letter.ToString(), Position = new Vector2(cell.X.Whole, cell.Y.Whole) };
+            (_narration ?? throw NotEntered()).AddChild(glowing);
+            _glowing.Add((glowing, 0));
+        }
+
         _typed++;
 
         // Going on to the next line takes no time of its own.
@@ -410,15 +515,25 @@ public partial class Intro : Cinematic
         string scene = page.Has("scene") ? page.Text("scene") : "";
         if (scene.Length == 0)
         {
-            ClearWords();
-            StartPage(LastPage, restoresCaret: true);
-            _phase = Phase.PageText;
+            // With subtitles the last page starts on the update after the press; without, on the same update.
+            if (IsSubtitled)
+                _phase = Phase.StartingLastPage;
+            else
+                StartLastPage();
             return;
         }
 
         (_caret ?? throw NotEntered()).Visible = false;
         BeginScene(scene);
         (_phase, _crossfade) = (Phase.CrossfadingToScene, 0);
+    }
+
+    /// <summary>The last page takes the place of the words before it and begins to be typed.</summary>
+    private void StartLastPage()
+    {
+        ClearWords();
+        StartPage(LastPage, restoresCaret: true);
+        _phase = Phase.PageText;
     }
 
     /// <summary>
@@ -428,18 +543,25 @@ public partial class Intro : Cinematic
     private bool StepCrossfade(bool toScene)
     {
         _crossfade++;
-        float scene = (float)(_crossfade / CrossfadeStepUpdates) / CrossfadeLevels;
+        int scene = _crossfade / CrossfadeStepUpdates;
         if (!toScene)
-            scene = 1 - scene;
-        (_sceneRoot ?? throw NotEntered()).Modulate = new Color(1, 1, 1, scene);
-        (_narration ?? throw NotEntered()).Modulate = new Color(1, 1, 1, 1 - scene);
+            scene = CrossfadeLevels - scene;
+        (_sceneRoot ?? throw NotEntered()).Modulate = new Color(1, 1, 1, CrossfadeShown(scene));
+        (_narration ?? throw NotEntered()).Modulate = new Color(1, 1, 1, CrossfadeShown(CrossfadeLevels - scene));
         return _crossfade >= CrossfadeUpdates;
     }
+
+    /// <summary>
+    /// How much of a side of a crossfade shows at a level of it. The cartridge scales each of a colour's 31 steps by
+    /// the level and rounds down, so a level at which even the brightest rounds to nothing shows only black.
+    /// </summary>
+    private static float CrossfadeShown(int level) => level * BrightestColourStep / CrossfadeLevels == 0 ? 0 : (float)level / CrossfadeLevels;
 
     private void ClearWords()
     {
         PixelText words = _words ?? throw NotEntered();
         (_text, _typed, words.Text, words.VisibleCharacters) = ("", 0, "", 0);
+        ClearGlows();
     }
 
     /// <summary>Where the cell of the letter at an index of the page's words is on the screen.</summary>

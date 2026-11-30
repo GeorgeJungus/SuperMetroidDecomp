@@ -48,7 +48,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/big_pink.tscn"
 LeadsToExit = "ToSporeSpawnKihunters"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(3, 0)
@@ -60,7 +59,6 @@ position = Vector2(864, 0)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/brinstar/spore_spawn.tscn"
 LeadsToExit = "ToSporeSpawnKihunters"
-Style = 1
 ArrivalOffset = Vector2i(32, 40)
 Travel = 3
 ToScreen = Vector2i(0, 2)
@@ -93,6 +91,7 @@ DataFile = "objects/door_cap_grey_right.json"
 HeldShutBy = SubResource("r2")
 RememberedAs = "spore_spawn_kihunters_grey_door_facing_right"
 Remembered = 1
+ClosesBehindEntry = "ToBigPink"
 
 [node name="ZebesWakes" type="Node" parent="."]
 script = ExtResource("8")
@@ -106,6 +105,7 @@ DataFile = "objects/door_cap_grey_down.json"
 HeldShutBy = SubResource("r2")
 RememberedAs = "spore_spawn_kihunters_grey_door_facing_down"
 Remembered = 1
+ClosesBehindEntry = "ToSporeSpawn"
 
 [node name="ZebesWakes2" type="Node" parent="."]
 script = ExtResource("8")

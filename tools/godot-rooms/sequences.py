@@ -15,6 +15,10 @@ R = 'res://game/rooms/'
 VISUAL = 'res://engine/actors/components/ActorVisual.cs'
 OVERLAY = 'res://engine/world/OverlayEffect.cs'
 BACKDROP = 'res://engine/world/Backdrop.cs'
+BANDED_BACKDROP = 'res://engine/world/BandedBackdrop.cs'
+# The setup of a room state whose background is the scrolling sky with its bands drifting, and the bands' file.
+SKY_BANDS_SETUP = 'SpawnScrollingSkyBands'
+SKY_BANDS_FILE = 'backdrops/scrolling_sky_bands.json'
 TURNING_FLOOR = 'res://engine/world/TurningFloor.cs'
 TRIGGER = 'res://engine/world/Trigger.cs'
 SCREEN = 256
@@ -37,6 +41,17 @@ ESCAPE_SHAKES = {
     'OpenRescuedAnimalsPassageAndQuake': 3, 'TurnWallIntoShotBlocksDuringEscape': 3, 'None': 3, 'LandSkyWithLandingSiteQuake': 3,
 }
 
+# What of a room a shake throws about, as the engine numbers them (ShakeReach).
+SHAKE_TILES, SHAKE_TILES_AND_BACKDROPS, SHAKE_EVERYTHING, SHAKE_BACKDROPS_AND_THINGS = '0', '1', '2', '3'
+
+# What each room of the escape shakes, by the old setup routine of its escape version: the Landing Site's quake
+# shakes its blocks alone; every other escape room's shakes the blocks, what lies behind them and what stands in it.
+ESCAPE_TILES_ALONE = {'LandSkyWithLandingSiteQuake'}
+
+# The setups that end, as the room is set up, whatever harder spell of shaking the room before left: the old game's
+# two that clear the diagonal quake.
+ESCAPE_STARTS_AFRESH = {'SetLightHorizontalRoomShaking', 'MediumHorizontalShakingWithRisingAcid'}
+
 # What the escape's blasts are shown and heard by: the old game's small blast, puff of smoke, smoke and two clouds of
 # dust, and the sounds of a small blast and of a big one.
 ESCAPE_BLASTS = {
@@ -47,7 +62,31 @@ ESCAPE_BLASTS = {
 }
 
 # The terrain patches a room's escape version has in place, by the old setup routine that made the change.
-ESCAPE_PATCHES = {'AutoDestroyWallDuringEscape': 'escape_wall_destroyed', 'TurnWallIntoShotBlocksDuringEscape': 'wall_shot_blocks'}
+ESCAPE_PATCHES = {'TurnWallIntoShotBlocksDuringEscape': 'wall_shot_blocks'}
+
+# The wall of the old Tourian shaft that gives way in the escape: the old setup routine that places it, the patch
+# that opens it, the point Samus passes to set it off (OldTourianEscapeShaftWallObjectDefinitions.WakePoint), the
+# middle of the wall its blast is left at (OldTourianEscapeShaftWallExplosionAnimationDefinitions: XPosition,
+# YPosition), and the blast, a shot whose own timeline throws it by chance and sounds it.
+ESCAPE_WALL_SETUP = 'AutoDestroyWallDuringEscape'
+
+# Shaktool's room: the old setup routine that places its controller, and how far across Samus's place must have
+# passed for the path to count as cleared (ShaktoolRoomDefinitions.ClearedPathXBoundary).
+SHAKTOOL_SETUP = 'SpawnShaktoolController'
+SHAKTOOL_PATH_END = 840
+ESCAPE_WALL = {'Patch': 'escape_wall_destroyed', 'BlastAt': (272, 2184), 'BlastShot': 'rooms/escape_shaft_wall_blast.json'}
+ESCAPE_WALL_POINT = (240, 2080)
+
+
+def past_point(name: str, point: tuple[int, int], room: legacy.Room, what: str) -> Placed:
+    """
+    A trigger that fires once Samus's own place is strictly right of and strictly below a point, wherever in the room
+    that is: how the cartridge's escape sets off what it watches a point for.
+    """
+    left, top = point[0] + 1, point[1] + 1
+    return Placed(TRIGGER, name, {
+        'Size': f'Vector2i({room.screens[0] * SCREEN - left}, {room.screens[1] * SCREEN - top})', 'MeetsMiddle': 'true', 'What': quoted(what)},
+        at=(left, top), enemy=False)
 
 # Maridia's tube: the ride that starts as Samus comes in by each of its room's exits, with how far it moves her on
 # its first update and how much that gains each update, in pixels; negative is upward.
@@ -56,8 +95,10 @@ TUBE_RIDES = (('RideUp', 'ToOasis', -1.0, -0.125), ('RideDown', 'ToPlasmaSpark',
 # The old code's backgrounds that are no picture: none, the layer a boss's body is drawn on, and that layer cleared.
 NOT_PICTURES = {'null', 'BossBody', 'Cleared', 'KraidAlive'}
 
-# The guardians of the Tourian statue, each with a visual and a grey one over it.
-GUARDIANS = ['Kraid', 'Phantoon', 'Draygon', 'Ridley']
+# The guardians of the Tourian statue, each with a visual and a grey one over it, in the order they are drawn:
+# Kraid and Draygon are part of the backdrop's picture and lie under the rest, and Ridley's statue is drawn over
+# Phantoon's, as the cartridge draws them.
+GUARDIANS = ['Kraid', 'Draygon', 'Phantoon', 'Ridley']
 
 
 def sequence(script: str, name: str, properties: dict[str, str], **more) -> Placed:
@@ -92,17 +133,28 @@ def strings(values: list[str]) -> str:
 class Sequences:
     """The sequences and backdrops of one version of a room."""
 
-    def __init__(self, room: legacy.Room, state: legacy.State, chosen_on: str, ctx, named: dict[str, Placed], landing: tuple[str, str]) -> None:
+    def __init__(self, room: legacy.Room, state: legacy.State, chosen_on: str, ctx, named: dict[str, Placed], landing: tuple[str, str],
+                 things: list[Placed]) -> None:
         """
         `chosen_on` is the condition the version is chosen on, empty for the one with none; `named` holds what the
-        version has placed so far, by name; `landing` is the scene and entry point Ceres's elevator leads to.
+        version has placed so far, by name, the first of each name; `landing` is the scene and entry point Ceres's
+        elevator leads to; `things` is everything the version has placed so far.
         """
         self.placed: list[Placed] = []
         self.links: list[tuple[Placed, str, object]] = []
         whole = f'Vector2i({room.screens[0] * SCREEN}, {room.screens[1] * SCREEN})'
 
         # The background, where the room has a picture of its own for one; a room's layout draws the others.
-        if state.background not in NOT_PICTURES and 'TurningFloor' not in state.properties:
+        if state.background not in NOT_PICTURES and 'TurningFloor' not in state.properties and state.setup == SKY_BANDS_SETUP:
+            # The scrolling sky: its rows are the room's rows, so it moves down the screen with the room, and it does
+            # not follow the view across; each band of it drifts by itself. The scroll the state gives its background
+            # is not what its lines are shown by.
+            self.placed.append(Placed(BANDED_BACKDROP, 'Backdrop', {
+                'Picture': quoted(f'backdrops/{{graphics}}/{snake(state.background)}.png'),
+                'ScrollShare': 'Vector2(0, 1)',
+                'BandsFile': quoted(SKY_BANDS_FILE)}, at=(0, 0), enemy=False))
+
+        elif state.background not in NOT_PICTURES and 'TurningFloor' not in state.properties:
             modes = legacy.call_arguments(state.background_scroll)
             self.placed.append(Placed(BACKDROP, 'Backdrop', {
                 # A background is coloured by the room's set of graphics, so its picture is kept once for each set.
@@ -120,13 +172,35 @@ class Sequences:
             # The plants that seize Samus are blocks of the layout: one watcher finds and plays whichever the room has.
             self.placed.append(sequence('brinstar/SamusEaters.cs', 'Plants', {
                 'StartsWhen': ctx.always(), 'DataFile': quoted('objects/samus_eater.json')}))
+        if 'BossDead' in chosen_on and any(thing.boss == 'kraid' for thing in things):
+            # A room where Kraid has been beaten shows, as it is set up, the colours his death's last fade ends on:
+            # the old Kraid's body shows them as his defeated room loads.
+            self.placed.append(sequence('brinstar/KraidRoomColours.cs', 'KraidColours', {
+                'StartsWhen': ctx.always(), 'DataFile': quoted('bosses/kraid.json')}))
         if state.main in ESCAPES:
             self.placed.append(sequence('EscapeRoom.cs', 'Escape', {
                 'StartsWhen': ctx.always(), **ESCAPES[state.main], 'ShakeStrength': str(ESCAPE_SHAKES[state.setup]),
+                'Reach': SHAKE_TILES if state.setup in ESCAPE_TILES_ALONE else SHAKE_EVERYTHING,
+                **({'StartsShakeAfresh': 'true'} if state.setup in ESCAPE_STARTS_AFRESH else {}),
                 **{name: quoted(value) for name, value in ESCAPE_BLASTS.items()}}))
+        elif state.setup in ESCAPE_STARTS_AFRESH:
+            raise ValueError(f'{room.name}: the setup {state.setup} ends the escape\'s harder shaking, and the room has no escape to end it in')
+        if state.setup == SHAKTOOL_SETUP:
+            # The watch on Shaktool's room, which records the path cleared once Samus is past its far end.
+            self.placed.append(sequence('maridia/ShaktoolPath.cs', 'ShaktoolPath', {
+                'StartsWhen': ctx.always(), 'ClearedPast': str(SHAKTOOL_PATH_END), 'RememberedAs': quoted('shaktool_cleared_path')}))
+        if state.setup == ESCAPE_WALL_SETUP:
+            # The wall stands until Samus passes its point, and then gives way with a blast.
+            wall = sequence('crateria/EscapeShaftWall.cs', 'EscapeWall', {
+                'Patch': quoted(ESCAPE_WALL['Patch']), 'BlastAt': 'Vector2i({}, {})'.format(*ESCAPE_WALL['BlastAt']),
+                'BlastShot': quoted(ESCAPE_WALL['BlastShot'])})
+            passed = past_point('PastEscapeWall', ESCAPE_WALL_POINT, room, 'open')
+            self.placed += [wall, passed]
+            self.links.append((passed, 'Target', wall))
         if state.setup == 'OpenRescuedAnimalsPassageAndQuake':
-            # The way the animals left by stands open, and the room shakes, once they have been set free.
-            relay = Placed('res://engine/world/Relay.cs', 'AnimalsPassage', {'Rules': 'rules:open:animals_passage_open'},
+            # The way the animals left by stands open once they have been set free. The cartridge's passage shakes
+            # nothing as it opens: the room's shaking is the escape's own.
+            relay = Placed('res://engine/world/Relay.cs', 'AnimalsPassage', {'Rules': 'patches:open:animals_passage_open'},
                            at=None, enemy=False, kind='Node')
             opens = Placed(TRIGGER, 'AnimalsGone', {'Size': whole, 'What': quoted('open'), 'OnlyWhen': ctx.fact('animals_escaped')},
                            at=(0, 0), enemy=False)
@@ -137,7 +211,7 @@ class Sequences:
                 'StartsWhen': ctx.always(), 'Until': ctx.always(), 'Records': f'PackedStringArray("map revealed: {snake(room.area)}")'}))
 
         if room.area == 'Ceres':
-            self.ceres(state, 'BossDead' in chosen_on, ctx, named, landing)
+            self.ceres(state, 'BossDead' in chosen_on, ctx, named, landing, things)
         if state.main == 'ScrollingSkyLand' and 'Gunship' in named:
             landing_sequence = sequence('crateria/GunshipLanding.cs', 'Landing', {'StartsAtEntry': quoted('AtZebesArrival')})
             departure = sequence('crateria/ZebesDeparture.cs', 'Departure', {})
@@ -156,11 +230,10 @@ class Sequences:
         if state.setup == 'RunStatueUnlockingAnimations':
             self.statue_hall(ctx, named)
         if state.main == 'DachoraShaftCamera':
-            # Once the screen over the top of the shaft is open to the view, the screen beside it is closed.
+            # While the screen over the top of the shaft is open to the view, the view is drawn toward the shaft.
             shaft = sequence('brinstar/DachoraShaftCamera.cs', 'ShaftCamera', {'StartsWhen': ctx.always()})
             self.placed.append(shaft)
             self.links.append((shaft, 'ShaftTop', named['Screen4x1']))
-            self.links.append((shaft, 'Beside', named['Screen3x1']))
         if state.main == 'MaridiaElevatube':
             # The tube takes whoever comes in at one end out at the other: a ride for each end, started by coming
             # in there.
@@ -168,9 +241,22 @@ class Sequences:
                 self.placed.append(sequence('maridia/TubeRide.cs', name, {
                     'StartsAtEntry': quoted(entry), 'StartSpeed': repr(speed), 'Gain': repr(gain)}))
 
-    def ceres(self, state: legacy.State, ridley_gone: bool, ctx, named: dict[str, Placed], landing: tuple[str, str]) -> None:
-        shaking = sequence('ceres/CeresShaking.cs', 'Shaking', {'StartsWhen': ctx.always()})
+    def ceres(self, state: legacy.State, ridley_gone: bool, ctx, named: dict[str, Placed], landing: tuple[str, str],
+              things: list[Placed]) -> None:
+        # The old station's quake is kept going by the room's doors, or its elevator room's wall, and shakes the whole
+        # room but Samus; the door of Ridley's room keeps one that leaves the room's blocks still.
+        ridley_door = any(thing.name == 'RidleyRoomDoor' for thing in things)
+        shaking = sequence('ceres/CeresShaking.cs', 'Shaking', {
+            'StartsWhen': ctx.always(), 'Reach': SHAKE_BACKDROPS_AND_THINGS if ridley_door else SHAKE_EVERYTHING})
         self.placed.append(shaking)
+        doors = [thing for thing in things if thing.name in ('CeresDoor', 'RidleyRoomDoor', 'ElevatorDoor')]
+        if doors:
+            # A door takes its other colours as its room is set up once Ridley has left his: the old door chose
+            # between its two looks as it was made, by whether he had yet escaped.
+            colours = sequence('ceres/CeresDoorColours.cs', 'DoorColours', {
+                'StartsWhen': ctx.fact('ceres_ridley_escaped'), 'ColoursFile': quoted('objects/ceres_doors_escaping.json')})
+            self.placed.append(colours)
+            self.links.append((colours, 'Doors', doors))
         if 'Haze' in state.setup:
             # The haze is one colour while Ridley is on the station and another once he is gone.
             look = 'effects/ceres_haze_escape.json' if ridley_gone else 'effects/ceres_haze.json'
@@ -180,23 +266,35 @@ class Sequences:
             self.placed.append(sequence('ceres/CeresDebris.cs', 'Debris', {
                 'StartsWhen': ctx.fact('ceres_self_destruct_started'),
                 'LightPiece': quoted('effects/ceres_debris_light.json'), 'DarkPiece': quoted('effects/ceres_debris_dark.json')}))
-        if state.main == 'CeresRidleyGetaway':
-            floor = Placed(TURNING_FLOOR, 'Floor', {'Picture': quoted('backdrops/{graphics}/ceres_ridley_floor.png')}, at=(0, 0), enemy=False,
+        # The room's version after his getaway runs the same routine on the cartridge and has no floor to turn: the
+        # floor and the getaway are placed only where the room has one.
+        if state.main == 'CeresRidleyGetaway' and 'TurningFloor' in state.properties:
+            # The floor he flies off over is put away until he does: the room rests on its own picture.
+            # Nothing shows beyond its edges: the cartridge's floor for his flight does not come round again, as
+            # the shaft's does.
+            floor = Placed(TURNING_FLOOR, 'Floor', {'Picture': quoted('backdrops/{graphics}/ceres_ridley_floor.png'), 'Repeats': 'false', 'visible': 'false'}, at=(0, 0), enemy=False,
                            children=[('Capsule', VISUAL, {'position': f'Vector2{FLOOR_CAPSULE_AT}'}),
                                      ('Wings', VISUAL, {'position': f'Vector2{FLOOR_WINGS_AT}'})])
             getaway = sequence('ceres/CeresGetaway.cs', 'Getaway', {
                 # The capsule tumbles and his wings beat through the old game's own pictures, in its order.
                 'CapsulePictures': strings([floor_picture(name) for name in ('baby_vertical', 'baby_round', 'baby_horizontal', 'baby_round')]),
                 'WingPictures': strings([floor_picture(name) for name in ('wings_raised', 'wings_lowered')]),
+                # What each of those pictures leaves where Samus's stride reads the pace the cartridge never wrote.
+                'WingLeftoversFile': quoted('objects/ceres_getaway_wings.json'),
                 'HeadingPicture': quoted('text/emergency.png'), 'Message': quoted('ceres_self_destruct_warning'),
-                'Subtitle': quoted('ceres_self_destruct_subtitle'), 'LetterSound': quoted('room_typewriter:low')})
+                'Subtitle': quoted('ceres_self_destruct_subtitle'),
+                # The old getaway asks for his departure's sound on its first update, at the ordinary priority.
+                'GetawaySound': quoted('enemy_ceres_ridley_getaway')})
             self.placed += [floor, getaway]
             self.links.append((getaway, 'Floor', floor))
             self.links.append((getaway, 'ToldWhenCountdownBegins', [shaking]))
             if 'Ridley' in named:
                 self.links.append((named['Ridley'], 'ToldWhenGone', [getaway]))
         if state.main == 'CeresElevatorShaft':
-            floor = Placed(TURNING_FLOOR, 'Floor', {'Picture': quoted('backdrops/{graphics}/ceres_elevator_shaft.png')}, at=(0, 0), enemy=False,
+            # The cartridge shows a room's picture from the row below the view's, and draws what stands in it where
+            # its place says: the shaft, which is all the room's picture, lies a row above the room's own rows, so
+            # the black that hides the landing pad until the platform lands covers its top row.
+            floor = Placed(TURNING_FLOOR, 'Floor', {'Picture': quoted('backdrops/{graphics}/ceres_elevator_shaft.png'), 'LiesAt': 'Vector2i(0, -1)'}, at=(0, 0), enemy=False,
                            children=[('Platform', VISUAL, {'position': f'Vector2{FLOOR_PLATFORM_AT}'})])
             self.placed.append(floor)
             if 'ElevatorDoor' in named:
@@ -206,6 +304,10 @@ class Sequences:
                     'StartsWhen': ctx.always(), 'LandingRoom': quoted(landing[0]), 'LandingEntry': quoted(landing[1])})
                 self.placed.append(shaft)
                 self.links.append((shaft, 'Floor', floor))
+                # The steam tilts with Samus; the room's doors do not.
+                steam = [thing for thing in things if thing.name == 'Steam']
+                if steam:
+                    self.links.append((shaft, 'Steam', steam))
             else:
                 self.placed.append(sequence('ceres/CeresArrival.cs', 'Arrival', {
                     'StartsAtEntry': quoted('AtCeresElevator'),
@@ -216,13 +318,15 @@ class Sequences:
     def statue_hall(self, ctx, named: dict[str, Placed]) -> None:
         # The statue is a plain thing the hall's sequence moves and shows: its base, a visual for each guardian, and a
         # grey one over each. It stands at the corner of the room's backdrop, which is the picture the statue is part
-        # of and sinks with it; the hall's data says where each picture lies from there.
+        # of and sinks with it; the hall's data says where each picture lies from there. The base is drawn over the
+        # guardians, as the cartridge draws it.
         statue = Placed('', 'Statue', {}, at=(0, 0), enemy=False,
-                        children=[('Base', VISUAL, {})] + [(guardian + grey, VISUAL, {}) for guardian in GUARDIANS for grey in ('', 'Grey')])
+                        children=[(guardian + grey, VISUAL, {}) for guardian in GUARDIANS for grey in ('', 'Grey')] + [('Base', VISUAL, {})])
         hall = sequence('crateria/TourianStatueHall.cs', 'StatueHall', {
             'DataFile': quoted('rooms/tourian_statue_hall.json'), 'StartsWhen': ctx.always(), 'ClearPatch': quoted('floor_clear')})
         self.placed += [statue, hall]
         self.links.append((hall, 'Statue', statue))
         self.links.append((hall, 'Backdrop', next(placed for placed in self.placed if placed.name == 'Backdrop')))
         if 'Screen0x1' in named:
+            self.links.append((hall, 'UpperView', named['Screen0x0']))
             self.links.append((hall, 'LowerView', named['Screen0x1']))

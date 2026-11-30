@@ -17,7 +17,7 @@ public sealed partial class EngineAssetWriter
         foreach (string colour in new[] { "Gold", "Green", "Grey", "Magenta", "Red", "Silver" })
         {
             Enemy($"enemies/walking_pirate_{colour.ToLowerInvariant()}.json", "WalkingPirate", Enum.Parse<EnemyDefinitionId>($"Pirate{colour}Walking"))
-                .BodyColliders(Ordinary)
+                .BodyColliders("Body")
                 .Value("walk_speed_left", EngineNames.Number(-SpacePirateMotionDefinitions.WalkingLeftStep))
                 .Value("walk_speed_right", EngineNames.Number(SpacePirateMotionDefinitions.WalkingRightStep))
                 .Value("firing_band", SpacePirateMotionDefinitions.WalkingFiringBand)
@@ -38,6 +38,7 @@ public sealed partial class EngineAssetWriter
                     ("looking_left", WalkingSpacePirateSegment.LookingFacingLeft), ("looking_right", WalkingSpacePirateSegment.LookingFacingRight),
                     ("fire_lasers_left", WalkingSpacePirateSegment.FireLasersLeft), ("fire_lasers_right", WalkingSpacePirateSegment.FireLasersRight),
                     ("flinch_left", WalkingSpacePirateSegment.FlinchFacingLeft), ("flinch_right", WalkingSpacePirateSegment.FlinchFacingRight))
+                .PosedByFrame(SpacePirateCollisionDefinitions.Frames)
                 .Shot("laser", RoomEnemyProjectileKind.PirateMotherBrainLaser, PirateLaser)
                 .Write();
         }
@@ -45,7 +46,7 @@ public sealed partial class EngineAssetWriter
         foreach (string colour in new[] { "Gold", "Grey", "Magenta", "Silver" })
         {
             Enemy($"enemies/wall_pirate_{colour.ToLowerInvariant()}.json", "WallPirate", Enum.Parse<EnemyDefinitionId>($"Pirate{colour}Wall"))
-                .BodyColliders(Ordinary)
+                .BodyColliders("Body")
                 .Value("detection_band", SpacePirateMotionDefinitions.WallDetectionBand)
                 .Value("muzzle_above", SpacePirateMotionDefinitions.WallLaserMuzzleAbove)
                 .Value("muzzle_ahead", SpacePirateMotionDefinitions.WalkingLaserMuzzleAhead)
@@ -73,6 +74,7 @@ public sealed partial class EngineAssetWriter
                     ("moving_up_right_wall", WallSpacePirateSegment.MovingUpRightWall), ("moving_down_right_wall", WallSpacePirateSegment.MovingDownRightWall),
                     ("fire_and_jump_left", WallSpacePirateSegment.FireAndJumpLeft), ("fire_and_jump_right", WallSpacePirateSegment.FireAndJumpRight),
                     ("landed_on_left_wall", WallSpacePirateSegment.LandedOnLeftWall), ("landed_on_right_wall", WallSpacePirateSegment.LandedOnRightWall))
+                .PosedByFrame(SpacePirateCollisionDefinitions.Frames)
                 .Shot("laser", RoomEnemyProjectileKind.PirateMotherBrainLaser, PirateLaser)
                 .Write();
         }
@@ -80,7 +82,7 @@ public sealed partial class EngineAssetWriter
         foreach (string colour in new[] { "Gold", "Silver" })
         {
             Enemy($"enemies/ninja_pirate_{colour.ToLowerInvariant()}.json", "NinjaPirate", Enum.Parse<EnemyDefinitionId>($"Pirate{colour}Ninja"))
-                .BodyColliders(Ordinary)
+                .BodyColliders("Body")
                 .Value("activation_distance", SpacePirateMotionDefinitions.NinjaActivationDistance)
                 .Value("flinch_distance", SpacePirateMotionDefinitions.NinjaFlinchDistance)
                 .Value("midpoint_distance", SpacePirateMotionDefinitions.NinjaMidpointTriggerDistance)
@@ -139,18 +141,25 @@ public sealed partial class EngineAssetWriter
                 {
                     shot["speed"] = SpacePirateMotionDefinitions.NinjaClawLaunchSpeed.WholePixels;
                     shot["scene"] = "res://game/enemies/space_pirate/pirate_claw.tscn";
+                    // The claw's throw starts its flight, from its next turn.
+                    static string? ClawCue(SpacePirateProjectileCue cue) => cue.Kind == SpacePirateProjectileCueKind.ThrowClaw ? "throw" : null;
                     ninja.SpawnedTimeline("claw_left", SpacePirateProjectileAnimations.Segments,
-                        SpacePirateProjectileAnimations.StartingAt[SpacePirateProjectileSegment.ClawLeft], static (SpacePirateProjectileCue _) => null);
+                        SpacePirateProjectileAnimations.StartingAt[SpacePirateProjectileSegment.ClawLeft], ClawCue);
                     ninja.SpawnedTimeline("claw_right", SpacePirateProjectileAnimations.Segments,
-                        SpacePirateProjectileAnimations.StartingAt[SpacePirateProjectileSegment.ClawRight], static (SpacePirateProjectileCue _) => null);
+                        SpacePirateProjectileAnimations.StartingAt[SpacePirateProjectileSegment.ClawRight], ClawCue);
                     projectile["timeline"] = $"{ninja.Folder}/claw_{{side}}.json";
                     projectile["picture_offset"] = EngineEnemy.NoOffset();
                     projectile["meeting_terrain"] = "passes_through";
-                    EngineEnemy.GoneOutOfView(projectile);
+                    // The view is asked by the claw's own flight, which a claw on the turn it is thrown has not begun.
+                    projectile["view_margin"] = -1;
                     // The dust of its landing, as its rooms draw it.
                     ninja.Value("landing_dust_effect", ninja.SpawnedEffect("landing_dust", RoomEffectActorKind.RisingDustPuff));
                 })
                 .ProjectileData("enemies/pirate_claw.json", "PirateClaw")
+                // The gold one answers a shot by the box it lands on; every other pirate's boxes answer alike.
+                .PosedByFrame(SpacePirateCollisionDefinitions.Frames, colour == "Gold" ? GoldNinjaBox : null)
+                .Value("reflect_unhittable_updates", SpacePirateCollisionDefinitions.ReflectInvincibility)
+                .Value("reflect_sound", EngineNames.Sound(EnemySoundEffectDefinitions.WalkingPirateReflectSound))
                 .Write();
         }
     }
@@ -159,6 +168,13 @@ public sealed partial class EngineAssetWriter
     /// What a Space Pirate's laser is: it gathers at the muzzle for as long as the old one's animation takes to fire
     /// it, then flies level through everything until it is out of view, and it hurts as much as the Pirate itself.
     /// </summary>
+    /// <summary>What the gold ninja's box of a reaction does with a shot, as the Godot ninja names it.</summary>
+    private static string GoldNinjaBox(EnemyReaction reaction) =>
+        SpacePirateReactions.InvincibleArmour.Contains(reaction) ? "armour"
+        : reaction == SpacePirateReactions.GoldNinjaVulnerableHitboxShot ? "vulnerable"
+        : SpacePirateReactions.GoldNinjaOrdinary.Contains(reaction) ? "plain"
+        : throw new InvalidDataException($"A box of the gold ninja pirate meets a shot with {reaction}, which this does not know.");
+
     private static void PirateLaser(EngineEnemy pirate, JsonObject shot, JsonObject projectile)
     {
         shot["damage"] = pirate.Definition.Damage;

@@ -6,6 +6,7 @@ using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies.EffectActors;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -26,11 +27,13 @@ public sealed partial class EngineAssetWriter
         const string pieceScene = "res://game/bosses/crocomire/crocomire_spike_piece.tscn";
         const string bridgeWall = "bridge_wall", skeletonWall = "skeleton_wall", wallBreaking = "spike_wall_breaking", breakThrough = "break_through_bridge";
 
-        // A frame of it is the old game's sprites with the frame of its body of the same name over them.
-        EngineSheetPictures pictures = _sheets.CutWithBossBody(_tree, _installation.ContentDirectory, folder, "Crocomire",
+        // A frame of it is the old game's sprites with the frame of its body of the same name, the body over the sprites
+        // but under those drawn in front of every tile, as its arm is. Its skeleton draws its arm in the arm's own row,
+        // whose colours are its bones' (#3752); the rest of its sprites lie in no region that shade changes.
+        EngineSheetPictures pictures = _sheets.CutWithBossBody(_tree, _installation.ContentDirectory, folder, "Crocomire", CrocomireShades.SkeletonArm.Key,
             _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Crocomire)),
             _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CrocomireTongue)));
-        var crocomire = new EngineEnemy(_tree, _sheets, file, "Crocomire", EnemyDefinitionId.Crocomire, pictures);
+        var crocomire = new EngineEnemy(_tree, _sheets, file, "Crocomire", EnemyDefinitionId.Crocomire, pictures, EngineEnemy.NoPlaces);
         // What a shot that does it no harm leaves is its own class's, part by part.
         crocomire.Data.Remove("dud");
 
@@ -202,7 +205,7 @@ public sealed partial class EngineAssetWriter
             return listed;
         }
 
-        // Its fire: aimed on a slant, gone on the first wall, and bursting and perhaps leaving something when shot.
+        // Its fire: aimed on a slant, gone on the first wall, and bursting in place and perhaps leaving something when shot.
         static string? ShotCue(CrocomireProjectileCue cue) => cue is CrocomireProjectileCue.SpawnDrops or CrocomireProjectileCue.Delete
             ? null
             : throw new InvalidDataException($"Something Crocomire launches raises {cue}, which this does not know.");
@@ -211,12 +214,15 @@ public sealed partial class EngineAssetWriter
             {
                 shot["speed"] = CrocomireProjectileDefinitions.VolleySpeed;
                 shot["scene"] = "res://game/bosses/crocomire/crocomire_fire.tscn";
+                // It shows the colours his fight loads into the projectiles' row (#3750).
                 projectile["timeline"] = croc.SpawnedTimeline("fire", CrocomireAnimations.ProjectileSegments,
-                    CrocomireAnimations.ProjectileStartingWith(CrocomireProjectileSegment.Mouth), ShotCue);
+                    CrocomireAnimations.ProjectileStartingWith(CrocomireProjectileSegment.Mouth), ShotCue, CrocomireShades.Projectiles.Key);
                 projectile["picture_offset"] = EngineEnemy.NoOffset();
                 // It moves itself and meets terrain its own way, carrying on past a block on its first move.
                 projectile["meeting_terrain"] = "passes_through";
-                projectile["ending_effect"] = croc.SpawnedTimeline("fire_burst", CrocomireAnimations.ProjectileSegments,
+                // Shot down, it bursts where it is, harming to the touch, and leaves its drop as the burst ends; on a
+                // wall or on Samus it is gone without one.
+                projectile["shot_timeline"] = croc.SpawnedTimeline("fire_burst", CrocomireAnimations.ProjectileSegments,
                     CrocomireAnimations.ProjectileStartingWith(CrocomireProjectileSegment.Shot), ShotCue);
                 if (Drops(croc.Definition.Drops) is { } drops)
                     projectile["drops"] = drops;
@@ -242,9 +248,11 @@ public sealed partial class EngineAssetWriter
 
         if (CrocomireProjectileDefinitions.AuthoredGradients.Length + 1 != CrocomireProjectileDefinitions.VolleyShotCount)
             throw new InvalidDataException("Crocomire's volley is not its authored shots and one more.");
-        crocomire.BodyColliders("Body")
-            // It goes on with what it is doing while it flashes.
-            .Group("stunned_while_hurt", false)
+        // The room places it solid to Samus, by its definition's size, and the bridge's collapse leaves it solid by
+        // less of its height. Her grapple's line takes hold of it, which makes it flash its definition's own count.
+        crocomire.BodyColliders("Body", "Solid")
+            .Value("sinking_half_height", CrocomireBridgeCollapseDefinitions.SinkingReachY)
+            .Value("latched_flash_updates", crocomire.Definition.HurtFlashFrames)
             .Value("wake_distance", CrocomireFightDefinitions.WakeDistance)
             .Value("spike_wall_charge_x", CrocomireFightDefinitions.SpikeWallChargeX)
             .Value("bridge_approach_x", CrocomireBridgeCollapseDefinitions.ApproachStartX)
@@ -254,6 +262,8 @@ public sealed partial class EngineAssetWriter
             .Value("submerged_pause", CrocomireBridgeCollapseDefinitions.SubmergedPauseUpdates)
             .Value("melt_updates", CrocomireMeltUpdates())
             .Value("acid_sound_updates", CrocomireBridgeCollapseDefinitions.AcidSoundInterval)
+            .Value("acid_smoke_updates", CrocomireBridgeCollapseDefinitions.AcidSmokeInterval)
+            .Value("acid_smoke_depth", CrocomireBridgeCollapseDefinitions.AcidSmokeDepth)
             .Value("wall_approach_x", CrocomireSkeletonDefinitions.WallApproachX)
             .Value("spiked_wall_updates", CrocomireSkeletonDefinitions.SpikedWallUpdates)
             .Value("fall_delay", CrocomireSkeletonDefinitions.FallDelay)
@@ -275,6 +285,7 @@ public sealed partial class EngineAssetWriter
             .Value("claw_push", CrocomireFightDefinitions.ClawPush)
             .Value("tongue_across", CrocomireFightDefinitions.TongueBodyXOffset)
             .Value("dust_effect", DustFile(DustExplosionAnimation.BigDustCloud))
+            .Value("acid_smoke_effect", EffectFile(RoomEffectActorKind.BigDustCloud))
             .Value("dud_effect", DustFile(DustExplosionAnimation.DudShotTinyExplosion))
             .Value("big_dud_effect", DustFile(DustExplosionAnimation.BigExplosion))
             .Value("spit_sound", EngineNames.Sound(CrocomireSoundDefinitions.ProjectileSpit))
@@ -416,8 +427,13 @@ public sealed partial class EngineAssetWriter
             {
                 foreach (EnemyCollisionHitbox hitbox in component.Hitboxes)
                 {
-                    string part = $"Part{colliders.Count + 1}";
-                    colliders[part] = Rect(component.Offset.X + hitbox.Left, component.Offset.Y + hitbox.Top, component.Offset.X + hitbox.Right, component.Offset.Y + hitbox.Bottom);
+                    // Each piece is a hurtbox for a shot and a hitbox for Samus's touch, which the old probe meets on
+                    // different edges of its box.
+                    string part = $"Part{colliders.Count / 2 + 1}";
+                    (int left, int top) = (component.Offset.X + hitbox.Left, component.Offset.Y + hitbox.Top);
+                    (int right, int bottom) = (component.Offset.X + hitbox.Right, component.Offset.Y + hitbox.Bottom);
+                    colliders[part] = EngineEnemy.ShotRect(left, top, right, bottom);
+                    colliders[part + "Touch"] = EngineEnemy.TouchRect(left, top, right, bottom);
                     shots[part] = Shot(hitbox.Shot);
                     touches[part] = Touch(hitbox.Touch);
                 }

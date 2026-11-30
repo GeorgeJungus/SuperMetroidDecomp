@@ -29,7 +29,8 @@ internal static partial class RoomSheetShades
         Ensure.NotNull(inputs);
         SelectedRoom[] rooms = [.. RoomsOf(tileset)];
         var shades = new List<SheetShade>(PaletteFxRoomShades.Of(rooms, inputs.Maps.RoomPaletteFx));
-        // A door's dark shades, which every background picture a door shows is pre-coloured in (#3036).
+        // A door's dark shades, which every background picture a door shows is pre-coloured in (#3036). The Godot
+        // game's assets are written from them too: which of a room's colours a door keeps lit.
         shades.AddRange(DoorFadeBackgroundShades.Of());
         foreach ((EnemyDefinitionId[] enemies, Func<RoomBlockSheetInputs, IEnumerable<SheetShade>> roomShades) in EnemyRoomShades)
         {

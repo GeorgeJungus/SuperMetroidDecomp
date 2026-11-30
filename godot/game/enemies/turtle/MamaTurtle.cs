@@ -84,6 +84,20 @@ public partial class MamaTurtle : Enemy
         Falling,
     }
 
+    /// <summary>
+    /// How her moves up and down are tried, as the cartridge moves an enemy: only where each would end, and sloped
+    /// ground that holds things up by their middle met under her middle alone.
+    /// </summary>
+    private static readonly MoveOptions MovesDown =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>
+    /// How her push out of her shell and her drift are tried, as the cartridge moves an enemy across: only where each
+    /// would end, and sloped ground that holds things up by their middle no part of it.
+    /// </summary>
+    private static readonly MoveOptions MovesAcross =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
     private readonly List<int> _shellLeft = [];
     private readonly List<int> _shellRight = [];
     private Doing _doing;
@@ -123,8 +137,10 @@ public partial class MamaTurtle : Enemy
         _shellLeft.AddRange(data.List("shell_left").Select(height => height.AsInt()));
         _shellRight.Clear();
         _shellRight.AddRange(data.List("shell_right").Select(height => height.AsInt()));
-        if (_shellLeft.Count == 0 || _shellRight.Count != _shellLeft.Count)
-            throw data.Problem("must list as many shell heights to the right as to the left, and at least one");
+        // Under her middle and to its left a height is read at the distance itself; to the right at one less, as the
+        // cartridge's two tables are read. So the right has one height fewer than the left.
+        if (_shellLeft.Count == 0 || _shellRight.Count != _shellLeft.Count - 1)
+            throw data.Problem("must list at least one shell height to the left, and one fewer to the right than to the left");
     }
 
     /// <inheritdoc/>
@@ -156,8 +172,11 @@ public partial class MamaTurtle : Enemy
     /// <inheritdoc/>
     protected override void Touch(Collider part)
     {
-        // Asleep she hurts nobody; awake, only her hitbox does, and base rules decide the rest.
-        if (_hurts is { Enabled: true } && !Room.Player.IsInvincible)
+        // Asleep she hurts nobody; awake, only her hitbox does, and only while she leaves her shell or is out of it
+        // and moving: not while she poses or turns to go back in.
+        bool hurts = _doing is Doing.LeavingShell or Doing.RisingToHover or Doing.Hovering or Doing.RisingToPeak
+            or Doing.HoveringAtPeak or Doing.Falling;
+        if (hurts && _hurts is { Enabled: true } && !Room.Player.IsInvincible)
             base.Touch(part);
     }
 
@@ -199,40 +218,53 @@ public partial class MamaTurtle : Enemy
                 // Every other update of the short count, which a door's scroll starts over.
                 if (Room.Session.Clock.ShortUpdates % 2 != 0)
                     return;
-                // She shudders up out of the ground a pixel at a time.
-                bool ridden = IsRiddenByPlayer;
-                MoveCarrying(PixelOffset.FromWhole(Position.Y.Whole % 2 == 0 ? -1 : 1, -1));
+                // She shudders up out of the ground a pixel at a time, taking no rider with her: the cartridge moves one
+                // standing on her only a pixel to the left, and leaves them a pixel inside her shell, which their own
+                // moves then pass through.
+                bool ridden = IsRiddenByPlayer(Riding.FeetAbove);
+                int shudder = Position.Y.Whole % 2 == 0 ? -1 : 1;
+                Position += PixelOffset.FromWhole(shudder, -1);
                 if (ridden)
                     ShiftPlayer(PixelOffset.FromWhole(-1, 0));
                 SetShellHeight(AwakeHalfHeight);
-                if (MoveAcrossBy(Pixels.FromWhole(1)))
+                if (Room.Mover.MoveAcross(Shell(), Pixels.FromWhole(1), MovesAcross).Blocked)
                     return;
                 Play("leave_shell_left", restart: true);
                 _doing = Doing.Posed;
                 return;
 
             case Doing.EnteringShell:
+                // Her left with Samus in her own pixel, as the cartridge's.
                 Play(Position.X.Whole >= Target.X.Whole ? "enter_shell_left" : "enter_shell_right", restart: true);
                 _doing = Doing.Posed;
                 return;
 
             case Doing.RisingToHover:
-                if (Blocked(PixelOffset.FromWhole(0, -1)))
+                // She rises alone, as the cartridge moves her past whoever is there, and Samus on her is given the rise
+                // to move by; stopped, she is put against what stopped her, and Samus is given nothing.
+                bool risen = !Room.Mover.TryDown(Shell(), Pixels.FromWhole(-1), MovesDown, out PixelPosition rise).Blocked;
+                Position = rise;
+                if (!risen)
                     return;
-                MoveCarrying(PixelOffset.FromWhole(0, -1));
+                if (IsRiddenByPlayer(Riding.FeetAbove))
+                    ShiftPlayer(PixelOffset.FromWhole(0, -1));
                 if (_wait.IsOver)
                     return;
                 _wait = _wait.Stepped();
                 if (_wait.IsRunning)
                     return;
-                _quickening = Position.X.Whole < Target.X.Whole ? Pixels.FromNumber(HoverQuickening) : -Pixels.FromNumber(HoverQuickening);
+                // Leftward with Samus in her own pixel, as the cartridge's.
+                _quickening = Position.X.Whole < Target.X.Whole ?Pixels.FromNumber(HoverQuickening) : -Pixels.FromNumber(HoverQuickening);
                 Velocity = Velocity.WithX(Pixels.Zero);
                 _doing = Doing.Hovering;
                 return;
 
             case Doing.Hovering:
-                var drift = new PixelOffset(Velocity.X, Pixels.Zero);
-                if (Blocked(drift))
+                // Her drift moves her alone, whether a wall stops it or not: it takes no rider with it, and pushes
+                // nobody it meets, as the cartridge moves her through whoever stands there.
+                bool walled = Room.Mover.TryAcross(Shell(), Velocity.X, MovesAcross, out PixelPosition drift).Blocked;
+                Position = drift;
+                if (walled)
                 {
                     // Off a wall she comes back the other way, by the cartridge's own lopsided arithmetic.
                     Pixels before = Velocity.X;
@@ -240,14 +272,18 @@ public partial class MamaTurtle : Enemy
                     _quickening = Reversed(_quickening);
                     if (before.Whole == -1)
                         _quickening -= Pixels.FromWhole(1);
-                    Room.Shake(WallShakeStrength, WallShakeUpdates);
+                    Room.Shake(WallShakeStrength, WallShakeUpdates, ShakeWay.Across, ShakeReach.Tiles);
                     Sound(WallSound);
                     return;
                 }
 
-                MoveCarrying(drift);
-                if (IsRiddenByPlayer)
+                // Samus landed on her is moved back by the speed she drifted at, as the cartridge moves her, and then
+                // rides her up.
+                if (IsRiddenByPlayer(Riding.FeetAbove))
+                {
                     _doing = Doing.RisingToPeak;
+                    ShiftPlayer(new PixelOffset(-Velocity.X, Pixels.Zero));
+                }
                 Pixels faster = Velocity.X + _quickening;
                 if (faster.Whole >= FastestHover || faster.Whole <= -FastestHover)
                     faster = faster.WithWhole(Velocity.X.IsNegative ? -FastestHover : FastestHover);
@@ -261,9 +297,11 @@ public partial class MamaTurtle : Enemy
                     _doing = Doing.HoveringAtPeak;
                     Velocity = Velocity.WithY(Pixels.Zero);
                 }
-                else if (IsRiddenByPlayer)
+                else if (IsRiddenByPlayer(Riding.FeetAbove))
                 {
-                    MoveCarrying(PixelOffset.FromWhole(0, -RiddenClimbSpeed));
+                    // She climbs through everything and alone, and Samus on her is given the climb to move by.
+                    Position += PixelOffset.FromWhole(0, -RiddenClimbSpeed);
+                    ShiftPlayer(PixelOffset.FromWhole(0, -RiddenClimbSpeed));
                 }
                 else
                 {
@@ -284,12 +322,12 @@ public partial class MamaTurtle : Enemy
             case Doing.Falling:
                 if (Velocity.Y < Pixels.FromWhole(FastestFall))
                     Velocity = Velocity.WithY(Velocity.Y + Pixels.FromNumber(FallQuickening));
-                var fall = PixelOffset.FromWhole(0, Velocity.Y.Whole);
-                if (!Blocked(fall))
-                {
-                    MoveCarrying(fall);
+                // She falls by the whole pixels of her speed alone, and moves nobody with her: one standing on her is
+                // left to fall by their own weight, and one she falls onto is not pushed.
+                bool landed = Room.Mover.TryDown(Shell(), Pixels.FromWhole(Velocity.Y.Whole), MovesDown, out PixelPosition fall).Blocked;
+                Position = fall;
+                if (!landed)
                     return;
-                }
 
                 Play(Velocity.X.IsNegative ? "leave_shell_left" : "leave_shell_right", restart: true);
                 _doing = Doing.Posed;
@@ -309,14 +347,8 @@ public partial class MamaTurtle : Enemy
         shell.Enabled = halfHeight > 0;
     }
 
-    /// <summary>Whether terrain stops her shell moving by <paramref name="offset"/>.</summary>
-    private bool Blocked(PixelOffset offset)
-    {
-        if (Solid is not { } shell)
-            return false;
-        PixelRect moved = shell.RoomRect.MovedBy(offset.X.Whole, offset.Y.Whole);
-        return Room.Terrain.IsSolidIn(moved, SlopeTreatment.Wall);
-    }
+    /// <summary>Her shell, which she meets the room's blocks with: she has no other body.</summary>
+    private Collider Shell() => Solid ?? throw new InvalidOperationException($"The Mama Turtle \"{Name}\" has no shell collider.");
 
     /// <summary>A speed turned round as the cartridge turns it: its whole pixels complemented and its fine part negated.</summary>
     private static Pixels Reversed(Pixels speed) =>

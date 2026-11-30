@@ -13,6 +13,8 @@ using SuperMetroid.Core.Samus.Death;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Samus.Projectiles;
+using HudItem = SuperMetroid.Core.Samus.HudItem;
 using P = SuperMetroid.Core.Samus.Poses.SamusPoseId;
 using Seg = SuperMetroid.Core.Samus.Poses.SamusAnimationSegmentName;
 
@@ -184,14 +186,106 @@ public sealed partial class EngineAssetWriter
             : throw new InvalidDataException($"Samus's poses {right} and {left} start their shots at different heights, which one height for the look cannot say.");
     }
 
-    /// <summary>
-    /// Writes every timeline of Samus's into <paramref name="timelines"/>, and into <paramref name="heights"/> how far
-    /// above her middle the shots of each look start: by the look's name, and by the look's and the aim's where an aim has
-    /// a pose of its own.
-    /// </summary>
-    private void WriteSamusLooks(JsonObject timelines, JsonObject heights)
+    /// <summary>How far above her middle the shots of all of <paramref name="poses"/> start; they must agree.</summary>
+    private static int SamusShotHeight(string named, params P[] poses)
     {
-        void Add(string name, (List<SamusStep> Steps, int? LoopsTo) played) => timelines.Add(name, SamusTimeline(played));
+        int height = SamusPoseTraits.Of(poses[0]).ProjectileHeight;
+        return poses.All(pose => SamusPoseTraits.Of(pose).ProjectileHeight == height)
+            ? height
+            : throw new InvalidDataException($"Samus's poses for {named} start their shots at different heights, which one height cannot say.");
+    }
+
+    /// <summary>
+    /// Where the arm cannon's cover lies at each step of a timeline, or null when none of its steps shows the cover:
+    /// for each step an empty group where the pose draws no cover, and otherwise its place from hers, lifted as the pose's
+    /// art is, the way it aims and whether it lies in front of her body. The aims used are gathered into
+    /// <paramref name="aims"/>.
+    /// </summary>
+    private JsonArray? ArmCannonPlaces(List<SamusStep> steps, HashSet<SamusProjectileDirection> aims)
+    {
+        var places = new JsonArray();
+        bool shows = false;
+        foreach (SamusStep step in steps)
+        {
+            SamusArmCannonPlacement placement = SamusBody.Gameplay.ArmCannon.Placement(step.Pose);
+            if (placement.DrawOrder == SamusArmCannonDrawOrder.Hidden)
+            {
+                places.Add(new JsonObject());
+                continue;
+            }
+
+            if (!placement.Offsets.TryGetValue(step.Frame, out Offset16<RoomPixels> offset))
+                throw new InvalidDataException($"Samus's pose {step.Pose} draws the arm cannon's cover, but the installation has no place for it at its frame {step.Frame}.");
+            SamusProjectileDirection aim = placement.Direction(step.Pose, step.Frame);
+            aims.Add(aim);
+            places.Add(new JsonObject
+            {
+                ["x"] = offset.X,
+                ["y"] = offset.Y - SamusBody.Gameplay.ArtOrigin(step.Pose),
+                ["aim"] = EngineSheets.FileName(aim.ToString()),
+                // The old game lists its sprites frontmost first: a cover drawn before her body lies in front of it.
+                ["in_front"] = placement.DrawOrder == SamusArmCannonDrawOrder.BeforeBody,
+            });
+            shows = true;
+        }
+
+        return shows ? places : null;
+    }
+
+    /// <summary>
+    /// The arm cannon's cover: how long what she has selected must stay as it is before the cover opens or closes, what
+    /// opens it, its pictures for each way it aims (slightly, half and fully open), where their corner lies from the
+    /// cover's place, and its <paramref name="places"/> by timeline.
+    /// </summary>
+    private JsonObject ArmCannonWritten(JsonObject places, IReadOnlyCollection<SamusProjectileDirection> aims)
+    {
+        const string prefix = "ArmCannon.";
+        SamusArmCannonCoverFrame[] opening = [SamusArmCannonCoverFrame.SlightlyOpen, SamusArmCannonCoverFrame.HalfOpen, SamusArmCannonCoverFrame.FullyOpen];
+        string sheet = SpriteSheetDefinitions.FileNames[SpriteSheetId.SamusOverlays];
+        EngineSheetPictures cut = _sheets.CutNamed(
+            _tree, SpriteFamily, "samus/arm_cannon", sheet,
+            aims.SelectMany(aim => opening.Select(frame => SamusOverlaySheetDefinitions.ArmCannonFrame(aim, frame))),
+            shade: null, frame => EngineSheets.FileName(frame[prefix.Length..]), regionMaps: true);
+        var pictures = new JsonObject();
+        foreach (SamusProjectileDirection aim in aims)
+            pictures[EngineSheets.FileName(aim.ToString())] = EngineNames.List(opening.Select(frame => (JsonNode)cut.Of(SamusOverlaySheetDefinitions.ArmCannonFrame(aim, frame))));
+
+        // What she has selected, as the Godot game names it.
+        static string Selection(HudItem item) => item switch
+        {
+            HudItem.Beam => "",
+            HudItem.Missile => "missiles",
+            HudItem.SuperMissile => "super_missiles",
+            HudItem.PowerBomb => "power_bombs",
+            HudItem.Grapple => "grapple_beam",
+            HudItem.XRay => "xray_scope",
+            _ => throw new InvalidDataException($"Samus's selection {item} has no name in the Godot game."),
+        };
+
+        return new JsonObject
+        {
+            ["steady_updates"] = SamusArmCannonDefinitions.StableSelectionUpdates,
+            ["opened_by"] = EngineNames.List(Enum.GetValues<HudItem>().Where(SamusArmCannonOpening.Opens).Select(item => (JsonNode)Selection(item))),
+            ["offset"] = new JsonObject { ["x"] = cut.OffsetX, ["y"] = cut.OffsetY },
+            ["pictures"] = pictures,
+            ["places"] = places,
+        };
+    }
+
+    /// <summary>
+    /// Writes every timeline of Samus's into <paramref name="timelines"/>, into <paramref name="heights"/> how far
+    /// above her middle the shots of each look start: by the look's name, and by the look's and the aim's where an aim has
+    /// a pose of its own, and into <paramref name="coverPlaces"/> where the arm cannon's cover lies at each step of each
+    /// timeline that shows it, gathering the ways it aims into <paramref name="coverAims"/>.
+    /// </summary>
+    private void WriteSamusLooks(JsonObject timelines, JsonObject heights, JsonObject coverPlaces, HashSet<SamusProjectileDirection> coverAims)
+    {
+        void Add(string name, (List<SamusStep> Steps, int? LoopsTo) played)
+        {
+            timelines.Add(name, SamusTimeline(played));
+            if (ArmCannonPlaces(played.Steps, coverAims) is { } places)
+                coverPlaces.Add(name, places);
+        }
 
         // A look, or a look with one aim, shown by one old pose for each side.
         void Look(string look, string? aim, P right, P left, Seg? from = null, bool oneSegment = false, string suffix = "")
@@ -216,6 +310,11 @@ public sealed partial class EngineAssetWriter
         Look("standing", "diagonal_up", P.StandingAimDiagonalUpRightPose, P.StandingAimDiagonalUpLeftPose);
         Look("standing", "diagonal_down", P.StandingAimDiagonalDownRightPose, P.StandingAimDiagonalDownLeftPose);
 
+        // Stopped against a wall she has run into, level and aiming diagonally up and down.
+        Look("wall_stopped", null, P.RanIntoWallRightPose, P.RanIntoWallLeftPose);
+        Look("wall_stopped", "diagonal_up", P.RanIntoWallAimUpRightPose, P.RanIntoWallAimUpLeftPose);
+        Look("wall_stopped", "diagonal_down", P.RanIntoWallAimDownRightPose, P.RanIntoWallAimDownLeftPose);
+
         Look("running", null, P.MovingRightNormalPose, P.MovingLeftNormalPose);
         Look("running", "diagonal_up", P.RunningAimDiagonalUpRightPose, P.RunningAimDiagonalUpLeftPose);
         Look("running", "diagonal_down", P.RunningAimDiagonalDownRightPose, P.RunningAimDiagonalDownLeftPose);
@@ -228,6 +327,13 @@ public sealed partial class EngineAssetWriter
         Look("turning", "up", P.TurningLeftToRightAimUpPose, P.TurningRightToLeftAimUpPose);
         Look("turning", "diagonal_up", P.TurningLeftToRightAimDiagonalUpPose, P.TurningRightToLeftAimDiagonalUpPose);
         Look("turning", "diagonal_down", P.TurningLeftToRightAimDiagonalDownPose, P.TurningRightToLeftAimDiagonalDownPose);
+
+        // The turn a moonwalk makes with the jump has poses of its own, by the moonwalk's aim, and fires the shot the
+        // moonwalk hands it from their heights. She faces the way she turns to, so the pose that turns to the right is
+        // the right-facing one.
+        Look("moonwalk_jump_turn", null, P.MoonwalkTurnToSpinJumpRightPose, P.MoonwalkTurnToSpinJumpLeftPose);
+        Look("moonwalk_jump_turn", "diagonal_up", P.MoonwalkTurnToSpinJumpAimUpRightPose, P.MoonwalkTurnToSpinJumpAimUpLeftPose);
+        Look("moonwalk_jump_turn", "diagonal_down", P.MoonwalkTurnToSpinJumpAimDownRightPose, P.MoonwalkTurnToSpinJumpAimDownLeftPose);
 
         Look("crouching", null, P.CrouchingRightPose, P.CrouchingLeftPose);
         Look("crouching", null, P.CrouchingRightPose, P.CrouchingLeftPose, from: Seg.LowEnergyBreathe, suffix: "_low");
@@ -278,6 +384,11 @@ public sealed partial class EngineAssetWriter
         Look("spin_jumping", null, P.SpinJumpRightPose, P.SpinJumpLeftPose);
         Look("space_jumping", null, P.SpaceJumpRightPose, P.SpaceJumpLeftPose);
         Look("screw_attacking", null, P.ScrewAttackRightPose, P.ScrewAttackLeftPose);
+
+        // The braced picture each kind of spin shows for as long as it is ready to jump off a wall it has found.
+        Look("spin_jumping_wall_ready", null, P.SpinJumpRightPose, P.SpinJumpLeftPose, from: Seg.WallJumpReady, oneSegment: true);
+        Look("space_jumping_wall_ready", null, P.SpaceJumpRightPose, P.SpaceJumpLeftPose, from: Seg.WallJumpReady, oneSegment: true);
+        Look("screw_attacking_wall_ready", null, P.ScrewAttackRightPose, P.ScrewAttackLeftPose, from: Seg.WallJumpReady, oneSegment: true);
         Look("morph_ball", null, P.MorphBallGroundRightPose, P.MorphBallGroundLeftPose);
         Look("knocked_back", null, P.KnockbackRightPose, P.KnockbackLeftPose);
         Look("damage_boost", null, P.DamageBoostRightPose, P.DamageBoostLeftPose);
@@ -340,9 +451,27 @@ public sealed partial class EngineAssetWriter
         Add("facing_forward_suited", SamusHeld(P.ForwardFacingSuitedPose, still));
         Add("collecting_suit_suited", SamusHeld(P.ForwardFacingSuitedPose, still));
 
-        // A crystal flash: she rises, glows while her ammunition is taken, and the Godot state ends it.
-        foreach ((string side, P pose) in new[] { ("right", P.CrystalFlashRightPose), ("left", P.CrystalFlashLeftPose) })
+        // Appearing where a saved game is taken up: the front view's appearance, played through to the picture it
+        // rests on. Its first picture is given as the game loads and counted down from her first update, so it shows
+        // for an update less than it is given.
+        foreach ((string name, P pose) in new[] { ("appearing", P.ForwardFacingPowerSuitPose), ("appearing_suited", P.ForwardFacingSuitedPose) })
         {
+            (List<SamusStep> steps, int? loopsTo) = SamusPlayed(pose, Seg.Appearance);
+            steps[0] = steps[0] with { Updates = SuperMetroid.Core.World.SavedGameAppearanceDefinitions.FirstFrameTimer - 1 };
+            Add(name, (steps, loopsTo));
+        }
+
+        // A crystal flash: she rises, glows while her ammunition is taken, and finishes standing.
+        foreach ((string side, P pose, P standing) in new[]
+        {
+            ("right", P.CrystalFlashRightPose, P.FacingRightNormalPose),
+            ("left", P.CrystalFlashLeftPose, P.FacingLeftNormalPose),
+        })
+        {
+            // A picture the flash itself turns to is given the flash's own hold, which is counted down on the update
+            // it is given: it shows for an update less.
+            static SamusStep TurnedTo(SamusStep first) => first with { Updates = CrystalFlashDefinitions.PhasePictureHold - 1 };
+
             List<SamusStep> steps = [.. SamusSegment(pose, Seg.Rise)];
             int risen = steps.Sum(step => step.Updates);
             List<SamusStep> rising = SamusSegment(pose, Seg.Rising);
@@ -352,9 +481,19 @@ public sealed partial class EngineAssetWriter
                 risen += rising.Sum(step => step.Updates);
             }
 
+            // The glow's first picture is turned to as the rise ends, and the glow comes round from its second.
+            List<SamusStep> glowing = SamusSegment(pose, Seg.Glow);
+            steps.Add(TurnedTo(glowing[0]));
             int glow = steps.Count;
-            steps.AddRange(SamusSegment(pose, Seg.Glow));
+            steps.AddRange(glowing.Skip(1));
+            steps.Add(glowing[0]);
             Add($"crystal_flash_{side}", (steps, glow));
+
+            // The finish is turned to as the last of her ammunition is taken, and ends with her standing.
+            List<SamusStep> finish = SamusSegment(pose, Seg.Finish);
+            finish[0] = TurnedTo(finish[0]);
+            finish.Add(SamusPlayed(standing).Steps[0] with { Updates = 1 });
+            Add($"crystal_flash_finish_{side}", (finish, finish.Count - 1));
         }
 
         // Drained. The old game shows the left-facing crouch whichever way she faces for all but kneeling and rising,
@@ -365,6 +504,17 @@ public sealed partial class EngineAssetWriter
         Add("drained_struggling", SamusPlayed(SamusDrainedAnimationDefinitions.GetUpPose, Seg.FailedStand, oneSegment: true));
         Add("drained_getting_up_right", SamusPlayed(P.DrainedCrouchingRightPose, Seg.StandUp, oneSegment: true));
         Add("drained_getting_up_left", SamusPlayed(P.DrainedCrouchingLeftPose, Seg.StandUp, oneSegment: true));
+
+        // Released by what drained her, she shows the release's place for its timer and then stands up, as the old
+        // game sets the crouch's frame there and lets the animation run on into its stand-up: the rainbow beam leaves
+        // her in the left-facing crouch, the giant Metroid in either. The place is named in the left-facing animation;
+        // in the right-facing one it lands on the sixth picture of the held crouch, as the cartridge reads it there.
+        List<SamusStep> releasedLeft = [new(P.DrainedCrouchingLeftPose, SamusDrainedAnimationDefinitions.ReleaseCrouchingFrame.Frame, SamusDrainedAnimationDefinitions.SetFrameTimer)];
+        releasedLeft.AddRange(SamusSegment(P.DrainedCrouchingLeftPose, Seg.StandUp));
+        Add("drained_released_left", (releasedLeft, null));
+        List<SamusStep> releasedRight = [new(P.DrainedCrouchingRightPose, new SamusAnimationFrame(Seg.Held, 5), SamusDrainedAnimationDefinitions.SetFrameTimer)];
+        releasedRight.AddRange(SamusSegment(P.DrainedCrouchingRightPose, Seg.StandUp));
+        Add("drained_released_right", (releasedRight, null));
         Add("drained_standing_right", SamusPlayed(P.DrainedStandingRightPose));
         Add("drained_standing_left", SamusPlayed(P.DrainedStandingLeftPose));
         Add("drained_frozen", SamusPlayed(SamusDrainedAnimationDefinitions.GetUpPose, Seg.Frozen));
@@ -375,6 +525,31 @@ public sealed partial class EngineAssetWriter
         // A landing out of a jump or a fall is by the way she aims, as the old table of landings has it: its own
         // pictures aiming up and diagonally, the firing landing aiming level with the attack held, and the plain one
         // aiming level or straight down.
+        // Her shots leave from a height of their own while she settles from any landing, and while a jump gathers.
+        heights["landing"] = SamusShotHeight(
+            "landing",
+            P.NormalLandingRightPose, P.NormalLandingLeftPose, P.LandingAimUpRightPose, P.LandingAimUpLeftPose,
+            P.LandingAimDiagonalUpRightPose, P.LandingAimDiagonalUpLeftPose, P.LandingAimDiagonalDownRightPose, P.LandingAimDiagonalDownLeftPose,
+            P.FiringLandingRightPose, P.FiringLandingLeftPose, P.SpinLandingRightPose, P.SpinLandingLeftPose);
+        heights["jump_start"] = SamusShotHeight(
+            "a jump's gathering",
+            P.NeutralJumpTransitionRightPose, P.NeutralJumpTransitionLeftPose,
+            P.NormalJumpTransitionAimUpRightPose, P.NormalJumpTransitionAimUpLeftPose,
+            P.NormalJumpTransitionAimDiagonalUpRightPose, P.NormalJumpTransitionAimDiagonalUpLeftPose,
+            P.NormalJumpTransitionAimDiagonalDownRightPose, P.NormalJumpTransitionAimDiagonalDownLeftPose);
+
+        // She can fire while she crouches down and while she stands up, from heights those poses have of their own,
+        // by the way she aims.
+        heights["changing_to_crouch"] = SamusShotHeight(P.CrouchingTransitionRightPose, P.CrouchingTransitionLeftPose);
+        heights["changing_to_stand"] = SamusShotHeight(P.StandingTransitionRightPose, P.StandingTransitionLeftPose);
+        heights["changing_to_crouch_up"] = SamusShotHeight(P.CrouchingTransitionAimUpRightPose, P.CrouchingTransitionAimUpLeftPose);
+        heights["changing_to_stand_up"] = SamusShotHeight(P.StandingTransitionAimUpRightPose, P.StandingTransitionAimUpLeftPose);
+        heights["changing_to_crouch_diagonal_up"] = SamusShotHeight(P.CrouchingTransitionAimDiagonalUpRightPose, P.CrouchingTransitionAimDiagonalUpLeftPose);
+        heights["changing_to_stand_diagonal_up"] = SamusShotHeight(P.StandingTransitionAimDiagonalUpRightPose, P.StandingTransitionAimDiagonalUpLeftPose);
+        heights["changing_to_crouch_diagonal_down"] = SamusShotHeight(P.CrouchingTransitionAimDiagonalDownRightPose, P.CrouchingTransitionAimDiagonalDownLeftPose);
+        heights["changing_to_stand_diagonal_down"] = SamusShotHeight(P.StandingTransitionAimDiagonalDownRightPose, P.StandingTransitionAimDiagonalDownLeftPose);
+
+
         foreach (string from in new[] { "falling", "jumping" })
         {
             Passing(from, "standing", P.NormalLandingRightPose, P.NormalLandingLeftPose);
@@ -383,7 +558,11 @@ public sealed partial class EngineAssetWriter
             Passing(from, "standing", P.LandingAimDiagonalDownRightPose, P.LandingAimDiagonalDownLeftPose, held: "diagonal_down");
             Passing(from, "standing", P.FiringLandingRightPose, P.FiringLandingLeftPose, held: "firing");
         }
-        foreach (string spin in new[] { "spin_jumping", "space_jumping", "screw_attacking" })
+        foreach (string spin in new[]
+                 {
+                     "spin_jumping", "space_jumping", "screw_attacking",
+                     "spin_jumping_wall_ready", "space_jumping_wall_ready", "screw_attacking_wall_ready",
+                 })
         {
             Passing(spin, "standing", P.SpinLandingRightPose, P.SpinLandingLeftPose);
             Passing(spin, "morph_ball", P.MorphingTransitionRightPose, P.MorphingTransitionLeftPose);
@@ -396,6 +575,7 @@ public sealed partial class EngineAssetWriter
         Passing("wall_jump_screw", "standing", P.SpinLandingRightPose, P.SpinLandingLeftPose);
 
         Passing("standing", "crouching", P.CrouchingTransitionRightPose, P.CrouchingTransitionLeftPose);
+        Passing("wall_stopped", "crouching", P.CrouchingTransitionRightPose, P.CrouchingTransitionLeftPose);
         Passing("crouching", "standing", P.StandingTransitionRightPose, P.StandingTransitionLeftPose);
         foreach (string from in new[] { "crouching", "falling", "jumping" })
             Passing(from, "morph_ball", P.MorphingTransitionRightPose, P.MorphingTransitionLeftPose);
@@ -562,7 +742,51 @@ public sealed partial class EngineAssetWriter
             JsonObject timeline = EngineTimelines.Of<SamusAtmosphereFrame, NoAnimationCue>(
                 lead, null, frame => pictures.Of(SamusAtmosphereSheetDefinitions.FrameName(frame)), static _ => null);
             timeline["offset"] = new JsonObject { ["x"] = pictures.OffsetX, ["y"] = pictures.OffsetY };
+
+            // One that drifts the same way wherever it is raised, as her dust rises, moves on each update it is shown.
+            // Lava spray drifts to the side it is thrown, which is not known here.
+            if (SteadyParticles.SingleOrDefault(steady => steady.Kind == kind) is { } drifting && drifting.Drift != default)
+                timeline["steps"] = Drifted(kind, timeline, drifting.Drift.X, drifting.Drift.Y);
             _tree.WriteData(file, timeline);
         }
+    }
+
+    /// <summary>Samus's particles that move the same way, or not at all, wherever they are raised.</summary>
+    private static readonly SamusSteadyParticle[] SteadyParticles =
+    [
+        SamusParticleKindDefinitions.SurfaceSplash, SamusParticleKindDefinitions.DivingSplash, SamusParticleKindDefinitions.Bubbles,
+        SamusParticleKindDefinitions.Dust,
+    ];
+
+    /// <summary>
+    /// The steps of a particle's timeline that moves by (<paramref name="x"/>, <paramref name="y"/>) on each update it is
+    /// shown, its first among them, as the cartridge moves it before it draws it: each update a step of its own, placed so
+    /// much further than the one before.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The timeline loops or rests, or a step shows nothing or raises a cue.</exception>
+    private static JsonArray Drifted(SamusParticleKind kind, JsonObject timeline, int x, int y)
+    {
+        if (timeline["loops_to"] is not null)
+            throw new InvalidDataException($"Samus's {kind} comes round to a step, which splitting its steps by update would not keep.");
+        var drifted = new JsonArray();
+        int shown = 0;
+        foreach (JsonNode? step in timeline["steps"]!.AsArray())
+        {
+            string picture = step!["picture"]!.GetValue<string>();
+            if (picture.Length == 0 || step["cues"] is not null || step["offset"] is not null)
+                throw new InvalidDataException($"A step of Samus's {kind} shows nothing, raises a cue or has a place of its own, which splitting it by update would not keep.");
+            for (int update = 0; update < step["updates"]!.GetValue<int>(); update++)
+            {
+                shown++;
+                drifted.Add(new JsonObject
+                {
+                    ["picture"] = picture,
+                    ["updates"] = 1,
+                    ["offset"] = new JsonObject { ["x"] = x * shown, ["y"] = y * shown },
+                });
+            }
+        }
+
+        return drifted;
     }
 }

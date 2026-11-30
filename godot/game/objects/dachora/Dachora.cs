@@ -3,6 +3,7 @@ using Engine.Actors.Components;
 using Engine.Collision;
 using Engine.Content;
 using Engine.Shared;
+using Engine.Ui;
 using Engine.World.Objects;
 using Godot;
 
@@ -15,7 +16,8 @@ namespace Game.Objects;
 /// </summary>
 /// <remarks>
 /// Its timelines are "idle", "blink", "running", "running_fast", "running_very_fast", "charge", "shinespark" and
-/// "falling", each ending in "_left" or "_right" for the way it faces.
+/// "falling", each ending in "_left" or "_right" for the way it faces. As it shoots up it leaves a trail of echoes of
+/// itself, the visuals under its node "Echoes", each one place in the trail; they play its "shinespark" timeline.
 /// </remarks>
 public partial class Dachora : Creature
 {
@@ -39,9 +41,13 @@ public partial class Dachora : Creature
     [Export]
     public double Gravity { get; set; } = 0.109375;
 
-    /// <summary>The effect it leaves behind it as it shoots up, by the data file of its timeline.</summary>
-    [Export, DataValue("echo_effect")]
-    public string EchoEffect { get; set; } = "";
+    /// <summary>How many updates each echo it leaves as it shoots up lasts.</summary>
+    [Export, DataValue("echo_updates")]
+    public int EchoUpdates { get; set; } = 8;
+
+    /// <summary>How many updates apart it leaves its echoes as it shoots up.</summary>
+    [Export, DataValue("echo_spacing")]
+    public int EchoSpacing { get; set; } = 2;
 
     /// <summary>The sound of it noticing Samus, by name.</summary>
     [Export, DataValue("activation_sound")]
@@ -82,42 +88,86 @@ public partial class Dachora : Creature
     private static readonly Pixels Acceleration = Pixels.FromNumber(1 / 16.0);
     private static readonly Pixels FastestFall = Pixels.FromWhole(10);
 
-    /// <summary>
-    /// Its glow cycle, as the cartridge counts it: the frame of its glow it shows next times 256, plus the updates left
-    /// before it, all one number within 65536, so an update counted off no updates takes one from the frame and a step
-    /// that passes 255 updates carries into the frame.
-    /// </summary>
-    private int _glowCycle;
+    /// <summary>The updates each frame of the speed glow shows before the next; it stays on its last, brightest frame.</summary>
+    private const int SpeedGlowFrameUpdates = 16;
 
-    /// <summary>The updates one frame of the glow cycle is worth.</summary>
-    private const int GlowUpdatesPerFrame = 256;
+    /// <summary>The frames of its speed glow, each the colours of its pictures it shows changed.</summary>
+    private ColourSwap[][] _speedGlow = [];
 
-    /// <summary>Where a run starts the glow cycle: frame nought, one update away. Only a run that finds it there asks for the speed sound.</summary>
-    private const int RunStartGlow = 1;
-
-    /// <summary>One step of the speed glow, the next frame sixteen updates later; at the end it starts again from its brightest frame.</summary>
-    private const int SpeedGlowStep = GlowUpdatesPerFrame + 16, SpeedGlowEnd = 4 * GlowUpdatesPerFrame + 16, SpeedGlowRestart = 3 * GlowUpdatesPerFrame + 16;
-
-    /// <summary>One step of the shine glow, the next frame; at the end it starts again from frame nought.</summary>
-    private const int ShineGlowStep = GlowUpdatesPerFrame, ShineGlowEnd = 4 * GlowUpdatesPerFrame;
-
-    /// <summary>The frames each glow has.</summary>
-    private const int GlowFrames = 4;
+    /// <summary>The frames of its shine glow, each the colours of its pictures it shows changed.</summary>
+    private ColourSwap[][] _shineGlow = [];
 
     private Doing _doing;
     private int _timer;
     private Pixels _speed;
     private Pixels _lift;
+
+    /// <summary>The visuals of its trail of echoes, one for each place in the trail.</summary>
+    /// <summary>
+    /// How it meets sloped ground: by the middle of its body alone, where the ground holds things so, as the
+    /// cartridge's enemies follow a slope by their middle and let the rest of them lie in it.
+    /// </summary>
+    private const SlopeTreatment OverGround = SlopeTreatment.ClimbUnderMiddle;
+
+    private ActorVisual[] _echoes = [];
+
+    /// <summary>Where each echo of the trail was left.</summary>
+    private PixelPosition[] _echoPlaces = [];
+
+    /// <summary>The updates each echo of the trail has left; none for one that is gone.</summary>
+    private int[] _echoLives = [];
+
+    /// <summary>The updates before it leaves its next echo.</summary>
     private int _echoWait;
 
+    /// <summary>The timeline its echoes play, from the update it shot up; null before it ever has.</summary>
+    private TimelinePlayer? _echoAnimation;
+
+    /// <summary>The updates it has glowed for, since its run reached full speed or since it began to gather itself.</summary>
+    private int _glowing;
+
+    /// <summary>Whether its run began after a wall or the ceiling stopped it, and not from its blink or its turn.</summary>
+    private bool _runAfterStop;
+
     private string Side => Facing == Facing.Right ? "right" : "left";
+
+    /// <inheritdoc/>
+    public override void ReadValues(DataNode data)
+    {
+        base.ReadValues(data);
+        DataNode glows = data.Get("glow_colours");
+        _speedGlow = ReadGlow(glows, "speed");
+        _shineGlow = ReadGlow(glows, "shine");
+
+        // Its echoes are its own pictures and lie as they do.
+        _echoes = [.. GetNode("Echoes").GetChildren().OfType<ActorVisual>()];
+        if (data.Has("picture_offset"))
+        {
+            var offset = new Vector2I(data.Get("picture_offset").Int("x"), data.Get("picture_offset").Int("y"));
+            foreach (ActorVisual echo in _echoes)
+                echo.PictureOffset = offset;
+        }
+    }
+
+    /// <summary>Reads the frames of one glow, each a group of the colours it changes.</summary>
+    private static ColourSwap[][] ReadGlow(DataNode glows, string name)
+    {
+        ColourSwap[][] frames = [.. glows.List(name).Select(ColourChange.ReadSwaps)];
+        return frames.Length > 0 ? frames : throw glows.Problem($"must give at least one frame of its {name} glow");
+    }
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
     {
         Facing = StartsFacing;
-        (_doing, _speed, _glowCycle) = (Doing.Waiting, Pixels.Zero, 0);
+        (_doing, _speed) = (Doing.Waiting, Pixels.Zero);
         Play($"idle_{Side}");
+        (_echoPlaces, _echoLives, _echoWait, _echoAnimation) = (new PixelPosition[_echoes.Length], new int[_echoes.Length], 0, null);
+        foreach (ActorVisual echo in _echoes)
+        {
+            echo.Bind(Room.Content);
+            echo.SetShown(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -127,7 +177,7 @@ public partial class Dachora : Creature
         switch (_doing)
         {
             case Doing.Waiting:
-                MoveDownBy(Pixels.FromWhole(1), SlopeTreatment.Climb);
+                MoveDownBy(Pixels.FromWhole(1), OverGround);
                 PixelOffset to = samus.Position - Position;
                 if (Math.Abs(to.Y.Whole) >= StartsWithin.Y || Math.Abs(to.X.Whole) >= StartsWithin.X)
                     break;
@@ -138,7 +188,7 @@ public partial class Dachora : Creature
 
             case Doing.Blinking:
                 if (--_timer <= 0)
-                    BeginRun(RunStartGlow);
+                    BeginRun(afterStop: false);
                 break;
 
             case Doing.Running:
@@ -150,18 +200,17 @@ public partial class Dachora : Creature
                 if (--_timer > 0)
                     break;
                 Play($"shinespark_{Side}", restart: true);
-                (_doing, _speed, _lift, _echoWait) = (Doing.Shinesparking, Pixels.Zero, Pixels.Zero, 0);
+                (_doing, _speed, _lift) = (Doing.Shinesparking, Pixels.Zero, Pixels.Zero);
                 Position -= PixelOffset.FromWhole(0, 8);
                 Sound(LaunchSound);
+                // Its trail begins again: every echo gone, and all of them playing the timeline afresh.
+                (_echoWait, _echoAnimation) = (0, new TimelinePlayer(Timelines.Get($"shinespark_{Side}")));
+                Array.Clear(_echoLives);
                 break;
 
             case Doing.Shinesparking:
                 StepShineGlow();
-                if (EchoEffect.Length > 0 && --_echoWait <= 0)
-                {
-                    _echoWait = 2;
-                    Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(EchoEffect)), Position));
-                }
+                LeaveEcho();
 
                 // It gathers speed faster and faster on the way up.
                 _lift += Pixels.FromNumber(Gravity);
@@ -171,8 +220,8 @@ public partial class Dachora : Creature
                     break;
                 Facing = Facing.Opposite();
                 Play($"falling_{Side}", restart: true);
-                (_doing, _speed, _glowCycle) = (Doing.Falling, Pixels.Zero, 0);
-                Tint(Colors.White);
+                (_doing, _speed) = (Doing.Falling, Pixels.Zero);
+                ShowColours([]);
                 Sound(CeilingSound);
                 break;
 
@@ -180,44 +229,84 @@ public partial class Dachora : Creature
                 _speed += Pixels.FromNumber(Gravity);
                 if (_speed >= FastestFall)
                     _speed = FastestFall;
-                // Landing, it runs on with the glow cycle the ceiling cleared, so that run asks for no speed sound.
                 if (MoveDownBy(_speed))
-                    BeginRun(_glowCycle);
+                    BeginRun(afterStop: true);
                 break;
 
             default:
                 throw new InvalidOperationException($"The Dachora has no step {_doing}.");
         }
+
+        StepEchoes();
     }
 
-    /// <summary>Starts a run from rest, its glow cycle at <paramref name="glowCycle"/>.</summary>
-    private void BeginRun(int glowCycle)
+    /// <summary>
+    /// Leaves an echo where it stands, before it moves, once every so many updates as it shoots up: in the first
+    /// place of its trail whose echo is gone. With none gone, it leaves none.
+    /// </summary>
+    private void LeaveEcho()
     {
-        (_doing, _speed, _glowCycle) = (Doing.Running, Pixels.Zero, glowCycle);
+        if (_echoWait > 0)
+        {
+            _echoWait--;
+            return;
+        }
+
+        _echoWait = EchoSpacing - 1;
+        int place = Array.IndexOf(_echoLives, 0);
+        if (place < 0)
+            return;
+        (_echoPlaces[place], _echoLives[place]) = (Position, EchoUpdates);
+    }
+
+    /// <summary>
+    /// One update of its echoes: each counts down its life, and while it lasts shows on the updates of one parity of
+    /// the short count, the first place of the trail on odd ones, the next on even ones, and so on by turns; and all
+    /// of them step on through the timeline they play.
+    /// </summary>
+    private void StepEchoes()
+    {
+        bool odd = Room.Session.Clock.ShortUpdates % 2 == 1;
+        _echoAnimation?.Step();
+        for (int place = 0; place < _echoes.Length; place++)
+        {
+            ActorVisual echo = _echoes[place];
+            if (_echoLives[place] == 0)
+            {
+                echo.SetShown(false);
+                continue;
+            }
+
+            _echoLives[place]--;
+            echo.SetShown(odd == (place % 2 == 0));
+            echo.Position = new Vector2(_echoPlaces[place].X.Whole - Position.X.Whole, _echoPlaces[place].Y.Whole - Position.Y.Whole);
+            if (_echoAnimation is { } animation)
+                echo.Show(animation.Shown);
+        }
+    }
+
+    /// <summary>Starts a run from rest: after a wall or the ceiling stopped it, or not.</summary>
+    private void BeginRun(bool afterStop)
+    {
+        (_doing, _speed, _glowing, _runAfterStop) = (Doing.Running, Pixels.Zero, 0, afterStop);
         Play($"running_{Side}", restart: true);
-        Tint(Colors.White);
+        ShowColours([]);
     }
 
     /// <summary>One update of its run: it speeds up, follows the ground, and turns or shoots up where its run ends.</summary>
     private void Run()
     {
-        if (_speed >= TopSpeed)
+        // At full speed a run from its blink or its turn is heard and glows the colours of speed, as Samus does,
+        // brighter and brighter; a run after a wall or the ceiling stopped it is silent and shows no glow.
+        if (_speed >= TopSpeed && !_runAfterStop)
         {
-            // At full speed it glows, as Samus does. The speed sound is asked for on the update that finds the glow
-            // cycle where a run starts it; a run that began with the cycle cleared never finds it there.
-            if (_glowCycle == RunStartGlow)
+            int update = ++_glowing;
+            if (update == 1)
                 Sound(SpeedSound);
-            _glowCycle = (_glowCycle - 1) & 0xFFFF;
-            if (_glowCycle % GlowUpdatesPerFrame == 0)
-            {
-                ShowGlow(shining: false, _glowCycle / GlowUpdatesPerFrame);
-                _glowCycle = (_glowCycle + SpeedGlowStep) & 0xFFFF;
-                if (unchecked((short)(_glowCycle - SpeedGlowEnd)) >= 0)
-                    _glowCycle = SpeedGlowRestart;
-            }
+            ShowColours(_speedGlow[Math.Min((update - 1) / SpeedGlowFrameUpdates, _speedGlow.Length - 1)]);
         }
 
-        MoveDownBy(Pixels.FromWhole(1), SlopeTreatment.Climb);
+        MoveDownBy(Pixels.FromWhole(1), OverGround);
         if (_speed < TopSpeed)
         {
             _speed += Acceleration;
@@ -228,22 +317,21 @@ public partial class Dachora : Creature
         }
 
         bool right = Facing == Facing.Right;
-        bool hitWall = MoveAcrossBy(right ? _speed : -_speed, SlopeTreatment.Climb);
+        bool hitWall = MoveAcrossBy(right ? _speed : -_speed, OverGround);
         if (right)
         {
             if (hitWall)
             {
-                // Turned back by a wall, it runs with the glow cycle cleared.
                 Sound(SpeedStopSound);
                 Facing = Facing.Left;
-                BeginRun(0);
+                BeginRun(afterStop: true);
                 return;
             }
 
             if (Position.X.Whole < ShootsUpAt)
                 return;
             Play($"charge_{Side}", restart: true);
-            (_doing, _timer, _speed, _glowCycle) = (Doing.Charging, 60, Pixels.Zero, 0);
+            (_doing, _timer, _speed, _glowing) = (Doing.Charging, 60, Pixels.Zero, 0);
             Position += PixelOffset.FromWhole(0, 8);
             Sound(ChargeSound);
             return;
@@ -252,30 +340,16 @@ public partial class Dachora : Creature
         if (!hitWall && Position.X.Whole >= TurnsBackAt)
             return;
         Facing = Facing.Right;
-        BeginRun(RunStartGlow);
+        BeginRun(afterStop: false);
     }
 
-    /// <summary>Shows the shine glow's next frame and steps its cycle on, each update it gathers itself and flies.</summary>
-    private void StepShineGlow()
-    {
-        ShowGlow(shining: true, _glowCycle / GlowUpdatesPerFrame);
-        _glowCycle = (_glowCycle + ShineGlowStep) & 0xFFFF;
-        if (unchecked((short)(_glowCycle - ShineGlowEnd)) >= 0)
-            _glowCycle = 0;
-    }
+    /// <summary>Shows the shine glow's next frame, each update it gathers itself and flies: its frames over and over.</summary>
+    private void StepShineGlow() => ShowColours(_shineGlow[_glowing++ % _shineGlow.Length]);
 
-    /// <summary>It glows: the blue of speed while it runs, the gold of the shinespark while it gathers and flies.</summary>
-    private void ShowGlow(bool shining, int frame)
-    {
-        if (frame >= GlowFrames)
-            throw new InvalidOperationException($"The Dachora's glow has no frame {frame}.");
-        float pulse = 1f + 0.15f * frame;
-        Tint(shining ? new Color(pulse * 1.2f, pulse * 1.2f, pulse * 0.8f) : new Color(pulse * 0.9f, pulse, pulse * 1.3f));
-    }
-
-    private void Tint(Color colour)
+    /// <summary>Shows its pictures with the colours given changed; none shows them in their own colours. Its echoes keep their own.</summary>
+    private void ShowColours(IReadOnlyList<ColourSwap> swaps)
     {
         foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
-            visual.Tint(colour);
+            visual.Recolour(nameof(Dachora), swaps);
     }
 }

@@ -38,7 +38,6 @@ position = Vector2(96, 0)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/crateria/forgotten_highway_elbow.tscn"
 LeadsToExit = "ToForgottenHighwayElevator"
-Style = 1
 ArrivalOffset = Vector2i(32, 40)
 Travel = 3
 ToScreen = Vector2i(0, 0)
@@ -50,7 +49,6 @@ position = Vector2(112, 240)
 Size = Vector2i(32, 16)
 LeadsToRoom = "res://game/rooms/maridia/maridia_elevator.tscn"
 LeadsToExit = "ToForgottenHighwayElevator"
-Style = 1
 ArrivalOffset = Vector2i(16, -24)
 Travel = 2
 ToScreen = Vector2i(0, 0)
@@ -66,6 +64,7 @@ RestsOn = Rect2i(112, 192, 32, 16)
 [node name="BlueCap" parent="." instance=ExtResource("6")]
 position = Vector2(96, 32)
 DataFile = "objects/door_cap_blue_down.json"
+ClosesBehindEntry = "ToForgottenHighwayElbow"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("7")
@@ -77,7 +76,7 @@ script = ExtResource("8")
 position = Vector2(128, 208)
 Size = Vector2i(16, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Backdrop" type="Node2D" parent="."]

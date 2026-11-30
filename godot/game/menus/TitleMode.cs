@@ -20,10 +20,9 @@ namespace Game.Menus;
 /// Its data names its "music" at rest, asked for when the opening is cut short; its "backdrop" colour; its "floor",
 /// the picture behind the title, with how much of it there is to each pixel of the screen at rest ("floor_per_pixel"), the point of it that stays put
 /// ("floor_centre") and how far it is moved at rest ("floor_scroll"); the "baby" on the floor (where, and its
-/// "timeline"); its "pictures" at rest, each with where its corner goes; the copyright in the colours it is shown in at
-/// rest once the opening has been cut short or a demo has come back ("restored_copyright", with where its corner
-/// goes), the copyright at a rest come to by itself keeping the last look of its fade; how many updates it is left alone before it
-/// shows a demo ("demo_after_updates"); its "demo_sets", each a list of the files of its demos; and its "opening":
+/// "timeline"); how many updates it is left alone before it
+/// shows a demo ("demo_after_updates"); its "demo_sets", each a list of the files of its demos, and the
+/// "completed_demo_sets" that follow them once the game has been completed; and its "opening":
 /// its "music"; how long each letter of a card but the last shows before the next is typed ("letter_updates") and
 /// how far the letters typed move as each further one is ("letter_scroll"); its "steps" in turn, each a "card" (the
 /// updates before its first letter, "opening_updates"; how long its last shows, "hold_updates"; and its "letters",
@@ -31,10 +30,11 @@ namespace Game.Menus;
 /// floor there is to a pixel, "floor_per_pixel"; where it starts, "x" and "y"; how far it moves each update,
 /// "move_x" and "move_y"; and when it "ends": "x_below" or "y_at_least" the number "at") or a "zoom" (the same
 /// start, and how much more of the floor there is to a pixel, "grows_by", on every so many updates, "every", until
-/// the floor is its own size); the "logo" and the "copyright" as they fade in (each a place and a "timeline", whose
+/// the floor is its own size); the "logo" and the "copyright" as they fade in (each a place, a "picture" and a "fade", steps of colours whose
 /// first look shows on the update each first shows) and
 /// how long each is given ("logo_hold", "copyright_hold"); and how long the fades take when the opening is cut
-/// short ("skip_fade_updates") and when the title is left ("leave_fade_updates").
+/// short ("skip_fade_updates") and when the title is left ("leave_fade_updates"), and the levels of brightness the
+/// latter goes through ("leave_fade_levels").
 /// </remarks>
 public partial class TitleMode : GameMode
 {
@@ -102,8 +102,10 @@ public partial class TitleMode : GameMode
     private Node2D? _card;
     private CinematicSprite? _logo;
     private CinematicSprite? _copyright;
-    private Node2D? _resting;
-    private Sprite2D? _restoredCopyright;
+
+    /// <summary>The steps of colours the title and the copyright come up by, each shown on its one picture.</summary>
+    private ColourSteps? _logoFade;
+    private ColourSteps? _copyrightFade;
     private ScreenFade? _fade;
     private Doing _doing;
     private bool _skipping;
@@ -135,34 +137,15 @@ public partial class TitleMode : GameMode
         _card = new Node2D { Name = "Card" };
         layer.AddChild(_card);
         DataNode opening = _data.Get("opening");
-        _logo = Fading("Logo", opening.Get("logo"));
+        (_logo, _logoFade) = Fading("Logo", opening.Get("logo"));
         layer.AddChild(_logo);
-        _copyright = Fading("Copyright", opening.Get("copyright"));
+        (_copyright, _copyrightFade) = Fading("Copyright", opening.Get("copyright"));
         layer.AddChild(_copyright);
-        _resting = new Node2D { Name = "Resting", Visible = false };
-        layer.AddChild(_resting);
-        foreach (DataNode picture in _data.List("pictures"))
-        {
-            _resting.AddChild(new Sprite2D
-            {
-                Texture = Session.Content.LoadTexture(picture.Text("picture")), Centered = false, Position = Place(picture),
-                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-            });
-        }
-
-        DataNode restored = _data.Get("restored_copyright");
-        _restoredCopyright = new Sprite2D
-        {
-            Name = "RestoredCopyright", Texture = Session.Content.LoadTexture(restored.Text("picture")), Centered = false, Position = Place(restored),
-            TextureFilter = CanvasItem.TextureFilterEnum.Nearest, Visible = false,
-        };
-        layer.AddChild(_restoredCopyright);
-
         _fade = new ScreenFade { Name = "Fade", Layer = 20 };
         AddChild(_fade);
         if (_beginning == Beginning.AtRest)
         {
-            Rest(restoredCopyright: true);
+            Rest(rebuilt: true);
             _fade.FadeIn(opening.Int("skip_fade_updates"));
             return;
         }
@@ -184,14 +167,18 @@ public partial class TitleMode : GameMode
         {
             // The cartridge's start, as the game starts or starts again, is an update by itself: it starts the random
             // numbers over from its power-on number and draws one, puts its queues of sounds and music back as at
-            // power-on, puts its demos back to the first of the first set and asks for the opening's music. The
-            // opening plays from the update after.
+            // power-on, forgets the explored maps it keeps, puts its demos back to the first of the first set and asks
+            // for the opening's music. The opening plays from the update after. It is also the one thing that takes
+            // from the view the parts of a pixel the last game left it: every game, demo and continued game after it
+            // starts from what the one before left.
             _starting = false;
+            Session.Camera.Place(0, 0);
             Session.Random.Restart(Compatibility.CartridgeRandom.PowerOn);
             Session.Clock.Restart();
             Session.Random.Next();
             Compatibility.CartridgeSounds.Of(Session).Reset();
-            Session.Service<DemoSchedule>().StartOver();
+            Compatibility.KeptExploredMaps.Of(Session).ClearAll();
+            Session.Service<DemoSchedule>().StartOver(Session.Saves);
             AskForMusic(opening);
             return this;
         }
@@ -213,27 +200,26 @@ public partial class TitleMode : GameMode
                 StepZoom(opening);
                 break;
             case Doing.Logo:
-                (_logo ?? throw NotShown()).Step();
+                (_logoFade ?? throw NotShown()).Step();
                 if (--_hold <= 0)
                 {
                     // The copyright shows its first look on the update its hold begins.
                     _doing = Doing.Copyright;
                     _hold = opening.Int("copyright_hold");
-                    CinematicSprite copyright = _copyright ?? throw NotShown();
-                    copyright.Visible = true;
-                    copyright.Step();
+                    (_copyright ?? throw NotShown()).Visible = true;
+                    (_copyrightFade ?? throw NotShown()).Step();
                 }
 
                 break;
             case Doing.Copyright:
-                (_logo ?? throw NotShown()).Step();
-                (_copyright ?? throw NotShown()).Step();
+                (_logoFade ?? throw NotShown()).Step();
+                (_copyrightFade ?? throw NotShown()).Step();
                 if (--_hold <= 0)
-                    Rest(restoredCopyright: false);
+                    Rest(rebuilt: false);
                 break;
             case Doing.Rebuilding:
                 // The old game rebuilds the title at rest on the update after the skip's fade reaches black.
-                Rest(restoredCopyright: true);
+                Rest(rebuilt: true);
                 fade.FadeIn(opening.Int("skip_fade_updates"));
                 return this;
             case Doing.Resting:
@@ -244,13 +230,15 @@ public partial class TitleMode : GameMode
                 }
 
                 // Being left alone long enough wins over a press on the same update.
-                IReadOnlyList<DataNode> sets = data.List("demo_sets");
-                if (sets.Count > 0 && ++_idle >= data.Int("demo_after_updates"))
+                if (DemoSets(data).Count > 0 && ++_idle >= data.Int("demo_after_updates"))
                     (_doing, pressed) = (Doing.ToDemo, false);
                 else if (pressed)
                     _doing = Doing.ToSavedGames;
                 else
                     return this;
+
+                // Leaving, the screen darkens a level every so many updates, the first on the last of them.
+                fade.Levels = opening.Int("leave_fade_levels");
                 fade.FadeOut(opening.Int("leave_fade_updates"));
                 return this;
             case Doing.ToSavedGames:
@@ -260,8 +248,7 @@ public partial class TitleMode : GameMode
                 fade.Step();
                 if (!fade.IsDone)
                     return this;
-                string demo = Session.Service<DemoSchedule>().FromTitle(
-                    [.. data.List("demo_sets").Select(set => (IReadOnlyList<string>)[.. set.Items().Select(file => file.AsText())])]);
+                string demo = Session.Service<DemoSchedule>().FromTitle(DemoSets(data));
                 Session.BeginAgain();
                 return AttractDemoMode.Of(Session.Content, demo);
             default:
@@ -312,9 +299,8 @@ public partial class TitleMode : GameMode
             // The title shows its first look on the update the drawing back ends.
             _doing = Doing.Logo;
             _hold = opening.Int("logo_hold");
-            CinematicSprite logo = _logo ?? throw NotShown();
-            logo.Visible = true;
-            logo.Step();
+            (_logo ?? throw NotShown()).Visible = true;
+            (_logoFade ?? throw NotShown()).Step();
             return;
         }
 
@@ -415,11 +401,11 @@ public partial class TitleMode : GameMode
     }
 
     /// <summary>
-    /// Puts the title at its rest: the floor at its own size, and the title and the copyright over it. The
-    /// old game rebuilds the title after a skip, or as a demo comes back, with the copyright's colours restored; come
-    /// to rest by itself, the copyright keeps the last look of its fade, which lies over the restored colours.
+    /// Puts the title at its rest: the floor at its own size, and the title and the copyright over it. Come to rest
+    /// by itself, the copyright keeps the look its fade had reached; rebuilt after a skip, or as a demo comes back, it
+    /// shows its fade's last look at once.
     /// </summary>
-    private void Rest(bool restoredCopyright)
+    private void Rest(bool rebuilt)
     {
         DataNode data = Data();
         _doing = Doing.Resting;
@@ -428,10 +414,14 @@ public partial class TitleMode : GameMode
         TurningFloor floor = _floor ?? throw NotShown();
         floor.Visible = true;
         floor.Turn(0, data.Get("floor_per_pixel").AsPixels().ToDisplay(), Place(data.Get("floor_centre")), Place(data.Get("floor_scroll")));
-        (_logo ?? throw NotShown()).Visible = false;
-        (_copyright ?? throw NotShown()).Visible = !restoredCopyright;
-        (_resting ?? throw NotShown()).Visible = true;
-        (_restoredCopyright ?? throw NotShown()).Visible = restoredCopyright;
+        // The title rests in the colours its fade ends on.
+        CinematicSprite logo = _logo ?? throw NotShown();
+        logo.Visible = true;
+        ShowFaded(logo, _logoFade, "logo");
+        CinematicSprite copyright = _copyright ?? throw NotShown();
+        copyright.Visible = true;
+        if (rebuilt)
+            ShowFaded(copyright, _copyrightFade, "copyright");
     }
 
     /// <summary>Takes the letters of a card away.</summary>
@@ -445,14 +435,33 @@ public partial class TitleMode : GameMode
         }
     }
 
-    /// <summary>A picture that fades in where the data puts it, unseen until its turn.</summary>
-    private CinematicSprite Fading(string name, DataNode placed)
+    /// <summary>
+    /// Shows one of the two in the colours its fade ends on, at once: the fade is stopped and its last step's colours
+    /// are shown under the fade's own name, so that they stand in its place.
+    /// </summary>
+    private void ShowFaded(CinematicSprite sprite, ColourSteps? fade, string named)
     {
-        CinematicSprite sprite = CinematicSprite.Of(
-            Session.Content, FrameTimeline.Read(placed.Get("timeline")), PixelPosition.FromWhole(placed.Int("x"), placed.Int("y")));
+        (fade ?? throw NotShown()).Stop();
+        ColourChange.Read(Data().Get("opening").Get(named).Get("fade").List("steps")[^1].Get("colours")).ShowOn(sprite, FadeName(sprite));
+    }
+
+    /// <summary>The name a sprite's colours are changed under, by its fade and by the rest.</summary>
+    private static string FadeName(CinematicSprite sprite) => sprite.Name + "Fade";
+
+    /// <summary>
+    /// A picture that fades in where the data puts it, unseen until its turn, with the steps of colours it comes up
+    /// by: one picture, whose colours the steps change.
+    /// </summary>
+    private (CinematicSprite Sprite, ColourSteps Fade) Fading(string name, DataNode placed)
+    {
+        var shown = new FrameTimeline([new TimelineStep(placed.Text("picture"), 1, [])], 0);
+        CinematicSprite sprite = CinematicSprite.Of(Session.Content, shown, PixelPosition.FromWhole(placed.Int("x"), placed.Int("y")));
         sprite.Name = name;
         sprite.Visible = false;
-        return sprite;
+        sprite.Step();
+        var fade = new ColourSteps(placed.Get("fade"), FadeName(sprite));
+        fade.ShowOn(sprite);
+        return (sprite, fade);
     }
 
     private static Vector2 Place(DataNode at) => new(at.Int("x"), at.Int("y"));
@@ -460,4 +469,16 @@ public partial class TitleMode : GameMode
     private DataNode Data() => _data ?? throw NotShown();
 
     private static InvalidOperationException NotShown() => new("The title has not been shown.");
+
+    /// <summary>
+    /// The sets of demos the title goes through now, each the files of its demos: its own, and after them those of a
+    /// completed game where the schedule has them shown.
+    /// </summary>
+    private IReadOnlyList<IReadOnlyList<string>> DemoSets(DataNode data)
+    {
+        IEnumerable<DataNode> sets = data.List("demo_sets");
+        if (Session.Service<DemoSchedule>().ShowsCompletionSets)
+            sets = sets.Concat(data.List("completed_demo_sets"));
+        return [.. sets.Select(set => (IReadOnlyList<string>)[.. set.Items().Select(file => file.AsText())])];
+    }
 }

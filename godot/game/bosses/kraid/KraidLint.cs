@@ -14,7 +14,8 @@ namespace Game.Enemies;
 /// is a platform Samus can ride; its point knocks her back and hurts her, once for each time it comes out. A touch
 /// of Kraid's arm sets the lowest one off at once.
 /// </summary>
-/// <remarks>It plays "budding" until Kraid has grown and "grown" after.</remarks>
+/// <remarks>It plays "budding" until Kraid has grown and "grown" after. As it gathers it shows, every other update,
+/// the colours of its hurt flash ("hurt_colours") in place of Kraid's.</remarks>
 public partial class KraidLint : Enemy
 {
     /// <summary>How far below Kraid's place it sits, in pixels; above, when less than nothing.</summary>
@@ -84,11 +85,31 @@ public partial class KraidLint : Enemy
     private bool _begun;
     private bool _hiddenForGrowth;
 
-    /// <summary>The colours of Kraid's parts last shown on it.</summary>
-    private ColourChange? _colours;
+    /// <summary>The colours of Kraid's parts, as Kraid last gave them.</summary>
+    private ColourChange? _kraidColours;
+
+    /// <summary>The colours last shown on it.</summary>
+    private ColourChange? _coloursShown;
+
+    /// <summary>The colours of its hurt flash, which it shows as it gathers.</summary>
+    private ColourChange _flashColours = ColourChange.None;
+
+    /// <summary>Whether it shows its flash's colours this update, in place of Kraid's.</summary>
+    private bool _flashing;
+
+    /// <summary>
+    /// A shot lands on it until it has struck Samus or flown past where it can hurt, and is a dud there: it is harmed
+    /// by none, and stands between her shots and Kraid. Out of sight as Kraid grows it is still met, as the
+    /// cartridge's hidden spike still heeds Samus; harmless, it is met by nothing until it comes out again.
+    /// </summary>
+    public override bool IsHitBy(HitSide side) => !_harmless && base.IsHitBy(side);
 
     /// <inheritdoc/>
-    public override bool IsHitBy(HitSide side) => false;
+    public override void ReadValues(DataNode data)
+    {
+        base.ReadValues(data);
+        _flashColours = ColourChange.Read(data.Get("hurt_colours"));
+    }
 
     /// <inheritdoc/>
     protected override void OnEnterRoom()
@@ -104,16 +125,32 @@ public partial class KraidLint : Enemy
     }
 
     /// <summary>
-    /// Shows it in the colours of Kraid's parts at once, in place of those it showed before. A change is worked out for
-    /// it by the picture it shows, so while it shows none it is shown none.
+    /// Shows it in the colours of Kraid's parts at once, in place of those it showed before, unless it shows its
+    /// flash's this update. A change is worked out for it by the picture it shows, so while it shows none it is shown
+    /// none.
     /// </summary>
     public void ShowColours(ColourChange colours)
     {
         ArgumentNullException.ThrowIfNull(colours);
-        if (Visual is not { } visual || visual.Picture.Length == 0 || ReferenceEquals(_colours, colours))
+        _kraidColours = colours;
+        ShowColours();
+    }
+
+    /// <summary>Shows it in its flash's colours or in Kraid's, whichever it shows this update.</summary>
+    private void ShowColours()
+    {
+        ColourChange? colours = _flashing ? _flashColours : _kraidColours;
+        if (colours is null || Visual is not { } visual || visual.Picture.Length == 0 || ReferenceEquals(_coloursShown, colours))
             return;
         colours.ShowOn(visual, nameof(Kraid));
-        _colours = colours;
+        _coloursShown = colours;
+    }
+
+    /// <summary>Has it show its flash's colours, or Kraid's again.</summary>
+    private void SetFlashing(bool flashing)
+    {
+        _flashing = flashing;
+        ShowColours();
     }
 
     /// <inheritdoc/>
@@ -125,6 +162,11 @@ public partial class KraidLint : Enemy
                 ?? throw new InvalidOperationException($"The spike \"{Name}\" is in a room with no Kraid.");
             if (FiresWhenArmTouched)
                 _kraid.ArmTouched += () => _phase = Phase.Fire;
+
+            // Until Kraid has grown, his budding spikes lie behind every tile of the room, and so behind his body, which
+            // lies just behind the tiles: at the depth of a room's backdrop, of which his room has none.
+            if (!_kraid.HasGrown)
+                (ZAsRelative, ZIndex) = (false, RoomDepth.Backdrop);
         }
 
         Kraid kraid = _kraid;
@@ -150,6 +192,9 @@ public partial class KraidLint : Enemy
         if (kraid.HasGrown && !_begun)
         {
             _begun = true;
+
+            // Grown, they stand among the room's things, behind his grown body, and come out from behind his belly.
+            RoomDepth.Stand(this, Standing.Behind);
             Play("grown");
             (_phase, _wait, _travel) = (Phase.Align, InitialDelay, 0);
         }
@@ -177,17 +222,22 @@ public partial class KraidLint : Enemy
                 break;
 
             case Phase.Charge:
-                Visual?.Tint(_wait % 2 == 1 ? Colors.White : new Color(2f, 2f, 2f));
+                // On the updates with an even count left it shows the flash's colours, and Kraid's on the others.
+                SetFlashing(_wait % 2 == 0);
                 SetX(emerged);
                 if (--_wait > 0)
                     break;
-                Visual?.Tint(Colors.White);
                 _phase = Phase.Fire;
                 Sound(FireSound);
                 break;
 
             case Phase.Fire:
-                MoveCarrying(new PixelOffset(-Pixels.FromNumber(FireSpeed), Pixels.Zero));
+                // It flies on through whatever is there and pushes no one ahead of it, as the cartridge's does not:
+                // only Samus standing on it once it has moved goes with it, by its own way, as far as terrain lets her.
+                var flown = new PixelOffset(-Pixels.FromNumber(FireSpeed), Pixels.Zero);
+                Position += flown;
+                if (IsRiddenByPlayer(Riding.FeetAbove))
+                    ShiftPlayer(flown);
                 if (Position.X.Whole < HarmlessX)
                     _harmless = true;
                 if (Position.X.Whole >= ReturnX)

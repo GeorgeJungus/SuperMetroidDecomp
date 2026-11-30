@@ -21,6 +21,13 @@ public partial class CeresShaft : RoomSequence
     [Export]
     public Vector2I Centre { get; set; } = new(128, 1008);
 
+    /// <summary>
+    /// The room's vents of steam, which are shown tilted with Samus. The cartridge tilts nothing else that stands in
+    /// the shaft: its doors are drawn where they stand.
+    /// </summary>
+    [Export]
+    public Godot.Collections.Array<NodePath> Steam { get; set; } = [];
+
     /// <summary>The room play goes on in once she has left, by its scene.</summary>
     [Export(PropertyHint.File)]
     public string LandingRoom { get; set; } = "";
@@ -50,16 +57,36 @@ public partial class CeresShaft : RoomSequence
     private bool _backward;
     private bool _taken;
 
+    /// <summary>
+    /// Leaves the step of the shaft set up level for the hall's falling pieces to count from. The cartridge sets the
+    /// shaft's turn up, level, whenever its room is entered, Samus's arrival on the station among the times: the
+    /// shaft turns only once the station is coming apart, so the hall's first pieces of all count from the step left
+    /// as she arrived.
+    /// </summary>
+    internal static void LeaveLevelStep(Engine.Core.GameSession session) => session.Service<CeresDebrisCount>().LeftByShaft(FullTilt, swingingBack: false);
+
     /// <inheritdoc/>
     protected override bool Play(Room room, int elapsed)
     {
+        // The shaft leaves each step of its turn for the hall's falling pieces to count from: its level start as its
+        // turn is set up, which is whenever its room is (LeaveLevelStep), and every step after as it is reached.
+        CeresDebrisCount count = room.Session.Service<CeresDebrisCount>();
         if (elapsed == 0)
+        {
             (_hold, _tilt, _backward, _taken) = (LevelUpdates, 0, false, false);
+            LeaveLevelStep(room.Session);
+        }
+
         if (!room.Session.Progress.Has(StoryEvents.CeresElevatorDoorDestroyed))
             return false;
 
+        // The elevator takes her only on an update that is play's own, as the cartridge's does only while the game is
+        // still in its main play: not on the update the countdown runs out, which the time up takes, nor beneath the
+        // time up's white-out. Once play is its own again it takes her, the countdown at nothing or not.
         Player samus = room.Player;
-        if (!_taken && IsOnElevator(samus))
+        Escape escape = room.Session.Service<Escape>();
+        bool playIsItsOwn = !escape.WantsToTakeOver && room.Session.Mode is not TimeUpMode;
+        if (!_taken && playIsItsOwn && IsOnElevator(samus))
         {
             // The elevator has her: she stands still, and her departure begins after this update. The shaft goes on
             // tilting beneath it.
@@ -68,7 +95,6 @@ public partial class CeresShaft : RoomSequence
             _taken = true;
 
             // The countdown stands still while the elevator has her, and still shows.
-            Escape escape = room.Session.Service<Escape>();
             escape.ShowsWhileHeld = true;
             escape.Depart(LandingRoom, LandingEntry);
         }
@@ -81,10 +107,14 @@ public partial class CeresShaft : RoomSequence
 
         _hold = HoldUpdates[Math.Abs(_tilt)] - 1;
         double radians = _tilt / 256.0;
-        room.ShownTurn = new RoomTurn(radians, PixelPosition.FromWhole(Centre.X, Centre.Y));
         (GetNode(Floor) as TurningFloor
             ?? throw new InvalidOperationException($"The shaft \"{Name}\" is to tilt \"{Floor}\", but that is no turning floor."))
             .Turn(radians, 1, Centre, Vector2.Zero);
+
+        // Samus and the steam are shown at the floor's own turn.
+        RoomObject[] steam = [.. Steam.Select(path => GetNode(path) as RoomObject
+            ?? throw new InvalidOperationException($"The shaft \"{Name}\" is to tilt \"{path}\", but that is no object of the room."))];
+        room.ShownTurn = new RoomTurn(radians, PixelPosition.FromWhole(Centre.X, Centre.Y), steam);
 
         // It swings to one end, jumps to the very end, and swings back the other way.
         if (_backward)
@@ -103,6 +133,7 @@ public partial class CeresShaft : RoomSequence
             _tilt++;
         }
 
+        count.LeftByShaft(_tilt + FullTilt, _backward);
         return false;
     }
 

@@ -15,6 +15,9 @@ public sealed class MoonwalkingState : PlayerState, ISamusLook
     /// <summary>The name of the move values she moonwalks by.</summary>
     public const string Moves = "moonwalking";
 
+    /// <summary>A knockback that goes on carrying her as she moonwalks carries her by the moonwalk's own move values.</summary>
+    public override string? MovesWhenThrown => Moves;
+
     /// <inheritdoc/>
     public string Look => "moonwalking";
 
@@ -27,11 +30,21 @@ public sealed class MoonwalkingState : PlayerState, ISamusLook
     /// <inheritdoc/>
     public override PlayerState? Asked(Player owner)
     {
-        owner.Aim = AimOf(owner, angleDownFirst: owner.Facing == Facing.Left);
-        if (owner.MayCrouch && owner.Input.WasPressed(GameAction.Down))
+        // A turn keeps the aim she moonwalked in before this update's input, as the cartridge's turn takes its pose from
+        // the moonwalk's; everything else takes the aim the input asks.
+        Aim walked = owner.Aim;
+
+        // A fresh press of down crouches her with her arm level, whatever angle is held, as the cartridge's moonwalk
+        // takes the plain crouch before it reads an aim.
+        if (owner.CanCrouch && owner.Input.WasPressed(GameAction.Down))
+        {
+            owner.Aim = Aim.Forward;
             return owner.Crouch();
+        }
+
+        owner.Aim = AimOf(owner, angleDownFirst: owner.Facing == Facing.Left);
         if (owner.JumpPressed)
-            return TurnWithJump();
+            return Turning(owner, walked, TurnWithJump());
         int backward = Backward(owner);
         if (owner.Input.IsHeld(GameAction.Attack) && owner.Intent == backward)
             return this;
@@ -39,8 +52,15 @@ public sealed class MoonwalkingState : PlayerState, ISamusLook
         // With the attack let go she turns to go the way she walked, with the jump if it is held; steering the way
         // she faces, she runs.
         if (owner.Intent == backward)
-            return owner.Input.IsHeld(GameAction.Jump) ? TurnWithJump() : new TurningState();
+            return Turning(owner, walked, owner.Input.IsHeld(GameAction.Jump) ? TurnWithJump() : new TurningState());
         return owner.Intent == 0 ? null : new RunningState();
+    }
+
+    /// <summary>The turn <paramref name="turn"/>, made in the aim she <paramref name="walked"/> in.</summary>
+    private static TurningState Turning(Player owner, Aim walked, TurningState turn)
+    {
+        owner.Aim = walked;
+        return turn;
     }
 
     /// <summary>
@@ -61,7 +81,10 @@ public sealed class MoonwalkingState : PlayerState, ISamusLook
     /// way she then faces, makes a real jump of while it lasts, and that otherwise runs out into a spin with no jump
     /// begun, as the cartridge's does. She is then adrift in the spin's smaller body, drawn down with no fastest fall.
     /// </summary>
-    private static TurningState TurnWithJump() => new(new SpinJumpingState(SpinJumpingState.Start.Adrift));
+    private TurningState TurnWithJump() => JumpTurn = new(new SpinJumpingState(SpinJumpingState.Start.Adrift));
+
+    /// <summary>The turn with the jump this moonwalk asked for, if it asked for one: a turn whose shots leave from heights of its own.</summary>
+    public TurningState? JumpTurn { get; private set; }
 
     /// <summary>With everything let go, she stands.</summary>
     public override PlayerState? Unasked(Player owner) => new StandingState();
@@ -80,4 +103,10 @@ public sealed class MoonwalkingState : PlayerState, ISamusLook
         owner.Facing = owner.Facing.Opposite();
         return new FallingState(offFloor: true);
     }
+
+    /// <summary>
+    /// Left and right held together are read as the way behind while the attack is held, so she walks on backwards,
+    /// and as the way ahead without it, which sets her running.
+    /// </summary>
+    public override int ReadsBothAcross(Player owner) => owner.Input.IsHeld(GameAction.Attack) ? -Forward(owner) : Forward(owner);
 }

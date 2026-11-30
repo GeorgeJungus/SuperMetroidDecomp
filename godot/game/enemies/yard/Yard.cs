@@ -4,6 +4,7 @@ using Engine.Collision;
 using Engine.Content;
 using Engine.Input;
 using Engine.Shared;
+using Engine.World;
 using Game.Data;
 using Godot;
 
@@ -81,10 +82,6 @@ public partial class Yard : Enemy
     [Export, DataValue("shot_launch_speed")]
     public int ShotLaunchSpeed { get; set; } = 1;
 
-    /// <summary>How hard the room must be shaking to shake it off what it clings to.</summary>
-    [Export, DataValue("falls_at_shake")]
-    public int FallsAtShake { get; set; } = 2;
-
     /// <summary>The sound of it being kicked or bouncing, by name.</summary>
     [Export, DataValue("bounce_sound")]
     public string BounceSound { get; set; } = "";
@@ -135,10 +132,30 @@ public partial class Yard : Enemy
 
     private Countdown _turnRest;
 
+    /// <summary>
+    /// The crawl it takes up at its next "crawl" cue: the surface and the way round of a way it was turned round
+    /// into and has begun by another's rule (<see cref="TurnRound"/>). Null when it crawls by its own.
+    /// </summary>
+    private (SurfaceCrawl.Clings Side, bool Clockwise)? _settlesAs;
+
+    /// <summary>
+    /// The way round its crawl last went, as a crawl's cue or a turn set it: what a turn as it lands turns from. Until
+    /// its first crawl it is counter-clockwise, up a wall to its left, as the cartridge's Yard's direction is before
+    /// its crawl first names one, wherever it was placed.
+    /// </summary>
+    private bool _crawledClockwise;
+
+    /// <summary>
+    /// The shake that shakes it off what it clings to, as its data gives it ("falls_with_shake": a super missile
+    /// striking a wall). Only that shake does, and only as it begins.
+    /// </summary>
+    private RoomShake? _fallsWith;
+
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
     {
         base.ReadValues(data);
+        _fallsWith = RoomShake.Read(data.Get("falls_with_shake"));
         // The speed down a kick gives it, which is upward and so below nought, by the whole pixels of the camera's last measure of Samus's movement across.
         _kicks.Clear();
         _kicks.AddRange(data.List("kick_speeds").Select(speed => speed.AsPixels()));
@@ -158,13 +175,28 @@ public partial class Yard : Enemy
     }
 
     /// <summary>The way it crawls: the surface it is on and the way along it.</summary>
-    private string Way => _crawl.Side switch
+    private string Way => WayOf(_crawl.Side, Clockwise);
+
+    /// <summary>The name of crawling on a surface one way round.</summary>
+    private static string WayOf(SurfaceCrawl.Clings side, bool clockwise) => side switch
     {
-        SurfaceCrawl.Clings.Below => Clockwise ? "floor_right" : "floor_left",
-        SurfaceCrawl.Clings.Above => Clockwise ? "ceiling_left" : "ceiling_right",
-        SurfaceCrawl.Clings.Left => Clockwise ? "left_wall_down" : "left_wall_up",
-        SurfaceCrawl.Clings.Right => Clockwise ? "right_wall_up" : "right_wall_down",
-        _ => throw new InvalidOperationException($"Undefined side {_crawl.Side}."),
+        SurfaceCrawl.Clings.Below => clockwise ? "floor_right" : "floor_left",
+        SurfaceCrawl.Clings.Above => clockwise ? "ceiling_left" : "ceiling_right",
+        SurfaceCrawl.Clings.Left => clockwise ? "left_wall_down" : "left_wall_up",
+        SurfaceCrawl.Clings.Right => clockwise ? "right_wall_up" : "right_wall_down",
+        _ => throw new InvalidOperationException($"Undefined side {side}."),
+    };
+
+    /// <summary>
+    /// The surface by whose rule a crawl it is turned round into begins, where that is not its own. The original's
+    /// table of ways gives two of them the other's: going up a wall on its left begins as going leftward under a
+    /// ceiling, and that as this.
+    /// </summary>
+    private static SurfaceCrawl.Clings? BegunAs(SurfaceCrawl.Clings side, bool clockwise) => (side, clockwise) switch
+    {
+        (SurfaceCrawl.Clings.Left, false) => SurfaceCrawl.Clings.Above,
+        (SurfaceCrawl.Clings.Above, true) => SurfaceCrawl.Clings.Left,
+        _ => null,
     };
 
     /// <summary>Whether a hit is a shot, which only knocks its shell into the air: bombs alone do it harm.</summary>
@@ -189,10 +221,18 @@ public partial class Yard : Enemy
         switch (parts[0])
         {
             case "crawl":
+                // A crawl begun by another's rule is its own from here.
+                if (_settlesAs is { } own)
+                {
+                    (Clockwise, _settlesAs) = (own.Clockwise, null);
+                    _crawl.Start(own.Side, own.Clockwise);
+                }
+
                 _doing = Doing.Crawling;
                 _hide = $"hide_{Way}";
                 _feelsAcross = _crawl.Side is SurfaceCrawl.Clings.Left or SurfaceCrawl.Clings.Right;
                 _faces = Clockwise ? Facing.Right : Facing.Left;
+                _crawledClockwise = Clockwise;
                 break;
             case "turn":
                 _doing = Doing.Still;
@@ -246,7 +286,7 @@ public partial class Yard : Enemy
     protected override void Behave()
     {
         Player samus = Room.Player;
-        if (_doing != Doing.Airborne && Room.ShakeStrength >= FallsAtShake)
+        if (_doing != Doing.Airborne && Room.HasJustBegunShaking(_fallsWith!))
             Drop();
         WatchSamus(samus);
         if (Solid is { } shell)
@@ -294,9 +334,13 @@ public partial class Yard : Enemy
 
         if (!report.ReachedEdge)
         {
-            _turnRest = _turnRest.Stepped();
+            // An update that sloped ground moved it on starts the rest over; any other is one update of it.
+            _turnRest = report.MovedBySlope ? Countdown.Of(TurnRestUpdates) : _turnRest.Stepped();
             return;
         }
+
+        // Round a corner it is on a surface of its own again, whatever rule brought it there.
+        _settlesAs = null;
 
         // Something in its way is an inside corner; its surface ending is an outside one.
         bool inside = report.HitWall || report.HitFloor || report.HitCeiling;
@@ -304,23 +348,29 @@ public partial class Yard : Enemy
         _turnRest = Countdown.Of(TurnRestUpdates);
     }
 
-    /// <summary>Whether what it clings to is still there, a little beyond a crawling step away.</summary>
+    /// <summary>
+    /// Whether what it clings to is still there, a little beyond a crawling step away: whether a move that far toward
+    /// it would end in solid ground. It does not move.
+    /// </summary>
     private bool StillClings()
     {
-        PixelPosition from = Position;
         Pixels reach = _crawl.Speed + Pixels.FromWhole(HidingProbeReach);
-        bool clings = _feelsAcross ? MoveAcrossBy(reach * _crawl.PressesAcross) : MoveDownBy(reach * _crawl.PressesDown);
-        Position = from;
-        return clings;
+        return _feelsAcross
+            ? Room.Mover.TryAcross(MovingBody(), reach * _crawl.PressesAcross, Feels, out _).Blocked
+            : Room.Mover.TryDown(MovingBody(), reach * _crawl.PressesDown, Feels, out _).Blocked;
     }
 
-    /// <summary>Shuts it in its shell while Samus is level with it, or below, and looking its way.</summary>
+    /// <summary>
+    /// Shuts it in its shell while Samus is level with it, or below, and looking its way: by the side her pose is on,
+    /// so that a moonwalk toward it, which looks away from it, is watching it, and one away from it is not.
+    /// </summary>
     private void WatchSamus(Player samus)
     {
         if (_mood is not (Mood.Calm or Mood.Hiding))
             return;
         bool level = Position.Y.Whole - samus.Position.Y.Whole >= -HidingReachAbove;
-        bool watched = Position.X.Whole < samus.Position.X.Whole ? samus.Facing == Facing.Left : samus.Facing == Facing.Right;
+        Facing faces = ((Samus)samus).PoseFacing;
+        bool watched = Position.X.Whole < samus.Position.X.Whole ? faces == Facing.Left : faces == Facing.Right;
         if (level && watched)
         {
             if (_mood == Mood.Hiding)
@@ -336,19 +386,37 @@ public partial class Yard : Enemy
         _mood = Mood.Calm;
     }
 
-    /// <summary>Turns it to crawl the other way round.</summary>
+    /// <summary>
+    /// Turns it to crawl the other way round. The picture showing stays out its time, and the new crawl's timeline
+    /// begins where the next picture would have. It faces and hides the new way at once. Until that timeline's first
+    /// cue, one turned into a way the original begins by another's rule (<see cref="BegunAs"/>) crawls by that rule:
+    /// on the other's surface and the way round it went before, which presses just as the way turned to does; so
+    /// it feels for a ceiling where its wall is, or for a wall where its ceiling is, and finding none turns as from
+    /// there.
+    /// </summary>
     private void TurnRound()
     {
         if (_mood == Mood.Hiding || _doing == Doing.Still)
             return;
-        Clockwise = !Clockwise;
+        (SurfaceCrawl.Clings side, bool was) = _settlesAs ?? (_crawl.Side, Clockwise);
+        bool clockwise = !was;
+        string way = WayOf(side, clockwise);
         _crawl.Speed = _speed;
-        _crawl.Start(_crawl.Side, Clockwise);
-        _faces = Clockwise ? Facing.Right : Facing.Left;
-        _hide = $"hide_{Way}";
+        _faces = clockwise ? Facing.Right : Facing.Left;
+        _crawledClockwise = clockwise;
+        _hide = $"hide_{way}";
         _doing = Doing.Crawling;
         _turnRest = Countdown.Of(TurnRestUpdates);
-        Play($"crawl_{Way}", restart: true);
+        PlayAfterStep($"crawl_{way}");
+        if (BegunAs(side, clockwise) is { } other)
+        {
+            (Clockwise, _settlesAs) = (was, (side, clockwise));
+            _crawl.Start(other, was);
+            return;
+        }
+
+        (Clockwise, _settlesAs) = (clockwise, null);
+        _crawl.Start(side, clockwise);
     }
 
     /// <summary>Lets it fall off what it clings to.</summary>
@@ -365,6 +433,7 @@ public partial class Yard : Enemy
     private void TakeOff()
     {
         _doing = Doing.Airborne;
+        _settlesAs = null;
         string side = _faces == Facing.Left ? "left" : "right";
         _landing = $"landed_{side}";
         _hide = _landing;
@@ -417,7 +486,7 @@ public partial class Yard : Enemy
     {
         if (_mood != Mood.Dropped)
         {
-            if (MoveAcrossBy(_flight.X))
+            if (Room.Mover.MoveAcross(MovingBody(), _flight.X, FliesAcross).Blocked)
             {
                 _flight = _flight.WithX(Reversed(_flight.X));
                 Sound(BounceSound);
@@ -428,7 +497,7 @@ public partial class Yard : Enemy
             }
         }
 
-        if (!MoveDownBy(_flight.Y))
+        if (!Room.Mover.MoveDown(MovingBody(), _flight.Y, Flies).Blocked)
         {
             _flight = _flight.WithY(Fallen(_flight.Y));
             return;
@@ -460,9 +529,15 @@ public partial class Yard : Enemy
         {
             _mood = Mood.Angry;
             _speed = Pixels.FromNumber(AggressiveCrawlSpeed);
+            // It turns to face her as the cartridge's does: by crawling the other way round from the crawl it last had
+            // (_crawledClockwise), and facing as that turned crawl does. So one that flew the other way from that
+            // crawl still faces the way it flew.
             int x = Position.X.Whole, samusX = Room.Player.Position.X.Whole;
             if (_faces == Facing.Right ? x >= samusX : x < samusX)
-                _faces = _faces.Opposite();
+            {
+                _crawledClockwise = !_crawledClockwise;
+                _faces = _crawledClockwise ? Facing.Right : Facing.Left;
+            }
             string side = _faces == Facing.Left ? "left" : "right";
             _landing = $"landed_{side}";
             _hide = _landing;
@@ -474,4 +549,23 @@ public partial class Yard : Enemy
         _doing = Doing.Still;
         Play(_landing, restart: true);
     }
+
+    /// <summary>
+    /// How its flight is tried, as the cartridge moves an enemy: only where each move would end, and sloped ground that
+    /// holds things up by their middle met under its middle alone.
+    /// </summary>
+    private static readonly MoveOptions Flies =
+        MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.ClimbUnderMiddle, RestsAgainstSlopes = true };
+
+    /// <summary>How its flight across is tried: as the rest of it, and such sloped ground is no part of it.</summary>
+    private static readonly MoveOptions FliesAcross = Flies with { Slopes = SlopeTreatment.IgnoreMiddleHeld };
+
+    /// <summary>
+    /// How it feels for what it clings to while hiding, as the cartridge does: only where the move would end, and only
+    /// solid ground found there, no slope.
+    /// </summary>
+    private static readonly MoveOptions Feels = MoveOptions.AmongBlocks with { Tries = WayTried.WhereItEnds, Slopes = SlopeTreatment.Ignore };
+
+    /// <summary>The collider it moves by.</summary>
+    private Collider MovingBody() => Body ?? throw new InvalidOperationException($"The Yard \"{Name}\" has no body collider.");
 }

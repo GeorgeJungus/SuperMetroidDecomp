@@ -49,7 +49,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/wrecked_ship/attic.tscn"
 LeadsToExit = "ToAssemblyLine"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(6, 0)
@@ -58,6 +57,7 @@ SamusStep = 0.78125
 [node name="BlueCap" parent="." instance=ExtResource("6")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToAttic"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("7")
@@ -116,21 +116,18 @@ PresentWhen = SubResource("r1")
 [node name="WorkRobot" parent="." instance=ExtResource("9")]
 position = Vector2(592, 128)
 Powered = true
-Pose = "no_power_neutral"
 AlwaysActive = true
 PresentWhen = SubResource("r1")
 
 [node name="WorkRobot2" parent="." instance=ExtResource("9")]
 position = Vector2(272, 128)
 Powered = true
-Pose = "no_power_neutral"
 AlwaysActive = true
 PresentWhen = SubResource("r1")
 
 [node name="WorkRobot3" parent="." instance=ExtResource("9")]
 position = Vector2(432, 128)
 Powered = true
-Pose = "no_power_neutral"
 AlwaysActive = true
 PresentWhen = SubResource("r1")
 

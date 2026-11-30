@@ -14,7 +14,8 @@ namespace Game;
 /// that it has not hit lately, and on the blocks along the border of its reach; so what stays inside a blast long
 /// enough is hit twice. An enemy is reached by its middle, as the cartridge's sweep of the enemies reaches it; a
 /// door or gate only as the border of the reach passes over it, as the cartridge's react to the blocks the blast
-/// bombs; anything else by the rectangle of the reach.
+/// bombs; anything else by the rectangle of the reach, but that what the enemies have launched is passed by: the few
+/// of those the cartridge's blast catches ask it themselves (<see cref="Catches"/>).
 /// </summary>
 /// <remarks>
 /// Its data gives how far the blast reaches across on each of its updates, one after another, from the update after
@@ -37,6 +38,9 @@ public partial class PowerBomb : Projectile, IHasValues, IOpeningStep, IClosingS
     [Export(PropertyHint.File)]
     public string DataFile { get; set; } = "";
 
+    /// <summary>A power bomb is not tried against the enemies' shots as her shots are.</summary>
+    protected override bool MeetsShots => false;
+
     /// <summary>How many updates the bomb lies there before its blast begins.</summary>
     [Export, DataValue("fuse_updates")]
     public int FuseUpdates { get; set; } = 60;
@@ -57,7 +61,10 @@ public partial class PowerBomb : Projectile, IHasValues, IOpeningStep, IClosingS
     [Export, DataValue("width_parts")]
     public int WidthParts { get; set; } = 4;
 
-    /// <summary>How many updates after the blast's hit has landed on something it can land on it again.</summary>
+    /// <summary>
+    /// How many updates after the blast's hit has landed on something that is not an enemy it can land on it again. An
+    /// enemy it is the enemy's own wait after the hit that keeps it off (<see cref="Enemy.IsSafeFromHits"/>).
+    /// </summary>
     [Export, DataValue("rehit_after")]
     public int RehitAfter { get; set; } = 48;
 
@@ -107,6 +114,20 @@ public partial class PowerBomb : Projectile, IHasValues, IOpeningStep, IClosingS
     /// is under way.
     /// </summary>
     public bool IsExploding => _blasting && !_awaiting && !_over;
+
+    /// <summary>
+    /// Whether the blast as it stands catches what lies at <paramref name="at"/>: nearer than its reach across, and
+    /// than its reach down, as the cartridge's test that the few enemy shots which ask make (<c>$86:8D5C</c>, Draygon's
+    /// goop among them). No blast under way catches nothing.
+    /// </summary>
+    public bool Catches(PixelPosition at)
+    {
+        if (!IsExploding || _blastUpdate == 0 || _reach <= 0)
+            return false;
+        int parts = Math.Max(1, WidthParts);
+        int down = (_reach * HeightParts + (parts - 1) / 2) / parts;
+        return Math.Abs(Position.X.Whole - at.X.Whole) < _reach && Math.Abs(Position.Y.Whole - at.Y.Whole) < down;
+    }
 
     /// <inheritdoc/>
     public void ReadValues(DataNode data)
@@ -236,10 +257,12 @@ public partial class PowerBomb : Projectile, IHasValues, IOpeningStep, IClosingS
 
         // The enemies are swept in the reverse of the order they take their turns in. One is reached when its middle
         // lies nearer than the reach both across and up and down, and from then on takes its turns however far from
-        // the view it is. A kill changes the reach across for the rest of this update's sweep.
+        // the view it is. A kill changes the reach across for the rest of this update's sweep. One still in its own
+        // wait after a hit is passed, as the cartridge's sweep passes an enemy whose invincibility runs: the blast's
+        // own hit leaves it that wait (a power bomb's reaction's unhittable updates).
         foreach (Enemy enemy in room.Enemies.Reverse().ToList())
         {
-            if (enemy.IsDead || lately.Contains(enemy) || !enemy.IsHitBy(hit.Side))
+            if (enemy.IsDead || enemy.IsSafeFromHits || !(enemy.IsHitBy(hit.Side) || enemy is Enemies.IReachedByBlast { IsReachedByBlast: true }))
                 continue;
             if (Math.Abs(Position.X.Whole - enemy.Position.X.Whole) >= across || Math.Abs(Position.Y.Whole - enemy.Position.Y.Whole) >= down)
                 continue;
@@ -249,15 +272,16 @@ public partial class PowerBomb : Projectile, IHasValues, IOpeningStep, IClosingS
             HitResult result = enemy.TakeHit(hit, hurtbox);
             if (result == HitResult.Ignored)
                 continue;
-            _reachedAt[enemy] = _blastUpdate;
             enemy.AlwaysActive = true;
             if (result == HitResult.Destroyed)
                 across = enemy.RespawnsWhenKilled ? ReachAfterRespawningKill : 0;
         }
 
-        // What is neither an enemy nor a door or gate is reached by the rectangle of the reach.
+        // What is neither an enemy nor a door or gate is reached by the rectangle of the reach. What the enemies
+        // have launched is passed by: the few of it that a blast catches ask it themselves (Catches).
         foreach ((IHittable target, HitResult result) in room.DeliverHit(
-            hit, blast, from: Launcher, skipping: lately, landsOn: target => target is not (Enemy or Engine.World.Objects.Barrier)))
+            hit, blast, from: Launcher, skipping: lately,
+            landsOn: target => target is not (Enemy or Engine.World.Objects.Barrier or Projectile { Side: HitSide.Enemies })))
         {
             if (result != HitResult.Ignored)
                 _reachedAt[target] = _blastUpdate;

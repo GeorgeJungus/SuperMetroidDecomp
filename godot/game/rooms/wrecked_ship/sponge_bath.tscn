@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://engine/world/Condition.cs" id="1"]
 [ext_resource type="Script" path="res://engine/world/RoomVersion.cs" id="2"]
@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://engine/world/Backdrop.cs" id="9"]
 [ext_resource type="PackedScene" path="res://game/enemies/bull/bull.tscn" id="10"]
 [ext_resource type="Script" path="res://engine/world/Liquid.cs" id="11"]
+[ext_resource type="Script" path="res://engine/world/BackdropWaveEffect.cs" id="12"]
 
 [sub_resource type="Resource" id="r1"]
 script = ExtResource("1")
@@ -51,7 +52,6 @@ position = Vector2(496, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/wrecked_ship/spiky_death.tscn"
 LeadsToExit = "ToSpongeBath"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -63,7 +63,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/wrecked_ship/wrecked_ship_main_shaft.tscn"
 LeadsToExit = "ToSpongeBath"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(4, 4)
@@ -72,10 +71,12 @@ SamusStep = 0.78125
 [node name="BlueCap" parent="." instance=ExtResource("6")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToWreckedShipMainShaft"
 
 [node name="BlueCap2" parent="." instance=ExtResource("6")]
 position = Vector2(480, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToSpikyDeath"
 
 [node name="Screen1x0" type="Node2D" parent="."]
 script = ExtResource("7")
@@ -110,4 +111,11 @@ TypeFile = "liquids/water.json"
 Drifts = true
 LowSurface = 168
 HighSurface = 168
+PresentWhen = SubResource("r1")
+
+[node name="BackdropWave" type="Node2D" parent="."]
+script = ExtResource("12")
+position = Vector2(0, 0)
+EffectName = "backdrop_wave"
+WaveFile = "effects/backdrop_wave_water.json"
 PresentWhen = SubResource("r1")

@@ -27,7 +27,7 @@ namespace Game.Objects;
 /// </remarks>
 public partial class Gunship : RoomObject, ITriggerTarget
 {
-    /// <summary>What is told "away" once it has left the planet.</summary>
+    /// <summary>What is told to "start" once it has left the planet: the departure that follows it.</summary>
     [Export]
     public Godot.Collections.Array<NodePath> ToldWhenAway { get; set; } = [];
 
@@ -112,7 +112,6 @@ public partial class Gunship : RoomObject, ITriggerTarget
         WaitForHatchToClose,
         RefillOrLeave,
         AskToSave,
-        AwaitAnswer,
         WaitForExitHatch,
         RaiseSamus,
         FinishExit,
@@ -146,7 +145,6 @@ public partial class Gunship : RoomObject, ITriggerTarget
     private int _brake;
     private int _rumble;
     private Pixels _escapeSpeed;
-    private bool? _answer;
     private TimelinePlayer? _pad;
     private readonly List<string> _dustEffects = [];
 
@@ -164,7 +162,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
     protected override void OnEnterRoom()
     {
         _restY = Position.Y.Whole;
-        (_phase, _bob, _bobWait, _hoverWait, _answer) = (Phase.Idle, 0, 1, 71, null);
+        (_phase, _bob, _bobWait, _hoverWait) = (Phase.Idle, 0, 1, 71);
         GetNodeOrNull<ActorVisual>("Top")?.Show(TopPicture);
         if (GetNodeOrNull<ActorVisual>("Bottom") is { } bottom)
         {
@@ -209,7 +207,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
             Bob();
         _pad?.Step();
         if (_pad is not null)
-            GetNodeOrNull<ActorVisual>("Pad")?.Show(_pad.Current);
+            GetNodeOrNull<ActorVisual>("Pad")?.Show(_pad.Shown);
 
         switch (_phase)
         {
@@ -297,25 +295,13 @@ public partial class Gunship : RoomObject, ITriggerTarget
                 break;
 
             case Phase.AskToSave:
-                _answer = null;
-                _phase = Phase.AwaitAnswer;
-                // The saving is heard and told of before the answer comes back: play stays stopped through both.
+                // The saving is heard and told of before the answer comes back: play stays stopped through both,
+                // and the answer is back before the ship's next turn.
                 if (SaveQuestion.Length > 0)
-                    Room.Session.RequestQuestion(SaveQuestion, answer => _answer = answer, SavedMessage.Length == 0 ? null
+                    Room.Session.RequestQuestion(SaveQuestion, Answered, SavedMessage.Length == 0 ? null
                         : new MessageAfterYes(SavingSound, SavingUpdates, SavedMessage, SavedMessageHoldUpdates, SavedMessageBeforeOpeningUpdates));
                 else
-                    _answer = false;
-                break;
-
-            case Phase.AwaitAnswer:
-                if (_answer is not { } yes)
-                    break;
-                if (yes)
-                    Room.Session.RequestSave(Room.SceneFilePath, Name);
-
-                // The pad opens to let her out without its sound.
-                OpenHatch(sounding: false);
-                _phase = Phase.WaitForExitHatch;
+                    Answered(yes: false);
                 break;
 
             case Phase.WaitForExitHatch:
@@ -350,8 +336,10 @@ public partial class Gunship : RoomObject, ITriggerTarget
                 PlaceAbout(samus);
                 if (++_rumble == 64)
                 {
+                    // Each cloud is one of the enemies' shots on the cartridge: it holds one of the room's places while
+                    // it plays, and is not made with none free.
                     for (int cloud = 0; cloud < DustAcross.Length; cloud++)
-                        Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(_dustEffects[cloud])), samus.Position + PixelOffset.FromWhole(DustAcross[cloud], 80)));
+                        Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(_dustEffects[cloud])), samus.Position + PixelOffset.FromWhole(DustAcross[cloud], 80), holdsPlace: true));
                 }
 
                 if (_rumble >= 128)
@@ -371,7 +359,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
                     break;
                 _phase = Phase.Away;
                 foreach (NodePath path in ToldWhenAway)
-                    (GetNode(path) as ITriggerTarget ?? throw new InvalidOperationException($"The gunship is to tell \"{path}\" that it is away, but that is nothing that can be told.")).Triggered("away");
+                    (GetNode(path) as ITriggerTarget ?? throw new InvalidOperationException($"The gunship is to tell \"{path}\" to start once it is away, but that is nothing that can be told.")).Triggered("start");
                 break;
 
             case Phase.Away:
@@ -391,7 +379,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
         PixelOffset from = samus.Position - Position;
         if (from.X.Whole <= -8 || from.X.Whole > 8 || from.Y.Whole <= -64 || from.Y.Whole > 0)
             return;
-        samus.ChangeState(new FacingForwardState());
+        samus.ChangeState(new FacingForwardState(turned: true));
 
         // Going aboard ends an elevator's ride and disarms its door.
         ElevatorJourney.Of(Room.Session).End();
@@ -408,14 +396,25 @@ public partial class Gunship : RoomObject, ITriggerTarget
     }
 
     /// <summary>Gives her a little of everything she is short of. Returns whether she is still short of anything.</summary>
+    /// <summary>
+    /// Her answer has come back: a yes saves, and either way the pad opens to let her out, without its sound. It is
+    /// acted on as it comes back, on the turn that asked, and the pad's wait counts from the ship's next turn: the
+    /// cartridge's ship asks, saves and opens its pad in one turn (<c>$A2:AB1F</c>).
+    /// </summary>
+    private void Answered(bool yes)
+    {
+        if (yes)
+            Room.Session.RequestSave(Room.SceneFilePath, Name);
+        OpenHatch(sounding: false);
+        _phase = Phase.WaitForExitHatch;
+    }
+
     private static bool Refill(Player samus)
     {
         Inventory inventory = samus.Inventory;
 
         // Her energy takes its two; what of them it has no room for goes to her reserves, on the same update.
-        int taken = inventory.Add(Inventory.Energy, RefillEach);
-        if (inventory.IsFull(Inventory.Energy))
-            inventory.Add(Amounts.ReserveEnergy, RefillEach - taken);
+        EnergyRestore.Give(inventory, RefillEach);
         bool shortOfAny = !inventory.IsFull(Inventory.Energy) || !inventory.IsFull(Amounts.ReserveEnergy);
         foreach (string amount in new[] { Amounts.Missiles, Amounts.SuperMissiles, Amounts.PowerBombs })
         {

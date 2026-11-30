@@ -27,9 +27,15 @@ public partial class MotherBrain
     [Export]
     public PackedScene? Baby { get; set; }
 
-    /// <summary>What is told of the turns of her fight that change the room: "lights_out", "lights_back" and "escape".</summary>
-    [Export]
-    public Godot.Collections.Array<NodePath> ToldOfFight { get; set; } = [];
+    /// <summary>
+    /// Her room's colours with its lights out, and at each step of their coming back, as her data gives them
+    /// ("room_lights": "out", and the list "back", whose last stays).
+    /// </summary>
+    private Engine.Ui.ColourChange _lightsOut = Engine.Ui.ColourChange.None;
+    private readonly List<Engine.Ui.ColourChange> _lightsBack = [];
+
+    /// <summary>The name her room's lights are shown under.</summary>
+    private const string RoomLights = "MotherBrainLights";
 
     /// <summary>What is told to "start" as the alarm of her death begins: the room sequence that writes the warning out, which she waits for.</summary>
     [Export]
@@ -346,13 +352,13 @@ public partial class MotherBrain
                 ThrowSamusTowardWall(samus);
                 if (--_timer > 0)
                     return false;
-                Room.Shake(3, 8);
+                Room.Shake(3, 8, ShakeWay.Both, ShakeReach.Tiles);
                 _rainbow = Rainbow.StartDrainingSamus;
                 return false;
 
             case Rainbow.StartDrainingSamus:
                 (_rainbow, _timer) = (Rainbow.DrainingSamus, 300);
-                Room.Shake(3, 299);
+                Room.Shake(3, 299, ShakeWay.Both, ShakeReach.Tiles);
                 return true;
 
             case Rainbow.DrainingSamus:
@@ -372,30 +378,34 @@ public partial class MotherBrain
                     return false;
                 _beamWidth = BeamNarrowest;
                 _samusFall = new PixelVelocity(Pixels.FromWhole(-1), Pixels.Zero);
+                // The beam lets her go: her own move on this update is hers, as the cartridge gives her back her
+                // control, and she is put back on her knees on the next.
+                if (samus.State is DrainedState pinned)
+                {
+                    _samusCanStand = pinned.CanStand;
+                    pinned.Release();
+                }
+
                 StopBeamSound();
                 _tint = Colors.White;
-                Room.Shake(0, 0);
+                Room.RunShake(0);
                 samus.Weapons.WaitAtLeast(8);
                 _rainbow = Rainbow.LetSamusFall;
                 return false;
 
             case Rainbow.LetSamusFall:
-                if (samus.State is DrainedState falling)
-                {
-                    falling.Put(DrainedState.Pose.Kneeling);
-                    falling.IsCarried = true;
-                }
-
+                // She is let fall on her knees from whatever her own move made of her, her feet where they are, as the
+                // cartridge's drained setup takes her: it raises her by the drained pose's height less her own, in the
+                // air as on the ground. She is carried down meanwhile, and once her collapse is over she falls by
+                // herself as well.
+                samus.TakeFormOutright(Player.Standing, feetKept: true);
+                samus.ChangeState(DrainedState.LetFall(samus.Facing, _samusCanStand));
                 _rainbow = Rainbow.WaitForSamusToLand;
                 return true;
 
             case Rainbow.WaitForSamusToLand:
                 if (DropSamus(samus))
-                {
-                    if (samus.State is DrainedState landed)
-                        landed.IsCarried = false;
                     _rainbow = Rainbow.LowerHead;
-                }
 
                 return false;
 
@@ -439,6 +449,9 @@ public partial class MotherBrain
 
     private void WidenBeam() => _beamWidth = Math.Min(BeamWidest, _beamWidth + BeamWidening);
 
+    /// <summary>Whether Samus, as the beam let her go, had the strength to get to her feet once she is on her knees.</summary>
+    private bool _samusCanStand;
+
     /// <summary>Turns the beam toward Samus.</summary>
     private void AimBeam(Player samus)
     {
@@ -468,8 +481,11 @@ public partial class MotherBrain
         _beamExplosionWait = 9;
         PixelOffset from = _rainbowExplosions[_nextBeamExplosion];
         _nextBeamExplosion = (_nextBeamExplosion + 1) % _rainbowExplosions.Count;
-        if (ExplosionEffect.Length > 0)
-            _followingBlasts.Add((LeaveEffect(ExplosionEffect, samus.Position + from), from));
+        if (ExplosionEffect.Length > 0 && LeaveHoldingPlace(ExplosionEffect, samus.Position + from) is { } blast)
+        {
+            blast.SpeedLeftInPlace = SpeedLeftByFollowing(from);
+            _followingBlasts.Add((blast, from));
+        }
         Sound(ExplosionSound);
     }
 
@@ -505,13 +521,16 @@ public partial class MotherBrain
     private static bool MoveSamusAcross(Player samus, Pixels by)
     {
         PixelPosition moved = samus.Position + new PixelOffset(by, Pixels.Zero);
+        // Every way out of the push tells the view she stood where it leaves her: the view sees no whole pixel of it.
         if (moved.X.Whole >= BeamWallX)
         {
             samus.Position = new PixelPosition(Pixels.FromWhole(BeamWallX), samus.Position.Y);
+            samus.Room.Session.Camera.TakePlayerToHaveStoodAtX(BeamWallX);
             return true;
         }
 
         samus.Position = moved;
+        samus.Room.Session.Camera.TakePlayerToHaveStoodAtX(moved.X.Whole);
         return false;
     }
 
@@ -523,11 +542,23 @@ public partial class MotherBrain
         if (high || moved.Y.Whole >= BeamFloor)
         {
             samus.Position = new PixelPosition(samus.Position.X, Pixels.FromWhole(high ? BeamCeiling : BeamFloor));
+            samus.Room.Session.Camera.TakePlayerToHaveStoodAtY(high ? BeamCeiling : BeamFloor);
             return true;
         }
 
         samus.Position = moved;
+        samus.Room.Session.Camera.TakePlayerToHaveStoodAtY(moved.Y.Whole);
         return false;
+    }
+
+    /// <summary>
+    /// Takes one of a count that holds any. One run below nought, as a crystal flash can leave it, is emptied, as the
+    /// cartridge's drain leaves nought wherever taking one leaves less than one.
+    /// </summary>
+    private static void LoseOne(Inventory inventory, string amount)
+    {
+        if (inventory.Amount(amount) != 0)
+            inventory.Lose(amount, 1);
     }
 
     /// <summary>The beam takes Samus's energy every update, and her missiles and bombs as it goes.</summary>
@@ -539,11 +570,11 @@ public partial class MotherBrain
         inventory.Lose(Inventory.Energy, Math.Min(energy, taken));
         if (Room.Session.EnemyPasses % 4 == 0)
         {
-            inventory.Lose(Amounts.Missiles, Math.Min(1, inventory.Amount(Amounts.Missiles)));
-            inventory.Lose(Amounts.SuperMissiles, Math.Min(1, inventory.Amount(Amounts.SuperMissiles)));
+            LoseOne(inventory, Amounts.Missiles);
+            LoseOne(inventory, Amounts.SuperMissiles);
         }
 
-        inventory.Lose(Amounts.PowerBombs, Math.Min(1, inventory.Amount(Amounts.PowerBombs)));
+        LoseOne(inventory, Amounts.PowerBombs);
         if (inventory.Amount(Inventory.Energy) == 0)
             samus.Sap(new Hit(0, HitSide.Enemies, HitKind.Contact) { Source = this });
     }
@@ -570,10 +601,10 @@ public partial class MotherBrain
             return;
         PixelOffset mouth = _head + PixelOffset.FromWhole(14, 5) - Position;
         int half = _beamWidth / 2 / 2;
-        Pixels reach = Pixels.FromWhole(512);
-        Vector2 Edge(int angle) => new(
-            mouth.X.Whole + Turns.Sine(Turns.Wrap(angle), reach).Whole,
-            mouth.Y.Whole + Turns.Cosine(Turns.Wrap(angle), reach).Whole);
+        // Each edge leaves the mouth the way the cartridge's fine sine points it, 512 pixels out.
+        const float reach = 512f / 32767f;
+        Vector2 Edge(int angle) => new Vector2(mouth.X.Whole, mouth.Y.Whole)
+            + new Vector2(CartridgeAngles.FineSignedSine(angle), CartridgeAngles.FineSignedSine(angle + Turns.PerTurn / 4)) * reach;
         beam.Polygon = [new Vector2(mouth.X.Whole, mouth.Y.Whole), Edge(_beamAngle - half), Edge(_beamAngle + half)];
         beam.Color = Color.FromHsv(_rainbowColour % 12 / 12f, 0.5f, 1f);
     }
@@ -744,12 +775,14 @@ public partial class MotherBrain
         _baby = null;
     }
 
-    /// <summary>Tells whatever listens of a turn of her fight that changes the room.</summary>
-    internal void TellRoom(string what)
-    {
-        foreach (NodePath path in ToldOfFight)
-            (GetNode(path) as ITriggerTarget ?? throw new InvalidOperationException($"Mother Brain is to tell \"{path}\" of her fight, but that is nothing that can be told.")).Triggered(what);
-    }
+    /// <summary>Puts her room's lights out: the room's own pictures in the colours her data gives for it.</summary>
+    internal void PutLightsOut() => Room.Recolour(RoomLights, _lightsOut);
+
+    /// <summary>How many steps her room's lights come back by.</summary>
+    internal int LightsBackSteps => _lightsBack.Count;
+
+    /// <summary>Shows one step of her room's lights coming back; the last stays.</summary>
+    internal void ShowLightsBack(int step) => Room.Recolour(RoomLights, _lightsBack[step]);
 
     // ---- Drained by the giant Metroid ----
 
@@ -816,17 +849,23 @@ public partial class MotherBrain
             case Drain.WaitBeforeGreying:
                 if (--_timer > 0)
                     return false;
-                (_greyStep, _greyWait) = (0, 1);
+                // Her first step toward grey shows a step's length from now, counting this update.
+                (_greyStep, _greyWait) = (0, DrainedGreyStepUpdates);
                 _drain = Drain.TransitionToGrey;
                 return true;
 
             case Drain.TransitionToGrey:
+                // Each step shows for its updates, the last as well: she lies grey only on the update after the last
+                // has had them.
                 if (--_greyWait > 0)
                     return false;
-                _greyWait = DrainedGreyStepUpdates;
-                _tint = DrainedTint.Lerp(GreyTint(GreySteps), (float)_greyStep / GreySteps);
-                if (++_greyStep <= GreySteps)
+                if (_greyStep < GreySteps)
+                {
+                    _greyWait = DrainedGreyStepUpdates;
+                    _tint = DrainedTint.Lerp(GreyTint(GreySteps), (float)++_greyStep / GreySteps);
                     return false;
+                }
+
                 _headHealth = ThirdPhaseHealth;
                 _isCorpse = true;
                 _breathes = false;
@@ -881,12 +920,17 @@ public partial class MotherBrain
                 return true;
 
             case Revival.TransitionFromGrey:
+                // Each step shows for its updates, the last as well: she wakes only on the update after the last has
+                // had them.
                 if (--_greyWait > 0)
                     return false;
-                _greyWait = DrainedGreyStepUpdates;
-                _tint = GreyTint(--_greyStep);
                 if (_greyStep > 0)
+                {
+                    _greyWait = DrainedGreyStepUpdates;
+                    _tint = GreyTint(--_greyStep);
                     return false;
+                }
+
                 _revival = Revival.WakeUp;
                 return true;
 

@@ -47,7 +47,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_main_shaft.tscn"
 LeadsToExit = "ToBrinstarPreMap"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 4)
@@ -59,7 +58,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/green_brinstar_map.tscn"
 LeadsToExit = "ToBrinstarPreMap"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 0)
@@ -101,6 +99,7 @@ DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r2")
 RememberedAs = "brinstar_pre_map_grey_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToGreenBrinstarMainShaft"
 
 [node name="ZebesWakes" type="Node" parent="."]
 script = ExtResource("9")
@@ -111,6 +110,7 @@ Records = PackedStringArray("zebes_awake")
 [node name="BlueCap" parent="." instance=ExtResource("8")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToGreenBrinstarMap"
 
 [node name="Backdrop" type="Node2D" parent="."]
 script = ExtResource("10")

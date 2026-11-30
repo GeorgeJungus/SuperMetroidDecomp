@@ -45,7 +45,6 @@ position = Vector2(112, 240)
 Size = Vector2i(32, 16)
 LeadsToRoom = "res://game/rooms/norfair/business_center.tscn"
 LeadsToExit = "ToWarehouseEntrance"
-Style = 1
 ArrivalOffset = Vector2i(16, -24)
 Travel = 2
 ToScreen = Vector2i(0, 0)
@@ -57,7 +56,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/maridia/east_tunnel.tscn"
 LeadsToExit = "ToWarehouseEntrance"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(0, 1)
@@ -69,7 +67,6 @@ position = Vector2(752, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/warehouse_zeela.tscn"
 LeadsToExit = "ToWarehouseEntrance"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -85,10 +82,12 @@ RestsOn = Rect2i(112, 160, 32, 16)
 [node name="BlueCap" parent="." instance=ExtResource("7")]
 position = Vector2(736, 96)
 DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToWarehouseZeela"
 
 [node name="BlueCap2" parent="." instance=ExtResource("7")]
 position = Vector2(16, 96)
 DataFile = "objects/door_cap_blue_right.json"
+ClosesBehindEntry = "ToEastTunnel"
 
 [node name="Screen0x0" type="Node2D" parent="."]
 script = ExtResource("8")
@@ -110,7 +109,7 @@ script = ExtResource("9")
 position = Vector2(112, 192)
 Size = Vector2i(32, 16)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll2" type="Node2D" parent="."]
@@ -118,7 +117,7 @@ script = ExtResource("9")
 position = Vector2(256, 112)
 Size = Vector2i(16, 48)
 What = "open_fully"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen1x0")
 
 [node name="Scroll3" type="Node2D" parent="."]
@@ -126,7 +125,7 @@ script = ExtResource("9")
 position = Vector2(288, 96)
 Size = Vector2i(16, 64)
 What = "open_to_top"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll4" type="Node2D" parent="."]
@@ -134,7 +133,7 @@ script = ExtResource("9")
 position = Vector2(304, 176)
 Size = Vector2i(32, 16)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Scroll5" type="Node2D" parent="."]
@@ -142,7 +141,7 @@ script = ExtResource("9")
 position = Vector2(320, 64)
 Size = Vector2i(16, 112)
 What = "close"
-Once = false
+WhileTouched = true
 Target = NodePath("../Screen0x0")
 
 [node name="Arriving" type="Node2D" parent="."]

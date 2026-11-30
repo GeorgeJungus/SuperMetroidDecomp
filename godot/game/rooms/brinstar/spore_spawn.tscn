@@ -24,6 +24,7 @@ When = SubResource("r1")
 LayoutFile = "rooms/brinstar/spore_spawn_in_green_blue_brinstar.json"
 Screens = PackedInt32Array(1, 1, 1)
 Music = "elevator"
+HasBoss = true
 Patches = PackedStringArray("ceiling_open")
 
 [sub_resource type="Resource" id="r3"]
@@ -32,6 +33,7 @@ LayoutFile = "rooms/brinstar/spore_spawn_in_green_blue_brinstar.json"
 Screens = PackedInt32Array(1, 1, 1)
 Music = "mini_boss_battle"
 MusicSet = "mini_boss_fight"
+HasBoss = true
 
 [sub_resource type="Resource" id="r4"]
 script = ExtResource("1")
@@ -62,7 +64,6 @@ position = Vector2(96, 752)
 Size = Vector2i(64, 16)
 LeadsToRoom = "res://game/rooms/brinstar/spore_spawn_kihunters.tscn"
 LeadsToExit = "ToSporeSpawn"
-Style = 1
 ArrivalOffset = Vector2i(32, -24)
 Travel = 2
 ToScreen = Vector2i(3, 0)
@@ -74,7 +75,6 @@ position = Vector2(240, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/spore_spawn_super.tscn"
 LeadsToExit = "ToSporeSpawn"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 0)
@@ -103,15 +103,17 @@ script = ExtResource("8")
 position = Vector2(0, 464)
 PresentWhen = SubResource("r4")
 
-[node name="BlueCap" parent="." instance=ExtResource("9")]
-position = Vector2(224, 96)
-DataFile = "objects/door_cap_blue_left.json"
-
 [node name="GreenCap" parent="." instance=ExtResource("9")]
 position = Vector2(96, 736)
 DataFile = "objects/door_cap_green_up.json"
 RememberedAs = "spore_spawn_green_door_facing_up"
 Remembered = 1
+ClosesBehindEntry = "ToSporeSpawnKihunters"
+
+[node name="BlueCap" parent="." instance=ExtResource("9")]
+position = Vector2(224, 96)
+DataFile = "objects/door_cap_blue_left.json"
+ClosesBehindEntry = "ToSporeSpawnSuper"
 
 [node name="SporeSpawnBlueBackgroundSpores" type="Node2D" parent="."]
 script = ExtResource("10")

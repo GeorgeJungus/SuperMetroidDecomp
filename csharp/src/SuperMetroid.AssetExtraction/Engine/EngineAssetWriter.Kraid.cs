@@ -68,6 +68,12 @@ public sealed partial class EngineAssetWriter
         EngineEnemy kraid = Enemy("bosses/kraid.json", "Kraid", EnemyDefinitionId.Kraid, armKey, footKey);
         // What a shot that does it no harm leaves is its own class's, part by part.
         kraid.Data.Remove("dud");
+        // Its body and each of its parts take their own depths in its class as the fight goes; it says nothing of lying
+        // in front of the room's tiles as a whole.
+        kraid.Data.Remove("in_front_of_tiles");
+        // Its body is never solid to Samus where she can reach it. The old game marks it solid as it starts to sink,
+        // but it takes no part in what her moves are tried against until it has sunk, and it lies under the floor
+        // by then: it is given no solid.
         List<(RoomDefinition Room, RoomStateSettings State)> states = StatesHolding(EnemyDefinitionId.Kraid);
 
         // What it does to its room: the ceiling's blocks it breaks as it grows, each with the rock that falls from
@@ -222,9 +228,13 @@ public sealed partial class EngineAssetWriter
         static string? RockCue(KraidRockCue cue) => cue == KraidRockCue.StopFlyingFromNextPass
             ? null
             : throw new InvalidDataException($"A rock of Kraid's raises {cue}, which this does not know.");
-        string largeRock = kraid.SpawnedTimeline("rock", KraidRockAnimations.Segments, KraidRockAnimations.StartingWith(KraidRockSegment.SharedPose), RockCue);
-        string smallRock = kraid.SpawnedTimeline("rock_small", KraidRockAnimations.Segments, KraidRockAnimations.StartingWith(KraidRockSegment.RisingRightPose), RockCue);
-        // A shot one stops where it is and breaks up, which the effect it leaves does.
+        // The rocks show the colours his setup loads into their row, as his rocks' own setup draws them there (#3705).
+        string largeRock = kraid.SpawnedTimeline("rock", KraidRockAnimations.Segments, KraidRockAnimations.StartingWith(KraidRockSegment.SharedPose), RockCue,
+            KraidShades.Rocks.Key);
+        string smallRock = kraid.SpawnedTimeline("rock_small", KraidRockAnimations.Segments, KraidRockAnimations.StartingWith(KraidRockSegment.RisingRightPose), RockCue,
+            KraidShades.Rocks.Key);
+        // A shot one stops where it is and breaks up, harming to the touch while it does; on a wall or on Samus it is
+        // only taken away.
         string rockBurst = kraid.SpawnedTimeline("rock_burst", KraidRockAnimations.Segments, KraidRockAnimations.StartingWith(KraidRockSegment.SpitRockShot), RockCue);
         void Rock(JsonObject shot, JsonObject projectile, string scene, string timeline)
         {
@@ -237,9 +247,9 @@ public sealed partial class EngineAssetWriter
 
         kraid.Shot("spit_rock", RoomEnemyProjectileKind.KraidSpitRock, (_, shot, projectile) =>
             {
+                // Its sound is Kraid's to ask for ("rock_sound"), heard whether or not the rock is made.
                 Rock(shot, projectile, rockScene, largeRock);
-                shot["sound"] = EngineNames.Sound(KraidSoundDefinitions.RockSpit);
-                projectile["ending_effect"] = rockBurst;
+                projectile["shot_timeline"] = rockBurst;
             })
             .Shot("rising_rock", RoomEnemyProjectileKind.KraidRisingRock, (_, shot, projectile) => Rock(shot, projectile, rockScene, largeRock))
             .Shot("rising_rock_small", RoomEnemyProjectileKind.KraidRisingRock, (_, shot, projectile) => Rock(shot, projectile, rockScene, smallRock))
@@ -273,6 +283,14 @@ public sealed partial class EngineAssetWriter
             partPlaces[nail.Folder] = [_sheets.EnemySheet(nailKey)];
         JsonObject BodyColours(string shade) => KraidShadeChange(shade, bodyFamily, bodyPlaces);
         JsonObject PartColours(string shade) => KraidShadeChange(shade, partFamily, partPlaces);
+
+        // His room's colours at each step of a fade of its backdrop, as the old fades blend them: so far from what the
+        // room showed as the fade began toward what it ends on, by the fade's own steps, the first showing it unmoved
+        // and the last the whole way, which it keeps once the fade is done.
+        SortedDictionary<string, string> room = RoomPlacesOf(EnemyDefinitionId.Kraid);
+        JsonObject roomOwn = [], kraidBackdrop = ShadeChange(KraidShades.Backdrop.Key, room), black = ShadeChange(KraidShades.BackdropBlack.Key, room);
+        JsonArray BackdropFade(JsonObject from, JsonObject to) => EngineNames.List(Enumerable.Range(0, KraidBackgroundDefinitions.BackdropFadeLastStep + 1)
+            .Select(step => (JsonNode)ChangeBetween(from, to, new SuperMetroid.Core.Assets.FadeLevel(step, KraidBackgroundDefinitions.BackdropFadeLastStep))));
 
         kraid.Group("reactions", EngineReactions.Of(hurtInMouth))
             .Value("rise_wait_updates", KraidArenaDefinitions.RiseWaitUpdates)
@@ -326,12 +344,22 @@ public sealed partial class EngineAssetWriter
                 ["parts"] = PartColours(KraidShades.Health(band).Key),
                 ["eyes"] = KraidEyes(eyes.Of(band)),
             })))
-            .Group("hurt_colours", new JsonObject
+            // Not "hurt_colours": every enemy's group of that name is one change of colours, which the engine reads.
+            .Group("mouth_hit_colours", new JsonObject
             {
                 ["body"] = BodyColours(KraidShades.HurtFlash.Key),
                 ["parts"] = PartColours(KraidShades.HurtFlash.Key),
             })
             .Group("death_colours", BodyColours(KraidShades.DeathArm.Key))
+            // Its room fades into its colours as it grows, to black as it dies, from its colours or, killed before its
+            // room has faded into them, from the room's own, and back into its colours once it has sunk.
+            .Group("backdrop_fades", new JsonObject
+            {
+                ["growing"] = BackdropFade(roomOwn, kraidBackdrop),
+                ["dying"] = BackdropFade(kraidBackdrop, black),
+                ["dying_before_grown"] = BackdropFade(roomOwn, black),
+                ["sunk"] = BackdropFade(black, kraidBackdrop),
+            })
             // Every shade of its body shows its eyes in the colours of its most hurt band; its eyes' colours are shown
             // in their place.
             .Group("eye_colours", new JsonObject
@@ -366,7 +394,7 @@ public sealed partial class EngineAssetWriter
         _tree.WriteData("bosses/kraid_ceiling_rock.json", RockData("KraidRock", KraidRockLaunchDefinitions.CeilingRockGravity, SignedEightEight.Zero, KraidRockLaunchDefinitions.RockDriftRestart));
 
         // The spikes of its belly, which show the colours of its parts.
-        lint.BodyColliders("Body", "Solid")
+        lint.BodyColliders("Body", "Solid", "Hurtbox")
             .Value("emerge_pixels", KraidArenaDefinitions.LintEmergePixels)
             .Value("charge_updates", KraidArenaDefinitions.LintChargeUpdates)
             .Value("fire_speed", EngineNames.Number(-KraidPlatformMovement.FiringDisplacement))
@@ -384,6 +412,8 @@ public sealed partial class EngineAssetWriter
         foreach ((EngineEnemy nail, EnemyDefinitionId id) in nails)
         {
             nail.BodyColliders("Body", "Hurtbox")
+                // The second death its touch runs on a place her body's blow already emptied names the small explosion.
+                .Value("second_death_effect", DeathFile(EnemyDeathExplosion.Small))
                 .Value("launch_delay", KraidArenaDefinitions.NailLaunchDelayUpdates)
                 .Value("below_arm", KraidArenaDefinitions.NailLaunchBelowArm)
                 // It sets off as far left of Kraid's place as Kraid's half-width and its own.
@@ -438,8 +468,10 @@ public sealed partial class EngineAssetWriter
 
     /// <summary>
     /// Where the pieces of Kraid that shots meet are for each way its mouth is open. A shot is hurt by the inner shape
-    /// of its mouth alone. Above the bottom of the mouth's outer shape its body is that shape, reaching back to its
-    /// right side; below it, its body is its ledges.
+    /// of its mouth alone, which reaches back to its right side, as the old mouth test has no right edge. Above the
+    /// bottom of the mouth's outer shape its body is that shape, reaching back to its right side; below it, its body is
+    /// its ledges, from the row past that bottom, as the old body test reads the ledges only for a shot whose top lies
+    /// below it.
     /// </summary>
     private static JsonObject KraidHeadPoses((string Name, KraidHeadFrame Frame)[] mouths, Extent16<RoomPixels> radius)
     {
@@ -451,14 +483,14 @@ public sealed partial class EngineAssetWriter
             if (frame.InvulnerableShape is { } innerShape)
             {
                 EnemyHitboxRectangle inner = KraidMouthHitboxes.Resolve(innerShape);
-                colliders["Mouth"] = Rect(inner.Left, inner.Top, inner.Right, inner.Bottom);
+                colliders["Mouth"] = MouthPassRect(inner.Left, inner.Top, radius.X, inner.Bottom);
             }
 
             EnemyHitboxRectangle outer = KraidMouthHitboxes.Resolve(frame.VulnerableShape);
-            colliders["HeadShell"] = Rect(outer.Left, outer.Top, radius.X, outer.Bottom);
+            colliders["HeadShell"] = MouthPassRect(outer.Left, outer.Top, radius.X, outer.Bottom);
             for (int ledge = 0; ledge < ledges.Count; ledge++)
             {
-                int top = Math.Max(ledges[ledge].Top, outer.Bottom);
+                int top = Math.Max(ledges[ledge].Top, outer.Bottom + 1);
                 if (top < ledges[ledge].Bottom)
                     colliders[$"Body{ledge + 1}"] = Rect(ledges[ledge].Left, top, radius.X, ledges[ledge].Bottom);
             }
@@ -489,8 +521,10 @@ public sealed partial class EngineAssetWriter
                     if (piece.Shot != KraidReactions.ArmShot)
                         throw new InvalidDataException($"A piece of Kraid's arm in its frame {frame} meets shots otherwise than with the arm's explosion, which its poses do not say.");
                     pieces++;
-                    colliders[$"Arm{pieces}"] = Rect(from.X + piece.Left, from.Y + piece.Top, from.X + piece.Right, from.Y + piece.Bottom);
-                    colliders[$"ArmShield{pieces}"] = Rect(from.X + piece.Left, from.Y + piece.Top, from.X + piece.Right, from.Y + piece.Bottom);
+                    // The arm's piece touches Samus and its shield takes shots: the old probe meets the two on different
+                    // edges of the one box, a pixel apart.
+                    colliders[$"Arm{pieces}"] = EngineEnemy.TouchRect(from.X + piece.Left, from.Y + piece.Top, from.X + piece.Right, from.Y + piece.Bottom);
+                    colliders[$"ArmShield{pieces}"] = EngineEnemy.ShotRect(from.X + piece.Left, from.Y + piece.Top, from.X + piece.Right, from.Y + piece.Bottom);
                 }
             }
 
@@ -519,7 +553,7 @@ public sealed partial class EngineAssetWriter
                     if (piece.Shot != EnemyReaction.Ignore)
                         throw new InvalidDataException($"A piece of Kraid's foot in its frame {frame} meets shots otherwise than by stopping them, which its poses do not say.");
                     pieces++;
-                    colliders[$"FootShield{pieces}"] = Rect(from.X + piece.Left, from.Y + piece.Top, from.X + piece.Right, from.Y + piece.Bottom);
+                    colliders[$"FootShield{pieces}"] = EngineEnemy.ShotRect(from.X + piece.Left, from.Y + piece.Top, from.X + piece.Right, from.Y + piece.Bottom);
                 }
             }
 
@@ -536,6 +570,18 @@ public sealed partial class EngineAssetWriter
     private static JsonObject Rect(int left, int top, int right, int bottom) => new()
     {
         ["left"] = left, ["top"] = top, ["width"] = Math.Max(1, right - left), ["height"] = Math.Max(1, bottom - top),
+    };
+
+    /// <summary>
+    /// The hurtbox a shot meets on the pixels Kraid's old mouth and body passes meet it within a mouth shape: a shot
+    /// whose right edge lies at or right of the shape's left, whose bottom lies at or below its top and whose top lies
+    /// at or above its bottom (KraidPassBounds). The Godot rectangle is met where a shot's edge lies past it, so it is
+    /// a pixel more at the left and at the top, and at the bottom too, where the old passes meet a shot on the
+    /// shape's own bottom row. Its right side is where it is given.
+    /// </summary>
+    private static JsonObject MouthPassRect(int left, int top, int right, int bottom) => new()
+    {
+        ["left"] = left - 1, ["top"] = top - 1, ["width"] = right - (left - 1), ["height"] = bottom + 1 - (top - 1),
     };
 
     /// <summary>The colours of Kraid's eyes, one for each eye, each written as six hexadecimal digits.</summary>

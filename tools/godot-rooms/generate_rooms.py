@@ -3,8 +3,9 @@
     python tools/godot-rooms/generate_rooms.py
 
 Each room of the game becomes one scene under godot/game/rooms/<area>/. What a room is made of is read from the C#
-port's definition files as text (see legacy.py) and from one file of the installed assets, which says where each
-door's blocks lie. Nothing of the old game is run.
+port's definition files as text (see legacy.py), from one file of the installed assets, which says where each
+door's blocks lie, and from one the asset extractor writes into godot/assets, which says the look each room's
+enemies are drawn in where the cartridge draws them in colours of the room's own. Nothing of the old game is run.
 
 A room's scene holds:
 - its place on the map and its versions (the old code's "states"), each with the condition it is chosen on, its
@@ -16,7 +17,8 @@ A room's scene holds:
 - its camera zones, and the triggers that open and close them (see camera.py);
 - its liquid and its room effects: heat, rain, fog, spores, the Fireflea rooms' dark (see fx.py);
 - its room sequences with what they are given, and its backdrop (see sequences.py);
-- its enemies, each with the settings its placement gives it (see enemies.py), and its room objects: door caps,
+- its enemies, each with the settings its placement gives it (see enemies.py) and the look it is drawn in there
+  where it has more than one, and its room objects: door caps,
   items, stations, gates and the rest (see objects.py). One placed in some versions of the room and not in others is
   present only when one of those versions is the one in force.
 
@@ -24,6 +26,7 @@ It also lists every room in the game's definition, and names the room and marker
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -70,6 +73,47 @@ PLAYER_IN_VIEW = (SCREEN // 2 - _LEAD, SCREEN // 2 + _LEAD)
 # door's sill their middle is.
 ARRIVAL_INSET = 40
 ARRIVAL_ABOVE_SILL = 24
+
+# How fast the Speed Booster's room's lava rises once the item's message has closed, in pixels an update: the old
+# SpeedBoosterPickupDefinitions.LavaRiseVelocity, an eighth of a pixel.
+SPEED_BOOSTER_LAVA_RISE = 0.125
+
+# How fast the acid of the Lower Norfair statue's room falls once the statue has it fall, in pixels an update: the
+# old ChozoStatueFxData.LoweringVelocity, a quarter of a pixel. The fact the statue records once it has.
+# The rooms whose quakes are silent (RoomDefinitions, QuakesAreSilent), and those whose boss moves the room's liquid
+# by its own values, with no speed in the room's effect.
+SILENT_QUAKES = {'Climb', 'BombTorizo', 'Ridley', 'Pillar', 'MotherBrain', 'TourianEscape4'}
+BOSS_MOVED_LIQUIDS = {'Ridley', 'MotherBrain'}
+
+# The speed the lavaquake gives its hall's lava as it begins (SpeedBoosterEscapeDefinitions.InitialLavaquakeVelocity).
+LAVAQUAKE_START = 0.5
+
+# Lava's bubbling: the liquid's moves between one bubbling and the next, and the sounds the number's lowest three
+# digits take in turn (LavaAcidWaveDefinitions: AmbientSoundPeriod, AmbientSound).
+_BUBBLING = legacy.read('Fx', 'LavaAcidWaveDefinitions.cs')
+LAVA_BUBBLING = {
+    'interval': int(re.search(r'AmbientSoundPeriod = (\d+);', _BUBBLING).group(1)),
+    'sounds': ['enemy_' + enemies.snake(name) for name in re.findall(
+        r'EnemySound\.(\w+)', re.search(r'AmbientSound = .*?InTurn\((.*?)\);', _BUBBLING, re.S).group(1))],
+}
+CHOZO_ACID_FALL = 0.25
+CHOZO_ACID_DELAY = 32
+CHOZO_ACID_LOWERED = 'lower_norfair_acid_lowered'
+
+# The door setups that start the Wrecked Ship's entrance treadmill, with the way each starts it, as the layouts'
+# treadmill patches are named for it.
+TREADMILLS = {
+    'WreckedShipEntranceStartsTreadmillRightwards': 'rightwards',
+    'WreckedShipEntranceStartsTreadmillLeftwards': 'leftwards',
+}
+
+# The acid of the escape room before the old Tourian shaft: the old setup routine that places what sets it rising,
+# the point Samus passes to set it off, and how fast and after how long it then rises, in pixels an update and in
+# updates (EscapeAcidRiseObjectDefinitions: TriggerPoint, RiseSpeed of 13/32, RiseDelay).
+ESCAPE_ACID_SETUP = 'MediumHorizontalShakingWithRisingAcid'
+ESCAPE_ACID_POINT = (240, 1344)
+ESCAPE_ACID_RISE = 0.40625
+ESCAPE_ACID_DELAY = 16
 
 # The boss each area's "area boss", "mini boss" and "torizo" is, by the name its defeat is recorded under.
 AREA_BOSSES = {
@@ -251,6 +295,11 @@ def music_of(state: legacy.State, nearby_set: str) -> dict[str, str]:
     raise ValueError(f'The state {state.name} asks for music this does not know: {state.music}')
 
 
+# The enemies whose fights keep the room's background: while one is in the room the X-ray scope shows none of the
+# room's blocks (the old `AreaBossDefinition.XrayKeepsBackground`, by the definitions that name those bosses).
+SIGHT_HIDING_ENEMIES = {'Kraid', 'Crocomire', 'CrocomireTongue', 'PhantoonBody', 'DraygonBody', 'MotherBrainHead'}
+
+
 def layout_of(room: legacy.Room, state: legacy.State) -> str:
     """
     The layout of a state: its level as drawn with its set of graphics. One level drawn with two sets, a ship with
@@ -317,21 +366,32 @@ class Generator:
         self.choices = legacy.state_choices()
         self.doors = legacy.doors()
         self.populations = legacy.enemy_populations()
+        self.population_names = legacy.population_names()
         self.quotas = legacy.death_quotas()
         self.scroll_layouts = legacy.scroll_layouts()
         self.scroll_changes = legacy.scroll_changes()
         self.door_setups = legacy.door_setups()
+        self.boss_kinds = legacy.boss_kinds()
         self.room_fx = legacy.room_fx()
         self.object_lists = legacy.object_populations()
         # The kinds of enemy no rule places yet, with how many placements of each were passed over.
         self.unplaced: dict[str, int] = {}
         with open(os.path.join(INSTALLED, 'room-level-streams', 'room-door-blocks.json'), encoding='utf-8') as source:
             self.door_blocks = json.load(source)['rooms']
+        # For each enemy population, the look each of its enemies is drawn in that the cartridge draws in colours of
+        # the room's own, as the asset extractor wrote it.
+        with open(os.path.join(GODOT, 'assets', 'enemies', 'looks_by_room.json'), encoding='utf-8') as source:
+            self.room_looks = json.load(source)
         self.by_name = {room.name: key for key, room in self.rooms.items()}
         # Each room's doors: the name of each, with the rectangle its blocks cover, in pixels.
         self.room_doors: dict[str, dict[str, tuple[int, int, int, int]]] = {}
         # The blocks an elevator rests on in each room that has one: their rectangle, in pixels.
         self.elevator_rests: dict[str, tuple[int, int, int, int]] = {}
+        # A door whose blocks lie in more than one group apart from each other: the rectangles of the groups other
+        # than the one at the room's edge, each an exit of its own that leads the same way.
+        self.further_door_groups: dict[str, dict[str, list[tuple[int, int, int, int]]]] = {}
+        # The doors a room's level has no blocks for, which something of the room makes later, by room.
+        self.doors_made_later: dict[str, set[str]] = {}
         for key, room in self.rooms.items():
             levels = self.door_blocks.get(room.name, {})
             default_level = self.states[self.choices[key][0]].level
@@ -346,7 +406,10 @@ class Generator:
                         raise ValueError(f'The blocks an elevator rests on in {room.name} are not one rectangle')
                     self.elevator_rests[key] = (min(xs) * BLOCK, min(ys) * BLOCK, (max(xs) - min(xs) + 1) * BLOCK, (max(ys) - min(ys) + 1) * BLOCK)
                     continue
-                doors[door] = (min(xs) * BLOCK, min(ys) * BLOCK, (max(xs) - min(xs) + 1) * BLOCK, (max(ys) - min(ys) + 1) * BLOCK)
+                groups = self.door_block_groups(room.name, door, cells)
+                doors[door] = groups[0]
+                if len(groups) > 1:
+                    self.further_door_groups.setdefault(key, {})[door] = groups[1:]
             self.room_doors[key] = doors
         # Mother Brain's way out is a door her death makes: her room's level has no blocks for it until then. It lies
         # in the wall until the patch of her death opens it.
@@ -356,6 +419,7 @@ class Generator:
         door_blocks = len(re.findall(r'new\(new\(0, \d+\)', door_setup.group(1)))
         escape_door = re.search(r'EscapeDoor = TourianDoorDefinitions\.(\w+);', death).group(1)
         self.room_doors[self.by_name['MotherBrain']][escape_door] = (door_x * BLOCK, door_y * BLOCK, BLOCK, door_blocks * BLOCK)
+        self.doors_made_later.setdefault(self.by_name['MotherBrain'], set()).add(escape_door)
 
     def nearby_music_set(self, key: str) -> str:
         """The set of music the nearest room that names one uses, going outward from `key` through its doors."""
@@ -371,6 +435,42 @@ class Generator:
                     seen.add(beyond)
                     queue.append(beyond)
         raise ValueError(f'No room within reach of {key} names a set of music.')
+
+    def door_block_groups(self, room_name: str, door: str, cells: list[dict]) -> list[tuple[int, int, int, int]]:
+        """The rectangles, in pixels, of a door's blocks: one for each group of blocks that touch each other, the
+        group furthest the way the door leads first. The cartridge gives a few doors blocks in more than one place
+        (West Ocean, Mt. Everest, the Plasma Spark room), and each place is a way through of its own; one rectangle
+        round them all would take in the room between them."""
+        left = {(cell['x'], cell['y']) for cell in cells}
+        groups: list[set[tuple[int, int]]] = []
+        while left:
+            stack = [left.pop()]
+            group = set(stack)
+            while stack:
+                x, y = stack.pop()
+                for beside in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if beside in left:
+                        left.remove(beside)
+                        group.add(beside)
+                        stack.append(beside)
+            groups.append(group)
+        rectangles = []
+        for group in groups:
+            xs, ys = [x for x, _ in group], [y for _, y in group]
+            width, height = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+            if len(group) != width * height:
+                raise ValueError(f'A group of the blocks of the door {door} in {room_name} is not a rectangle')
+            rectangles.append((min(xs) * BLOCK, min(ys) * BLOCK, width * BLOCK, height * BLOCK))
+        if len(rectangles) == 1:
+            return rectangles
+        definition = self.doors.get(door)
+        if definition is None:
+            raise ValueError(f'The installed door blocks name a door the definitions do not have: {door}')
+        furthest = {
+            'Left': lambda r: (r[0], r[1]), 'Right': lambda r: (-r[0], r[1]),
+            'Up': lambda r: (r[1], r[0]), 'Down': lambda r: (-r[1], r[0]),
+        }[definition.direction]
+        return sorted(rectangles, key=furthest)
 
     def exit_name(self, room: legacy.Room, door: str) -> str:
         return door[len(room.name):] if door.startswith(room.name) and len(door) > len(room.name) else door
@@ -442,6 +542,11 @@ class Generator:
             extras.append(enemies.Placed(boss.scene, 'CrocomireSkeleton', {'Corpse': 'true'},
                                          at=(int(at.group(1)), int(at.group(2))), only_when=defeated))
         if boss.boss == 'kraid':
+            # A room where it has been beaten places the same scene as what is left of it: sunk and never seen, it
+            # takes its sinking's last steps over each time the room is entered, as the old Kraid's body does in its
+            # defeated room, and a door's fade in lasts the longer for the count the two share.
+            extras.append(enemies.Placed(boss.scene, 'KraidSunk', {
+                'Sunk': 'true', 'VictoryMusic': boss.properties['VictoryMusic']}, at=boss.at, only_when=defeated))
             # The old Kraid sets its room's screens as it is set up, and again as it has grown. Each screen it changes
             # is a zone, told its first state as the room is set up and opened by Kraid as it grows.
             cameras = legacy.read('Bosses', 'Kraid', 'KraidCameraDefinitions.cs')
@@ -478,6 +583,16 @@ class Generator:
             # What each thing names: for each such property, the thing or things it names.
             links: dict[int, dict[str, object]] = {}
             by_index = dict(enemies.places(self.populations[state.enemies], enemies.RULES, self.unplaced))
+            # An enemy the cartridge draws in colours of the room's own is drawn in the look this version's enemies are,
+            # as is a room object the cartridge drew as one of its enemies.
+            looks = self.room_looks.get(self.population_names[state.enemies], {})
+            for index, placed in by_index.items():
+                look = looks.get(self.populations[state.enemies][index].enemy)
+                if look is None:
+                    continue
+                if not placed.enemy and not placed.takes_look:
+                    raise ValueError(f'{key}: the {placed.name} is drawn in a look of the room\'s own, and is placed as no enemy.')
+                placed.properties['Look'] = quoted(look)
             ctx = Context(self, scene, room, self.quotas[state.enemies])
             for placed in by_index.values():
                 # What the old game steps as an enemy and the Godot game places as a room object still takes its
@@ -485,7 +600,8 @@ class Generator:
                 if not placed.enemy and placed.scene.endswith('.tscn'):
                     placed.properties.setdefault('TurnsWithEnemies', 'true')
                 things.append(placed)
-                links[id(placed)] = {name: by_index[target] for name, target in placed.refers.items()}
+                # A place of the list that places nothing in the Godot room is named by nothing.
+                links[id(placed)] = {name: by_index[target] for name, target in placed.refers.items() if target in by_index}
                 if placed.until_beaten:
                     placed.only_when = ctx.none_of([ctx.fact(placed.until_beaten + '_defeated')])
                 if placed.boss:
@@ -493,11 +609,30 @@ class Generator:
                 if placed.chozo == 'WreckedShip':
                     placed.properties['WakesWhen'] = ctx.fact('phantoon_defeated')
                 elif placed.chozo == 'LowerNorfair':
-                    placed.properties.update({'WakesWhen': ctx.owns('space_jump'), 'RecordsFact': quoted('lower_norfair_acid_lowered')})
+                    placed.properties.update({'WakesWhen': ctx.owns('space_jump'), 'RecordsFact': quoted(CHOZO_ACID_LOWERED)})
             placed_objects = objects.Objects(ctx, self.object_lists[state.objects], doors_in)
+            # The cap of the door Samus comes in through stands open and closes behind her: each cap is told the
+            # entry point of the door it closes.
+            for door in doors_in:
+                if door.object_block is None:
+                    continue
+                entered = self.arrival_in(key, door) or 'From' + door.name
+                for thing in placed_objects.placed:
+                    if thing.scene.endswith('door_cap/door_cap.tscn') and thing.at == objects.corner(door.object_block):
+                        if thing.properties.setdefault('ClosesBehindEntry', quoted(entered)) != quoted(entered):
+                            raise ValueError(f'{key}: the cap at {door.object_block} closes behind two ways in, and a cap names one.')
+                        # The cartridge makes a closing door only as Samus comes in by its way in. Where the old door
+                        # data puts it on another screen than the one she arrives on, it is no door of the room at
+                        # all: the cap is there only in a room entered that way. So too where the room's own blocks
+                        # hold no door there, one something of the room makes later: Mother Brain's way out has no
+                        # shell of its own, and the blocks her death writes are the open door.
+                        made_later = any(self.exit_name(room, name) == entered for name in self.doors_made_later.get(key, ()))
+                        if made_later or (door.object_block[0] * BLOCK // SCREEN, door.object_block[1] * BLOCK // SCREEN) != door.to_screen:
+                            thing.only_when = ctx.entered_at(entered)
             things.extend(placed_objects.placed)
             for boss in [thing for thing in things if thing.boss == 'phantoon']:
-                # The door of Phantoon's room is wall while the fight lasts, so its cap is put out of sight.
+                # The door of Phantoon's room is drawn shut over its cap while the fight lasts, so the cap is put out
+                # of sight: it still stands there, sealed, and takes the shots that meet the door.
                 links.setdefault(id(boss), {})['HiddenInFight'] = [thing for thing in placed_objects.placed if thing.name.endswith('Cap')]
             for teller, name, told in placed_objects.tells:
                 links.setdefault(id(teller), {})[name] = told
@@ -509,12 +644,75 @@ class Generator:
             things.extend(view.placed)
             for trigger, zone in view.links:
                 links[id(trigger)] = {'Target': zone}
+            # A door whose setup starts a treadmill starts its belt the way that door has it, once the ship has
+            # power: the old treadmill runs only if Phantoon was beaten as it was made.
+            for point, setup in entry_points:
+                if setup in TREADMILLS:
+                    belt = enemies.Placed('res://engine/world/Relay.cs', 'Belt' + TREADMILLS[setup].title(),
+                                          {'Rules': 'patches:start:treadmill_' + TREADMILLS[setup]}, at=None, enemy=False, kind='Node')
+                    starts = enemies.Placed(camera.TRIGGER, 'BeltStarts' + TREADMILLS[setup].title(), {
+                        'AtEntry': quoted(point), 'What': quoted('start'), 'OnlyWhen': ctx.fact('phantoon_defeated')}, at=(0, 0), enemy=False)
+                    things += [belt, starts]
+                    links[id(starts)] = {'Target': belt}
             # Its liquid and its room effects.
-            shown, told = fx.things(self.room_fx[state.fx], room, ctx,
-                                    lambda door: self.arrival_in(key, self.doors[door]) or 'From' + door)
+            booster = placed_objects.raises_liquid
+            lowers_acid = any(thing.chozo == 'LowerNorfair' for thing in things)
+            raises_acid = state.setup == ESCAPE_ACID_SETUP
+            shown = fx.things(self.room_fx[state.fx], ctx,
+                              lambda door: self.arrival_in(key, self.doors[door]) or 'From' + door,
+                              told_speed=SPEED_BOOSTER_LAVA_RISE if booster is not None else CHOZO_ACID_FALL if lowers_acid
+                                    else ESCAPE_ACID_RISE if raises_acid
+                                    else LAVAQUAKE_START if any(thing.name == 'Lavaquake' for thing in placed_objects.placed) else None)
+            if raises_acid:
+                # The acid waits low until Samus passes its point, and then rises after the wait what watched for her gave it.
+                liquids = [thing for thing in shown if thing.name == 'Liquid' and 'MoveSpeed' in thing.properties]
+                if len(liquids) != 1:
+                    raise ValueError(f'{key}: the escape sets one liquid rising, and the room has {len(liquids)} that wait to be told.')
+                liquids[0].properties['MoveDelay'] = str(ESCAPE_ACID_DELAY)
+                passed = sequences.past_point('PastAcidPoint', ESCAPE_ACID_POINT, room, 'rise')
+                shown.append(passed)
+                links[id(passed)] = {'Target': liquids[0]}
+            # Lava and acid that can rise or fall keep their room shaking while they wait and move, and rumble
+            # unless the room's quakes are silent.
+            if any(thing.name == 'Liquid' and thing.properties.get('TypeFile', '').startswith(('"liquids/lava', '"liquids/acid'))
+                   and ('MoveSpeed' in thing.properties or key in BOSS_MOVED_LIQUIDS) for thing in shown):
+                shown.append(sequences.sequence('RisingLiquidQuake.cs', 'LiquidQuake', {
+                    'StartsWhen': ctx.always(), 'Sound': quoted('enemy_lavaquake'),
+                    **({'Silent': 'true'} if key in SILENT_QUAKES else {})}))
+            # Lava bubbles while its surface is in the room; acid does not (the old RoomFxTypeDefinitions: only
+            # lava's BubblesAmbiently).
+            if any(thing.name == 'Liquid' and thing.properties.get('TypeFile') == quoted('liquids/lava.json')
+                   and 'LiesBelowRoom' not in thing.properties for thing in shown):
+                shown.append(sequences.sequence('LavaBubbling.cs', 'LavaBubbling', {
+                    'StartsWhen': ctx.always(), 'Interval': str(LAVA_BUBBLING['interval']),
+                    'Sounds': sequences.strings(LAVA_BUBBLING['sounds'])}))
+            if lowers_acid:
+                # The statue gives the acid its wait as it gives it its speed (ChozoStatueFxData.LoweringDelay).
+                for thing in shown:
+                    if thing.name == 'Liquid' and thing.properties.get('MoveSpeed') == repr(CHOZO_ACID_FALL):
+                        thing.properties['MoveDelay'] = str(CHOZO_ACID_DELAY)
+                # The statue has the acid fall, and once it has, the room is entered with the acid already down: the
+                # liquid that waits raised is there until then, and one that lies low after.
+                waiting = [thing for thing in shown if thing.properties.get('StartsRaised') == 'true']
+                if len(waiting) != 1:
+                    raise ValueError(f'{key}: the Chozo statue lowers one liquid, and the room has {len(waiting)} that wait raised.')
+                raised = waiting[0]
+                low = raised.properties['LowSurface']
+                settled = dataclasses.replace(
+                    raised, properties={name: value for name, value in raised.properties.items()
+                                        if name not in ('StartsRaised', 'MoveSpeed', 'MoveDelay')} | {'HighSurface': low})
+                lowered = ctx.fact(CHOZO_ACID_LOWERED)
+                settled.only_when = lowered if raised.only_when is None else ctx.all_of([raised.only_when, lowered])
+                raised.only_when = ctx.none_of([lowered]) if raised.only_when is None else ctx.all_of([raised.only_when, ctx.none_of([lowered])])
+                shown.insert(shown.index(raised) + 1, settled)
             things.extend(shown)
-            for teller, target in told:
-                links[id(teller)] = {'Target': target}
+            if booster is not None:
+                # The item tells the room's lava to rise as its pickup ends, and the lava has its speed from that.
+                liquids = [thing for thing in shown if thing.name == 'Liquid']
+                if len(liquids) != 1:
+                    raise ValueError(f'{key}: the Speed Booster sets one liquid rising, and the room has {len(liquids)}.')
+                links.setdefault(id(booster), {})['Tells'] = liquids[0]
+                booster.properties['TellsWhat'] = quoted('rise')
             # Its sequences, what they move, and its backdrop.
             by_name: dict[str, enemies.Placed] = {}
             for placed in things:
@@ -534,6 +732,24 @@ class Generator:
                             'ToldAtSetup': enemies.quoted(camera.WORDS['OpenAlignedToTop'])},
                             at=(int(x) * SCREEN, int(y) * SCREEN), enemy=False, only_when=ctx.fact('botwoon_defeated')))
                     links[id(placed)]['ToldWhenWallFalls'] = zones
+            for placed in things:
+                if placed.chozo == 'WreckedShip':
+                    # The old statue opens screens of its room to the view as its hand takes her, and shuts and opens
+                    # others as it frees her (ChozoStatueBehavior.WakeWreckedShipStatue, FinishWreckedShipChozoSequence).
+                    statue = legacy.read('Enemies', 'Chozo', 'ChozoStatueRoomDefinitions.cs')
+
+                    def statue_screens(*listed: str) -> list[enemies.Placed]:
+                        found = []
+                        for name in listed:
+                            screens = re.search(name + r' = (?:\[(.*?)\]|(new\(\d+, \d+\)));', statue)
+                            if screens is None:
+                                raise ValueError(f'The old Chozo statue has no screens named {name}.')
+                            found.extend(by_name[f'Screen{x}x{y}'] for x, y in re.findall(r'new\((\d+), (\d+)\)', screens.group(1) or screens.group(2)))
+                        return found
+                    links[id(placed)]['OpenedAsItTakesHer'] = statue_screens('WakingOpenScreens')
+                    links[id(placed)]['OpenedToTopAsItTakesHer'] = statue_screens('WakingTopAlignedScreens')
+                    links[id(placed)]['ShutAsItFreesHer'] = statue_screens('ReleaseClosedScreens', 'ReleaseClosedLastScreen')
+                    links[id(placed)]['OpenedToTopAsItFreesHer'] = statue_screens('ReleaseTopAlignedScreen')
             for placed in list(things):
                 if placed.name == 'BabyMetroid':
                     # The old one shuts two of its room's screens to the view as it wakes, and opens them once it has fed.
@@ -558,19 +774,31 @@ class Generator:
                         things.append(enemies.Placed('res://game/bosses/mother_brain/mother_brain_turret.tscn', f'Turret{number}', {
                             'StartsPointing': str(ways.index(starts)), 'Sweep': f'Vector2i({ways.index(first)}, {ways.index(last)})',
                             'AlwaysActive': 'true'}, at=(int(x), int(y)), only_when=alive))
-                    # The view is shut into her end of the room once the way back is walled off.
+                    # The view is shut into her end of the room as Samus is held, once the way back is walled off.
                     fight = legacy.read('Bosses', 'MotherBrain', 'MotherBrainFightDefinitions.cs')
                     shut_x, shut_y = (int(part) for part in re.search(r'ArenaClosedScreen = new\((\d+), (\d+)\)', fight).groups())
                     arena = enemies.Placed(camera.ZONE, f'MotherBrainScreen{shut_x}x{shut_y}', {},
                                            at=(shut_x * SCREEN, shut_y * SCREEN), enemy=False)
-                    # The warning of her death is written out; she waits for it.
+                    # The warning of her death is written out, with its second wording; she waits for it.
                     warning = sequences.sequence('TypedWarning.cs', 'EscapeWarning', {
-                        'Message': quoted('zebes_time_bomb_warning'), 'LetterSound': quoted('room_typewriter')})
+                        'Message': quoted('zebes_time_bomb_warning'), 'Subtitle': quoted('zebes_time_bomb_subtitle')})
                     things.extend([arena, warning])
-                    links[id(placed)].update({'ToldWhenSealed': [arena], 'ToldWhenEscapeBegins': [warning]})
+                    links[id(placed)].update({'ToldWhenLocked': [arena], 'ToldWhenEscapeBegins': [warning]})
                     placed.properties['EscapeMusic'] = quoted('escape')
             chosen_on = conditional[version][0] if version < len(conditional) else ''
-            played = sequences.Sequences(room, state, chosen_on, ctx, by_name, (room_scene(self.rooms['LandingSite']), 'AtZebesArrival'))
+            played = sequences.Sequences(room, state, chosen_on, ctx, by_name, (room_scene(self.rooms['LandingSite']), 'AtZebesArrival'), things)
+            # A backdrop some of whose blocks an animation of the room's effect changes steps through its pictures:
+            # the assets hold a file of them beside the backdrop, named for the animation, where it has such blocks.
+            effect = self.room_fx[state.fx]['default']
+            for backdrop in [thing for thing in played.placed if thing.name == 'Backdrop' and 'Picture' in thing.properties]:
+                picture = backdrop.properties['Picture'].strip('"')
+                moving = [f'{picture[:-len(".png")]}_{snake(animation)}.json' for animation in (effect['animations'] if effect else [])]
+                moving = [file for file in moving
+                          if os.path.exists(os.path.join(GODOT, 'assets', file.replace('{graphics}', snake(state.graphics_set))))]
+                if len(moving) > 1:
+                    raise ValueError(f'{key}: its backdrop is moved by {len(moving)} animations, and a backdrop steps through one set of pictures.')
+                if moving:
+                    backdrop.properties['MovingFile'] = quoted(moving[0])
             things.extend(played.placed)
             for teller, name, told_things in played.links:
                 links.setdefault(id(teller), {})[name] = told_things
@@ -629,12 +857,11 @@ class Generator:
                     value = scene.packed(value[len('scene:'):])
                 elif value.startswith('fact:'):
                     value = scene.resource(CONDITION, {'Kind': '0', 'About': quoted(value[len('fact:'):])})
-                elif value.startswith('rules:'):
-                    # A relay's one rule: the word it hears and the terrain patch it applies, shaking the room.
+                elif value.startswith('patches:'):
+                    # A relay's one rule: the word it hears and the terrain patch it applies, and nothing more.
                     _, hears, patch = value.split(':')
                     rule = 'res://engine/world/RelayRule.cs'
-                    value = scene.listed(rule, [scene.resource(rule, {
-                        'Hears': quoted(hears), 'AppliesPatch': quoted(patch), 'ShakeStrength': '1', 'ShakeUpdates': '60'})])
+                    value = scene.listed(rule, [scene.resource(rule, {'Hears': quoted(hears), 'AppliesPatch': quoted(patch)})])
                 properties[name] = value
             for name, target in named.items():
                 if isinstance(target, list):
@@ -662,6 +889,11 @@ class Generator:
     def screens_of(self, room: legacy.Room, state: legacy.State) -> dict[str, str]:
         """How each screen of a version lets the view in, and its layout's name where that is an explicit table."""
         screens, layout = camera.screens_of(self.scroll_layouts, room, state)
+        if state.setup == sequences.SHAKTOOL_SETUP:
+            # Shaktool's room, until its path is cleared, is set up with its first screen open, held to its top, and
+            # every other screen of the room closed (ShaktoolObjects.SpawnShaktoolRoomController); the cells past the
+            # room's own are its layout's.
+            screens = [camera.STATES.index('OpenAlignedToTop')] + [camera.STATES.index('Closed')] * (len(screens) - 1)
         settings = {'Screens': 'PackedInt32Array(' + ', '.join(str(screen) for screen in screens) + ')'}
         if layout:
             settings['ScrollLayout'] = quoted(layout)
@@ -672,6 +904,17 @@ class Generator:
         scene = Scene()
         default, conditional = self.choices[key]
 
+        def sight_of(state: legacy.State) -> dict[str, str]:
+            # The scope shows no blocks in a room the old game marks so, nor while one of those bosses is in it.
+            hides = room.properties.get('XrayRevealsNoBlocks') == 'true' or any(
+                placement.enemy in SIGHT_HIDING_ENEMIES for placement in self.populations[state.enemies])
+            return {'HidesBlocksFromSight': 'true'} if hides else {}
+
+        def boss_of(state: legacy.State) -> dict[str, str]:
+            # A room is a boss's, beaten or not, when its enemies as the old game lists them include a boss's kind.
+            listed = any(placement.enemy in self.boss_kinds for placement in self.populations[state.enemies])
+            return {'HasBoss': 'true'} if listed else {}
+
         versions = []
         base_state = self.states[default]
         for expression, state_name in conditional:
@@ -681,6 +924,8 @@ class Generator:
                 'LayoutFile': quoted(layout_of(room, state)),
                 **self.screens_of(room, state),
                 **music_of(state, self.nearby_music_set(key)),
+                **sight_of(state),
+                **boss_of(state),
             }
             patches = []
             if state.setup in sequences.ESCAPE_PATCHES:
@@ -701,6 +946,8 @@ class Generator:
             'LayoutFile': quoted(layout_of(room, base)),
             **self.screens_of(room, base),
             **music_of(base, self.nearby_music_set(key)),
+            **sight_of(base),
+            **boss_of(base),
         }))
         falling, rising = CAMERA_LEADS[legacy.last_name(room.properties.get('CameraLead', 'RoomCameraLeads.Standard'))]
 
@@ -729,6 +976,11 @@ class Generator:
                 # Nothing faces this door where it leads: it arrives at a marker of its own there.
                 arrives_at = 'From' + name
                 self.markers.setdefault(target_key, []).append((arrives_at, door))
+            # A door into another area exchanges the explored maps the cartridge keeps unless it says it does not; a
+            # door within an area exchanges nothing, and one the cartridge has exchange there could not be written.
+            between_areas = room.area != target.area
+            if door.exchanges_maps and not between_areas:
+                raise ValueError(f'The door {name} exchanges explored maps within the area {room.area}, which a door of the Godot game cannot say.')
             across = door.direction in ('Left', 'Right')
             # Someone arriving at this exit comes the other way through it, and is put just inside the room.
             if across:
@@ -737,18 +989,30 @@ class Generator:
             else:
                 offset_x = width // 2
                 offset_y = ARRIVAL_INSET if door.direction == 'Up' else height - ARRIVAL_INSET
-            scene.node(self.exit_name(room, name), '.', {
+            exit_settings = {
                 'position': f'Vector2({x}, {y})',
                 'Size': f'Vector2i({width}, {height})',
                 'LeadsToRoom': quoted(room_scene(target)),
                 'LeadsToExit': quoted(arrives_at),
-                'Style': '0' if across else '1',
                 'ArrivalOffset': f'Vector2i({offset_x}, {offset_y})',
                 'Travel': str(DOOR_WAYS.index(door.direction)),
                 'ToScreen': f'Vector2i({door.to_screen[0]}, {door.to_screen[1]})',
                 'SamusStep': repr(samus_step(door)),
-            }, script='res://game/rooms/doors/Door.cs')
+                # A room that shows only what stands in it through its doors shows no tiles through the scroll, and
+                # neither does the room on the door's other side.
+                **({'ShowsTilesThrough': 'false'} if 'ObjectsOnly' in room.properties.get('DoorTransition', '') + target.properties.get('DoorTransition', '') else {}),
+                **({'ExchangesExploredMaps': 'false'} if between_areas and not door.exchanges_maps else {}),
+            }
+            scene.node(self.exit_name(room, name), '.', exit_settings, script='res://game/rooms/doors/Door.cs')
             entries.append((name, x, y))
+            # The door's blocks that lie apart from its own doorway are ways through of their own, to the same place.
+            for further_x, further_y, further_width, further_height in self.further_door_groups.get(key, {}).get(name, []):
+                scene.node(f'{self.exit_name(room, name)}At{further_x // BLOCK}x{further_y // BLOCK}', '.', {
+                    **exit_settings,
+                    'position': f'Vector2({further_x}, {further_y})',
+                    'Size': f'Vector2i({further_width}, {further_height})',
+                    'ArrivalOffset': f'Vector2i({further_width // 2}, {further_height // 2})',
+                }, script='res://game/rooms/doors/Door.cs')
 
         self.place_things(key, scene, room)
         self.scenes[key] = scene
@@ -783,6 +1047,27 @@ class Generator:
         if self.unplaced:
             print('not placed yet: ' + ', '.join(f'{kind} x{count}' for kind, count in sorted(self.unplaced.items())))
         self.write_definition(sorted(paths))
+        self.write_item_locations()
+
+    def write_item_locations(self) -> None:
+        """Lists every place an item lies, by the name it is remembered taken under, for the game's tester's assists."""
+        path = os.path.join(GODOT, 'game', 'data', 'ItemLocations.cs')
+        lines = [
+            '// Written by tools/godot-rooms/generate_rooms.py from the items placed in the rooms. Do not edit.',
+            'namespace Game.Data;',
+            '',
+            '/// <summary>Every place an item lies in this game\'s rooms, by the name its room remembers it taken under.</summary>',
+            'public static class ItemLocations',
+            '{',
+            '    /// <summary>Every one of them.</summary>',
+            '    public static IReadOnlyList<string> All { get; } =',
+            '    [',
+            *[f'        "{name}",' for name in sorted(objects.ITEM_LOCATIONS)],
+            '    ];',
+            '}',
+        ]
+        with open(path, 'w', encoding='utf-8', newline='\n') as output:
+            output.write('\n'.join(lines) + '\n')
 
     def write_definition(self, paths: list[str]) -> None:
         """Lists the rooms in the game's definition, and names where a new game begins."""

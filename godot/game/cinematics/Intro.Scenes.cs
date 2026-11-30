@@ -27,6 +27,9 @@ public partial class Intro
     private Room? _room;
     private RecordedInputSource? _recording;
     private bool _looking;
+
+    /// <summary>Whether Samus has stopped for the rest of the scene, and takes no part in its room's updates.</summary>
+    private bool _samusStopped;
     private Sprite2D? _laboratory;
     private CinematicSprite? _larva;
     private bool _larvaWantsNextPage;
@@ -35,14 +38,16 @@ public partial class Intro
     private void BeginScene(string scene)
     {
         _scene = scene;
+        _samusStopped = false;
         switch (scene)
         {
             case "mother_brain":
-                BeginFlashback(Data().Text("mother_brain_demo"));
+                BeginFlashback(Data().Text("mother_brain_demo"), keepsFraction: false);
                 break;
 
             case "discovery":
-                BeginFlashback(Data().Text("discovery_run_demo"));
+                // She comes to the discovery with the parts of a pixel the fight left her.
+                BeginFlashback(Data().Text("discovery_run_demo"), keepsFraction: true);
                 _looking = false;
                 break;
 
@@ -82,12 +87,15 @@ public partial class Intro
 
             case "delivery":
             case "examination":
+                // Once the larva has gone, as the crossfade back nears its end, nothing of the scene moves.
+                if (_larva is not { } larva)
+                    break;
                 Sprite2D picture = _laboratory ?? throw NotEntered();
-                CinematicSprite larva = _larva ?? throw NotEntered();
 
-                // As the scene comes in, every fourth update, the picture slides a pixel toward its place.
+                // As the scene comes in, every fourth update, the third of each four the crossfade takes, the picture
+                // slides a pixel toward its place.
                 bool across = _scene == "delivery";
-                if (comingIn && _crossfade % 4 == 0 && (across ? picture.Position.X < 0 : picture.Position.Y > -8))
+                if (comingIn && _crossfade % CrossfadeStepUpdates == CrossfadeStepUpdates - 1 && (across ? picture.Position.X < 0 : picture.Position.Y > -8))
                 {
                     picture.Position += across ? new Vector2(1, 0) : new Vector2(0, -1);
                     larva.Place += across ? PixelOffset.FromWhole(1, 0) : PixelOffset.FromWhole(0, -1);
@@ -116,12 +124,49 @@ public partial class Intro
         _ => throw new InvalidOperationException($"The opening has no scene named \"{_scene}\"."),
     };
 
+    /// <summary>
+    /// Takes the scene's characters away as the crossfade back to the page reaches its update before its last: Samus
+    /// and what she met in a flashback, or the larva in the laboratory. The scene's picture is left until the end.
+    /// </summary>
+    private void SceneCharactersLeave()
+    {
+        switch (_scene)
+        {
+            case "mother_brain":
+                foreach (IntroMotherBrain brain in RoomNow().Enemies.OfType<IntroMotherBrain>())
+                    brain.Leave();
+                Session.Player.Visible = false;
+                break;
+
+            case "discovery":
+                foreach (IntroEgg egg in RoomNow().Objects.OfType<IntroEgg>())
+                    egg.Leave();
+                Session.Player.Visible = false;
+
+                // The discovery's end stops her moving and animating from this update, where the fight lets her play it.
+                _samusStopped = true;
+                break;
+
+            case "delivery":
+            case "examination":
+                _larva?.QueueFree();
+                _larva = null;
+                break;
+
+            default:
+                throw new InvalidOperationException($"The opening has no scene named \"{_scene}\".");
+        }
+    }
+
     /// <summary>Puts the scene away, once the page that follows it has come.</summary>
     private void EndScene()
     {
         if (_room is { } room)
         {
-            room.Shake(0, 0);
+            // Samus, hidden as the crossfade back neared its end, is shown again wherever she goes next.
+            Session.Player.Visible = true;
+            ((Samus)Session.Player).IsShownByScene = false;
+            (_sceneRoot ?? throw NotEntered()).Grade([]);
             room.Teardown();
             room.QueueFree();
         }
@@ -131,15 +176,25 @@ public partial class Intro
         (_room, _recording, _laboratory, _larva, _scene) = (null, null, null, null, "");
     }
 
-    /// <summary>Sets up the room a recording is played in, with Samus carrying what the recording says.</summary>
-    private void BeginFlashback(string file)
+    /// <summary>
+    /// Sets up the room a recording is played in, with Samus carrying what the recording says. Where she keeps the
+    /// parts of a pixel she had, only the whole pixels of her place are those of the recording's way in, a marker.
+    /// </summary>
+    private void BeginFlashback(string file, bool keepsFraction)
     {
         DataNode data = Session.Content.ReadData(file);
         DemoRecording recording = DemoRecording.Read(data);
-        Room room = Session.Definition.CreateRoom(recording.Room);
-        (_sceneRoot ?? throw NotEntered()).AddChild(room);
+        Room room = Session.Definition.CreateRoom(recording.Room, Session.Content);
+        (_sceneRoot ?? throw NotEntered()).Stage.AddChild(room);
         Player samus = Session.Player;
-        room.Setup(Session, samus, new RoomEntry(recording.EntryPoint, PixelVelocity.Zero, Facing.Left));
+        var entry = new RoomEntry(recording.EntryPoint, PixelVelocity.Zero, Facing.Left);
+        if (keepsFraction)
+        {
+            PixelPosition start = EntityNode.PlaceOf(room.GetNode<Marker2D>(recording.EntryPoint));
+            entry = entry with { At = new PixelPosition(samus.Position.X.WithWhole(start.X.Whole), samus.Position.Y.WithWhole(start.Y.Whole)) };
+        }
+
+        room.Setup(Session, samus, entry);
         _room = room;
         if (data.Has("equipment"))
         {
@@ -157,6 +212,11 @@ public partial class Intro
         }
 
         ((Samus)samus).Select(data.Has("selected") ? data.Text("selected") : "");
+
+        // A flashback is seen through the opening's own colours, all of it alike: the room, Samus, her shots and
+        // what she meets there are each shown as they are anywhere, and the scene's view is graded as one.
+        ((Samus)samus).IsShownByScene = true;
+        (_sceneRoot ?? throw NotEntered()).Grade([.. Data().List("flashback_ramp").Select(colour => new Color(colour.AsText()))]);
         Record(recording);
     }
 
@@ -170,12 +230,13 @@ public partial class Intro
     {
         RecordedInputSource recording = _recording ?? throw NotEntered();
         GameInput input = recording.IsOver ? GameInput.None : recording.Next();
-        RoomNow().Step(input);
+        RoomNow().Step(input, _samusStopped ? Stopped.Player : Stopped.Nothing);
+        _roomOpenedUpdate = true;
     }
 
     private void BeginLaboratory(string picture, string larva, Vector2 startsAt)
     {
-        Node2D root = _sceneRoot ?? throw NotEntered();
+        Node2D root = (_sceneRoot ?? throw NotEntered()).Stage;
         _laboratory = new Sprite2D
         {
             Name = "Laboratory", Centered = false, Position = startsAt, Texture = Session.Content.LoadTexture(Data().Text(picture)),

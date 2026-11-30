@@ -33,6 +33,18 @@ public sealed partial class EngineAssetWriter
         _ => throw new InvalidDataException($"A Ki-Hunter's acid raises {cue}, which this does not know."),
     };
 
+    /// <summary>What a box of the Oum does with a shot, as the Godot Oum names it: its shell or its soft part.</summary>
+    private static string OumShotBox(EnemyReaction reaction) =>
+        reaction == EnemyReaction.Ignore ? "shell"
+        : reaction == OumReactions.Shot ? "soft"
+        : throw new InvalidDataException($"A box of the Oum meets a shot with {reaction}, which this does not know.");
+
+    /// <summary>What a box of the Oum does to Samus's touch, as the Godot Oum names it: hurts her, or only shoves her.</summary>
+    private static string OumTouchBox(EnemyReaction reaction) =>
+        reaction == OumReactions.DamagingTouch ? "hurts"
+        : reaction == OumReactions.NonDamagingTouch ? "shoves"
+        : throw new InvalidDataException($"A box of the Oum meets Samus's touch with {reaction}, which this does not know.");
+
     /// <summary>Writes the Ki-Hunters, the Rio, the Squeept, the Oum, the turtles and the Spark.</summary>
     private void WriteMoreCuedEnemies()
     {
@@ -40,15 +52,38 @@ public sealed partial class EngineAssetWriter
         foreach (string colour in new[] { "Green", "Red", "Yellow" })
         {
             EnemyDefinitionId id = Enum.Parse<EnemyDefinitionId>("Kihunter" + colour);
+            // Its loose wings meet the ground by the size the old game gives the wings.
+            RoomEnemyDefinition wings = RoomEnemyDefinitionCatalog.ById[Enum.Parse<EnemyDefinitionId>($"Kihunter{colour}Wings")];
             Enemy($"enemies/ki_hunter_{colour.ToLowerInvariant()}.json", "KiHunter", id, $"Kihunter{colour}", $"Kihunter{colour}Wings")
                 .BodyColliders(Ordinary)
+                .Value("swoop_distance", KiHunterMotionDefinitions.SwoopTriggerDistance)
+                .Value("swoop_least_depth", KiHunterMotionDefinitions.SwoopLeastDepth)
+                .Value("patrol_speed", KiHunterMotionDefinitions.PatrolSpeed)
+                .Value("patrol_rise", KiHunterMotionDefinitions.PatrolRise)
+                .Value("patrol_depth", KiHunterMotionDefinitions.PatrolDepth)
+                .Value("swoop_quickening", KiHunterMotionDefinitions.SwoopAcceleration.FractionsOfStep)
+                .Value("swoop_fastest_turn", KiHunterMotionDefinitions.SwoopMaximumAngularVelocity.WholeSteps)
+                .Value("strike_after_steps",
+                    KiHunterMotionDefinitions.RightSwoopAnimationChangeAngle.TurnFrom(KiHunterMotionDefinitions.RightSwoopStartAngle) / RotationAngle.FractionsPerStep)
+                .Value("gravity", EngineNames.Number(KiHunterMotionDefinitions.Gravity))
+                .Value("hop_across_speed", KiHunterMotionDefinitions.GroundJumpHorizontalSpeed)
+                .Value("hop_up_speed", KiHunterMotionDefinitions.GroundJumpUpwardSpeed)
+                .Value("landing_wait", KiHunterMotionDefinitions.LandingWait)
+                .Value("spit_wait", KiHunterMotionDefinitions.SpitWait)
+                .Value("spit_range", KiHunterMotionDefinitions.SpitRange)
+                .Value("wing_arc_radius", KiHunterMotionDefinitions.DetachedWingRadius)
+                .Value("wing_arc_climb", KiHunterMotionDefinitions.DetachedWingClimb.Height.WholePixels)
+                .Value("wing_arc_step", KiHunterMotionDefinitions.DetachedWingClimb.StepPerPass.InTwoHundredFiftySixthsOfMark)
+                .Value("wing_half_width", wings.Radius.X)
+                .Value("wing_half_height", wings.Radius.Y)
                 .Value("spit_reach", KiHunterMotionDefinitions.AcidSpitReach)
                 .Value("spit_height", KiHunterMotionDefinitions.AcidSpitHeight)
+                // Each spit is heard, before its acid is made, whether or not the room has a place for the acid.
+                .Value("spit_sound", EngineNames.Sound(EnemySound.AcidSpit))
                 // Its acid gathers at its mouth, shoots forward and falls; where it meets the floor it splashes.
                 .Shot("acid", RoomEnemyProjectileKind.KiHunterAcidSpit, static (hunter, shot, projectile) =>
                 {
                     shot["speed"] = EngineNames.Number(KiHunterMotionDefinitions.AcidHorizontalSpeed);
-                    shot["sound"] = EngineNames.Sound(EnemySound.AcidSpit);
                     shot["scene"] = "res://game/enemies/ki_hunter/ki_hunter_acid.tscn";
                     hunter.SpawnedTimeline("acid_left", KiHunterAcidSpitAnimations.Segments, KiHunterAcidSpitAnimations.StartingAt[KiHunterAcidSpitSegment.Left], AcidCue);
                     hunter.SpawnedTimeline("acid_right", KiHunterAcidSpitAnimations.Segments, KiHunterAcidSpitAnimations.StartingAt[KiHunterAcidSpitSegment.Right], AcidCue);
@@ -113,7 +148,7 @@ public sealed partial class EngineAssetWriter
                 ("hidden", NorfairLavaJumperSegment.Hidden), ("jump", NorfairLavaJumperSegment.Jump), ("flame", NorfairLavaJumperSegment.Follower))
             .Write();
 
-        Enemy("enemies/oum.json", "Oum", EnemyDefinitionId.Oum).BodyColliders("Body", "Solid", "Hurtbox", "Hitbox")
+        Enemy("enemies/oum.json", "Oum", EnemyDefinitionId.Oum).BodyColliders("Body", "Solid")
             .Value("pushing_reach_across", OumMotionDefinitions.PushingReachX)
             .Value("pushing_reach_down", OumMotionDefinitions.PushingReachY)
             .Value("attack_reach", OumMotionDefinitions.AttackReach)
@@ -123,6 +158,7 @@ public sealed partial class EngineAssetWriter
             .Value("fastest_fall_mark", EngineNames.Marks(OumMotionDefinitions.FastestFallPlace))
             .Value("impact_loss_marks", EngineNames.Marks(OumMotionDefinitions.ImpactCurveLoss))
             .Value("roll_speed", OumMotionDefinitions.RollSpeed.WholePixels)
+            .Value("push_reach", OumMotionDefinitions.PushReach.WholePixels)
             .Value("shove_distance", OumMotionDefinitions.ShoveDistance)
             .Looks(OumAnimations.Segments, OumAnimations.StartingWith,
                 static (OumCue cue) => cue.Kind switch
@@ -137,9 +173,16 @@ public sealed partial class EngineAssetWriter
                 ("attack_left", OumSegment.FacingLeftAttacking), ("attack_right", OumSegment.FacingRightAttacking),
                 ("roll_forward_left", OumSegment.FacingLeftRollingForwards), ("roll_forward_right", OumSegment.FacingRightRollingForwards),
                 ("roll_backward_left", OumSegment.FacingLeftRollingBackwards), ("roll_backward_right", OumSegment.FacingRightRollingBackwards))
+            // Shots and Samus meet the boxes of the picture it shows: its shell swallows a shot, its soft part takes one,
+            // and only the boxes of its jet hurt her.
+            .PosedByFrame(OumCollisionDefinitions.Frames, OumShotBox, OumTouchBox)
             .Write();
 
-        Enemy("enemies/mama_turtle.json", "MamaTurtle", EnemyDefinitionId.MamaTurtle).BodyColliders("Solid", "Hitbox")
+        Enemy("enemies/mama_turtle.json", "MamaTurtle", EnemyDefinitionId.MamaTurtle).BodyColliders("Solid", "Hurtbox")
+            // What hurts Samus is the box her spin looks for her in ($A2:9315), not her body: eight pixels wider than her
+            // 20 each way and four shorter than her 16, met where Samus's left edge is short of its right edge by a pixel
+            // more and her right edge reaches its left, her top short of its bottom and her bottom reaching its top.
+            .Collider("Hitbox", -29, -13, 58, 24)
             // How high her shell stands at each pixel out from her middle, to the left and to the right.
             .Group("shell_left", EngineNames.List(MamaTurtleShellContourDefinitions.LeftOfOrigin))
             .Group("shell_right", EngineNames.List(MamaTurtleShellContourDefinitions.RightOfOrigin))
@@ -193,6 +236,8 @@ public sealed partial class EngineAssetWriter
 
         // The Rinka: it forms unseen, and then comes out to take aim.
         Enemy("enemies/rinka.json", "Rinka", EnemyDefinitionId.Rinka).BodyColliders(Ordinary)
+            // Whatever destroys it, its own removal raises the small explosion (RinkaBehavior.RunRinkaDeathAnimation).
+            .Group("death", DeathWhateverDestroysIt(EnemyDeathExplosion.Small))
             .Value("puff_effect", DustFile(DustExplosionAnimation.SmallExplosion))
             .Value("aim_updates", RinkaLifeDefinitions.AimDelayUpdates)
             .Value("speed", EngineNames.Number(RinkaLifeDefinitions.Speed))
@@ -252,6 +297,10 @@ public sealed partial class EngineAssetWriter
                     ("skitter_times", FallingSparkMotionDefinitions.ImpactDriftScale),
                     ("skip_speed", EngineNames.Number(-FallingSparkMotionDefinitions.ImpactBounce)),
                     ("skip_lift", FallingSparkMotionDefinitions.ImpactLift),
+                    // The Godot spark leaves its trail on the first update of each period.
+                    ("trail_every", FallingSparkCadenceDefinitions.SparkTrail.Phase == 0
+                        ? FallingSparkCadenceDefinitions.SparkTrail.Period
+                        : throw new InvalidDataException("A falling spark's trail falls on a place of its period other than the first.")),
                     ("skitter_timeline", spark.SpawnedTimeline("falling_spark_skitter", FallingSparkAnimations.Segments,
                         FallingSparkAnimations.StartingAt[FallingSparkSegment.HitFloor], EngineEnemy.EndsOnly)),
                     ("trail_effect", spark.SpawnedEffect("falling_spark_trail", SuperMetroid.Core.Enemies.EffectActors.RoomEffectActorKind.FallingSparkTrail)));

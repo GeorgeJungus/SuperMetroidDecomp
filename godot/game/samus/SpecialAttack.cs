@@ -67,7 +67,6 @@ public partial class SpecialAttack : Projectile
     private Stage _stage;
     private PixelVelocity _swing;
     private SpecialAttack? _partner;
-    private long? _partnerSpentOn;
 
     /// <summary>
     /// Sets the light going as the <paramref name="part"/>th of its four, turning the way Samus faces. A spazer light
@@ -101,24 +100,40 @@ public partial class SpecialAttack : Projectile
         }
     }
 
+    /// <summary>
+    /// Turned away, it becomes an ordinary shot of her beam flying the turned way, as the cartridge sets up afresh
+    /// any shot of the beam's family that is turned: the shot of the one beam its attack is of, charged as the
+    /// attack was, but for a spazer light of the trailing pair, and a leading one that has begun to fall, which
+    /// carry the spazer uncharged. It holds the light's place among her shots, and the light is gone as one that
+    /// has ended: its partner, spent later, empties that place whatever holds it, as on the cartridge.
+    /// </summary>
+    protected override void OnTurned(Player player, int across, int down)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        string beam = Kind switch
+        {
+            Kinds.Wave => Data.Equipment.WaveBeam,
+            Kinds.Ice => Data.Equipment.IceBeam,
+            Kinds.Spazer => Data.Equipment.Spazer,
+            Kinds.Plasma => Data.Equipment.PlasmaBeam,
+            _ => throw new InvalidOperationException($"There is no special attack of kind {Kind}."),
+        };
+        bool charged = Kind != Kinds.Spazer || (_part < 2 && _stage != Stage.Last);
+        player.Weapons.Become(
+            player, this, player.Weapons.Named(Data.Arsenal.Beam), charged ? [beam, Data.Equipment.ChargeBeam] : [beam], charged, across, down);
+        Leave(player.Room);
+    }
+
     /// <inheritdoc/>
     protected override void BeforeTravel(Room room)
     {
         if (Launcher is not Player samus)
             throw new InvalidOperationException("A special attack belongs to the player who let it loose.");
 
-        // A spazer light goes on the update after its partner was spent before it fell, as the cartridge has it.
-        if (_partnerSpentOn is { } spentOn && room.Session.UpdateNumber > spentOn)
-        {
-            Leave(room);
-            return;
-        }
-
         Velocity = PixelVelocity.Zero;
+        // A wave light starts at whole pixels from hers: the part of a pixel she is at is not its own.
         if (_age == 0 && Kind == Kinds.Wave)
-            Position = samus.Position + PixelOffset.FromWhole(WaveStarts[_part].X, WaveStarts[_part].Y);
-        samus.Weapons.WaitAtLeast(HoldUpdates);
-        samus.Weapons.DropCharge();
+            Position = PixelPosition.FromWhole(samus.Position.X.Whole + WaveStarts[_part].X, samus.Position.Y.Whole + WaveStarts[_part].Y);
         _age++;
         switch (Kind)
         {
@@ -135,6 +150,14 @@ public partial class SpecialAttack : Projectile
                 StepWave(room, samus);
                 break;
         }
+
+        // On each update a light lives on through, her wait before the next shot is set to the hold's, whatever it
+        // stood at, and her charge is dropped. A light that goes on this update does neither, but a plasma light,
+        // which does both before it is looked at.
+        if (HasEnded && Kind != Kinds.Plasma)
+            return;
+        samus.Weapons.SetWait(HoldUpdates);
+        samus.Weapons.DropCharge();
     }
 
     private void StepIce(Room room, Player samus)
@@ -159,7 +182,7 @@ public partial class SpecialAttack : Projectile
         }
 
         _angle += _turn;
-        _radius += 8;
+        GrowRing(8);
     }
 
     private void StepPlasma(Room room, Player samus)
@@ -169,7 +192,7 @@ public partial class SpecialAttack : Projectile
         switch (_stage)
         {
             case Stage.First:
-                _radius += 4;
+                GrowRing(4);
                 if (_radius >= 192)
                     _stage = Stage.Second;
                 break;
@@ -182,14 +205,19 @@ public partial class SpecialAttack : Projectile
                 if (HasLeftView(room))
                     Leave(room);
                 else
-                    _radius += 4;
+                    GrowRing(4);
                 break;
         }
     }
 
+    /// <summary>
+    /// Widens an ice or plasma ring. The cartridge holds a ring's reach in one byte, so a ring still on screen as
+    /// its reach passes 255 falls back onto Samus and grows outward again from what lies past it.
+    /// </summary>
+    private void GrowRing(int step) => _radius = (_radius + step) % 256;
+
     private void StepSpazer(Room room, Player samus)
     {
-        int screenY = Position.Y.Whole - room.Session.Camera.Top;
         switch (_stage)
         {
             case Stage.First:
@@ -234,18 +262,32 @@ public partial class SpecialAttack : Projectile
                 break;
 
             default:
+                // It falls, and is gone once that has taken it far enough below the view's top.
                 Position += PixelOffset.FromWhole(0, 8);
-                if (screenY >= 248)
+                if (Position.Y.Whole - room.Session.Camera.Top >= 248)
                     Leave(room);
                 break;
         }
     }
 
-    /// <summary>A spazer light spent before it falls takes its partner with it.</summary>
+    /// <summary>
+    /// A spazer light spent before it falls takes its partner with it; and with its partner already gone it empties
+    /// the partner's place among her shots all the same, whatever shot of hers has taken that place since.
+    /// </summary>
     protected override void OnEnded(Room room)
     {
-        if (_partner is { HasEnded: false } partner && _stage != Stage.Last)
-            partner._partnerSpentOn = room.Session.UpdateNumber;
+        // A wave light that is spent, and an ice light spent while it still circles, are heard going as they are
+        // when their time is up.
+        if (Kind == Kinds.Wave || (Kind == Kinds.Ice && _stage == Stage.First))
+            Sound(room, EndSound);
+        if (_partner is not { } partner || _stage == Stage.Last)
+            return;
+        // The partner goes there and then, on this light's own step: one that comes before it among her shots has
+        // had its step on this update, and held her weapons by it; one that comes after has not, and has none.
+        if (!partner.HasEnded)
+            partner.Leave(room);
+        else
+            ((Samus)room.Player).ClearShotPlace(_part ^ 2);
     }
 
     /// <summary>
@@ -293,10 +335,10 @@ public partial class SpecialAttack : Projectile
     /// <summary>Puts the light at its angle and distance from her, or from a point above her.</summary>
     private void Place(Player samus, int above)
     {
-        Pixels reach = Pixels.FromWhole(_radius);
+        // Each way it lies from her is the radius times the cartridge's own sine, cut toward nothing.
         Position = PixelPosition.FromWhole(
-            samus.Position.X.Whole + Turns.Sine(_angle, reach).Whole,
-            samus.Position.Y.Whole - Turns.Cosine(_angle, reach).Whole - above);
+            samus.Position.X.Whole + Compatibility.CartridgeAngles.ReachCutShort(_angle, _radius),
+            samus.Position.Y.Whole + Compatibility.CartridgeAngles.ReachCutShort(_angle - Turns.PerTurn / 4, _radius) - above);
     }
 
     private bool HasLeftView(Room room)

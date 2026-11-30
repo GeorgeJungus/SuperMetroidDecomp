@@ -61,7 +61,6 @@ position = Vector2(1520, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/kraid_eye_door.tscn"
 LeadsToExit = "ToMiniKraid"
-Style = 0
 ArrivalOffset = Vector2i(-24, 40)
 Travel = 0
 ToScreen = Vector2i(0, 1)
@@ -73,7 +72,6 @@ position = Vector2(0, 96)
 Size = Vector2i(16, 64)
 LeadsToRoom = "res://game/rooms/brinstar/warehouse_kihunter.tscn"
 LeadsToExit = "ToMiniKraid"
-Style = 0
 ArrivalOffset = Vector2i(40, 40)
 Travel = 1
 ToScreen = Vector2i(1, 1)
@@ -108,11 +106,12 @@ position = Vector2(1328, 160)
 AlwaysActive = true
 
 [node name="GreyCap" parent="." instance=ExtResource("8")]
-position = Vector2(16, 96)
-DataFile = "objects/door_cap_grey_right.json"
+position = Vector2(1504, 96)
+DataFile = "objects/door_cap_grey_left.json"
 HeldShutBy = SubResource("r4")
-RememberedAs = "mini_kraid_grey_door_facing_right"
+RememberedAs = "mini_kraid_grey_door_facing_left"
 Remembered = 1
+ClosesBehindEntry = "ToKraidEyeDoor"
 
 [node name="ZebesWakes" type="Node" parent="."]
 script = ExtResource("9")
@@ -121,11 +120,12 @@ Until = SubResource("r4")
 Records = PackedStringArray("zebes_awake")
 
 [node name="GreyCap2" parent="." instance=ExtResource("8")]
-position = Vector2(1504, 96)
-DataFile = "objects/door_cap_grey_left.json"
+position = Vector2(16, 96)
+DataFile = "objects/door_cap_grey_right.json"
 HeldShutBy = SubResource("r4")
-RememberedAs = "mini_kraid_grey_door_facing_left"
+RememberedAs = "mini_kraid_grey_door_facing_right"
 Remembered = 1
+ClosesBehindEntry = "ToWarehouseKihunter"
 
 [node name="ZebesWakes2" type="Node" parent="."]
 script = ExtResource("9")

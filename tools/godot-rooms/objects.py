@@ -15,6 +15,9 @@ import legacy
 from enemies import LEFT, RIGHT, Placed, quoted, snake, truth
 
 BLOCK = 16
+# Every place an item lies, by the name it is remembered taken under: the generator lists them for the game.
+ITEM_LOCATIONS: set[str] = set()
+
 O = 'res://game/objects/'
 B = 'res://game/bosses/'
 E = 'res://game/enemies/'
@@ -34,6 +37,11 @@ STATIONS = {'Map': ('map_station', -2, 1), 'Energy': ('energy_station', -1, 1), 
 NOT_THINGS = {'EscapeRoomHeldPlaceSetup', 'WreckedShipAtticHeldPlaceSetup', 'ElevatorPlatformSetup', 'MotherBrainEscapeRoomGateSetup'}
 
 
+def draygon_cannon_broken_patch(which: str) -> str:
+    """The patch of the room's terrain a cannon of Draygon's chamber applies as it breaks, as the extractor names it."""
+    return f'draygon_cannon_{snake(which)}_broken'
+
+
 def corner(block: tuple[int, int]) -> tuple[int, int]:
     return (block[0] * BLOCK, block[1] * BLOCK)
 
@@ -43,9 +51,10 @@ def named(setup: str, family: str) -> str:
     return re.search(family + r'\.(\w+)', setup).group(1)
 
 
-def remembered(setup: str) -> dict[str, str]:
-    """What a lock that stays open says of its barrier: the name it is remembered by, and that it is plain from then on."""
-    if 'DoorOpeningPersistence.Persistent' not in setup:
+def remembered(setup: str, stays_open: bool = False) -> dict[str, str]:
+    """What a lock that stays open says of its barrier: the name it is remembered by, and that it is plain from then on.
+    The old code's lists say which locks stay open, unless `stays_open` says this one does whatever they say."""
+    if not stays_open and 'DoorOpeningPersistence.Persistent' not in setup:
         return {}
     return {'RememberedAs': quoted(snake(named(setup, 'LockedDoorDefinitions'))), 'Remembered': REMEMBERED_PLAIN}
 
@@ -64,6 +73,8 @@ class Objects:
         self.placed: list[Placed] = []
         # Each thing that tells another, with which property lists whom it tells.
         self.tells: list[tuple[Placed, str, list[Placed]]] = []
+        # The item whose pickup sets the room's liquid rising, where the room has one.
+        self.raises_liquid: Placed | None = None
         self.caps: dict[tuple[int, int], list[Placed]] = {}
         for door in doors_in:
             if door.closing == 'BlueDoorCloses' and door.object_block is not None:
@@ -86,14 +97,25 @@ class Objects:
         for placed in self.caps.values():
             self.placed.extend(placed)
 
+    def place_cap(self, block, things: list[Placed]) -> None:
+        """Places a cap the room's own list names, with whatever stands with it.
+
+        It takes its turn where the list has it among the room's objects, as the old room updates them in the order
+        it places them: a cap listed before an item has had its turn when the item is taken. It stands in place of
+        the blue cap its door would otherwise close with, which like every such cap comes after the room's own.
+        """
+        self.caps.pop(block, None)
+        self.placed.extend(things)
+
     def colored_door_setup(self, block, setup, gates) -> None:
         colour = named(setup, 'ColoredDoorColor').lower()
-        self.caps[block] = [cap(block, colour, named(setup, 'ColoredDoorOrientation'), remembered(setup))]
+        self.place_cap(block, [cap(block, colour, named(setup, 'ColoredDoorOrientation'), remembered(setup))])
 
     def grey_door_setup(self, block, setup, gates) -> None:
         ctx = self.ctx
         condition = named(setup, 'GreyDoorCondition')
         extra: list[Placed] = []
+        stays_open = False
         if condition in ('AreaBossDefeated', 'AreaMiniBossDefeated', 'AreaTorizoDefeated'):
             opens = ctx.fact(ctx.boss(condition[:-len('Defeated')]) + '_defeated')
         elif condition == 'EnemyDeathQuota':
@@ -106,14 +128,19 @@ class Objects:
             opens = ctx.never()
         elif condition == 'TourianStatueFinished':
             opens = ctx.fact('tourian_unlocked')
+            # The cartridge keeps this door's bit once it has been shot open, as it does a coloured door's, and it is
+            # a blue door on every visit after; the old code's lists shut it again each time the room is set up.
+            stays_open = True
         elif condition == 'CrittersEscaped':
             opens = ctx.fact('animals_escaped')
         else:
             raise ValueError(f'A grey door opens on a condition this does not know: {condition}')
+        held = {'HeldShutBy': opens, **remembered(setup, stays_open)}
         if 'GreyDoorClosing.AfterBombs' in setup:
-            # This one is an ordinary door until Samus has the bombs, and only then is held shut.
-            opens = ctx.any_of([ctx.none_of([ctx.owns('bombs')]), opens])
-        self.caps[block] = [cap(block, 'grey', named(setup, 'ColoredDoorOrientation'), {'HeldShutBy': opens, **remembered(setup)})] + extra
+            # This one does not shut behind Samus until she has the bombs: it stands open till then, and then shuts
+            # and is held shut as any other is.
+            held['HeldOpenBy'] = ctx.none_of([ctx.owns('bombs')])
+        self.place_cap(block, [cap(block, 'grey', named(setup, 'ColoredDoorOrientation'), held)] + extra)
 
     def eye_door_part_setup(self, block, setup, gates) -> None:
         # The growth round an eye door is the eye's own; its topmost part lies on the cap's block.
@@ -125,20 +152,26 @@ class Objects:
         destroyed = snake(named(setup, 'LockedDoorDefinitions'))
         top = (block[0], block[1] - 1)
         # The cap is held shut for as long as the eye lives; with the eye gone it is an ordinary door.
-        self.caps[top] = [
+        self.place_cap(top, [
             cap(top, 'eye', way, {'HeldShutBy': ctx.fact(destroyed)}),
             Placed(E + 'eye_door/eye_door_eye.tscn', 'EyeDoorEye', {
                 'StartsFacing': LEFT if way == 'Left' else RIGHT, 'DestroyedFact': quoted(destroyed), 'AlwaysActive': 'true'},
                 at=corner(block), only_when=ctx.none_of([ctx.fact(destroyed)])),
-        ]
+        ])
 
     def collectible_setup(self, block, setup, gates) -> None:
         ctx = self.ctx
         kind = named(setup, 'InWorldCollectibleKind')
         name = snake(named(setup, 'ItemLocationDefinitions'))
-        self.placed.append(Placed(O + 'item/item.tscn', kind, {
+        ITEM_LOCATIONS.add(name)
+        item = Placed(O + 'item/item.tscn', kind, {
             'TypeFile': quoted(f'items/{snake(kind)}.json'), 'RememberedAs': quoted(name)},
-            at=(block[0] * BLOCK + BLOCK // 2, block[1] * BLOCK + BLOCK // 2), enemy=False))
+            at=(block[0] * BLOCK + BLOCK // 2, block[1] * BLOCK + BLOCK // 2), enemy=False)
+        self.placed.append(item)
+        # The Speed Booster in its Chozo orb sets its room's lava rising as its message closes
+        # (the old CollectibleObjects.Acquire: LavaRisingPlacements).
+        if kind == 'SpeedBooster' and 'CollectiblePresentation.ChozoOrb' in setup:
+            self.raises_liquid = item
         # One held in a shell has the shell round it for as long as it has not been taken. One hidden in the wall is
         # behind a block of the room's layout.
         if 'CollectiblePresentation.ChozoOrb' in setup:
@@ -179,7 +212,9 @@ class Objects:
         self.placed.append(Placed(B + 'draygon/draygon_cannon.tscn', which + 'Cannon', {
             'Which': quoted(which),
             'StartsFacing': LEFT if named(setup, 'DraygonCannonOrientation') == 'Left' else RIGHT,
-            'StartsBroken': truth(named(setup, 'DraygonCannonStart') == 'Destroyed'), 'AlwaysActive': 'true'}, at=corner(block)))
+            'StartsBroken': truth(named(setup, 'DraygonCannonStart') == 'Destroyed'), 'AlwaysActive': 'true',
+            # The patch of the room's terrain that makes its two blocks spikes once it is broken.
+            'BrokenPatch': quoted(draygon_cannon_broken_patch(which))}, at=corner(block)))
 
     def mother_brain_glass_setup(self, block, setup, gates) -> None:
         # A room where the glass has been broken, or Mother Brain beaten, begins without it: the room's version has
