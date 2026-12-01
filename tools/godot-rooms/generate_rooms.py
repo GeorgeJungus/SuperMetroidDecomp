@@ -236,6 +236,43 @@ class Scene:
 # of Norfair thaws it sooner (the old code's NorfairFreezeUpdates).
 FROZEN_UPDATES = {'Norfair': 300}
 
+# Rooms where a display taller than the camera's view shows nothing below what the view itself can reach: each hides
+# something in a screen's rows the view rests short of. Elsewhere the display shows those rows. Kraid's room hides
+# his body below its floor until he rises.
+HIDES_BELOW_VIEW_REST = {'SporeSpawnSuper', 'CeresRidley', 'Kraid'}
+
+# Not the cartridge's: closed screens whose closing wins over another's on a display wider than the camera's view
+# (Room.PriorityScreens): where an open stretch is narrower than the display, it shows the closed side without these.
+# By room, each (column, row). Parlor's hidden screen at its top left, closed beside its shaft's top.
+PRIORITY_SCREENS = {'Parlor': [(0, 0)]}
+
+
+def rects(rectangles: list[tuple[int, int, int, int]]) -> str:
+    """Rectangles as a scene writes a typed array of them."""
+    return 'Array[Rect2i]([' + ', '.join(f'Rect2i({x}, {y}, {w}, {h})' for x, y, w, h in rectangles) + '])'
+
+# Parts of rooms kept hidden on a display larger than the camera's view until Samus has been in one of the places that
+# reveal them, then shown for good: secrets the cartridge hides only by the edges of its screen. Each is the node's
+# name, what it hides and the places that reveal it, all rectangles (x, y, width, height) in the room's pixels: the
+# column of the blocks that close it off, reached only once they are broken and before Samus is in what it hides, and
+# every way in that is no secret, such as a door of its own.
+HIDDEN_AREAS = {
+    'WarehouseEntrance': [
+        ('HiddenPathRight', [(256, 0, 256, 512)], [(240, 112, 48, 48), (512, 0, 256, 512)]),
+    ],
+    'Climb': [
+        # Each covers the whole closed screen column's rock about its loop, the rock it is cut through included.
+        ('HiddenUpperLoop', [(512, 0, 256, 512)], [(480, 64, 48, 48), (512, 0, 256, 512)]),
+        ('HiddenLowerLoop', [(512, 1536, 256, 512)], [(480, 1872, 48, 48), (512, 1536, 256, 512)]),
+        ('HiddenEscapeExit', [(0, 1792, 256, 512)], [(256, 2144, 16, 64), (0, 1792, 256, 512)]),
+    ],
+    'MickeyMouse': [
+        # The closed screens left of the shaft, the pocket the morph ball's tunnel in the shaft's left wall leads to among
+        # them: revealed in the tunnel, past its mouth in the shaft's own screen, or in the pocket.
+        ('HiddenPocket', [(0, 0, 768, 768)], [(736, 336, 48, 32), (0, 0, 768, 768)]),
+    ],
+}
+
 
 def quoted(text: str) -> str:
     return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
@@ -663,6 +700,24 @@ class Generator:
                               told_speed=SPEED_BOOSTER_LAVA_RISE if booster is not None else CHOZO_ACID_FALL if lowers_acid
                                     else ESCAPE_ACID_RISE if raises_acid
                                     else LAVAQUAKE_START if any(thing.name == 'Lavaquake' for thing in placed_objects.placed) else None)
+            # Each look of lava or acid shows the liquid placed just before it.
+            for at, thing in enumerate(shown):
+                if thing.scene == fx.HOT_LOOK:
+                    liquid = shown[at - 1] if at > 0 else None
+                    if liquid is None or liquid.scene != fx.LIQUID:
+                        raise ValueError(f'{key}: a look of lava or acid follows no liquid.')
+                    links[id(thing)] = {'Liquid': liquid}
+            # A hot room's rock glows with the colours its heat colour effects pulse: the glow is shown their colours
+            # as the tiles are, and gives off light from every pixel in a colour they change (the experiment of #3999).
+            # Effects present under different conditions (by the door come in at) each glow with their own.
+            heat: dict[str | None, list[enemies.Placed]] = {}
+            for thing in shown:
+                if thing.scene == fx.COLOURS and thing.name.endswith(fx.HEAT_COLOURS):
+                    heat.setdefault(thing.only_when, []).append(thing)
+            for condition, effects in list(heat.items()):
+                glow = enemies.Placed(fx.HEAT_GLOW, 'HeatGlow', {}, at=(0, 0), enemy=False, only_when=condition)
+                shown.append(glow)
+                links[id(glow)] = {'GlowsWith': effects}
             if raises_acid:
                 # The acid waits low until Samus passes its point, and then rises after the wait what watched for her gave it.
                 liquids = [thing for thing in shown if thing.name == 'Liquid' and 'MoveSpeed' in thing.properties]
@@ -868,7 +923,7 @@ class Generator:
                     properties[name] = 'Array[NodePath]([' + ', '.join(f'NodePath("../{names[one]}")' for one in target) + '])'
                 else:
                     properties[name] = f'NodePath("../{names[target]}")'
-            present = self.present_when(scene, room, key, present_in)
+            present = None if placed.every_version else self.present_when(scene, room, key, present_in)
             if present is not None and placed.only_when is not None:
                 present = scene.resource(CONDITION, {'Kind': '4', 'Parts': scene.listed(CONDITION, [present, placed.only_when])})
             present = present or placed.only_when
@@ -961,8 +1016,22 @@ class Generator:
         }
         if room.area in FROZEN_UPDATES:
             room_settings['StatusUpdates'] = 'Dictionary[String, int]({"frozen": %d})' % FROZEN_UPDATES[room.area]
+        if room.name in HIDES_BELOW_VIEW_REST:
+            room_settings['HidesBelowViewRest'] = 'true'
+        if room.name in PRIORITY_SCREENS:
+            room_settings['PriorityScreens'] = 'Array[Vector2i]([' + ', '.join(f'Vector2i({x}, {y})' for x, y in PRIORITY_SCREENS[room.name]) + '])'
         scene.node(room.name, None, room_settings, script='res://engine/world/Room.cs')
-        scene.node('Terrain', '.', {'LayoutFile': quoted(layout_of(room, base))}, script='res://engine/world/Terrain.cs')
+        terrain = {'LayoutFile': quoted(layout_of(room, base))}
+        statues = fx.lit_through(GODOT, sorted({layout_of(room, self.states[name]) for _, name in conditional} | {layout_of(room, base)}))
+        if statues:
+            terrain['LitThrough'] = 'PackedStringArray(' + ', '.join(quoted(picture) for picture in statues) + ')'
+        scene.node('Terrain', '.', terrain, script='res://engine/world/Terrain.cs')
+        for name, hides, reveals in HIDDEN_AREAS.get(room.name, []):
+            scene.node(name, '.', {
+                'RememberedAs': quoted(f'{snake(room.name)}_{snake(name)}'),
+                'Hides': rects(hides),
+                'Reveals': rects(reveals),
+            }, script='res://engine/world/objects/hidden_area/HiddenArea.cs')
 
         entries: list[tuple[str, int, int]] = []
         for name, (x, y, width, height) in self.room_doors[key].items():

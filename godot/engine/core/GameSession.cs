@@ -41,16 +41,19 @@ public sealed class GameSession
         ScrollCells = definition.CreateScrollCells(this);
         Clock = new GameClock(definition.ClockPeriod, definition.ShortClockPeriod);
         Sounds = new SoundRequests(definition.CreateSoundFlow(content));
-        int viewHeight = ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt32();
-        Camera = new Camera(ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt32(), viewHeight)
+        Vector2I standard = StandardScreen;
+        Camera = new Camera(standard.X, standard.Y)
         {
-            LowerRest = Camera.Screen - viewHeight - definition.ViewRestsShortBy,
+            LowerRest = Camera.Screen - standard.Y - definition.ViewRestsShortBy,
             ClosedScreenDrift = definition.ClosedScreenDrift,
         };
+        Shown = new ShownView(standard);
         Darkness = new ScreenDarkness(host, definition.ScreenDarknessLevels);
+        Light = new WorldLight(host);
         Mode = definition.CreateFirstMode();
         Show(Mode);
         Darkness.DrawWhile(KeepsPlay(Mode));
+        Light.DrawWhile(KeepsPlay(Mode));
     }
 
     /// <summary>Whether <paramref name="mode"/> is play, or keeps play beneath it.</summary>
@@ -192,10 +195,27 @@ public sealed class GameSession
     public Camera Camera { get; }
 
     /// <summary>
+    /// The part of the room on the display, about the camera's view: presentation alone, which nothing in play reads.
+    /// The host tells it the display's size.
+    /// </summary>
+    public ShownView Shown { get; }
+
+    /// <summary>
+    /// The size of the standard screen, which every screen of the game is laid out on and which the camera sees of a
+    /// room: the project's viewport size. A display may be wider or taller (<see cref="ShownView"/>).
+    /// </summary>
+    public static Vector2I StandardScreen => new(
+        ProjectSettings.GetSetting("display/window/size/viewport_width").AsInt32(),
+        ProjectSettings.GetSetting("display/window/size/viewport_height").AsInt32());
+
+    /// <summary>
     /// How dark the screen is beneath whatever shows play. It is the session's, so it outlasts whichever mode set it;
     /// it is drawn only while play is on screen or kept beneath the mode in control.
     /// </summary>
     public ScreenDarkness Darkness { get; }
+
+    /// <summary>How lit the world is while play is on screen.</summary>
+    public WorldLight Light { get; }
 
     /// <summary>
     /// Opens an update: each session service that opens one plays its part (<see cref="IUpdateOpener"/>). A room opens
@@ -327,9 +347,10 @@ public sealed class GameSession
     /// <summary>
     /// How many passes the rooms' enemies have had since the game was last begun: one for each update of a room, and
     /// one for each update of a passage between rooms on which the enemies take their turns. It is kept from room to
-    /// room, and read by what is timed by the enemies' passes and not by the clock.
+    /// room, and read by what is timed by the enemies' passes and not by the clock. Play begun where another left off
+    /// takes up its count.
     /// </summary>
-    public long EnemyPasses { get; private set; }
+    public long EnemyPasses { get; internal set; }
 
     /// <summary>
     /// What the room last left had in each of its places for what the enemies launch and leave, for the next room's
@@ -409,6 +430,7 @@ public sealed class GameSession
             }
 
             Darkness.DrawWhile(KeepsPlay(Mode));
+        Light.DrawWhile(KeepsPlay(Mode));
         }
 
         Sounds.CloseUpdate(closing);

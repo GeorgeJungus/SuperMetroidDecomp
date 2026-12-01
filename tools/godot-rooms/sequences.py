@@ -21,6 +21,7 @@ SKY_BANDS_SETUP = 'SpawnScrollingSkyBands'
 SKY_BANDS_FILE = 'backdrops/scrolling_sky_bands.json'
 TURNING_FLOOR = 'res://engine/world/TurningFloor.cs'
 TRIGGER = 'res://engine/world/Trigger.cs'
+EMISSION = 'res://engine/actors/components/SurfaceEmission.cs'
 SCREEN = 256
 
 # The routines that are the escape as a room shows it, with how each room's differs.
@@ -309,19 +310,32 @@ class Sequences:
                 if steam:
                     self.links.append((shaft, 'Steam', steam))
             else:
-                self.placed.append(sequence('ceres/CeresArrival.cs', 'Arrival', {
+                arrival = sequence('ceres/CeresArrival.cs', 'Arrival', {
                     'StartsAtEntry': quoted('AtCeresElevator'),
                     'PadTimeline': quoted('objects/ceres_arrival_pad.json'),
-                    'PlatformTimeline': quoted('objects/ceres_arrival_platform.json')},
-                                            children=[('Pad', VISUAL, {}), ('Platform', VISUAL, {})]))
+                    'PlatformTimeline': quoted('objects/ceres_arrival_platform.json')})
+                # Its pictures stand in the room, not under the sequence (no drawn thing), so they are drawn where the
+                # room is on the display.
+                pad = Placed(VISUAL, 'ArrivalPad', {}, at=(0, 0), enemy=False, every_version=True)
+                platform = Placed(VISUAL, 'ArrivalPlatform', {}, at=(0, 0), enemy=False, every_version=True)
+                # The pad and the platform give off light of their own, as the station's lit machinery (#3999).
+                glows = [Placed(EMISSION, f'{shown.name}Glow', {}, at=(0, 0), enemy=False, every_version=True) for shown in (pad, platform)]
+                self.placed += [arrival, pad, platform, *glows]
+                self.links.append((arrival, 'Pad', pad))
+                self.links.append((arrival, 'Platform', platform))
+                for glow, shown in zip(glows, (pad, platform)):
+                    self.links.append((glow, 'Visual', shown))
 
     def statue_hall(self, ctx, named: dict[str, Placed]) -> None:
         # The statue is a plain thing the hall's sequence moves and shows: its base, a visual for each guardian, and a
         # grey one over each. It stands at the corner of the room's backdrop, which is the picture the statue is part
         # of and sinks with it; the hall's data says where each picture lies from there. The base is drawn over the
         # guardians, as the cartridge draws it.
+        # Each guardian's eyes glow as they are lit (#3999): a glow over each that shines by its pictures' maps.
         statue = Placed('', 'Statue', {}, at=(0, 0), enemy=False,
-                        children=[(guardian + grey, VISUAL, {}) for guardian in GUARDIANS for grey in ('', 'Grey')] + [('Base', VISUAL, {})])
+                        children=[(guardian + grey, VISUAL, {}) for guardian in GUARDIANS for grey in ('', 'Grey')] + [('Base', VISUAL, {})]
+                        + [(guardian + 'Glow', EMISSION, {'Visual': f'NodePath("../{guardian}")', 'GlowsByMap': 'true', 'Strength': '1.2'})
+                           for guardian in GUARDIANS])
         hall = sequence('crateria/TourianStatueHall.cs', 'StatueHall', {
             'DataFile': quoted('rooms/tourian_statue_hall.json'), 'StartsWhen': ctx.always(), 'ClearPatch': quoted('floor_clear')})
         self.placed += [statue, hall]

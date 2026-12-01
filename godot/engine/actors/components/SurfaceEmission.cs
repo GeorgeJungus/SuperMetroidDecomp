@@ -1,0 +1,467 @@
+using Engine.Content;
+using Engine.Shared;
+using Godot;
+
+namespace Engine.Actors.Components;
+
+/// <summary>
+/// A thing whose surface gives off light (the experiment of #3999): its picture, as its visual shows it now, drawn
+/// again over itself unlit and added on, at the picture's own depth and with the world's dark undone for it, so its
+/// surface shines whatever the dark (only what its emission map shows, where the picture has one beside it: a door's
+/// cap, not the band behind it), over the part drawn in front of the room's things too; and a light cast
+/// from all of it, shaped as the picture spread out and softened, in the picture's own colour, that shows in the room's
+/// air about it too. It follows its visual from picture to picture and
+/// goes dark while the visual shows nothing, or while its thing is dark (<see cref="IDarkened"/>). No other light
+/// falls on the picture. Presentation alone: nothing of play
+/// reads it.
+/// </summary>
+public partial class SurfaceEmission : Node2D
+{
+    /// <summary>How far the light spreads past the picture's edges, in pixels.</summary>
+    private const int Spread = 40;
+
+    /// <summary>
+    /// The lights cast by each picture, each picture's own colour, and how far the middle of its drawn pixels lies from
+    /// the picture's middle, made once.
+    /// </summary>
+    private static readonly Dictionary<Texture2D, (ImageTexture Light, Color Colour, Vector2 Drawn)> Cast = [];
+
+    /// <summary>The visual whose picture gives off light.</summary>
+    [Export]
+    public NodePath Visual { get; set; } = "../Visual";
+
+    /// <summary>How strongly the picture glows on itself.</summary>
+    [Export]
+    public float Glow { get; set; } = 0.9f;
+
+    /// <summary>How strongly its light falls on what is around it; none for a surface that shines and lights nothing about it (a space pirate's eyes).</summary>
+    [Export]
+    public float Strength { get; set; } = 2.6f;
+
+    /// <summary>
+    /// Whether only what its pictures' emission maps show glows, so that a picture without one gives off nothing: a
+    /// door's cap, whose open look is its metal band alone. Otherwise a picture without one glows all over.
+    /// </summary>
+    [Export]
+    public bool GlowsByMap { get; set; }
+
+    /// <summary>
+    /// The map of its pictures it glows by (<see cref="ContentLibrary.LoadMapOf"/>): their emission maps unless it names
+    /// another, as a jet ripper's eye, which shines by a map of its own beside its flame's and lights nothing.
+    /// </summary>
+    [Export]
+    public string Map { get; set; } = ContentLibrary.EmissionMap;
+
+    /// <summary>
+    /// Whether its maps hold its pictures' own colours as they are pictured, each to shine in the colour its visual
+    /// shows it as now, its changes of colours applied (read by the picture's map of regions where it has one): a
+    /// gunship's band of lights, pictured black and pulsing red as its glow turns, shines in the red it shows. Each shade
+    /// is shown as it is pictured, the world's dark undone for it, so a surface of several shades (the gunship's visor)
+    /// keeps the lines drawn across it and one pictured dimmer in one look (a power bomb's pulse) stays dimmer. Its light
+    /// takes the brightest of them, and is as strong as that is bright.
+    /// </summary>
+    [Export]
+    public bool FollowsColours { get; set; }
+
+    /// <summary>The most colours a map that follows its visual's colours may hold.</summary>
+    private const int MostFollowed = 16;
+
+    /// <summary>For each map, the colours in it with the region each lies in, found once.</summary>
+    private static readonly Dictionary<Texture2D, (Color Colour, int Region)[]> Followed = [];
+
+    private ActorVisual? _of;
+
+    /// <summary>
+    /// How the glow is added: as much of each pixel's own colour as the glow asks, but no more than brings its strongest
+    /// channel to full over what the world's dark leaves of it, so each colour shines at its own hue, as bright as it can
+    /// be, and keeps its detail rather than clipping flat (a power bomb door's yellows); drawn back up by the world's
+    /// shining, as the world's dark is laid over it as over everything.
+    /// </summary>
+    private const string GlowCode = """
+        shader_type canvas_item;
+        render_mode blend_add, unshaded;
+        uniform float glow = 0.9;
+        uniform float shining = 1.0;
+        uniform bool follows = false;
+        uniform int followed = 0;
+        uniform vec3 pictured[16];
+        uniform int pictured_region[16];
+        uniform vec3 shown[16];
+        uniform bool has_regions = false;
+        uniform float followed_brightest = 1.0;
+        uniform sampler2D regions : filter_nearest;
+        void fragment() {
+            vec4 seen = texture(TEXTURE, UV);
+            // The colour whose strongest channel is brought to full: each pixel's own, or for a surface that follows its
+            // colours, the brightest it shows.
+            float strongest = max(seen.r, max(seen.g, seen.b));
+            if (follows) {
+                int region = has_regions ? int(round((1.0 - texture(regions, UV).r) * 255.0)) : 0;
+                for (int i = 0; i < followed; i++) {
+                    if (distance(seen.rgb, pictured[i]) < 0.004 && pictured_region[i] == region) {
+                        seen.rgb = shown[i];
+                        break;
+                    }
+                }
+                // Each shade is shown as it is pictured, the world's dark undone for it, its brightness against the
+                // others kept: the lines drawn across a surface (the gunship's visor's) stay as they are drawn, and a
+                // surface pictured dimmer in one look than another (a power bomb's pulse) stays so.
+                strongest = 1.0;
+            }
+            float added = strongest > 0.0 ? clamp(1.0 / strongest - 1.0 / shining, 0.0, glow) : 0.0;
+            // The glow itself is not darkened by the world's dark: what is added on is what shows. Over a surface that
+            // follows its colours, the dark leaves 1 / shining of each shade, so this much more brings each back to its
+            // own colour as pictured (the gunship's visor's lines, measured in the game: drawn back up by the shining
+            // too, every shade clipped flat).
+            COLOR = vec4(seen.rgb * added * (follows ? 1.0 : shining), seen.a);
+        }
+        """;
+
+    /// <summary>The glow's shader, compiled once.</summary>
+    private static readonly Shader GlowShader = new() { Code = GlowCode };
+
+    /// <summary>
+    /// Hands its shader the colours of <paramref name="map"/> as <paramref name="visual"/> shows them now, read by the
+    /// map of regions of <paramref name="picture"/> where it has one; the colour of its light, the brightest of them at
+    /// full, and its strength, as strong as that is bright.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The map holds more colours than the glow can follow.</exception>
+    private (Color Colour, float Strength) Follow(ActorVisual visual, Texture2D map, Texture2D picture)
+    {
+        Texture2D? regions = picture is CanvasTexture { SpecularTexture: { } held } ? held : null;
+        (Color Colour, int Region)[] colours = FollowedIn(map, regions);
+        var pictured = new Vector3[MostFollowed];
+        var pictuedRegions = new int[MostFollowed];
+        var shown = new Vector3[MostFollowed];
+        Color brightest = Colors.Black;
+        for (int i = 0; i < colours.Length; i++)
+        {
+            Color now = visual.ShownAs(colours[i].Colour, colours[i].Region);
+            pictured[i] = new Vector3(colours[i].Colour.R, colours[i].Colour.G, colours[i].Colour.B);
+            pictuedRegions[i] = colours[i].Region;
+            shown[i] = new Vector3(now.R, now.G, now.B);
+            if (Math.Max(now.R, Math.Max(now.G, now.B)) > Math.Max(brightest.R, Math.Max(brightest.G, brightest.B)))
+                brightest = now;
+        }
+
+        _look.SetShaderParameter("follows", true);
+        _look.SetShaderParameter("followed", colours.Length);
+        _look.SetShaderParameter("pictured", pictured);
+        _look.SetShaderParameter("pictured_region", pictuedRegions);
+        _look.SetShaderParameter("shown", shown);
+        _look.SetShaderParameter("has_regions", regions is not null);
+        if (regions is not null)
+            _look.SetShaderParameter("regions", regions);
+        float level = Math.Max(brightest.R, Math.Max(brightest.G, brightest.B));
+        _look.SetShaderParameter("followed_brightest", level);
+        return level > 0 ? (new Color(brightest.R / level, brightest.G / level, brightest.B / level), Strength * level) : (Colors.Black, 0);
+    }
+
+    /// <summary>The colours of <paramref name="map"/>, each with the region it lies in by <paramref name="regions"/> (all in the first without one), found once a map.</summary>
+    private static (Color Colour, int Region)[] FollowedIn(Texture2D map, Texture2D? regions)
+    {
+        if (Followed.TryGetValue(map, out (Color, int)[]? known))
+            return known;
+        Image image = (map is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : map).GetImage();
+        image.Convert(Image.Format.Rgba8);
+        Image? regionImage = regions?.GetImage();
+        regionImage?.Convert(Image.Format.Rgba8);
+        var found = new HashSet<(Color, int)>();
+        for (int y = 0; y < image.GetHeight(); y++)
+        {
+            for (int x = 0; x < image.GetWidth(); x++)
+            {
+                Color pixel = image.GetPixel(x, y);
+                if (pixel.A <= 0)
+                    continue;
+                int region = regionImage is null ? 0 : (int)Math.Round((1 - regionImage.GetPixel(x, y).R) * 255);
+                found.Add((Color.Color8((byte)pixel.R8, (byte)pixel.G8, (byte)pixel.B8), region));
+            }
+        }
+
+        if (found.Count > MostFollowed)
+            throw new InvalidOperationException($"A glow's map holds {found.Count} colours to follow; it follows {MostFollowed} at most.");
+        return Followed[map] = [.. found];
+    }
+
+    /// <summary>Its own glow's settings.</summary>
+    private readonly ShaderMaterial _look = new() { Shader = GlowShader };
+    private readonly PointLight2D _light = new()
+    {
+        Name = "Light", Height = 60, ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf5,
+    };
+
+    /// <inheritdoc/>
+    public override void _Ready()
+    {
+        _of = GetNode<ActorVisual>(Visual);
+        Material = _look;
+        _look.SetShaderParameter("glow", Glow);
+        // Its light shows in the room's air about it, as a lamp's does.
+        World.AirLight.ShowIn(_light);
+        AddChild(_light);
+        // Nothing glows until its first update has seen its thing (dark for a door held shut, at the world's light),
+        // which comes before its first frame is drawn: lit as it was made, a room coming into view through a door
+        // showed every glow for a frame.
+        Visible = false;
+        _light.Enabled = false;
+    }
+
+    /// <inheritdoc/>
+    public override void _Process(double delta) => Follow();
+
+    /// <summary>Follows its visual and its thing as they are now: what glows, how brightly, and its light.</summary>
+    private void Follow()
+    {
+        QueueRedraw();
+        // Dark (a door held shut, or showing a picture with nothing on it that glows), it gives off nothing and takes the
+        // room's lights as anything does.
+        // A visual made clear (its picture drawn another way, as a blast in three dimensions) has nothing to glow.
+        bool dark = GetParent() is IDarkened { IsDark: true } || (GlowsByMap && _of?.ShownMap(Map) is null) || _of is { Modulate.A: <= 0 };
+        _of?.GivesOwnLightBy(this, !dark);
+        if (_of is not { } visual || !visual.IsVisibleInTree() || visual.ShownPicture is not { } picture || dark)
+        {
+            _light.Enabled = false;
+            Visible = false;
+            return;
+        }
+
+        Visible = true;
+        // The world's dark is drawn over the glow as over everything: undone for it, the picture shines at its full
+        // brightness and more, as a lamp's does, whatever the dark.
+        float shining = FindRoom()?.Session.Light.Shining.R ?? 1f;
+        _look.SetShaderParameter("shining", shining);
+
+        // The part of the picture drawn in front of the room's things glows too, at its own depth over it.
+        if (visual.HasFront && _frontGlow is null)
+        {
+            _frontGlow = new GlowFront { Name = "FrontGlow", Draws = DrawFront, ZAsRelative = false, ZIndex = World.RoomDepth.TilesInFront, UseParentMaterial = true };
+            AddChild(_frontGlow);
+        }
+
+        if (_frontGlow is not null)
+        {
+            _frontGlow.Visible = visual.HasFront;
+            _frontGlow.QueueRedraw();
+        }
+        // Its glow is drawn at its picture's own depth, over the picture: behind it, an opaque picture hides it.
+        (ZIndex, ZAsRelative) = (visual.ZIndex, visual.ZAsRelative);
+
+        // A picture with an emission map gives off light from what the map shows alone (a door's cap, not the metal
+        // band behind it); one without, from all of it.
+        Texture2D surface = visual.ShownMap(Map) ?? picture;
+        (ImageTexture light, Color colour, Vector2 drawn) = LightOf(surface);
+        float strength = Strength;
+        if (FollowsColours)
+            (colour, strength) = Follow(visual, surface, picture);
+        _light.Texture = light;
+        _light.Color = colour;
+        _light.Energy = strength;
+        // The softened shape spread twice as far again, so the light reaches well past the picture.
+        _light.TextureScale = LightReach;
+        _light.Enabled = strength > 0;
+        Vector2 middle = visual.Position + visual.ShownMiddle;
+        _light.Position = middle;
+        _light.Offset = Vector2.Zero;
+
+        // A surface set in rock, as an elevator's pad over the blocks it rests on, casts its light from the open
+        // nearest its middle, its light's picture still laid over it: from inside the rock, the rock's own shadow
+        // would swallow it all.
+        if (FindRoom() is { Terrain.HasShadows: true } room && OpenNear(room.Terrain, middle) is var open && open != middle)
+        {
+            _light.Position = open;
+            _light.Offset = (middle - open) / LightReach;
+        }
+
+        // A thing that blocks light, as a closed door, lights only what lies before its surface: the light stands
+        // just outside what it blocks, on its surface's side, and takes its shadow, so nothing behind it is lit.
+        if (GetParent().GetChildren().OfType<BlocksLight>().FirstOrDefault() is { } blocks && visual.ShownMap(Map) is not null)
+        {
+            Vector2 surfaceMiddle = middle + (visual.ShownMirrored ? new Vector2(-drawn.X, drawn.Y) : drawn);
+            PixelRect covers = blocks.Covers;
+            Vector2 away = surfaceMiddle - new Vector2(covers.Left + covers.Width / 2f, covers.Top + covers.Height / 2f);
+            if (away == Vector2.Zero)
+                throw new InvalidOperationException($"The surface of \"{GetParent().Name}\" lies at the middle of what it blocks: no side of it is its front.");
+            Vector2 before = Math.Abs(away.X) >= Math.Abs(away.Y)
+                ? new Vector2(away.X > 0 ? covers.Right + 1 : covers.Left - 1, surfaceMiddle.Y)
+                : new Vector2(surfaceMiddle.X, away.Y > 0 ? covers.Bottom + 1 : covers.Top - 1);
+            _light.Position = before;
+            // The light's picture stays laid over the surface; its offset is counted before it is spread.
+            _light.Offset = (middle - before) / LightReach;
+            _light.ShadowItemCullMask |= BlocksLight.Mask;
+        }
+    }
+
+    /// <summary>How far its light's softened shape is spread past its own size.</summary>
+    private const float LightReach = 2;
+
+    /// <summary>The ways it looks for the open from a point in rock: up first, as a surface set in a floor faces up.</summary>
+    private static readonly Vector2[] Ways = [Vector2.Up, Vector2.Left, Vector2.Right, Vector2.Down];
+
+    /// <summary>
+    /// The point nearest <paramref name="at"/> (in its own place, as its light's position is) straight up, left, right
+    /// or down where light does not meet rock: <paramref name="at"/> itself when it is open. Looked for as far as the
+    /// room reaches; a room all of rock about it has none.
+    /// </summary>
+    private Vector2 OpenNear(World.Terrain terrain, Vector2 at)
+    {
+        Transform2D canvas = GetGlobalTransform();
+        if (!terrain.StopsLightAt(canvas * at))
+            return at;
+        int across = Math.Max(terrain.WidthInPixels, terrain.HeightInPixels);
+        for (int apart = 1; apart <= across; apart++)
+        {
+            foreach (Vector2 way in Ways)
+            {
+                Vector2 point = at + way * apart;
+                if (!terrain.StopsLightAt(canvas * point))
+                    return point;
+            }
+        }
+
+        throw new InvalidOperationException($"The glowing surface of \"{GetParent().Name}\" lies in rock with no open about it.");
+    }
+
+    /// <summary>The glow of the part of the picture drawn in front of the room's things, made the first time there is one.</summary>
+    private GlowFront? _frontGlow;
+
+    private void DrawFront(CanvasItem on)
+    {
+        if (_of is { } visual && visual.IsVisibleInTree())
+        {
+            on.DrawSetTransformMatrix(visual.Transform);
+            if (visual.ShownMap(Map) is { } map)
+                visual.DrawMapOn(on, map);
+            else
+                visual.DrawFrontOn(on);
+        }
+    }
+
+    /// <summary>The room it is in: the nearest above it.</summary>
+    private World.Room? FindRoom()
+    {
+        for (Node? node = GetParent(); node is not null; node = node.GetParent())
+        {
+            if (node is World.Room room)
+                return room;
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc/>
+    public override void _Draw()
+    {
+        // What glows: its emission map where it has one, else all of its picture; drawn where the picture is in front
+        // of the room's things by FrontGlow, over that part, when it has one.
+        if (_of is { } visual && visual.IsVisibleInTree() && !(visual.HasFront && visual.ShownMap(Map) is not null))
+        {
+            DrawSetTransformMatrix(visual.Transform);
+            if (visual.ShownMap(Map) is { } map)
+                visual.DrawMapOn(this, map);
+            else
+                visual.DrawShownOn(this);
+        }
+    }
+
+    /// <summary>The light a picture casts, and its own colour: the colour of its most coloured parts.</summary>
+    internal static (ImageTexture Light, Color Colour, Vector2 Drawn) LightOf(Texture2D picture)
+    {
+        if (Cast.TryGetValue(picture, out (ImageTexture, Color, Vector2) made))
+            return made;
+        Texture2D own = picture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : picture;
+        Image image = own.GetImage();
+        if (image.IsCompressed())
+            image.Decompress();
+        image.Convert(Image.Format.Rgba8);
+        int width = image.GetWidth(), height = image.GetHeight();
+        byte[] pixels = image.GetData();
+
+        // The colour: each pixel counted as much as it is opaque and coloured; and where its drawn pixels lie.
+        float red = 0, green = 0, blue = 0, weight = 0;
+        Vector2 drawnSum = Vector2.Zero;
+        float drawnCount = 0;
+        var alpha = new float[(width + 2 * Spread) * (height + 2 * Spread)];
+        int across = width + 2 * Spread;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                var colour = Color.Color8(pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]);
+                float counted = colour.A * (0.15f + colour.S);
+                (red, green, blue, weight) = (red + colour.R * counted, green + colour.G * counted, blue + colour.B * counted, weight + counted);
+                alpha[(y + Spread) * across + x + Spread] = colour.A;
+                if (colour.A >= 0.5f)
+                    (drawnSum, drawnCount) = (drawnSum + new Vector2(x + 0.5f, y + 0.5f), drawnCount + 1);
+            }
+        }
+
+        Color own_colour = weight > 0 ? new Color(red / weight, green / weight, blue / weight) : Colors.White;
+        float brightest = Math.Max(own_colour.R, Math.Max(own_colour.G, own_colour.B));
+        if (brightest > 0)
+            own_colour = new Color(own_colour.R / brightest, own_colour.G / brightest, own_colour.B / brightest);
+
+        // The light: the picture's shape softened outward, by boxes passed over it again and again.
+        int down = height + 2 * Spread;
+        for (int pass = 0; pass < 4; pass++)
+            // Four passes reach four times as far as one: within the margin, so the light never meets its picture's edge.
+            alpha = Soften(alpha, across, down, Spread / 5);
+        float peak = alpha.Max();
+        var light = Image.CreateEmpty(across, down, false, Image.Format.Rgba8);
+        for (int y = 0; y < down; y++)
+        {
+            for (int x = 0; x < across; x++)
+            {
+                float s = peak > 0 ? alpha[y * across + x] / peak : 0;
+                light.SetPixel(x, y, new Color(s, s, s, s));
+            }
+        }
+
+        if (drawnCount == 0)
+            throw new InvalidOperationException("A glowing picture draws nothing to give off light from.");
+        made = (ImageTexture.CreateFromImage(light), own_colour, drawnSum / drawnCount - new Vector2(width / 2f, height / 2f));
+        Cast[picture] = made;
+        return made;
+    }
+
+    /// <summary>One pass of a box blur <paramref name="reach"/> pixels each way, across and then down.</summary>
+    private static float[] Soften(float[] values, int width, int height, int reach)
+    {
+        var across = new float[values.Length];
+        var down = new float[values.Length];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                float sum = 0;
+                for (int d = -reach; d <= reach; d++)
+                    sum += values[y * width + Math.Clamp(x + d, 0, width - 1)];
+                across[y * width + x] = sum / (2 * reach + 1);
+            }
+        }
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                float sum = 0;
+                for (int d = -reach; d <= reach; d++)
+                    sum += across[Math.Clamp(y + d, 0, height - 1) * width + x];
+                down[y * width + x] = sum / (2 * reach + 1);
+            }
+        }
+
+        return down;
+    }
+}
+
+/// <summary>The glow of the part of a glowing picture drawn in front of the room's things, at that part's own depth.</summary>
+internal partial class GlowFront : Node2D
+{
+    /// <summary>What it draws: the front part of the glowing picture.</summary>
+    internal Action<CanvasItem>? Draws { get; init; }
+
+    /// <inheritdoc/>
+    public override void _Draw() => Draws?.Invoke(this);
+}

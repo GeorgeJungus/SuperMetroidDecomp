@@ -240,6 +240,9 @@ public partial class Room : Node2D
         _session = session;
         _player = player;
         _gone.Clear();
+
+        // A room is as dark as the world until something of it darkens it further.
+        session.Light.RoomDark = 0;
         _places = new Places(session.Definition.EnemyPlaces, session.PlaceLeftovers);
         EnemiesKilled = 0;
         Entry = entry;
@@ -268,6 +271,9 @@ public partial class Room : Node2D
             : [.. Enumerable.Repeat(ScreenScroll.Open, columns * rows)];
         Session.ScrollCells.Load(columns, rows, screens, Version?.ScrollLayout ?? "", Session.Content);
         Session.Camera.EnterRoom(Session.ScrollCells, columns, rows);
+        // A room that holds the view at one place is a framed shot: its view is shown in the display's middle.
+        Session.Shown.EnterRoom(Session.ScrollCells, columns, rows, viewOnly: ViewHeld, hidesBelowViewRest: HidesBelowViewRest, priority: PriorityScreens);
+        _reach = new ViewReach(_terrain, Name);
         _playerInView = PlayerInView;
         // What stands in the room is drawn with the graphics the room's layout is drawn with.
         _content = Session.Content.DrawnWith(_terrain.Graphics);
@@ -330,6 +336,10 @@ public partial class Room : Node2D
             backdrop.ZIndex = RoomDepth.Backdrop;
             backdrop.Setup(Content, new Vector2I(_terrain.WidthInPixels, _terrain.HeightInPixels));
             _backdrops.Add(backdrop);
+
+            // A turning floor is a picture of the room's rock, lit as its tiles are.
+            if (backdrop is TurningFloor floor)
+                _terrain.LightAlso(floor.Lit());
         }
 
         // The room's liquid is there before anything enters, so that what enters may ask it or act on it, wherever
@@ -470,6 +480,7 @@ public partial class Room : Node2D
         if (!stopped.HasFlag(Stopped.Enemies))
         {
             StepEnemyPass();
+            AnimateEnemiesOutOfTurn();
 
             // What has been left to be seen takes its turn as the enemies' pass ends, and stands still when they do.
             // An effect left later in the update first takes a turn on the next.
@@ -801,6 +812,24 @@ public partial class Room : Node2D
     /// The enemies' pass: each enemy that is active takes its turn, and among them, in the order all joined the
     /// room, each object that acts with the enemies.
     /// </summary>
+    /// <summary>
+    /// Has each enemy that took no turn but is in sight on the display play its timeline for the look alone, so a
+    /// display wider than the camera's view shows it moving as it would, not pinned in one picture: nothing of play
+    /// changes (<see cref="Enemy.AnimateOutOfTurn"/>).
+    /// </summary>
+    private void AnimateEnemiesOutOfTurn()
+    {
+        PixelRect shown = Session.Shown.RectOf(Session.Camera);
+        int margin = Camera.Screen / 4;
+        foreach (Enemy enemy in _enemies)
+        {
+            int x = enemy.Position.X.Whole, y = enemy.Position.Y.Whole;
+            if (!_takingTurns.Contains(enemy) && !_leaving.Contains(enemy)
+                && x >= shown.Left - margin && x < shown.Right + margin && y >= shown.Top - margin && y < shown.Bottom + margin)
+                enemy.AnimateOutOfTurn();
+        }
+    }
+
     private void StepEnemyPass()
     {
         foreach (IRoomEntity entity in _enemyPass.ToList())
@@ -1485,6 +1514,23 @@ public partial class Room : Node2D
     [Export]
     public Vector2I PlayerInView { get; set; } = new(128, 128);
 
+    /// <summary>
+    /// Whether a display taller than the camera's view shows nothing lower than the view itself can reach: for a room
+    /// that hides something in the rows of a screen the view rests short of. Elsewhere the display shows them.
+    /// </summary>
+    [Export]
+    public bool HidesBelowViewRest { get; set; }
+
+    /// <summary>
+    /// The room's screens, by column and row, whose closing wins over another's on a display wider than the camera's
+    /// view: where an open stretch is narrower than the display and it must show a closed screen on one side or the
+    /// other, it shows the side without one of these while they are closed (<see cref="ShownView"/>). Not the
+    /// cartridge's, whose screen is no wider than its view: Parlor's hidden area at its top left, closed beside its
+    /// shaft, over the screens its triggers close only to steer the camera.
+    /// </summary>
+    [Export]
+    public Godot.Collections.Array<Vector2I> PriorityScreens { get; set; } = [];
+
     /// <summary>How many pixels above the player the view's top makes for while they move up.</summary>
     [Export]
     public int ViewAboveWhileRising { get; set; } = 112;
@@ -1536,37 +1582,84 @@ public partial class Room : Node2D
         }
     }
 
-    /// <summary>Puts every node where its exact place says, with the room where the view has it.</summary>
+    /// <summary>
+    /// The area the room is drawn over, in its own pixels: its terrain, and whatever its turning floors cover as they
+    /// are now turned, where a floor reaches past the terrain (the Ceres shaft's is a plane far wider than its
+    /// terrain). What lies behind the room, its liquid and what is laid over it are drawn only within it.
+    /// </summary>
+    public Rect2 DrawnArea
+    {
+        get
+        {
+            return new Rect2(0, 0, Terrain.WidthInPixels, Terrain.HeightInPixels);
+        }
+    }
+
+    /// <summary>How far across the camera could show of the room from where the player can now get.</summary>
+    private ViewReach? _reach;
+
     /// <summary>Whether the update last played held the room still, so that it is shown with nothing thrown by a shake.</summary>
     private bool _shownStill;
 
+    /// <summary>Puts every node where its exact place says, with the room where the display has it.</summary>
     private void ShowAll()
     {
-        var viewTopLeft = new Vector2I(Session.Camera.Left, Session.Camera.Top);
+        Camera camera = Session.Camera;
+        ShownView shown = Session.Shown;
+        ViewReach reach = _reach ?? throw NotSetUp();
+        reach.Update(Player.Position, _playerInView.X, _playerInView.Y, ViewAboveWhileRising, ViewAboveOtherwise);
 
-        // The room is put on screen where the view has it. A shake throws about what it reaches of the room: its
-        // tiles, its backdrops, what its enemies have launched and left. The player and the enemies themselves are
-        // never thrown, and on an update the room is held still nothing is.
+        // The reach is what a camera following the player could show: a camera moved by a door's passage, or held by
+        // the room, is checked against nothing.
+        if (!shown.IsHeld && !ViewHeld)
+            reach.Check(camera.View);
+        shown.Follow(camera, reach);
+
+        // What lies behind the room, its liquid and what is laid over it are drawn only within the room's area: of the
+        // display, only the part the room covers.
+        Rect2 area = DrawnArea;
+        PixelRect display = shown.RectOf(camera);
+        int left = Math.Max(display.Left, Mathf.FloorToInt(area.Position.X)), top = Math.Max(display.Top, Mathf.FloorToInt(area.Position.Y));
+        var onDisplay = new PixelRect(left, top,
+            Math.Max(0, Math.Min(display.Right, Mathf.CeilToInt(area.End.X)) - left), Math.Max(0, Math.Min(display.Bottom, Mathf.CeilToInt(area.End.Y)) - top));
+
+        // The room is put on screen where the display has it, the camera's view among it. A shake throws about what
+        // it reaches of the room: its tiles, its backdrops, what its enemies have launched and left. The player and the
+        // enemies themselves are never thrown, and on an update the room is held still nothing is.
         Earthquake? quake = _shownStill ? null : _roomEffects.OfType<Earthquake>().FirstOrDefault(quake => quake.IsActive);
         Vector2I thrown = quake?.Thrown ?? Vector2I.Zero;
-        Position = new Vector2(-viewTopLeft.X, -viewTopLeft.Y);
+        Vector2I corner = shown.CornerOf(camera);
+        Position = new Vector2(-corner.X, -corner.Y);
         Terrain.Thrown = quake is { ThrowsTiles: true } ? thrown : Vector2I.Zero;
+        // The room's rock shown turned, where light stops turns with it.
+        Terrain.TurnLight(ShownTurn is { } turning
+            ? new Transform2D((float)turning.Radians, new Vector2(turning.Centre.X.Whole, turning.Centre.Y.Whole)) * new Transform2D(0, new Vector2(-turning.Centre.X.Whole, -turning.Centre.Y.Whole))
+            : Transform2D.Identity);
+        // What scrolls more slowly than the room scrolls as the display does, not as the camera does: where the
+        // display stands still against the room, so does all of it. Where the camera's view is in the display's
+        // middle the two are the same.
+        var screenAt = new PixelRect(corner.X, corner.Y, camera.Width, camera.Height);
         BackdropWaveEffect? waver = _roomEffects.OfType<BackdropWaveEffect>().FirstOrDefault(effect => effect.IsActive);
         foreach (Backdrop backdrop in _backdrops)
         {
-            backdrop.Follow(viewTopLeft, quake is { ThrowsBackdrops: true } ? thrown : Vector2I.Zero);
+            backdrop.Follow(corner, quake is { ThrowsBackdrops: true } ? thrown : Vector2I.Zero, area);
 
             // What lies behind the room wavers as the room's effect for that says, row by row of the screen.
-            backdrop.ShowWave(waver?.WaveOver(this, viewTopLeft.Y, Mathf.FloorToInt(backdrop.Position.Y)));
+            backdrop.ShowWave(waver?.WaveOver(this, corner.Y, Mathf.FloorToInt(backdrop.Position.Y)));
         }
         foreach (OverlayEffect overlay in _roomEffects.OfType<OverlayEffect>())
-            overlay.Follow(Session.Camera.View);
-        Liquid?.Follow(Session.Camera.View);
+            overlay.Follow(screenAt, onDisplay, display);
+        Liquid?.Follow(onDisplay);
         EntityNode.Show(Player, ShownTurn is { } turn ? turn.Turned(Player.Position) : Player.Position);
         foreach (Enemy enemy in _enemies)
             enemy.ShowPosition();
         foreach (Projectile projectile in _projectiles)
+        {
             projectile.ShowPosition();
+            // What the player launches is shown with them where the room is shown turned.
+            if (ShownTurn is { } launchedTurn && ReferenceEquals(projectile.Launcher, Player))
+                EntityNode.Show(projectile, launchedTurn.Turned(projectile.Position));
+        }
         foreach (Pickup pickup in _pickups)
             pickup.ShowPosition();
         foreach (Effect effect in _effects)

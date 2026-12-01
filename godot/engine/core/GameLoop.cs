@@ -105,11 +105,48 @@ public partial class GameLoop : Node
             var saves = new SaveFile(ProjectSettings.GlobalizePath("user://saves"), definition.SaveSlots);
             Start(definition, devices, ContentLibrary.ForProject(), saves, options);
             AddChild(new Engine.Audio.AudioDirector(Session));
+            FitToWindow();
         }
         catch (Exception exception)
         {
             Fail(exception);
         }
+    }
+
+    /// <summary>
+    /// Fits the started game's picture to the window it is shown in, now and each time the window changes size
+    /// (<see cref="FitScreen"/>): for a loop that shows the game, as the game's own start does and a renderer of it.
+    /// </summary>
+    public void FitToWindow()
+    {
+        GetWindow().SizeChanged += FitScreen;
+        FitScreen();
+    }
+
+    /// <summary>
+    /// Fits the game's picture to the window: the standard screen whole, scaled up by whole multiples, with as much
+    /// more shown either way as the window has room for at that scale. Every screen is laid out on the standard
+    /// screen, which stands in the middle of the display; the room in play shows more of itself about the camera's view.
+    /// </summary>
+    private void FitScreen()
+    {
+        Window window = GetWindow();
+        Vector2I size = ScreenFor(window.Size, GameSession.StandardScreen);
+        window.ContentScaleSize = size;
+        Session.Shown.Resize(size);
+        GetViewport().CanvasTransform = new Transform2D(0, Session.Shown.Margin);
+    }
+
+    /// <summary>
+    /// The size of the picture, in the game's pixels, for a window <paramref name="window"/> pixels in size: scaled by
+    /// the largest whole multiple at which the standard screen fits whole, so the window's short side shows all of it,
+    /// and each side as long as the window has room for at that scale, so the rows or columns left over on the short
+    /// side show more as well. Never smaller than the standard screen either way.
+    /// </summary>
+    public static Vector2I ScreenFor(Vector2I window, Vector2I standard)
+    {
+        int scale = Math.Max(1, Math.Min(window.X / standard.X, window.Y / standard.Y));
+        return new Vector2I(Math.Max(standard.X, window.X / scale), Math.Max(standard.Y, window.Y / scale));
     }
 
 #if !TOOLS

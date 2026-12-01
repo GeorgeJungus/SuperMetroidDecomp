@@ -43,6 +43,9 @@ class Placed:
     children: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
     # For a boss: the name its defeat is recorded under.
     boss: str = ''
+    # For a picture a sequence shows: present in every version of its room (it shows nothing until its sequence, present
+    # only in its own versions, shows it), as a bare picture takes no condition.
+    every_version: bool = False
     # For something that is there only until a boss is beaten: the name that boss's defeat is recorded under.
     until_beaten: str = ''
     # For a Chozo statue that comes to life: which of the two it is.
@@ -821,8 +824,8 @@ def rinka(p, index, listed):
 
 @rule('Zebetite')
 def zebetite(p, index, listed):
-    # Its data says where each of the barriers stands.
-    return Placed(E + 'zebetite/zebetite.tscn', 'Zebetite', {'AlwaysActive': 'true'}, at=(0, 0))
+    # Its data says where each of the barriers stands. It takes its turns only within reach, as the cartridge's.
+    return Placed(E + 'zebetite/zebetite.tscn', 'Zebetite', {}, at=(0, 0))
 
 
 @rule('BabyMetroid')

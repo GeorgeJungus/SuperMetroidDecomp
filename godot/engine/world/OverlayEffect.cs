@@ -63,6 +63,9 @@ public partial class OverlayEffect : RoomEffect
 
         _followsRoom = look.Distance("follows_room").ToDisplay();
         Material = new CanvasItemMaterial { BlendMode = BlendOf(look, look.Text("blend")) };
+        // A picture laid over the view is the air's (haze, spores), not a surface: no light of the room falls on it (the
+        // experiment of #3999), as it lies over all, in front of what the light falls on.
+        LightMask = 0;
         ZIndex = look.Flag("behind") ? RoomDepth.BehindRoom : RoomDepth.Overlay;
     }
 
@@ -85,14 +88,24 @@ public partial class OverlayEffect : RoomEffect
     }
 
     /// <summary>
-    /// Lays the overlay over <paramref name="view"/>, the part of the room now on screen. The room does this whenever
-    /// it shows itself, so the overlay is there from the moment the room is, whether or not it has yet been stepped.
+    /// Lays the overlay over <paramref name="onDisplay"/>, the part of the room's area now on the display, its pictures lying
+    /// as the standard screen's place in the room, <paramref name="view"/>, places them; a still picture fixed to the
+    /// screen lies on <paramref name="display"/>, the whole display, instead. The room does this whenever it shows itself,
+    /// so the overlay is there from the moment the room is, whether or not it has yet been stepped.
     /// </summary>
-    internal void Follow(PixelRect view)
+    internal void Follow(PixelRect view, PixelRect onDisplay, PixelRect display)
     {
         _view = view;
+        _onDisplay = onDisplay;
+        _display = display;
         QueueRedraw();
     }
+
+    /// <summary>The whole display, in the room's pixels.</summary>
+    private PixelRect _display;
+
+    /// <summary>The part of the room on the display, which the overlay covers.</summary>
+    private PixelRect _onDisplay;
 
     /// <inheritdoc/>
     public override void _Draw()
@@ -104,14 +117,27 @@ public partial class OverlayEffect : RoomEffect
 
         // Tiles cover the view from the first one that reaches into it. They are laid in the room's own pixels, which
         // are the overlay's but for where it is put in the room: the room itself is moved against the screen.
-        float startX = _view.Left - Wrap(_view.Left * _followsRoom - _drifted.X, size.X);
-        float startY = _view.Top - Wrap(_view.Top * _followsRoom - _drifted.Y, size.Y);
-        for (float y = startY; y < _view.Top + _view.Height; y += size.Y)
+        float startX = Before(_view.Left - Wrap(_view.Left * _followsRoom - _drifted.X, size.X), _onDisplay.Left, size.X);
+        float startY = Before(_view.Top - Wrap(_view.Top * _followsRoom - _drifted.Y, size.Y), _onDisplay.Top, size.Y);
+        // A still picture fixed to the screen is a picture of the whole screen, as a haze growing toward its bottom:
+        // laid once down the display, its bottom at the display's, and repeated only across.
+        bool screenPicture = _followsRoom == 0 && _drift.Y == 0;
+        if (screenPicture)
+            startY = _display.Bottom - size.Y;
+        for (float y = startY; y < _onDisplay.Bottom && (!screenPicture || y == startY); y += size.Y)
         {
-            for (float x = startX; x < _view.Left + _view.Width; x += size.X)
-                DrawTexture(texture, new Vector2(x, y) - Position);
+            for (float x = startX; x < _onDisplay.Right; x += size.X)
+            {
+                // Each picture is cut at the edges of what it is laid over, which never reaches past the room's area.
+                Rect2 tile = new Rect2(x, y, size.X, size.Y).Intersection(new Rect2(_onDisplay.Left, _onDisplay.Top, _onDisplay.Width, _onDisplay.Height));
+                if (tile.Size.X > 0 && tile.Size.Y > 0)
+                    DrawTextureRectRegion(texture, new Rect2(tile.Position - Position, tile.Size), new Rect2(tile.Position - new Vector2(x, y), tile.Size));
+            }
         }
 
         static float Wrap(float value, float period) => ((value % period) + period) % period;
+
+        // The first tile that reaches into the display, of those lying a whole tile apart from the one at the view.
+        static float Before(float atView, float edge, float period) => atView - Mathf.Ceil((atView - edge) / period) * period;
     }
 }

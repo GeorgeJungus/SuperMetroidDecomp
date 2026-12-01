@@ -217,6 +217,7 @@ public partial class Samus
         if (State is CollectingSuitState)
         {
             Colours.ShowSuit(suit);
+            (BodyGlowShade, BodyShines) = (null, false);
             return;
         }
 
@@ -230,8 +231,16 @@ public partial class Samus
         string? shot = EndingGlowShade(ref _shotGlow);
         string? pulse = ChargePulseShade();
         bool dulled = !Inventory.IsOn(Equipment.GravitySuit) && FeetAreInLiquid;
-        Colours.ShowSuit(appearing ?? drained ?? drain ?? hurt ?? shine ?? (dulled ? null : screw ?? speed) ?? shot ?? pulse ?? suit);
+        string shown = appearing ?? drained ?? drain ?? hurt ?? shine ?? (dulled ? null : screw ?? speed) ?? shot ?? pulse ?? suit;
+        Colours.ShowSuit(shown);
+        bool pseudoScrew = pulse is not null && Power(HitKinds.ChargedSpin) is { IsActive: true };
         StepCrystalFlashColouring();
+        // The screw attack's energy shines as the shinespark's does, and lights what is about her.
+        bool screwing = screw is not null && shown == screw;
+        BodyShines = State is ShinesparkState or CrystalFlashState || screwing;
+        BodyGlowShade = State is CrystalFlashState ? _flashBubble?.Shown ?? _flashBody?.Shown
+            : (speed is not null && shown == speed) || (pseudoScrew && shown == pulse) || (shine is not null && shown == shine && State is ShinesparkState) || screwing ? shown
+            : null;
     }
 
     /// <summary>
@@ -294,6 +303,21 @@ public partial class Samus
         _screwGlowPlace = 0;
         return null;
     }
+
+    /// <summary>
+    /// The colouring she shows now that her body glows with (the experiment of #3999): the speed booster's, the screw
+    /// attack's, the pseudo screw attack's or a shinespark's, while that is what she shows, and a crystal flash's bubble's through a crystal
+    /// flash; null otherwise. Presentation alone: nothing of play reads it.
+    /// </summary>
+    internal string? BodyGlowShade { get; private set; }
+
+    /// <summary>
+    /// Whether her body shines as a lamp does now (the experiment of #3999): through a shinespark, a crystal flash and the
+    /// screw attack's spin,
+    /// when her colours are the flash's own and are to be seen at their own brightness, not dimmed by the room's dark.
+    /// Presentation alone: nothing of play reads it.
+    /// </summary>
+    internal bool BodyShines { get; private set; }
 
     /// <summary>The speed booster's glow: at full boost its colourings in turn, each for its updates, resting on the last.</summary>
     private string? SpeedGlowShade()

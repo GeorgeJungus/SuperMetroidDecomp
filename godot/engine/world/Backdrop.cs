@@ -12,6 +12,15 @@ namespace Engine.World;
 [Tool]
 public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
 {
+    /// <summary>
+    /// The light mask of what lies far behind the room (the experiment of #3999): no light in the room reaches it,
+    /// a shot's or the visor's glow lighting the rock about it and not the sky beyond.
+    /// </summary>
+    public const int FarLightMask = 2;
+
+    /// <summary>A backdrop is far behind the room, out of reach of its lights.</summary>
+    public Backdrop() => LightMask = FarLightMask;
+
     /// <summary>The colours of its picture shown as others, made the first time any is asked for.</summary>
     private Ui.Recolouring? _recolouring;
 
@@ -72,8 +81,27 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
     /// <summary>The size of the room the layer fills, in pixels.</summary>
     private Vector2I _roomSize;
 
-    /// <summary>The size of the room the layer fills, for a kind of backdrop that draws its picture its own way.</summary>
-    protected Vector2I RoomSize => _roomSize;
+    /// <summary>The room's area, in the room's pixels, once a room has placed it: it is drawn only within it.</summary>
+    private Rect2? _roomArea;
+
+    /// <summary>
+    /// What a repeating picture fills, in the layer's own pixels: the room's area, wherever the layer lies in it once a
+    /// room has placed it, for a kind of backdrop that draws its picture its own way.
+    /// </summary>
+    protected Rect2 Fills => _roomArea is { } area ? new Rect2(area.Position - Position, area.Size) : new Rect2(Vector2.Zero, _roomSize);
+
+    /// <summary>
+    /// Draws the part <paramref name="from"/> of a picture at <paramref name="to"/>, the same size, on
+    /// <paramref name="on"/>: only what lies within the room, once a room has placed the layer, so what lies behind a
+    /// room never shows past its edges.
+    /// </summary>
+    protected void DrawWithinRoom(CanvasItem on, Texture2D texture, Rect2 to, Rect2 from)
+    {
+        Rect2 shown = _roomArea is not null ? to.Intersection(Fills) : to;
+        if (shown.Size.X <= 0 || shown.Size.Y <= 0)
+            return;
+        on.DrawTextureRectRegion(texture, shown, new Rect2(from.Position + (shown.Position - to.Position), shown.Size));
+    }
 
     /// <summary>Loads the layer's picture.</summary>
     internal virtual void Setup(ContentLibrary content, Vector2I roomSize)
@@ -95,7 +123,10 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
 
         if (_textureInFront is not null && _front is null)
         {
-            _front = new BackdropFront { Name = "Front", Of = this, ZAsRelative = false, ZIndex = RoomDepth.BackdropInFront, UseParentMaterial = true };
+            _front = new BackdropFront
+            {
+                Name = "Front", Of = this, ZAsRelative = false, ZIndex = RoomDepth.BackdropInFront, UseParentMaterial = true, LightMask = FarLightMask,
+            };
             AddChild(_front, forceReadableName: false, InternalMode.Back);
         }
 
@@ -128,12 +159,20 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
         QueueRedraw();
     }
 
-    /// <summary>Places the layer for a view whose top-left corner is at <paramref name="viewTopLeft"/> in the room.</summary>
-    internal virtual void Follow(Vector2I viewTopLeft, Vector2I thrown)
+    /// <summary>
+    /// Places the layer, in its room, for a standard screen whose top-left corner is at <paramref name="viewTopLeft"/>
+    /// in the room, and draws it only within <paramref name="area"/>, the room's area in the room's pixels.
+    /// </summary>
+    internal virtual void Follow(Vector2I viewTopLeft, Vector2I thrown, Rect2 area)
     {
-        Position = new Vector2(
+        var position = new Vector2(
             LiesAt.X + viewTopLeft.X * (1 - ScrollShare.X) + thrown.X,
             LiesAt.Y + viewTopLeft.Y * (1 - ScrollShare.Y) + thrown.Y);
+        if (_roomArea == area && position == Position)
+            return;
+        (Position, _roomArea) = (position, area);
+        QueueRedraw();
+        _front?.QueueRedraw();
     }
 
     /// <inheritdoc/>
@@ -150,15 +189,26 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
             Lay(front, _textureInFront);
     }
 
+    /// <summary>Where, in the layer's own pixels, a picture laid once has its top-left corner.</summary>
+    protected virtual Vector2I PictureAt => Vector2I.Zero;
+
     /// <summary>Lays a picture where the layer lies: once, or over and over as far as the layer fills.</summary>
     private void Lay(CanvasItem on, Texture2D texture)
     {
+        Vector2 size = texture.GetSize();
+        var whole = new Rect2(Vector2.Zero, size);
         if (!Repeats)
         {
-            on.DrawTexture(texture, Vector2.Zero);
+            DrawWithinRoom(on, texture, new Rect2(PictureAt, size), whole);
             return;
         }
 
-        on.DrawTextureRect(texture, new Rect2(Vector2.Zero, _roomSize), tile: true);
+        // The pictures lie a whole picture apart from the layer's own corner, as far as it fills each way.
+        Rect2 fills = Fills;
+        for (float y = Mathf.Floor(fills.Position.Y / size.Y) * size.Y; y < fills.End.Y; y += size.Y)
+        {
+            for (float x = Mathf.Floor(fills.Position.X / size.X) * size.X; x < fills.End.X; x += size.X)
+                DrawWithinRoom(on, texture, new Rect2(new Vector2(x, y), size), whole);
+        }
     }
 }

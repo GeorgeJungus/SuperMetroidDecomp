@@ -322,8 +322,13 @@ it is remembered.
 - A buffer the game reuses is copied or handed over before it is queued for playback.
 - Gameplay asks `SoundRequests` by name; the session's `ISoundFlow` decides whether each request is let in and on
   which update it starts; the `AudioDirector`, a child of the game loop that runs after it, takes what started
-  each update and plays `<sound folder>/<name>.wav`, and follows the music playing. A name with no file is an
-  error, not silence.
+  each update and plays `<sound folder>/<name>.ogg`, an Ogg Vorbis file, and follows the music playing. A name with
+  no file is an error, not silence. A sound with layers numbered beside it (`<name>.1.ogg`, `<name>.2.ogg`, ...) is played as all of
+  them together, each looping on its own (`ContentLibrary.LoadSound`, an `AudioStreamSynchronized`): a sound of the
+  cartridge's that goes on and on is its channels, each with its own loop, never one run through every channel's loop at
+  once, which lasts minutes and took the most of making the assets on a handheld. A sound that shares layers with
+  another is a list of its layers' files in place of its own file (`<name>.layers.json`), so a layer several sounds
+  play is kept once: this game's versions of a sound for a set of music list the layers the set leaves as they were.
 - What waits to be heard is game state where the game reads it. This game's flow is the cartridge's
   (`CartridgeSounds`, in the compatibility layer): an update opens with the music's turn, the mode plays it, and it
   closes with the sounds' turns and the sound program's clock. The flow is the game's (`GameDefinition.CreateSoundFlow`); the engine has none of its own.
@@ -343,6 +348,37 @@ it is remembered.
   Godot shaders and layers that implement what the effect needs. Plain sprite stacking is used only where it gives
   the right picture.
 - **Pixels.** Textures are sampled unfiltered, with atlas padding where needed. Nothing is scaled down.
+
+### The display
+
+- The display is the standard screen and whatever more the window shows beside it (Project settings). Every
+  screen is laid out on the standard screen: screens are drawn on `ScreenLayer`s, which follow the host's
+  placing of the standard screen in the display's middle, and a backdrop that is to fill the display is a
+  `ScreenCover`. A fade of the whole screen is a plain layer that covers the window.
+- The camera is play's: what wakes, what leaves the view and how the view scrolls are decided by it, at the
+  standard screen's size. What the display shows of the room is the `ShownView`'s, which follows the camera and
+  never moves it. It shows the room about the camera's view, kept to the room and to the screens open to the
+  view, aligned to their edges where it cannot be centred, and no further across than the camera could ever show
+  from where the player can now get (`ViewReach`), so a wall not yet broken hides what lies behind it as it does on
+  the cartridge. Nothing of a room is drawn past its edges: tiles and
+  what stands in a room never lie there, and what lies behind it (`Backdrop`), its liquid and what is laid over it
+  (`OverlayEffect`, as the Ceres escape's red haze) are each cut at the edges of the room's area where they are
+  drawn. The room's area is its terrain and whatever its turning floors cover as they are turned: the Ceres shaft is
+  a plane far wider than its terrain, and its haze covers all of it. Where nothing is drawn the display is black,
+  the project's clear colour. Nothing is laid over the display to hide part of it:
+  where something would be seen that the cartridge never showed, the fix is made where that thing is (the gunship
+  of the descent to Zebes is hidden until it flies). Where the room is shown placed against the screen, it is
+  placed from the `ShownView`'s corner
+  (`CornerOf`), never from the camera's. What scrolls more slowly than the room (backdrops, overlays) scrolls by
+  that corner too, so that where the display stands still nothing of the room moves.
+- What lies beyond the camera's view is shown as it is: an enemy there that the camera has not woken takes no turn,
+  as on the cartridge, but plays the timeline it shows for the look alone (`Enemy.AnimateOutOfTurn`), so it is not
+  seen pinned in one picture; its own timeline stands, and nothing of play changes.
+
+**Why, and extending it.** Play has to be the same in every window, so the window can never decide what play
+sees; the display is a second view laid over the first, and only ever shows more. For anything new that is drawn
+against the screen, ask which view it belongs to: if play reads it, it is the camera's; if it is only seen, it is
+placed from the `ShownView` and fills the display, not the standard screen.
 
 ### Animation
 
@@ -375,7 +411,13 @@ freely for the look; they are only off limits as a clock or as a source of gamep
 
 ## Project settings
 
-- The game draws at 256 by 224 and is scaled up to the window by whole multiples only. Nothing is scaled down.
+- The game is laid out on a standard screen of 256 by 224, the project's viewport size, and is scaled up to the
+  window by whole multiples only. Nothing is scaled down. The window may be any shape: it is scaled by the
+  largest whole multiple at which the standard screen fits whole, so the window's short side always shows all of
+  it, and each side shows as much more as the window has room for at that scale (`GameLoop.ScreenFor`): the long
+  side a good deal more, the short side the few rows or columns a whole multiple leaves over. The standard screen
+  stands in the display's middle; this game's HUD keeps to the display's top. The camera sees the standard screen's size whatever the display's, so play is the same in
+  every window; the room in play shows more of itself about the camera's view (Presentation, "The display").
 - Textures are unfiltered.
 - Godot's physics rate is sixty per second; that tick is the game's update.
 - Godot's generated `.godot/` folder and `assets/` are git-ignored. Everything else in `godot/` is committed.

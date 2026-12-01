@@ -24,9 +24,53 @@ namespace Game.Objects;
 /// there: its data names the steps of that change of colours ("glow"), which it adds to the room's effects as it is
 /// set up and shows on its three visuals. The hull she stands on is the room's own
 /// terrain; where the gunship stands is the place of its top half at rest.
+/// <para>
+/// Lit (the experiment of #3999): its visor and its band of lights shine on its halves ("BottomGlow", "TopGlow", which
+/// throw no light), the band in the red its glow shows; and the band throws its light down, red, black to full as strong
+/// as it is bright, so it pulses with the glow: from every pixel of the band light falls downward, widening as it goes
+/// and fading with distance, so the light spreads down from the band's whole length as a soft fan below the hull (a
+/// picture of it made once from the band's pixels in its glow's map). Presentation alone: nothing of play reads it.
+/// </para>
 /// </remarks>
 public partial class Gunship : RoomObject, ITriggerTarget
 {
+    /// <summary>The name its visor's colours are changed under.</summary>
+    private const string VisorColours = "GunshipVisor";
+
+    /// <summary>
+    /// Its visor's greens, shown greener: the cartridge's lean to teal (much blue in them), and the owner found the visor
+    /// too teal (2026-11-30). Each keeps its brightness; its blue is mostly taken out.
+    /// </summary>
+    private static readonly ColourSwap[] VisorGreener =
+    [
+        new(Color.Color8(0x00, 0xff, 0x73), Color.Color8(0x1a, 0xff, 0x3a)),
+        new(Color.Color8(0x00, 0xa5, 0x4a), Color.Color8(0x10, 0xa5, 0x2a)),
+        new(Color.Color8(0x00, 0x63, 0x29), Color.Color8(0x00, 0x63, 0x18)),
+    ];
+
+    /// <summary>The colour its band of lights is pictured in, and the region of its bottom half's picture it lies in.</summary>
+    private static readonly Color BandPictured = Colors.Black;
+    private const int BandRegion = 1;
+
+    /// <summary>The red of the band's light: the owner's, "the original was just black to red", not the band's pink.</summary>
+    private static readonly Color Red = new(1f, 0.06f, 0.02f);
+
+    /// <summary>How strongly the band's light falls at its brightest.</summary>
+    private const float BandStrength = 4f;
+
+    /// <summary>
+    /// How far below the band its light reaches and past the hull's sides, in pixels; how much wider it spreads for each
+    /// pixel it falls; and over how many pixels it fades to a third.
+    /// </summary>
+    private const int BandFall = 120, BandSide = 72;
+    private const float BandSpread = 0.6f, BandFade = 42;
+
+    /// <summary>For each picture's glow map, the picture of the light its band throws down, made once.</summary>
+    private static readonly Dictionary<Texture2D, ImageTexture> BandFans = [];
+
+    /// <summary>The band's light, made once.</summary>
+    private readonly PointLight2D _bandLight = new() { Name = "BandLight", Height = 40, ShadowEnabled = false, Enabled = false };
+
     /// <summary>What is told to "start" once it has left the planet: the departure that follows it.</summary>
     [Export]
     public Godot.Collections.Array<NodePath> ToldWhenAway { get; set; } = [];
@@ -178,7 +222,99 @@ public partial class Gunship : RoomObject, ITriggerTarget
         var glow = new ColourEffect { Name = "GunshipGlow", StepsFile = GlowFile, OnTerrain = false, OnBackdrops = false };
         Room.AddEffect(glow);
         foreach (ActorVisual piece in GetChildren().OfType<ActorVisual>())
+        {
             glow.ShowOn(piece);
+            // Its visor greener than the cartridge's, which leans to teal (the owner's, 2026-11-30, #3999).
+            piece.Recolour(VisorColours, VisorGreener);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void _Process(double delta)
+    {
+        base._Process(delta);
+        if (GetNodeOrNull<ActorVisual>("Bottom") is not { } bottom)
+            return;
+        if (_bandLight.GetParent() is null)
+        {
+            AirLight.ShowIn(_bandLight);
+            AddChild(_bandLight);
+        }
+
+        // The band's red as its glow shows it now, its light as strong as that is bright.
+        Color red = bottom.ShownAs(BandPictured, BandRegion);
+        float level = Math.Max(red.R, Math.Max(red.G, red.B));
+        _bandLight.Enabled = bottom.IsVisibleInTree() && bottom.ShownEmission is not null && level > 0;
+        if (!_bandLight.Enabled || bottom.ShownEmission is not { } map)
+            return;
+        _bandLight.Texture = BandFan(map);
+        // The light thrown down is red, black to full as the band pulses: the band's own reds lean to pink (their blue).
+        _bandLight.Color = Red;
+        _bandLight.Energy = BandStrength * level;
+        _bandLight.GlobalPosition = bottom.ToGlobal(bottom.ShownMiddle);
+    }
+
+    /// <summary>
+    /// The light the band throws down, as a picture centred on its bottom half's picture's middle: from each pixel of the
+    /// band (its pictured colour in the glow's map) light falls straight down, spreading wider as it goes and fading
+    /// with distance, against its brightest place and lifted (its square root), so it reads well below the band. Made
+    /// once a map.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The map shows no band.</exception>
+    private static ImageTexture BandFan(Texture2D map)
+    {
+        if (BandFans.TryGetValue(map, out ImageTexture? made))
+            return made;
+        Image image = map.GetImage();
+        image.Convert(Image.Format.Rgba8);
+        int mapWidth = image.GetWidth(), mapHeight = image.GetHeight();
+        var band = new List<(int X, int Y)>();
+        for (int y = 0; y < mapHeight; y++)
+        {
+            for (int x = 0; x < mapWidth; x++)
+            {
+                Color pixel = image.GetPixel(x, y);
+                if (pixel.A > 0 && pixel.R8 == BandPictured.R8 && pixel.G8 == BandPictured.G8 && pixel.B8 == BandPictured.B8)
+                    band.Add((x, y));
+            }
+        }
+
+        if (band.Count == 0)
+            throw new InvalidOperationException("The gunship's glow map shows no band of lights to throw light down from.");
+
+        // Centred on the picture's middle: as far above it as below, so the light's middle is the picture's.
+        int width = mapWidth + 2 * BandSide, half = mapHeight / 2 + BandFall, height = 2 * half;
+        int left = BandSide, top = half - mapHeight / 2;
+        var strength = new float[width * height];
+        foreach ((int bx, int by) in band)
+        {
+            for (int fall = 0; fall < BandFall; fall++)
+            {
+                int y = top + by + fall;
+                float spread = 1.5f + fall * BandSpread;
+                float fading = MathF.Exp(-fall / BandFade) / spread;
+                int reach = (int)MathF.Ceiling(spread * 3);
+                for (int dx = -reach; dx <= reach; dx++)
+                {
+                    int x = left + bx + dx;
+                    if (x < 0 || x >= width)
+                        continue;
+                    float across = dx / spread;
+                    strength[y * width + x] += fading * MathF.Exp(-across * across);
+                }
+            }
+        }
+
+        float brightest = strength.Max();
+        var fan = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        for (int i = 0; i < strength.Length; i++)
+        {
+            // Its spread lifted, so the light reads well below the band and not only at it.
+            float s = MathF.Sqrt(strength[i] / brightest);
+            fan.SetPixel(i % width, i / width, new Color(s, s, s, s));
+        }
+
+        return BandFans[map] = ImageTexture.CreateFromImage(fan);
     }
 
     /// <inheritdoc/>

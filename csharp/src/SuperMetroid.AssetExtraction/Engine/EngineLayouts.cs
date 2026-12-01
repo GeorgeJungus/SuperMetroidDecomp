@@ -28,7 +28,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 internal sealed partial class EngineLayouts
 {
     /// <summary>The width and height of a block, in pixels.</summary>
-    private const int Block = 16;
+    internal const int Block = 16;
 
     /// <summary>The first letter given to a tile; letters go on from here, one for each different tile of a layout.</summary>
     private const char FirstLetter = 'À';
@@ -96,6 +96,100 @@ internal sealed partial class EngineLayouts
             foreach (RoomStateSettings state in choice.Branches.Select(branch => branch.State).Append(choice.Default))
                 yield return (room, state);
         }
+    }
+
+    /// <summary>
+    /// The pictures of a state of a room's blocks laid together as the room shows them, its backdrop and what stands
+    /// in it left out, see-through where a block shows nothing; and, block by block, whether a block is solid and shows
+    /// nothing.
+    /// </summary>
+    internal (RgbaPixel[] Pixels, int Width, int Height, bool[] SolidShowingNothing) RoomPixels(RoomStateSettings state)
+    {
+        InstalledRoomLevel level = _levels.Get(state.Level);
+        string tileset = state.GraphicsSet.ToString();
+        int width = level.Size.X * Block, height = level.Size.Y * Block;
+        var pixels = new RgbaPixel[width * height];
+        var bare = new bool[level.Size.X * level.Size.Y];
+        for (int y = 0; y < level.Size.Y; y++)
+        {
+            for (int x = 0; x < level.Size.X; x++)
+            {
+                int cell = y * level.Size.X + x;
+                RoomTerrainBlock terrain = level.Foreground[cell];
+                RoomBlockAppearance shown = terrain.Appearance;
+                RgbaPixel[]? tile = shown.Shows == RoomBlockShown.Block
+                    ? EngineRoomObjects.BlockPixels(_sheets, tileset, shown.Block, shown.Mirroring.HasFlag(BlockMirroring.Horizontal), shown.Mirroring.HasFlag(BlockMirroring.Vertical))
+                    : null;
+                if (tile is null)
+                {
+                    bare[cell] = terrain.Collision.IsSolidKind();
+                    continue;
+                }
+
+                for (int row = 0; row < Block; row++)
+                    tile.AsSpan(row * Block, Block).CopyTo(pixels.AsSpan((y * Block + row) * width + x * Block, Block));
+            }
+        }
+
+        return (pixels, width, height, bare);
+    }
+
+    /// <summary>
+    /// The region of each pixel of a state of a room's blocks laid together as <see cref="RoomPixels"/> lays them, as
+    /// the set's blocks' maps of regions number them: none (0) where a block shows nothing, and for a set whose sheet
+    /// tells no regions apart, as a picture without a map of regions is read.
+    /// </summary>
+    internal int[] RoomRegions(RoomStateSettings state)
+    {
+        InstalledRoomLevel level = _levels.Get(state.Level);
+        string tileset = state.GraphicsSet.ToString();
+        int width = level.Size.X * Block;
+        var regions = new int[width * level.Size.Y * Block];
+        for (int y = 0; y < level.Size.Y; y++)
+        {
+            for (int x = 0; x < level.Size.X; x++)
+            {
+                RoomBlockAppearance shown = level.Foreground[y * level.Size.X + x].Appearance;
+                if (shown.Shows != RoomBlockShown.Block
+                    || EngineRoomObjects.NamedBlockRegions(_sheets, tileset, EngineRoomObjects.BlockFrame(shown.Block),
+                        shown.Mirroring.HasFlag(BlockMirroring.Horizontal), shown.Mirroring.HasFlag(BlockMirroring.Vertical)) is not { } tile)
+                    continue;
+                for (int row = 0; row < Block; row++)
+                    tile.AsSpan(row * Block, Block).CopyTo(regions.AsSpan((y * Block + row) * width + x * Block, Block));
+            }
+        }
+
+        return regions;
+    }
+
+    /// <summary>
+    /// Which pixels of a state of a room's blocks, laid together as <see cref="RoomPixels"/> lays them, lie in a part
+    /// of a block drawn in front of the room's things: the pieces the game draws again in front (a tile's front part).
+    /// </summary>
+    internal bool[] RoomFront(RoomStateSettings state)
+    {
+        InstalledRoomLevel level = _levels.Get(state.Level);
+        string tileset = state.GraphicsSet.ToString();
+        int width = level.Size.X * Block;
+        var front = new bool[width * level.Size.Y * Block];
+        for (int y = 0; y < level.Size.Y; y++)
+        {
+            for (int x = 0; x < level.Size.X; x++)
+            {
+                RoomBlockAppearance shown = level.Foreground[y * level.Size.X + x].Appearance;
+                if (shown.Shows != RoomBlockShown.Block
+                    || EngineRoomObjects.NamedBlockFrontPixels(_sheets, tileset, EngineRoomObjects.BlockFrame(shown.Block),
+                        shown.Mirroring.HasFlag(BlockMirroring.Horizontal), shown.Mirroring.HasFlag(BlockMirroring.Vertical)) is not { } tile)
+                    continue;
+                for (int row = 0; row < Block; row++)
+                {
+                    for (int column = 0; column < Block; column++)
+                        front[(y * Block + row) * width + x * Block + column] = tile[row * Block + column].A != 0;
+                }
+            }
+        }
+
+        return front;
     }
 
     /// <summary>Builds the layout of every state of every room.</summary>
@@ -999,12 +1093,26 @@ internal sealed partial class EngineLayouts
     }
 
     /// <summary>
+    /// The block Maridia's sets of graphics draw as a field of crosses, which fills the screens of a room the
+    /// cartridge's camera never shows (East Tunnel's lower screens): a display wider than the camera's view would show
+    /// it beside the screens it does, so it is drawn as nothing. Found once by its picture among every set's blocks,
+    /// mirrored or not: only these two sets draw it, and only as this block.
+    /// </summary>
+    private const int CrossFillerBlock = 1023;
+
+    /// <summary>The sets of graphics that draw <see cref="CrossFillerBlock"/> as a field of crosses, by file name.</summary>
+    private static readonly HashSet<string> CrossFillerSets = ["sandless_maridia", "sandy_maridia"];
+
+    /// <summary>
     /// The picture of one block of a set of graphics, mirrored as the level shows it: the part of it behind the
-    /// room's things and the part in front, as one picture. None for a block that shows nothing.
+    /// room's things and the part in front, as one picture. None for a block that shows nothing, and for Maridia's
+    /// field of crosses (<see cref="CrossFillerBlock"/>).
     /// </summary>
     private string? Picture(string tileset, int block, BlockMirroring mirroring)
     {
-        string path = $"tiles/{EngineSheets.FileName(tileset)}/{block}{(mirroring.HasFlag(BlockMirroring.Horizontal) ? "_h" : "")}{(mirroring.HasFlag(BlockMirroring.Vertical) ? "_v" : "")}.png";
+        if (block == CrossFillerBlock && CrossFillerSets.Contains(EngineSheets.FileName(tileset)))
+            return null;
+        string path =$"tiles/{EngineSheets.FileName(tileset)}/{block}{(mirroring.HasFlag(BlockMirroring.Horizontal) ? "_h" : "")}{(mirroring.HasFlag(BlockMirroring.Vertical) ? "_v" : "")}.png";
         if (_tree.Holds(path))
             return path;
         if (EngineRoomObjects.BlockPixels(_sheets, tileset, block, mirroring.HasFlag(BlockMirroring.Horizontal), mirroring.HasFlag(BlockMirroring.Vertical)) is not { } pixels)

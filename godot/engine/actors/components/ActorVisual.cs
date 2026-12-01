@@ -69,6 +69,7 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
         bool shows = Picture.Length > 0 && _content is not null;
         _texture = shows ? _content!.LoadTexture(Picture) : null;
         _frontTexture = shows ? _content!.LoadFrontOf(Picture) : null;
+        _emissionTexture = shows ? _content!.LoadMapOf(Picture, ContentLibrary.EmissionMap) : null;
         if (_frontTexture is not null && _front is null)
         {
             _front = new VisualFront { Name = "Front", Of = this, ZAsRelative = false, ZIndex = World.RoomDepth.TilesInFront, UseParentMaterial = true };
@@ -133,11 +134,121 @@ public partial class ActorVisual : Node2D, Ui.IRecoloured
             Bind(ContentLibrary.ForProject());
     }
 
+    /// <summary>
+    /// Whether the thing gives off its own light now (<see cref="SurfaceEmission"/>): then no other light falls on its
+    /// picture, which would only pile onto its glow (the experiment of #3999). So while any of what glows of it says it
+    /// does (<see cref="GivesOwnLightBy"/>): a jet ripper's flame and eye each glow by a map of their own.
+    /// </summary>
+    public bool GivesOwnLight => _givingLight.Count > 0;
+
+    /// <summary>What glows of it and says it gives off light now.</summary>
+    private readonly HashSet<object> _givingLight = [];
+
+    /// <summary>Says whether <paramref name="giver"/>, something that glows of it, gives off light now.</summary>
+    public void GivesOwnLightBy(object giver, bool gives)
+    {
+        ArgumentNullException.ThrowIfNull(giver);
+        if (gives)
+            _givingLight.Add(giver);
+        else
+            _givingLight.Remove(giver);
+    }
+
+    /// <inheritdoc/>
+    public override void _Process(double delta)
+    {
+        if (Godot.Engine.IsEditorHint())
+            return;
+        // The room's lights fall on the picture unless it gives off its own. Drawn in front of the room's things (in
+        // front of the player), nearer than every light in the room, it is lit about its outline only, unless it is part
+        // of the wall, as a door is (its thing stops light as rock does, BlocksLight): the light falls on
+        // its face as on the rock's.
+        _partOfWall ??= GetParent()?.GetChildren().OfType<BlocksLight>().Any() == true;
+        bool inFront = Depth() >= World.RoomDepth.InFrontOfThings && !_partOfWall.Value;
+        LightMask = !GivesOwnLight && !inFront ? 1 : 0;
+        bool edged = !GivesOwnLight && inFront;
+        if (edged && _edges is null)
+        {
+            _edges = new World.EdgeLight { Name = "Edges", Draws = on => DrawPicture(on, _texture), RedrawsEveryUpdate = true };
+            AddChild(_edges, forceReadableName: false, InternalMode.Back);
+        }
+
+        if (_edges is not null)
+            _edges.Visible = edged;
+    }
+
+    /// <summary>Whether its thing is part of the wall, stopping light as rock does; worked out the first time it is drawn.</summary>
+    private bool? _partOfWall;
+
+    /// <summary>The light about its outline, made the first time it is drawn in front of the room's things.</summary>
+    private World.EdgeLight? _edges;
+
+    /// <summary>The depth it is drawn at among the room's, its own and those above it that it is drawn relative to.</summary>
+    private int Depth()
+    {
+        int depth = 0;
+        for (Node? node = this; node is CanvasItem item; node = node.GetParent())
+        {
+            depth += item.ZIndex;
+            if (!item.ZAsRelative)
+                break;
+        }
+
+        return depth;
+    }
+
     /// <inheritdoc/>
     public override void _Draw() => DrawPicture(this, _texture);
 
     /// <summary>Draws the part of its picture that lies in front, for what shows it at that depth.</summary>
     internal void DrawFront(CanvasItem front) => DrawPicture(front, _frontTexture);
+
+    /// <summary>The picture it is showing now; none while it shows nothing.</summary>
+    internal Texture2D? ShownPicture => _texture;
+
+    /// <summary>Whether the picture it is showing is mirrored left to right.</summary>
+    internal bool ShownMirrored => _mirrored;
+
+    /// <summary>The middle of the picture it is showing, from its own origin, mirrored as the picture is.</summary>
+    internal Vector2 ShownMiddle
+    {
+        get
+        {
+            Vector2 size = _texture?.GetSize() ?? Vector2.Zero;
+            Vector2I offset = PictureOffset + _stepOffset;
+            return new Vector2(_mirrored ? -offset.X - size.X / 2 : offset.X + size.X / 2, offset.Y + size.Y / 2);
+        }
+    }
+
+    /// <summary>Draws the picture it is showing on <paramref name="on"/> where it lies, for what shows it again (a surface's glow).</summary>
+    internal void DrawShownOn(CanvasItem on) => DrawPicture(on, _texture);
+
+    /// <summary>Whether its picture has a part drawn in front of the room's things (<see cref="VisualFront"/>).</summary>
+    internal bool HasFront => _frontTexture is not null;
+
+    /// <summary>The emission map of its picture now: what of it gives off light of its own; none for a picture without one.</summary>
+    internal Texture2D? ShownEmission => _emissionTexture;
+
+    private Texture2D? _emissionTexture;
+
+    /// <summary>The map named <paramref name="map"/> of its picture now (<see cref="ContentLibrary.LoadMapOf"/>); none for a picture without one.</summary>
+    internal Texture2D? ShownMap(string map) => map == ContentLibrary.EmissionMap ? _emissionTexture
+        : Picture.Length > 0 && _content is not null ? _content.LoadMapOf(Picture, map) : null;
+
+    /// <summary>Draws <paramref name="map"/>, a map of its picture, on <paramref name="on"/>, where the picture lies.</summary>
+    internal void DrawMapOn(CanvasItem on, Texture2D map) => DrawPicture(on, map);
+
+    /// <summary>Draws the part of its picture drawn in front of the room's things on <paramref name="on"/>, where that part lies.</summary>
+    internal void DrawFrontOn(CanvasItem on) => DrawPicture(on, _frontTexture);
+
+    /// <summary>
+    /// Draws <paramref name="texture"/>, a picture the size of the one it shows (a mask of some of its pixels), on
+    /// <paramref name="on"/> where its picture lies, mirrored and row by row as the picture is.
+    /// </summary>
+    internal void DrawOverPicture(CanvasItem on, Texture2D texture) => DrawPicture(on, texture);
+
+    /// <summary>The colour <paramref name="pictured"/>, drawn in <paramref name="region"/> of its pictures, is shown as now, its changes of colours applied.</summary>
+    internal Color ShownAs(Color pictured, int region) => _recolouring?.ShownAs(pictured, region) ?? pictured;
 
     /// <summary>Draws one of its picture's textures where the picture lies, mirrored and row by row as the picture is.</summary>
     private void DrawPicture(CanvasItem on, Texture2D? texture)
