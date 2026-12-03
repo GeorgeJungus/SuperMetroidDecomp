@@ -20,6 +20,26 @@ public partial class Samus
     [Export, DataValue("spin_start_updates")]
     public int SpinStartUpdates { get; set; } = 4;
 
+    /// <summary>How many updates each picture of a turn of the plain spin is held, in order: they come round after its first.</summary>
+    [Export, DataValue("spin_turn_pictures")]
+    public int[] SpinTurnPictures { get; set; } = [];
+
+    /// <summary>How many updates each picture of a turn of the space jump's spin is held, in order.</summary>
+    [Export, DataValue("space_jump_turn_pictures")]
+    public int[] SpaceJumpTurnPictures { get; set; } = [];
+
+    /// <summary>How many updates each picture of a turn of the screw attack's spin is held, in order.</summary>
+    [Export, DataValue("screw_attack_turn_pictures")]
+    public int[] ScrewAttackTurnPictures { get; set; } = [];
+
+    /// <summary>
+    /// The pictures of a spin, counted from its first (nothing) and on through its turns as they come round (a turn's
+    /// first being one), on whose last update a spin wholly under a liquid that hinders her asks for the underwater
+    /// spin's sound, as the cartridge's spin movement asks for it by the frame her pose's animation is on.
+    /// </summary>
+    [Export, DataValue("underwater_spin_sound_pictures")]
+    public int[] UnderwaterSpinSoundPictures { get; set; } = [];
+
     /// <summary>Which spin a wall jump goes into once its launch has been shown.</summary>
     private enum WallJumpSpin
     {
@@ -75,6 +95,22 @@ public partial class Samus
         SpinJumpingState spin => spin.ShownSound,
         _ => null,
     };
+
+    /// <summary>
+    /// A wall jump's body is an attack once its spin is shown, from the update after its launch has run out: the
+    /// screw attack's where it went into that spin, else the charged spin's where her charge has reached it, whether
+    /// it went into the plain spin or the space jump's. Its launch is harmless, charged or not. The cartridge's wall
+    /// jump says so as its movement begins, by how far its pictures have got (Classic: <c>StepWallJump</c>).
+    /// </summary>
+    private void StrikeInWallJump()
+    {
+        if (State is not WallJumpingState || _wallJumpSpin == WallJumpSpin.None)
+            return;
+        if (_wallJumpSpin == WallJumpSpin.Screw && Power(HitKinds.ScrewAttack) is { } screw)
+            screw.IsActive = true;
+        else if (_wallJumpSpin != WallJumpSpin.Screw && ChargeReaches(ChargedSpinUpdates) && Power(HitKinds.ChargedSpin) is { } charged)
+            charged.IsActive = true;
+    }
 
     /// <summary>
     /// Counts her spin on by one update, as her update ends. A wall jump's count runs on through the spin it lets go

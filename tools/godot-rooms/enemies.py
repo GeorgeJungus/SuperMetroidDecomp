@@ -780,9 +780,11 @@ GUNSHIP_TOP_RAISE = 25
 
 @rule('ShipTop')
 def gunship(p, index, listed):
-    # The gunship stands where its top half rests.
+    # The gunship stands where its top half rests. A game saved in it resumes where the cartridge's load station for it
+    # puts Samus and the view, the entry point the room generator places for that station.
     return Placed(O + 'gunship/gunship.tscn', 'Gunship', {
-        'SaveQuestion': quoted('gunship_save_confirmation'), 'SavedMessage': quoted('save_completed'), **only_in_view(p)},
+        'SaveQuestion': quoted('gunship_save_confirmation'), 'SavedMessage': quoted('save_completed'),
+        'SavesAt': quoted('AtGunship'), **only_in_view(p)},
         at=(p.at[0], p.at[1] - GUNSHIP_TOP_RAISE), enemy=False)
 
 
@@ -821,8 +823,8 @@ def rinka(p, index, listed):
 
 @rule('Zebetite')
 def zebetite(p, index, listed):
-    # Its data says where each of the barriers stands.
-    return Placed(E + 'zebetite/zebetite.tscn', 'Zebetite', {'AlwaysActive': 'true'}, at=(0, 0))
+    # Its data says where each of the barriers stands. It takes its turns only within reach, as the cartridge's.
+    return Placed(E + 'zebetite/zebetite.tscn', 'Zebetite', {}, at=(0, 0))
 
 
 @rule('BabyMetroid')

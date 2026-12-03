@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.AssetExtraction.Audio.Synthesis;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Audio;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -23,12 +25,43 @@ public sealed partial class EngineAssetWriter
     /// <summary>The data file of the tracks a set of music keeps differently: for each, the sets that have a file of it of their own.</summary>
     private const string MusicVersionsFile = "audio/music_versions.json";
 
-    /// <summary>Writes every sound, every stop of sounds, and every piece of music.</summary>
+    /// <summary>The folder beside the installation's content the Godot game's own clips are rendered into, then removed.</summary>
+    private const string RebirthAudioFolder = "rebirth-audio";
+
+    /// <summary>
+    /// Writes every sound, every stop of sounds, and every piece of music, from clips rendered for the Godot game at its
+    /// own rate (<see cref="ClipRate.Rebirth"/>): the installed clips are at the S-DSP's rate the classic game's sound
+    /// clock is built on, while the Godot game plays its files through a mixer tied to no clock. The clips are rendered
+    /// from the audio data of the installation's cartridge copy, extracted again for them.
+    /// </summary>
     private void WriteAudio()
     {
-        InstalledClipAudioLibrary audio = _installation.LoadAudioClips();
-        AudioClipManifest manifest = audio.Manifest;
-        string root = _installation.AudioDirectory;
+        string scratch = Path.Combine(_installation.Root, RebirthAudioFolder);
+        if (Directory.Exists(scratch))
+            Directory.Delete(scratch, recursive: true);
+        try
+        {
+            byte[] rom;
+            using (Stream source = File.OpenRead(_installation.RomPath))
+                rom = SupportedCartridge.Read(source);
+            string importData = Path.Combine(scratch, "import"), clips = Path.Combine(scratch, "clips");
+            SpcAudioAssetExtractor.Extract(new CartridgeImportAddressSpace(rom), importData);
+            ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(importData);
+            AudioClipManifest manifest = AudioClipExporter.Render(
+                catalog, clips, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), ClipRate.Rebirth);
+            WriteAudio(manifest, clips);
+        }
+        finally
+        {
+            // The clips are rendered only to be written into the game's files.
+            if (Directory.Exists(scratch))
+                Directory.Delete(scratch, recursive: true);
+        }
+    }
+
+    /// <summary>Writes every sound, every stop of sounds, and every piece of music from the clips <paramref name="manifest"/> indexes under <paramref name="root"/>.</summary>
+    private void WriteAudio(AudioClipManifest manifest, string root)
+    {
         short[] Samples(AudioClipFile clip)
         {
             string path = Path.Combine(root, clip.Path);
@@ -40,20 +73,22 @@ public sealed partial class EngineAssetWriter
             return read.Samples;
         }
 
+        void WriteSound(string file, short[] samples, long? loopStart) => _tree.WriteSound(file, manifest.SampleRate, samples, loopStart);
+
         void WriteShape(string file, SoundEffectId sound, InstalledSoundEffectShape shape)
         {
             switch (shape)
             {
                 case InstalledOneShotSoundEffect { Clip: { } clip }:
-                    _tree.WriteSound(file, manifest.SampleRate, Samples(clip), null);
+                    WriteSound(file, Samples(clip), null);
                     break;
                 case InstalledOneShotSoundEffect:
                     // A sound the old game plays with nothing to hear.
-                    _tree.WriteSound(file, manifest.SampleRate, new short[PcmSampleFormat.StereoChannelCount], null);
+                    WriteSound(file, new short[PcmSampleFormat.StereoChannelCount], null);
                     break;
                 case InstalledLoopingSoundEffect looping:
                     (short[] mixed, long loopStart) = Looped(sound, [.. looping.Layers.Select(layer => (Samples(layer.Clip), layer.LoopStart))]);
-                    _tree.WriteSound(file, manifest.SampleRate, mixed, loopStart);
+                    WriteSound(file, mixed, loopStart);
                     break;
                 default:
                     throw new InvalidDataException($"The sound {sound} is of a shape this does not know.");
@@ -104,7 +139,7 @@ public sealed partial class EngineAssetWriter
         }
 
         foreach (SoundEffectId stop in EveryStop())
-            _tree.WriteSound($"{SoundFolder}/{EngineNames.Stop(stop)}.wav", manifest.SampleRate, new short[PcmSampleFormat.StereoChannelCount], null);
+            WriteSound($"{SoundFolder}/{EngineNames.Stop(stop)}.wav", new short[PcmSampleFormat.StereoChannelCount], null);
 
         // One file for each track, as the first set listed with it keeps it; and, where another set keeps the same
         // track differently, one more for that set, in a folder named for the set. The game is told which tracks have
@@ -116,13 +151,13 @@ public sealed partial class EngineAssetWriter
             if (kept.Length == 0)
                 throw new InvalidDataException($"The installation keeps no clip for the music {track}.");
             MusicClipEntry entry = kept[0];
-            _tree.WriteSound($"{MusicFolder}/{MusicName(track)}.wav", manifest.SampleRate, Samples(entry.Clip), entry.LoopStart);
+            WriteSound($"{MusicFolder}/{MusicName(track)}.wav", Samples(entry.Clip), entry.LoopStart);
             var sets = new JsonArray();
             foreach (MusicClipEntry other in kept.Skip(1))
             {
                 if (other.Clip.Path == entry.Clip.Path && other.LoopStart == entry.LoopStart)
                     continue;
-                _tree.WriteSound($"{MusicFolder}/{MusicSetName(other.AudioSet)}/{MusicName(track)}.wav", manifest.SampleRate, Samples(other.Clip), other.LoopStart);
+                WriteSound($"{MusicFolder}/{MusicSetName(other.AudioSet)}/{MusicName(track)}.wav", Samples(other.Clip), other.LoopStart);
                 sets.Add(MusicSetName(other.AudioSet));
             }
 

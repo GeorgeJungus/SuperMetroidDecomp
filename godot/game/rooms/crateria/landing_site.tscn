@@ -179,6 +179,7 @@ SamusStep = 0.78125
 position = Vector2(1152, 1119)
 SaveQuestion = "gunship_save_confirmation"
 SavedMessage = "save_completed"
+SavesAt = "AtGunship"
 TurnsOnlyInView = true
 TurnsWithEnemies = true
 ToldWhenAway = Array[NodePath]([NodePath("../Departure")])
@@ -251,6 +252,7 @@ position = Vector2(480, 592)
 Size = Vector2i(16, 64)
 What = "open_to_top"
 WhileTouched = true
+ActsByRoomObject = true
 Target = NodePath("../Screen1x2")
 
 [node name="Arriving" type="Node2D" parent="."]

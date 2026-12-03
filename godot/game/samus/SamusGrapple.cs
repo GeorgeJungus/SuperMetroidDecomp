@@ -14,9 +14,9 @@ namespace Game;
 
 /// <summary>
 /// Samus's grapple beam: a line fired the way she aims that reaches out until it finds something to latch onto, runs
-/// out of reach, or meets a wall. Latched, it holds her while she swings; the swinging itself is her
-/// <see cref="GrapplingState"/>. It is a child of Samus, and what it latches onto it asks only through
-/// <see cref="ILatchable"/> and the terrain's block rules.
+/// out of reach, or meets a wall. Latched, it holds her while she swings: the swing is the line's
+/// (<see cref="Swinging"/>), and her swinging pose is her <see cref="GrapplingState"/>. It is a child of Samus, and
+/// what it latches onto it asks only through <see cref="ILatchable"/> and the terrain's block rules.
 /// </summary>
 /// <remarks>
 /// Reaching out, it goes as the cartridge's does. The update it is fired on only begins it. On each update after, with
@@ -189,11 +189,38 @@ public partial class SamusGrapple : Node2D
     /// <summary>Where the line holds, when latched.</summary>
     public PixelPosition Anchor => _held?.LatchPoint ?? _tip;
 
+    /// <summary>Whether what the line holds is a block, and not an enemy.</summary>
+    public bool HoldsBlock => _heldBlock is not null;
+
     /// <summary>The line's length as it was counted when it took hold.</summary>
     public int Length => _length;
 
     /// <summary>The numbers of the swing a latched line holds her in.</summary>
     public GrappleSwingRules Swing => _swing ?? throw new InvalidOperationException("The grapple beam's values were not read.");
+
+    /// <summary>
+    /// The swing the line holds her in, from the update it takes hold to swing her until it ends or comes to a stop
+    /// that holds her in place; none otherwise. In her swinging pose it is her state's to play; in any other, as when a
+    /// knockback's end gave her its pose on the update the line took hold, the line plays it on her itself.
+    /// </summary>
+    public GrappleSwing? Swinging { get; private set; }
+
+    /// <summary>Whether she drops, standing, as the line ends on her next update: she let go of a swing hanging still in another pose than her swinging one.</summary>
+    private bool _dropsHerAsItEnds;
+
+    /// <summary>
+    /// Her swinging pose, as the line asked it on the update it took hold, until that update has been played: it is
+    /// hers only if that update takes it, as the cartridge's swinging pose is asked as a pose of an interruption,
+    /// which the next update forgets.
+    /// </summary>
+    private GrapplingState? _swingAsked;
+
+    /// <summary>Whether <paramref name="samus"/> holds on to the line: it has hold of something, the attack is held, and the grapple beam is still what she has in hand.</summary>
+    internal static bool HoldsOn(Samus samus, SamusGrapple grapple) =>
+        grapple.IsLatched && samus.Input.IsHeld(GameAction.Attack) && samus.Selected == Equipment.GrappleBeam;
+
+    /// <summary>Ends the line's swing, as a stop that holds her in place does: the line holds her there and swings her no more.</summary>
+    internal void EndSwing() => Swinging = null;
 
     /// <summary>Reads the grapple's values from the group of Samus's data file that gives them.</summary>
     public void ReadValues(DataNode data)
@@ -263,6 +290,11 @@ public partial class SamusGrapple : Node2D
         _phase = Phase.Firing;
         _spentOn = samus.Room.Session.UpdateNumber;
 
+        // A line fired out of the flight off a swing let go of in her own pose ends that flight at once: her pose's
+        // own movement moves her on this update, as the cartridge's firing gives her movement back to her pose.
+        if (samus.MovedInsteadBy is GrappleReleaseBeneathAPose)
+            samus.MovedInsteadBy = null;
+
         // Its pictures start over: the pattern's first holds an update longer than the rest, as the first drawing
         // of a line only takes the pattern up. Its angle is that of her place from where it is headed.
         if (_line is { } line)
@@ -302,6 +334,7 @@ public partial class SamusGrapple : Node2D
         if (_heldBlock is not null && _samus is not null)
             _samus.Room.Terrain.LetGoOf(_heldBlock);
         _heldBlock = null;
+        Swinging = null;
         _phase = Phase.Inactive;
     }
 
@@ -312,8 +345,23 @@ public partial class SamusGrapple : Node2D
     /// </summary>
     public void Step(Samus samus)
     {
+        ForgetSwingNotTaken(samus);
         TakePickups(samus);
         ShowLine(samus);
+    }
+
+    /// <summary>
+    /// Forgets her swinging pose if the update the line took hold on did not take it, as when the end of a knockback
+    /// gave her its own pose there, which outranks it: the swing goes on all the same, on the pose she has
+    /// (<see cref="SwingHerAsSheIs"/>), as the cartridge's does in the grapple speed keep.
+    /// </summary>
+    private void ForgetSwingNotTaken(Samus samus)
+    {
+        if (_swingAsked is not { } asked)
+            return;
+        _swingAsked = null;
+        if (!ReferenceEquals(samus.State, asked))
+            samus.WithdrawInterruption(asked);
     }
 
     /// <summary>
@@ -366,11 +414,15 @@ public partial class SamusGrapple : Node2D
                 Release();
                 if (_standsHerAsItEnds)
                     StandWhereSheIs(samus);
+                if (_dropsHerAsItEnds)
+                    DropHer(samus);
                 return;
             case Phase.Latched:
                 // A block that has broken away holds nothing.
                 if (_heldBlock is { Broken: true })
                     Release();
+                else if (Swinging is { } swing && samus.State is not GrapplingState)
+                    SwingHerAsSheIs(samus, swing);
                 return;
         }
 
@@ -526,6 +578,44 @@ public partial class SamusGrapple : Node2D
     }
 
     /// <summary>
+    /// Plays the line's swing on her in a pose other than her swinging one, as the cartridge's swing plays on whatever
+    /// pose a knockback's end gave her as the line took hold (the grapple speed keep): it puts her at the line's end,
+    /// and her own movement then moves her on from there. Letting go leaves her the pose and gives her the swing's speeds,
+    /// with the flight off a swing moving her in its place (<see cref="GrappleReleaseBeneathAPose"/>), or drops her as the
+    /// line ends on the next update if the swing hangs still; a stop her hand comes to leaves her in its pose.
+    /// </summary>
+    private void SwingHerAsSheIs(Samus samus, GrappleSwing swing)
+    {
+        if (!HoldsOn(samus, this))
+        {
+            LetGoOfSwing();
+            if (swing.HangsStill)
+            {
+                _dropsHerAsItEnds = true;
+                return;
+            }
+
+            // She keeps her pose, and the flight off the swing moves her in its place, the way she faces.
+            Pixels across = swing.Release().Velocity.X.Abs();
+            samus.Velocity = new PixelVelocity(samus.Facing == Facing.Left ? -across : across, swing.Release().Velocity.Y);
+            samus.MovedInsteadBy = new GrappleReleaseBeneathAPose();
+            return;
+        }
+
+        if (swing.Step(samus, this) is { } stop)
+            samus.ChangeState(GrapplingState.StopAt(samus, this, swing, stop));
+    }
+
+    /// <summary>Drops her as the line ends: her speeds cleared and standing, as a swing let go of hanging still drops her.</summary>
+    private void DropHer(Samus samus)
+    {
+        _dropsHerAsItEnds = false;
+        samus.Velocity = PixelVelocity.Zero;
+        samus.FallFromRest();
+        samus.ChangeState(new StandingState());
+    }
+
+    /// <summary>
     /// Stops short an enemy that gives the line up, or shocks her through it: it does nothing of its own on its turn
     /// of this update or of the next, and on the first its timeline stands. The cartridge has the enemy its line's
     /// end reaches play its answer to the line in place of its own turn, and these answers leave it to its frozen
@@ -545,7 +635,8 @@ public partial class SamusGrapple : Node2D
     /// with the line's end on it (<c>EnemyDeathAnimation</c>, <c>$9B:C8C5</c>) or has asked it to drop her
     /// (<see cref="Drop"/>): her speeds across and down are
     /// cleared before she moves on this update, she moves as she was, and then she stands, or crouches if her body
-    /// is low, aiming as she aimed; an aim straight down is let go.
+    /// is low, aiming as she aimed; an aim straight down is let go. The body is taken where she is, about its middle,
+    /// with no feeling for room, as the cartridge sets the pose: a low body over a floor crouches a pixel into it.
     /// </summary>
     private void StandWhereSheIs(Samus samus)
     {
@@ -557,7 +648,17 @@ public partial class SamusGrapple : Node2D
         // She is stood so whatever she is already: the cartridge sets the pose though it is hers, and that outranks
         // what her input asks on the update, as a stand already standing does too.
         bool low = samus.HalfHeight < StandsFromHalfHeight;
-        samus.Interrupt(low ? new CrouchingState() : new StandingState());
+
+        // Held by something, she is stood within its hold, as the cartridge's pose is set while a Yapping Maw holds
+        // her: held as one standing or crouched, her body taken where she is, and at rest when it lets her go.
+        if (samus.State is HeldState)
+        {
+            samus.TakeFormOutright(low ? Engine.Actors.Player.Crouching : Engine.Actors.Player.Standing);
+            samus.ChangeState(new HeldState(low ? new CrouchingState() : new StandingState()));
+            return;
+        }
+
+        samus.Interrupt(low ? new CrouchingState(takenWhereTheyAre: true) : new StandingState(takenWhereTheyAre: true));
     }
 
     /// <summary>
@@ -572,6 +673,18 @@ public partial class SamusGrapple : Node2D
         _phase = Phase.CancelPending;
         if (_samus is { } samus)
             _spentOn = samus.Room.Session.UpdateNumber;
+    }
+
+    /// <summary>
+    /// Lets go as she lets go of her swing (<see cref="EndOnNextUpdate"/>), and an enemy the line held is held no more
+    /// from this update on: the cartridge's swing holds an enemy only on the updates it is played with the attack held,
+    /// each finding the enemy at the line's end anew (<c>$9B:C79D</c>), so the enemies' pass of this update finds it free.
+    /// </summary>
+    public void LetGoOfSwing()
+    {
+        EndOnNextUpdate();
+        _held?.Unlatched();
+        _held = null;
     }
 
     /// <summary>Gives up a line that is reaching out: it stays as it is for this update and ends on the next.</summary>
@@ -603,7 +716,15 @@ public partial class SamusGrapple : Node2D
         // this update, as the cartridge takes up the swing's pose where its poses change, after her movement: the
         // enemies of this update meet her where she was, and her own move leaves her its part of a pixel.
         bool swings = !samus.Velocity.Y.IsZero || _down < 0;
-        samus.Interrupt(swings ? new GrapplingState(samus.Position) : new GrappleLockedState(samus.State is CrouchingState, samus.Position));
+        if (swings)
+        {
+            Swinging = new GrappleSwing(Swing, samus, Anchor, HoldsBlock, samus.Position, _length);
+            samus.Interrupt(_swingAsked = new GrapplingState());
+        }
+        else
+        {
+            samus.Interrupt(new GrappleLockedState(samus.State is CrouchingState, samus.Position));
+        }
     }
 
     /// <summary>

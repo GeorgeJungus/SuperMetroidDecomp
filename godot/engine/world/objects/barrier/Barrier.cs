@@ -127,6 +127,18 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
     [Export, DataValue("opens_around_player")]
     public bool OpensAroundPlayer { get; set; }
 
+    /// <summary>
+    /// Whether, shut as its room is set up, it shows itself and stands in the way only from its first turn: until then
+    /// it is unseen and passable, and nothing lands on it ("shown_on_first_turn"). Entered while the room's objects are
+    /// held still, as in indirect G-Mode, it stays so until they are let go, as players see a gate not appear and walk
+    /// through it then: the cartridge's gate draws its column on its own first update (#4193).
+    /// </summary>
+    [Export, DataValue("shown_on_first_turn")]
+    public bool ShownOnFirstTurn { get; set; }
+
+    /// <summary>Whether it is shut and has yet to show itself on its first turn (<see cref="ShownOnFirstTurn"/>).</summary>
+    private bool _unshown;
+
     /// <summary>The sound of it opening, by name; empty for none.</summary>
     [Export, DataValue("open_sound")]
     public string OpenSound { get; set; } = "";
@@ -155,11 +167,30 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
     private string _showingName = "";
     private bool _opening;
 
+    /// <summary>
+    /// Whether it has ended a move to open or shut and has yet to show where the move ended through one whole update:
+    /// it comes to rest only then, and until it does a toggle is lost on it (<see cref="TakeUp"/>).
+    /// </summary>
+    private bool _settling;
+
     /// <summary>Whether one that opens when the player is near has yet to look how near they are since its room was set up.</summary>
     private bool _appearing;
 
     /// <summary>Whether its solid part, done blocking, stands out the update it let go on (<see cref="LetThrough"/>).</summary>
     private bool _solidStandsOut;
+
+    /// <summary>
+    /// What it was last told while the room's objects were held still, which it takes up at the start of its first
+    /// turn after (<see cref="Triggered"/>); null when it holds nothing told.
+    /// </summary>
+    private string? _toldWhileHeld;
+
+    /// <summary>
+    /// The damage of the last hit that came to it and has not yet been taken (<see cref="TakeLastHit"/>): a later hit
+    /// before then takes the place of an earlier one, whatever either does, as the cartridge's door reads only the
+    /// last hit told it. None when no hit waits.
+    /// </summary>
+    private int? _lastHit;
 
     /// <summary>The kinds of hit that open it once it is plain; none listed when any hit does.</summary>
     private readonly HashSet<HitKind> _plainOpenedBy = [];
@@ -204,7 +235,7 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
         _health = MaxHealth;
         IsOpen = false;
         _plain = false;
-        (_showing, _showingName, _opening, _appearing) = (null, "", false, false);
+        (_showing, _showingName, _opening, _appearing, _toldWhileHeld, _lastHit, _unshown, _settling) = (null, "", false, false, null, null, false, false);
         _solidWhole = EntityNode.ColliderOf(this, ColliderRole.Solid)?.Rect;
         SetSolid(true);
         if (IsRemembered)
@@ -260,9 +291,22 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
             }
         }
 
+        // One that shows itself on its first turn stands aside, unseen, until then.
+        if (!IsOpen && ShownOnFirstTurn)
+        {
+            _unshown = true;
+            SetSolid(false);
+            foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
+                visual.SetShown(false);
+            return;
+        }
+
         // One that is held shut as the room is entered may show itself shutting first.
-        Show(IsOpen ? "open" : IsSealed ? _timelines.Has("sealing") ? "sealing" : "sealed" : "closed");
+        ShowAsItStands();
     }
+
+    /// <summary>Shows the look it rests in as it stands: open, held shut (shutting first where it shows that), or closed.</summary>
+    private void ShowAsItStands() => Show(IsOpen ? "open" : IsSealed ? _timelines.Has("sealing") ? "sealing" : "sealed" : "closed");
 
     /// <summary>
     /// What its data says of the hits that take no notice of it or that it swallows ("reactions", as an enemy's are
@@ -272,7 +316,7 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
     private Reactions _reactions = Reactions.None;
 
     /// <inheritdoc/>
-    public bool IsHitBy(HitSide side) => side != HitSide.Enemies && !IsOpen;
+    public bool IsHitBy(HitSide side) => side != HitSide.Enemies && !IsOpen && !_unshown;
 
     /// <summary>Its blocks are the room's.</summary>
     public bool IsOfTheRoom => true;
@@ -289,28 +333,60 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
             return HitResult.Ignored;
         if (reaction.Swallows)
             return HitResult.Dud;
+
+        // Each hit that comes to it acts on it by a room object it raises, which takes one of the room's object places
+        // until their next turn: with none free the hit is lost and the barrier untouched, sealed or not, and while the
+        // room's objects are held still the places it takes stay held, as players see shots on a gate or a locked door
+        // fill them in G-Mode (#4108).
+        if (!Room.ObjectPlaces.TakeForOneTurn())
+            return HitResult.Absorbed;
         if (IsSealed)
         {
             Sound(SealedSound);
             return HitResult.Absorbed;
         }
 
+        // What the hit does waits until the hit is taken (TakeLastHit), and a later hit before then takes its place: a
+        // refused one too, so that a door a Power Bomb's blast would open stays shut when a Chainsaw strikes it after
+        // the blast (#4374). While the room's objects are held still it waits for their first turn after, so that no
+        // door or gate opens in G-Mode until it ends.
         int damage = !_plain ? DamageFrom(hit) : _plainOpenedBy.Count == 0 || hit.CarriesAny(_plainOpenedBy) ? 1 : 0;
+        _lastHit = damage;
         if (damage <= 0)
         {
             Sound(RefusedSound);
             return HitResult.Absorbed;
         }
+
+        if (Room.HoldsStill(Stopped.Objects))
+            return HitResult.Absorbed;
+        return _health - damage > 0 ? HitResult.Hurt : HitResult.Destroyed;
+    }
+
+    /// <summary>
+    /// Takes the last hit that came to it, if one waits: hurt by it, or opened once its health is gone. The room has it
+    /// taken once the player's shots have all moved, as the cartridge's door acts on the hit its shots last told it
+    /// before the player moves, and it takes one that came later as its own turn begins.
+    /// </summary>
+    internal void TakeLastHit()
+    {
+        if (_lastHit is > 0 and int damage && !IsOpen)
+            TakeDamage(damage);
+        _lastHit = null;
+    }
+
+    /// <summary>Takes <paramref name="damage"/> from the last hit that came to it: hurt by it, or opened once its health is gone.</summary>
+    private void TakeDamage(int damage)
+    {
         _health -= damage;
         if (_health > 0)
         {
             Sound(HurtSound);
             Show("hurt");
-            return HitResult.Hurt;
+            return;
         }
 
         Open();
-        return HitResult.Destroyed;
     }
 
     /// <summary>
@@ -390,6 +466,26 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
     /// <inheritdoc/>
     protected override void OnStep()
     {
+        // One yet to show itself does so as its first turn begins, and stands in the way from then on.
+        if (_unshown)
+        {
+            _unshown = false;
+            SetSolid(true);
+            foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
+                visual.SetShown(true);
+            ShowAsItStands();
+        }
+
+        // What it was told while the room's objects were held still it takes up as its first turn after begins, and
+        // the hits it took meanwhile.
+        if (_toldWhileHeld is { } told)
+        {
+            _toldWhileHeld = null;
+            TakeUp(told);
+        }
+
+        TakeLastHit();
+
         // A solid part left standing out the update it let go on is taken away as the next turn begins.
         if (_solidStandsOut)
             SetSolid(false);
@@ -500,8 +596,25 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
         _solidStandsOut = true;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Told something, it takes it up at once; but told while the room's objects are held still, it takes it up as
+    /// its first turn after begins, however long they are held, the last thing told standing: as the cartridge's
+    /// gate reads the trigger its switch's shot left only as its own handler runs.
+    /// </summary>
     public void Triggered(string what)
+    {
+        ArgumentNullException.ThrowIfNull(what);
+        if (Room.HoldsStill(Stopped.Objects))
+        {
+            _toldWhileHeld = what;
+            return;
+        }
+
+        TakeUp(what);
+    }
+
+    /// <summary>Does what it is told: opens, closes, or toggles between them.</summary>
+    private void TakeUp(string what)
     {
         switch (what)
         {
@@ -509,8 +622,10 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
                 Open();
                 break;
             case "toggle":
-                // Told while it is still opening or closing, it takes no notice.
-                if (_showingName is "opening" or "closing" && _showing is { IsOver: false })
+                // Told while it is still opening or closing, or before it has come to rest from either, it takes no
+                // notice: as the cartridge's gate wakes only at rest, the move's end shown through an update, and a
+                // switch's telling it before then is cleared as it rests (Classic's DownwardGateObject).
+                if (_settling || _showingName is "opening" or "closing" && _showing is { IsOver: false })
                     break;
                 if (IsOpen)
                     Close();
@@ -551,6 +666,9 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
         if (_showing is null)
             return;
 
+        // Where a move ended has been shown through an update once this one is played: it is at rest after it.
+        bool restsAfterThis = _settling;
+
         if (_showing.IsOver && OpensWhenNear > 0 && _showingName is "closed" or "opening" or "open" or "closing" or "sealing" or "sealed")
         {
             FollowNearLook();
@@ -563,8 +681,12 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
                     _opening = false;
                     SetSolid(false);
                     Show("open");
+                    _settling = true;
                     break;
                 case "closing":
+                    Show(IsSealed ? "sealed" : "closed");
+                    _settling = true;
+                    break;
                 case "closing_behind":
                 case "hurt":
                 case "sealing":
@@ -598,6 +720,9 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget
             foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
                 visual.Show(_showing.Shown);
         }
+
+        if (restsAfterThis)
+            _settling = false;
     }
 
     /// <summary>Takes up the look of that name and plays its first update on this one.</summary>

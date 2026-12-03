@@ -9,6 +9,12 @@ public static class Cartridge
     /// <summary>The count of the cartridge's own frames.</summary>
     public const int NmiCounter = 0x05b6;
 
+    /// <summary>
+    /// The count of updates played, as a word, which the game's clock counts (<c>GameClock.Updates</c>); and its short
+    /// count, as a byte, which a door starts over (<c>GameClock.ShortUpdates</c>).
+    /// </summary>
+    public const int UpdateCount = NmiCounter, ShortUpdateCount = 0x05b5;
+
     /// <summary>The random number.</summary>
     public const int Random = 0x05e5;
 
@@ -65,6 +71,9 @@ public static class Cartridge
     /// <summary>Within an enemy's place: the first of the six words its kind keeps of its own, A to F.</summary>
     public const int EnemyWords = 0x30;
 
+    /// <summary>Within an enemy's place: how many turns it has taken.</summary>
+    public const int EnemyTurns = 0x2c;
+
     /// <summary>
     /// The music: where its queue's first waiting entry is and where its next will go, each as twice its number (the
     /// queue is empty when the two agree); and the piece of the loaded set that plays, the set's theme being 5.
@@ -77,8 +86,19 @@ public static class Cartridge
     /// <summary>The game's names for the cartridge's sets of music, by the cartridge's numbers: built up as the movies meet them.</summary>
     public static readonly IReadOnlyDictionary<int, string> MusicSets = new Dictionary<int, string>
     {
+        [0x0f] = "green_brinstar",
         [0x18] = "lower_norfair",
+        [0x1b] = "maridia",
         [0x21] = "mother_brain",
+    };
+
+    /// <summary>
+    /// The game's names for the pieces of the cartridge's sets other than their themes, by the set's number and the
+    /// piece's: built up as the movies meet them.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<(int Set, int Piece), string> MusicPieces = new Dictionary<(int Set, int Piece), string>
+    {
+        [(0x1b, 0x06)] = "west_maridia",
     };
 
     /// <summary>
@@ -87,6 +107,35 @@ public static class Cartridge
     /// stilled the room's liquid, none does.
     /// </summary>
     public const int ScreenEffectChannels = 0x18b4, ScreenEffectRoutines = 0x18f0, ScreenEffectPlaces = 6, LiquidEffect = 0xb3b0;
+
+    /// <summary>
+    /// Mother Brain's own words: her body's routine and its count, her brain's routine, her form, her pose, which of
+    /// her parts push Samus away, the angles of her neck's two parts, whether it moves and how each part moves, how fast
+    /// it turns, whether she drools and breathes, her walk's count and how long her brain shakes.
+    /// </summary>
+    public const int MotherBrainBodyRoutine = 0x0fa8, MotherBrainBodyCount = 0x0fb2, MotherBrainBrainRoutine = 0x0fe8,
+        MotherBrainForm = 0x7800, MotherBrainPose = 0x7804, MotherBrainTouching = 0x7808, MotherBrainLowerNeck = 0x8040,
+        MotherBrainUpperNeck = 0x8042, MotherBrainNeckMoves = 0x8062, MotherBrainLowerNeckMove = 0x8064,
+        MotherBrainUpperNeckMove = 0x8066, MotherBrainNeckTurn = 0x8068, MotherBrainDrools = 0x7864,
+        MotherBrainBreathes = 0x7868, MotherBrainWalk = 0x780e, MotherBrainBrainShake = 0x7840;
+
+    /// <summary>Whether Mother Brain has had her room's turrets and the Rinkas' sources deleted.</summary>
+    public const int MotherBrainTurretsDeleted = 0x783a;
+
+    /// <summary>
+    /// The room's blocks, a word each along the rows from its top-left: the block's type in its top four bits, of
+    /// which nought is open air.
+    /// </summary>
+    public const int RoomBlocks = 0x10002, OpenAir = 0;
+
+    /// <summary>
+    /// The room's screens: how many across and down, and the scroll of each, a byte each along the rows: nought keeps
+    /// the view out, one lets it in resting at the screen's top, two lets it in.
+    /// </summary>
+    public const int RoomScreensAcross = 0x07a9, RoomScreensDown = 0x07ab, RoomScrolls = 0xcd20;
+
+    /// <summary>How many passes the enemies have had, as a word that wraps.</summary>
+    public const int EnemyPasses = 0x0e44;
 
     /// <summary>The room's width in blocks.</summary>
     public const int RoomWidthInBlocks = 0x07a5;
@@ -97,8 +146,27 @@ public static class Cartridge
     /// </summary>
     public const int RoomObjectKinds = 0x1c37, RoomObjectBlocks = 0x1c87, RoomObjectPlaces = 40;
 
+    /// <summary>
+    /// The item she has selected on the strip across the top of play, by its place there: nought for the beam alone,
+    /// then the missiles, the super missiles, the power bombs, the grapple beam and the X-ray scope.
+    /// </summary>
+    public const int SelectedItem = 0x09d2;
+
+    /// <summary>The game's names for the items of <see cref="SelectedItem"/>, by their places.</summary>
+    public static readonly IReadOnlyList<string> SelectableItems =
+        ["", Game.Data.Amounts.Missiles, Game.Data.Amounts.SuperMissiles, Game.Data.Amounts.PowerBombs, Game.Data.Equipment.GrappleBeam, Game.Data.Equipment.XrayScope];
+
     /// <summary>The game state of ordinary play, and of the pause's screens once they are up.</summary>
     public const int InPlay = 0x08, Paused = 0x0f;
+
+    /// <summary>
+    /// Which of the pause's screens is up (nought the map's, one the equipment's), and where the equipment's selector
+    /// is: its group in the high byte and its line in the low, the first line of the first group nought.
+    /// </summary>
+    public const int PauseScreenShown = 0x0763, EquipmentScreen = 1, EquipmentSelector = 0x0755;
+
+    /// <summary>The controller's R button, as the movie's controller word has it.</summary>
+    public const int RButton = 0x0010;
 
     /// <summary>What enemies have launched: each one's kind (nought for an empty place), and where it is; and how many places there are.</summary>
     public const int LaunchedKinds = 0x1997, LaunchedX = 0x1a4b, LaunchedY = 0x1a93, LaunchedPlaces = 18;

@@ -79,7 +79,7 @@ public partial class MovieRunner : Node
         Console.WriteLine($"MOVIE {trace.Name}: {trace.Updates.Count} updates, {trace.RecordCount} records, layout {trace.Layout}, " +
             (trace.StartsFromReset ? "from switching on" : "from a snapshot"));
 
-        GameDefinition definition = MovieGame.Of(ResourceLoader.Load<GameDefinition>("res://game/game_definition.tres"));
+        GameDefinition definition = MovieGame.Of(ProjectDefinition.Loaded);
         string saves = Path.Combine(Path.GetTempPath(), "movie-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(saves);
         try
@@ -105,7 +105,7 @@ public partial class MovieRunner : Node
             else
             {
                 Begin(definition, saves);
-                IReadOnlyList<string> missed = MovieStart.FromSnapshot(Session, trace.InitialMemory(), Step);
+                IReadOnlyList<string> missed = MovieStart.FromSnapshot(Session, trace.InitialMemory(), Step, InputOf);
                 Console.WriteLine("BEGUN from the snapshot. Not carried from it yet:");
                 foreach (string missing in missed)
                     Console.WriteLine("  " + missing);

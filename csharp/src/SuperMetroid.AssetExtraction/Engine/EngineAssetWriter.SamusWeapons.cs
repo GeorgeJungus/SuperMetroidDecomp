@@ -321,6 +321,69 @@ public sealed partial class EngineAssetWriter
         return projectile;
     }
 
+    /// <summary>The damage of the Chainsaw's strike: the cartridge's 150, struck through the Super Missile's column (150 / 2 × 2).</summary>
+    private const int ChainsawDamage = 150;
+
+    /// <summary>
+    /// The Chainsaw's projectile, made from the shot it stands in for: where it starts stays its own, its size is the
+    /// charged Wave shot's as that shot's animation plays, and it is still, unseen, gone by no view, and it meets what it
+    /// touches on every update, striking a target again each time the target can be struck.
+    /// </summary>
+    private JsonObject ChainsawProjectile(JsonObject standard)
+    {
+        var chainsaw = (JsonObject)standard.DeepClone();
+        foreach (string key in new[] { "picture", "acceleration", "speed", "view_margin_below" })
+            chainsaw.Remove(key);
+
+        // Its size is the charged Wave shot's as that shot's animation plays, which the cartridge's Chainsaw plays as
+        // its own, reading past the end of the uncharged table (Classic's SamusProjectileSelection): sixteen pixels wide,
+        // swelling from 24 to 48 tall and back, on a cycle of sixteen updates. It shows none of its pictures (#4373).
+        SamusProjectileKind kind = SamusProjectileSelection.BeamShot(SamusBeamCombination.SpazerPlasmaWave, charged: false);
+        EngineSheetPictures pictures = ShotPictures(SamusBeamCombination.Wave);
+        foreach ((string way, SamusProjectileDirection direction, SamusProjectileDirection? _) in ShotDirections)
+        {
+            JsonObject timeline = ShotTimeline(pictures, SamusProjectileKinds.Animation(kind, direction), sized: true);
+            foreach (JsonNode? step in timeline["steps"]!.AsArray())
+                step!["picture"] = "";
+            timeline.Remove("offset");
+            _tree.WriteData($"samus/shots/chainsaw/plain_{way}.json", timeline);
+        }
+
+        chainsaw["timeline"] = "samus/shots/chainsaw/plain_{direction}.json";
+        (int width, int height) = FirstShotSize(SamusProjectileKinds.Animation(kind, SamusProjectileDirection.Right));
+        (chainsaw["width"], chainsaw["height"]) = (width, height);
+        chainsaw["motion"] = "still";
+        chainsaw["meeting_target"] = "passes_through_and_rehits";
+        chainsaw["hits_each_update"] = true;
+        chainsaw["view_margin"] = -1;
+        return chainsaw;
+    }
+
+    /// <summary>The damage of the Murder Beam's charged shot: the record the cartridge's charged all-beams shot reads past the end of its table.</summary>
+    private const int MurderBeamDamage = 200;
+
+    /// <summary>
+    /// The Murder Beam's charged projectile, made from the shot it stands in for: where it starts stays its own, and
+    /// it is still, unseen, a point, met by no terrain, gone by no view, and it meets what it touches on every update,
+    /// striking a target again each time the target can be struck.
+    /// </summary>
+    private static JsonObject MurderBeamProjectile(JsonObject standard)
+    {
+        var murder = (JsonObject)standard.DeepClone();
+        foreach (string key in new[] { "timeline", "picture", "acceleration", "speed", "view_margin_below" })
+            murder.Remove(key);
+        // The cartridge's radii are nought: a point an enemy meets where its own radius covers it. The narrowest area a
+        // projectile has is a pixel either side of its middle.
+        murder["width"] = 2;
+        murder["height"] = 2;
+        murder["motion"] = "still";
+        murder["meeting_terrain"] = "passes_through";
+        murder["meeting_target"] = "passes_through_and_rehits";
+        murder["hits_each_update"] = true;
+        murder["view_margin"] = -1;
+        return murder;
+    }
+
     /// <summary>Writes the beam: every combination she can carry, plain and charged, and the hyper beam.</summary>
     private void WriteSamusBeam()
     {
@@ -339,7 +402,15 @@ public sealed partial class EngineAssetWriter
             return kinds;
         }
 
-        JsonArray Shots(JsonObject projectile) => [new JsonObject { ["side"] = 0, ["projectile"] = projectile }];
+        // A shot that passes through walls and strikes what it passes, the Wave Beam's and the Hyper Beam's, reads the
+        // blocks it strikes moving up or down as the cartridge's Wave scan does (the game's WaveShot).
+        JsonArray Shots(JsonObject projectile)
+        {
+            var shot = new JsonObject { ["side"] = 0, ["projectile"] = projectile };
+            if ((string?)projectile["meeting_terrain"] == "passes_through_and_hits")
+                shot["scene"] = "res://game/samus/wave_shot.tscn";
+            return [shot];
+        }
         // Nothing turns a beam's shot away.
         string? Sound(SamusBeamCombination beams, bool charged) => SamusProjectileSoundRouting.Resolve(charged, beams) is { } sound
             ? EngineNames.Sound(sound, SoundRequestPriority.Essential)
@@ -380,6 +451,7 @@ public sealed partial class EngineAssetWriter
         };
 
         var variants = new JsonArray();
+        var variantOf = new Dictionary<SamusBeamCombination, JsonObject>();
         foreach (SamusBeamCombination beams in SamusBeamCombinationKeys.ListedOrder)
         {
             if (!beams.CanBeEquipped || beams == plain)
@@ -408,6 +480,81 @@ public sealed partial class EngineAssetWriter
             if (Sound(beams, charged: true) is { } chargedSound)
                 variant["charged_sound"] = chargedSound;
             variants.Add(variant);
+            variantOf[beams] = variant;
+        }
+
+        // The glitch beams: Spazer and Plasma switched on together, the Chainsaw (with Wave), the Spacetime Beam (with
+        // Ice), the Murder Beam (with both) and the two alone. Each is a beam of its own, its variant naming all it
+        // needs, so that it is what fires for those beams and has an identity of its own (the owner's ruling,
+        // 2026-12-03, #2712). Until each is built it is a stub: a copy of the shot those beams fired before, that of
+        // the same beams with Spazer in place of Plasma.
+        foreach (SamusBeamCombination beams in SamusBeamCombinationKeys.ListedOrder)
+        {
+            if (beams.CanBeEquipped)
+                continue;
+            SamusBeamCombination standard = SamusBeamCombinations.Of(beams.Components & ~SamusBeamFlags.Plasma);
+            if (!variantOf.TryGetValue(standard, out JsonObject? copied))
+                throw new InvalidDataException($"The glitch beam {beams} has no ordinary {standard} beam to stand in for it.");
+            var when = new JsonArray();
+            foreach ((SamusBeamFlags beam, string equipment, string _) in SamusBeams)
+            {
+                if ((beams.Components & beam) != SamusBeamFlags.None)
+                    when.Add(equipment);
+            }
+
+            var glitch = (JsonObject)copied.DeepClone();
+            glitch["when"] = when;
+
+            // Enemies take each glitch beam by a column of their own tables, the Chainsaw's through a kind alone below,
+            // the others' through a kind of their own beside their shots' (EngineReactions.GlitchBeamColumns).
+            string? ownKind = beams == SamusBeamCombination.SpazerPlasma ? EngineReactions.SpazerPlasmaKind
+                : beams == SamusBeamCombination.SpazerPlasmaIce ? EngineReactions.SpacetimeKind
+                : beams == SamusBeamCombination.SpazerPlasmaIceWave ? EngineReactions.MurderKind
+                : null;
+
+            // The Spacetime Beam's shots, plain and charged, are of a class of their own, which asks for the beam's
+            // travel as each is launched (the owner's design, #4114); they look and fly as the stub's.
+            if (beams == SamusBeamCombination.SpazerPlasmaIce)
+            {
+                foreach (string shots in new[] { "shots", "charged_shots" })
+                {
+                    foreach (JsonNode? shot in glitch[shots]!.AsArray())
+                        shot!["scene"] = "res://game/samus/spacetime_shot.tscn";
+                }
+            }
+
+            // The Murder Beam's charged shot, the cartridge's safe one fired left: it stays where it is fired, unseen,
+            // for as long as the room lasts, a point that strikes whatever comes to it again each time it can be struck,
+            // for the cartridge's 200 (the record its charged all-beams shot reads past the end of the table). The
+            // cartridge's other Murder shots crash it: they are not emulated, and its plain shot stays the stub (#4115).
+            if (beams == SamusBeamCombination.SpazerPlasmaIceWave)
+            {
+                glitch["charged_damage"] = MurderBeamDamage;
+                glitch["kinds"] = Kinds(beams);
+                foreach (JsonNode? shot in glitch["charged_shots"]!.AsArray())
+                    shot!["projectile"] = MurderBeamProjectile(shot["projectile"]!.AsObject());
+            }
+
+            // The Chainsaw's plain shot, the cartridge's uncharged Wave, Spazer and Plasma: unseen and still, struck for
+            // 150, gone on any update no power bomb is exploding through, its first update's Wave scan opening a blue
+            // door it lies in. Its charged shot runs data as code on the cartridge and stays the stub (#4113).
+            if (beams == SamusBeamCombination.SpazerPlasmaWave)
+            {
+                glitch["charged_damage"] = (int)glitch["damage"]! * SamusProjectileDamageDefinitions.ChargedBeamDamageMultiplier;
+                glitch["damage"] = ChainsawDamage;
+                // Its strike is of a kind of its own: enemies take it as a Super Missile, through that column, and a
+                // blue door's cap opens to it, as to the cartridge's beam family; no other door does.
+                glitch["kinds"] = new JsonArray("chainsaw");
+                foreach (JsonNode? shot in glitch["shots"]!.AsArray())
+                {
+                    shot!["projectile"] = ChainsawProjectile(shot["projectile"]!.AsObject());
+                    shot["scene"] = "res://game/samus/chainsaw_shot.tscn";
+                }
+            }
+
+            if (ownKind is not null)
+                glitch["kinds"]!.AsArray().Add(ownKind);
+            variants.Add(glitch);
         }
 
         // The power beam with the charge beam alone, for its charged shot. It comes after the beams that combine: of
@@ -647,10 +794,13 @@ public sealed partial class EngineAssetWriter
             ["unwaited_with_none_out"] = new JsonArray("bomb"),
 
             // It is counted among the bombs out and takes one of their places ($90:C0E7 counts both in one count of
-            // five), and only one of it may be out.
+            // five), and only one of it may be out. The count takes its place before $90:BF9D looks for one to lay,
+            // so one asked for with none left holds the place all the same, with nothing in it, and the wait an update
+            // longer, until the room's shots are reset ($90:AD22).
             ["max_live"] = MorphBallBombDefinitions.PlaceCount,
             ["pool"] = "bomb",
             ["most_out"] = 1,
+            ["holds_place_unpaid"] = true,
             ["costs"] = "power_bombs",
             ["cost"] = 1,
             ["scene"] = "res://game/samus/power_bomb.tscn",
@@ -755,6 +905,9 @@ public sealed partial class EngineAssetWriter
                 ["width"] = width,
                 ["height"] = height,
                 ["meeting_terrain"] = "passes_through",
+                // The old game's special attack lights, falling as an echo too, are moved by their own routines, which
+                // test no blocks: a door's cap, a gate or anything else of the room is never met.
+                ["meets_room_things"] = false,
                 ["meeting_target"] = beams.HasPlasma ? "passes_through_and_rehits" : "ends",
                 ["view_margin"] = -1,
                 // A light of a special attack is a shot of hers, and lies where her shots do.
@@ -801,6 +954,9 @@ public sealed partial class EngineAssetWriter
                     ["width"] = width,
                     ["height"] = height,
                     ["meeting_terrain"] = "passes_through",
+                    // The old game's special attack lights are moved by their own routines, which test no blocks: a
+                    // door's cap, a gate or anything else of the room is never met.
+                    ["meets_room_things"] = false,
                     ["meeting_target"] = beams.HasPlasma ? "passes_through_and_rehits" : "ends",
                     ["view_margin"] = -1,
                     ["standing"] = "just_behind",
