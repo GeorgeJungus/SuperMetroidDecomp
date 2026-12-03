@@ -8,23 +8,79 @@ namespace Engine.World;
 /// is always somewhat dark (<see cref="WorldDark"/>), and a room may darken it further (<see cref="RoomDark"/>), as a
 /// Fireflea room does. A canvas takes one modulate only, so this is the one, kept by the session, and drawn only while
 /// play is on screen or kept beneath the mode in control. What is laid over play on a layer of its own (the HUD, the
-/// menus) is not darkened. Presentation alone: nothing of play reads it.
+/// menus) is not darkened. It holds too which of the experiment's looks are shown (<see cref="Shows"/>): each can be
+/// switched off on its own, and every effect of a kind reads its switch where it decides whether to show. The lights
+/// cast onto the room and what casts their shadows are every light and every occluder in the game, so it switches
+/// those itself, as each comes into the game and whenever their look is switched. Presentation alone: nothing of play
+/// reads it.
 /// </summary>
 public sealed class WorldLight
 {
     /// <summary>How dark the world always is, as a share taken from every colour: a tenth of what light was left (0.38) taken again.</summary>
     public const float WorldDark = 0.658f;
 
+    /// <summary>
+    /// How dark a lit room still is, as a share taken from every colour: slightly, so that what gives off light still
+    /// stands out a little in it (the owner's, 2026-12-02, #4274).
+    /// </summary>
+    public const float LitRoomDark = 0.25f;
+
     private readonly CanvasModulate _cover = new() { Name = "WorldLight", Visible = false };
+    private readonly HashSet<Look> _off = [];
+    private readonly Node _host;
+    private bool _watching;
     private bool _drawn;
     private float _roomDark;
+    private bool _roomLit;
 
     /// <summary>The world's light, drawn under <paramref name="host"/>.</summary>
     public WorldLight(Node host)
     {
         ArgumentNullException.ThrowIfNull(host);
+        _host = host;
         host.AddChild(_cover);
+        if (host.IsInsideTree())
+            Watch();
+        else
+            host.TreeEntered += Watch;
         Show();
+    }
+
+    /// <summary>From when its host is in the game: every light and occluder that comes into it takes its look's switch.</summary>
+    private void Watch()
+    {
+        if (_watching)
+            return;
+        _watching = true;
+        SceneTree tree = _host.GetTree();
+        tree.NodeAdded += Switched;
+        // A session ended takes its switches with it.
+        _host.TreeExiting += () =>
+        {
+            tree.NodeAdded -= Switched;
+            _watching = false;
+        };
+    }
+
+    /// <summary>
+    /// A light cast onto the room is shown while thrown light is; an occluder casts shadows while shadows are shown. What
+    /// blocks light as a thing does (<see cref="Actors.Components.BlocksLight"/>) reads the switch itself, as it shows
+    /// and hides itself.
+    /// </summary>
+    private void Switched(Node node)
+    {
+        if (node is PointLight2D light)
+            light.Visible = Shows(Look.ThrownLight);
+        else if (node is LightOccluder2D occluder and not Actors.Components.BlocksLight)
+            occluder.Visible = Shows(Look.Shadows);
+    }
+
+    /// <summary>Every light and occluder in the game, switched as their looks are now.</summary>
+    private void SwitchAll(Node node)
+    {
+        Switched(node);
+        foreach (Node child in node.GetChildren(includeInternal: true))
+            SwitchAll(child);
     }
 
     /// <summary>
@@ -41,8 +97,42 @@ public sealed class WorldLight
         }
     }
 
-    /// <summary>How much light is left on the world, as a share of every colour: the light every light is measured against.</summary>
-    public float Left => (1 - WorldDark) * (1 - _roomDark);
+    /// <summary>
+    /// Whether the room in play is lit, so that only a slight dark lies over it (<see cref="LitRoomDark"/>), in place of
+    /// the world's own and any of the room's: as inside the Wrecked Ship once its power is back (<see cref="RoomVersion.Lit"/>).
+    /// </summary>
+    public bool RoomLit
+    {
+        get => _roomLit;
+        set
+        {
+            _roomLit = value;
+            Show();
+        }
+    }
+
+    /// <summary>
+    /// How much light is left on the world, as a share of every colour: the light every light is measured against. All of
+    /// it while the dark is switched off; most of it in a lit room.
+    /// </summary>
+    public float Left => !Shows(Look.RoomDarkness) ? 1 : _roomLit ? 1 - LitRoomDark : (1 - WorldDark) * (1 - _roomDark);
+
+    /// <summary>Whether the look <paramref name="look"/> is shown: every look is, until it is switched off.</summary>
+    public bool Shows(Look look) => !_off.Contains(look);
+
+    /// <summary>Switches the look <paramref name="look"/> on or off, from the next frame drawn.</summary>
+    public void Switch(Look look, bool on)
+    {
+        if (Shows(look) == on)
+            return;
+        if (on)
+            _off.Remove(look);
+        else
+            _off.Add(look);
+        if (look is Look.ThrownLight or Look.Shadows && _host.IsInsideTree())
+            SwitchAll(_host.GetTree().Root);
+        Show();
+    }
 
     /// <summary>
     /// What something that gives off its own light (a shot, a flare) is modulated by so that it shows as bright as it
@@ -68,6 +158,6 @@ public sealed class WorldLight
     {
         float left = Left;
         _cover.Color = new Color(left, left, left);
-        _cover.Visible = _drawn;
+        _cover.Visible = _drawn && Shows(Look.RoomDarkness);
     }
 }

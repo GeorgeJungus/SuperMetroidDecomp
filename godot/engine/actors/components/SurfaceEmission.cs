@@ -24,7 +24,7 @@ public partial class SurfaceEmission : Node2D
     /// The lights cast by each picture, each picture's own colour, and how far the middle of its drawn pixels lies from
     /// the picture's middle, made once.
     /// </summary>
-    private static readonly Dictionary<Texture2D, (ImageTexture Light, Color Colour, Vector2 Drawn)> Cast = [];
+    private static readonly PerPicture<(ImageTexture Light, Color Colour, Vector2 Drawn)> Cast = new();
 
     /// <summary>The visual whose picture gives off light.</summary>
     [Export]
@@ -63,19 +63,95 @@ public partial class SurfaceEmission : Node2D
     [Export]
     public bool FollowsColours { get; set; }
 
+    /// <summary>
+    /// The look it is (<see cref="World.Look"/>), switched off with it: a glow, or a door's cap's, which is the doors'
+    /// look apart.
+    /// </summary>
+    [Export]
+    public World.Look Kind { get; set; } = World.Look.Glow;
+
+    /// <summary>
+    /// Whether, glowing over all of its picture, it shines past the picture's own colours, as a glow over part of one
+    /// does: a fireball, a blast of fire, which blaze. Otherwise a picture glowing all over shows its own colours, its
+    /// shading kept (a blue viola's face).
+    /// </summary>
+    [Export]
+    public bool ShinesPast { get; set; }
+
+    /// <summary>
+    /// The hue, in degrees, its glow ramps up with, where it follows its visual's colours; none (below 0) for a glow
+    /// always as strong as it is. With one, it glows as much as its colours are shown in that hue, colourfully: the
+    /// Golden Torizo's whole body, nothing while he is a grey statue and more as he turns gold (the owner's,
+    /// 2026-12-01).
+    /// </summary>
+    [Export]
+    public float RampsWithHue { get; set; } = -1;
+
+    /// <summary>
+    /// The name of the colours its visual must be showing for it to glow, as they are shown under it; empty for a glow
+    /// that needs none. A ninja pirate's whole body glows only while its dive-kick flashes it gold (#4244).
+    /// </summary>
+    [Export]
+    public string GlowsWithColours { get; set; } = "";
+
+    /// <summary>How far from <see cref="RampsWithHue"/> a colour's hue may lie to count, in degrees.</summary>
+    private const float RampHueReach = 30;
+
+    /// <summary>How colourful, in its ramp's hue, its colours must be shown for it to glow fully: their mean saturation.</summary>
+    private const float RampFullAt = 0.5f;
+
+    /// <summary>
+    /// How fully it glows by its ramp now (<see cref="RampsWithHue"/>): the mean, over the colours of <paramref name="map"/>
+    /// as <paramref name="visual"/> shows them, of each one's saturation where its hue lies within reach of the ramp's,
+    /// against <see cref="RampFullAt"/>; fully where it ramps with none.
+    /// </summary>
+    private float RampShare(ActorVisual visual, Texture2D map, Texture2D picture)
+    {
+        if (RampsWithHue < 0)
+            return 1;
+        Texture2D? regions = picture is CanvasTexture { SpecularTexture: { } held } ? held : null;
+        (Color Colour, int Region)[] colours = FollowedIn(map, regions);
+        if (colours.Length == 0)
+            return 0;
+        float sum = 0;
+        float pictured = 0;
+        foreach ((Color colour, int region) in colours)
+        {
+            Color now = visual.ShownAs(colour, region);
+            if (InRampHue(now))
+                sum += now.S;
+            if (InRampHue(colour))
+                pictured += colour.S;
+        }
+
+        // Full once its colours are shown as colourfully as its pictures draw them in the hue, where they draw them so (a
+        // gold pirate's pale gold), or no less than half so (the Golden Torizo, pictured a grey statue).
+        float full = pictured > 0 ? Math.Min(pictured / colours.Length, RampFullAt) : RampFullAt;
+        return Math.Clamp(sum / colours.Length / full, 0, 1);
+    }
+
+    /// <summary>Whether a colour's hue lies within reach of the one its glow ramps with (<see cref="RampsWithHue"/>).</summary>
+    private bool InRampHue(Color colour)
+    {
+        float apart = Math.Abs(colour.H * 360 - RampsWithHue);
+        return Math.Min(apart, 360 - apart) <= RampHueReach;
+    }
+
     /// <summary>The most colours a map that follows its visual's colours may hold.</summary>
-    private const int MostFollowed = 16;
+    private const int MostFollowed = 32;
 
     /// <summary>For each map, the colours in it with the region each lies in, found once.</summary>
-    private static readonly Dictionary<Texture2D, (Color Colour, int Region)[]> Followed = [];
+    private static readonly PerPicture<(Color Colour, int Region)[]> Followed = new();
 
     private ActorVisual? _of;
 
     /// <summary>
-    /// How the glow is added: as much of each pixel's own colour as the glow asks, but no more than brings its strongest
-    /// channel to full over what the world's dark leaves of it, so each colour shines at its own hue, as bright as it can
-    /// be, and keeps its detail rather than clipping flat (a power bomb door's yellows); drawn back up by the world's
-    /// shining, as the world's dark is laid over it as over everything.
+    /// How the glow is added: as much of each pixel's own colour as the glow asks, but no more than brings a full colour
+    /// to full over what the world's dark leaves of it, every pixel of every picture by the same share, so each colour
+    /// shines at its own hue, the picture keeps its shading and its design (a blue viola's face, which each pixel brought
+    /// to full on its own washed flat), and every picture of a thing shines alike (a fire chain's links, each picture
+    /// raised by its own brightest, shone in two shades); drawn back up by the world's shining, as the world's dark is
+    /// laid over it as over everything.
     /// </summary>
     private const string GlowCode = """
         shader_type canvas_item;
@@ -83,18 +159,19 @@ public partial class SurfaceEmission : Node2D
         uniform float glow = 0.9;
         uniform float shining = 1.0;
         uniform bool follows = false;
+        uniform bool whole = false;
         uniform int followed = 0;
-        uniform vec3 pictured[16];
-        uniform int pictured_region[16];
-        uniform vec3 shown[16];
+        uniform vec3 pictured[32];
+        uniform int pictured_region[32];
+        uniform vec3 shown[32];
         uniform bool has_regions = false;
         uniform float followed_brightest = 1.0;
         uniform sampler2D regions : filter_nearest;
         void fragment() {
             vec4 seen = texture(TEXTURE, UV);
-            // The colour whose strongest channel is brought to full: each pixel's own, or for a surface that follows its
-            // colours, the brightest it shows.
-            float strongest = max(seen.r, max(seen.g, seen.b));
+            // Every pixel raised by as much as brings a full colour to full: a picture's shading and its own brightness
+            // against its others' are kept; for a surface that follows its colours, each shade as pictured.
+            float strongest = 1.0;
             if (follows) {
                 int region = has_regions ? int(round((1.0 - texture(regions, UV).r) * 255.0)) : 0;
                 for (int i = 0; i < followed; i++) {
@@ -110,10 +187,11 @@ public partial class SurfaceEmission : Node2D
             }
             float added = strongest > 0.0 ? clamp(1.0 / strongest - 1.0 / shining, 0.0, glow) : 0.0;
             // The glow itself is not darkened by the world's dark: what is added on is what shows. Over a surface that
-            // follows its colours, the dark leaves 1 / shining of each shade, so this much more brings each back to its
-            // own colour as pictured (the gunship's visor's lines, measured in the game: drawn back up by the shining
-            // too, every shade clipped flat).
-            COLOR = vec4(seen.rgb * added * (follows ? 1.0 : shining), seen.a);
+            // follows its colours, or a picture that glows all over, the dark leaves 1 / shining of each shade, so this
+            // much more brings each back to its own colour as pictured (the gunship's visor's lines, and a blue viola's
+            // face, measured in the game: drawn back up by the shining too, every shade clipped flat). A part that
+            // glows on a picture lit by the room (an eye, a flame) shines past its own colour, drawn back up.
+            COLOR = vec4(seen.rgb * added * (follows || whole ? 1.0 : shining), seen.a);
         }
         """;
 
@@ -198,7 +276,7 @@ public partial class SurfaceEmission : Node2D
         Material = _look;
         _look.SetShaderParameter("glow", Glow);
         // Its light shows in the room's air about it, as a lamp's does.
-        World.AirLight.ShowIn(_light);
+        World.GlowLight.Throw(_light);
         AddChild(_light);
         // Nothing glows until its first update has seen its thing (dark for a door held shut, at the world's light),
         // which comes before its first frame is drawn: lit as it was made, a room coming into view through a door
@@ -217,8 +295,22 @@ public partial class SurfaceEmission : Node2D
         // Dark (a door held shut, or showing a picture with nothing on it that glows), it gives off nothing and takes the
         // room's lights as anything does.
         // A visual made clear (its picture drawn another way, as a blast in three dimensions) has nothing to glow.
-        bool dark = GetParent() is IDarkened { IsDark: true } || (GlowsByMap && _of?.ShownMap(Map) is null) || _of is { Modulate.A: <= 0 };
-        _of?.GivesOwnLightBy(this, !dark);
+        // Its look switched off, it gives off nothing.
+        // A glow that ramps with a hue gives off nothing while its colours are shown out of it.
+        // A glow that needs colours of its visual's shown gives off nothing while they are not.
+        float ramp = _of is { ShownPicture: { } rampPicture } rampVisual && rampVisual.ShownMap(Map) is { } rampMap ? RampShare(rampVisual, rampMap, rampPicture) : 1;
+        _look.SetShaderParameter("glow", Glow * ramp);
+        bool dark = GetParent() is IDarkened { IsDark: true } || (GlowsByMap && _of?.ShownMap(Map) is null) || _of is { Modulate.A: <= 0 } || ramp <= 0.02f
+            || (GlowsWithColours.Length > 0 && _of?.ShowsColours(GlowsWithColours) != true)
+            || FindRoom()?.Session.Light.Shows(Kind) == false;
+        // Only a glow over all of the picture gives it light of its own, which no other light piles onto; one over a part
+        // of it (an eye, a flame) leaves the rest of it lit by the room's lights as anything is.
+        bool allOver = !dark && _of?.ShownPicture is { } whole && GlowsAllOver(whole, _of.ShownMap(Map));
+        _of?.GivesOwnLightBy(this, allOver);
+        // A glow over part of it leaves the rest of the picture to the room's lights, but not to its own: thrown from its
+        // middle, it fell hardest on the picture itself (a sova's legs shone in its flames' light).
+        _of?.GlowsInPartBy(this, !dark && _of.ShownPicture is not null && !allOver);
+        _look.SetShaderParameter("whole", allOver && !ShinesPast);
         if (_of is not { } visual || !visual.IsVisibleInTree() || visual.ShownPicture is not { } picture || dark)
         {
             _light.Enabled = false;
@@ -308,18 +400,36 @@ public partial class SurfaceEmission : Node2D
         Transform2D canvas = GetGlobalTransform();
         if (!terrain.StopsLightAt(canvas * at))
             return at;
+
+        // Past the room's edges is rock with no open about it: a surface out there (a shot flown past the room's corner)
+        // looks for the open from the nearest point of the room.
+        Vector2 from = canvas.AffineInverse() * terrain.NearestWithin(canvas * at);
         int across = Math.Max(terrain.WidthInPixels, terrain.HeightInPixels);
-        for (int apart = 1; apart <= across; apart++)
+        for (int apart = 0; apart <= across; apart++)
         {
             foreach (Vector2 way in Ways)
             {
-                Vector2 point = at + way * apart;
+                Vector2 point = from + way * apart;
                 if (!terrain.StopsLightAt(canvas * point))
                     return point;
             }
         }
 
-        throw new InvalidOperationException($"The glowing surface of \"{GetParent().Name}\" lies in rock with no open about it.");
+        // No straight way meets the open (a part of Phantoon past the room's edge, beside the wall's foot): the open
+        // nearest it any way, ring by ring about it.
+        for (int apart = 1; apart <= across; apart++)
+        {
+            for (int along = -apart; along <= apart; along++)
+            {
+                foreach (Vector2 point in (Vector2[])[from + new Vector2(along, -apart), from + new Vector2(along, apart), from + new Vector2(-apart, along), from + new Vector2(apart, along)])
+                {
+                    if (!terrain.StopsLightAt(canvas * point))
+                        return point;
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"The glowing surface of \"{GetParent().Name}\" at {canvas * at} lies in rock with no open about it, in {terrain.GetParent()?.Name}.");
     }
 
     /// <summary>The glow of the part of the picture drawn in front of the room's things, made the first time there is one.</summary>
@@ -329,11 +439,10 @@ public partial class SurfaceEmission : Node2D
     {
         if (_of is { } visual && visual.IsVisibleInTree())
         {
-            on.DrawSetTransformMatrix(visual.Transform);
             if (visual.ShownMap(Map) is { } map)
-                visual.DrawMapOn(on, map);
+                visual.DrawMapOn(on, map, visual.Transform);
             else
-                visual.DrawFrontOn(on);
+                visual.DrawFrontOn(on, visual.Transform);
         }
     }
 
@@ -356,12 +465,50 @@ public partial class SurfaceEmission : Node2D
         // of the room's things by FrontGlow, over that part, when it has one.
         if (_of is { } visual && visual.IsVisibleInTree() && !(visual.HasFront && visual.ShownMap(Map) is not null))
         {
-            DrawSetTransformMatrix(visual.Transform);
             if (visual.ShownMap(Map) is { } map)
-                visual.DrawMapOn(this, map);
+                visual.DrawMapOn(this, map, visual.Transform);
             else
-                visual.DrawShownOn(this);
+                visual.DrawShownOn(this, visual.Transform);
         }
+    }
+
+    /// <summary>For each picture and the map it glows by, whether the map covers all of it, found once.</summary>
+    private static readonly PerPicture<PerPicture<bool>> AllOver = new();
+
+    /// <summary>The share of a picture's drawn pixels its map must glow on for the glow to count as all of it.</summary>
+    private const float AllOverShare = 0.9f;
+
+    /// <summary>
+    /// Whether what glows of <paramref name="picture"/> is all of it: it has no map, glowing all over, or its map
+    /// (<paramref name="map"/>) glows on nearly every pixel it draws.
+    /// </summary>
+    private static bool GlowsAllOver(Texture2D picture, Texture2D? map)
+    {
+        if (map is null)
+            return true;
+        if (!AllOver.TryGetValue(picture, out PerPicture<bool>? byMap))
+            AllOver[picture] = byMap = new PerPicture<bool>();
+        if (byMap.TryGetValue(map, out bool known))
+            return known;
+        static int Drawn(Texture2D texture)
+        {
+            Image image = (texture is CanvasTexture { DiffuseTexture: { } diffuse } ? diffuse : texture).GetImage();
+            if (image.IsCompressed())
+                image.Decompress();
+            image.Convert(Image.Format.Rgba8);
+            byte[] pixels = image.GetData();
+            int count = 0;
+            for (int i = 3; i < pixels.Length; i += 4)
+            {
+                if (pixels[i] > 0)
+                    count++;
+            }
+
+            return count;
+        }
+
+        int drawn = Drawn(picture);
+        return byMap[map] = drawn > 0 && Drawn(map) >= AllOverShare * drawn;
     }
 
     /// <summary>The light a picture casts, and its own colour: the colour of its most coloured parts.</summary>

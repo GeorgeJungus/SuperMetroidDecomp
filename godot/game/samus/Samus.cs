@@ -708,6 +708,8 @@ public partial class Samus : Player
 
         if (data.Has("arm_cannon"))
             GetNodeOrNull<SamusVisual>("Visual")?.ReadArmCannon(data.Get("arm_cannon"));
+        if (data.Has("ball_roll"))
+            GetNodeOrNull<SamusVisual>("Visual")?.ReadBallRoll(data.Get("ball_roll"));
         SuitLight.ReadValues(data.Get("suit_light"));
 
         SpecialAttackShots = [];
@@ -2001,13 +2003,13 @@ public partial class Samus : Player
             // her flare has counted back.
             if (Inventory.IsOn(Equipment.HyperBeam))
             {
-                BeginShotGlow("hyper_shot_glow");
+                BeginShotGlow("hyper_shot_glow", rainbow: true);
                 ForgetCharge();
                 _hyperShotCounts = true;
                 (Flare ?? throw new InvalidOperationException("A hyper shot's count is kept by her flare, and she has none.")).CountBackFromLast();
             }
             else if (fullyCharged)
-                BeginShotGlow("charged_shot_flash");
+                BeginShotGlow("charged_shot_flash", rainbow: false);
         }
 
         // The charge begins to sound a little way into it, on the weapons' channel, so that the shot's own sound

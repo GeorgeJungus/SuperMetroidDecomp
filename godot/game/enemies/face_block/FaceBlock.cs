@@ -81,7 +81,7 @@ public partial class FaceBlock : Enemy
     private readonly PointLight2D _light = new() { Name = "GlowLight", Enabled = false, ShadowEnabled = false, Height = 60 };
 
     /// <summary>For each picture, the mask of what of it the glow recolours, made once.</summary>
-    private static readonly Dictionary<Texture2D, ImageTexture> GlowMasks = [];
+    private static readonly PerPicture<ImageTexture> GlowMasks = new();
 
     /// <inheritdoc/>
     public override void ReadValues(DataNode data)
@@ -152,7 +152,8 @@ public partial class FaceBlock : Enemy
     public override void _Process(double delta)
     {
         base._Process(delta);
-        if (!_glowing || Visual is not { } visual || !visual.IsVisibleInTree() || visual.ShownPicture is not { } picture)
+        if (!_glowing || Visual is not { } visual || !visual.IsVisibleInTree() || visual.ShownPicture is not { } picture
+            || !Room.Session.Light.Shows(Engine.World.Look.Glow))
         {
             _light.Enabled = false;
             _shining = null;
@@ -197,8 +198,7 @@ public partial class FaceBlock : Enemy
     {
         if (_shining is not { } mask || Visual is not { } visual)
             return;
-        _shine.DrawSetTransformMatrix(visual.Transform);
-        visual.DrawOverPicture(_shine, mask);
+        visual.DrawOverPicture(_shine, mask, visual.Transform);
     }
 
     /// <summary>How bright a level of the glow is: the brightest channel of the brightest colour it shows.</summary>

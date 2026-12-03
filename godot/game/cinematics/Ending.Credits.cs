@@ -19,15 +19,23 @@ public partial class Ending
         shader_type canvas_item;
         render_mode blend_add;
         uniform sampler2D picture : repeat_enable, filter_nearest;
+        uniform sampler2D glowsOver : filter_nearest;
         uniform float reach = 0.0;
         uniform float turn = 0.0;
         uniform float period = 128.0;
         uniform float scroll = 0.0;
+        varying vec2 place;
+        void vertex() {
+            place = VERTEX;
+        }
         void fragment() {
             vec2 size = vec2(textureSize(picture, 0));
-            float line = UV.y * 224.0;
-            float across = UV.x * 256.0 + reach * sin(6.2831853 * (line / period + turn));
-            COLOR = texture(picture, vec2(across, line + scroll) / size);
+            float line = floor(place.y);
+            float across = floor(place.x) + reach * sin(6.2831853 * (line / period + turn));
+            vec4 added = texture(picture, vec2(across, line + scroll) / size);
+            // It is added only where the backdrop under it is drawn.
+            float over = texelFetch(glowsOver, ivec2(place), 0).a;
+            COLOR = vec4(added.rgb * over, added.a);
         }
         """;
 
@@ -177,7 +185,8 @@ public partial class Ending
         };
         picture.AddChild(_waitingBackdrop);
         var wave = new ShaderMaterial { Shader = new Shader { Code = WaveCode } };
-        wave.SetShaderParameter("picture", Session.Content.LoadTexture(Data().Text("wavy_samus")));
+        wave.SetShaderParameter("picture", Session.Content.LoadPicture(Data().Text("wavy_samus")));
+        wave.SetShaderParameter("glowsOver", Session.Content.LoadPicture(Data().Text("waiting_backdrop")));
         _wavySamus = new ColorRect { Name = "WavySamus", Size = new Vector2(256, 224), Visible = false, Material = wave };
         picture.AddChild(_wavySamus);
         _panel = new Sprite2D { Name = "Panel", Centered = false, Visible = false };
@@ -192,7 +201,7 @@ public partial class Ending
             // A star that waits counts its wait, and one update more on which its wait runs out.
             _stars.Add((128 * 256, 128 * 256, 0, 0, 0, delay == 0 ? 0 : delay + 1));
             DataNode offset = Data().Get("shooting_star_offset");
-            var sprite = new Sprite2D { Name = "ShootingStar", Centered = false, Offset = new Vector2(offset.Int("x"), offset.Int("y")), Visible = false, ZIndex = -2 };
+            var sprite = new Sprite2D { Name = "ShootingStar", Centered = false, Offset = new Vector2(offset.Int("x"), offset.Int("y")), Visible = false };
             _starField.AddChild(sprite);
             _starSprites.Add(sprite);
         }
@@ -309,8 +318,11 @@ public partial class Ending
             int gain = look <= 0 ? 1 : 2;
             (speedX, speedY) = (speedX + across * gain, speedY + down * gain);
             (x, y) = (x + speedX, y + speedY);
+            // It starts again once it leaves the screen, as on the cartridge, the wide screen's margins counted in: on the
+            // old screen's edges it would end in the middle of the wide one (#4342).
             int shownX = x >> 8, shownY = y >> 8;
-            if (shownX is < 4 or > 255 || shownY is < 4 or > 255)
+            Vector2I margin = Session.Shown.Margin;
+            if (shownX < 4 - margin.X || shownX > 255 + margin.X || shownY < 4 - margin.Y || shownY > 255 + margin.Y)
             {
                 _stars[index] = (128 * 256, 128 * 256, 0, 0, 0, 0);
                 sprite.Visible = false;

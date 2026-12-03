@@ -67,7 +67,9 @@ public partial class KraidEyeGlow : Node2D
     {
         Material = _look;
         LightMask = 0;
-        Engine.World.AirLight.ShowIn(_light);
+        // His eyes light what is about them, his own body and the room's rock, and do not show in the room's air: there
+        // they hung a red light over the dark before him, from nothing to be seen (the owner's, 2026-12-02).
+        _light.RangeItemCullMask = Engine.World.BehindFront.Lit;
         AddChild(_light);
     }
 
@@ -77,7 +79,7 @@ public partial class KraidEyeGlow : Node2D
         Kraid kraid = GetParent<Kraid>();
         ActorVisual head = kraid.GetNode<ActorVisual>("Head");
         IReadOnlyList<(Color Pictured, Color Now)> eyes = kraid.EyesShown;
-        _shown = head.IsVisibleInTree() && eyes.Count > 0 ? head.ShownEmission : null;
+        _shown = head.IsVisibleInTree() && eyes.Count > 0 && kraid.Room.Session.Light.Shows(Engine.World.Look.Glow) ? head.ShownEmission : null;
         QueueRedraw();
         if (_shown is not { } map)
         {
@@ -111,7 +113,6 @@ public partial class KraidEyeGlow : Node2D
         if (_shown is not { } map)
             return;
         ActorVisual head = GetParent<Kraid>().GetNode<ActorVisual>("Head");
-        DrawSetTransformMatrix(head.Transform);
-        head.DrawOverPicture(this, map);
+        head.DrawOverPicture(this, map, head.Transform);
     }
 }

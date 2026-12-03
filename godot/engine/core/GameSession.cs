@@ -217,6 +217,9 @@ public sealed class GameSession
     /// <summary>How lit the world is while play is on screen.</summary>
     public WorldLight Light { get; }
 
+    /// <summary>Whether it rains out of doors, for show alone, decided anew every spell of real time.</summary>
+    public Weather Weather { get; } = new();
+
     /// <summary>
     /// Opens an update: each session service that opens one plays its part (<see cref="IUpdateOpener"/>). A room opens
     /// its own updates with this; a mode whose update is no room's calls it where its update opens as one does.
@@ -235,6 +238,10 @@ public sealed class GameSession
 
     /// <summary>The player. One lasts the whole session, going from room to room.</summary>
     public Player Player => _player ??= Definition.CreatePlayer();
+
+    /// <summary>The room the player stands in, or null while the player is in none (a screen of menus, or none made yet).</summary>
+    public Room? RoomInPlay =>
+        _player is not null && GodotObject.IsInstanceValid(_player) && _player.GetParent() is Room room ? room : null;
 
     /// <summary>The messages asked for and not yet shown, by name, in the order they were asked for.</summary>
     private readonly Queue<(string Message, string Fanfare, int HoldUpdates)> _messages = new();

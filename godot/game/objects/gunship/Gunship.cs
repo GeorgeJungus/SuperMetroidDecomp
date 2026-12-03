@@ -66,7 +66,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
     private const float BandSpread = 0.6f, BandFade = 42;
 
     /// <summary>For each picture's glow map, the picture of the light its band throws down, made once.</summary>
-    private static readonly Dictionary<Texture2D, ImageTexture> BandFans = [];
+    private static readonly PerPicture<ImageTexture> BandFans = new();
 
     /// <summary>The band's light, made once.</summary>
     private readonly PointLight2D _bandLight = new() { Name = "BandLight", Height = 40, ShadowEnabled = false, Enabled = false };
@@ -244,7 +244,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
         // The band's red as its glow shows it now, its light as strong as that is bright.
         Color red = bottom.ShownAs(BandPictured, BandRegion);
         float level = Math.Max(red.R, Math.Max(red.G, red.B));
-        _bandLight.Enabled = bottom.IsVisibleInTree() && bottom.ShownEmission is not null && level > 0;
+        _bandLight.Enabled = bottom.IsVisibleInTree() && bottom.ShownEmission is not null && level > 0 && Room.Session.Light.Shows(Look.Glow);
         if (!_bandLight.Enabled || bottom.ShownEmission is not { } map)
             return;
         _bandLight.Texture = BandFan(map);

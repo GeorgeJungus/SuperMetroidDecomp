@@ -60,6 +60,7 @@ PlayerInView = Vector2i(96, 160)
 ViewAboveWhileRising = 160
 ViewAboveOtherwise = 112
 StatusUpdates = Dictionary[String, int]({"frozen": 300})
+PriorityScreens = Array[Vector2i]([Vector2i(0, 0), Vector2i(1, 0)])
 
 [node name="Terrain" type="Node2D" parent="."]
 script = ExtResource("4")

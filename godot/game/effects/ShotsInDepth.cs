@@ -1,3 +1,4 @@
+using Engine.Content;
 using Engine.Actors;
 using Engine.Actors.Components;
 using Engine.Shared;
@@ -24,7 +25,9 @@ namespace Game.Effects;
 /// things, so it comes out of its spitter's mouth (<see cref="SpitInDepth"/>: a Fune's or a Namihe's fireball, an eye
 /// door's spit), its bursts blasts. The shots', the flare's, the line's, the beams' and the
 /// spits' own pictures are made clear, not
-/// hidden, so everything of play goes on reading them as before. Presentation alone: nothing of play reads it.
+/// hidden, so everything of play goes on reading them as before. With effects in depth switched off
+/// (<see cref="Look.InDepth"/>) none of it is drawn and every one of those pictures shows as it is, from the next
+/// frame. Presentation alone: nothing of play reads it.
 /// </summary>
 public partial class ShotsInDepth : Node2D
 {
@@ -34,13 +37,19 @@ public partial class ShotsInDepth : Node2D
         public required MeshInstance3D Body { get; init; }
         public required PointLight2D Light { get; init; }
         public bool Seen { get; set; }
+
+        /// <summary>The rainbow laid over a hyper shot's body, made the first time it is one.</summary>
+        public StandardMaterial3D? Rainbow { get; set; }
     }
+
+    /// <summary>How far round the rainbow a hyper shot's colour moves each second, in turns.</summary>
+    private const float RainbowTurns = 3f;
 
     /// <summary>A picture's 3D body, its own colour for its light (its most coloured pixel's), and how far it reaches from its middle.</summary>
     private sealed record Made(ShotModel.Form Form, Color Colour, float Reach);
 
     private static readonly HitKind Beam = new("beam");
-    private static readonly Dictionary<Texture2D, Made> Solids = [];
+    private static readonly PerPicture<Made> Solids = new();
 
     /// <summary>The Samus whose shots and charge these are.</summary>
     internal Samus? Of { get; set; }
@@ -100,6 +109,12 @@ public partial class ShotsInDepth : Node2D
     private readonly Layer _shotsLayer;
     private readonly Layer _blastsLayer;
     private readonly Layer _spitsLayer;
+
+    /// <summary>
+    /// For each depth an enemy or a pickup drawn in the scene stands at, a scene drawn at that depth, made the first
+    /// time one stands there: a rinka in front of the room's tiles, as its picture is, over the pipe it comes out of.
+    /// </summary>
+    private readonly Dictionary<int, Layer> _standingLayers = [];
     private readonly Dictionary<ulong, Solid> _shots = [];
 
     /// <summary>A blast burning in the scene, and its light in the room.</summary>
@@ -122,23 +137,33 @@ public partial class ShotsInDepth : Node2D
 
     private readonly Dictionary<ulong, Zapping> _beams = [];
 
-    /// <summary>What an enemy spits, in the scene (<see cref="SpitInDepth"/>).</summary>
+    /// <summary>What an enemy spits, in the scene (<see cref="SpitInDepth"/>), and where in the room it stood last.</summary>
     private sealed class Spitting
     {
         public required SpitInDepth Spit { get; init; }
         public bool Seen { get; set; }
+        public Vector2? Last { get; set; }
     }
 
     private readonly Dictionary<ulong, Spitting> _spits = [];
 
+    /// <summary>A Wrecked Ship spark, in the scene (<see cref="SparkInDepth"/>).</summary>
+    private sealed class Sparking
+    {
+        public required SparkInDepth Spark { get; init; }
+        public bool Seen { get; set; }
+    }
+
+    private readonly Dictionary<ulong, Sparking> _sparks = [];
+
     /// <summary>For each picture, how far across its drawn pixels reach from its middle, worked out once.</summary>
-    private static readonly Dictionary<Texture2D, float> HalfWidths = [];
+    private static readonly PerPicture<float> HalfWidths = new();
 
     /// <summary>Her grapple beam's bolt, the burst at her cannon it leaves from, and its lights, made the first time it is shown.</summary>
     private BoltInDepth? _grappleBolt;
     private FlareInDepth? _grappleBurst;
     private readonly List<PointLight2D> _grappleLights = [];
-    private static readonly Dictionary<Texture2D, Color> Coloured = [];
+    private static readonly PerPicture<Color> Coloured = new();
     private FlareInDepth? _flare;
 
     public ShotsInDepth()
@@ -154,21 +179,56 @@ public partial class ShotsInDepth : Node2D
         _spitsLayer.Shown.ZIndex = RoomDepth.BehindAllThings;
     }
 
+    /// <summary>A blast of every kind, made as the scene of blasts is and freed once drawn (<see cref="BlastInDepth.WarmUp"/>).</summary>
+    private List<BlastInDepth>? _warming;
+
+    /// <summary>How many frames the blasts made ready have been drawn.</summary>
+    private int _warmed;
+
     /// <inheritdoc/>
     public override void _Ready()
     {
         _shotsLayer.Camera.Current = true;
         _blastsLayer.Camera.Current = true;
+        _warming = BlastInDepth.WarmUp(_blastsLayer.Scene);
     }
 
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
+        // The blasts made ready are drawn in the middle of the scene of blasts, which shows nothing of them, and freed
+        // once they have been drawn twice.
+        if (_warming is { } warming)
+        {
+            if (++_warmed > 2)
+            {
+                foreach (BlastInDepth blast in warming)
+                    blast.Free();
+                _warming = null;
+                _blastsLayer.Shown.Modulate = Colors.White;
+            }
+            else
+            {
+                Vector2 size = _blastsLayer.Scene.Size;
+                foreach (BlastInDepth blast in warming)
+                    blast.Show(new Vector3(size.X / 2, -size.Y / 2, 0), (float)delta);
+                _blastsLayer.Shown.Modulate = new Color(1, 1, 1, 0);
+            }
+        }
+
         if (Of is not { } samus || samus.GetParent() is not Room room)
         {
             _shotsLayer.Shown.Visible = false;
             _blastsLayer.Shown.Visible = false;
             _spitsLayer.Shown.Visible = false;
+            foreach (Layer standing in _standingLayers.Values)
+                standing.Shown.Visible = false;
+            return;
+        }
+
+        if (!room.Session.Light.Shows(Look.InDepth))
+        {
+            ShowPictures(samus, room);
             return;
         }
 
@@ -178,6 +238,21 @@ public partial class ShotsInDepth : Node2D
         _shotsLayer.Cover(room, shown, window);
         _blastsLayer.Cover(room, shown, window);
         _spitsLayer.Cover(room, shown, window);
+        foreach (Layer standing in _standingLayers.Values)
+            standing.Cover(room, shown, window);
+
+        // The scene drawn at the depth a thing stands at, made and laid over the display the first time.
+        Layer StandingAt(int depth)
+        {
+            if (!_standingLayers.TryGetValue(depth, out Layer? layer))
+            {
+                _standingLayers[depth] = layer = new Layer(this, $"Standing{depth}");
+                layer.Shown.ZIndex = depth;
+                layer.Cover(room, shown, window);
+            }
+
+            return layer;
+        }
 
         Vector3 InScene(Vector2 global)
         {
@@ -193,21 +268,49 @@ public partial class ShotsInDepth : Node2D
             spitting.Seen = false;
         foreach (Projectile shot in room.GetChildren().OfType<Projectile>())
         {
-            if (shot.GetChildren().OfType<ActorVisual>().FirstOrDefault() is not { } visual)
+            if (Showing(shot) is not { } visual)
                 continue;
             // Her beam shots, by their pictures: a shinespark's echoes hit as a beam does, and repeat her body's picture.
             if (ReferenceEquals(shot.Launcher, samus) && shot.Hit.Kinds.Contains(Beam) && visual.Picture.StartsWith("samus/shots/", StringComparison.Ordinal))
                 Show(shot, visual);
             else if (IsPirateBeam(visual.Picture))
                 Zap(shot, visual);
-            else if (!BlastInDepth.IsBlast(visual.Picture) && SpitInDepth.Of(visual.Picture) is { } spat)
-                Spit(shot, visual, spat);
+            else if (shot is Enemies.DraygonCannonShot { IsLetLoose: false })
+                // A wall cannon's shot gathering in its cannon shows nothing: no electricity shows on a turret until it
+                // is broken (#4275).
+                visual.Modulate = new Color(1, 1, 1, 0);
+            else if (!BlastInDepth.IsBlast(visual.Picture, room.Content) && SpitInDepth.Of(visual.Picture) is { } spat)
+                Spit(shot, visual, spat, _spitsLayer);
+        }
+
+        // An enemy that is itself something spat in flight, as a rinka is, and the energy enemies leave to be picked up:
+        // built as what they show.
+        foreach (Node2D thing in room.GetChildren().OfType<Node2D>().Where(thing => thing is Enemy or Pickup))
+        {
+            if (Showing(thing) is { } visual && SpitInDepth.Of(visual.Picture) is { } spat)
+                Spit(thing, visual, spat, StandingAt(visual.ZAsRelative ? thing.ZIndex + visual.ZIndex : visual.ZIndex));
         }
 
         foreach (ulong gone in _spits.Where(pair => !pair.Value.Seen).Select(pair => pair.Key).ToList())
         {
             _spits[gone].Spit.Free();
             _spits.Remove(gone);
+        }
+
+        // The Wrecked Ship's sparks, the ones they drip and the trails those leave: built as what they show, at the depth
+        // each stands at.
+        foreach (Sparking sparking in _sparks.Values)
+            sparking.Seen = false;
+        foreach (Node2D thing in room.GetChildren().OfType<Node2D>().Where(thing => thing is Enemy or Projectile or Effect))
+        {
+            if (thing.GetChildren().OfType<ActorVisual>().FirstOrDefault() is { } visual && SparkInDepth.Of(visual.Picture) is { } sparked)
+                Spark(thing, visual, sparked, StandingAt(visual.ZAsRelative ? thing.ZIndex + visual.ZIndex : visual.ZIndex));
+        }
+
+        foreach (ulong gone in _sparks.Where(pair => !pair.Value.Seen).Select(pair => pair.Key).ToList())
+        {
+            _sparks[gone].Spark.Free();
+            _sparks.Remove(gone);
         }
 
         foreach (ulong gone in _beams.Where(pair => !pair.Value.Seen).Select(pair => pair.Key).ToList())
@@ -223,17 +326,20 @@ public partial class ShotsInDepth : Node2D
         // each a designed effect of their own, lighting the room as they burn.
         foreach (Burning burning in _blasts.Values)
             burning.Seen = false;
+        // The death of an enemy a power bomb killed is not seen while it crumbles to dust (DustCrumble).
+        DustCrumble[] crumbling = [.. room.GetChildren().OfType<DustCrumble>()];
         foreach (Node2D thing in room.GetChildren().OfType<Node2D>())
         {
             // An enemy's death plays on its remains, which then leave its drop; an effect, a shot's burst, plays on its own.
-            if (thing is not (Effect or Projectile or Remains) || thing.GetChildren().OfType<ActorVisual>().FirstOrDefault() is not { } visual
-                || !BlastInDepth.IsBlast(visual.Picture) || visual.ShownPicture is not { } picture)
+            if (thing is not (Effect or Projectile or Remains) || Showing(thing) is not { ShownPicture: { } picture } visual
+                || !BlastInDepth.IsBlast(visual.Picture, room.Content)
+                || (thing is Remains remains && crumbling.Any(crumble => crumble.Hides(remains))))
                 continue;
             visual.Modulate = new Color(1, 1, 1, 0);
             ulong id = thing.GetInstanceId();
             if (!_blasts.TryGetValue(id, out Burning? burning))
             {
-                if (BlastInDepth.Begin(_blastsLayer.Scene, visual.Picture, MostColoured(picture)) is not { } begun)
+                if (BlastInDepth.Begin(_blastsLayer.Scene, visual.Picture, MostColoured(picture), room.Content) is not { } begun)
                     continue;
 
 
@@ -299,12 +405,12 @@ public partial class ShotsInDepth : Node2D
         }
 
         // What an enemy spits, its picture made clear, built in the scene in flight.
-        void Spit(Node2D thing, ActorVisual visual, SpitInDepth.Kind kind)
+        void Spit(Node2D thing, ActorVisual visual, SpitInDepth.Kind kind, Layer layer)
         {
             visual.Modulate = new Color(1, 1, 1, 0);
             ulong id = thing.GetInstanceId();
             if (!_spits.TryGetValue(id, out Spitting? spitting))
-                _spits[id] = spitting = new Spitting { Spit = new SpitInDepth(_spitsLayer.Scene, this, kind) };
+                _spits[id] = spitting = new Spitting { Spit = new SpitInDepth(layer.Scene, this, kind) };
             spitting.Seen = true;
             if (visual.ShownPicture is not { } picture)
             {
@@ -313,7 +419,30 @@ public partial class ShotsInDepth : Node2D
             }
 
             Vector2 middle = visual.ToGlobal(visual.ShownMiddle);
-            spitting.Spit.Show(middle, InScene(middle), visual.Picture, picture, (float)delta);
+            // The way it flies, in the room, from where it stood last: none while it stands.
+            Vector2 inRoom = room.ToLocal(middle);
+            Vector2 going = spitting.Last is { } last ? inRoom - last : Vector2.Zero;
+            spitting.Last = inRoom;
+            spitting.Spit.Show(middle, InScene(middle), visual.Picture, picture, (float)delta, going);
+        }
+
+        // A Wrecked Ship spark, its picture made clear, built in the scene: its knot, arcs and sparks while its picture
+        // shows, its sparks burning out between.
+        void Spark(Node2D thing, ActorVisual visual, SparkInDepth.Kind kind, Layer layer)
+        {
+            visual.Modulate = new Color(1, 1, 1, 0);
+            ulong id = thing.GetInstanceId();
+            if (!_sparks.TryGetValue(id, out Sparking? sparking))
+                _sparks[id] = sparking = new Sparking { Spark = new SparkInDepth(layer.Scene, this, kind) };
+            sparking.Seen = true;
+            if (visual.ShownPicture is not { } picture || !visual.IsVisibleInTree())
+            {
+                sparking.Spark.Hide();
+                return;
+            }
+
+            Vector2 middle = visual.ToGlobal(visual.ShownMiddle);
+            sparking.Spark.Show(middle, InScene(middle), visual.Picture, MostColoured(picture), (float)delta);
         }
 
         // Her grapple beam: a bolt from her cannon to the line's end, its pictures made clear, and lights along it.
@@ -380,11 +509,102 @@ public partial class ShotsInDepth : Node2D
             solid.Light.Enabled = true;
             solid.Light.GlobalPosition = middle;
             solid.Light.Color = made.Colour;
+            // A hyper shot cycles through the rainbow, as the cartridge's does: its body washed in the colour and its
+            // light that colour (the owner's, 2026-12-01).
+            if (thing is Projectile { Settings.Timeline: { } timeline } && timeline.Contains("/hyper_", StringComparison.Ordinal))
+            {
+                Color hue = Color.FromHsv(Time.GetTicksMsec() / 1000f * RainbowTurns % 1f, 0.85f, 1f);
+                solid.Rainbow ??= new StandardMaterial3D
+                {
+                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, BlendMode = BaseMaterial3D.BlendModeEnum.Mul,
+                };
+                solid.Rainbow.AlbedoColor = hue;
+                solid.Body.MaterialOverlay = solid.Rainbow;
+                solid.Light.Color = hue;
+            }
+            else
+            {
+                solid.Body.MaterialOverlay = null;
+            }
+
             // A ball of energy lights the room about it, as far again as it is large and more, and shows in the air.
             solid.Light.TextureScale = 0.45f + made.Reach / 50f;
         }
     }
 
+
+    /// <summary>
+    /// Effects in depth switched off: nothing of them drawn or lit, and every picture they would be drawn in place of
+    /// shown as it is: her beam shots, the blasts, the pirates' eye beams, what enemies spit, her grapple beam and the
+    /// flare at her cannon.
+    /// </summary>
+    private void ShowPictures(Samus samus, Room room)
+    {
+        _shotsLayer.Shown.Visible = false;
+        _blastsLayer.Shown.Visible = false;
+        _spitsLayer.Shown.Visible = false;
+        foreach (Layer standing in _standingLayers.Values)
+            standing.Shown.Visible = false;
+        foreach (Solid solid in _shots.Values)
+        {
+            solid.Body.QueueFree();
+            solid.Light.QueueFree();
+        }
+
+        foreach (Burning burning in _blasts.Values)
+        {
+            burning.Blast.Free();
+            burning.Light.QueueFree();
+        }
+
+        foreach (Zapping zapping in _beams.Values)
+        {
+            zapping.Bolt.Free();
+            zapping.Light.QueueFree();
+        }
+
+        foreach (Spitting spitting in _spits.Values)
+            spitting.Spit.Free();
+        _shots.Clear();
+        _blasts.Clear();
+        _beams.Clear();
+        _spits.Clear();
+        foreach (Sparking sparking in _sparks.Values)
+            sparking.Spark.Free();
+        _sparks.Clear();
+        _grappleBolt?.Hide();
+        _grappleBurst?.Hide();
+        foreach (PointLight2D light in _grappleLights)
+            light.Enabled = false;
+        _flare?.Hide();
+
+        foreach (Node2D thing in room.GetChildren().OfType<Node2D>())
+        {
+            if (thing is not (Effect or Projectile or Remains or Enemy or Pickup) || Showing(thing) is not { } visual)
+                continue;
+            bool drawnInDepth = (thing is not (Enemy or Pickup) && BlastInDepth.IsBlast(visual.Picture, room.Content)) || IsPirateBeam(visual.Picture) || SpitInDepth.Of(visual.Picture) is not null
+                || SparkInDepth.Of(visual.Picture) is not null
+                || (thing is Projectile shot && ReferenceEquals(shot.Launcher, samus) && shot.Hit.Kinds.Contains(Beam) && visual.Picture.StartsWith("samus/shots/", StringComparison.Ordinal));
+            if (drawnInDepth)
+                visual.Modulate = Colors.White;
+        }
+
+        if (samus.Grapple is { } grapple)
+        {
+            foreach (ActorVisual part in grapple.GetChildren().OfType<ActorVisual>())
+                part.Modulate = Colors.White;
+        }
+
+        if (samus.Flare is { } flare)
+            flare.Modulate = Colors.White;
+    }
+
+    /// <summary>
+    /// The visual of <paramref name="thing"/> while it shows a picture: none before its first, as an effect just made,
+    /// whose picture is not yet named.
+    /// </summary>
+    private static ActorVisual? Showing(Node thing) =>
+        thing.GetChildren().OfType<ActorVisual>().FirstOrDefault() is { ShownPicture: not null } visual ? visual : null;
 
     /// <summary>Whether a picture is a space pirate's eye beam's (its flare's too): in a pirate's folder of its laser.</summary>
     private static bool IsPirateBeam(string picture) =>

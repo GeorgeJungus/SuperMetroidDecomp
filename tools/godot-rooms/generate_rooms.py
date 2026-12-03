@@ -84,6 +84,8 @@ SPEED_BOOSTER_LAVA_RISE = 0.125
 # by its own values, with no speed in the room's effect.
 SILENT_QUAKES = {'Climb', 'BombTorizo', 'Ridley', 'Pillar', 'MotherBrain', 'TourianEscape4'}
 BOSS_MOVED_LIQUIDS = {'Ridley', 'MotherBrain'}
+# Rooms with a low haze over their floor (the experiment of #3999; the owner's, 2026-12-01), which the cartridge has not.
+LOW_HAZE = {'BombTorizo'}
 
 # The speed the lavaquake gives its hall's lava as it begins (SpeedBoosterEscapeDefinitions.InitialLavaquakeVelocity).
 LAVAQUAKE_START = 0.5
@@ -113,6 +115,17 @@ TREADMILLS = {
 ESCAPE_ACID_SETUP = 'MediumHorizontalShakingWithRisingAcid'
 ESCAPE_ACID_POINT = (240, 1344)
 ESCAPE_ACID_RISE = 0.40625
+# Each kind of glow a room's colour effects give, by its node's name and the properties it is placed with: hot rock,
+# which lights the room about it; Tourian's throbbing red lights, a few pixels each, whose light is thrown stronger so
+# that it shows on the walls about them as the rock's does (#4337); Mother Brain's red lights, which light nothing;
+# and the escape's red flashes, which shine red while they show red, lighting nothing.
+GLOW_KINDS = {
+    'heat': ('HeatGlow', {}),
+    'lights': ('ThrobbingLights', {'ThrowStrength': '60'}),
+    'shine': ('ShiningLights', {'Throws': 'false'}),
+    'red': ('RedFlash', {'Throws': 'false', 'GlowsRedAsShown': 'true'}),
+    'holes': ('GlowingHoles', {'ThrowStrength': '12'}),
+}
 ESCAPE_ACID_DELAY = 16
 
 # The boss each area's "area boss", "mini boss" and "torizo" is, by the name its defeat is recorded under.
@@ -238,13 +251,26 @@ FROZEN_UPDATES = {'Norfair': 300}
 
 # Rooms where a display taller than the camera's view shows nothing below what the view itself can reach: each hides
 # something in a screen's rows the view rests short of. Elsewhere the display shows those rows. Kraid's room hides
-# his body below its floor until he rises.
-HIDES_BELOW_VIEW_REST = {'SporeSpawnSuper', 'CeresRidley', 'Kraid'}
+# his body below its floor until he rises. The Plasma Spark Room's green door has the Toilet's purple tube below it,
+# in rows the cartridge never shows, under the doorway frame's grey: shown, the tube changed colour partway (#4091).
+HIDES_BELOW_VIEW_REST = {'SporeSpawnSuper', 'CeresRidley', 'Kraid', 'ThePrecious', 'PlasmaSpark'}
 
 # Not the cartridge's: closed screens whose closing wins over another's on a display wider than the camera's view
 # (Room.PriorityScreens): where an open stretch is narrower than the display, it shows the closed side without these.
-# By room, each (column, row). Parlor's hidden screen at its top left, closed beside its shaft's top.
-PRIORITY_SCREENS = {'Parlor': [(0, 0)]}
+# By room, each (column, row). Parlor's hidden screen at its top left, closed beside its shaft's top. Crocomire's room's
+# screens behind its wall: as the wall rumbles the screen right of the arena's first closes too, and the display, wider
+# than the one screen left open, shows the arena's side, not where Crocomire waits behind the wall (#4216).
+PRIORITY_SCREENS = {'Parlor': [(0, 0)], 'Crocomire': [(0, 0), (1, 0)]}
+
+# Not the cartridge's: screens closed to the display alone (ScreenClosedToDisplay) until the player is in a place that
+# opens them, the camera and play going by the room's own screens: for what the cartridge never shows before the player
+# reaches it, which a wider display would. By room, each the node's name, the screen (column, row) and the place that
+# opens it (x, y, width, height) in the room's pixels. The Morph Ball room's power-bomb wall: its screen, with the
+# pocket behind the wall, is kept off the display until Samus is in the wall's first tile from the right, once she
+# has blown it open.
+SCREENS_CLOSED_TO_DISPLAY = {
+    'MorphBall': [('PowerBombWall', (3, 2), (1008, 640, 16, 64))],
+}
 
 
 def rects(rectangles: list[tuple[int, int, int, int]]) -> str:
@@ -265,6 +291,22 @@ HIDDEN_AREAS = {
         ('HiddenUpperLoop', [(512, 0, 256, 512)], [(480, 64, 48, 48), (512, 0, 256, 512)]),
         ('HiddenLowerLoop', [(512, 1536, 256, 512)], [(480, 1872, 48, 48), (512, 1536, 256, 512)]),
         ('HiddenEscapeExit', [(0, 1792, 256, 512)], [(256, 2144, 16, 64), (0, 1792, 256, 512)]),
+    ],
+    'BigPink': [
+        # The Charge Beam's statue in its closed alcove below the room's foot: revealed in the hole down into it, or in it.
+        ('HiddenChargeBeam', [(512, 1792, 256, 256)], [(672, 1752, 96, 56), (512, 1792, 256, 256)]),
+        # The tunnel behind the statue, under the power bomb block, that leads left: revealed only in it, not from the
+        # alcove (#4199).
+        ('HiddenBehindChargeBeam', [(256, 1792, 256, 256)], [(256, 1792, 256, 256)]),
+    ],
+    'Caterpillar': [
+        # The tunnel halfway up the right of the shaft, a closed screen: revealed at its mouth in the shaft's wall or in it.
+        ('HiddenRightTunnel', [(256, 768, 256, 256)], [(232, 848, 40, 72), (256, 768, 512, 256)]),
+    ],
+    'GreenBrinstarMainShaft': [
+        # The closed column beside the shaft's foot, the way down to the Etecoons' exit through it: revealed in the tunnel
+        # at its top, past the door into it, or anywhere down the way it leads.
+        ('HiddenWayDown', [(256, 1792, 256, 1280)], [(232, 1840, 48, 128), (256, 1792, 768, 1280)]),
     ],
     'MickeyMouse': [
         # The closed screens left of the shaft, the pocket the morph ball's tunnel in the shaft's left wall leads to among
@@ -299,6 +341,14 @@ def condition(scene: Scene, room: legacy.Room, expression: str) -> str:
         parts = [asks(owns, 'morph_ball'), asks(carries, 'missiles')]
         return scene.resource(script, {'Kind': str(all_of), 'Parts': scene.listed(script, parts)})
     raise ValueError(f'The room {room.name} is chosen on a condition this does not know: {expression}')
+
+
+def is_escape(expression: str) -> bool:
+    """Whether one of the old code's conditions on a room's state asks whether the escape has begun."""
+    if legacy.last_name(expression.split('(')[0]) != 'Event':
+        return False
+    event = legacy.last_name(legacy.call_arguments(expression)[0])
+    return EVENT_NAMES.get(event, snake(event)) == 'escape_started'
 
 
 # The theme of each set of music, which a state may ask for without naming it.
@@ -700,6 +750,9 @@ class Generator:
                               told_speed=SPEED_BOOSTER_LAVA_RISE if booster is not None else CHOZO_ACID_FALL if lowers_acid
                                     else ESCAPE_ACID_RISE if raises_acid
                                     else LAVAQUAKE_START if any(thing.name == 'Lavaquake' for thing in placed_objects.placed) else None)
+            if key in LOW_HAZE:
+                shown.append(enemies.Placed(fx.FOG, 'LowHaze', {
+                    'EffectName': quoted('fog'), 'LookFile': quoted('effects/fog.json'), 'Low': 'true'}, at=(0, 0), enemy=False))
             # Each look of lava or acid shows the liquid placed just before it.
             for at, thing in enumerate(shown):
                 if thing.scene == fx.HOT_LOOK:
@@ -710,12 +763,25 @@ class Generator:
             # A hot room's rock glows with the colours its heat colour effects pulse: the glow is shown their colours
             # as the tiles are, and gives off light from every pixel in a colour they change (the experiment of #3999).
             # Effects present under different conditions (by the door come in at) each glow with their own.
-            heat: dict[str | None, list[enemies.Placed]] = {}
+            heat: dict[tuple[str | None, str], list[enemies.Placed]] = {}
             for thing in shown:
                 if thing.scene == fx.COLOURS and thing.name.endswith(fx.HEAT_COLOURS):
-                    heat.setdefault(thing.only_when, []).append(thing)
-            for condition, effects in list(heat.items()):
-                glow = enemies.Placed(fx.HEAT_GLOW, 'HeatGlow', {}, at=(0, 0), enemy=False, only_when=condition)
+                    heat.setdefault((thing.only_when, 'heat'), []).append(thing)
+                elif thing.scene == fx.COLOURS and thing.name == fx.TOURIAN_LIGHTS and room.name != 'MotherBrain':
+                    # The red lights of Tourian's halls glow and light the room about them as they throb (#4337).
+                    heat.setdefault((thing.only_when, 'lights'), []).append(thing)
+                elif thing.scene == fx.COLOURS and thing.name == fx.SPORE_HOLES:
+                    # Spore Spawn's room's blue star holes glow and throw a soft light as they throb (#4327).
+                    heat.setdefault((thing.only_when, 'holes'), []).append(thing)
+                elif thing.scene == fx.COLOURS and thing.name in fx.SHINING_COLOURS:
+                    # Mother Brain's room's red lights shine, lighting nothing.
+                    heat.setdefault((thing.only_when, 'shine'), []).append(thing)
+                elif thing.scene == fx.COLOURS and thing.name.rstrip('0123456789') in fx.RED_FLASH_COLOURS:
+                    # The escape's red flashes shine red while they show red, lighting nothing.
+                    heat.setdefault((thing.only_when, 'red'), []).append(thing)
+            for (condition, kind), effects in list(heat.items()):
+                name, properties = GLOW_KINDS[kind]
+                glow = enemies.Placed(fx.HEAT_GLOW, name, dict(properties), at=(0, 0), enemy=False, only_when=condition)
                 shown.append(glow)
                 links[id(glow)] = {'GlowsWith': effects}
             if raises_acid:
@@ -838,7 +904,21 @@ class Generator:
                     warning = sequences.sequence('TypedWarning.cs', 'EscapeWarning', {
                         'Message': quoted('zebes_time_bomb_warning'), 'Subtitle': quoted('zebes_time_bomb_subtitle')})
                     things.extend([arena, warning])
-                    links[id(placed)].update({'ToldWhenLocked': [arena], 'ToldWhenEscapeBegins': [warning]})
+                    # Her death starts the escape's red flashes in her room, as the old one's does those of them that
+                    # recolour the room's own pictures; each waits for her, and the red they show shines (#4341).
+                    death = legacy.read('Bosses', 'MotherBrain', 'MotherBrainThirdPhaseDeath.cs')
+                    flashes = [fx.colour_effect(name, ctx) for name in re.findall(r'EscapeColourEffectRequests\.Add\(ColourEffectId\.(\w+)\)', death)
+                               if name in fx.ROOM_COLOUR_EFFECTS]
+                    if not flashes:
+                        raise ValueError("Mother Brain's death starts no red flash of the room's own pictures.")
+                    for flash in flashes:
+                        flash.properties['StartsActive'] = 'false'
+                        flash.only_when = alive
+                    name, properties = GLOW_KINDS['red']
+                    red = enemies.Placed(fx.HEAT_GLOW, name, dict(properties), at=(0, 0), enemy=False, only_when=alive)
+                    things.extend([*flashes, red])
+                    links[id(red)] = {'GlowsWith': flashes}
+                    links[id(placed)].update({'ToldWhenLocked': [arena], 'ToldWhenEscapeBegins': [warning, *flashes]})
                     placed.properties['EscapeMusic'] = quoted('escape')
             chosen_on = conditional[version][0] if version < len(conditional) else ''
             played = sequences.Sequences(room, state, chosen_on, ctx, by_name, (room_scene(self.rooms['LandingSite']), 'AtZebesArrival'), things)
@@ -854,6 +934,9 @@ class Generator:
                     raise ValueError(f'{key}: its backdrop is moved by {len(moving)} animations, and a backdrop steps through one set of pictures.')
                 if moving:
                     backdrop.properties['MovingFile'] = quoted(moving[0])
+                # What lies behind a room the escape flashes red shines red in a flash, as its tiles do (#4283).
+                if any(kind == 'red' for (_, kind) in heat):
+                    backdrop.properties['GlowsRedAsShown'] = 'true'
             things.extend(played.placed)
             for teller, name, told_things in played.links:
                 links.setdefault(id(teller), {})[name] = told_things
@@ -879,6 +962,25 @@ class Generator:
                              for name, target in links.get(id(placed), {}).items()}
                     merged[mine] = (placed, set(), named)
                 merged[mine][1].add(version)
+
+        # The surface's rain comes and goes with the session's weather (#4331): it is present in every version but the
+        # escape's, always falls in the version in force before anything is recorded (the beginning), where the
+        # cartridge rains, and otherwise falls as the weather has it; with rain's look switched off it shows the
+        # cartridge's pictures in the versions the cartridge rains in.
+        expressions = [expression for expression, _ in conditional]
+        escape = {version for version, expression in enumerate(expressions) if is_escape(expression)}
+        beginning = len(expressions)
+        everywhere = set(range(len(versions)))
+        for placed, present_in, _ in merged.values():
+            if placed.scene != fx.RAIN:
+                continue
+            if beginning not in present_in:
+                raise ValueError(f'{key}: it rains, and not in the version in force before anything is recorded.')
+            always = scene.resource(CONDITION, {'Kind': '4', 'Parts': scene.listed(CONDITION, [])})
+            placed.properties['CartridgeWhen'] = self.present_when(scene, room, key, present_in) or always
+            placed.properties['AlwaysWhen'] = self.present_when(scene, room, key, {beginning}) or always
+            present_in.clear()
+            present_in.update(everywhere - escape)
 
         # A barrier remembered by one name is one barrier, whatever holds it shut in each version: where the versions
         # differ only in that, it is held shut by each version's condition while that version is in force.
@@ -970,6 +1072,11 @@ class Generator:
             listed = any(placement.enemy in self.boss_kinds for placement in self.populations[state.enemies])
             return {'HasBoss': 'true'} if listed else {}
 
+        def lit_of(expression: str) -> dict[str, str]:
+            # Inside the Wrecked Ship, once its power is back with Phantoon beaten, the room is lit: no dark over it
+            # (#4274).
+            return {'Lit': 'true'} if snake(room.area) == 'wrecked_ship' and 'BossDead' in expression else {}
+
         versions = []
         base_state = self.states[default]
         for expression, state_name in conditional:
@@ -981,6 +1088,7 @@ class Generator:
                 **music_of(state, self.nearby_music_set(key)),
                 **sight_of(state),
                 **boss_of(state),
+                **lit_of(expression),
             }
             patches = []
             if state.setup in sequences.ESCAPE_PATCHES:
@@ -1026,6 +1134,12 @@ class Generator:
         if statues:
             terrain['LitThrough'] = 'PackedStringArray(' + ', '.join(quoted(picture) for picture in statues) + ')'
         scene.node('Terrain', '.', terrain, script='res://engine/world/Terrain.cs')
+        for name, (column, row), (x, y, width, height) in SCREENS_CLOSED_TO_DISPLAY.get(room.name, []):
+            scene.node(name, '.', {'position': f'Vector2({column * 256}, {row * 256})'}, script='res://engine/world/ScreenClosedToDisplay.cs')
+            scene.node(f'{name}Reached', '.', {
+                'position': f'Vector2({x}, {y})', 'Size': f'Vector2i({width}, {height})', 'Target': f'NodePath("../{name}")',
+                'What': quoted('open'),
+            }, script='res://engine/world/Trigger.cs')
         for name, hides, reveals in HIDDEN_AREAS.get(room.name, []):
             scene.node(name, '.', {
                 'RememberedAs': quoted(f'{snake(room.name)}_{snake(name)}'),

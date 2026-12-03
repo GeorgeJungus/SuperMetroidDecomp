@@ -1,3 +1,4 @@
+using Engine.Content;
 using Godot;
 
 namespace Game.Effects;
@@ -242,9 +243,24 @@ public sealed class BlastInDepth
 
     /// <summary>
     /// The blast a picture begins, its colour and how long its pictures last, or null for a picture that begins none.
-    /// A missile's begins on its spark, a super missile's on its fireball, which a missile's shows only later.
+    /// A missile's begins on its spark, a super missile's on its fireball, which a missile's shows only later. A picture
+    /// with the pixels of one that begins a blast (<see cref="ContentLibrary.TwinsOf"/>: a boss's explosion cut from an
+    /// enemy's death, a statue's orb bursting as a dud shot flashes) begins that blast, wherever it comes from.
     /// </summary>
-    public static BlastInDepth? Begin(Node scene, string picture, Color colour)
+    public static BlastInDepth? Begin(Node scene, string picture, Color colour, ContentLibrary content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        foreach (string twin in content.TwinsOf(picture))
+        {
+            if (Begin(scene, twin, colour) is { } begun)
+                return begun;
+        }
+
+        return null;
+    }
+
+    /// <summary>The blast a picture of a blast's own begins, by its name; null for a picture that begins none.</summary>
+    private static BlastInDepth? Begin(Node scene, string picture, Color colour)
     {
         string name = Path.GetFileNameWithoutExtension(picture);
         (Kind Kind, float Updates)? begun =
@@ -253,6 +269,9 @@ public sealed class BlastInDepth
             // usual death), or a cluster flying apart (one Samus's touch kills).
             : picture.StartsWith("effects/enemy_death_small/", StringComparison.Ordinal) ? (Kind.Missile, 32)
             : picture.StartsWith("effects/small_explosion/", StringComparison.Ordinal) ? (Kind.Missile, 31)
+            // The explosions of dust and fire in the baby Metroid's scenes and Mother Brain's, and their cloud.
+            : picture.StartsWith("effects/dust_small_explosion/", StringComparison.Ordinal) ? (Kind.Missile, 31)
+            : picture.StartsWith("effects/dust_smoke/", StringComparison.Ordinal) ? (Kind.Puff, 32)
             : picture.StartsWith("effects/enemy_death_normal/", StringComparison.Ordinal) ? (Kind.SuperMissile, 31)
             : picture.StartsWith("effects/enemy_death_samus_contact/", StringComparison.Ordinal) ? (Kind.Cluster, 33)
             : name.StartsWith("beam_explosion_", StringComparison.Ordinal) ? (Kind.Energy, 18)
@@ -267,14 +286,23 @@ public sealed class BlastInDepth
         return begun is { } found ? new BlastInDepth(scene, found.Kind, colour, found.Updates / 60f) : null;
     }
 
-    /// <summary>Whether a picture is one of a blast's.</summary>
-    public static bool IsBlast(string picture) =>
+    /// <summary>Whether a picture is one of a blast's, or has the pixels of one, wherever it comes from.</summary>
+    public static bool IsBlast(string picture, ContentLibrary content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return content.TwinsOf(picture).Any(IsBlastPicture);
+    }
+
+    /// <summary>Whether a picture is one of a blast's own, by its name.</summary>
+    private static bool IsBlastPicture(string picture) =>
         (picture.StartsWith("samus/shots/", StringComparison.Ordinal) && picture.Contains("_explosion_", StringComparison.Ordinal))
         || picture.StartsWith("effects/dud_shot/", StringComparison.Ordinal)
         || picture.StartsWith("effects/enemy_death_small/", StringComparison.Ordinal)
         || picture.StartsWith("effects/enemy_death_normal/", StringComparison.Ordinal)
         || picture.StartsWith("effects/enemy_death_samus_contact/", StringComparison.Ordinal)
         || picture.StartsWith("effects/small_explosion/", StringComparison.Ordinal)
+        || picture.StartsWith("effects/dust_small_explosion/", StringComparison.Ordinal)
+        || picture.StartsWith("effects/dust_smoke/", StringComparison.Ordinal)
         || picture.StartsWith("effects/smoke/", StringComparison.Ordinal)
         || picture.StartsWith("enemies/eye_door_spit/burst/", StringComparison.Ordinal)
         || picture.StartsWith("enemies/eye_door_spit/shot/", StringComparison.Ordinal);
@@ -317,6 +345,24 @@ public sealed class BlastInDepth
 
     /// <summary>Takes it out of the scene.</summary>
     public void Free() => _root.QueueFree();
+
+    /// <summary>
+    /// One blast of every kind, made in <paramref name="scene"/> and shown far out of its camera's sight, to be drawn
+    /// once and freed: the first blast of a kind made its shaders and meshes ready on the update it burst, and a bomb's
+    /// first blast took three updates' time (the owner's, 2026-12-01: a bomb's blast lagged heavily).
+    /// </summary>
+    public static List<BlastInDepth> WarmUp(Node scene)
+    {
+        var made = new List<BlastInDepth>();
+        foreach (Kind kind in Enum.GetValues<Kind>())
+        {
+            var blast = new BlastInDepth(scene, kind, Colors.White, 1f);
+
+            made.Add(blast);
+        }
+
+        return made;
+    }
 
     /// <summary>The orb swells fast, flashes, crackles, then thins to a shell that dims away.</summary>
     private void ShowEnergy(float life)

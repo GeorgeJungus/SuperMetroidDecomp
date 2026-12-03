@@ -24,11 +24,37 @@ public sealed class ContentLibrary
     /// <summary>The assets tree's folder, as an absolute path.</summary>
     private readonly string _root;
 
-    /// <summary>The textures loaded so far, by path. A library and those made from it for a set of graphics share them.</summary>
-    private readonly Dictionary<string, Texture2D> _textures;
+    /// <summary>
+    /// The textures loaded and kept, by path, each with the stretch of play it was last asked for in. A library and those
+    /// made from it for a set of graphics share them.
+    /// </summary>
+    private readonly LoadedPictures _textures;
+
+    /// <summary>The textures a library keeps, and the stretch of play now under way (<see cref="LetGoOfUnusedPictures"/>).</summary>
+    private sealed class LoadedPictures
+    {
+        public Dictionary<string, (Texture2D Texture, int Stretch)> ByPath { get; } = new(StringComparer.Ordinal);
+
+        public int Stretch { get; set; }
+    }
 
     /// <summary>The scenes loaded so far, by path. A library and those made from it for a set of graphics share them.</summary>
     private readonly Dictionary<string, PackedScene> _scenes;
+
+    /// <summary>Each picture with twins, and its twins and itself, read once. A library and those made from it share them.</summary>
+    private readonly Lazy<Dictionary<string, string[]>> _twins;
+
+    /// <summary>
+    /// Each map of regions shared with another picture's, by the path beside its picture, and the path it lies at, read
+    /// once. A library and those made from it share them.
+    /// </summary>
+    private readonly Lazy<Dictionary<string, string>> _sharedRegionMaps;
+
+    /// <summary>The data file listing the maps of regions shared between pictures.</summary>
+    private const string SharedRegionMapsFile = "pictures/region_maps.json";
+
+    /// <summary>The data file listing the pictures written with the same pixels under different names.</summary>
+    private const string TwinsFile = "pictures/twins.json";
 
     /// <summary>What a picture's path has put for <see cref="GraphicsPlaceholder"/>; empty for a library that puts nothing.</summary>
     private readonly string _graphics = "";
@@ -45,8 +71,10 @@ public sealed class ContentLibrary
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootFolder);
         _root = Path.GetFullPath(rootFolder);
-        _textures = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
+        _textures = new LoadedPictures();
         _scenes = new Dictionary<string, PackedScene>(StringComparer.Ordinal);
+        _twins = new Lazy<Dictionary<string, string[]>>(ReadTwins);
+        _sharedRegionMaps = new Lazy<Dictionary<string, string>>(ReadSharedRegionMaps);
     }
 
     private ContentLibrary(ContentLibrary whole, string graphics)
@@ -54,7 +82,52 @@ public sealed class ContentLibrary
         _root = whole._root;
         _textures = whole._textures;
         _scenes = whole._scenes;
+        _twins = whole._twins;
+        _sharedRegionMaps = whole._sharedRegionMaps;
         _graphics = graphics;
+    }
+
+    /// <summary>Reads the maps of regions shared between pictures.</summary>
+    private Dictionary<string, string> ReadSharedRegionMaps()
+    {
+        var shared = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string beside, DataNode lies) in ReadData(SharedRegionMapsFile).Get("maps").Entries())
+            shared[beside] = lies.AsText();
+        return shared;
+    }
+
+    /// <summary>
+    /// The path of the map of regions of the picture at <paramref name="path"/>: beside it, or another picture's that it
+    /// shares (a boss's pose in each of its states of colour shares one). A picture with no map has none at either.
+    /// </summary>
+    private string RegionMapOf(string path)
+    {
+        string beside = Path.ChangeExtension(path, null) + RegionMapEnding;
+        return _sharedRegionMaps.Value.GetValueOrDefault(beside, beside);
+    }
+
+    /// <summary>
+    /// The pictures with the same pixels as the picture at <paramref name="picture"/>, itself among them: itself alone for
+    /// a picture with no twin. Whatever is drawn in place of a picture can be drawn in place of its twins.
+    /// </summary>
+    public IReadOnlyList<string> TwinsOf(string picture)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(picture);
+        return _twins.Value.TryGetValue(picture, out string[]? twins) ? twins : [picture];
+    }
+
+    /// <summary>Reads the pictures' twins: each picture of a group, by its path, to the whole group.</summary>
+    private Dictionary<string, string[]> ReadTwins()
+    {
+        var twins = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (DataNode group in ReadData(TwinsFile).List("groups"))
+        {
+            string[] paths = [.. group.Items().Select(path => path.AsText())];
+            foreach (string path in paths)
+                twins[path] = paths;
+        }
+
+        return twins;
     }
 
     /// <summary>
@@ -111,7 +184,8 @@ public sealed class ContentLibrary
     }
 
     /// <summary>
-    /// The picture at <paramref name="path"/>, as a texture. A picture is loaded once and shared. A picture with a map
+    /// The picture at <paramref name="path"/>, as a texture. A picture is loaded once and shared while it is kept
+    /// (<see cref="LetGoOfUnusedPictures"/>). A picture with a map
     /// of regions beside it (the same name ending <see cref="RegionMapEnding"/>: greys, each pixel as far from white
     /// as the number of the region the picture's pixel there lies in) is a texture drawn with that map as its
     /// specular texture, which whatever changes its colours region by region reads (<see cref="Ui.Recolouring"/>).
@@ -119,25 +193,75 @@ public sealed class ContentLibrary
     public Texture2D LoadTexture(string path)
     {
         path = ForSet(path);
-        if (_textures.TryGetValue(path, out Texture2D? loaded))
-            return loaded;
-        Image image = ReadImage(path);
-        string regions = Path.ChangeExtension(path, null) + RegionMapEnding;
-        bool hasRegions = !path.EndsWith(RegionMapEnding, StringComparison.Ordinal) && Has(regions);
+        if (_textures.ByPath.TryGetValue(path, out (Texture2D Texture, int) loaded))
+        {
+            _textures.ByPath[path] = (loaded.Texture, _textures.Stretch);
+            return loaded.Texture;
+        }
 
-        // Every picture carries a map of how its surface faces, worked out from its own shape and shading, so that a
-        // light falling on it picks out its edges and bevels (the experiment of #3999). The specular texture stays the
-        // map of regions, read by whatever changes a picture's colours region by region; it gives no shine.
+        PictureSurfaces read = ReadSurfaces(path);
+
+        // The specular texture is the map of regions, read by whatever changes a picture's colours region by region; it
+        // gives no shine.
         Texture2D texture = new CanvasTexture
         {
-            DiffuseTexture = ImageTexture.CreateFromImage(image),
-            NormalTexture = ImageTexture.CreateFromImage(SurfaceOf(image)),
-            SpecularTexture = hasRegions ? ImageTexture.CreateFromImage(ReadImage(regions)) : null,
+            DiffuseTexture = ImageTexture.CreateFromImage(read.Picture),
+            NormalTexture = ImageTexture.CreateFromImage(read.Surface),
+            SpecularTexture = read.Regions is { } regions ? ImageTexture.CreateFromImage(regions) : null,
             SpecularColor = Colors.Black,
         };
-        _textures[path] = texture;
+        _textures.ByPath[path] = (texture, _textures.Stretch);
         return texture;
     }
+
+    /// <summary>
+    /// The picture at <paramref name="path"/> alone, its own colours and clearness, as a shader samples a picture it is
+    /// given: the texture <see cref="LoadTexture"/> draws with, without the surface and regions drawn beside it.
+    /// </summary>
+    public Texture2D LoadPicture(string path) =>
+        ((CanvasTexture)LoadTexture(path)).DiffuseTexture ?? throw new InvalidOperationException($"The picture \"{path}\" has no colours.");
+
+    /// <summary>
+    /// Ends a stretch of play (a room's) and begins the next, letting go of each picture kept that nothing draws now
+    /// and that was not asked for in the stretch ending: one asked for again is loaded again. Kept for ever, every
+    /// picture of a long session stays on the graphics card, until a device runs out of room for them (#4103).
+    /// </summary>
+    public void LetGoOfUnusedPictures()
+    {
+        // The library's own hold on a texture is its one reference; a texture drawn by anything has more.
+        foreach ((string path, (Texture2D texture, int stretch)) in _textures.ByPath.ToArray())
+        {
+            if (stretch < _textures.Stretch && texture.GetReferenceCount() <= 1)
+                _textures.ByPath.Remove(path);
+        }
+
+        _textures.Stretch++;
+    }
+
+    /// <summary>
+    /// A picture as images, read each time it is asked for, whoever asks keeping them: the picture, the map of how its
+    /// surface faces, and its map of regions where it has one beside it, as <see cref="LoadTexture"/> makes a texture of
+    /// them. For whatever packs many pictures into one texture (<see cref="World.TileAtlas"/>).
+    /// </summary>
+    public PictureSurfaces ReadSurfaces(string path)
+    {
+        path = ForSet(path);
+        Image image = ReadImage(path);
+        string regions = RegionMapOf(path);
+        bool hasRegions = !path.EndsWith(RegionMapEnding, StringComparison.Ordinal) && Has(regions);
+
+        // A map of regions is written in greys, one value a pixel; it is read as every picture is, four bytes a pixel, its
+        // grey in each colour.
+        Image? regionImage = hasRegions ? ReadImage(regions) : null;
+        regionImage?.Convert(Image.Format.Rgba8);
+
+        // Every picture carries a map of how its surface faces, worked out from its own shape and shading, so that a
+        // light falling on it picks out its edges and bevels (the experiment of #3999).
+        return new PictureSurfaces(image, SurfaceOf(image), regionImage);
+    }
+
+    /// <summary>A picture as images: the picture, the map of how its surface faces, and its map of regions or none.</summary>
+    public sealed record PictureSurfaces(Image Picture, Image Surface, Image? Regions);
 
     /// <summary>
     /// The picture at <paramref name="path"/>, read as a plain image with nothing beside it, four bytes a pixel: for a
@@ -157,8 +281,6 @@ public sealed class ContentLibrary
     /// </summary>
     public const string FrontEnding = ".front.png";
 
-    private readonly Dictionary<string, Texture2D?> _fronts = new(StringComparer.Ordinal);
-
     /// <summary>
     /// The name of a picture's emission map, the map most glows go by (<see cref="LoadMapOf"/>): the picture's own pixels
     /// where it gives off light of its own, clear elsewhere (a door cap's surface in its colour, not the metal band
@@ -166,7 +288,8 @@ public sealed class ContentLibrary
     /// </summary>
     public const string EmissionMap = "emission";
 
-    private readonly Dictionary<(string Path, string Map), Texture2D?> _maps = [];
+    /// <summary>Each picture's map by each name, by the path it lies at; null for a picture with none.</summary>
+    private readonly Dictionary<(string Path, string Map), string?> _maps = [];
 
     /// <summary>
     /// The map named <paramref name="map"/> of the picture at <paramref name="path"/>, as a texture, or null for a
@@ -177,11 +300,14 @@ public sealed class ContentLibrary
     public Texture2D? LoadMapOf(string path, string map)
     {
         path = ForSet(path);
-        if (_maps.TryGetValue((path, map), out Texture2D? known))
-            return known;
-        string ending = $".{map}.png";
-        string beside = Path.ChangeExtension(path, null) + ending;
-        return _maps[(path, map)] = !path.EndsWith(ending, StringComparison.Ordinal) && Has(beside) ? LoadTexture(beside) : null;
+        if (!_maps.TryGetValue((path, map), out string? found))
+        {
+            string ending = $".{map}.png";
+            string beside = Path.ChangeExtension(path, null) + ending;
+            _maps[(path, map)] = found = !path.EndsWith(ending, StringComparison.Ordinal) && Has(beside) ? beside : null;
+        }
+
+        return found is null ? null : LoadTexture(found);
     }
 
     /// <summary>
@@ -191,11 +317,22 @@ public sealed class ContentLibrary
     /// </summary>
     public Texture2D? LoadFrontOf(string path)
     {
+        return FrontOf(path) is { } front ? LoadTexture(front) : null;
+    }
+
+    private readonly Dictionary<string, string?> _frontPaths = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The path of the part of the picture at <paramref name="path"/> that lies in front of the things standing in a
+    /// room (<see cref="LoadFrontOf"/>), or null for a picture with none. Looked for once.
+    /// </summary>
+    public string? FrontOf(string path)
+    {
         path = ForSet(path);
-        if (_fronts.TryGetValue(path, out Texture2D? known))
+        if (_frontPaths.TryGetValue(path, out string? known))
             return known;
         string front = Path.ChangeExtension(path, null) + FrontEnding;
-        return _fronts[path] = !path.EndsWith(FrontEnding, StringComparison.Ordinal) && Has(front) ? LoadTexture(front) : null;
+        return _frontPaths[path] = !path.EndsWith(FrontEnding, StringComparison.Ordinal) && Has(front) ? front : null;
     }
 
     /// <summary>The picture file at <paramref name="path"/>, read as an image.</summary>

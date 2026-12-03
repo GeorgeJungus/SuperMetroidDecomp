@@ -25,7 +25,21 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
     private Ui.Recolouring? _recolouring;
 
     /// <inheritdoc/>
-    public void Recolour(string source, IReadOnlyList<Shared.ColourSwap> swaps) => (_recolouring ??= new Ui.Recolouring(this)).Recolour(source, swaps);
+    public virtual void Recolour(string source, IReadOnlyList<Shared.ColourSwap> swaps)
+    {
+        (_recolouring ??= new Ui.Recolouring(this)).Recolour(source, swaps);
+        _redGlow?.Show(source, swaps);
+    }
+
+    /// <summary>
+    /// Whether it glows red as its colour effects show it (<see cref="Ui.RedAsShown"/>): what lies behind the escape's
+    /// rooms flashing red, which shines red in a flash through the world's dark (#4283).
+    /// </summary>
+    [Export]
+    public bool GlowsRedAsShown { get; set; }
+
+    /// <summary>What draws its picture again glowing red as shown, made as it is set up when it glows so.</summary>
+    private BackdropRedGlow? _redGlow;
 
     /// <summary>The picture it shows as its room's content names it, with the room's set of graphics put in; empty before it is set up or with no picture.</summary>
     private string _pictureNamed = "";
@@ -54,6 +68,28 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
     private int _movingUpdates = 1;
     private long _updates;
 
+    /// <summary>
+    /// Whether it shines through the world's dark (the experiment of #3999), as what gives off light does: the open
+    /// sky over the escape, flashing red, the light of the scene. Otherwise it is darkened as everything is.
+    /// </summary>
+    [Export]
+    public bool Shines { get; set; }
+
+    /// <inheritdoc/>
+    public override void _Process(double delta)
+    {
+        if (!Shines || Godot.Engine.IsEditorHint())
+            return;
+        for (Node? node = GetParent(); node is not null; node = node.GetParent())
+        {
+            if (node is Room room)
+            {
+                SelfModulate = room.Session.Light.Shining;
+                return;
+            }
+        }
+    }
+
     /// <summary>Whether the picture repeats to fill the room.</summary>
     [Export]
     public bool Repeats { get; set; } = true;
@@ -77,6 +113,11 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
 
     /// <summary>What draws that part, made the first time a picture has one.</summary>
     private BackdropFront? _front;
+
+    /// <summary>The emission map of each picture it steps through (of its one picture), null where one has none; and what draws the one shown, made the first time any has one.</summary>
+    private Texture2D?[] _maps = [];
+    private Texture2D? _map;
+    private BackdropGlow? _glow;
 
     /// <summary>The size of the room the layer fills, in pixels.</summary>
     private Vector2I _roomSize;
@@ -111,14 +152,29 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
         _textureInFront = Picture.Length > 0 ? content.LoadFrontOf(Picture) : null;
         _pictureNamed = Picture.Length > 0 ? content.Named(Picture) : "";
         (_moving, _updates) = ([], 0);
+        _maps = Picture.Length > 0 ? [content.LoadMapOf(Picture, ContentLibrary.EmissionMap)] : [];
         if (MovingFile.Length > 0)
         {
             DataNode moving = content.ReadData(MovingFile);
             _moving = [.. moving.List("pictures").Select(picture => content.LoadTexture(picture.AsText()))];
+            _maps = [.. moving.List("pictures").Select(picture => content.LoadMapOf(picture.AsText(), ContentLibrary.EmissionMap))];
             _movingUpdates = moving.Int("updates");
             if (_moving.Length == 0 || _movingUpdates < 1)
                 throw moving.Problem("lists no pictures, or shows each for no time");
             _texture = _moving[0];
+        }
+
+        _map = _maps.Length > 0 ? _maps[0] : null;
+        if (_maps.Any(map => map is not null) && _glow is null)
+        {
+            _glow = new BackdropGlow { Name = "Glow", Of = this, ShowBehindParent = false };
+            AddChild(_glow, forceReadableName: false, InternalMode.Back);
+        }
+
+        if (GlowsRedAsShown && _redGlow is null)
+        {
+            _redGlow = new BackdropRedGlow { Name = "RedGlow", Of = this, ShowBehindParent = false };
+            AddChild(_redGlow, forceReadableName: false, InternalMode.Back);
         }
 
         if (_textureInFront is not null && _front is null)
@@ -132,6 +188,8 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
 
         QueueRedraw();
         _front?.QueueRedraw();
+        _glow?.QueueRedraw();
+        _redGlow?.QueueRedraw();
     }
 
     /// <summary>
@@ -152,11 +210,14 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
         if (_moving.Length == 0)
             return;
         _updates++;
-        Texture2D shown = _moving[(int)(_updates / _movingUpdates % _moving.Length)];
+        int at = (int)(_updates / _movingUpdates % _moving.Length);
+        Texture2D shown = _moving[at];
         if (ReferenceEquals(shown, _texture))
             return;
-        _texture = shown;
+        (_texture, _map) = (shown, _maps[at]);
         QueueRedraw();
+        _glow?.QueueRedraw();
+        _redGlow?.QueueRedraw();
     }
 
     /// <summary>
@@ -173,13 +234,36 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
         (Position, _roomArea) = (position, area);
         QueueRedraw();
         _front?.QueueRedraw();
+        _glow?.QueueRedraw();
+        _redGlow?.QueueRedraw();
     }
 
     /// <inheritdoc/>
     public override void _Draw()
     {
         if (_texture is not null)
-            Lay(this, _texture);
+            DrawPicture(this, _texture);
+    }
+
+    /// <summary>
+    /// Draws <paramref name="texture"/>, the picture shown now, on <paramref name="on"/> as the layer shows it: laid
+    /// where it lies. A kind of backdrop that shows its picture another way draws it so here, for itself and for what
+    /// draws it again over it.
+    /// </summary>
+    protected virtual void DrawPicture(CanvasItem on, Texture2D texture) => Lay(on, texture);
+
+    /// <summary>Draws the picture again where it is shown now, and what draws it again over it.</summary>
+    protected void RedrawPicture()
+    {
+        QueueRedraw();
+        _redGlow?.QueueRedraw();
+    }
+
+    /// <summary>Draws, on <paramref name="glow"/>, the picture shown now as the layer shows it, to glow red as shown.</summary>
+    internal void DrawRedGlow(CanvasItem glow)
+    {
+        if (_texture is not null)
+            DrawPicture(glow, _texture);
     }
 
     /// <summary>Draws, on <paramref name="front"/>, the part of the picture that lies in front of the room's things, laid as the picture is.</summary>
@@ -187,6 +271,13 @@ public partial class Backdrop : Node2D, IPlaced, Ui.IRecoloured
     {
         if (_textureInFront is not null)
             Lay(front, _textureInFront);
+    }
+
+    /// <summary>Draws, on <paramref name="glow"/>, the emission map of the picture shown now, laid as the picture is.</summary>
+    internal void DrawGlow(CanvasItem glow)
+    {
+        if (_map is not null)
+            Lay(glow, _map);
     }
 
     /// <summary>Where, in the layer's own pixels, a picture laid once has its top-left corner.</summary>

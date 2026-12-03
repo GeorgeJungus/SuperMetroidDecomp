@@ -21,8 +21,6 @@ namespace Game.Effects;
 /// </summary>
 public partial class HeatGlow : Node2D, IPlaced, IRecoloured
 {
-    /// <summary>How strongly its light falls on what is about it.</summary>
-    private const float Strength = 2.2f;
 
     /// <summary>How strongly a glowing pixel shines on itself, added over the tile it is.</summary>
     private const float Glow = 0.55f;
@@ -30,6 +28,26 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
     /// <summary>The room's heat colour effects, whose colours glow.</summary>
     [Export]
     public Godot.Collections.Array<NodePath> GlowsWith { get; set; } = [];
+
+    /// <summary>Whether its light falls on what is about it; otherwise it shines on itself alone (Mother Brain's room's red lights).</summary>
+    [Export]
+    public bool Throws { get; set; } = true;
+
+    /// <summary>
+    /// How strongly its light falls on what is about it. A few small lights (Tourian's throbbing red lights, #4337) throw
+    /// theirs stronger than glowing rock, as their light, softened, is spread from so few pixels.
+    /// </summary>
+    [Export]
+    public float ThrowStrength { get; set; } = 2.2f;
+
+    /// <summary>
+    /// Whether it glows red as its effects show it (<see cref="RedAsShown"/>): the escape's red flashes, which turn the
+    /// room's greys red, so that the room shines red in a flash and not between (#4284). Otherwise it glows in its
+    /// pictures' own colours, as brightly as its effects show them.
+    /// </summary>
+    [Export]
+    public bool GlowsRedAsShown { get; set; }
+
 
     /// <inheritdoc/>
     [Export]
@@ -40,6 +58,9 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
 
     /// <summary>The name of each effect it glows with, by the name the effect shows its colours under.</summary>
     private readonly Dictionary<string, string> _effectOf = [];
+
+    /// <summary>Each effect it glows with, by the name it shows its colours under.</summary>
+    private readonly Dictionary<string, ColourEffect> _effects = [];
 
     /// <summary>Each effect's glow, by the name it shows its colours under.</summary>
     private readonly Dictionary<string, Glowing> _glows = [];
@@ -93,6 +114,7 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
             {
                 ColourEffect effect = GetNode<ColourEffect>(path);
                 _effectOf[effect.Name] = effect.EffectName;
+                _effects[effect.Name] = effect;
                 effect.ShowOn(this);
             }
 
@@ -100,12 +122,14 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
             _shownOn = true;
         }
 
+        // With glows switched off, nothing of it shows, its light with it.
+        Visible = room.Session.Light.Shows(Look.Glow);
+
         // Drawn unshaded, the world's dark does not reach it.
         foreach (Glowing glow in _glows.Values)
         {
             glow.Shine.SelfModulate = glow.FrontShine.SelfModulate = new Color(Glow * glow.Brightness, Glow * glow.Brightness, Glow * glow.Brightness);
-            glow.Light.Energy = Strength * glow.Brightness;
-            glow.Bake.Step();
+            glow.Throw(ThrowStrength * glow.Brightness);
         }
     }
 
@@ -116,8 +140,10 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
         if (_room is not { } room)
             throw new InvalidOperationException($"The heat glow \"{Name}\" is shown colours before it is in a room.");
 
-        // Its colours taken back, the effect's glow goes out.
-        if (swaps.Count == 0)
+        // Its colours taken back as the effect ends, the effect's glow goes out. A step of a running effect that changes
+        // no colour shows them as pictured, at their brightest: Mother Brain's room's red orbs at the top of their pulse,
+        // which went dark there.
+        if (swaps.Count == 0 && !(_effects.TryGetValue(source, out ColourEffect? running) && running.IsActive))
         {
             if (_glows.Remove(source, out Glowing? gone))
                 gone.Free();
@@ -149,7 +175,16 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
             glow.Changed();
         }
 
-        glow.Brightness = BrightnessOf(swaps);
+        if (GlowsRedAsShown)
+        {
+            // Its pixels show as red as the effect shows them, at full strength.
+            glow.ShowColours(swaps);
+            glow.Brightness = 1;
+        }
+        else
+        {
+            glow.Brightness = swaps.Count == 0 ? 1 : BrightnessOf(swaps);
+        }
     }
 
     /// <inheritdoc/>
@@ -209,26 +244,65 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
                 Name = $"{name}FrontShine", Texture = _frontShown, Centered = false, UseParentMaterial = true,
                 ZIndex = RoomDepth.TilesInFront, ZAsRelative = false,
             };
-            Bake = new Baked(of, name, _behindShown, _frontShown);
-            Light = new PointLight2D
+            if (of.GlowsRedAsShown)
             {
-                Name = $"{name}Light", Texture = Bake.Light, Position = new Vector2(behind.GetWidth(), behind.GetHeight()) / 2, Height = 30,
+                _look = RedAsShown.Made();
+                (Shine.UseParentMaterial, FrontShine.UseParentMaterial) = (false, false);
+                Shine.Material = FrontShine.Material = _look;
+            }
+
+            of.AddChild(Shine);
+            of.AddChild(FrontShine);
+
+            // A glow that throws no light has none, nor anything softening one.
+            if (!of.Throws)
+                return;
+            var bake = new Baked(of, name, _behindShown, _frontShown);
+            var light = new PointLight2D
+            {
+                Name = $"{name}Light", Position = new Vector2(behind.GetWidth(), behind.GetHeight()) / 2, Height = 30,
                 // The light is the glowing rock's own, spread from it: no rock stands between the two.
                 ShadowEnabled = false,
             };
-            AirLight.ShowIn(Light);
-            of.AddChild(Shine);
-            of.AddChild(FrontShine);
-            of.AddChild(Light);
+            AirLight.ShowIn(light);
+            of.AddChild(light);
+            // Its picture is the softening's viewport's, given once the light is in the scene: a light given a viewport's
+            // picture outside the scene cannot name the path it reads it by.
+            light.Texture = bake.Light;
+            _thrown = (light, bake);
+        }
+
+        /// <summary>The light it throws and what softens it; none for a glow that throws no light.</summary>
+        private readonly (PointLight2D Light, Baked Bake)? _thrown;
+
+        /// <summary>Throws its light, if it throws one, as strongly as <paramref name="energy"/>, softened as it is now.</summary>
+        public void Throw(float energy)
+        {
+            if (_thrown is not { } thrown)
+                return;
+            thrown.Light.Energy = energy;
+            if (!thrown.Bake.Step())
+                return;
+            // A light keeps a copy of its picture, made as it is handed one: a viewport drawing into the picture after
+            // does not renew it. Handed the finished softening again, the light copies it as it is drawn now.
+            thrown.Light.Texture = null;
+            thrown.Light.Texture = thrown.Bake.Light;
+        }
+
+        /// <summary>How a glow that shines red as shown is drawn; null for one in its pictures' own colours.</summary>
+        private readonly ShaderMaterial? _look;
+
+        /// <summary>Shows the colours its effect shows now on a glow that shines red as shown.</summary>
+        public void ShowColours(IReadOnlyList<ColourSwap> swaps)
+        {
+            if (_look is null)
+                throw new InvalidOperationException("A glow in its pictures' own colours is shown no colours.");
+            RedAsShown.Show(_look, swaps);
         }
 
         public Sprite2D Shine { get; }
 
         public Sprite2D FrontShine { get; }
-
-        public PointLight2D Light { get; }
-
-        public Baked Bake { get; }
 
         public float Brightness { get; set; }
 
@@ -273,14 +347,16 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
         {
             _behindShown.Update(_behindNow);
             _frontShown.Update(_frontNow);
-            Bake.Again();
+            _thrown?.Bake.Again();
         }
 
         /// <summary>Lets go of the softened light's picture, before what draws it is freed.</summary>
         public void LetGo()
         {
-            Light.Texture = null;
-            Bake.LetGo();
+            if (_thrown is not { } thrown)
+                return;
+            thrown.Light.Texture = null;
+            thrown.Bake.LetGo();
         }
 
         public void Free()
@@ -288,8 +364,8 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
             LetGo();
             Shine.QueueFree();
             FrontShine.QueueFree();
-            Light.QueueFree();
-            Bake.Free();
+            _thrown?.Light.QueueFree();
+            _thrown?.Bake.Free();
         }
     }
 
@@ -350,18 +426,24 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
         /// <summary>The softened light.</summary>
         public Texture2D Light => _down.GetTexture();
 
-        /// <summary>Has the light softened again: across on the next update, down on that and the one after, so the second pass reads the first's.</summary>
-        public void Again() => _toDraw = 2;
+        /// <summary>
+        /// Has the light softened again: across on the next update, down on that and the one after, so the second pass
+        /// reads the first's, and finished on the update after those.
+        /// </summary>
+        public void Again() => _toDraw = 3;
 
-        /// <summary>Draws what is still to be drawn of a softening, an update at a time.</summary>
-        public void Step()
+        /// <summary>Draws what is still to be drawn of a softening, an update at a time; returns whether the softening was finished on the last update.</summary>
+        public bool Step()
         {
             if (_toDraw <= 0)
-                return;
+                return false;
+            _toDraw--;
+            if (_toDraw == 0)
+                return true;
             if (_toDraw == 2)
                 _across.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             _down.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-            _toDraw--;
+            return false;
         }
 
         /// <summary>Has the second pass let go of the first's picture, before the first is freed.</summary>
