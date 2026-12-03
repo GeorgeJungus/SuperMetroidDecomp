@@ -22,18 +22,55 @@ namespace Game.Effects;
 /// </summary>
 public static class ShotModel
 {
-    /// <summary>How much larger than the picture the smoothed colours are made.</summary>
-    private const int Smoothing = 8;
+    /// <summary>
+    /// Its looks' uniforms, each named once: a name given as text is made a new name each time it is set, an
+    /// object the collector must finalize.
+    /// </summary>
+    private static readonly StringName AxisUniform = "axis";
+    private static readonly StringName ColoursUniform = "colours";
+    private static readonly StringName CoreUniform = "core";
+    private static readonly StringName EnergyUniform = "energy";
+    private static readonly StringName InnerUniform = "inner";
+    private static readonly StringName OriginUniform = "origin";
+    private static readonly StringName PeriodUniform = "period";
+    private static readonly StringName RimUniform = "rim";
+    private static readonly StringName RoughUniform = "rough";
+    private static readonly StringName ShellUniform = "shell";
+    private static readonly StringName SideUniform = "side";
+    private static readonly StringName SizeUniform = "size";
+    private static readonly StringName WidthUniform = "width";
 
     private const string Code = """
         shader_type spatial;
         render_mode unshaded, cull_disabled;
-        uniform sampler2D colours : source_color, filter_linear, repeat_disable;
+        uniform sampler2D colours : source_color, filter_nearest, repeat_disable;
         uniform vec2 size;
         uniform float rough = 1.0;
         varying vec2 at;
         varying vec3 place;
         """ + EffectNoise.Code + """
+        // A cubic's weight at a distance, Catmull-Rom's (as Godot's own cubic enlarging of a picture weighs pixels).
+        float cubic(float x) {
+            x = abs(x);
+            return x <= 1.0 ? (1.5 * x - 2.5) * x * x + 1.0 : (x < 2.0 ? ((-0.5 * x + 2.5) * x - 4.0) * x + 2.0 : 0.0);
+        }
+        // The picture's colours enlarged smoothly: a cubic through the sixteen pixels about the point, the edge pixels
+        // standing for what lies past the edge.
+        vec3 smoothed(vec2 uv) {
+            ivec2 cells = textureSize(colours, 0);
+            vec2 p = uv * vec2(cells) - 0.5;
+            vec2 corner = floor(p);
+            vec2 f = p - corner;
+            vec3 sum = vec3(0.0);
+            for (int n = -1; n <= 2; n++) {
+                float down = cubic(f.y - float(n));
+                for (int m = -1; m <= 2; m++) {
+                    ivec2 cell = clamp(ivec2(corner) + ivec2(m, n), ivec2(0), cells - 1);
+                    sum += texelFetch(colours, cell, 0).rgb * down * cubic(f.x - float(m));
+                }
+            }
+            return clamp(sum, 0.0, 1.0);
+        }
         void vertex() {
             // The picture's own place under this point, the form being built in the picture's pixels with up as up.
             at = vec2(VERTEX.x / size.x + 0.5, 0.5 - VERTEX.y / size.y);
@@ -44,7 +81,7 @@ public static class ShotModel
         void fragment() {
             // Its colours stir a little with the noise, and its edge is a little ragged: frayed where the noise is low.
             float n = churn(place * 0.8, 3.1);
-            vec3 colour = texture(colours, at).rgb * (1.0 - 0.3 * rough + 0.75 * rough * (n + 0.5));
+            vec3 colour = smoothed(at) * (1.0 - 0.3 * rough + 0.75 * rough * (n + 0.5));
             vec3 seenFrom = FRONT_FACING ? NORMAL : -NORMAL;
             if (clamp(dot(seenFrom, VIEW), 0.0, 1.0) < (0.39 + n * 0.84) * rough) {
                 discard;
@@ -121,15 +158,16 @@ public static class ShotModel
     /// <summary>The picture modelled.</summary>
     public static Form Build(Image picture)
     {
+        var pixels = new Pixels(picture);
         var look = new ShaderMaterial { Shader = Look };
-        look.SetShaderParameter("colours", ImageTexture.CreateFromImage(Smoothed(picture)));
-        look.SetShaderParameter("size", new Vector2(picture.GetWidth(), picture.GetHeight()));
+        look.SetShaderParameter(ColoursUniform, ImageTexture.CreateFromImage(Smoothed(pixels)));
+        look.SetShaderParameter(SizeUniform, new Vector2(picture.GetWidth(), picture.GetHeight()));
         var calmer = (ShaderMaterial)look.Duplicate();
-        calmer.SetShaderParameter("rough", Calmer);
+        calmer.SetShaderParameter(RoughUniform, Calmer);
         var looks = new Looks(look, calmer);
         var mesh = new ArrayMesh();
         var jets = new List<Jet>();
-        foreach (List<Vector2I> piece in PiecesOf(picture))
+        foreach (List<Vector2I> piece in PiecesOf(pixels))
             Model(mesh, jets, picture, piece, looks);
         return new Form(mesh, jets);
     }
@@ -199,33 +237,75 @@ public static class ShotModel
         };
     }
 
-    private static bool Opaque(Image picture, int x, int y) =>
-        x >= 0 && y >= 0 && x < picture.GetWidth() && y < picture.GetHeight() && picture.GetPixel(x, y).A >= 0.5f;
+    /// <summary>
+    /// A picture's pixels, read once (four bytes a pixel), each as Godot reads a pixel's colour, and which of them are
+    /// opaque: the picture is read here, not a pixel at a time across to Godot.
+    /// </summary>
+    private sealed class Pixels
+    {
+        public int Width { get; }
+
+        public int Height { get; }
+
+        private readonly Color[] _colours;
+        private readonly bool[] _opaque;
+
+        public Pixels(Image picture)
+        {
+            if (picture.IsCompressed() || picture.GetFormat() != Image.Format.Rgba8)
+                throw new ArgumentException($"A shot is modelled from a picture of four bytes a pixel, not {picture.GetFormat()}.", nameof(picture));
+            (Width, Height) = (picture.GetWidth(), picture.GetHeight());
+            byte[] data = picture.GetData();
+            _colours = new Color[Width * Height];
+            _opaque = new bool[Width * Height];
+            for (int i = 0; i < _colours.Length; i++)
+            {
+                _colours[i] = new Color(Level(data[i * 4]), Level(data[i * 4 + 1]), Level(data[i * 4 + 2]), Level(data[i * 4 + 3]));
+                _opaque[i] = _colours[i].A >= 0.5f;
+            }
+        }
+
+        /// <summary>A byte's level, as Godot's own reading of a pixel works it.</summary>
+        private static float Level(byte value) => (float)(value / 255.0);
+
+        public Color this[int x, int y] => _colours[y * Width + x];
+
+        public bool Opaque(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height && _opaque[y * Width + x];
+    }
 
     /// <summary>
     /// The picture's colours spread into its empty pixels (each empty pixel taking its filled neighbours' mean, ring by
-    /// ring outward), so nothing at a form's edge is mixed with the empty black, then enlarged smoothly.
+    /// ring outward), so nothing at a form's edge is mixed with the empty black. The look enlarges it smoothly as it
+    /// draws: enlarging it eight times over here held the frame 16 to 30 ms for each new picture (#4326).
     /// </summary>
-    private static Image Smoothed(Image picture)
+    private static Image Smoothed(Pixels picture)
     {
-        int width = picture.GetWidth(), height = picture.GetHeight();
-        var colours = new Color?[width, height];
+        int width = picture.Width, height = picture.Height;
+        var colours = new Color[width * height];
+        var known = new bool[width * height];
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
-                colours[x, y] = Opaque(picture, x, y) ? picture.GetPixel(x, y) with { A = 1 } : null;
+            {
+                if (picture.Opaque(x, y))
+                    (colours[y * width + x], known[y * width + x]) = (picture[x, y] with { A = 1 }, true);
+            }
         }
 
+        // Ring by ring: each empty pixel beside a known one takes their mean, from the ring before only.
+        var next = new Color[colours.Length];
+        var nextKnown = new bool[known.Length];
         bool spread = true;
         while (spread)
         {
             spread = false;
-            var next = (Color?[,])colours.Clone();
+            Array.Copy(colours, next, colours.Length);
+            Array.Copy(known, nextKnown, known.Length);
             for (int y = 0; y < height; y++)
             {
                 for (int x = 0; x < width; x++)
                 {
-                    if (colours[x, y] != null)
+                    if (known[y * width + x])
                         continue;
                     Color sum = new(0, 0, 0, 0);
                     int count = 0;
@@ -234,43 +314,43 @@ public static class ShotModel
                         for (int dx = -1; dx <= 1; dx++)
                         {
                             int nx = x + dx, ny = y + dy;
-                            if (nx >= 0 && ny >= 0 && nx < width && ny < height && colours[nx, ny] is { } near)
-                                (sum, count) = (sum + near, count + 1);
+                            if (nx >= 0 && ny >= 0 && nx < width && ny < height && known[ny * width + nx])
+                                (sum, count) = (sum + colours[ny * width + nx], count + 1);
                         }
                     }
 
                     if (count > 0)
                     {
-                        next[x, y] = sum / count;
+                        (next[y * width + x], nextKnown[y * width + x]) = (sum / count, true);
                         spread = true;
                     }
                 }
             }
 
-            colours = next;
+            (colours, next) = (next, colours);
+            (known, nextKnown) = (nextKnown, known);
         }
 
         var filled = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
-                filled.SetPixel(x, y, colours[x, y] ?? Colors.Black);
+                filled.SetPixel(x, y, known[y * width + x] ? colours[y * width + x] : Colors.Black);
         }
 
-        filled.Resize(width * Smoothing, height * Smoothing, Image.Interpolation.Cubic);
         return filled;
     }
 
     /// <summary>The picture's opaque pixels, gathered into pieces that touch, corners included.</summary>
-    private static IEnumerable<List<Vector2I>> PiecesOf(Image picture)
+    private static IEnumerable<List<Vector2I>> PiecesOf(Pixels picture)
     {
-        int width = picture.GetWidth(), height = picture.GetHeight();
+        int width = picture.Width, height = picture.Height;
         var seen = new bool[width, height];
         for (int y0 = 0; y0 < height; y0++)
         {
             for (int x0 = 0; x0 < width; x0++)
             {
-                if (seen[x0, y0] || !Opaque(picture, x0, y0))
+                if (seen[x0, y0] || !picture.Opaque(x0, y0))
                     continue;
                 var piece = new List<Vector2I>();
                 var open = new Stack<Vector2I>();
@@ -285,7 +365,7 @@ public static class ShotModel
                         for (int dx = -1; dx <= 1; dx++)
                         {
                             int nx = at.X + dx, ny = at.Y + dy;
-                            if (Opaque(picture, nx, ny) && !seen[nx, ny])
+                            if (picture.Opaque(nx, ny) && !seen[nx, ny])
                             {
                                 seen[nx, ny] = true;
                                 open.Push(new Vector2I(nx, ny));
@@ -520,17 +600,17 @@ public static class ShotModel
         Color core = colours.MaxBy(Brightness), energy = colours.MaxBy(c => c.S * c.V), rim = colours.MinBy(Brightness);
         float innerRadius = Math.Max(0.45f, thickness * 0.17f);
         var outer = new ShaderMaterial { Shader = Bolt };
-        outer.SetShaderParameter("rim", rim);
-        outer.SetShaderParameter("shell", energy);
-        outer.SetShaderParameter("core", core);
-        outer.SetShaderParameter("inner", innerRadius / (thickness / 2));
-        outer.SetShaderParameter("energy", energy.Lerp(Colors.White, 0.8f));
-        outer.SetShaderParameter("origin", middle);
-        outer.SetShaderParameter("axis", along);
-        outer.SetShaderParameter("side", across);
-        outer.SetShaderParameter("period", (float)period);
-        outer.SetShaderParameter("width", 1.5f / thickness);
-        outer.SetShaderParameter("rough", rough);
+        outer.SetShaderParameter(RimUniform, rim);
+        outer.SetShaderParameter(ShellUniform, energy);
+        outer.SetShaderParameter(CoreUniform, core);
+        outer.SetShaderParameter(InnerUniform, innerRadius / (thickness / 2));
+        outer.SetShaderParameter(EnergyUniform, energy.Lerp(Colors.White, 0.8f));
+        outer.SetShaderParameter(OriginUniform, middle);
+        outer.SetShaderParameter(AxisUniform, along);
+        outer.SetShaderParameter(SideUniform, across);
+        outer.SetShaderParameter(PeriodUniform, (float)period);
+        outer.SetShaderParameter(WidthUniform, 1.5f / thickness);
+        outer.SetShaderParameter(RoughUniform, rough);
         Transform3D placed = Pointing(along, new Vector3(middle.X, middle.Y, 0));
         Add(mesh, new CylinderMesh { TopRadius = thickness / 2, BottomRadius = thickness / 2, Height = length, RadialSegments = 24, Rings = RingsAlong(length) }, placed, outer);
     }

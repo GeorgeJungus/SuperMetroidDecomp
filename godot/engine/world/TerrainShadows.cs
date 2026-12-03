@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace Engine.World;
@@ -11,10 +13,13 @@ namespace Engine.World;
 /// either side, so it goes no further into rock than it is seen to; and by the rock's own outline, casting only on its
 /// far side, so light that has gone into rock stops where it would come out again: nothing beyond a thin wall, a step
 /// or a block's corner is lit. Each outline is traced whole, a loop or, where it meets the room's edge, a line, and is
-/// one occluder: a room has a few dozen, not thousands, as each occluder keeps buffers of its own on the graphics card
-/// and each light draws every occluder near it into its shadows every update. Its terrain makes it and has it
-/// follow its tiles; it is built again only when which tiles are solid changes (a slope's shape never does), not each
-/// time a block's picture steps. Presentation alone: nothing of play reads it.
+/// cast as a few occluders, lengths of it of at most <see cref="MostCorners"/> corners: a room has a few dozen, not
+/// thousands, as each occluder keeps buffers of its own on the graphics card and each light draws every occluder near
+/// it into its shadows every update. Its terrain makes it and has it follow its tiles; it follows them only when which
+/// tiles are solid changes (a slope's shape never does), not each time a block's picture steps, and then only where its
+/// rock changed: the room is kept in square patches (<see cref="PatchSize"/>), the depth is measured again about each
+/// patch whose rock changed, and the outlines of each patch whose outlines changed are traced again, its occluders
+/// alone made anew (<see cref="Follow"/>). Presentation alone: nothing of play reads it.
 /// </summary>
 public partial class TerrainShadows : Node2D
 {
@@ -33,9 +38,20 @@ public partial class TerrainShadows : Node2D
     /// <summary>Which tiles were solid when it was last built, row by row; none before the first time.</summary>
     private bool[]? _built;
 
-    /// <summary>The room's solid pixels as light meets them when it was last built, row by row, and the room's width in pixels.</summary>
+    /// <summary>
+    /// The room's solid pixels as light meets them when it was last built, row by row; the room's width and height in
+    /// pixels; and, for each of its pixels, how deep into rock it lies (<see cref="Depth"/>'s bytes), whether it lies at
+    /// least <see cref="Reach"/> deep, and whether it is solid or an open speck shut within rock
+    /// (<see cref="WithoutSpecks"/>): the two outlines' pixels.
+    /// </summary>
     private bool[]? _solid;
-    private int _width;
+    private int _width, _height;
+    private byte[] _depth = [];
+    private bool[] _deep = [], _shut = [];
+
+    /// <summary>The occluders cast by each patch's outlines, patch by patch, row by row.</summary>
+    private List<LightOccluder2D>[] _patches = [];
+    private int _patchColumns;
 
     /// <summary>Whether it has been built: what light meets is known.</summary>
     internal bool IsBuilt => _solid is not null;
@@ -49,10 +65,14 @@ public partial class TerrainShadows : Node2D
         bool[] solid = _solid ?? throw new InvalidOperationException("The terrain's shadows are asked about light before they are built.");
         Vector2 local = ToLocal(at);
         int x = Mathf.FloorToInt(local.X), y = Mathf.FloorToInt(local.Y);
-        return x < 0 || y < 0 || x >= _width || y >= solid.Length / _width || solid[y * _width + x];
+        return x < 0 || y < 0 || x >= _width || y >= _height || solid[y * _width + x];
     }
 
-    /// <summary>Builds the depth and the outline again from the tiles as they are now, if which of them are solid has changed.</summary>
+    /// <summary>
+    /// Follows the tiles as they are now, if which of them are solid has changed: the first time, or when the room's size
+    /// changes, built whole; after, only where its rock changed. A block broken in the Wrecked Ship's main shaft had its
+    /// shadows built again whole, 50 to 140 ms of the update it broke on (#4326).
+    /// </summary>
     public void Follow()
     {
         Terrain tiles = Of ?? throw new InvalidOperationException("The terrain's shadows have no terrain.");
@@ -66,31 +86,173 @@ public partial class TerrainShadows : Node2D
         if (_built is { } built && built.AsSpan().SequenceEqual(casts))
             return;
         _built = casts;
+        int width = tiles.WidthInPixels, height = tiles.HeightInPixels;
+        bool[] solid = tiles.SolidPixels();
+        if (_solid is { } was && width == _width && height == _height)
+            Change(was, solid);
+        else
+            Build(solid, width, height);
+    }
+
+    /// <summary>The side of the square patches the room is kept in, in pixels.</summary>
+    private const int PatchSize = 256;
+
+    /// <summary>
+    /// How far from a pixel of rock that changes the depth can change, in pixels: the depth is all of it from
+    /// <see cref="Reach"/> and a half in (the last of <see cref="DepthLevels"/>), a distance from the open no nearer
+    /// than that many pixels.
+    /// </summary>
+    private const int DepthReach = (3 * Reach + 2 + 2) / 3;
+
+    /// <summary>Builds it whole from the room's solid pixels: its depth, its outlines' pixels and every patch's occluders.</summary>
+    private void Build(bool[] solid, int width, int height)
+    {
         foreach (Node old in GetChildren())
         {
             RemoveChild(old);
             old.QueueFree();
         }
 
-        int width = tiles.WidthInPixels, height = tiles.HeightInPixels;
-        bool[] solid = tiles.SolidPixels();
-        (_solid, _width) = (solid, width);
-        int[] apart = Apart(solid, width, height);
-        var depth = new byte[width * height];
-        for (int i = 0; i < depth.Length; i++)
-            depth[i] = (byte)Math.Round(Math.Clamp((apart[i] / 3f - 0.5f) / Reach, 0f, 1f) * 255);
-        Depth = ImageTexture.CreateFromImage(Image.CreateFromData(width, height, false, Image.Format.R8, depth));
-        // Rock at least so deep stops light from going on through it, from either side; the rock's outline stops what
-        // has gone into the rock where it would come out again.
-        var deep = new bool[apart.Length];
-        for (int i = 0; i < apart.Length; i++)
-            deep[i] = apart[i] >= Reach * 3;
-        foreach ((Vector2[] points, bool closed) in Contours(deep, width, height))
-            Cast(points, closed, OccluderPolygon2D.CullModeEnum.Disabled);
-        bool[] specks = WithoutSpecks(solid, width, height);
-        foreach ((Vector2[] points, bool closed) in Contours(specks, width, height))
-            Cast(points, closed, FarSide);
+        (_solid, _width, _height) = (solid, width, height);
+        (_depth, _deep) = (new byte[width * height], new bool[width * height]);
+        Measure(new Rect2I(0, 0, width, height), retrace: null);
+        Depth = ImageTexture.CreateFromImage(Image.CreateFromData(width, height, false, Image.Format.R8, _depth));
+        _shut = WithoutSpecks(solid, width, height);
+        _patchColumns = (width + PatchSize - 1) / PatchSize;
+        _patches = new List<LightOccluder2D>[_patchColumns * ((height + PatchSize - 1) / PatchSize)];
+        for (int patch = 0; patch < _patches.Length; patch++)
+        {
+            _patches[patch] = [];
+            Outline(patch);
+        }
     }
+
+    /// <summary>
+    /// Follows the room's solid pixels where they changed from <paramref name="was"/>: the depth measured again about each
+    /// patch whose rock changed, the specks found again, and each patch whose outlines' pixels changed, or those beside
+    /// them, outlined again. The same, to the pixel and the edge, as built whole.
+    /// </summary>
+    private void Change(bool[] was, bool[] solid)
+    {
+        _solid = solid;
+        var retrace = new bool[_patches.Length];
+        Rect2I room = new(0, 0, _width, _height);
+        for (int patch = 0; patch < _patches.Length; patch++)
+        {
+            Rect2I area = PatchArea(patch);
+            bool changed = false;
+            for (int y = area.Position.Y; y < area.End.Y && !changed; y++)
+                changed = !was.AsSpan(y * _width + area.Position.X, area.Size.X).SequenceEqual(solid.AsSpan(y * _width + area.Position.X, area.Size.X));
+            if (changed)
+                Measure(area.Grow(DepthReach).Intersection(room), retrace);
+        }
+
+        Depth!.Update(Image.CreateFromData(_width, _height, false, Image.Format.R8, _depth));
+        bool[] shut = WithoutSpecks(solid, _width, _height);
+        for (int y = 0; y < _height; y++)
+        {
+            int row = y * _width;
+            if (shut.AsSpan(row, _width).SequenceEqual(_shut.AsSpan(row, _width)))
+                continue;
+            for (int x = 0; x < _width; x++)
+            {
+                if (shut[row + x] != _shut[row + x])
+                    MarkAround(x, y, retrace);
+            }
+        }
+
+        _shut = shut;
+        for (int patch = 0; patch < _patches.Length; patch++)
+        {
+            if (retrace[patch])
+                Outline(patch);
+        }
+    }
+
+    /// <summary>
+    /// Measures how deep into rock each pixel of <paramref name="area"/> lies, reading the room as far again about it
+    /// (<see cref="DepthReach"/>: no nearer open pixel changes what it reads), and keeps its depth and whether it lies
+    /// deep; marking in <paramref name="retrace"/>, if given, each patch whose deep pixels changed, or beside them.
+    /// </summary>
+    private void Measure(Rect2I area, bool[]? retrace)
+    {
+        Rect2I read = area.Grow(DepthReach).Intersection(new Rect2I(0, 0, _width, _height));
+        int[] apart = Apart(_solid!, _width, read);
+
+        // Plain numbers and arrays, read once: the first build of a room runs before the runtime has worked its code
+        // over, and a property read for each pixel was a call for each, most of a large room's build.
+        (int left, int top, int right, int bottom) = (area.Position.X, area.Position.Y, area.End.X, area.End.Y);
+        (int readLeft, int readTop, int readWidth, int width) = (read.Position.X, read.Position.Y, read.Size.X, _width);
+        (byte[] depth, bool[] deeps, byte[] levels) = (_depth, _deep, DepthLevels);
+        for (int y = top; y < bottom; y++)
+        {
+            int row = y * width, readRow = (y - readTop) * readWidth - readLeft;
+            for (int x = left; x < right; x++)
+            {
+                int distance = Math.Min(apart[readRow + x], levels.Length - 1);
+                depth[row + x] = levels[distance];
+
+                // Rock at least so deep stops light from going on through it, from either side; the rock's outline stops
+                // what has gone into the rock where it would come out again.
+                bool deep = distance >= Reach * 3;
+                if (deeps[row + x] == deep)
+                    continue;
+                deeps[row + x] = deep;
+                if (retrace is not null)
+                    MarkAround(x, y, retrace);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Marks the patch of the pixel at (<paramref name="x"/>, <paramref name="y"/>), and any beside it that it touches: an
+    /// edge of the outline of a pixel of a patch is where its neighbour differs, in that patch or the next.
+    /// </summary>
+    private void MarkAround(int x, int y, bool[] retrace)
+    {
+        int rows = _patches.Length / _patchColumns;
+        for (int row = Math.Max(0, (y - 1) / PatchSize); row <= Math.Min(rows - 1, (y + 1) / PatchSize); row++)
+        {
+            for (int column = Math.Max(0, (x - 1) / PatchSize); column <= Math.Min(_patchColumns - 1, (x + 1) / PatchSize); column++)
+                retrace[row * _patchColumns + column] = true;
+        }
+    }
+
+    /// <summary>The pixels of a patch, within the room.</summary>
+    private Rect2I PatchArea(int patch)
+    {
+        int left = patch % _patchColumns * PatchSize, top = patch / _patchColumns * PatchSize;
+        return new Rect2I(left, top, Math.Min(PatchSize, _width - left), Math.Min(PatchSize, _height - top));
+    }
+
+    /// <summary>
+    /// Casts a patch's outlines again: the edges of its own pixels, of its deep rock and of its rock less its specks, as
+    /// lines that end where the patch does, the next patch's edges going on from there; its old occluders let go.
+    /// </summary>
+    private void Outline(int patch)
+    {
+        List<LightOccluder2D> occluders = _patches[patch];
+        foreach (LightOccluder2D old in occluders)
+        {
+            RemoveChild(old);
+            old.QueueFree();
+        }
+
+        occluders.Clear();
+        Rect2I area = PatchArea(patch);
+        foreach ((Vector2[] points, bool closed) in Contours(_deep, _width, _height, area))
+            Cast(points, closed, OccluderPolygon2D.CullModeEnum.Disabled, occluders);
+        foreach ((Vector2[] points, bool closed) in Contours(_shut, _width, _height, area))
+            Cast(points, closed, FarSide, occluders);
+    }
+
+    /// <summary>
+    /// How deep each distance from the open lies (<see cref="Apart"/>, in thirds of a pixel), as a share of
+    /// <see cref="Reach"/> in bytes, the last for every distance from it on: all of it from <see cref="Reach"/> and a half
+    /// in. Worked out once, not for each of a room's pixels every time its shadows are built (#4326).
+    /// </summary>
+    private static readonly byte[] DepthLevels =
+        [.. Enumerable.Range(0, 3 * Reach + 3).Select(apart => (byte)Math.Round(Math.Clamp((apart / 3f - 0.5f) / Reach, 0f, 1f) * 255))];
 
     /// <summary>The largest open speck within rock, in pixels, that the rock's outline leaves out.</summary>
     private const int LargestSpeck = 64;
@@ -103,70 +265,99 @@ public partial class TerrainShadows : Node2D
     /// </summary>
     private static bool[] WithoutSpecks(bool[] solid, int width, int height)
     {
-        bool[] shut = (bool[])solid.Clone();
-        var seen = new bool[solid.Length];
-        var speck = new List<int>();
-        var waiting = new Stack<int>();
-        void Visit(int next)
+        // The open pixels in runs along each row, and the runs that touch in the row above joined into one open place,
+        // side by side and up and down as a pixel's neighbours are: a room's open places found from its runs, a few
+        // thousand, not by visiting each of its millions of open pixels in turn (#4326).
+        var runs = new List<(int Row, int From, int To)>();
+        var joined = new List<int>();
+        int Place(int run)
         {
-            if (!solid[next] && !seen[next])
-            {
-                seen[next] = true;
-                waiting.Push(next);
-            }
+            while (joined[run] != run)
+                run = joined[run] = joined[joined[run]];
+            return run;
         }
 
-        for (int start = 0; start < solid.Length; start++)
+        int above = 0;
+        for (int y = 0; y < height; y++)
         {
-            if (solid[start] || seen[start])
-                continue;
-            speck.Clear();
-            bool small = true, enclosed = true;
-            seen[start] = true;
-            waiting.Push(start);
-            while (waiting.Count > 0)
+            int row = y * width, first = runs.Count, x = 0;
+            while (x < width)
             {
-                int at = waiting.Pop();
-                if (small)
-                    speck.Add(at);
-                if (speck.Count > LargestSpeck)
-                    small = false;
-                int x = at % width, y = at / width;
-                if (x == 0 || y == 0 || x == width - 1 || y == height - 1)
-                    enclosed = false;
-                if (x > 0)
-                    Visit(at - 1);
-                if (x < width - 1)
-                    Visit(at + 1);
-                if (y > 0)
-                    Visit(at - width);
-                if (y < height - 1)
-                    Visit(at + width);
+                if (solid[row + x])
+                {
+                    x++;
+                    continue;
+                }
+
+                int from = x;
+                while (x < width && !solid[row + x])
+                    x++;
+                joined.Add(runs.Count);
+                runs.Add((y, from, x));
             }
 
-            if (small && enclosed)
+            // Each run joins every run of the row above that it lies beside.
+            int over = above;
+            for (int run = first; run < runs.Count; run++)
             {
-                foreach (int at in speck)
-                    shut[at] = true;
+                (_, int from, int to) = runs[run];
+                while (over < first && runs[over].To <= from)
+                    over++;
+                for (int other = over; other < first && runs[other].From < to; other++)
+                {
+                    int a = Place(run), b = Place(other);
+                    if (a != b)
+                        joined[Math.Max(a, b)] = Math.Min(a, b);
+                }
             }
+
+            above = first;
+        }
+
+        // How large each open place is, and whether it reaches the room's edge.
+        var size = new int[runs.Count];
+        var reachesEdge = new bool[runs.Count];
+        for (int run = 0; run < runs.Count; run++)
+        {
+            (int y, int from, int to) = runs[run];
+            int place = Place(run);
+            size[place] += to - from;
+            reachesEdge[place] |= y == 0 || y == height - 1 || from == 0 || to == width;
+        }
+
+        bool[] shut = (bool[])solid.Clone();
+        for (int run = 0; run < runs.Count; run++)
+        {
+            int place = Place(run);
+            if (size[place] > LargestSpeck || reachesEdge[place])
+                continue;
+            (int y, int from, int to) = runs[run];
+            Array.Fill(shut, true, y * width + from, to - from);
         }
 
         return shut;
     }
 
     /// <summary>
-    /// Every pixel's distance to the nearest open pixel, in thirds of a pixel (a step across or down three, a step
-    /// slantwise four, close to the true distance): none in the open. Past the room's edges is solid.
+    /// Every pixel of <paramref name="window"/>'s distance to the nearest open pixel within it, in thirds of a pixel (a
+    /// step across or down three, a step slantwise four, close to the true distance), row by row across the window:
+    /// none in the open. Past the window's edges is solid.
     /// </summary>
-    private static int[] Apart(bool[] solid, int width, int height)
+    private static int[] Apart(bool[] solid, int roomWidth, Rect2I window)
     {
+        int width = window.Size.X, height = window.Size.Y;
         // Past the room's edges is solid, as far as can be: each pass reads only what lies within the room. Plain loops
         // over the room's every pixel, without a call for each neighbour: a large room's shadows were built in a quarter
         // of a second on the update the room came in, a hitch at every door.
         const int Far = int.MaxValue / 2;
-        var apart = new int[solid.Length];
-        for (int i = 0; i < apart.Length; i++)
-            apart[i] = solid[i] ? Far : 0;
+        var apart = new int[width * height];
+        for (int y = 0; y < height; y++)
+        {
+            int from = (window.Position.Y + y) * roomWidth + window.Position.X;
+            for (int x = 0; x < width; x++)
+                apart[y * width + x] = solid[from + x] ? Far : 0;
+        }
+
         for (int y = 0; y < height; y++)
         {
             int row = y * width;
@@ -226,73 +417,119 @@ public partial class TerrainShadows : Node2D
     /// The outlines of the pixels <paramref name="inside"/> marks, each traced whole and running with the marked pixels
     /// on its right as the screen shows it (down a left face, along a top face left to right), so the side an edge faces
     /// is the unmarked side; its corners only, straight runs between them. Past the room's edges counts as marked, so an
-    /// outline that meets the room's edge is a line from that edge to it again, and one that does not is a loop.
+    /// outline that meets the room's edge is a line from that edge to it again, and one that does not is a loop. Only the
+    /// edges of the marked pixels within <paramref name="area"/> are traced, their neighbours read wherever they lie: an
+    /// outline that leaves the area is a line ending at its edge, and the edges beyond are another area's.
     /// </summary>
-    private static List<(Vector2[] Points, bool Closed)> Contours(bool[] inside, int width, int height)
+    private static List<(Vector2[] Points, bool Closed)> Contours(bool[] inside, int width, int height, Rect2I area)
     {
-        bool In(int x, int y) => x < 0 || y < 0 || x >= width || y >= height || inside[y * width + x];
-
-        // Every edge between a marked pixel and an unmarked one, from the corner it starts at to the one it ends at.
+        // Every edge between a marked pixel and an unmarked one, from the corner it starts at to the one it ends at; the
+        // corners in the order an edge first leaves each. Past the room's edges counts as marked.
         int stride = width + 1;
-        int Corner(int x, int y) => y * stride + x;
-        var leaving = new Dictionary<int, List<int>>();
+        var leaving = new Dictionary<int, Ends>();
         var arriving = new HashSet<int>();
-        void Edge(int fromX, int fromY, int toX, int toY)
+        var order = new List<int>();
+        void Edge(int from, int to)
         {
-            int from = Corner(fromX, fromY), to = Corner(toX, toY);
-            if (!leaving.TryGetValue(from, out List<int>? ends))
-                leaving[from] = ends = [];
+            ref Ends ends = ref CollectionsMarshal.GetValueRefOrAddDefault(leaving, from, out bool known);
+            if (!known)
+                order.Add(from);
             ends.Add(to);
             arriving.Add(to);
         }
 
-        for (int y = 0; y < height; y++)
+        // The area's bounds read once, not as a call for each pixel (Measure).
+        (int left, int top, int right, int bottom) = (area.Position.X, area.Position.Y, area.End.X, area.End.Y);
+        for (int y = top; y < bottom; y++)
         {
-            for (int x = 0; x < width; x++)
+            int row = y * width;
+            for (int x = left; x < right; x++)
             {
-                if (!inside[y * width + x])
+                if (!inside[row + x])
                     continue;
-                if (!In(x, y - 1))
-                    Edge(x, y, x + 1, y);
-                if (!In(x + 1, y))
-                    Edge(x + 1, y, x + 1, y + 1);
-                if (!In(x, y + 1))
-                    Edge(x + 1, y + 1, x, y + 1);
-                if (!In(x - 1, y))
-                    Edge(x, y + 1, x, y);
+                int corner = y * stride + x;
+                if (y > 0 && !inside[row - width + x])
+                    Edge(corner, corner + 1);
+                if (x < width - 1 && !inside[row + x + 1])
+                    Edge(corner + 1, corner + stride + 1);
+                if (y < height - 1 && !inside[row + width + x])
+                    Edge(corner + stride + 1, corner + stride);
+                if (x > 0 && !inside[row + x - 1])
+                    Edge(corner + stride, corner);
             }
         }
 
-        // Lines first, from the corners nothing arrives at (the room's edge), then the loops that are left.
+        // Lines first, from the corners nothing arrives at (the room's edge), then the loops that are left, each from
+        // the first corner that still has an edge leaving it.
         var contours = new List<(Vector2[], bool)>();
-        foreach (int start in leaving.Keys.Where(corner => !arriving.Contains(corner)).ToList())
+        foreach (int start in order)
         {
+            if (arriving.Contains(start))
+                continue;
             while (leaving.ContainsKey(start))
                 contours.Add((Trace(start, leaving, stride), false));
         }
 
+        int first = 0;
         while (leaving.Count > 0)
         {
+            while (!leaving.ContainsKey(order[first]))
+                first++;
+
             // A loop comes back to where it began: its last corner is its first.
-            Vector2[] loop = Trace(leaving.Keys.First(), leaving, stride);
+            Vector2[] loop = Trace(order[first], leaving, stride);
             contours.Add((loop[..^1], true));
         }
+
         return contours;
+    }
+
+    /// <summary>
+    /// The edges leaving a corner of an outline, where each ends: one, or two where two pixels meet at the corner
+    /// slantwise; the one added last is followed first. Held in place, not as a list a corner: a large room's outlines
+    /// made hundreds of thousands of lists, 30 MB, each time a tile of it changed (#4326).
+    /// </summary>
+    private struct Ends
+    {
+        private int _first, _second;
+
+        public int Count { get; private set; }
+
+        /// <exception cref="InvalidOperationException">Two edges already leave the corner.</exception>
+        public void Add(int to)
+        {
+            if (Count == 2)
+                throw new InvalidOperationException("Three edges of an outline leave one corner; four pixels about a corner make two at most.");
+            if (Count == 0)
+                _first = to;
+            else
+                _second = to;
+            Count++;
+        }
+
+        /// <summary>Takes the edge added last, where it ends.</summary>
+        public int TakeLast()
+        {
+            Count--;
+            return Count == 1 ? _second : _first;
+        }
     }
 
     /// <summary>
     /// Follows edges from <paramref name="start"/>, taking each from <paramref name="leaving"/> as it goes, until none
     /// leaves the corner reached; the corners where its way turns, the first and last among them.
     /// </summary>
-    private static Vector2[] Trace(int start, Dictionary<int, List<int>> leaving, int stride)
+    private static Vector2[] Trace(int start, Dictionary<int, Ends> leaving, int stride)
     {
         Vector2 At(int corner) => new(corner % stride, corner / stride);
         var points = new List<Vector2> { At(start) };
         int here = start;
-        while (leaving.TryGetValue(here, out List<int>? ends))
+        while (true)
         {
-            int next = ends[^1];
-            ends.RemoveAt(ends.Count - 1);
+            ref Ends ends = ref CollectionsMarshal.GetValueRefOrNullRef(leaving, here);
+            if (Unsafe.IsNullRef(ref ends))
+                break;
+            int next = ends.TakeLast();
             if (ends.Count == 0)
                 leaving.Remove(here);
 
@@ -310,17 +547,30 @@ public partial class TerrainShadows : Node2D
 
     /// <summary>
     /// An occluder along <paramref name="points"/>, a loop where <paramref name="closed"/>, casting as
-    /// <paramref name="cull"/> says. Its polygon is let go of here once the occluder holds it, so it is freed with the
+    /// <paramref name="cull"/> says, kept in <paramref name="into"/>. Its polygon is let go of here once the occluder holds it, so it is freed with the
     /// occluder.
     /// </summary>
-    private void Cast(Vector2[] points, bool closed, OccluderPolygon2D.CullModeEnum cull)
+    private void Cast(Vector2[] points, bool closed, OccluderPolygon2D.CullModeEnum cull, List<LightOccluder2D> into)
     {
         // A loop is cast as a line that comes back to its first corner: this renderer casts a closed polygon's edges
         // otherwise than a line's, and a closed loop of the rock's outline shadowed the very faces it should light.
         Vector2[] line = closed ? [.. points, points[0]] : points;
-        using var polygon = new OccluderPolygon2D { Polygon = line, Closed = false, CullMode = cull };
-        AddChild(new LightOccluder2D { Occluder = polygon });
+        for (int from = 0; from < line.Length - 1; from += MostCorners - 1)
+        {
+            using var polygon = new OccluderPolygon2D { Polygon = line[from..Math.Min(from + MostCorners, line.Length)], Closed = false, CullMode = cull };
+            var occluder = new LightOccluder2D { Occluder = polygon };
+            into.Add(occluder);
+            AddChild(occluder);
+        }
     }
+
+    /// <summary>
+    /// The most corners one occluder is given. Godot works out a triangulation of every occluder's corners as it is
+    /// given them, its cost growing as the square of how many there are: the Wrecked Ship main shaft's longest outline,
+    /// nearly 3,000 corners, took 21 ms (#4326). Cut into lengths that meet end to end, each the next's first corner its
+    /// last, an outline casts the same edges, each facing the same way.
+    /// </summary>
+    private const int MostCorners = 128;
 
     /// <summary>
     /// Which way an outline that casts only on its far side is culled, for an outline run with the rock on its right: the

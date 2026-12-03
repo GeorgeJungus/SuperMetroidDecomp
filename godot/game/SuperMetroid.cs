@@ -18,7 +18,7 @@ public partial class SuperMetroid : GameDefinition
 
     /// <summary>
     /// The game as <typeparamref name="T"/> runs it, everything <paramref name="game"/> was given kept: the game hosted
-    /// another way, by what plays a recording through it or renders it.
+    /// another way, by what plays a recording through it or renders it, or a check that begins it its own way.
     /// </summary>
     public static T Hosting<T>(GameDefinition game) where T : SuperMetroid, new()
     {
@@ -82,6 +82,7 @@ public partial class SuperMetroid : GameDefinition
         new Compatibility.FrameRandom(_random ?? throw new InvalidOperationException("The session's services were asked for before its random numbers.")),
         CreateDemoSchedule(),
         new ElevatorJourney(),
+        new SpacetimeTravel(),
         new PauseHeldButtons(),
         new Compatibility.EscapeAndDrainCount(),
         new Compatibility.SharedFadeCount(),

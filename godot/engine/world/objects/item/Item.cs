@@ -32,6 +32,12 @@ public partial class Item : RoomObject, IFinishesAfterMessages
 
     private Stage _stage;
 
+    /// <summary>
+    /// Whether the player has touched it, uncovered, as it lay: it is collected on its next turn, wherever she is
+    /// by then, as the cartridge's item records the touch and awards it on its own update.
+    /// </summary>
+    private bool _touched;
+
     /// <summary>Something of the room told as its pickup ends; nothing when it names nothing.</summary>
     [Export]
     public NodePath Tells { get; set; } = new();
@@ -103,6 +109,35 @@ public partial class Item : RoomObject, IFinishesAfterMessages
         Room.Collision.HoldBlock(Area);
     }
 
+    /// <summary>
+    /// Strikes the items of <paramref name="room"/> that lie, uncovered, in <paramref name="square"/> with
+    /// <paramref name="hit"/>, as what strikes the room's blocks there strikes the block an item lies in: one whose type
+    /// is struck by a kind the hit carries (<see cref="ItemType.StruckBy"/>) raises a room object, which takes one of
+    /// the room's object places for one turn and does nothing more, as players see a bombed item fill them in G-Mode
+    /// (#4108).
+    /// </summary>
+    public static void StrikeIn(Room room, Hit hit, PixelRect square)
+    {
+        ArgumentNullException.ThrowIfNull(room);
+        ArgumentNullException.ThrowIfNull(hit);
+        foreach (Item item in room.Objects.OfType<Item>())
+        {
+            if (item._stage == Stage.Lying && item.Area.Overlaps(square) && !item.IsCovered && hit.CarriesAny(item.Type.StruckBy))
+                room.ObjectPlaces.TakeForOneTurn();
+        }
+    }
+
+    /// <summary>
+    /// Each update she touches it as it lies uncovered, the touch takes one of the room's object places for one turn,
+    /// and is lost with none free, as players see items passed through fill them in G-Mode, and one passed through with
+    /// all of them held never come to her (#4108).
+    /// </summary>
+    protected override void OnMeetPlayer()
+    {
+        if (_stage == Stage.Lying && !IsCovered && Room.Player.Reaches(Area) && Room.ObjectPlaces.TakeForOneTurn())
+            _touched = true;
+    }
+
     /// <inheritdoc/>
     protected override void OnStep()
     {
@@ -130,8 +165,9 @@ public partial class Item : RoomObject, IFinishesAfterMessages
                 visual.Show(_timeline.Shown);
         }
 
-        if (covered || !Room.Player.Reaches(Area))
+        if (covered || !_touched)
             return;
+        _touched = false;
 
         Inventory inventory = Room.Player.Inventory;
         if (Type.GrantsEquipment.Length > 0)

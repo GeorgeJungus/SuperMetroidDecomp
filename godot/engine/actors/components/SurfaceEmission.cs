@@ -17,6 +17,22 @@ namespace Engine.Actors.Components;
 /// </summary>
 public partial class SurfaceEmission : Node2D
 {
+    /// <summary>
+    /// Its looks' uniforms, each named once: a name given as text is made a new name each time it is set, an
+    /// object the collector must finalize.
+    /// </summary>
+    private static readonly StringName FollowedUniform = "followed";
+    private static readonly StringName FollowedBrightestUniform = "followed_brightest";
+    private static readonly StringName FollowsUniform = "follows";
+    private static readonly StringName GlowUniform = "glow";
+    private static readonly StringName HasRegionsUniform = "has_regions";
+    private static readonly StringName PicturedUniform = "pictured";
+    private static readonly StringName PicturedRegionUniform = "pictured_region";
+    private static readonly StringName RegionsUniform = "regions";
+    private static readonly StringName ShiningUniform = "shining";
+    private static readonly StringName ShownUniform = "shown";
+    private static readonly StringName WholeUniform = "whole";
+
     /// <summary>How far the light spreads past the picture's edges, in pixels.</summary>
     private const int Spread = 40;
 
@@ -208,30 +224,30 @@ public partial class SurfaceEmission : Node2D
     {
         Texture2D? regions = picture is CanvasTexture { SpecularTexture: { } held } ? held : null;
         (Color Colour, int Region)[] colours = FollowedIn(map, regions);
-        var pictured = new Vector3[MostFollowed];
-        var pictuedRegions = new int[MostFollowed];
-        var shown = new Vector3[MostFollowed];
+        Array.Clear(_pictured);
+        Array.Clear(_picturedRegions);
+        Array.Clear(_shown);
         Color brightest = Colors.Black;
         for (int i = 0; i < colours.Length; i++)
         {
             Color now = visual.ShownAs(colours[i].Colour, colours[i].Region);
-            pictured[i] = new Vector3(colours[i].Colour.R, colours[i].Colour.G, colours[i].Colour.B);
-            pictuedRegions[i] = colours[i].Region;
-            shown[i] = new Vector3(now.R, now.G, now.B);
+            _pictured[i] = new Vector3(colours[i].Colour.R, colours[i].Colour.G, colours[i].Colour.B);
+            _picturedRegions[i] = colours[i].Region;
+            _shown[i] = new Vector3(now.R, now.G, now.B);
             if (Math.Max(now.R, Math.Max(now.G, now.B)) > Math.Max(brightest.R, Math.Max(brightest.G, brightest.B)))
                 brightest = now;
         }
 
-        _look.SetShaderParameter("follows", true);
-        _look.SetShaderParameter("followed", colours.Length);
-        _look.SetShaderParameter("pictured", pictured);
-        _look.SetShaderParameter("pictured_region", pictuedRegions);
-        _look.SetShaderParameter("shown", shown);
-        _look.SetShaderParameter("has_regions", regions is not null);
+        _look.SetShaderParameter(FollowsUniform, true);
+        _look.SetShaderParameter(FollowedUniform, colours.Length);
+        _look.SetShaderParameter(PicturedUniform, _pictured);
+        _look.SetShaderParameter(PicturedRegionUniform, _picturedRegions);
+        _look.SetShaderParameter(ShownUniform, _shown);
+        _look.SetShaderParameter(HasRegionsUniform, regions is not null);
         if (regions is not null)
-            _look.SetShaderParameter("regions", regions);
+            _look.SetShaderParameter(RegionsUniform, regions);
         float level = Math.Max(brightest.R, Math.Max(brightest.G, brightest.B));
-        _look.SetShaderParameter("followed_brightest", level);
+        _look.SetShaderParameter(FollowedBrightestUniform, level);
         return level > 0 ? (new Color(brightest.R / level, brightest.G / level, brightest.B / level), Strength * level) : (Colors.Black, 0);
     }
 
@@ -244,17 +260,17 @@ public partial class SurfaceEmission : Node2D
         image.Convert(Image.Format.Rgba8);
         Image? regionImage = regions?.GetImage();
         regionImage?.Convert(Image.Format.Rgba8);
+        // Read whole, each pixel's bytes, not a pixel at a time across to Godot: a region is its map's red counted down
+        // from 255.
+        byte[] pixels = image.GetData();
+        byte[]? regionPixels = regionImage?.GetData();
         var found = new HashSet<(Color, int)>();
-        for (int y = 0; y < image.GetHeight(); y++)
+        for (int i = 0; i < pixels.Length; i += 4)
         {
-            for (int x = 0; x < image.GetWidth(); x++)
-            {
-                Color pixel = image.GetPixel(x, y);
-                if (pixel.A <= 0)
-                    continue;
-                int region = regionImage is null ? 0 : (int)Math.Round((1 - regionImage.GetPixel(x, y).R) * 255);
-                found.Add((Color.Color8((byte)pixel.R8, (byte)pixel.G8, (byte)pixel.B8), region));
-            }
+            if (pixels[i + 3] == 0)
+                continue;
+            int region = regionPixels is null ? 0 : 255 - regionPixels[i];
+            found.Add((Color.Color8(pixels[i], pixels[i + 1], pixels[i + 2]), region));
         }
 
         if (found.Count > MostFollowed)
@@ -264,29 +280,64 @@ public partial class SurfaceEmission : Node2D
 
     /// <summary>Its own glow's settings.</summary>
     private readonly ShaderMaterial _look = new() { Shader = GlowShader };
-    private readonly PointLight2D _light = new()
+
+    /// <summary>Its light, one for each picture it is shaped as (<see cref="World.LightPerPicture"/>).</summary>
+    private World.LightPerPicture? _lights;
+
+    private World.LightPerPicture Lights => _lights ??= new World.LightPerPicture(this, MakeLight);
+
+    /// <summary>
+    /// The colours it hands its shader to follow (<see cref="Follow"/>), each as its map holds it, the region it is read
+    /// in and as it is shown now: kept and filled again each frame, not made anew for the collector (#4326).
+    /// </summary>
+    private readonly Vector3[] _pictured = new Vector3[MostFollowed], _shown = new Vector3[MostFollowed];
+
+    private readonly int[] _picturedRegions = new int[MostFollowed];
+
+    /// <summary>
+    /// A light of its own, off until shown, made as each picture it is shaped as is first shown: its softened shape spread
+    /// twice as far again, so it reaches well past the picture, and showing in the room's air, as a lamp's does.
+    /// </summary>
+    private static PointLight2D MakeLight()
     {
-        Name = "Light", Height = 60, ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf5,
-    };
+        var light = new PointLight2D
+        {
+            Name = "Light", Height = 60, ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf5, TextureScale = LightReach, Enabled = false,
+        };
+        World.GlowLight.Throw(light);
+        return light;
+    }
 
     /// <inheritdoc/>
     public override void _Ready()
     {
         _of = GetNode<ActorVisual>(Visual);
         Material = _look;
-        _look.SetShaderParameter("glow", Glow);
-        // Its light shows in the room's air about it, as a lamp's does.
-        World.GlowLight.Throw(_light);
-        AddChild(_light);
+        _look.SetShaderParameter(GlowUniform, Glow);
         // Nothing glows until its first update has seen its thing (dark for a door held shut, at the world's light),
         // which comes before its first frame is drawn: lit as it was made, a room coming into view through a door
         // showed every glow for a frame.
         Visible = false;
-        _light.Enabled = false;
     }
 
     /// <inheritdoc/>
     public override void _Process(double delta) => Follow();
+
+    /// <summary>
+    /// What blocks light beside it, under its parent, if anything does: read a child at a time each frame, not as a new
+    /// Godot array of them (#4326).
+    /// </summary>
+    private BlocksLight? BlocksBeside()
+    {
+        Node parent = GetParent();
+        for (int i = 0; i < parent.GetChildCount(); i++)
+        {
+            if (parent.GetChild(i) is BlocksLight blocks)
+                return blocks;
+        }
+
+        return null;
+    }
 
     /// <summary>Follows its visual and its thing as they are now: what glows, how brightly, and its light.</summary>
     private void Follow()
@@ -299,7 +350,7 @@ public partial class SurfaceEmission : Node2D
         // A glow that ramps with a hue gives off nothing while its colours are shown out of it.
         // A glow that needs colours of its visual's shown gives off nothing while they are not.
         float ramp = _of is { ShownPicture: { } rampPicture } rampVisual && rampVisual.ShownMap(Map) is { } rampMap ? RampShare(rampVisual, rampMap, rampPicture) : 1;
-        _look.SetShaderParameter("glow", Glow * ramp);
+        _look.SetShaderParameter(GlowUniform, Glow * ramp);
         bool dark = GetParent() is IDarkened { IsDark: true } || (GlowsByMap && _of?.ShownMap(Map) is null) || _of is { Modulate.A: <= 0 } || ramp <= 0.02f
             || (GlowsWithColours.Length > 0 && _of?.ShowsColours(GlowsWithColours) != true)
             || FindRoom()?.Session.Light.Shows(Kind) == false;
@@ -310,10 +361,10 @@ public partial class SurfaceEmission : Node2D
         // A glow over part of it leaves the rest of the picture to the room's lights, but not to its own: thrown from its
         // middle, it fell hardest on the picture itself (a sova's legs shone in its flames' light).
         _of?.GlowsInPartBy(this, !dark && _of.ShownPicture is not null && !allOver);
-        _look.SetShaderParameter("whole", allOver && !ShinesPast);
+        _look.SetShaderParameter(WholeUniform, allOver && !ShinesPast);
         if (_of is not { } visual || !visual.IsVisibleInTree() || visual.ShownPicture is not { } picture || dark)
         {
-            _light.Enabled = false;
+            Lights.Off();
             Visible = false;
             return;
         }
@@ -322,7 +373,7 @@ public partial class SurfaceEmission : Node2D
         // The world's dark is drawn over the glow as over everything: undone for it, the picture shines at its full
         // brightness and more, as a lamp's does, whatever the dark.
         float shining = FindRoom()?.Session.Light.Shining.R ?? 1f;
-        _look.SetShaderParameter("shining", shining);
+        _look.SetShaderParameter(ShiningUniform, shining);
 
         // The part of the picture drawn in front of the room's things glows too, at its own depth over it.
         if (visual.HasFront && _frontGlow is null)
@@ -342,32 +393,30 @@ public partial class SurfaceEmission : Node2D
         // A picture with an emission map gives off light from what the map shows alone (a door's cap, not the metal
         // band behind it); one without, from all of it.
         Texture2D surface = visual.ShownMap(Map) ?? picture;
-        (ImageTexture light, Color colour, Vector2 drawn) = LightOf(surface);
+        (ImageTexture shape, Color colour, Vector2 drawn) = LightOf(surface);
         float strength = Strength;
         if (FollowsColours)
             (colour, strength) = Follow(visual, surface, picture);
-        _light.Texture = light;
-        _light.Color = colour;
-        _light.Energy = strength;
-        // The softened shape spread twice as far again, so the light reaches well past the picture.
-        _light.TextureScale = LightReach;
-        _light.Enabled = strength > 0;
+        PointLight2D light = Lights.Of(shape);
+        light.Color = colour;
+        light.Energy = strength;
+        light.Enabled = strength > 0;
         Vector2 middle = visual.Position + visual.ShownMiddle;
-        _light.Position = middle;
-        _light.Offset = Vector2.Zero;
+        light.Position = middle;
+        light.Offset = Vector2.Zero;
 
         // A surface set in rock, as an elevator's pad over the blocks it rests on, casts its light from the open
         // nearest its middle, its light's picture still laid over it: from inside the rock, the rock's own shadow
         // would swallow it all.
         if (FindRoom() is { Terrain.HasShadows: true } room && OpenNear(room.Terrain, middle) is var open && open != middle)
         {
-            _light.Position = open;
-            _light.Offset = (middle - open) / LightReach;
+            light.Position = open;
+            light.Offset = (middle - open) / LightReach;
         }
 
         // A thing that blocks light, as a closed door, lights only what lies before its surface: the light stands
         // just outside what it blocks, on its surface's side, and takes its shadow, so nothing behind it is lit.
-        if (GetParent().GetChildren().OfType<BlocksLight>().FirstOrDefault() is { } blocks && visual.ShownMap(Map) is not null)
+        if (BlocksBeside() is { } blocks && visual.ShownMap(Map) is not null)
         {
             Vector2 surfaceMiddle = middle + (visual.ShownMirrored ? new Vector2(-drawn.X, drawn.Y) : drawn);
             PixelRect covers = blocks.Covers;
@@ -377,10 +426,10 @@ public partial class SurfaceEmission : Node2D
             Vector2 before = Math.Abs(away.X) >= Math.Abs(away.Y)
                 ? new Vector2(away.X > 0 ? covers.Right + 1 : covers.Left - 1, surfaceMiddle.Y)
                 : new Vector2(surfaceMiddle.X, away.Y > 0 ? covers.Bottom + 1 : covers.Top - 1);
-            _light.Position = before;
+            light.Position = before;
             // The light's picture stays laid over the surface; its offset is counted before it is spread.
-            _light.Offset = (middle - before) / LightReach;
-            _light.ShadowItemCullMask |= BlocksLight.Mask;
+            light.Offset = (middle - before) / LightReach;
+            light.ShadowItemCullMask |= BlocksLight.Mask;
         }
     }
 
@@ -555,15 +604,16 @@ public partial class SurfaceEmission : Node2D
             // Four passes reach four times as far as one: within the margin, so the light never meets its picture's edge.
             alpha = Soften(alpha, across, down, Spread / 5);
         float peak = alpha.Max();
-        var light = Image.CreateEmpty(across, down, false, Image.Format.Rgba8);
-        for (int y = 0; y < down; y++)
+        // Written whole, cut to eight bits as Godot's own conversion of a colour cuts it, not a pixel at a time across to Godot.
+        var lightPixels = new byte[across * down * 4];
+        for (int i = 0; i < alpha.Length; i++)
         {
-            for (int x = 0; x < across; x++)
-            {
-                float s = peak > 0 ? alpha[y * across + x] / peak : 0;
-                light.SetPixel(x, y, new Color(s, s, s, s));
-            }
+            float s = peak > 0 ? alpha[i] / peak : 0;
+            byte level = (byte)Math.Clamp(s * 255f, 0f, 255f);
+            lightPixels[i * 4] = lightPixels[i * 4 + 1] = lightPixels[i * 4 + 2] = lightPixels[i * 4 + 3] = level;
         }
+
+        Image light = Image.CreateFromData(across, down, false, Image.Format.Rgba8, lightPixels);
 
         if (drawnCount == 0)
             throw new InvalidOperationException("A glowing picture draws nothing to give off light from.");
@@ -572,30 +622,38 @@ public partial class SurfaceEmission : Node2D
         return made;
     }
 
-    /// <summary>One pass of a box blur <paramref name="reach"/> pixels each way, across and then down.</summary>
+    /// <summary>
+    /// One pass of a box blur <paramref name="reach"/> pixels each way, across and then down, the edge pixels standing
+    /// for what lies past them: each sum carried along a row or column, a pixel added at its front and one dropped at
+    /// its back, so a pass costs the same however far it reaches.
+    /// </summary>
     private static float[] Soften(float[] values, int width, int height, int reach)
     {
         var across = new float[values.Length];
         var down = new float[values.Length];
+        float share = 1f / (2 * reach + 1);
         for (int y = 0; y < height; y++)
         {
+            int row = y * width;
+            float sum = 0;
+            for (int d = -reach; d <= reach; d++)
+                sum += values[row + Math.Clamp(d, 0, width - 1)];
             for (int x = 0; x < width; x++)
             {
-                float sum = 0;
-                for (int d = -reach; d <= reach; d++)
-                    sum += values[y * width + Math.Clamp(x + d, 0, width - 1)];
-                across[y * width + x] = sum / (2 * reach + 1);
+                across[row + x] = sum * share;
+                sum += values[row + Math.Min(x + reach + 1, width - 1)] - values[row + Math.Max(x - reach, 0)];
             }
         }
 
-        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
         {
-            for (int x = 0; x < width; x++)
+            float sum = 0;
+            for (int d = -reach; d <= reach; d++)
+                sum += across[Math.Clamp(d, 0, height - 1) * width + x];
+            for (int y = 0; y < height; y++)
             {
-                float sum = 0;
-                for (int d = -reach; d <= reach; d++)
-                    sum += across[Math.Clamp(y + d, 0, height - 1) * width + x];
-                down[y * width + x] = sum / (2 * reach + 1);
+                down[y * width + x] = sum * share;
+                sum += across[Math.Min(y + reach + 1, height - 1) * width + x] - across[Math.Max(y - reach, 0) * width + x];
             }
         }
 
