@@ -31,7 +31,7 @@ namespace Engine.World.Objects;
 /// "plain_" before each of those names where its data has one, and is opened by the kinds its data lists under
 /// "plain_opened_by", or by any hit where it lists none: a red door's cap comes back as a blue one.
 /// </remarks>
-public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Actors.Components.IDarkened
+public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Actors.Components.IDarkened, ISetInRock
 {
     /// <summary>What an open barrier does.</summary>
     public enum ComesBackWhen
@@ -167,6 +167,12 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Act
     private string _showingName = "";
     private bool _opening;
 
+    /// <summary>
+    /// Whether it has ended a move to open or shut and has yet to show where the move ended through one whole update:
+    /// it comes to rest only then, and until it does a toggle is lost on it (<see cref="TakeUp"/>).
+    /// </summary>
+    private bool _settling;
+
     /// <summary>Whether one that opens when the player is near has yet to look how near they are since its room was set up.</summary>
     private bool _appearing;
 
@@ -232,7 +238,7 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Act
         _health = MaxHealth;
         IsOpen = false;
         _plain = false;
-        (_showing, _showingName, _opening, _appearing, _toldWhileHeld, _lastHit, _unshown) = (null, "", false, false, null, null, false);
+        (_showing, _showingName, _opening, _appearing, _toldWhileHeld, _lastHit, _unshown, _settling) = (null, "", false, false, null, null, false, false);
         _solidWhole = EntityNode.ColliderOf(this, ColliderRole.Solid)?.Rect;
         SetSolid(true);
         if (IsRemembered)
@@ -619,8 +625,10 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Act
                 Open();
                 break;
             case "toggle":
-                // Told while it is still opening or closing, it takes no notice.
-                if (_showingName is "opening" or "closing" && _showing is { IsOver: false })
+                // Told while it is still opening or closing, or before it has come to rest from either, it takes no
+                // notice: as the cartridge's gate wakes only at rest, the move's end shown through an update, and a
+                // switch's telling it before then is cleared as it rests (Classic's DownwardGateObject).
+                if (_settling || _showingName is "opening" or "closing" && _showing is { IsOver: false })
                     break;
                 if (IsOpen)
                     Close();
@@ -661,6 +669,9 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Act
         if (_showing is null)
             return;
 
+        // Where a move ended has been shown through an update once this one is played: it is at rest after it.
+        bool restsAfterThis = _settling;
+
         if (_showing.IsOver && OpensWhenNear > 0 && _showingName is "closed" or "opening" or "open" or "closing" or "sealing" or "sealed")
         {
             FollowNearLook();
@@ -673,8 +684,12 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Act
                     _opening = false;
                     SetSolid(false);
                     Show("open");
+                    _settling = true;
                     break;
                 case "closing":
+                    Show(IsSealed ? "sealed" : "closed");
+                    _settling = true;
+                    break;
                 case "closing_behind":
                 case "hurt":
                 case "sealing":
@@ -708,6 +723,9 @@ public partial class Barrier : RoomObject, IHittable, ITriggerTarget, Engine.Act
             foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
                 visual.Show(_showing.Shown);
         }
+
+        if (restsAfterThis)
+            _settling = false;
     }
 
     /// <summary>Takes up the look of that name and plays its first update on this one.</summary>

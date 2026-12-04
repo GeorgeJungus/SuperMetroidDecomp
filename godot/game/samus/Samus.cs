@@ -26,9 +26,13 @@ public partial class Samus : Player
         {
             AddChild(new VisorLight { Name = "VisorLight", Of = this }, forceReadableName: false, InternalMode.Back);
             AddChild(new BodyGlow { Name = "BodyGlow", Of = this }, forceReadableName: false, InternalMode.Back);
+            AddChild(_stepBubbles = new StepBubbles { Name = "StepBubbles" }, forceReadableName: false, InternalMode.Back);
             AddChild(new Effects.ShotsInDepth { Name = "ShotsInDepth", Of = this }, forceReadableName: false, InternalMode.Back);
         }
     }
+
+    /// <summary>The bubbles that rise where she steps running under water (#4411); none in the editor.</summary>
+    private StepBubbles? _stepBubbles;
 
     /// <summary>The name of the form her body takes in a spin jump.</summary>
     public const string Spinning = "spinning";
@@ -233,6 +237,13 @@ public partial class Samus : Player
     /// <summary>How many pixels behind her middle a wall jump's dust is left.</summary>
     [Export, DataValue("wall_jump_effect_behind")]
     public int WallJumpEffectBehind { get; set; } = 6;
+
+    /// <summary>
+    /// How many pixels above where it is left a wall jump's dust is drawn: left where the cartridge leaves it, at the
+    /// bottom row of her body, it showed too far beneath her as she rose (the owner's, 2026-12-03, #4383). Its place,
+    /// which says when it leaves the view, is the cartridge's; only its picture is raised.
+    /// </summary>
+    private const int WallJumpDustRaised = 8;
 
     /// <summary>The updates left before another bubble may rise.</summary>
     private Countdown _bubbleWait = Countdown.Over;
@@ -703,6 +714,13 @@ public partial class Samus : Player
     /// </summary>
     protected internal override bool StaysInStateThisUpdate => CarriedKnockbackEndsNow;
 
+    /// <summary>
+    /// The view follows her slowly as her state says, and also while her grapple's line swings her fast in a pose
+    /// other than her swinging one, as the cartridge's swing asks it to whatever her pose (<c>$9B:BD95</c>).
+    /// </summary>
+    public override SlowFollowing? ViewFollowsSlowly =>
+        base.ViewFollowsSlowly ?? (Grapple?.Swinging is { TurnsFast: true } ? GrapplingState.FastSwingView : null);
+
     /// <summary>Whether the enemies' shots are being tried against her, all of which land once the trying has begun.</summary>
     private bool _shotsLand;
 
@@ -1083,7 +1101,7 @@ public partial class Samus : Player
 
     /// <summary>
     /// How far, in whole pixels, the view takes her to have moved at most on an update something that holds her has
-    /// placed her: a Yapping Maw, Draygon, or the grapple's line as it takes hold of her or stops her at an angle.
+    /// placed her: a Yapping Maw, Draygon, or the grapple's line as it swings her, takes hold of her or stops her at an angle.
     /// </summary>
     public const int PlacedViewCap = 12;
 
@@ -2557,6 +2575,10 @@ public partial class Samus : Player
             return;
         Grip = null;
         ChangeState(new StandingState());
+
+        // It lets her go in the plain standing pose of her facing, aiming ahead, whatever she aimed at in its hold, as
+        // the cartridge's release does (Classic's SamusDraygonGrabbedState.LetGo).
+        Aim = Aim.Forward;
         Velocity = Velocity.WithX(Pixels.Zero);
         Drift();
     }
@@ -2773,7 +2795,9 @@ public partial class Samus : Player
         if (WallJumpEffect.Length == 0 || FeetAreInLiquid)
             return;
         int x = Position.X.Whole + Facing.Opposite().Toward(Pixels.FromWhole(WallJumpEffectBehind)).Whole;
-        Room.Spawn(Effect.Of(FrameTimeline.Read(Room.Content.ReadData(WallJumpEffect)), PixelPosition.FromWhole(x, Feet.Y.Whole)));
+        Effect dust = Effect.Of(FrameTimeline.Read(Room.Content.ReadData(WallJumpEffect)), PixelPosition.FromWhole(x, Feet.Y.Whole));
+        dust.PictureOffset += new Vector2I(0, -WallJumpDustRaised);
+        Room.Spawn(dust);
     }
 
     /// <inheritdoc/>
@@ -2893,6 +2917,7 @@ public partial class Samus : Player
         KeepRunningArm();
         GetNodeOrNull<SamusVisual>("Visual")?.Show(this);
         SuitLight.Show(this);
+        _stepBubbles?.Show(this);
 
         // Once she is dying the cartridge no longer shows her the usual way, so nothing is looked at after she is shown,
         // and a spin or a boost her death ends asks for no stop.

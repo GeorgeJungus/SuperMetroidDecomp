@@ -9,6 +9,12 @@ public static class Cartridge
     /// <summary>The count of the cartridge's own frames.</summary>
     public const int NmiCounter = 0x05b6;
 
+    /// <summary>
+    /// The count of updates played, as a word, which the game's clock counts (<c>GameClock.Updates</c>); and its short
+    /// count, as a byte, which a door starts over (<c>GameClock.ShortUpdates</c>).
+    /// </summary>
+    public const int UpdateCount = NmiCounter, ShortUpdateCount = 0x05b5;
+
     /// <summary>The random number.</summary>
     public const int Random = 0x05e5;
 
@@ -80,8 +86,19 @@ public static class Cartridge
     /// <summary>The game's names for the cartridge's sets of music, by the cartridge's numbers: built up as the movies meet them.</summary>
     public static readonly IReadOnlyDictionary<int, string> MusicSets = new Dictionary<int, string>
     {
+        [0x0f] = "green_brinstar",
         [0x18] = "lower_norfair",
+        [0x1b] = "maridia",
         [0x21] = "mother_brain",
+    };
+
+    /// <summary>
+    /// The game's names for the pieces of the cartridge's sets other than their themes, by the set's number and the
+    /// piece's: built up as the movies meet them.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<(int Set, int Piece), string> MusicPieces = new Dictionary<(int Set, int Piece), string>
+    {
+        [(0x1b, 0x06)] = "west_maridia",
     };
 
     /// <summary>
@@ -129,8 +146,27 @@ public static class Cartridge
     /// </summary>
     public const int RoomObjectKinds = 0x1c37, RoomObjectBlocks = 0x1c87, RoomObjectPlaces = 40;
 
+    /// <summary>
+    /// The item she has selected on the strip across the top of play, by its place there: nought for the beam alone,
+    /// then the missiles, the super missiles, the power bombs, the grapple beam and the X-ray scope.
+    /// </summary>
+    public const int SelectedItem = 0x09d2;
+
+    /// <summary>The game's names for the items of <see cref="SelectedItem"/>, by their places.</summary>
+    public static readonly IReadOnlyList<string> SelectableItems =
+        ["", Game.Data.Amounts.Missiles, Game.Data.Amounts.SuperMissiles, Game.Data.Amounts.PowerBombs, Game.Data.Equipment.GrappleBeam, Game.Data.Equipment.XrayScope];
+
     /// <summary>The game state of ordinary play, and of the pause's screens once they are up.</summary>
     public const int InPlay = 0x08, Paused = 0x0f;
+
+    /// <summary>
+    /// Which of the pause's screens is up (nought the map's, one the equipment's), and where the equipment's selector
+    /// is: its group in the high byte and its line in the low, the first line of the first group nought.
+    /// </summary>
+    public const int PauseScreenShown = 0x0763, EquipmentScreen = 1, EquipmentSelector = 0x0755;
+
+    /// <summary>The controller's R button, as the movie's controller word has it.</summary>
+    public const int RButton = 0x0010;
 
     /// <summary>What enemies have launched: each one's kind (nought for an empty place), and where it is; and how many places there are.</summary>
     public const int LaunchedKinds = 0x1997, LaunchedX = 0x1a4b, LaunchedY = 0x1a93, LaunchedPlaces = 18;

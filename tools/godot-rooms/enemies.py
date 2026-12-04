@@ -716,10 +716,11 @@ BOSSES = {
     'MotherBrainBody': ('mother_brain/mother_brain.tscn', 'mother_brain', {'FightMusic': '"mother_brain_battle"'}),
 }
 
-# The terrain patches a boss's room keeps once the boss is beaten: what its death did to the room.
+# The terrain patches a boss's room keeps once the boss is beaten: what its death did to the room. Kraid's
+# ceiling_fill_clear takes away the pieces the asset extractor fills into its ceiling's gap with the rest (#4390).
 BEATEN_PATCHES = {
     'crocomire': ['bridge_collapsed', 'spike_wall_open'], 'spore_spawn': ['ceiling_open'], 'botwoon': ['wall_down'],
-    'kraid': ['ceiling_clear', 'spikes_clear'], 'mother_brain': ['glass_cleared'],
+    'kraid': ['ceiling_clear', 'ceiling_fill_clear', 'spikes_clear'], 'mother_brain': ['glass_cleared'],
 }
 
 for part_name in ('Top', 'Middle', 'Bottom'):
@@ -783,9 +784,11 @@ GUNSHIP_TOP_RAISE = 25
 
 @rule('ShipTop')
 def gunship(p, index, listed):
-    # The gunship stands where its top half rests.
+    # The gunship stands where its top half rests. A game saved in it resumes where the cartridge's load station for it
+    # puts Samus and the view, the entry point the room generator places for that station.
     return Placed(O + 'gunship/gunship.tscn', 'Gunship', {
-        'SaveQuestion': quoted('gunship_save_confirmation'), 'SavedMessage': quoted('save_completed'), **only_in_view(p)},
+        'SaveQuestion': quoted('gunship_save_confirmation'), 'SavedMessage': quoted('save_completed'),
+        'SavesAt': quoted('AtGunship'), **only_in_view(p)},
         at=(p.at[0], p.at[1] - GUNSHIP_TOP_RAISE), enemy=False)
 
 

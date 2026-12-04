@@ -159,6 +159,14 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
             {
                 AddChild(new SurfaceEmission { Name = "Glow", GlowsByMap = true, ShinesPast = true });
                 AddChild(new SurfaceEmission { Name = "Shine", GlowsByMap = true, Map = "shine", Strength = 0 });
+                // And it glows faintly all over, but for those, as its enemy does: Draygon's goop (#4395).
+                SurfaceEmission.AddFaintTo(_visual);
+            }
+            else
+            {
+                // What the player fires shines where its pictures have maps to shine by, lighting nothing: a missile's
+                // coloured head (#4425).
+                AddChild(new SurfaceEmission { Name = "Shine", GlowsByMap = true, Map = "shine", Strength = 0 });
             }
         }
 
@@ -1395,7 +1403,8 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
         if (_settings.EndingEffect.Length > 0)
         {
             Effect effect = Effect.Of(
-                FrameTimeline.Read(room.Content.ReadData(_settings.EndingEffect)), at, _settings.EndingEffectHoldsPlace, _settings.EndingEffectStanding);
+                FrameTimeline.Read(room.Content.ReadData(_settings.EndingEffect)), at, _settings.EndingEffectHoldsPlace, _settings.EndingEffectStanding,
+                _settings.EndingEffectStaysWithin);
             if (room.Spawn(effect))
                 LeftOnEnding?.Invoke(effect);
         }

@@ -79,7 +79,7 @@ public sealed class MoviePlayback : IDisposable
         else
         {
             Begin();
-            IReadOnlyList<string> missed = MovieStart.FromSnapshot(Session, Trace.InitialMemory(), Step);
+            IReadOnlyList<string> missed = MovieStart.FromSnapshot(Session, Trace.InitialMemory(), Step, InputOf);
             Console.WriteLine("BEGUN from the snapshot. Not carried from it yet:");
             foreach (string missing in missed)
                 Console.WriteLine("  " + missing);
