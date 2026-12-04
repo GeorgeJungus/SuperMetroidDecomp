@@ -18,20 +18,31 @@ public static class PlayerSettings
     public static readonly FlagSetting Effects3D = new("effects_3d", fallback: true);
 
     /// <summary>
-    /// RESOLUTION (#4446): the window's size on a computer, by its height, sixteen wide for every nine high; 720 by
-    /// default, 1280x720, as the game opens (#4445). A setting of the machine, not of a game: kept in the home layer alone.
+    /// RESOLUTION (#4446): the window's size on a computer, by its height, as wide as <see cref="AspectRatio"/> makes it;
+    /// 720 by default, 1280x720, as the game opens (#4445). A setting of the machine, not of a game: kept in the home
+    /// layer alone.
     /// </summary>
     public static readonly ChoiceSetting Resolution = new("resolution", ["720", "900", "1080", "1440", "2160"]);
+
+    /// <summary>
+    /// ASPECT RATIO (#4469): the window's shape on a computer, which the sizes <see cref="Resolution"/> offers take,
+    /// as width by height, written as the menus' lettering can show it: 16X9 by default, or 4X3. The machine's, as
+    /// <see cref="Resolution"/>.
+    /// </summary>
+    public static readonly ChoiceSetting AspectRatio = new("aspect_ratio", ["16X9", "4X3"]);
 
     /// <summary>FULL SCREEN (#4446): the game fills the screen on a computer, in place of a window. Off by default; the machine's, as <see cref="Resolution"/>.</summary>
     public static readonly FlagSetting FullScreen = new("full_screen", fallback: false);
 
-    /// <summary>The window's size the resolution set names.</summary>
+    /// <summary>The window's size the resolution and the aspect ratio set name.</summary>
     public static Godot.Vector2I WindowSize(LayeredSettings settings)
     {
-        int height = int.Parse(Resolution.In(settings), System.Globalization.CultureInfo.InvariantCulture);
-        return new Godot.Vector2I(height * 16 / 9, height);
+        int height = Whole(Resolution.In(settings));
+        string[] ratio = AspectRatio.In(settings).Split('X');
+        return new Godot.Vector2I(height * Whole(ratio[0]) / Whole(ratio[1]), height);
     }
+
+    private static int Whole(string number) => int.Parse(number, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The RetroArch shader preset the picture is drawn through (#4288), by its place in the filters' folder (<see cref="Filters.FilterPresets"/>). Off by default.</summary>
     public static readonly PresetSetting Filter = new("filter");
@@ -41,6 +52,21 @@ public static class PlayerSettings
     /// and the options that change what happens in play are set aside (<see cref="CartridgePlay"/>). Off by default.
     /// </summary>
     public static readonly FlagSetting TasSync = new("tas_sync", fallback: false);
+
+    /// <summary>
+    /// The cartridge's ICON CANCEL, a special setting it keeps with each file (#4460): on, a new room finds Samus with the
+    /// beam alone selected; off, an item chosen stays chosen through a door. Off by default, as on a new file.
+    /// </summary>
+    public static readonly FlagSetting IconCancel = new("icon_cancel", fallback: false);
+
+    /// <summary>The cartridge's MOONWALK, a special setting it keeps with each file (#4460): walking backwards while aiming. Off by default, as on a new file.</summary>
+    public static readonly FlagSetting Moonwalk = new("moonwalk", fallback: false);
+
+    /// <summary>
+    /// The LANGUAGE of the game's words (#4460), which the cartridge keeps with each file: the name of its file of words.
+    /// English by default, as on a new file.
+    /// </summary>
+    public static readonly ChoiceSetting Language = new("language", ["english", "japanese"]);
 
     /// <summary>AUTO RUN (#4290): Samus runs without the run held, as in the Game Boy Advance games. Off by default.</summary>
     public static readonly FlagSetting AutoRun = new("auto_run", fallback: false);

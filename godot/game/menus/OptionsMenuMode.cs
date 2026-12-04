@@ -13,40 +13,41 @@ using Godot;
 namespace Game.Menus;
 
 /// <summary>
-/// The Godot game's own options menu: a page for each kind of setting (graphics, controls, gameplay, audio, and the
-/// tester's debug settings), listed on its first page, each a row for each setting with what it is now set to. It is
+/// The Godot game's own options menu: a page for each kind of setting (graphics, controls, gameplay, audio, language,
+/// and the tester's debug settings), listed on its first page, each a row for each setting with what it is now set to. It is
 /// come to from the home screen, where what is set is the home layer of the settings that every new game starts from,
 /// and over the paused game, where what is set is that game's own layer, which overrides the home layer for it alone
 /// and is kept with its save (<see cref="LayeredSettings"/>). Up and down move between the rows; left, right and
 /// confirm change a setting, confirm opens a page; cancel goes back a page, and from the first leaves, as confirm does
 /// on its last row. Over the paused game, pause and item select leave at once. It is drawn in the look of the game's own
 /// menus (<see cref="OptionsMenuLook"/>), with the options' sounds. At home it keeps a picture of the game beneath it
-/// (<see cref="GraphicsPreview"/>), which the Graphics page shows right of its rows, changing as they change (#4293).
+/// (<see cref="GraphicsPreview"/>), which the Graphics page shows over the whole display, its rows on a shade left of it,
+/// playing and changing as they change (#4293, #4453), with blasts going off while 3D EFFECTS is chosen (#4452).
 /// Nothing of it is the cartridge's.
 /// </summary>
 public partial class OptionsMenuMode : GameMode
 {
     /// <summary>
     /// One row: its name, what it now shows, what a step one way or the other does to it, whether it is held as it is
-    /// for now, the page it opens by its heading, what confirming it does alone, and the action whose button it takes,
-    /// on the Mapping page.
+    /// for now, the page it opens by its heading, what confirming it does alone, the action whose button it takes, on the
+    /// Mapping page, whether it is a sub-item of the row above it, in the small lettering (#4449), and whether the
+    /// picture of the game shows blasts going off while it is chosen (#4452).
     /// </summary>
     private sealed record Row(
         string Name, Func<string> Shows, Action<int>? Changes = null, Func<bool>? Locked = null, string? Opens = null,
-        Action? OnConfirm = null, GameAction? Binds = null);
+        Action? OnConfirm = null, GameAction? Binds = null, bool Sub = false, bool Blasts = false);
 
     /// <summary>
     /// One page: its heading, its rows, the page it is opened from if not the first, where its settings stand across,
-    /// and whether it shows the picture of the game right of its rows where there is one.
+    /// and whether it shows the picture of the game beneath its rows where there is one.
     /// </summary>
     private sealed record Page(string Heading, Row[] Rows, string? Within = null, int Values = ValueX, bool Previews = false);
 
-    /// <summary>Where the line naming the room stands on the debug page: below the heading, centred on the standard screen.</summary>
-    private const int RoomY = 26, ScreenWidth = 256;
-    private const int ValueX = 184;
+    /// <summary>Where the line naming the room stands on the debug page: between the heading and the rows, centred on the standard screen.</summary>
+    private const int RoomY = 31;
 
-    /// <summary>The lowest a row may stand: a page with more rows than fit at <see cref="RowStep"/> has them closer.</summary>
-    private const int LastRowY = 208;
+    /// <summary>Where the settings of a page's rows stand across.</summary>
+    private const int ValueX = 184;
 
     /// <summary>Where the Mapping page's buttons stand across, clear of its longest row.</summary>
     private const int MappingValueX = 200;
@@ -59,7 +60,7 @@ public partial class OptionsMenuMode : GameMode
 
     /// <summary>
     /// A page that shows the picture of the game: where its heading and names stand across, where its settings do,
-    /// and the line right of which the picture shows, clear of its longest name and setting.
+    /// and the line the shade its rows stand on reaches to, clear of its longest name and setting.
     /// </summary>
     private const int PreviewNameX = 24, PreviewValueX = 136, PreviewEdge = 168;
 
@@ -70,23 +71,19 @@ public partial class OptionsMenuMode : GameMode
     private readonly GraphicsPreview? _preview;
     private readonly string _room;
     private Dictionary<string, string> _writes = [];
-    private readonly List<ChoiceList> _values = [];
     private readonly List<Node> _lines = [];
+    private MenuRows? _rows;
     private Page[] _pages = [];
     private DataNode? _data;
     private CinematicSprite? _cursor;
     private ScreenLayer? _layer;
-    private MenuBacking? _backing;
+    private Node2D? _backing;
     private ScreenFade? _fade;
     private Func<GameMode?>? _afterFade;
 
     /// <summary>The page shown: none for the first page, which lists the others.</summary>
     private int? _page;
     private int _row;
-
-    /// <summary>How far apart the rows of the page shown stand, and where their names stand across.</summary>
-    private int _rowStep = OptionsMenuLook.RowStep;
-    private int _nameX = OptionsMenuLook.NameX;
 
     /// <summary>The button mapping the Mapping page binds by, made as the menu is come to.</summary>
     private ButtonMapping? _mapping;
@@ -128,6 +125,9 @@ public partial class OptionsMenuMode : GameMode
 
     private bool AtHomeScreen => _over is null;
 
+    /// <summary>Whether the page shown shows the picture of the game: one that does, where there is a picture.</summary>
+    private bool Previews => _page is { } shown && _pages[shown].Previews && _preview is not null;
+
     /// <inheritdoc/>
     protected override void Enter()
     {
@@ -155,7 +155,7 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>The pages that have rows, as the settings now stand.</summary>
     private Page[] Pages() => [.. MakePages().Where(page => page.Rows.Length > 0)];
 
-    /// <summary>The pages, each with its rows: graphics, controls, gameplay, audio and debug, and the Mapping page under controls.</summary>
+    /// <summary>The pages, each with its rows: graphics, controls, gameplay, audio, language and debug, and the Mapping page under controls.</summary>
     private Page[] MakePages()
     {
         LayeredSettings settings = Session.Settings;
@@ -168,18 +168,22 @@ public partial class OptionsMenuMode : GameMode
                 Flag("ENABLE LIGHTS", PlayerSettings.Lights),
                 new("DARKNESS", () => LightsOff() ? "0" : $"{PlayerSettings.Darkness.In(settings)}",
                     by => PlayerSettings.Darkness.Set(_writes, PlayerSettings.Darkness.In(settings) + by * PlayerSettings.Darkness.Step), LightsOff),
-                Flag("3D EFFECTS", PlayerSettings.Effects3D),
+                Flag("3D EFFECTS", PlayerSettings.Effects3D) with { Blasts = true },
                 new("FILTER", () => PlayerSettings.Filter.In(settings) is null ? "OFF" : "ON", Opens: "FILTER"),
                 .. WindowRows(),
             ], Previews: true),
             new("CONTROLS",
             [
-                new("MAPPING", () => "", Opens: "MAPPING"),
-                Flag("AUTO RUN", PlayerSettings.AutoRun),
+                // The Mapping page's rows go by the style, so MAPPING is the style's sub-item (#4454).
                 new("STYLE", () => PlayerSettings.ControlStyle.In(settings), by => PlayerSettings.ControlStyle.Step(settings, _writes, by)),
+                new("MAPPING", () => "", Opens: "MAPPING", Sub: true),
+                Flag("AUTO RUN", PlayerSettings.AutoRun),
             ]),
             new("GAMEPLAY",
             [
+                // The cartridge's special settings, which it keeps with each file (#4460).
+                Flag("ICON CANCEL", PlayerSettings.IconCancel),
+                Flag("MOONWALK", PlayerSettings.Moonwalk),
                 Flag("TAS SYNC", PlayerSettings.TasSync),
                 Flag("ACCURATE TIME", PlayerSettings.AccurateTime),
                 Flag("FAST DOORS", PlayerSettings.FastDoors),
@@ -194,6 +198,11 @@ public partial class OptionsMenuMode : GameMode
             [
                 Level("MUSIC", PlayerSettings.MusicVolume),
                 Level("SOUND EFFECTS", PlayerSettings.SoundVolume),
+            ]),
+            new("LANGUAGE",
+            [
+                // The language of the game's words, the cartridge's ENGLISH TEXT and JAPANESE TEXT (#4460).
+                new("TEXT", () => PlayerSettings.Language.In(settings), by => PlayerSettings.Language.Step(settings, _writes, by)),
             ]),
             new("DEBUG",
             [
@@ -237,6 +246,9 @@ public partial class OptionsMenuMode : GameMode
         LayeredSettings settings = Session.Settings;
         return
         [
+            new("ASPECT RATIO", () => PlayerSettings.AspectRatio.In(settings),
+                by => SetWindow(() => PlayerSettings.AspectRatio.Step(settings, Session.Options.Settings, by)),
+                () => PlayerSettings.FullScreen.In(settings)),
             new("RESOLUTION", () => PlayerSettings.Resolution.In(settings),
                 by => SetWindow(() => PlayerSettings.Resolution.Step(settings, Session.Options.Settings, by)),
                 () => PlayerSettings.FullScreen.In(settings)),
@@ -357,14 +369,27 @@ public partial class OptionsMenuMode : GameMode
         ? _pages[page].Rows
         : [.. Listed.Select(each => new Row(each.Heading, () => "", Opens: each.Heading))];
 
-    /// <summary>The row to leave the page by, below its settings.</summary>
+    /// <summary>
+    /// Whether the page has a row to leave by, below its settings: every page but the first over play, which the pause
+    /// screen's bar leaves and turns from instead (#4464).
+    /// </summary>
+    private bool HasLeaveRow => AtHomeScreen || _page is not null;
+
+    /// <summary>The row to leave the page by, below its settings, where it has one.</summary>
     private int LeaveRow => Rows.Length;
 
-    /// <summary>Lays out <paramref name="page"/>, or the first page: a line for each of its rows and their settings, the cursor on <paramref name="row"/>.</summary>
+    /// <summary>How many rows the cursor moves among: the settings, and the row to leave by where there is one.</summary>
+    private int RowCount => Rows.Length + (HasLeaveRow ? 1 : 0);
+
+    /// <summary>
+    /// Lays out <paramref name="page"/>, or the first page: its heading in its frame, and its rows and their settings with
+    /// the row to leave by under them, the cursor on <paramref name="row"/>.
+    /// </summary>
     private void ShowPage(int? page, int row = 0)
     {
         ScreenLayer layer = _layer ?? throw NotShown();
-        MenuBacking backing = _backing ?? throw NotShown();
+        Node2D backing = _backing ?? throw NotShown();
+        DataNode data = _data ?? throw NotShown();
 
         // The pages are made again as the settings now stand: the Mapping page's rows go by the control style.
         _pages = Pages();
@@ -374,31 +399,28 @@ public partial class OptionsMenuMode : GameMode
         foreach (Node line in _lines)
             line.QueueFree();
         _lines.Clear();
-        _values.Clear();
 
-        // A page that shows the picture of the game, where there is one, keeps its rows left of it.
-        bool previews = page is { } previewed && _pages[previewed].Previews && _preview is not null;
-        backing.LeftOf = previews ? PreviewEdge : null;
-        _nameX = previews ? PreviewNameX : OptionsMenuLook.NameX;
-        AddLine(layer, "Heading", page is { } shown ? _pages[shown].Heading : "OPTIONS", _nameX - OptionsMenuLook.NameX + OptionsMenuLook.HeadingX, OptionsMenuLook.HeadingY);
+        // A page that shows the picture of the game, where there is one, shows it over the whole display in place of
+        // the backdrop, its rows and heading standing on a shade at its left, beneath the cursor.
+        bool previews = Previews;
+        backing.Visible = !previews;
+        if (previews)
+            layer.MoveChild(Add(layer, new RowsShade { Name = "Shade", RightEdge = PreviewEdge }), backing.GetIndex() + 1);
+        Add(layer, OptionsMenuLook.Heading(Session, data, page is { } shown ? _pages[shown].Heading : "OPTIONS", 0, previews ? PreviewEdge : OptionsMenuLook.ScreenWidth));
         if (page is { } open && _pages[open].Heading == "DEBUG" && _room.Length > 0)
         {
-            int roomWidth = _room.Length * Font().Cell.X;
-            AddLine(layer, "Room", _room, Math.Max(0, (ScreenWidth - roomWidth) / 2), RoomY);
+            int roomWidth = _room.Length * OptionsMenuLook.CellWidth;
+            Add(layer, OptionsMenuLook.Words("Room", _room, OptionsMenuLook.Lettering.Small, Math.Max(0, (OptionsMenuLook.ScreenWidth - roomWidth) / 2), RoomY));
         }
 
-        Row[] rows = Rows;
-        _rowStep = rows.Length == 0 ? OptionsMenuLook.RowStep : Math.Min(OptionsMenuLook.RowStep, (LastRowY - OptionsMenuLook.FirstRowY) / rows.Length);
+        // Over a screen it is a page of, that screen's bar stands at the foot, and the rows above it.
+        int bottom = OptionsMenuLook.ScreenHeight;
+        if (_over is IPageRing ring)
+            bottom = (int)Add(layer, ring.OptionsBar()).Position.Y;
         int values = previews ? PreviewValueX : page is { } at ? _pages[at].Values : ValueX;
-        for (int index = 0; index <= rows.Length; index++)
-        {
-            int y = OptionsMenuLook.FirstRowY + index * _rowStep;
-            string name = index < rows.Length ? rows[index].Name : page is null ? "EXIT" : "BACK";
-            AddLine(layer, $"Name{index + 1}", name, _nameX, y);
-            if (index < rows.Length)
-                _values.Add(AddLine(layer, $"Value{index + 1}", "", values, y));
-        }
-
+        MenuRows.Row[] leave = HasLeaveRow ? [new(page is null ? "EXIT" : "BACK")] : [];
+        _rows = Add(layer, new MenuRows([.. Rows.Select(each => new MenuRows.Row(each.Name, each.Sub)), .. leave],
+            previews ? PreviewNameX : OptionsMenuLook.NameX, values, bottom: bottom));
         _row = row;
         ShowValues();
         PlaceCursor();
@@ -411,6 +433,8 @@ public partial class OptionsMenuMode : GameMode
         if (!AtHomeScreen)
             Session.Player.NoteHeld(input);
         (_cursor ?? throw NotShown()).Step();
+        if (Previews && _preview is { } preview)
+            preview.Play(blasts: _row < Rows.Length && Rows[_row].Blasts);
         if (_fade is { } fade && !fade.IsDone)
         {
             fade.Step();
@@ -454,7 +478,7 @@ public partial class OptionsMenuMode : GameMode
         }
 
         // Up wins when both are pressed, as in the options.
-        int rows = Rows.Length + 1;
+        int rows = RowCount;
         int move = input.WasPressed(GameAction.Up) ? rows - 1 : input.WasPressed(GameAction.Down) ? 1 : 0;
         if (move != 0)
         {
@@ -469,7 +493,7 @@ public partial class OptionsMenuMode : GameMode
         int by = confirm || input.WasPressed(GameAction.Right) ? 1 : input.WasPressed(GameAction.Left) ? -1 : 0;
         if (by == 0)
             return this;
-        if (_row == LeaveRow)
+        if (HasLeaveRow && _row == LeaveRow)
         {
             if (!confirm)
                 return this;
@@ -525,7 +549,7 @@ public partial class OptionsMenuMode : GameMode
         {
             Session.Options.Save();
             (_fade ?? throw NotShown()).FadeOut((_fade ?? throw NotShown()).Levels);
-            _afterFade = static () => new FileSelectMode { StartsOnOptions = true };
+            _afterFade = static () => new TitleMode(TitleMode.Beginning.FromOptions);
             return this;
         }
 
@@ -548,32 +572,28 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>Shows each row's setting as it now stands.</summary>
     private void ShowValues()
     {
+        MenuRows shown = _rows ?? throw NotShown();
         Row[] rows = Rows;
         for (int row = 0; row < rows.Length; row++)
-            _values[row].Present([InFont(rows[row].Shows())]);
+            shown.Show(row, rows[row].Shows());
     }
 
     /// <summary>Puts the cursor beside the row it points at.</summary>
     private void PlaceCursor()
     {
         CinematicSprite cursor = _cursor ?? throw NotShown();
-        cursor.Place = OptionsMenuLook.CursorBeside(_row, _rowStep, _nameX);
+        cursor.Place = (_rows ?? throw NotShown()).Choose(_row);
         cursor.ShowPlace();
     }
 
-    /// <summary>Adds one line in the game's font, with its corner at a place on the screen.</summary>
-    private ChoiceList AddLine(ScreenLayer layer, string name, string words, int x, int y)
+    /// <summary>Adds a part of the page shown, which goes as another page is shown.</summary>
+    private T Add<T>(ScreenLayer layer, T part)
+        where T : Node
     {
-        ChoiceList line = OptionsMenuLook.Line(Session, name, words, x, y);
-        layer.AddChild(line);
-        _lines.Add(line);
-        return line;
+        layer.AddChild(part);
+        _lines.Add(part);
+        return part;
     }
-
-    private PixelFont Font() => OptionsMenuLook.Font(Session);
-
-    /// <summary>Words as the game's font can show them: in capitals, with a space for each character the font has not.</summary>
-    private string InFont(string words) => OptionsMenuLook.InFont(Font(), words);
 
     private void Sound(string name) => Session.Sounds.Request((_data ?? throw NotShown()).Text(name), channel: "menu");
 
