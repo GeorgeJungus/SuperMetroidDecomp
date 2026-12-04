@@ -1,0 +1,80 @@
+using Engine.Core;
+
+namespace Game.Settings;
+
+/// <summary>The game's own settings, each with its name and default.</summary>
+public static class PlayerSettings
+{
+    /// <summary>The most a level (the darkness, a volume) is set to, and how far a step of it goes.</summary>
+    public const int FullLevel = 100, LevelStep = 10;
+
+    /// <summary>Every lighting effect: the rooms' darkness, the light things give off and throw, and their shadows.</summary>
+    public static readonly FlagSetting Lights = new("lights", fallback: true);
+
+    /// <summary>How dark the rooms are while the lights are on, from none, the cartridge's, to the full darkness of the lighting.</summary>
+    public static readonly LevelSetting Darkness = new("darkness", FullLevel, FullLevel, LevelStep);
+
+    /// <summary>Every effect drawn in depth in place of the cartridge's pictures: shots, blasts, liquids and particles.</summary>
+    public static readonly FlagSetting Effects3D = new("effects_3d", fallback: true);
+
+    /// <summary>The RetroArch shader preset the picture is drawn through (#4288), by its place in the filters' folder (<see cref="Filters.FilterPresets"/>). Off by default.</summary>
+    public static readonly PresetSetting Filter = new("filter");
+
+    /// <summary>
+    /// Play held to the cartridge's frame for frame, for recorded movies (#4375): play goes by the cartridge's own view,
+    /// and the options that change what happens in play are set aside (<see cref="CartridgePlay"/>). Off by default.
+    /// </summary>
+    public static readonly FlagSetting TasSync = new("tas_sync", fallback: false);
+
+    /// <summary>AUTO RUN (#4290): Samus runs without the run held, as in the Game Boy Advance games. Off by default.</summary>
+    public static readonly FlagSetting AutoRun = new("auto_run", fallback: false);
+
+    /// <summary>The control STYLE (#4295): CLASSIC, the default, GBA or MODERN (<see cref="Settings.ControlStyle"/>).</summary>
+    public static readonly ChoiceSetting ControlStyle = new("control_style", ["CLASSIC", "GBA", "MODERN"]);
+
+    /// <summary>
+    /// ACCURATE TIME (#3035): the ending's clear time shows every update the game was under way (doors, pauses and
+    /// messages among them), to the second, in place of the cartridge's hours and minutes of play. Off by default.
+    /// </summary>
+    public static readonly FlagSetting AccurateTime = new("accurate_time", fallback: false);
+
+    /// <summary>VARIA's fast doors (#3025): a door's view squared and its scroll taken twice as fast. Off by default.</summary>
+    public static readonly FlagSetting FastDoors = new("fast_doors", fallback: false);
+
+    /// <summary>VARIA's fast elevators (#3027): an elevator rides at more than twice its speed. Off by default.</summary>
+    public static readonly FlagSetting FastElevators = new("fast_elevators", fallback: false);
+
+    /// <summary>VARIA's no item fanfare (#3026): a short sound in place of an item's fanfare (the class NoItemFanfare). Off by default.</summary>
+    public static readonly FlagSetting NoItemFanfare = new("no_item_fanfare", fallback: false);
+
+    /// <summary>VARIA's respin (#3028): a fresh press of jump in a plain jump or a fall starts a spin. Off by default.</summary>
+    public static readonly FlagSetting Respin = new("respin", fallback: false);
+
+    /// <summary>VARIA's speedkeep (#3029): a landing with speed across runs on at that speed. Off by default.</summary>
+    public static readonly FlagSetting Speedkeep = new("speedkeep", fallback: false);
+
+    /// <summary>VARIA's infinite Space Jump (#3030): no window of falling speed for the Space Jump. Off by default.</summary>
+    public static readonly FlagSetting InfiniteSpaceJump = new("infinite_space_jump", fallback: false);
+
+    /// <summary>Super Metroid Redux's physics (#4291): Samus moves as the Redux patch moves her (<see cref="Settings.ReduxPhysics"/>). Off by default.</summary>
+    public static readonly FlagSetting ReduxPhysics = new(Settings.ReduxPhysics.Rule, fallback: false);
+
+    /// <summary>
+    /// Hard mode (#3038): chosen as a new file is made and kept with it, never a row of the options menu
+    /// (<see cref="HardModeRules"/>). Off by default.
+    /// </summary>
+    public static readonly FlagSetting HardMode = new("hard_mode", fallback: false);
+
+    /// <summary>How loud the music plays, from none to full (#3033).</summary>
+    public static readonly LevelSetting MusicVolume = new("music_volume", FullLevel, FullLevel, LevelStep);
+
+    /// <summary>How loud the sound effects play, from none to full (#3033).</summary>
+    public static readonly LevelSetting SoundVolume = new("sound_volume", FullLevel, FullLevel, LevelStep);
+
+    /// <summary>The time the ending takes the game to have been cleared in, in place of the time played; off for the time played.</summary>
+    public static readonly MinutesSetting EndingTime = new("ending_time");
+
+    /// <summary>The darkness as a share of its full strength: none while the lights are off.</summary>
+    public static float DarknessShare(LayeredSettings settings) =>
+        Lights.In(settings) ? Darkness.Share(settings) : 0;
+}

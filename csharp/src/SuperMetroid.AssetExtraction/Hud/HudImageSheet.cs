@@ -77,7 +77,7 @@ internal static partial class HudImageSheet
     /// keeps showing the last area's map until it next updates, as across an area's elevator, so every area's cells can
     /// show in any room.
     /// </summary>
-    internal static IReadOnlyList<HudImage> Images(IEnumerable<IAreaMapView> maps)
+    internal static IReadOnlyList<HudImage> Images(IEnumerable<IAreaMapView> maps, HudPictures pictures)
     {
         var images = new List<HudImage> { HudTopRowImage.Instance, HudTemplateImage.Instance };
         images.AddRange(EnergyTankOrder.Select(tank => new HudEnergyTankImage(tank)));
@@ -113,7 +113,34 @@ internal static partial class HudImageSheet
                 }
             }
         }
+
+        if (pictures == HudPictures.WithRebirth)
+            images.AddRange(RebirthImages());
         return images;
+    }
+
+    /// <summary>
+    /// The pictures only the Godot game's HUD draws, VARIA's: its max ammo display (#3031) and its map's tiles and item
+    /// marks (#3032, #3041). They are drawn from characters of their own, which no room loads.
+    /// </summary>
+    private static IEnumerable<HudImage> RebirthImages()
+    {
+        foreach (HudIconShade shade in IconShadeOrder)
+        {
+            for (int numeral = 0; numeral < GameplayHudDefinitions.Numerals; numeral++)
+                yield return new HudMaxAmmoDigitImage(numeral, shade);
+            foreach (HudIcon item in VariaMaxAmmoDisplay.Icons)
+                yield return new HudMaxAmmoIconImage(item, shade);
+        }
+
+        foreach (VariaMapTile tile in VariaMap.Tiles())
+        {
+            foreach (MinimapShade shade in MinimapShadeOrder)
+                yield return new HudVariaMinimapCellImage(tile, shade);
+        }
+
+        foreach (VariaMapMark mark in Enum.GetValues<VariaMapMark>())
+            yield return new HudVariaMinimapMarkImage(mark);
     }
 
     /// <summary>Every installed area map, in area order, whose cells the minimap can show.</summary>
@@ -126,17 +153,18 @@ internal static partial class HudImageSheet
     /// and the energy numeral it matches, is placed where that one is, so the sheet holds each
     /// picture once (#1513).
     /// </summary>
-    internal static HudSheetLayout Layout(GameplayHudArtwork hud, IEnumerable<IAreaMapView> maps)
+    internal static HudSheetLayout Layout(GameplayHudArtwork hud, IEnumerable<IAreaMapView> maps, HudPictures pictures)
     {
         Ensure.NotNull(hud);
         var shelves = new List<int>();
         var placements = ImmutableArray.CreateBuilder<HudSheetPlacement>();
         var placedTiles = new Dictionary<string, HudSheetPlacement>(StringComparer.Ordinal);
         int column = ShelfCells;
-        foreach (HudImage image in Images(maps))
+        foreach (HudImage image in Images(maps, pictures))
         {
             HudImageTiles tiles = hud.Tiles(image);
-            string shown = $"{tiles.Size.X}x{tiles.Size.Y}:{string.Join(';', tiles.Tiles)}";
+            // Two pictures of the same tiles are one only if they are drawn from the same characters.
+            string shown = $"{CharactersOf(image)} {tiles.Size.X}x{tiles.Size.Y}:{string.Join(';', tiles.Tiles)}";
             if (placedTiles.TryGetValue(shown, out HudSheetPlacement? first))
             {
                 placements.Add(first with { Image = tiles });
@@ -158,8 +186,27 @@ internal static partial class HudImageSheet
     }
 
     /// <summary>The frame names of the pause HUD sheet: each HUD image the installed maps let the HUD place.</summary>
+    /// <summary>
+    /// The characters <paramref name="image"/> is drawn from: the cartridge's own; the cartridge's with VARIA's max ammo
+    /// display's tiles written over them (#3031); or VARIA's map's own (#3032).
+    /// </summary>
+    private static HudCharacters CharactersOf(HudImage image) => image switch
+    {
+        HudMaxAmmoDigitImage or HudMaxAmmoIconImage => HudCharacters.MaxAmmo,
+        HudVariaMinimapCellImage or HudVariaMinimapMarkImage => HudCharacters.VariaMinimap,
+        _ => HudCharacters.Cartridge,
+    };
+
+    /// <summary>The sets of characters the HUD's pictures are drawn from.</summary>
+    private enum HudCharacters
+    {
+        Cartridge,
+        MaxAmmo,
+        VariaMinimap,
+    }
+
     internal static IEnumerable<string> PauseFrameNames(InstalledScreenContent maps) =>
-        [.. Images(Maps(maps)).Select(image => image.FrameName)];
+        [.. Images(Maps(maps), HudPictures.WithRebirth).Select(image => image.FrameName)];
 
     /// <summary>
     /// Composes the pause HUD sheet: every HUD image <paramref name="maps"/>' HUD can place, painted from the HUD's
@@ -172,7 +219,9 @@ internal static partial class HudImageSheet
         Ensure.NotNull(maps);
         ReadOnlyMemory<byte> characters = maps.Characters.Hud.Bytes[..HudTileAtlasFormat.CharacterByteCount];
         MapCellCharacters.RequireOnePicturePerCell(new ScreenCharacters(TileInkDepth.FourColours).Place(0, characters));
-        HudSheetLayout layout = Layout(maps.GameplayHud, Maps(maps.Game));
+        ReadOnlyMemory<byte> maxAmmoCharacters = VariaMaxAmmoDisplay.Over(characters.Span);
+        ReadOnlyMemory<byte> variaMinimapCharacters = VariaMap.MinimapCharactersWithMarks();
+        HudSheetLayout layout = Layout(maps.GameplayHud, Maps(maps.Game), HudPictures.WithRebirth);
         const int cell = RoomTileCanvas.CharacterPixels;
         var canvas = new RoomTileCanvas(new Extent16<ImagePixels>(ShelfCells * cell, checked((ushort)(layout.Rows * cell))));
         RgbColor[] colours = maps.Palettes.Pause[..ImageColourGroup.HalfColours].ToArray();
@@ -181,19 +230,25 @@ internal static partial class HudImageSheet
         {
             var corner = new Position16<CharacterCells>(placed.Cell.X, checked((ushort)(layout.ShelfTop(placed.Shelf) + placed.Cell.Y)));
             HudImageTiles image = placed.Image;
+            ReadOnlyMemory<byte> drawnFrom = CharactersOf(image.Image) switch
+            {
+                HudCharacters.MaxAmmo => maxAmmoCharacters,
+                HudCharacters.VariaMinimap => variaMinimapCharacters,
+                _ => characters,
+            };
             for (int y = 0; y < image.Size.Y; y++)
             for (int x = 0; x < image.Size.X; x++)
-                Paint(new Position16<CharacterCells>((ushort)(corner.X + x), (ushort)(corner.Y + y)), image.Tiles[y * image.Size.X + x]);
+                Paint(new Position16<CharacterCells>((ushort)(corner.X + x), (ushort)(corner.Y + y)), image.Tiles[y * image.Size.X + x], drawnFrom);
             frames.Add(image.Image.FrameName, WrittenPictureSheetComposer.Frame(canvas, Pixels(corner), Pixels(image.Size), SpriteImageColours.TwoBppBackground));
         }
         return canvas.ToSheet(colours, frames, SpriteImageColours.TwoBppBackground);
 
-        void Paint(Position16<CharacterCells> at, BackgroundTile tile)
+        void Paint(Position16<CharacterCells> at, BackgroundTile tile, ReadOnlyMemory<byte> drawnFrom)
         {
             int start = tile.Tile * RoomTileCanvas.TwoBppCharacterBytes;
-            if (start + RoomTileCanvas.TwoBppCharacterBytes > characters.Length)
+            if (start + RoomTileCanvas.TwoBppCharacterBytes > drawnFrom.Length)
                 return;
-            canvas.PaintTwoBppTile(at.X * cell, at.Y * cell, tile, characters.Span.Slice(start, RoomTileCanvas.TwoBppCharacterBytes), colours);
+            canvas.PaintTwoBppTile(at.X * cell, at.Y * cell, tile, drawnFrom.Span.Slice(start, RoomTileCanvas.TwoBppCharacterBytes), colours);
         }
     }
 
@@ -204,4 +259,14 @@ internal static partial class HudImageSheet
     /// <summary>The pixel size of <paramref name="size"/> cells.</summary>
     internal static Extent16<ImagePixels> Pixels(Extent16<CharacterCells> size) =>
         new(checked((ushort)(size.X * RoomTileCanvas.CharacterPixels)), checked((ushort)(size.Y * RoomTileCanvas.CharacterPixels)));
+}
+
+/// <summary>
+/// Which of the HUD's pictures a sheet holds: the cartridge's alone, as a room's own HUD sheet does, drawn from what the
+/// room loads; or with the Godot game's own (VARIA's), as the pause HUD sheet the Godot game's assets are written from.
+/// </summary>
+internal enum HudPictures
+{
+    Cartridge,
+    WithRebirth,
 }

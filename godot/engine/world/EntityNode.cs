@@ -21,11 +21,33 @@ public static class EntityNode
     /// <summary>Puts a node where an exact place says, for drawing.</summary>
     public static void Show(Node2D node, PixelPosition place) => node.Position = place.ToDisplay();
 
-    /// <summary>Every collider under <paramref name="node"/>, in tree order.</summary>
+    /// <summary>
+    /// The children of <paramref name="node"/> that are <typeparamref name="T"/>, in order, read one at a time: asked for
+    /// all at once, Godot makes an array of them, every child made anew for C#, each time (#4439). Nothing may be added
+    /// to the node or taken from it while they are read.
+    /// </summary>
+    public static IEnumerable<T> ChildrenOf<T>(Node node)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        int count = node.GetChildCount();
+        for (int index = 0; index < count; index++)
+        {
+            if (node.GetChild(index) is T child)
+                yield return child;
+        }
+    }
+
+    /// <summary>
+    /// Every collider under <paramref name="node"/>, in tree order. Its children are read one at a time: asked for all
+    /// at once, Godot makes an array of them each time, and enemies ask several times an update (#4439).
+    /// </summary>
     public static IEnumerable<Collider> CollidersOf(Node node)
     {
-        foreach (Node child in node.GetChildren())
+        int count = node.GetChildCount();
+        for (int index = 0; index < count; index++)
         {
+            Node child = node.GetChild(index);
             if (child is Collider collider)
                 yield return collider;
             if (child is ICollisionOwner)

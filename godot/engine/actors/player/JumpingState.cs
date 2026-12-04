@@ -97,7 +97,7 @@ public sealed class JumpingState : PlayerState
         if (!_keepsSpeed)
             return new FormAsked(owner.FormOr(Player.Jumping), AroundMiddle: true);
         Aim aim = _stance is { } given ? given.Aim : owner.Aim;
-        string form = aim == Aim.Down && owner.Forms.ContainsKey(Player.AimingDown) ? Player.AimingDown : owner.FormOr(Player.Jumping);
+        string form = aim == Aim.Down && owner.HasForm(Player.AimingDown) ? Player.AimingDown : owner.FormOr(Player.Jumping);
         return new FormAsked(form, AroundMiddle: true);
     }
 
@@ -140,7 +140,7 @@ public sealed class JumpingState : PlayerState
             bool right = owner.Facing == Facing.Right;
             bool jump = input.IsHeld(GameAction.Jump);
             bool ahead = input.IsHeld(right ? GameAction.Right : GameAction.Left), behind = input.IsHeld(right ? GameAction.Left : GameAction.Right);
-            bool listens = GatheringListens;
+            bool listens = GatheringListens && owner.JumpGatheringListens;
             if (listens && jump && behind)
                 return new AirTurningState(fromJump: true);
             if (!listens || !((jump && (owner.AimIsHeld || ahead)) || input.IsHeld(GameAction.Attack)))
@@ -243,8 +243,7 @@ public sealed class JumpingState : PlayerState
             return null;
         if (!downward)
             return this;
-        owner.Land(owner.Velocity.Y);
-        return new StandingState(PictureCount.Begin(owner, owner.SettlingPicturesAfter(this)));
+        return StandingState.Landed(owner, this);
     }
 
     /// <summary>

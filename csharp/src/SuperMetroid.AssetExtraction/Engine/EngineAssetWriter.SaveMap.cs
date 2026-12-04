@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Assets;
@@ -58,9 +59,9 @@ public sealed partial class EngineAssetWriter
             ["left"] = MapFramingDefinitions.UnrevealedLeftColumn, ["right"] = MapFramingDefinitions.UnrevealedRightColumn,
             ["top"] = MapFramingDefinitions.UnrevealedTopRow, ["bottom"] = MapFramingDefinitions.UnrevealedBottomRow,
         },
-        ["scroll_step"] = MapScrollDefinitions.StepPixels,
-        ["scroll_updates"] = MapScrollDefinitions.StepTicks,
-        ["scroll_moves_at"] = MapScrollDefinitions.PulseTick,
+        // How the map is moved: VARIA's smooth map controls (#3032).
+        ["scroll_top_speed"] = VariaMap.ScrollTopSpeed,
+        ["scroll_speed_every"] = VariaMap.ScrollSpeedEvery,
     };
 
     /// <summary>
@@ -196,9 +197,10 @@ public sealed partial class EngineAssetWriter
         MapFraming framing = MapFramingDefinitions.FileSelect;
 
         // Each area's map as this screen colours it, with what it lays over the cells.
+        // VARIA's map draws this one in the pause screen's colours, as it does the pause screen's map (#3032).
         WriteAreaMaps(
-            screens, areaFolder, SpriteSheetId.RoomMapPictures, cell => RoomMapCellFrame(cell, MapCellShade.Explored), cell => RoomMapCellFrame(cell, MapCellShade.Unexplored),
-            null, (area, revealedBy) => AreaMapLabels(screens, area, revealedBy, MapSpriteScreen.FileSelect, areaFolder + "/labels"),
+            screens, areaFolder, PauseMapLook(),
+            (area, revealedBy) => AreaMapLabels(screens, area, revealedBy, MapSpriteScreen.FileSelect, areaFolder + "/labels"),
             area => AreaIds.IsZebes(area) ? SaveMapMarkers(screens, area, areaFolder + "/markers") : []);
 
         // A map sprite in one of this screen's colourings, with where its corner lies when it is drawn at a place.

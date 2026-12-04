@@ -40,11 +40,27 @@ public sealed class GameLoopChecks
         Expect.False(ReferenceEquals(first, second));
         Expect.Equal(1, second.TimesEntered);
         Expect.Equal(0, second.UpdatesRun);
-        Expect.Equal(1, loop.GetChildren().OfType<GameMode>().Count());
-        Expect.True(ReferenceEquals(second, loop.GetChildren().OfType<GameMode>().Single()));
+        Expect.Equal(1, loop.Picture.GetChildren().OfType<GameMode>().Count());
+        Expect.True(ReferenceEquals(second, loop.Picture.GetChildren().OfType<GameMode>().Single()));
 
         loop.Step();
         Expect.Equal(1, second.UpdatesRun);
+        loop.Free();
+    }
+
+    /// <summary>A first mode laid over another brings it on screen with it: the one beneath enters first, and both stay.</summary>
+    [Check]
+    public void AFirstModeLaidOverAnotherBringsItOnScreen()
+    {
+        var loop = new GameLoop();
+        loop.StartStandIn(new StandInDefinition { FirstLaidOverAnother = true }, new ScriptedInputSource());
+        var first = (StandInMode)loop.Session.Mode;
+        var beneath = (StandInMode)(first.Keeps ?? throw new CheckFailedException("The first mode keeps no other."));
+
+        Expect.Equal(1, first.TimesEntered);
+        Expect.Equal(1, beneath.TimesEntered);
+        Expect.True(beneath.EnteredAs < first.EnteredAs, "the mode beneath enters before the one laid over it");
+        Expect.True(loop.Picture.GetChildren().OfType<GameMode>().SequenceEqual([beneath, first]), "both are on screen, the one beneath first");
         loop.Free();
     }
 

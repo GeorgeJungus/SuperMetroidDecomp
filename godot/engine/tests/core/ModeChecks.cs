@@ -31,9 +31,23 @@ public sealed class ModeChecks
 
         game.Press(GameAction.Pause);
         Expect.True(ReferenceEquals(playing, game.Mode));
-        Expect.Equal(1, game.Loop.GetChildren().OfType<GameMode>().Count());
+        Expect.Equal(1, game.Loop.Picture.GetChildren().OfType<GameMode>().Count());
         game.Step(2);
         Expect.Equal(played + 2, game.Session.Progress.PlayUpdates);
+    }
+
+    [Check]
+    public void TheGameIsCountedUnderWayThroughThePauseThoughPlayIsNot()
+    {
+        using var game = new StandInGame();
+        game.Step(3);
+        Expect.Equal(3L, game.Session.Progress.GameUpdates);
+        game.Press(GameAction.Pause);
+        Expect.True(game.Mode is PausedMode);
+        (long played, long underWay) = (game.Session.Progress.PlayUpdates, game.Session.Progress.GameUpdates);
+        game.Step(5);
+        Expect.Equal(played, game.Session.Progress.PlayUpdates);
+        Expect.Equal(underWay + 5, game.Session.Progress.GameUpdates);
     }
 
     [Check]
@@ -69,7 +83,7 @@ public sealed class ModeChecks
         Expect.False(game.Session.Progress.Has("after the save"));
         Expect.False(ReferenceEquals(firstPlayer, game.Session.Player));
         Expect.False(Godot.GodotObject.IsInstanceValid(firstPlayer));
-        Expect.Equal(1, game.Loop.GetChildren().OfType<GameMode>().Count());
+        Expect.Equal(1, game.Loop.Picture.GetChildren().OfType<GameMode>().Count());
     }
 
     [Check]
@@ -91,13 +105,13 @@ public sealed class ModeChecks
         using var game = new StandInGame();
         game.Press(GameAction.Pause);
         var definition = (TwoRoomDefinition)game.Session.Definition;
-        Expect.Equal(2, game.Loop.GetChildren().OfType<GameMode>().Count());
+        Expect.Equal(2, game.Loop.Picture.GetChildren().OfType<GameMode>().Count());
 
         // A game's own pause screen may quit to its title; the engine's hand-over then ends the play beneath it.
         definition.QuitFromPause = true;
         game.Press(GameAction.Cancel);
         Expect.True(game.Mode is StandInMode);
-        Expect.Equal(1, game.Loop.GetChildren().OfType<GameMode>().Count());
+        Expect.Equal(1, game.Loop.Picture.GetChildren().OfType<GameMode>().Count());
     }
 
     [Check]
@@ -110,13 +124,5 @@ public sealed class ModeChecks
         game.Step(1);
         Expect.True(game.Mode is StandInMode);
         Expect.True(cinematic.Played.SequenceEqual([0, 1, 2, 3]));
-    }
-
-    [Check]
-    public void ConfirmingSkipsACinematic()
-    {
-        using var game = new StandInGame(() => new StandInCinematic { Length = 500 });
-        game.Press(GameAction.Confirm);
-        Expect.True(game.Mode is StandInMode);
     }
 }

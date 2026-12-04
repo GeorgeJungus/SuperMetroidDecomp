@@ -116,6 +116,19 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
     /// <summary>How many updates it has been in its room.</summary>
     public int Age { get; private set; }
 
+    /// <summary>
+    /// Leaves it no more than <paramref name="updates"/> updates still to last, as a game's rule that ends it sooner
+    /// than its settings say does.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It lasts for as long as it goes on, with no count of updates to shorten.</exception>
+    public void EndsWithin(int updates)
+    {
+        if (_settings.LastsUpdates <= 0)
+            throw new InvalidOperationException("A projectile that lasts for as long as it goes on has no count of updates to shorten.");
+        if (_left.Remaining > updates)
+            _left = Countdown.Of(updates);
+    }
+
     /// <inheritdoc/>
     public void EnterRoom(Room room)
     {
@@ -358,7 +371,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
 
         if (_settings.ViewMargin >= 0)
         {
-            PixelRect view = room.Session.Camera.View;
+            PixelRect view = room.Session.PlayView;
             int margin = _settings.ViewMargin;
             int below = _settings.ViewMarginBelow >= 0 ? _settings.ViewMarginBelow : margin;
             var allowed = new PixelRect(view.Left - margin, view.Top - margin, view.Width + margin * 2, view.Height + margin + below);
@@ -370,7 +383,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
         else if (_settings.ViewMarginBelow >= 0)
         {
             // It may go anywhere but too far below the view, by its middle.
-            PixelRect view = room.Session.Camera.View;
+            PixelRect view = room.Session.PlayView;
             if (Position.Y.Whole >= view.Top + view.Height + _settings.ViewMarginBelow)
                 Leave(room);
         }
@@ -1362,10 +1375,8 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
         bool holdsPlace = room.PlaceOf(this) is not null;
         if (_settings.Drops is { } drops && (!holdsPlace || room.HasFreePlace))
         {
-            Inventory inventory = room.Player.Inventory;
-            string? drop = drops.Roll(room.Session.Random, inventory, file => PickupType.Read(room.Content.ReadData(file)).IsUsefulTo(inventory));
-            if (drop is not null)
-                room.Spawn(Pickup.Of(PickupType.Read(room.Content.ReadData(drop)), Position));
+            if (Pickup.Roll(room, drops) is { } drop)
+                room.Spawn(Pickup.Of(drop, Position));
             else if (holdsPlace)
                 room.HoldFreePlace(Position);
         }

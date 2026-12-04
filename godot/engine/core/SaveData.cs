@@ -17,6 +17,9 @@ public sealed class SaveData
     /// <summary>How many updates of play have passed.</summary>
     public long PlayUpdates { get; set; }
 
+    /// <summary>How many updates the game has been under way (<see cref="Progress.GameUpdates"/>).</summary>
+    public long GameUpdates { get; set; }
+
     /// <summary>The equipment the player owns.</summary>
     public List<string> Owned { get; set; } = [];
 
@@ -50,6 +53,12 @@ public sealed class SaveData
     /// </summary>
     public Dictionary<string, string> Controls { get; set; } = [];
 
+    /// <summary>
+    /// The game's layer of the game's own settings (<see cref="GameSession.GameLayer"/>): those set while this game was
+    /// played, each overriding the home layer for this game alone.
+    /// </summary>
+    public Dictionary<string, string> Settings { get; set; } = [];
+
     /// <summary>The saved form of <paramref name="session"/>'s game, to resume in <paramref name="room"/> at <paramref name="entryPoint"/>.</summary>
     public static SaveData Capture(GameSession session, string room, string entryPoint)
     {
@@ -59,6 +68,7 @@ public sealed class SaveData
             Facts = [.. session.Progress.Facts.Order(StringComparer.Ordinal)],
             Explored = [.. session.Progress.Explored.Select(cell => $"{cell.Area}|{cell.Column}|{cell.Row}").Order(StringComparer.Ordinal)],
             PlayUpdates = session.Progress.PlayUpdates,
+            GameUpdates = session.Progress.GameUpdates,
             Owned = [.. inventory.Owned.Order(StringComparer.Ordinal)],
             SwitchedOn = [.. inventory.SwitchedOn.Order(StringComparer.Ordinal)],
             Amounts = inventory.Amounts.ToDictionary(amount => amount, inventory.Amount),
@@ -68,6 +78,7 @@ public sealed class SaveData
             Toggles = new Dictionary<string, bool>(session.Options.Toggles),
             Language = session.Options.Language,
             Controls = new Dictionary<string, string>(session.Options.Controls),
+            Settings = new Dictionary<string, string>(session.GameLayer),
         };
     }
 
@@ -96,12 +107,15 @@ public sealed class SaveData
         }
 
         progress.RestorePlayUpdates(PlayUpdates);
+        progress.RestoreGameUpdates(GameUpdates);
     }
 
     /// <summary>Puts this saved game into <paramref name="session"/>: its progress and its player's inventory.</summary>
     public void ApplyTo(GameSession session)
     {
         Restore(session.Progress);
+        foreach ((string name, string value) in Settings)
+            session.GameLayer[name] = value;
         Inventory inventory = session.Player.Inventory;
         foreach (string equipment in Owned)
             inventory.Grant(equipment);

@@ -60,11 +60,33 @@ public partial class SuperMetroid : GameDefinition
     public override bool PauseMayBeAsked(GameSession session, Engine.World.Room room) =>
         room.Area != Data.Areas.Ceres && !Compatibility.CartridgeSounds.Of(session).PowerBombExploding;
 
-    /// <summary>A new game begins with the opening, or on Ceres at once when the tester has asked for the opening left out.</summary>
-    public override GameMode CreateModeForNewGame() =>
-        (_assists ?? throw new InvalidOperationException("A new game was asked for before the session's services were made.")).Settings.SkipOpening
-            ? Menus.GameLoad.OfNewGame()
-            : new Intro();
+    /// <summary>
+    /// A new game begins with its page of difficulties and then the opening; under TAS SYNC with the opening alone, on
+    /// Normal, as on the cartridge (#3038).
+    /// </summary>
+    public override GameMode CreateModeForNewGame(GameSession session) =>
+        Settings.CartridgePlay.Holds(session) ? new Intro(new Dictionary<string, string>()) : new Menus.DifficultyMode();
+
+    /// <summary>Play goes by the display unless it is held to the cartridge's (TAS SYNC, a demo, the opening).</summary>
+    public override bool PlaysByDisplay(GameSession session) => !Settings.CartridgePlay.Holds(session);
+
+    /// <summary>The music and the sound effects play as loud as the player's settings have them.</summary>
+    public override (float Music, float Sounds) Volumes(GameSession session) =>
+        (Settings.PlayerSettings.MusicVolume.Share(session.Settings), Settings.PlayerSettings.SoundVolume.Share(session.Settings));
+
+    /// <summary>The picture is shown through the RetroArch preset the player's settings name, if any (#4288).</summary>
+    public override PictureFilter? FiltersPicture(GameSession session) => session.Service<Settings.ShownSettings>().Filter(session);
+
+    /// <summary>An item is announced as its type has it, or as NO ITEM FANFARE has it where that is allowed.</summary>
+    public override Engine.World.Objects.ItemAnnouncement AnnouncesItem(GameSession session, Engine.World.Objects.ItemType type) =>
+        Settings.NoItemFanfare.Announces(session, type);
+
+    /// <summary>Play goes by the input as the control style reads it (<see cref="Settings.ControlStyle"/>).</summary>
+    public override Engine.Input.GameInput InputOfPlay(GameSession session, Engine.Input.GameInput input) =>
+        Game.Settings.ControlStyle.Interprets(session, input);
+
+    /// <summary>A message box cuts off the sounds playing as it opens, as on the cartridge, but under NO ITEM FANFARE.</summary>
+    public override bool MessagesCutSoundsOff(GameSession session) => Settings.NoItemFanfare.MessagesCutSoundsOff(session);
 
     /// <summary>Samus's death is played by its own mode, and the game over screen comes after it.</summary>
     public override GameMode CreateDeathMode(PlayingMode playing) => new DeathMode(playing);
@@ -74,7 +96,7 @@ public partial class SuperMetroid : GameDefinition
     /// demos is due, the elevator's journey, what was held on the pause screen from one pause to the next, the
     /// count of steps the cartridge's gradual fades share, the count Ceres's falling ceiling goes by, the pace of a
     /// stride the cartridge never wrote, the explored maps the cartridge keeps for its scroll checks, and the tester's
-    /// assists.
+    /// assists, and the looks shown as the player's settings have them.
     /// </summary>
     public override IReadOnlyList<ISessionService> CreateServices() =>
     [
@@ -89,7 +111,8 @@ public partial class SuperMetroid : GameDefinition
         new Rooms.Ceres.CeresDebrisCount(),
         new Compatibility.LeftoverStridePace(),
         new Compatibility.KeptExploredMaps(),
-        _assists = CreateAssists(),
+        CreateAssists(),
+        new Settings.ShownSettings(),
     ];
 
     /// <summary>Makes the schedule of the title's demos for a session: the title's own, a set each time it is left alone.</summary>
@@ -97,9 +120,6 @@ public partial class SuperMetroid : GameDefinition
 
     /// <summary>Makes the tester's assists for a session: with the settings the tester last kept.</summary>
     protected virtual Assists.TesterAssists CreateAssists() => new();
-
-    /// <summary>The tester's assists made for the session, which say whether a new game leaves the opening out.</summary>
-    private Assists.TesterAssists? _assists;
 
     /// <summary>The sequence of random numbers made for the session, which the service that draws each update's number also stirs.</summary>
     private Compatibility.CartridgeRandom? _random;
@@ -134,6 +154,13 @@ public partial class SuperMetroid : GameDefinition
     /// <summary>The cartridge's death explosion in the first of the enemies' places never becomes a pickup, though its drop is rolled.</summary>
     public override bool RemainsLeaveDrop(int place) => place != 0;
 
+    /// <summary>A drop is left as it was rolled, but in hard mode (<see cref="Settings.HardModeRules.DropLeft"/>).</summary>
+    public override Engine.Actors.PickupType? DropLeft(GameSession session, Engine.Actors.PickupType rolled) =>
+        Settings.HardModeRules.DropLeft(session, rolled);
+
+    /// <summary>A hit brings its own damage, but one of her shots in hard mode (<see cref="Settings.HardModeRules.DamageToEnemies"/>).</summary>
+    public override int DamageToEnemies(GameSession session, Hit hit) => Settings.HardModeRules.DamageToEnemies(session, hit);
+
     /// <summary>Samus's speed is read against its limits as the cartridge reads it.</summary>
     public override Engine.Actors.ISpeedReadings CreateSpeedReadings() => new Compatibility.CartridgeSpeedReadings();
 
@@ -145,8 +172,14 @@ public partial class SuperMetroid : GameDefinition
     /// a pixel beside what she has not yet run into, rests at the far end of her pixel on the ground and against a
     /// wall to her right, passes what a fast move steps over, and is put on a slope's surface under her middle. The
     /// blocks under a move up or down are tried from her left on the clock's even updates and from her right on its
-    /// odd ones, as the cartridge's scans alternate.
+    /// odd ones, as the cartridge's scans alternate. Under Redux she passes through a frozen enemy as her body attacks
+    /// (<see cref="Settings.ReduxPhysics.PassesFrozenEnemy"/>).
     /// </summary>
     public override Engine.Collision.MoveOptions BodyMoves(GameSession session, Engine.Collision.MoveOptions plain) =>
-        plain with { Tries = Engine.Collision.WayTried.WhereItEnds, TriesFromRight = session.Clock.Updates % 2 != 0 };
+        plain with
+        {
+            Tries = Engine.Collision.WayTried.WhereItEnds,
+            TriesFromRight = session.Clock.Updates % 2 != 0,
+            PassesSolid = Settings.ReduxPhysics.Holds(session) ? Settings.ReduxPhysics.PassesFrozenEnemy : null,
+        };
 }

@@ -104,6 +104,16 @@ public partial class Samus
     /// </summary>
     private void StrikeInWallJump()
     {
+        // Under Redux the wall jump strikes from its first update, by what is switched on and the charge ($90:A734).
+        if (State is WallJumpingState && IsOnRedux)
+        {
+            if (Inventory.IsOn(Equipment.ScrewAttack) && Power(HitKinds.ScrewAttack) is { } screwing)
+                screwing.IsActive = true;
+            else if (!Inventory.IsOn(Equipment.ScrewAttack) && ChargeReaches(ChargedSpinUpdates) && Power(HitKinds.ChargedSpin) is { } spinning)
+                spinning.IsActive = true;
+            return;
+        }
+
         if (State is not WallJumpingState || _wallJumpSpin == WallJumpSpin.None)
             return;
         if (_wallJumpSpin == WallJumpSpin.Screw && Power(HitKinds.ScrewAttack) is { } screw)
@@ -151,4 +161,12 @@ public partial class Samus
                 : WallJumpSpin.Plain;
         }
     }
+
+    /// <summary>
+    /// VARIA's speedkeep (#3029): out of a plain jump, a fall or a spin, a landing with speed across runs on at it, as
+    /// the patch lands her in the running pose when she has momentum.
+    /// </summary>
+    public override bool KeepsSpeedLanding(PlayerState from) =>
+        from is JumpingState or FallingState or WallJumpingState or SpinJumpingState &&
+        Game.Settings.CartridgePlay.Allows(Room.Session, Game.Settings.PlayerSettings.Speedkeep);
 }

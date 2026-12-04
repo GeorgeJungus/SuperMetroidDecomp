@@ -3,6 +3,7 @@ using Engine.Actors;
 using Engine.Content;
 using Engine.Shared;
 using Engine.World;
+using Engine.World.Objects;
 using Godot;
 
 namespace Engine.Core;
@@ -141,8 +142,35 @@ public abstract partial class GameDefinition : Resource
     /// </summary>
     public abstract bool PauseMayBeAsked(GameSession session, World.Room room);
 
-    /// <summary>Makes the mode a new game begins in: play in the first room, or whatever the game shows first.</summary>
-    public abstract GameMode CreateModeForNewGame();
+    /// <summary>
+    /// Makes the mode a new game begins in, for <paramref name="session"/>: play in the first room, or whatever the game
+    /// shows first.
+    /// </summary>
+    public abstract GameMode CreateModeForNewGame(GameSession session);
+
+    /// <summary>
+    /// Whether play goes by all the display shows, not the camera's view alone (<see cref="GameSession.PlayView"/>):
+    /// asked each time the view of play is, so it holds from the very update it changes.
+    /// </summary>
+    public abstract bool PlaysByDisplay(GameSession session);
+
+    /// <summary>How loud the music and the sounds play, each a share of full, from none to one: asked each update.</summary>
+    public abstract (float Music, float Sounds) Volumes(GameSession session);
+
+    /// <summary>The filter the game's picture is shown through, or none to show it as it is: asked each update.</summary>
+    public abstract PictureFilter? FiltersPicture(GameSession session);
+
+    /// <summary>How the collection of an item of <paramref name="type"/> is heard and how long its message holds: asked as each is collected.</summary>
+    public abstract ItemAnnouncement AnnouncesItem(GameSession session, ItemType type);
+
+    /// <summary>
+    /// The input the player plays an update of play by, from what they are doing (<paramref name="input"/>): asked each
+    /// update a room hands the player their input.
+    /// </summary>
+    public abstract Engine.Input.GameInput InputOfPlay(GameSession session, Engine.Input.GameInput input);
+
+    /// <summary>Whether a message box whose style cuts off the sounds playing as it opens does so: asked as each opens.</summary>
+    public abstract bool MessagesCutSoundsOff(GameSession session);
 
     /// <summary>
     /// Makes the mode that plays the player's death. It takes control on the update the player begins to die, and is
@@ -222,6 +250,18 @@ public abstract partial class GameDefinition : Resource
     /// have rolled, in a room that keeps a count of such places.
     /// </summary>
     public abstract bool RemainsLeaveDrop(int place);
+
+    /// <summary>
+    /// What a drop rolled as <paramref name="rolled"/> leaves in <paramref name="session"/>: that drop, another, or
+    /// none, which leaves what a roll of nothing leaves.
+    /// </summary>
+    public abstract PickupType? DropLeft(GameSession session, PickupType rolled);
+
+    /// <summary>
+    /// The damage <paramref name="hit"/> brings to an enemy in <paramref name="session"/>, before the enemy's answer to
+    /// it lessens or adds to it.
+    /// </summary>
+    public abstract int DamageToEnemies(GameSession session, Hit hit);
 
     /// <summary>How many updates the session's clock counts before it comes round to zero; nothing for a clock that never does.</summary>
     [Export]

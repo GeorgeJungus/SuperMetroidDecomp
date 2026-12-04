@@ -231,12 +231,16 @@ public sealed class Escape : ISessionService
             _leftZebes = false;
             Stop();
             GameSession session = playing.Room.Session;
-            // The tester's assists may give the ending a clear time of their own; the time played is not changed.
-            long minutes = Assists.TesterAssists.Of(session).Now(session).EndingMinutes ?? session.Progress.PlayUpdates / 3600;
+            // The settings may give the ending a clear time of their own; the time played is not changed.
+            int? setTime = Settings.PlayerSettings.EndingTime.In(session.Settings);
+            long minutes = setTime ?? session.Progress.PlayUpdates / 3600;
             return new Ending
             {
                 ClearHours = (int)Math.Min(99, minutes / 60),
                 ClearMinutes = (int)(minutes % 60),
+                // ACCURATE TIME shows every update the game was under way, to the second, at sixty updates a second.
+                ShownTime = setTime is null && Settings.PlayerSettings.AccurateTime.In(session.Settings)
+                    ? TimeSpan.FromSeconds(session.Progress.GameUpdates / 60) : null,
                 ItemsFound = Ending.CountItems(playing.Room.Player.Inventory),
                 AnimalsEscaped = session.Progress.Has(Data.StoryEvents.AnimalsEscaped),
             };

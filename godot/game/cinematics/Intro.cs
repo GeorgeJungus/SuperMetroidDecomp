@@ -25,6 +25,16 @@ namespace Game.Cinematics;
 /// </remarks>
 public partial class Intro : Cinematic
 {
+    /// <summary>The settings the game the opening begins starts its own layer with: the difficulty chosen for it (#3038).</summary>
+    private readonly Dictionary<string, string> _newGameLayer;
+
+    /// <summary>The opening of a new game whose own layer of settings begins as <paramref name="newGameLayer"/> has it.</summary>
+    public Intro(IReadOnlyDictionary<string, string> newGameLayer)
+    {
+        ArgumentNullException.ThrowIfNull(newGameLayer);
+        _newGameLayer = new Dictionary<string, string>(newGameLayer);
+    }
+
     /// <summary>The data file of what it shows.</summary>
     public string DataFile { get; set; } = "cinematics/intro.json";
 
@@ -114,8 +124,8 @@ public partial class Intro : Cinematic
     /// <summary>Whether a flashback's room has opened this update, and with it drawn the update's random number.</summary>
     private bool _roomOpenedUpdate;
 
-    /// <inheritdoc/>
-    protected override bool CanBeSkipped => false;
+    /// <summary>The circle that fills as shoot or start is held to skip the opening.</summary>
+    private HoldToSkip? _skip;
 
     /// <inheritdoc/>
     protected override void Enter()
@@ -167,6 +177,12 @@ public partial class Intro : Cinematic
         AddChild(_fade);
         _fade.FadeOut(1);
         _fade.Step();
+
+        // The hold to skip's circle lies over everything, the fade's black included.
+        var skipLayer = new ScreenLayer { Name = "Skip", Layer = 6 };
+        AddChild(skipLayer);
+        _skip = new HoldToSkip { Name = "HoldToSkip", Visible = false };
+        skipLayer.AddChild(_skip);
         _phase = Phase.Initial;
 
         // No page is under way until the first is started.
@@ -176,6 +192,13 @@ public partial class Intro : Cinematic
     /// <inheritdoc/>
     protected override bool Play(int elapsed)
     {
+        // Shoot or start held for five seconds skips the opening (#3034), and the new game begins; under TAS SYNC the
+        // hold does nothing, and the opening plays through as on the cartridge.
+        bool holding = !Settings.PlayerSettings.TasSync.In(Session.Settings) &&
+            (Input.IsHeld(Engine.Input.GameAction.Attack) || Input.IsHeld(Engine.Input.GameAction.Pause));
+        if ((_skip ?? throw NotEntered()).Step(holding))
+            return true;
+
         _roomOpenedUpdate = false;
         ScreenFade fade = _fade ?? throw NotEntered();
         switch (_phase)
@@ -369,7 +392,7 @@ public partial class Intro : Cinematic
     {
         // The new game is loaded on the update after the opening's last: whatever the opening did with Samus is
         // forgotten there, and the game begins with her as she starts.
-        return Menus.GameLoad.OfNewGame();
+        return Menus.GameLoad.OfNewGame(_newGameLayer);
     }
 
     /// <summary>Starts a page: its words begin to be typed from the top.</summary>

@@ -46,6 +46,12 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
         Turning,
 
         /// <summary>
+        /// Out of a plain jump or a fall, by a fresh press of jump (VARIA's respin, #3028): she spins on the path she
+        /// was on, with no jump of her own.
+        /// </summary>
+        Respin,
+
+        /// <summary>
         /// With no jump begun: she is left adrift in the spin's smaller body, as a moonwalk's turn made with the jump
         /// held leaves her when it runs out.
         /// </summary>
@@ -117,12 +123,23 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
     public override FormAsked? EntersIn(Player owner) =>
         new FormAsked(owner.FormOr(Samus.Spinning), AroundMiddle: true, AtOnce: _start == Start.Adrift);
 
+    /// <summary>
+    /// The spin she takes up now: the plain one wholly under a liquid that hinders her, else the screw attack's, else
+    /// the space jump's, by what is switched on.
+    /// </summary>
+    internal static string LookFor(Player owner)
+    {
+        bool swamped = owner.IsWhollyInLiquid;
+        return !swamped && owner.Inventory.IsOn(Equipment.ScrewAttack) ? "screw_attacking"
+            : !swamped && owner.Inventory.IsOn(Equipment.SpaceJump) ? "space_jumping"
+            : "spin_jumping";
+    }
+
     /// <inheritdoc/>
     public override void Enter(Player owner)
     {
-        bool swamped = owner.IsWhollyInLiquid;
-        bool screw = !swamped && owner.Inventory.IsOn(Equipment.ScrewAttack), space = !swamped && owner.Inventory.IsOn(Equipment.SpaceJump);
-        _spin = screw ? "screw_attacking" : space ? "space_jumping" : "spin_jumping";
+        _spin = LookFor(owner);
+        bool screw = _spin == "screw_attacking", space = _spin == "space_jumping";
         if (!IsOfWallJump)
             BeginPictures((Samus)owner, asChangeBegins: true);
         switch (_start)
@@ -143,6 +160,10 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
 
             case Start.Turning:
                 Turn(owner);
+                break;
+
+            case Start.Respin:
+                AskForSpinSound(owner);
                 break;
 
             case Start.Adrift:
@@ -241,7 +262,7 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
     private void Turn(Player owner)
     {
         owner.TurnAround();
-        owner.EndMomentum();
+        ((Samus)owner).EndMomentumTurningInSpin();
         _looksForWalls = true;
         _ready = PictureCount.Over;
         if (_spin == "space_jumping")
@@ -253,8 +274,9 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
     {
         var samus = (Samus)owner;
 
-        // Wholly under a liquid that hinders her, the spin neither jumps again nor hurts anything.
-        bool swamped = owner.IsWhollyInLiquid;
+        // Wholly under a liquid that hinders her, the spin neither jumps again nor hurts anything; under Redux it does
+        // both as out of any liquid, with no sound of its own under water ($90:A445).
+        bool swamped = owner.IsWhollyInLiquid && !samus.IsOnRedux;
         CountPicture(samus, swamped);
         if (!swamped)
         {
@@ -322,7 +344,7 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
         // shaken for a while where it is shown.
         if (ready)
         {
-            if (!owner.JumpPressed || gap >= owner.WallJumpReach)
+            if (!owner.JumpPressed || gap >= ((Samus)owner).WallJumpReachNow)
                 return OffWall.No;
 
             // The wall jump's taller body is fitted as the cartridge fits it: with room she launches; blocked above
@@ -403,7 +425,7 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
         if (!left && !owner.Input.IsHeld(GameAction.Right))
             return null;
         Facing side = left ? Facing.Right : Facing.Left;
-        MoveResult tried = owner.TryBodyAcross(side.Toward(Pixels.FromWhole(owner.WallJumpReach)), owner.BodyMoves, out PixelPosition rest, clearsWay: true);
+        MoveResult tried = owner.TryBodyAcross(side.Toward(Pixels.FromWhole(((Samus)owner).WallJumpReachNow)), owner.BodyMoves, out PixelPosition rest, clearsWay: true);
         if (!tried.Blocked)
             return null;
         enemy = tried.BlockedBy?.CollisionOwner as Enemy;
@@ -416,7 +438,8 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
 
     /// <summary>
     /// Jumps again in mid-air when the space jump is on: on a fresh press of jump while she is falling, not rising and
-    /// not adrift, and only while her falling speed is within the window of the medium she was last in.
+    /// not adrift, and only while her falling speed is within the window of the medium she was last in, unless the
+    /// infinite Space Jump takes the window away (#3030, VARIA's patch of the branch at $90:A493).
     /// </summary>
     private static void TrySpaceJump(Player owner)
     {
@@ -424,7 +447,8 @@ public sealed class SpinJumpingState : PlayerState, ISamusLook
             return;
         Pixels falling = owner.Velocity.Y;
         // The least speed is the medium's she was in as her last update ended, as the cartridge remembers it.
-        if (falling < ((Samus)owner).MediumLastEntered.Speed(SpaceJumpLeastFall) || falling >= owner.Medium.Speed(SpaceJumpMostFall))
+        bool inWindow = falling >= ((Samus)owner).MediumLastEntered.Speed(SpaceJumpLeastFall) && falling < owner.Medium.Speed(SpaceJumpMostFall);
+        if (!inWindow && !Game.Settings.CartridgePlay.Allows(owner.Room.Session, Game.Settings.PlayerSettings.InfiniteSpaceJump))
             return;
         owner.Rise(owner.LaunchSpeed(offWall: false, owner.Form));
         AskForSpinSound(owner);

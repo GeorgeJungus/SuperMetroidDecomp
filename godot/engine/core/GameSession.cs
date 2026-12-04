@@ -14,17 +14,17 @@ namespace Engine.Core;
 /// </summary>
 public sealed class GameSession
 {
-    /// <summary>The node the mode in control is shown under.</summary>
-    private readonly Node _host;
+    /// <summary>The picture the mode in control is shown in.</summary>
+    private readonly GamePicture _host;
 
     /// <summary>The player, once one has been asked for.</summary>
     private Player? _player;
 
     /// <summary>
-    /// Starts a session of <paramref name="definition"/>'s game, showing its modes under <paramref name="host"/> and
+    /// Starts a session of <paramref name="definition"/>'s game, showing its modes in <paramref name="host"/> and
     /// loading its assets through <paramref name="content"/>.
     /// </summary>
-    public GameSession(GameDefinition definition, Node host, ContentLibrary content, SaveFile saves, Options options)
+    public GameSession(GameDefinition definition, GamePicture host, ContentLibrary content, SaveFile saves, Options options)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(host);
@@ -36,7 +36,8 @@ public sealed class GameSession
         Content = content;
         Saves = saves;
         Options = options;
-        Random = new GameRandom(definition.CreateRandomSequence());
+        Settings = new LayeredSettings(options.Settings, GameLayer);
+        Random =new GameRandom(definition.CreateRandomSequence());
         Services = definition.CreateServices();
         ScrollCells = definition.CreateScrollCells(this);
         Clock = new GameClock(definition.ClockPeriod, definition.ShortClockPeriod);
@@ -51,22 +52,16 @@ public sealed class GameSession
         Darkness = new ScreenDarkness(host, definition.ScreenDarknessLevels);
         Light = new WorldLight(host);
         Mode = definition.CreateFirstMode();
-        Show(Mode);
+        ShowWithKept([.. Kept(Mode)]);
         Darkness.DrawWhile(KeepsPlay(Mode));
         Light.DrawWhile(KeepsPlay(Mode));
     }
 
-    /// <summary>Whether <paramref name="mode"/> is play, or keeps play beneath it.</summary>
-    private static bool KeepsPlay(GameMode mode)
-    {
-        for (GameMode? kept = mode; kept is not null; kept = kept.Keeps)
-        {
-            if (kept is PlayingMode)
-                return true;
-        }
+    /// <summary>The picture the game is drawn into, which the window shows as it is or through a filter.</summary>
+    public GamePicture Picture => _host;
 
-        return false;
-    }
+    /// <summary>Whether <paramref name="mode"/> is play, or keeps play beneath it.</summary>
+    private static bool KeepsPlay(GameMode mode) => Kept(mode).Any(kept => kept is PlayingMode);
 
     /// <summary>The game being played.</summary>
     public GameDefinition Definition { get; }
@@ -131,12 +126,24 @@ public sealed class GameSession
     public PixelFont? Font => Definition.FontFile.Length == 0 ? null : _font ??= PixelFont.Read(Content, Definition.FontFile);
 
     /// <summary>
-    /// Starts the session's game afresh, as after a death or on loading a save: what has happened is forgotten and the
-    /// player is a new one.
+    /// The game's own settings: the home layer of the options under the game's layer (<see cref="LayeredSettings"/>).
+    /// </summary>
+    public LayeredSettings Settings { get; }
+
+    /// <summary>
+    /// The game's layer of the game's own settings: those set while this game is played, which override the home layer
+    /// for it alone. Begun empty with each game, filled from a save loaded, and kept with each save made.
+    /// </summary>
+    public Dictionary<string, string> GameLayer { get; } = [];
+
+    /// <summary>
+    /// Starts the session's game afresh, as after a death or on loading a save: what has happened is forgotten, the
+    /// game's layer of its settings with it, and the player is a new one.
     /// </summary>
     public void BeginAgain()
     {
         Progress = new Progress();
+        GameLayer.Clear();
         EnemyPasses = 0;
         PlaceLeftovers = [];
         // A player left in a room went with the room; one that is in no room is done with here.
@@ -199,6 +206,24 @@ public sealed class GameSession
     /// The host tells it the display's size.
     /// </summary>
     public ShownView Shown { get; }
+
+    /// <summary>
+    /// The part of the room play goes by: where enemies take their turns and how far shots go before they are gone.
+    /// The camera's view, as on the cartridge; or, where the game lets play go by the display
+    /// (<see cref="GameDefinition.PlaysByDisplay"/>), the camera's view and all the display shows besides.
+    /// </summary>
+    public PixelRect PlayView
+    {
+        get
+        {
+            PixelRect view = Camera.View;
+            if (!Definition.PlaysByDisplay(this))
+                return view;
+            PixelRect shown = Shown.RectOf(Camera);
+            int left = Math.Min(view.Left, shown.Left), top = Math.Min(view.Top, shown.Top);
+            return new PixelRect(left, top, Math.Max(view.Right, shown.Right) - left, Math.Max(view.Bottom, shown.Bottom) - top);
+        }
+    }
 
     /// <summary>
     /// The size of the standard screen, which every screen of the game is laid out on and which the camera sees of a
@@ -387,23 +412,19 @@ public sealed class GameSession
         // what closes it once the mode has played it.
         Sounds.OpenUpdate(Mode.GivesMusicItsTurn);
         Darkness.OpenUpdate();
+        _host.Filter = Definition.FiltersPicture(this);
         GameMode next = Mode.Step(input)
             ?? throw new InvalidOperationException($"{Mode.GetType().Name} named no mode to be in control next.");
         ClosingSoundWork closing = Mode.SoundWorkAtClose;
         bool counts = Mode.CountsOnClock;
+        if (KeepsPlay(Mode))
+            Progress.CountGameUpdate();
         if (!ReferenceEquals(next, Mode))
         {
             // A mode the next one is laid over is kept, on screen, to be handed back to. The mode that finished, and
             // anything it was laid over, is done with unless the next mode is it or keeps it.
-            var kept = new List<GameMode>();
-            for (GameMode? mode = next; mode is not null; mode = mode.Keeps)
-                kept.Add(mode);
-            var done = new List<GameMode>();
-            for (GameMode? mode = Mode; mode is not null; mode = mode.Keeps)
-            {
-                if (!kept.Contains(mode))
-                    done.Add(mode);
-            }
+            List<GameMode> kept = [.. Kept(next)];
+            List<GameMode> done = [.. Kept(Mode).Where(mode => !kept.Contains(mode))];
 
             // The player lasts the session. One standing in a room that goes with a mode done with is taken out of
             // it first, as on leaving any room, to go on to whatever room comes next; a player the session has already
@@ -422,19 +443,9 @@ public sealed class GameSession
 
             Mode = next;
             if (next.HasTakenControl)
-            {
                 next.Resume();
-            }
             else
-            {
-                // A new mode laid over modes that have not had control either brings them with it: each is put on
-                // screen and enters, from the one at the bottom up, and the mode handed to last.
-                for (int index = kept.Count - 1; index >= 0; index--)
-                {
-                    if (!kept[index].HasTakenControl)
-                        Show(kept[index]);
-                }
-            }
+                ShowWithKept(kept);
 
             Darkness.DrawWhile(KeepsPlay(Mode));
         Light.DrawWhile(KeepsPlay(Mode));
@@ -447,6 +458,27 @@ public sealed class GameSession
     }
 
     /// <summary>Puts a mode on screen and gives it control.</summary>
+    /// <summary><paramref name="mode"/>, and every mode it keeps beneath it, the first the mode itself.</summary>
+    private static IEnumerable<GameMode> Kept(GameMode mode)
+    {
+        for (GameMode? kept = mode; kept is not null; kept = kept.Keeps)
+            yield return kept;
+    }
+
+    /// <summary>
+    /// Puts a new mode on screen (the first of <paramref name="kept"/>, which lists it and the modes it keeps). Laid over
+    /// modes that have not had control either, it brings them with it: each is put on screen and enters, from the one
+    /// at the bottom up, and the new mode last.
+    /// </summary>
+    private void ShowWithKept(IReadOnlyList<GameMode> kept)
+    {
+        for (int index = kept.Count - 1; index >= 0; index--)
+        {
+            if (!kept[index].HasTakenControl)
+                Show(kept[index]);
+        }
+    }
+
     private void Show(GameMode mode)
     {
         _host.AddChild(mode);

@@ -69,8 +69,15 @@ public partial class StandInPlayer : Player
     protected override int DamageFrom(Hit hit) => hit.Damage;
 
     /// <inheritdoc/>
+    protected override int LiquidDamageAdded(int gathered, int hundredths) => hundredths;
+
+    /// <inheritdoc/>
     /// <remarks>A knockback's movement here is always its throw's: it carries none without one.</remarks>
     protected override bool RenewsKnockbackCarried(int updates) => false;
+
+    /// <inheritdoc/>
+    protected internal override bool HoldsRule(string rule) =>
+        throw new InvalidOperationException($"The stand-in player's game has no rule \"{rule}\".");
 
     /// <inheritdoc/>
     public override bool MovedAgainstWall => MovedAs is RunningState;

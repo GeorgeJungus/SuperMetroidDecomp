@@ -53,12 +53,47 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     /// How far the body reaches above and below its middle in each form, in pixels, by the form's name. The engine's
     /// states use "standing", "crouching" and "crawling"; a game's own states may add forms.
     /// </summary>
+    /// <remarks>
+    /// Each is given whole and never changed in place: the player reads its forms from a plain copy made as it is given,
+    /// as a form looked up in Godot's dictionary had its name made a Godot string every time, several times an update (#4439).
+    /// </remarks>
     [Export, DataValue("forms", ReadByOwner = true)]
-    public Godot.Collections.Dictionary<string, int> Forms { get; set; } = new() { [Standing] = 20, [Crouching] = 14, [Crawling] = 7 };
+    public Godot.Collections.Dictionary<string, int> Forms
+    {
+        get => _forms.Given;
+        set => _forms = Kept(value);
+    }
+
+    private (Godot.Collections.Dictionary<string, int> Given, Dictionary<string, int> ByName) _forms =
+        Kept(new() { [Standing] = 20, [Crouching] = 14, [Crawling] = 7 });
+
+    /// <summary>Forms as given, and a plain copy of them by name.</summary>
+    private static (Godot.Collections.Dictionary<string, int>, Dictionary<string, int>) Kept(Godot.Collections.Dictionary<string, int> forms)
+    {
+        ArgumentNullException.ThrowIfNull(forms);
+        return (forms, forms.ToDictionary(form => form.Key, form => form.Value, StringComparer.Ordinal));
+    }
+
+    /// <summary>Whether the player has a form named <paramref name="form"/>.</summary>
+    public bool HasForm(string form) => _forms.ByName.ContainsKey(form);
 
     /// <summary>How the player moves in each medium. One of them is named "air".</summary>
+    /// <remarks>
+    /// Given whole and never changed in place, as <see cref="Forms"/> are: the player reads them from a plain copy made as
+    /// they are given, as Godot's array made each of them anew for C# every time it was read, every update (#4439).
+    /// </remarks>
     [Export, DataValue("mediums", ReadByOwner = true)]
-    public Godot.Collections.Array<PlayerMedium> Mediums { get; set; } = [];
+    public Godot.Collections.Array<PlayerMedium> Mediums
+    {
+        get => _mediums.Given;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _mediums = (value, [.. value]);
+        }
+    }
+
+    private (Godot.Collections.Array<PlayerMedium> Given, PlayerMedium[] Plain) _mediums = ([], []);
 
     /// <summary>How many updates a knockback lasts.</summary>
     [Export, DataValue("knockback_updates")]
@@ -155,6 +190,62 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     /// updates each is held: those of their landings. A game whose landings differ by what they end says so here.
     /// </summary>
     public virtual IReadOnlyList<int> SettlingPicturesAfter(PlayerState from) => LandingPictures;
+
+    /// <summary>
+    /// Whether a landing with speed across out of <paramref name="from"/> keeps that speed, running on at it in place
+    /// of landing and standing (<see cref="AirStance.FallAndLand"/>). None does, unless the game says so.
+    /// </summary>
+    public virtual bool KeepsSpeedLanding(PlayerState from) => false;
+
+    /// <summary>
+    /// Whether the player, landed on their feet out of <paramref name="from"/>, holds still while they settle: they
+    /// neither move nor slow, keeping their speed across and their momentum for whatever they do next. None does,
+    /// unless the game says so.
+    /// </summary>
+    public virtual bool HoldsStillLanding(PlayerState from) => false;
+
+    /// <summary>
+    /// How many updates each picture of <paramref name="turn"/> is held: the player's turn pictures
+    /// (<see cref="TurnPictures"/>), unless the game's rules of movement in force say otherwise.
+    /// </summary>
+    public virtual int[] TurnPicturesFor(PlayerState turn) => TurnPictures;
+
+    /// <summary>
+    /// Whether a player who walks or rolls off a floor keeps the speed up or down they had, in place of falling from
+    /// rest. None does, unless the game says so.
+    /// </summary>
+    public virtual bool KeepsSpeedOffFloor => false;
+
+    /// <summary>
+    /// Whether the player's dash builds while they roll along the ground in the low form with the dash action held,
+    /// as it builds in a run. It does not, unless the game says so.
+    /// </summary>
+    public virtual bool DashBuildsRolling => false;
+
+    /// <summary>
+    /// Whether the low form, falling with no jump of its own, moves as in a jump of its own: steered as a jump is,
+    /// by the jump's move values. It does not, unless the game says so.
+    /// </summary>
+    public virtual bool FallsInLowFormAsInJump => false;
+
+    /// <summary>
+    /// Whether a wall jump carries the player on across with no direction held, unsteered (the engine's), or is
+    /// steered as any jump is, stopping across at once with neither direction held.
+    /// </summary>
+    public virtual bool WallJumpGoesOnUnsteered => true;
+
+    /// <summary>
+    /// Whether a jump gathering itself for longer than an update listens to the input before its last update: the
+    /// jump with the way behind turns the player, an aim, the way ahead or the attack ends the gathering. It does,
+    /// unless the game says it listens to nothing.
+    /// </summary>
+    public virtual bool JumpGatheringListens => true;
+
+    /// <summary>
+    /// Whether a body that is an attack ends the safety an earlier hurt left the player as an enemy takes its turn to
+    /// touch them (the engine's), or keeps it.
+    /// </summary>
+    public virtual bool AttackEndsSafety => true;
 
     /// <summary>
     /// How many updates each picture of a jump's gathering is held, in order: a jump from the ground gathers itself
@@ -345,6 +436,13 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
         (IsRising, IsAdrift, IsFalling) = (true, false, false);
     }
 
+    /// <summary>Turns the player's way up or down to down, the size of their speed kept: a rise becomes a fall as fast.</summary>
+    public void HeadDown()
+    {
+        _velocity = _velocity.WithY(_velocity.Y.Abs());
+        (IsRising, IsAdrift, IsFalling) = (false, false, true);
+    }
+
     /// <summary>
     /// Stops the player's speed up and down and leaves them heading as they were: a rise stopped so is still a rise,
     /// as the cartridge's vertical direction is kept when sand stops Samus's speed.
@@ -388,14 +486,18 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     /// and a jump already held may count as pressed afresh on the next update. A dash is left as it is. The rest
     /// across is the landing's own: where something interrupts the player on the same update, and they are put in
     /// its state and not the landing's, it is not taken (<see cref="LeaveLandingUntaken"/>).
+    /// With <paramref name="keepsSpeedAcross"/> the speed across is kept, the landing bringing only the fall to rest.
     /// </summary>
-    public void Land(Pixels speed)
+    public void Land(Pixels speed, bool keepsSpeedAcross = false)
     {
         LandingSpeed = speed;
         _landingHeld = IsRising || IsAdrift ? -speed : speed;
         _cameDown = true;
         FallFromRest();
-        ComeToRestLanded();
+        if (keepsSpeedAcross)
+            IsFalling = false;
+        else
+            ComeToRestLanded();
         _landingArmsJump = true;
     }
 
@@ -916,8 +1018,8 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
             _bodyReadings = room.Session.Definition.CreateBodyReadings();
             DataValues.Fill(this, room.Content);
             if (Mediums.Count == 0)
-                Mediums.Add(PlayerMedium.Plain());
-            if (Mediums.All(medium => medium.MediumName != PlayerMedium.Air))
+                Mediums = [PlayerMedium.Plain()];
+            if (_mediums.Plain.All(medium => medium.MediumName != PlayerMedium.Air))
                 throw new InvalidOperationException("The player has no medium named \"air\".");
             if (Inventory.Capacity(Inventory.Energy) == 0)
             {
@@ -933,7 +1035,7 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
             OnReady();
         }
 
-        foreach (ActorVisual visual in GetChildren().OfType<ActorVisual>())
+        foreach (ActorVisual visual in EntityNode.ChildrenOf<ActorVisual>(this))
             visual.Bind(room.Content);
 
         // Her shots are reset with the room: places held by nothing come free, and the count of each pool is its places held.
@@ -951,13 +1053,15 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
                 _ongoingCancelledBy[source] = equipment.Items().Select(item => item.AsText()).ToList();
         }
 
-        Forms = [];
+        var forms = new Godot.Collections.Dictionary<string, int>();
         foreach ((string form, DataNode halfHeight) in data.Get("forms").Entries())
-            Forms[form] = halfHeight.AsInt();
+            forms[form] = halfHeight.AsInt();
+        Forms = forms;
 
-        Mediums = [];
+        var mediums = new Godot.Collections.Array<PlayerMedium>();
         foreach ((string name, DataNode medium) in data.Get("mediums").Entries())
-            Mediums.Add(PlayerMedium.Read(name, medium));
+            mediums.Add(PlayerMedium.Read(name, medium));
+        Mediums = mediums;
     }
 
     /// <summary>Called once, the first time the player enters a room, after their values are loaded.</summary>
@@ -1821,7 +1925,7 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     public void ShowPosition() => EntityNode.Show(this, Position);
 
     /// <summary>The form named <paramref name="form"/> when the player has one of that name, and otherwise the upright form.</summary>
-    public string FormOr(string form) => Forms.ContainsKey(form) ? form : Standing;
+    public string FormOr(string form) => HasForm(form) ? form : Standing;
 
     /// <summary>
     /// Changes the body's form, if the new form fits (<see cref="FitForm"/>), and returns whether the player is in
@@ -2141,8 +2245,8 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
         DashSpeed = Readings.IsAtCap(DashSpeed, cap) ? cap : DashSpeed + Pixels.FromNumber(DashAcceleration);
     }
 
-    /// <summary>Whether the dash action is held.</summary>
-    public bool DashIsHeld => DashAction.Length > 0 && _input.IsHeld(new GameAction(DashAction));
+    /// <summary>Whether the dash action is held; a game may hold it for the player.</summary>
+    public virtual bool DashIsHeld => DashAction.Length > 0 && _input.IsHeld(new GameAction(DashAction));
 
     /// <summary>
     /// Leaves the player a dash's speed outright, their momentum as it was: for something of a game's that carries
@@ -2764,7 +2868,7 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
 
     /// <summary>How far the body reaches above and below its middle in a form.</summary>
     public int HalfHeightOf(string form) =>
-        Forms.TryGetValue(form, out int halfHeight) ? halfHeight : throw new InvalidOperationException($"The player has no form named \"{form}\".");
+        _forms.ByName.TryGetValue(form, out int halfHeight) ? halfHeight : throw new InvalidOperationException($"The player has no form named \"{form}\".");
 
     /// <summary>The body's rectangle in a form, from the player's place at its middle.</summary>
     private PixelRect BodyRectFor(string form) => new(-HalfWidth, -HalfHeightOf(form), HalfWidth * 2, HalfHeightOf(form) * 2);
@@ -2810,9 +2914,16 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     private PlayerMedium MediumAt(PixelPosition point)
     {
         Liquid? liquid = HinderingLiquid(point);
-        PlayerMedium? inLiquid = liquid is null ? null : Mediums.FirstOrDefault(medium => medium.MediumName == liquid.Type.Name);
-        return inLiquid ?? Mediums.First(medium => medium.MediumName == PlayerMedium.Air);
+        IReadOnlyList<PlayerMedium> mediums = MediumsInForce;
+        PlayerMedium? inLiquid = liquid is null ? null : mediums.FirstOrDefault(medium => medium.MediumName == liquid.Type.Name);
+        return inLiquid ?? mediums.First(medium => medium.MediumName == PlayerMedium.Air);
     }
+
+    /// <summary>
+    /// The mediums the player moves in now: their own (<see cref="Mediums"/>), unless the game's rules of movement in
+    /// force give them others of the same names.
+    /// </summary>
+    protected virtual IReadOnlyList<PlayerMedium> MediumsInForce => _mediums.Plain;
 
     /// <summary>
     /// How many times over the player's speed across is halved by things clinging to them. Whatever clings raises it
@@ -2967,21 +3078,28 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
                 if (sand.PullsFeetOnly && !block.Rect.Overlaps(FeetRect))
                     continue;
                 bool eased = sand.EasedBy.Count > 0 && Inventory.IsAnyOn(sand.EasedBy);
-                Pixels limit = eased ? sand.Eased.RiseLimit : sand.RiseLimit;
                 // Moving up or down is having a speed either way, or being on the way up or down though at rest, as
                 // the cartridge's vertical direction says: a ball whose rebound has no speed rises still.
                 bool moving = Velocity.Y != Pixels.Zero || IsRising || IsFalling;
+                (Pixels pull, Pixels limit) = SandPull(sand, moving, eased,
+                    moving ? (eased ? sand.Eased.MovingContactSpeed : sand.MovingContactSpeed) : (eased ? sand.Eased.ContactSpeed : speed),
+                    eased ? sand.Eased.RiseLimit : sand.RiseLimit);
                 if (limit > Pixels.Zero && Velocity.Y < -limit)
                     Velocity = Velocity.WithY(-limit);
-                Pixels pull = moving
-                    ? (eased ? sand.Eased.MovingContactSpeed : sand.MovingContactSpeed)
-                    : (eased ? sand.Eased.ContactSpeed : speed);
                 down = pull;
             }
         }
 
         _blockMove = new PixelOffset(across, down);
     }
+
+    /// <summary>
+    /// What a block that pulls down, <paramref name="sand"/>, pulls the player by on this update and the most it lets
+    /// them rise at: its own <paramref name="pull"/> and <paramref name="riseLimit"/>, for one moving up or down or
+    /// not and eased by their equipment or not, unless the game's rules of movement in force say otherwise.
+    /// </summary>
+    protected virtual (Pixels Pull, Pixels RiseLimit) SandPull(BlockType sand, bool moving, bool eased, Pixels pull, Pixels riseLimit) =>
+        (pull, riseLimit);
 
     /// <summary>
     /// Whether a move down by <paramref name="distance"/> would leave the bottom row of the player's body, or a move up
@@ -3040,23 +3158,26 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     {
         int hundredths = _addedOngoing;
         _addedOngoing = 0;
-        int fromRoom = 0;
         foreach ((string source, int amount) in Room.OngoingDamageAt(Feet, Stops))
         {
-            if (Room.Liquid is { } liquid && source == liquid.Type.Name &&
-                (!State.HarmedByLiquid || Inventory.IsAnyOn(liquid.Type.DamageCancelledBy)))
+            if (Room.Liquid is { } liquid && source == liquid.Type.Name)
             {
-                continue;
+                if (!State.HarmedByLiquid || Inventory.IsAnyOn(liquid.Type.DamageCancelledBy) || IsCancelled(source))
+                    continue;
+
+                // What the liquid adds is the game's to say, by what the update has gathered before it.
+                hundredths += LiquidDamageAdded(hundredths, amount);
+            }
+            else
+            {
+                if (IsCancelled(source))
+                    continue;
+                hundredths += amount;
             }
 
-            if (IsCancelled(source))
-                continue;
-            fromRoom += amount;
             if (amount > 0)
                 OnRoomDamage(source);
         }
-
-        hundredths += fromRoom;
 
         int blockHit = 0;
         // The blocks they were in as the update began, and the solid ones that stopped a move of theirs on it.
@@ -3105,8 +3226,18 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     /// what blocks do, and it does not spare a body that is an attack while theirs is one.
     /// </summary>
     private bool Harms(Block block) =>
-        block.Type.Contact == BlockContact.Hurts && !IsCancelled("blocks")
-        && !(block.Type.SparesBodyPowers && _bodyPowers.Any(power => power.IsActive));
+        Hurts(block.Type) && !(block.Type.SparesBodyPowers && _bodyPowers.Any(power => power.IsActive));
+
+    /// <summary>
+    /// Whether a block of <paramref name="type"/> hurts the player now: it is one that hurts, under a rule of the game
+    /// that holds where it names one, and the player's equipment does not cancel what blocks do.
+    /// </summary>
+    private bool Hurts(BlockType type) =>
+        type.Contact == BlockContact.Hurts && (type.HurtsOnlyUnder.Length == 0 || HoldsRule(type.HurtsOnlyUnder)) && !IsCancelled("blocks");
+
+    /// <summary>Whether the game's rule named <paramref name="rule"/>, which a block of the room hurts under, holds now.</summary>
+    /// <exception cref="InvalidOperationException">The game has no rule of that name.</exception>
+    protected internal abstract bool HoldsRule(string rule);
 
     /// <summary>
     /// Lands the hit of the blocks a form's fitting was stopped by, those met since there were
@@ -3123,7 +3254,7 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
         int blockHit = 0;
         foreach (Block block in tiles.SelectMany(Room.Terrain.BlocksIn).Distinct())
         {
-            if (block.Type.Contact != BlockContact.Hurts || IsCancelled("blocks"))
+            if (!Hurts(block.Type))
                 continue;
             _addedOngoing += block.Type.ContactDamageHundredths;
             blockHit = Math.Max(blockHit, block.Type.ContactHit);
@@ -3138,6 +3269,12 @@ public abstract partial class Player : Node2D, IRoomEntity, IHittable, IHasValue
     /// player. The game says: what it keeps of a part of a point, what its equipment lessens, and when a point is taken.
     /// </summary>
     protected abstract int OngoingPointsTaken(int hundredths);
+
+    /// <summary>
+    /// What the room's liquid adds to this update's ongoing damage, in hundredths of a point: it does
+    /// <paramref name="hundredths"/>, and the update has gathered <paramref name="gathered"/> before it. The game says.
+    /// </summary>
+    protected abstract int LiquidDamageAdded(int gathered, int hundredths);
 
     /// <summary>
     /// Called on each update for each thing of the room itself that does the player ongoing damage, its heat or its

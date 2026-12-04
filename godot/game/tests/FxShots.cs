@@ -156,6 +156,38 @@ public partial class FxShots : Node
 
     private static readonly (string Name, string Scene, string Entry, int X, int Y, Facing Facing, bool Charge, int Frames)[] Rooms =
     [
+        ("optionsmenuhome_t4292_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page1_t4292_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page2_t4292_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page3_t4292_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page4_t4292_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page5_t4292_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenu_page1_row2_t4292_acid_statue_at20", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 21),
+        ("optionsmenu_page2_t4292_acid_statue_at20", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 21),
+        ("optionsmenu_page3_t4292_acid_statue_at20", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 21),
+        ("optionsmenu_page2_t4290_acid_statue_at20", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 21),
+        ("optionsmenu_page6_t4294_acid_statue_at20", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 21),
+        ("optionsmenuhome_page3_row9_t4291_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page1_t4293_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page1_t4293_nolights_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page1_row2_t4293_dark30_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page1_row3_t4293_no3d_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page2_t4293_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("fileselect_t4292_at60", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 61),
+        ("t4292_acid_statue_lit_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4235_acid_statue_set-lights=false_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4289_acid_statue_set-darkness=50_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4234_acid_statue_set-effects_3d=false_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4288_acid_statue_lit_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4288_acid_statue_set-lights=false_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4288_acid_statue_set-darkness=50_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4288_acid_statue_set-effects_3d=false_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4288_acid_statue_set-filter=crt~crt-geom.slangp_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4288_acid_statue_set-filter=crt~zfast-crt.slangp_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("t4288_acid_statue_set-filter=crt~crt-lottes.slangp_at60", "res://game/rooms/norfair/acid_statue.tscn", "-", 560, 640, Facing.Right, false, 61),
+        ("optionsmenuhome_page1_t4288_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page7_t4288_set-filter=crt~crt-geom.slangp_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("optionsmenuhome_page7_t4288_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
         ("t4393_ice_beam_gate_lamp_r2_at30.60", "res://game/rooms/norfair/ice_beam_gate.tscn", "-", 980, 640, Facing.Right, false, 61),
         ("walk_right_t4394_double_chamber_lower_r2_at100.150.200.250.300.350.400", "res://game/rooms/norfair/double_chamber.tscn", "ToSingleChamberLower", -1, -1, Facing.Right, false, 401),
         ("t4400_xray_scope_orb_r2_at30.40", "res://game/rooms/brinstar/xray_scope.tscn", "ToRedBrinstarFirefleas", -1, -1, Facing.Left, false, 41),
@@ -174,7 +206,18 @@ public partial class FxShots : Node
         ("title_t4435_r2_at60.200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 201),
         ("fileselect_t4435_r2_at60", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 61),
         ("options_t4435_r2_at60", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 61),
+        ("options_t4294_at60", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 61),
+        ("options_tassync_t4294_at60", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 61),
+        ("hud_t3031_equip", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 20),
+        ("hud_t3031_bigammo_equip", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 20),
+        ("pausemap_t3032_mapped", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 120),
+        ("hud_t3032_mapped", "res://game/rooms/crateria/crateria_power_bombs.tscn", "-", -1, -1, Facing.Right, false, 20),
+        ("pausemap_t3032_mapped_switch", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
+        ("fileselect_t4440_at60", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 61),
+        ("difficulty_t3038_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("fileselect_hardsave_t3038_at60", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 61),
         ("ceresdestruction_t4435_r2_at176.976.1576", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 1577),
+        ("introhold_t3034_at1.150.299", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 300),
         ("intro_t4435_r2_at6700.6800.6900.7000.7100.7200.7300.7400", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 7401),
         ("blast_super_t4402_construction_zone_powerbombs_shootonce_shakelog_at30.40.50.60", "res://game/rooms/brinstar/construction_zone.tscn", "ToBlueBrinstarEnergyTank", -1, -1, Facing.Left, false, 90),
         ("t4386_caterpillar_tube_where_from30", "res://game/rooms/brinstar/caterpillar.tscn", "-", 150, 1390, Facing.Right, false, 120),
@@ -188,6 +231,7 @@ public partial class FxShots : Node
         ("t4324_warehouse_entrance", "res://game/rooms/brinstar/warehouse_entrance.tscn", "-", 620, 150, Facing.Left, false, 60),
         ("t4324_warehouse_face", "res://game/rooms/brinstar/warehouse_entrance.tscn", "-", 470, 150, Facing.Right, false, 60),
         ("t4318_kago", "res://game/rooms/crateria/lower_mushrooms.tscn", "-", 200, 150, Facing.Right, false, 60),
+        ("endingaccurate_t3035_at2000.2500.3000.3500.4000.4500", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 4501),
         ("ending_t4342_stars_at7000.7100.7200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 7250),
         ("t4319_bull_noglow", "res://game/rooms/maridia/west_aqueduct_quicksand.tscn", "-", 120, 200, Facing.Left, false, 60),
         ("t4319_ripper_parlor_at20.40.60", "res://game/rooms/crateria/parlor.tscn", "-", 480, 560, Facing.Left, false, 80),
@@ -309,22 +353,31 @@ public partial class FxShots : Node
                 Func<GameMode> play = () => room.X == -2 ? new PlayingMode(room.Scene, new RoomEntry(entry, PixelVelocity.Zero, room.Facing))
                     : room.X < 0 ? new PlayingMode(room.Scene, entry)
                     : new PlayingMode(room.Scene, new RoomEntry(entry, PixelVelocity.Zero, room.Facing) { At = PixelPosition.FromWhole(room.X, room.Y) });
-                // A row "debugmenu" opens the debug menu over the room, at the page "_page<N>" names.
-                if (room.Name.StartsWith("debugmenu", StringComparison.Ordinal))
-                    return new Game.Assists.DebugMenuMode(play(), room.Scene);
+                // A row "optionsmenu" opens the options menu over the room, "optionsmenuhome" from the home screen, at
+                // the page "_page<N>" names.
+                if (room.Name.StartsWith("optionsmenuhome", StringComparison.Ordinal))
+                    return Game.Menus.OptionsMenuMode.AtHome();
+                if (room.Name.StartsWith("optionsmenu", StringComparison.Ordinal))
+                    return Game.Menus.OptionsMenuMode.Over(play(), room.Scene);
                 if (room.Name.StartsWith("title", StringComparison.Ordinal))
                     return new Game.Menus.TitleMode(Game.Menus.TitleMode.Beginning.AtRest);
                 if (room.Name.StartsWith("fileselect", StringComparison.Ordinal))
                     return new Game.Menus.FileSelectMode();
+                if (room.Name.StartsWith("difficulty", StringComparison.Ordinal))
+                    return new Game.Menus.DifficultyMode();
                 if (room.Name.StartsWith("options", StringComparison.Ordinal))
                     return new Game.Menus.OptionsMode();
-                // A row "intro" plays the opening from its start, a button tapped every fifty updates to turn its pages.
+                // A row "intro" plays the opening from its start, a button tapped every fifty updates to turn its pages;
+                // "introhold" holds shoot from its first update, to skip it.
                 if (room.Name.StartsWith("intro", StringComparison.Ordinal))
-                    return new Game.Cinematics.Intro();
+                    return new Game.Cinematics.Intro(new Dictionary<string, string>());
                 // A row "ceresdestruction" plays Ceres's destruction from its start.
                 if (room.Name.StartsWith("ceresdestruction", StringComparison.Ordinal))
                     return new Game.Cinematics.CeresDestruction { LandingRoom = "res://game/rooms/crateria/landing_site.tscn", LandingEntry = "AtZebesArrival" };
                 // A row "ending" plays the ending from its start, the game cleared in an hour with every item.
+                // "endingaccurate" shows ACCURATE TIME's clear time in place of the hour, 1:23:45.
+                if (room.Name.StartsWith("endingaccurate", StringComparison.Ordinal))
+                    return new Game.Cinematics.Ending { ClearHours = 1, ClearMinutes = 0, ItemsFound = 100, AnimalsEscaped = true, ShownTime = new TimeSpan(1, 23, 45) };
                 if (room.Name.StartsWith("ending", StringComparison.Ordinal))
                     return new Game.Cinematics.Ending { ClearHours = 1, ClearMinutes = 0, ItemsFound = 100, AnimalsEscaped = true };
                 // A row "_powered" plays with the Wrecked Ship's power back: Phantoon beaten.
@@ -356,9 +409,37 @@ public partial class FxShots : Node
         Options options = Options.Load(Path.Combine(temp, "options.json"), probe.StandardBindings);
         options.AddMissingControls(probe.StandardControls);
         options.ApplyBindings(probe.AllActions);
+
+        // A row "_hardsave" has a game on Hard saved in the first slot and one on Normal in the second (#3038).
+        if (room.Name.Contains("_hardsave", StringComparison.Ordinal))
+        {
+            var saves = new SaveFile(Path.Combine(temp, "saves"), probe.SaveSlots);
+            foreach ((int slot, bool hard) in new[] { (1, true), (2, false) })
+            {
+                var layer = new Dictionary<string, string>();
+                Game.Settings.PlayerSettings.HardMode.Set(layer, hard);
+                saves.Write(slot, new SaveData
+                {
+                    Room = "res://game/rooms/crateria/landing_site.tscn", EntryPoint = "Ship", PlayUpdates = 3600 * 75,
+                    Amounts = new() { ["energy"] = 199 }, Capacities = new() { ["energy"] = 299 }, Settings = layer,
+                });
+            }
+        }
+
+        // A row "_tassync" plays with TAS SYNC on, as a recording does.
+        if (room.Name.Contains("_tassync", StringComparison.Ordinal))
+            Game.Settings.PlayerSettings.TasSync.Set(options.Settings, true);
+
+        // A row "_nolights" shows with the lights off, "_no3d" with the 3D effects off, and "_dark<N>" at a darkness of N.
+        if (room.Name.Contains("_nolights", StringComparison.Ordinal))
+            Game.Settings.PlayerSettings.Lights.Set(options.Settings, false);
+        if (room.Name.Contains("_no3d", StringComparison.Ordinal))
+            Game.Settings.PlayerSettings.Effects3D.Set(options.Settings, false);
+        if (System.Text.RegularExpressions.Regex.Match(room.Name, "_dark([0-9]+)") is { Success: true } dark)
+            Game.Settings.PlayerSettings.Darkness.Set(options.Settings, int.Parse(dark.Groups[1].Value));
         _loop = new GameLoop { Name = "Loop" };
         GameAction? hold = room.Name.Contains("_right", StringComparison.Ordinal) && room.Name.StartsWith("doorcap", StringComparison.Ordinal) ? GameAction.Right : room.Name.Contains("_left", StringComparison.Ordinal) && room.Name.StartsWith("doorcap", StringComparison.Ordinal) ? GameAction.Left : room.Name.StartsWith("walk_right", StringComparison.Ordinal) ? GameAction.Right : room.Name.StartsWith("walk_left", StringComparison.Ordinal) ? GameAction.Left : room.Name.StartsWith("ride", StringComparison.Ordinal) ? GameAction.Down : room.Name.StartsWith("aim_up", StringComparison.Ordinal) ? GameAction.Up : room.Name.StartsWith("aim_angle", StringComparison.Ordinal) || room.Name.StartsWith("grapple", StringComparison.Ordinal) || room.Name.Contains("_angle", StringComparison.Ordinal) ? Game.Data.Actions.AngleUp : null;
-        _loop.Start(probe, room.Name.StartsWith("spin", StringComparison.Ordinal) ? new SpinInput() : room.Name.StartsWith("intro", StringComparison.Ordinal) ? new TapsInput(Enumerable.Range(1, 200).ToDictionary(i => i * 50, _ => GameAction.Jump)) : room.Name.StartsWith("bomb_far", StringComparison.Ordinal) ? new TapsInput(new Dictionary<int, GameAction>(Enumerable.Range(0, 90).Select(i => KeyValuePair.Create(44 + i, GameAction.Right))) { [30] = GameAction.Down, [40] = GameAction.Down, [150] = GameAction.Attack }) : System.Text.RegularExpressions.Regex.Match(room.Name, "^rollright([0-9]+)") is { Success: true } roll ? new TapsInput(new Dictionary<int, GameAction>(Enumerable.Range(44, int.Parse(roll.Groups[1].Value) - 44).Select(i => KeyValuePair.Create(i, GameAction.Right))) { [30] = GameAction.Down, [40] = GameAction.Down }) : room.Name.StartsWith("bomb_", StringComparison.Ordinal) ? new TapsInput(new() { [30] = GameAction.Down, [40] = GameAction.Down, [52] = GameAction.Attack }) : new FxInput(room.Charge, hold, fires: room.Name.StartsWith("blast", StringComparison.Ordinal) || room.Name.StartsWith("doorcap", StringComparison.Ordinal) || room.Name.StartsWith("walk_left", StringComparison.Ordinal), room.Name.Contains("_shootonce", StringComparison.Ordinal) ? 20 : room.Name.Contains("_release", StringComparison.Ordinal) ? 100 : int.MaxValue), new ContentLibrary(Assets), new SaveFile(Path.Combine(temp, "saves"), probe.SaveSlots), options);
+        _loop.Start(probe, room.Name.StartsWith("spin", StringComparison.Ordinal) ? new SpinInput() : room.Name.StartsWith("introhold", StringComparison.Ordinal) ? new TapsInput(Enumerable.Range(1, 400).ToDictionary(i => i, _ => GameAction.Attack)) : room.Name.StartsWith("pausemap", StringComparison.Ordinal) ? new TapsInput(room.Name.Contains("_switch", StringComparison.Ordinal) ? new Dictionary<int, GameAction>(Enumerable.Range(110, 6).Select(i => KeyValuePair.Create(i, GameAction.Jump))) { [20] = GameAction.Pause } : new() { [20] = GameAction.Pause }) : room.Name.StartsWith("intro", StringComparison.Ordinal) ? new TapsInput(Enumerable.Range(1, 200).ToDictionary(i => i * 50, _ => GameAction.Jump)) : room.Name.StartsWith("bomb_far", StringComparison.Ordinal) ? new TapsInput(new Dictionary<int, GameAction>(Enumerable.Range(0, 90).Select(i => KeyValuePair.Create(44 + i, GameAction.Right))) { [30] = GameAction.Down, [40] = GameAction.Down, [150] = GameAction.Attack }) : System.Text.RegularExpressions.Regex.Match(room.Name, "^rollright([0-9]+)") is { Success: true } roll ? new TapsInput(new Dictionary<int, GameAction>(Enumerable.Range(44, int.Parse(roll.Groups[1].Value) - 44).Select(i => KeyValuePair.Create(i, GameAction.Right))) { [30] = GameAction.Down, [40] = GameAction.Down }) : room.Name.StartsWith("bomb_", StringComparison.Ordinal) ? new TapsInput(new() { [30] = GameAction.Down, [40] = GameAction.Down, [52] = GameAction.Attack }) : new FxInput(room.Charge, hold, fires: room.Name.StartsWith("blast", StringComparison.Ordinal) || room.Name.StartsWith("doorcap", StringComparison.Ordinal) || room.Name.StartsWith("walk_left", StringComparison.Ordinal), room.Name.Contains("_shootonce", StringComparison.Ordinal) ? 20 : room.Name.Contains("_release", StringComparison.Ordinal) ? 100 : int.MaxValue), new ContentLibrary(Assets), new SaveFile(Path.Combine(temp, "saves"), probe.SaveSlots), options);
         AddChild(_loop);
         // Samus cannot die in a shot: a room's enemies or its lava would end her before it is taken.
         Game.Assists.TesterAssists.Of(_loop.Session).Settings.Invincible = true;
@@ -372,7 +453,7 @@ public partial class FxShots : Node
         }
         if (room.Name.StartsWith("charge", StringComparison.Ordinal) || room.Name.Contains("_equip", StringComparison.Ordinal))
             Game.Assists.TesterAssists.GrantEquipment(_loop.Session);
-        typeof(GameLoop).GetMethod("FitScreen", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(_loop, null);
+        _loop.FitToWindow();
     }
 
     public override void _Process(double delta)
@@ -543,6 +624,34 @@ public partial class FxShots : Node
                     GD.Print($"[air] {air.Name} visible {air.IsVisibleInTree()} z {air.ZIndex}/{air.ZAsRelative} mask {air.LightMask} parent {air.GetParent().Name} index {air.GetIndex(true)} canvas {air.GetGlobalTransformWithCanvas().Origin}");
                 foreach (PointLight2D lamp in Everything(_loop).OfType<PointLight2D>().Where(l => l.IsVisibleInTree()))
                     GD.Print($"[lamp] {lamp.Name} of {lamp.GetParent().Name} range {lamp.RangeItemCullMask} shadow {lamp.ShadowItemCullMask} z {lamp.RangeZMin}..{lamp.RangeZMax} energy {lamp.Energy}");
+            }
+
+            // A row "_mapped" has Crateria's map revealed and the Bombs taken: the map's tiles and both its item marks show (#3032, #3041).
+            if (name.Contains("_mapped", StringComparison.Ordinal) && _frames == 2)
+            {
+                _loop.Session.Progress.Record("map revealed: crateria");
+                _loop.Session.Progress.Record("bomb_torizo_chozo_bombs");
+                _loop.Session.Progress.MarkExplored("crateria", 33, 2);
+                _loop.Session.Progress.MarkExplored("crateria", 31, 2);
+                _loop.Session.Progress.MarkExplored("crateria", 31, 5);
+            }
+
+            // A row "_switch" has Brinstar's map revealed and a place of it explored, for A to switch the pause map to (#3032).
+            if (name.Contains("_switch", StringComparison.Ordinal) && _frames == 2)
+            {
+                _loop.Session.Progress.Record("map revealed: brinstar");
+                _loop.Session.Progress.MarkExplored("brinstar", 9, 1);
+            }
+
+            // A row "_bigammo" carries more than a hundred Super Missiles, selected, and fewer Missiles and Power Bombs than she can (#3031).
+            if (name.Contains("_bigammo", StringComparison.Ordinal) && _frames == 4)
+            {
+                Game.Samus carrier = Everything(_loop).OfType<Game.Samus>().First();
+                carrier.Inventory.SetCapacity(Game.Data.Amounts.SuperMissiles, 105);
+                carrier.Inventory.Restore(Game.Data.Amounts.SuperMissiles, 103);
+                carrier.Inventory.Restore(Game.Data.Amounts.Missiles, 7);
+                carrier.Inventory.Restore(Game.Data.Amounts.PowerBombs, 8);
+                carrier.Select(Game.Data.Amounts.SuperMissiles);
             }
 
             if (name.StartsWith("grapple", StringComparison.Ordinal) && _frames == 4)
@@ -935,21 +1044,21 @@ public partial class FxShots : Node
                     _perfFrom = now;
             }
 
-            // A row "_looksoff-<Look>+<Look>" switches those looks off on its first update, as the debug menu does.
-            if (System.Text.RegularExpressions.Regex.Match(name, "_looksoff-([A-Za-z+]+)") is { Success: true } off && _frames == 1)
+            // A row "_set-<name>=<value>+<name>=<value>" sets those settings in the home layer on its first update.
+            // A value's "~" stands for "/", which a file name cannot hold.
+            if (System.Text.RegularExpressions.Regex.Match(name, "_set-([a-z0-9_=+.~-]+?)(?=_at|$)") is { Success: true } set && _frames == 1)
             {
-                var assists = Game.Assists.TesterAssists.Of(_loop.Session);
-                foreach (string look in off.Groups[1].Value.Split('+'))
-                    assists.Settings.LooksOff.Add(Enum.Parse<Engine.World.Look>(look));
-                assists.ShowLooks(_loop.Session);
+                foreach (string pair in set.Groups[1].Value.Split('+'))
+                    _loop.Session.Options.Settings[pair.Split('=')[0]] = pair.Split('=')[1].Replace('~', '/');
+                Game.Settings.ShownSettings.ShowLooks(_loop.Session);
             }
 
-            // A row "debugmenu_page<N>" turns the debug menu to its page N on its first update.
-            if (System.Text.RegularExpressions.Regex.Match(name, "^debugmenu_page([0-9]+)") is { Success: true } page && _frames == 1)
+            // A row "optionsmenu..._page<N>" opens the options menu's page N (from 1) on its first update, its row "_row<M>" (from 1).
+            if (System.Text.RegularExpressions.Regex.Match(name, "^optionsmenu[a-z]*_page([0-9]+)(?:_row([0-9]+))?") is { Success: true } page && _frames == 1)
             {
-                Game.Assists.DebugMenuMode menu = Everything(_loop).OfType<Game.Assists.DebugMenuMode>().First();
-                typeof(Game.Assists.DebugMenuMode).GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(menu, int.Parse(page.Groups[1].Value) - 1);
-                typeof(Game.Assists.DebugMenuMode).GetMethod("ShowPage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(menu, null);
+                Game.Menus.OptionsMenuMode menu = Everything(_loop).OfType<Game.Menus.OptionsMenuMode>().First();
+                int row = page.Groups[2].Success ? int.Parse(page.Groups[2].Value) - 1 : 0;
+                typeof(Game.Menus.OptionsMenuMode).GetMethod("ShowPage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(menu, [int.Parse(page.Groups[1].Value) - 1, row]);
             }
 
             // A row "_drops" lays a big energy, a small energy, a missile and a power bomb before Samus on its fifth update.

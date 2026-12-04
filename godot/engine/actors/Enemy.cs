@@ -734,6 +734,17 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// </summary>
     protected void TryPlayerShotsNow() => Room.TryPlayerShotsAgainst(this);
 
+    /// <summary>
+    /// The damage <paramref name="hit"/> does to the enemy, by its answer to it (<paramref name="reaction"/>): the damage
+    /// the hit brings in this game (<see cref="GameDefinition.DamageToEnemies"/>), lessened or added to by the answer.
+    /// </summary>
+    protected int DamageOf(Reaction reaction, Hit hit)
+    {
+        ArgumentNullException.ThrowIfNull(reaction);
+        ArgumentNullException.ThrowIfNull(hit);
+        return reaction.DamageFrom(Room.Session.Definition.DamageToEnemies(Room.Session, hit));
+    }
+
     /// <inheritdoc/>
     public virtual HitResult TakeHit(Hit hit, Collider part)
     {
@@ -751,7 +762,7 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
         if (_unhittable.IsRunning)
             return HitResult.Absorbed;
 
-        int damage = reaction.DamageFrom(hit.Damage);
+        int damage = DamageOf(reaction, hit);
         Health health = HealthOf(part);
         bool lethal = damage > 0 && health.WouldBeEmptiedBy(damage);
         bool takesStatus = reaction.StatusWhen == StatusWhen.Always ||
@@ -1013,6 +1024,21 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// </summary>
     protected virtual void OnReplacedBy(Enemy replacement)
     {
+    }
+
+    /// <summary>
+    /// Whether the enemy is solid when it is not frozen, as a platform is: one that is not blocks only while frozen.
+    /// </summary>
+    public bool IsSolidWhenNotFrozen => _solidWhenNotFrozen;
+
+    /// <summary>
+    /// Runs a freeze's time out: the enemy is let go of it on its next turn, as a freeze whose time has run out is.
+    /// An enemy that is not frozen is left as it is.
+    /// </summary>
+    public void Thaw()
+    {
+        if (IsFrozen)
+            _statusLeft = Countdown.Over;
     }
 
     /// <summary>
@@ -1412,7 +1438,7 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// </summary>
     private void TouchPlayer()
     {
-        if (_animation is { Shown.Picture.Length: > 0 } && Room.Player.BodyPowers.Any(power => power.IsActive))
+        if (_animation is { Shown.Picture.Length: > 0 } && Room.Player.AttackEndsSafety && Room.Player.BodyPowers.Any(power => power.IsActive))
             Room.Player.BeInvincibleFor(0);
         if (Room.Player.IsInvincible)
             return;
@@ -1453,11 +1479,26 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// <summary>The part of the enemy that overlaps the player's body, if one does: a hitbox, or failing any hitboxes a hurtbox.</summary>
     protected Collider? PartTouchingPlayer()
     {
-        var touching = EntityNode.CollidersOf(this).Where(collider => collider.Enabled && collider.Role == ColliderRole.Hitbox).ToList();
-        if (touching.Count == 0)
-            touching = EntityNode.CollidersOf(this).Where(collider => collider.Enabled && collider.Role == ColliderRole.Hurtbox).ToList();
+        // Its hitboxes touch, if it has any enabled; failing them, its hurtboxes do.
         PixelRect player = Room.Player.BodyRect;
-        return touching.FirstOrDefault(collider => collider.RoomRect.Overlaps(player));
+        Collider? hit = Touching(ColliderRole.Hitbox, player, out bool hasHitbox);
+        return hasHitbox ? hit : Touching(ColliderRole.Hurtbox, player, out _);
+    }
+
+    /// <summary>The first of its enabled colliders of <paramref name="role"/> that overlaps <paramref name="player"/>; whether it has any enabled.</summary>
+    private Collider? Touching(ColliderRole role, PixelRect player, out bool hasAny)
+    {
+        hasAny = false;
+        foreach (Collider collider in EntityNode.CollidersOf(this))
+        {
+            if (!collider.Enabled || collider.Role != role)
+                continue;
+            hasAny = true;
+            if (collider.RoomRect.Overlaps(player))
+                return collider;
+        }
+
+        return null;
     }
 
     /// <summary>Whether the player is standing on the enemy's solid or pressed against it.</summary>

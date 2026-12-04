@@ -1,4 +1,5 @@
 using Engine.Core;
+using Engine.World.Objects;
 
 namespace Engine.Tests.Core;
 
@@ -8,8 +9,32 @@ public partial class StandInDefinition : GameDefinition
     /// <summary>How many updates the first mode runs before handing over.</summary>
     public int UpdatesBeforeHandOver { get; set; } = 3;
 
+    /// <summary>The stand-in game plays by the camera's view alone.</summary>
+    public override bool PlaysByDisplay(GameSession session) => false;
+
+    /// <summary>The stand-in game plays everything at full volume.</summary>
+    public override (float Music, float Sounds) Volumes(GameSession session) => (1, 1);
+
+    /// <summary>The stand-in game's picture is shown as it is.</summary>
+    public override PictureFilter? FiltersPicture(GameSession session) => null;
+
+    /// <summary>The stand-in game announces every item as its type has it.</summary>
+    public override ItemAnnouncement AnnouncesItem(GameSession session, ItemType type) => ItemAnnouncement.Of(type);
+
+    /// <summary>The stand-in game plays by the input as it is.</summary>
+    public override Engine.Input.GameInput InputOfPlay(GameSession session, Engine.Input.GameInput input) => input;
+
+    /// <summary>The stand-in game's message boxes do as their style says.</summary>
+    public override bool MessagesCutSoundsOff(GameSession session) => true;
+
+    /// <summary>Whether the first mode is laid over another stand-in mode, which it keeps.</summary>
+    public bool FirstLaidOverAnother { get; set; }
+
     /// <inheritdoc/>
-    public override GameMode CreateFirstMode() => new StandInMode { Name = "First", UpdatesBeforeHandOver = UpdatesBeforeHandOver };
+    public override GameMode CreateFirstMode() => new StandInMode
+    {
+        Name = "First", UpdatesBeforeHandOver = UpdatesBeforeHandOver, LaidOver = FirstLaidOverAnother ? new StandInMode { Name = "Beneath" } : null,
+    };
 
     /// <inheritdoc/>
     public override Engine.Actors.Player CreatePlayer() => new StandInPlayer { Name = "Player" };
@@ -45,13 +70,19 @@ public partial class StandInDefinition : GameDefinition
     public override bool PauseMayBeAsked(GameSession session, Engine.World.Room room) => true;
 
     /// <inheritdoc/>
-    public override GameMode CreateModeForNewGame() => new PlayingMode();
+    public override GameMode CreateModeForNewGame(GameSession session) => new PlayingMode();
 
     /// <inheritdoc/>
     public override GameMode CreateDeathMode(PlayingMode playing) => new StandInLoading();
 
     /// <inheritdoc/>
     public override bool RemainsLeaveDrop(int place) => true;
+
+    /// <inheritdoc/>
+    public override Engine.Actors.PickupType? DropLeft(GameSession session, Engine.Actors.PickupType rolled) => rolled;
+
+    /// <inheritdoc/>
+    public override int DamageToEnemies(GameSession session, Engine.Shared.Hit hit) => hit.Damage;
 
     /// <inheritdoc/>
     public override bool StatusLasts(GameSession session, string status) => true;

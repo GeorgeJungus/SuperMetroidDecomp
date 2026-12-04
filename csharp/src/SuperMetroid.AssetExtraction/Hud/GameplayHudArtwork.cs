@@ -103,8 +103,25 @@ public sealed partial class GameplayHudArtwork
         HudReserveIndicatorImage reserve => new HudImageTiles(image, GameplayHudDocumentDefinitions.AutoReserveSize, ReserveTiles(reserve.Indicator)),
         HudMinimapCellImage cell => OneCell(image, MinimapTile(cell)),
         HudMinimapHiddenImage => OneCell(image, parts.MinimapHidden),
+        HudMaxAmmoDigitImage digit => OneCell(image, MaxAmmoTile(VariaMaxAmmoDisplay.DigitTiles[digit.Numeral], digit.Shade)),
+        HudVariaMinimapCellImage cell => OneCell(image, new BackgroundTile(
+            cell.Tile.Number, MinimapColourVariant(cell.Shade), cell.Tile.FlipHorizontally, cell.Tile.FlipVertically, HighPriority: true)),
+        HudVariaMinimapMarkImage mark => OneCell(image, new BackgroundTile(
+            VariaMap.MarkTile(mark.Mark), MinimapColourVariant(MinimapShade.Explored), FlipHorizontally: false, FlipVertically: false, HighPriority: true)),
+        HudMaxAmmoIconImage icon => new HudImageTiles(
+            image, new(checked((ushort)VariaMaxAmmoDisplay.IconTiles(icon.Item).Count), 1),
+            [.. VariaMaxAmmoDisplay.IconTiles(icon.Item).Select(tile => MaxAmmoTile(tile, icon.Shade))]),
         _ => throw new ArgumentOutOfRangeException(nameof(image), image, "Undefined HUD image."),
     };
+
+    /// <summary>A tile of VARIA's max ammo display, in the colours of a cell selected or not, as its patch draws them.</summary>
+    private BackgroundTile MaxAmmoTile(int tile, HudIconShade shade) => new(
+        tile, shade switch
+        {
+            HudIconShade.Selected => SelectedPalette,
+            HudIconShade.Deselected => DeselectedPalette,
+            _ => throw new ArgumentOutOfRangeException(nameof(shade), shade, "Undefined HUD icon shade."),
+        }, FlipHorizontally: false, FlipVertically: false, HighPriority: false);
 
     /// <summary>The cells of item icon <paramref name="image"/> names: the template, the icon added over it, then the shade.</summary>
     private HudImageTiles IconTiles(HudIconImage image)
@@ -151,14 +168,17 @@ public sealed partial class GameplayHudArtwork
     private BackgroundTile MinimapTile(HudMinimapCellImage cell)
     {
         MapCellSource source = MapCellCharacters.Source(cell.Cell);
-        return new(source.Character, cell.Shade switch
-        {
-            MinimapShade.Unexplored => parts.MinimapUnexploredColourVariant,
-            MinimapShade.Explored => parts.MinimapExploredColourVariant,
-            MinimapShade.SamusLocation => parts.MinimapLocationColourVariant,
-            _ => throw new ArgumentOutOfRangeException(nameof(cell), cell.Shade, "Undefined minimap shade."),
-        }, highPriority: true, source.Mirroring);
+        return new(source.Character, MinimapColourVariant(cell.Shade), highPriority: true, source.Mirroring);
     }
+
+    /// <summary>The colour variant of a minimap cell in <paramref name="shade"/>.</summary>
+    private int MinimapColourVariant(MinimapShade shade) => shade switch
+    {
+        MinimapShade.Unexplored => parts.MinimapUnexploredColourVariant,
+        MinimapShade.Explored => parts.MinimapExploredColourVariant,
+        MinimapShade.SamusLocation => parts.MinimapLocationColourVariant,
+        _ => throw new ArgumentOutOfRangeException(nameof(shade), shade, "Undefined minimap shade."),
+    };
 
     /// <summary>A one-cell image of <paramref name="tile"/>.</summary>
     private static HudImageTiles OneCell(HudImage image, BackgroundTile tile) => new(image, new(1, 1), [tile]);
