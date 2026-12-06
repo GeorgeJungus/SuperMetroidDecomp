@@ -104,6 +104,25 @@ public static class RoomDepth
     public const int InFrontOfRoom = 30;
 
     /// <summary>
+    /// A weapon's blast drawn in depth: over every tile, those drawn in front of the room's things too, so that a burst
+    /// at a door is not cut by its shell; under what lies in front of the room, which the cartridge draws over
+    /// its bursts, as a Draygon cannon's shield flashing as a missile strikes it.
+    /// </summary>
+    public const int Blasts = 25;
+
+    /// <summary>
+    /// A backdrop taken from the room's colours (<see cref="Backdrop.DarkensRoom"/>): over the room and everything in
+    /// it, which it darkens, under its liquid, which the cartridge lays over the room with it.
+    /// </summary>
+    public const int TakenFromRoom = 40;
+
+    /// <summary>
+    /// Over the room and everything in it, under what it keeps hidden, its liquid and its overlays: where something
+    /// lies that changes how the whole room is seen, as the wash of a player's scope does.
+    /// </summary>
+    public const int OverRoom = 80;
+
+    /// <summary>
     /// What a room keeps hidden under black (<see cref="Objects.HiddenArea"/>), for good or until it is revealed: over
     /// everything of the room, under its liquid and what is laid over the room, which lie over it as over what lies
     /// past the room's edges, so that it looks as that does, with no edge between them (#4605). Over its liquid, a

@@ -35,7 +35,8 @@ namespace Game.Enemies;
 /// Samus away, each with "left", "top", "right" and "bottom" from that part's place; the places of the dust and
 /// blasts of her fall and rise; "tube_drops", the pipes that fall in turn; the names of her terrain patches; and
 /// "hurt_colours", the colours her brain shows on the updates her hurt flash shows it, which the rest of her does
-/// not show (<see cref="Engine.Ui.ColourChange"/>). All her places are in the room's own pixels.</para>
+/// not show (<see cref="Engine.Ui.ColourChange"/>); and "colours", her colours as her fight changes them
+/// (<see cref="MotherBrainColours"/>). All her places are in the room's own pixels.</para>
 /// </remarks>
 public partial class MotherBrain : Enemy, IClosingStep
 {
@@ -78,7 +79,7 @@ public partial class MotherBrain : Enemy, IClosingStep
     [Export]
     public int RisenY { get; set; } = 188;
 
-    /// <summary>The sound of a shot that hurts her, by name.</summary>
+    /// <summary>The sound of a missile that hurts her in the tank, by name: out of it a hit makes no sound of hers.</summary>
     [Export, DataValue("hurt_sound")]
     public string HurtSound { get; set; } = "";
 
@@ -217,7 +218,11 @@ public partial class MotherBrain : Enemy, IClosingStep
     internal bool Drools { get; set; }
     /// <summary>Whether she breathes out her small purple breath.</summary>
     internal bool Breathes { get; set; }
-    private Color _tint = Colors.White;
+    private MotherBrainColours? _colours;
+
+    /// <summary>Her colours as her fight changes them, read with her data.</summary>
+    private MotherBrainColours Colours =>
+        _colours ?? throw new InvalidOperationException("Mother Brain's colours are asked for before her data is read.");
 
     /// <summary>The colours her brain shows in her hurt flash.</summary>
     private Engine.Ui.ColourChange _headFlash = Engine.Ui.ColourChange.None;
@@ -232,9 +237,6 @@ public partial class MotherBrain : Enemy, IClosingStep
     public PixelPosition HeadPosition { get; internal set; }
 
     /// <inheritdoc/>
-    protected override Color RestingTint => _tint;
-
-    /// <inheritdoc/>
     public override void ReadValues(DataNode data)
     {
         base.ReadValues(data);
@@ -243,6 +245,7 @@ public partial class MotherBrain : Enemy, IClosingStep
             _contacts[part] = [.. rects.Items().Select(rect => new Contact(rect.Int("left"), rect.Int("top"), rect.Int("right"), rect.Int("bottom")))];
         _shapes = ColliderPoses.Read(data.Get("shapes"), this);
         _headFlash = Engine.Ui.ColourChange.Read(data.Get("hurt_colours"));
+        _colours = new MotherBrainColours(data.Get("colours"));
         // Her brain's hurtbox goes where her head goes, keeping where it lies from it.
         _brainRect = GetNode<Collider>("Brain").Rect;
         ReadFakeDeathValues(data);
@@ -316,8 +319,11 @@ public partial class MotherBrain : Enemy, IClosingStep
         int damage = DamageOf(reaction, hit);
         if (damage == 0)
             return LeaveDud(hit);
-        Sound(HurtSound);
-        FlashFor(13);
+        // Only in the tank does a hit cry out; out of it her head has no cry, as the cartridge's has none.
+        if (CurrentForm == Form.Glass)
+            Sound(HurtSound);
+        // A hit that hurts her flashes her head as long as it flashes any enemy hurt, whatever her own reaction began.
+        FlashFor(HurtFlashUpdates);
         HeadHealth = Math.Max(0, HeadHealth - damage);
 
         // A hit whose reaction says so (the plasma beam's) leaves her head alone safe from hits for that many of her
@@ -542,10 +548,11 @@ public partial class MotherBrain : Enemy, IClosingStep
             head.Position = new Vector2(fromBody.X.Whole, fromBody.Y.Whole);
             head.SetShown(_headShown);
             bool flashes = IsFlashing && flashLeft % 2 == 1;
-            head.Tint(flashes ? Colors.White : _brainDetached ? _headTint : _tint);
             if (shown is not null)
                 head.Show(shown);
-            // Shown once the picture is, since the colours are worked out by the pictures it shows.
+            // Shown once the picture is, since the colours are worked out by the pictures it shows: her flash over
+            // her colours.
+            Colours.ShowOnBrain(head);
             (flashes ? _headFlash : Engine.Ui.ColourChange.None).ShowOn(head, HeadFlashColours);
         }
 
@@ -556,8 +563,11 @@ public partial class MotherBrain : Enemy, IClosingStep
             PixelOffset from = _neck[joint] + hurtShake - Position;
             visual.Position = new Vector2(from.X.Whole, from.Y.Whole);
             visual.SetShown(BrainOnNeck && Visual is { Visible: true });
-            visual.Tint(_tint);
+            Colours.ShowOn(visual);
         }
+
+        if (Visual is { } body)
+            Colours.ShowOn(body);
     }
 
     /// <summary>

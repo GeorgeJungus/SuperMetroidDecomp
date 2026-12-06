@@ -1269,8 +1269,10 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     {
         if (Visual is null)
             return;
-        bool frozen = ShowsFrozenLook, flashes = !frozen && ShowsHurtFlash;
-        Visual.Tint(frozen && _frozenColours is null ? FrozenTint : flashes && _hurtColours is null ? HurtTint : RestingTint);
+        // The hurt flash is asked first, on its own turns, over the enemy's own look: a frozen enemy shows its frozen
+        // look only while the flash does not, as the cartridge's draw chooses.
+        bool flashes = ShowsHurtFlash, frozen = !flashes && ShowsFrozenLook;
+        Visual.Tint(flashes && _hurtColours is null ? HurtTint : frozen && _frozenColours is null ? FrozenTint : Colors.White);
         ShowColours(_frozenColours, frozen, FrozenColours, _frozenShownOn);
         ShowColours(_hurtColours, flashes, HurtFlashColours, _flashShownOn);
     }
@@ -1327,9 +1329,9 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
 
     /// <summary>
     /// Whether the picture of this update shows the enemy's hurt flash: while the flash still runs once the turn
-    /// has counted it down, on so many updates in turn as the game's definition gives the flash, by the updates the
-    /// flash has left. An enemy that shows its hurt its own way, and not by the flash every enemy shares, says so
-    /// here.
+    /// has counted it down, on so many updates in turn as the game's definition gives the flash, by the enemies'
+    /// passes counted with this one, which every enemy shares, so all that flash at once flash together. An enemy
+    /// that shows its hurt its own way, and not by the flash every enemy shares, says so here.
     /// </summary>
     protected virtual bool ShowsHurtFlash
     {
@@ -1338,7 +1340,8 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
             if (!_flash.IsRunning)
                 return false;
             int each = Room.Session.Definition.EnemyFlashUpdatesEachWay;
-            return each == 0 || _flash.Remaining % (2 * each) >= each;
+            // The enemies are drawn once their pass is over, so the pass counted is this one too.
+            return each == 0 || (Room.Session.EnemyPasses + 1) / each % 2 == 1;
         }
     }
 
@@ -1357,9 +1360,6 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
                 || _statusLeft.Remaining % (2 * each) >= each;
         }
     }
-
-    /// <summary>The tint the enemy is shown with when nothing has happened to it. An enemy that glows says so here.</summary>
-    protected virtual Color RestingTint => Colors.White;
 
     /// <summary>The tint of a frozen enemy whose data gives the look no colours.</summary>
     private static readonly Color FrozenTint = new(0.6f, 0.8f, 1.5f);
