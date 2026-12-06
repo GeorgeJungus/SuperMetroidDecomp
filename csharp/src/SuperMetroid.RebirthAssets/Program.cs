@@ -21,12 +21,19 @@ namespace SuperMetroid.RebirthAssets;
 /// The game that runs it holds its input open: when that closes, because the game went away, the making is given up
 /// and the program ends. What a making leaves half-done is removed by the next.
 /// </para>
+/// <para>
+/// It exits with 0 when the assets are made; with <see cref="NotTheRom"/>, its error a line for the player alone, when
+/// the file is not the supported ROM (#4672); with 1 and the whole failure on any other.
+/// </para>
 /// </remarks>
 internal static partial class Program
 {
     /// <summary>Keeps Windows from putting up a dialog over an unhandled failure: the failure is printed and returned.</summary>
     [LibraryImport("kernel32.dll")]
     private static partial uint SetErrorMode(uint errorMode);
+
+    /// <summary>The exit code that says the file given is not the supported ROM.</summary>
+    private const int NotTheRom = 4;
 
     /// <summary>Makes the assets behind the no-dialog process boundary and returns a failing exit code on error.</summary>
     private static int Main(string[] args)
@@ -53,6 +60,15 @@ internal static partial class Program
         }
         catch (Exception exception)
         {
+            for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+            {
+                if (cause is AssetExtraction.Cartridge.UnsupportedCartridgeException notTheRom)
+                {
+                    Console.Error.WriteLine(notTheRom.Message);
+                    return NotTheRom;
+                }
+            }
+
             Console.Error.WriteLine(exception);
             return 1;
         }

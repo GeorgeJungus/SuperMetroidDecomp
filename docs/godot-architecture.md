@@ -405,13 +405,20 @@ placed from the `ShownView` and fills the display, not the standard screen.
   assets. This game's makers share what the player is asked for and how the extractor's counts are shown
   (`Game.ExtractorAssets`): its Android build makes them on the device from the ROM the player chooses
   (`Game.RomAssets`); its Windows build has the extractor's program shipped beside it make them
-  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself.
+  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself. What both ways of making them
+  share, the file kept to make them from, the version made and the making, is `Engine.Core.InstalledAssets`. Started
+  with `--prepare` (and the file in `--source=`), as RecompLauncher's setup step runs it, the exported game makes its
+  assets without a window, printing the launcher's lines, and ends (`Engine.Core.AssetsPreparation`, #4672); a
+  maker given a file it cannot make them from says so (`Engine.Content.WrongSourceException`), and the file is not
+  kept.
 - The player's own files (saves, options, filter presets, the tester's assists) are kept in one folder, named in
   one place (`Engine.Core.PlayerFiles`): Godot's user folder, or the data folder RecompLauncher names in
   `RECOMPLAUNCHER_DATA` when it starts the game, so that the launcher moves, backs up and uninstalls the game with
   them (#4669). A new kind of the player's file is put there through `PlayerFiles.PathOf`, never by `user://`.
   What the launcher needs from a release is in `godot/recomplauncher.json`, which the release puts at the top of
-  the Windows zip.
+  the Windows zip: how it starts the game, the ROM it asks the player for and the setup step it runs with it, and
+  the settings of the options file it shows on the game's page (#4672). A setting there writes its key in the options
+  file's `Settings` as text, quoted, as the game keeps every setting.
 
 **Why, and extending it.** Presentation follows the game and never leads it: the game must play identically with
 the screen off. So everything shown is derived from gameplay state at the end of an update, and nothing shown is

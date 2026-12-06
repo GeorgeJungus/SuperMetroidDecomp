@@ -25,11 +25,11 @@ try
     string missingRoot = Path.Combine(temporary, "must-not-exist");
     string notRom = Path.Combine(temporary, "not-a-rom.smc");
     File.WriteAllBytes(notRom, "not a ROM"u8.ToArray());
-    Reject<InvalidDataException>(() => GameAssetInstaller.Install(notRom, missingRoot));
+    Reject<UnsupportedCartridgeException>(() => GameAssetInstaller.Install(notRom, missingRoot));
     Check(!Directory.Exists(missingRoot), "invalid input creates no installation");
     using (var oversized = new NonSeekableStream(new byte[SupportedCartridge.RomByteCount + SupportedCartridge.CopierHeaderByteCount + 100]))
     {
-        Reject<InvalidDataException>(() => SupportedCartridge.Read(oversized));
+        Reject<UnsupportedCartridgeException>(() => SupportedCartridge.Read(oversized));
         Check(oversized.BytesRead == SupportedCartridge.RomByteCount + SupportedCartridge.CopierHeaderByteCount + 1,
             "non-seekable oversized input is bounded before extraction");
     }

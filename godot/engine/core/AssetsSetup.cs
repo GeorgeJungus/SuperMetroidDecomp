@@ -10,16 +10,12 @@ namespace Engine.Core;
 /// far the making has come as a bar, the step under way and a count that moves with the work, and then tells whoever
 /// showed it that the game can begin. With the file kept from an earlier time it asks nothing and makes them at
 /// once: a new version of the game makes its assets again by itself. A making that fails is written to the log in
-/// full and said on the screen, and the player may choose a file again.
+/// full and said on the screen, and the player may choose a file again. What it keeps and makes is the
+/// <see cref="InstalledAssets"/>'.
 /// </summary>
-/// <remarks>
-/// Beside the assets' folder it keeps two files, named as the folder is: one with <c>.source</c> after, the file the
-/// player chose, and one with <c>.made</c> after, the version of the maker the assets there were made by.
-/// </remarks>
 public partial class AssetsSetup : Control
 {
-    private AssetsMaker? _maker;
-    private string _folder = "";
+    private InstalledAssets? _assets;
     private Action? _made;
     private Label? _words;
     private ProgressBar? _bar;
@@ -36,36 +32,19 @@ public partial class AssetsSetup : Control
     /// <summary>The step last written to the log.</summary>
     private string _logged = "";
 
-    /// <summary>
-    /// Whether the assets in <paramref name="folder"/> have to be made before the game can begin: there are none, or
-    /// those there were made by another version of <paramref name="maker"/>.
-    /// </summary>
-    public static bool IsNeeded(AssetsMaker maker, string folder)
-    {
-        ArgumentNullException.ThrowIfNull(maker);
-        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
-        return !Directory.Exists(folder) || !File.Exists(MadeFile(folder)) || File.ReadAllText(MadeFile(folder)) != maker.Version;
-    }
-
-    /// <summary>A setup that has <paramref name="maker"/> make the assets into <paramref name="folder"/> and then calls <paramref name="made"/>.</summary>
-    /// <param name="maker">How the game's assets are made.</param>
-    /// <param name="folder">The folder the game reads its assets from.</param>
+    /// <summary>A setup that makes <paramref name="assets"/> and then calls <paramref name="made"/>.</summary>
+    /// <param name="assets">The game's assets, and how they are made.</param>
     /// <param name="made">Called on the main thread once the assets are there; the setup has taken itself away by then.</param>
-    public static AssetsSetup Of(AssetsMaker maker, string folder, Action made)
+    public static AssetsSetup Of(InstalledAssets assets, Action made)
     {
-        ArgumentNullException.ThrowIfNull(maker);
-        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(made);
-        return new AssetsSetup { Name = "AssetsSetup", _maker = maker, _folder = folder, _made = made };
+        return new AssetsSetup { Name = "AssetsSetup", _assets = assets, _made = made };
     }
 
-    private AssetsMaker Maker => _maker ?? throw new InvalidOperationException("The assets' setup was given no maker.");
+    private InstalledAssets Assets => _assets ?? throw new InvalidOperationException("The assets' setup was given no assets.");
 
-    /// <summary>The file that says which version of the maker made the assets in a folder.</summary>
-    private static string MadeFile(string folder) => folder + ".made";
-
-    /// <summary>The kept file the assets in a folder are made from.</summary>
-    private static string SourceFile(string folder) => folder + ".source";
+    private AssetsMaker Maker => Assets.Maker;
 
     /// <inheritdoc/>
     public override void _Ready()
@@ -99,7 +78,7 @@ public partial class AssetsSetup : Control
             AnchorBottom = 0.85f,
         };
         AddChild(_bar);
-        if (File.Exists(SourceFile(_folder)))
+        if (Assets.HasSource)
         {
             Make();
             return;
@@ -164,20 +143,16 @@ public partial class AssetsSetup : Control
             return;
         }
 
-        File.WriteAllBytes(SourceFile(_folder), source);
+        Assets.Keep(source);
         Make();
     }
 
     /// <summary>Starts the making from the kept file, off the main thread.</summary>
     private void Make()
     {
-        AssetsMaker maker = Maker;
-        string folder = _folder, source = SourceFile(folder);
-
-        // What says the assets are made goes first: from here until the making ends they are no version's.
-        File.Delete(MadeFile(folder));
+        InstalledAssets assets = Assets;
         _progress = null;
-        _making = System.Threading.Tasks.Task.Run(() => maker.Make(source, folder, new Steps(this)));
+        _making = System.Threading.Tasks.Task.Run(() => assets.Make(new Steps(this)));
     }
 
     /// <inheritdoc/>
@@ -202,7 +177,6 @@ public partial class AssetsSetup : Control
             return;
         }
 
-        File.WriteAllText(MadeFile(_folder), Maker.Version);
         GD.Print("The game's assets are made.");
         Action made = _made ?? throw new InvalidOperationException("The assets' setup was given nothing to do once they are made.");
         GetParent().RemoveChild(this);

@@ -26,6 +26,7 @@ public abstract class AssetsMaker
     /// may take long. When it returns the folder holds every asset; when it throws, the folder holds what it held or
     /// is gone, never a part of a making.
     /// </summary>
+    /// <exception cref="WrongSourceException">The file is not one the assets can be made from.</exception>
     /// <param name="source">The file the player chose, kept as a plain file.</param>
     /// <param name="folder">The folder the game reads its assets from (<see cref="ContentLibrary.InstalledFolder"/>).</param>
     /// <param name="steps">Told how far the making has come, from whichever thread did the work.</param>

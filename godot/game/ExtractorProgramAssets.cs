@@ -14,6 +14,9 @@ namespace Game;
 /// </summary>
 public sealed class ExtractorProgramAssets : ExtractorAssets
 {
+    /// <summary>The exit code by which the program says the file it was given is not the supported ROM (#4672).</summary>
+    private const int NotTheRom = 4;
+
     /// <summary>The program's version, asked of it once.</summary>
     private readonly Lazy<string> _version = new(() => AskVersion());
 
@@ -48,6 +51,8 @@ public sealed class ExtractorProgramAssets : ExtractorAssets
         }
 
         program.WaitForExit();
+        if (program.ExitCode == NotTheRom)
+            throw new WrongSourceException(errors.Result.Trim());
         if (program.ExitCode != 0)
             throw new InvalidOperationException($"The asset program failed (exit code {program.ExitCode}).\n{errors.Result}");
     }

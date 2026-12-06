@@ -82,11 +82,19 @@ public partial class GameLoop : Node
 
 #if !TOOLS
             // An exported game with no assets installed has nothing of the game to show: it has them made first, when
-            // there are none or they are another version's, and begins after.
-            AssetsMaker maker = definition.AssetsMaker;
-            if (AssetsSetup.IsNeeded(maker, ContentLibrary.InstalledFolder))
+            // there are none or they are another version's, and begins after. Started as a launcher's setup step, it
+            // makes them without a window and ends (#4672).
+            var assets = new InstalledAssets(definition.AssetsMaker, ContentLibrary.InstalledFolder);
+            string[] arguments = OS.GetCmdlineUserArgs();
+            if (AssetsPreparation.IsAsked(arguments))
             {
-                AddChild(AssetsSetup.Of(maker, ContentLibrary.InstalledFolder, () => Begin(definition)));
+                GetTree().Quit(AssetsPreparation.Run(assets, arguments, Console.Out, Console.Error));
+                return;
+            }
+
+            if (assets.IsNeeded)
+            {
+                AddChild(AssetsSetup.Of(assets, () => Begin(definition)));
                 return;
             }
 #endif
