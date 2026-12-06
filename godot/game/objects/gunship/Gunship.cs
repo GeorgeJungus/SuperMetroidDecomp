@@ -274,7 +274,7 @@ public partial class Gunship : RoomObject, ITriggerTarget
         _bandLight.Texture = BandFan(map);
         // The light thrown down is red, black to full as the band pulses: the band's own reds lean to pink (their blue).
         _bandLight.Color = Red;
-        _bandLight.Energy = BandStrength * level;
+        _bandLight.Energy = BandStrength * level * Room.Session.Light.Given;
         _bandLight.GlobalPosition = bottom.ToGlobal(bottom.ShownMiddle);
     }
 

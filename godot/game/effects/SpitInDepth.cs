@@ -209,9 +209,10 @@ public sealed class SpitInDepth
     /// <summary>
     /// Shows it at <paramref name="middle"/> (<paramref name="at"/> in the scene) as its picture
     /// <paramref name="picture"/>, shown as <paramref name="shown"/>, has it, <paramref name="delta"/> seconds on, flying
-    /// the way <paramref name="going"/> points in the room (none while it stands).
+    /// the way <paramref name="going"/> points in the room (none while it stands); its light given at <paramref
+    /// name="given"/> of its strength, the share every light is (<see cref="Engine.World.WorldLight.Given"/>, #4673).
     /// </summary>
-    public void Show(Vector2 middle, Vector3 at, string picture, Texture2D shown, float delta, Vector2 going)
+    public void Show(Vector2 middle, Vector3 at, string picture, Texture2D shown, float delta, Vector2 going, float given)
     {
         _age += delta;
         Colours colours = _kind == Kind.HandFire ? HandFireColours : ColoursOf(shown);
@@ -235,7 +236,7 @@ public sealed class SpitInDepth
         _light.Enabled = true;
         _light.GlobalPosition = middle;
         _light.Color = colours.Mid;
-        _light.Energy = 2.0f * light * flicker;
+        _light.Energy = 2.0f * light * flicker * given;
         // A cannon's orb lights the chamber about it far and wide; Mother Brain's ring more widely as it grows; a spit,
         // the room just about it.
         _light.TextureScale = _kind switch

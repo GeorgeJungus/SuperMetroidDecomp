@@ -31,8 +31,12 @@ public sealed class ShownSettings : ISessionService
     public PictureFilter? Filter(GameSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (session.Mode is IShownOnCrt { ShownOnCrt: true })
-            return _crt ??= new CrtFilter { Name = "Crt" };
+        if (session.Mode is IShownOnCrt { ShownOnCrt: true } tube)
+        {
+            _crt ??= new CrtFilter { Name = "Crt" };
+            _crt.Reflect(tube.Reflection);
+            return _crt;
+        }
 
         // The tube's filter is let go as soon as nothing is shown on it, the picture setting it aside as it is asked.
         _crt?.QueueFree();

@@ -379,22 +379,17 @@ public partial class SurfaceEmission : Node2D
 
     private readonly int[] _picturedRegions = new int[MostFollowed];
 
-    /// <summary>Whether it is of an enemy: then it gives off as much as the darkness is set to (<see cref="Share"/>).</summary>
-    private bool _ofEnemy;
-
     /// <summary>
-    /// How much of its glow and its light it gives off now: an enemy's as much as the darkness is set to (<see
-    /// cref="World.WorldLight.Darkness"/>), none with none of it, as the cartridge's world shows no light of its own,
-    /// and all with the usual darkness or more (#4535); anything else's all.
+    /// How much of its glow and its light it gives off now: as much as every light and glow is given (<see
+    /// cref="World.WorldLight.Given"/>), none at no darkness, as the cartridge's world shows no light of its own, and all
+    /// at the usual darkness or more (#4535, #4673).
     /// </summary>
-    private float Share => _ofEnemy ? Math.Min(FindRoom()?.Session.Light.Darkness ?? 1, 1) : 1;
+    private float Share => FindRoom()?.Session.Light.Given ?? 1;
 
     /// <inheritdoc/>
     public override void _Ready()
     {
         _of = GetNode<ActorVisual>(Visual);
-        for (Node? node = GetParent(); node is not null && !_ofEnemy; node = node.GetParent())
-            _ofEnemy = node is Enemy;
         foreach (NodePath blocking in BlockedBy)
         {
             Collider collider = GetNode<Collider>(blocking);

@@ -143,6 +143,10 @@ public sealed class FlareInDepth
     /// <summary>The update the motes were last moved on; -1 while none have been.</summary>
     private long _movedOn = -1;
     private readonly RandomNumberGenerator _random = new();
+
+    /// <summary>The share of its strength its light is given, as last shown (<see cref="Engine.World.WorldLight.Given"/>).</summary>
+    private float _given = 1;
+
     private readonly PointLight2D _light = new()
     {
         Texture = LightPictures.Round, Height = 40, ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf5, ShadowItemCullMask = 1 | BlocksLight.Mask,
@@ -172,15 +176,20 @@ public sealed class FlareInDepth
     /// <paramref name="colour"/>, its light the colour made lighter, with no sparks: the burst at her cannon as her
     /// grapple beam leaves it.
     /// </summary>
-    public void ShowBurst(Vector2 middle, Vector3 at, Color colour)
+    public void ShowBurst(Vector2 middle, Vector3 at, Color colour, float given)
     {
+        _given = given;
         HideSparksFrom(0);
         Lay(middle, at, "flare_main_starburst", new Colours(colour, colour.Lerp(Colors.White, 0.45f), []));
     }
 
-    /// <summary>Shows the flare as Samus's is now, its pictures made clear; nothing while it shows nothing.</summary>
-    public void Show(Samus samus, Func<Vector2, Vector3> inScene)
+    /// <summary>
+    /// Shows the flare as Samus's is now, its pictures made clear; nothing while it shows nothing. Its light is given at
+    /// <paramref name="given"/> of its strength, the share every light is (<see cref="Engine.World.WorldLight.Given"/>, #4673).
+    /// </summary>
+    public void Show(Samus samus, Func<Vector2, Vector3> inScene, float given)
     {
+        _given = given;
         Hide();
         if (samus.Flare is not { } flare)
         {
@@ -369,7 +378,7 @@ public sealed class FlareInDepth
         _light.Enabled = true;
         _light.GlobalPosition = middle;
         _light.Color = colours.Beam;
-        _light.Energy = 1.4f * light;
+        _light.Energy = 1.4f * light * _given;
         _light.TextureScale = 0.1f + 0.12f * light;
     }
 

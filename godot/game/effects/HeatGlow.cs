@@ -148,12 +148,15 @@ public partial class HeatGlow : Node2D, IPlaced, IRecoloured
 
         // Drawn unshaded and added on, at its own strength; one red as shown gives back what the world's dark takes, so
         // a flash shows as plainly as on the cartridge (#4283).
+        // A glow of its own, beyond the red the dark took, and the light it throws are given at the share every glow and
+        // light is (#4673).
         Color plain = RedAsShown.Plain(room.Session.Light);
+        float given = room.Session.Light.Given;
         foreach (Glowing glow in AllGlows)
         {
-            float strength = (GlowsRedAsShown ? plain.R : Glow) * glow.Brightness * glow.Share;
+            float strength = (GlowsRedAsShown ? plain.R : Glow * given) * glow.Brightness * glow.Share;
             glow.Shine.SelfModulate = glow.FrontShine.SelfModulate = new Color(strength, strength, strength);
-            glow.Throw(ThrowStrength * glow.Brightness * glow.Share);
+            glow.Throw(ThrowStrength * glow.Brightness * glow.Share * given);
         }
     }
 

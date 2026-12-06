@@ -42,6 +42,7 @@ public partial class EdgeLight : Node2D
         // edge of every tile showed darker, a grid), or past its edge is clear.
         uniform bool past_edge_covered = false;
         uniform float reach = 8.0;
+        global uniform float light_given;
         // Where its pictures lie in its texture: each in a cell of this many pixels square from the texture's corner,
         // this many in from the cell's edge and this many across; the whole texture is one picture for no cells.
         uniform float cell = 0.0;
@@ -98,7 +99,8 @@ public partial class EdgeLight : Node2D
                 }
             }
             float left = 1.0 - clamp((nearest - 0.5) / reach, 0.0, 1.0);
-            takes = catches * left * left;
+            // As much as every light is given (WorldLight.Given, #4673).
+            takes = catches * left * left * light_given;
             edge_outward = outward;
             // A pixel that takes none of any light adds nothing: it is let go before the lights are worked out for it (#4608).
             if (takes == vec3(0.0) || length(outward) == 0.0) {

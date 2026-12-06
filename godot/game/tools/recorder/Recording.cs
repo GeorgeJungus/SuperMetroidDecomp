@@ -10,7 +10,7 @@ namespace Game.Tools;
 
 /// <summary>
 /// A recording of the game as fast as the machine draws it: each frame the window draws, read back and handed to
-/// ffmpeg, which encodes it on the graphics card's own HEVC encoder while the game goes on, and the game's sound, mixed an update at a
+/// ffmpeg, which encodes it losslessly on the graphics card's own HEVC encoder while the game goes on, and the game's sound, mixed an update at a
 /// time (<see cref="MixedSoundOutput"/>) into a WAV file beside it. A frame is read back without waiting for the card
 /// (<see cref="GlFrameReader"/>) and written to ffmpeg straight from where it was read into, on a thread of its own. The game is run one update a frame, each frame a
 /// fixed sixtieth of a second however long it takes to draw (Godot's <c>--fixed-fps</c>), so pictures and sound keep
@@ -82,10 +82,11 @@ public sealed class Recording
         {
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pix_fmt", "x2bgr10le", "-s", $"{size.X}x{size.Y}", "-framerate", $"{FramesPerSecond}", "-i", "-",
-            // The graphics card's own HEVC encoder at its fastest preset, given the 10-bit frames as read: it converts them
-            // itself, so encoding takes next to none of the processor the game runs on (x264 at any preset took several
-            // threads' worth and held the game back). The files are larger; recordings are for review.
-            "-c:v", "hevc_nvenc", "-preset", "p1", "-rc", "constqp", "-qp", "16", video,
+            // The graphics card's own HEVC encoder at its fastest preset, lossless, given the 10-bit frames as read: it
+            // converts them itself, so encoding takes next to none of the processor the game runs on (x264 at any preset
+            // took several threads' worth and held the game back). Nothing is lost here: the video's one lossy encode is
+            // made from it once the recording is whole (record.ps1).
+            "-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "lossless", "-pix_fmt", "p010le", video,
         })
         {
             start.ArgumentList.Add(argument);

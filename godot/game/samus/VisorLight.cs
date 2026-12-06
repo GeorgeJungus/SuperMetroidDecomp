@@ -62,9 +62,12 @@ public partial class VisorLight : Node2D
     /// <summary>The Samus whose visor it is.</summary>
     internal Samus? Of { get; set; }
 
+    /// <summary>How strongly the glint on her glass, her beam and the glow about her glass facing the screen light, at the usual darkness.</summary>
+    private const float GlintStrength = 1.2f, BeamStrength = 1.8f, FrontStrength = 0.7f;
+
     private readonly PointLight2D _point = new()
     {
-        Name = "Glint", Texture = LightPictures.Round, TextureScale = 0.035f, Color = Visor, Energy = 1.2f, Height = 8,
+        Name = "Glint", Texture = LightPictures.Round, TextureScale = 0.035f, Color = Visor, Energy = GlintStrength, Height = 8,
     };
 
     /// <summary>How far her beam reaches, as a scale of its cone's picture.</summary>
@@ -79,7 +82,7 @@ public partial class VisorLight : Node2D
     /// <summary>Her beam as it falls on what it lights: the rock, her foes, the room's things.</summary>
     private readonly PointLight2D _beam = new()
     {
-        Name = "Beam", TextureScale = BeamReach, Color = Visor, Energy = 1.8f, Height = 160,
+        Name = "Beam", TextureScale = BeamReach, Color = Visor, Energy = BeamStrength, Height = 160,
         // Its shadows' edges are softened, so the skin of rock it lights fades into the dark.
         ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf13, ShadowFilterSmooth = 4, ShadowItemCullMask = 1 | BlocksLight.Mask,
         RangeItemCullMask = BehindFront.Mask,
@@ -91,14 +94,14 @@ public partial class VisorLight : Node2D
     /// </summary>
     private readonly PointLight2D _beamInAir = new()
     {
-        Name = "BeamInAir", TextureScale = BeamReach * ShownInAir, Color = Visor, Energy = 1.8f, Height = 160,
+        Name = "BeamInAir", TextureScale = BeamReach * ShownInAir, Color = Visor, Energy = BeamStrength, Height = 160,
         ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf13, ShadowFilterSmooth = 4, ShadowItemCullMask = 1 | BlocksLight.Mask,
         RangeItemCullMask = 0,
     };
 
     private readonly PointLight2D _front = new()
     {
-        Name = "Front", Texture = LightPictures.Round, TextureScale = 0.3f, Color = Visor, Energy = 0.7f, Height = 160, Enabled = false,
+        Name = "Front", Texture = LightPictures.Round, TextureScale = 0.3f, Color = Visor, Energy = FrontStrength, Height = 160, Enabled = false,
         ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf13, ShadowFilterSmooth = 4, ShadowItemCullMask = 1 | BlocksLight.Mask,
     };
 
@@ -138,6 +141,11 @@ public partial class VisorLight : Node2D
             && !Aboard(room) && room.SceneFilePath != DarkTube;
         int facing = samus.ViewFacing == Facing.Left ? -1 : 1;
         GlobalPosition = VisorOf(samus, room, facing);
+        // Each light at the share every light is given (#4673).
+        float given = room.Session.Light.Given;
+        _point.Energy = GlintStrength * given;
+        _beam.Energy = _beamInAir.Energy = BeamStrength * given;
+        _front.Energy = FrontStrength * given;
         // Each cone's light stands at the visor, with the cone's picture for the way it is thrown. Facing the screen,
         // she throws her light out toward whoever looks on, not across the room: a soft glow about the glass instead.
         // Facing the screen (on an elevator, saving, in her gunship, appearing) her aim is left as it was: the look

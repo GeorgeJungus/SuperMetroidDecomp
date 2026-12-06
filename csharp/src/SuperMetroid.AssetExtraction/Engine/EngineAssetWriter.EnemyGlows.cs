@@ -205,6 +205,12 @@ public sealed partial class EngineAssetWriter
         // Mother Brain, by the map it shines by, lighting nothing (#4277).
         new("enemies/baby_metroid", null, Graded: false, Map: "shine"), .. Enumerable.Range(0, 8).Select(shade => new GlowingEnemy($"enemies/baby_metroid_{shade}", null, Graded: false, Map: "shine")),
         new("bosses/mother_brain_baby", null, Graded: false, Map: "shine"),
+        // The baby Metroid in its capsule on Ceres, all through as it glows elsewhere, its own pixels alone: the glass's rim
+        // and corners share its darkest red and a green, and its dome reaches into the rim's rows (#4671).
+        new("bosses/ceres_ridley_baby", null, Graded: false, Map: "shine", Only:
+            [("encounter_ceres_baby_vertical", 1, 10, 14, 21), ("encounter_ceres_baby_round", 6, 9, 9, 9),
+             ("encounter_ceres_baby_round", 1, 10, 14, 21), ("encounter_ceres_baby_horizontal", 7, 8, 8, 8),
+             ("encounter_ceres_baby_horizontal", 2, 9, 13, 22)]),
         // Mother Brain's red gates: their reds and the white of their middle, not their grey frame, in every stage of
         // their draining.
         new("enemies/zebetite", [0xbd0800, 0xff1000, 0xfff7de], Graded: false),

@@ -50,6 +50,7 @@ public partial class AirLight : Node2D
         shader_type canvas_item;
         render_mode blend_add;
         uniform float glow;
+        global uniform float light_given;
         uniform sampler2D depth : filter_linear, repeat_disable;
         uniform vec2 room_size;
         uniform vec2 shown_at;
@@ -68,7 +69,8 @@ public partial class AirLight : Node2D
             vec2 shown = (SCREEN_UV * display_size - shown_at) / shown_scale;
             vec2 room = unturn_x * shown.x + unturn_y * shown.y + unturn_o;
             float open = 1.0 - smoothstep(0.0, 0.04, texture(depth, room / room_size).r);
-            takes = glow * open * drawn;
+            // As much as every light is given (WorldLight.Given, #4673).
+            takes = glow * open * drawn * light_given;
             // Air that takes none of any light adds nothing: it is let go before the lights are worked out for it (#4608).
             if (takes == 0.0) {
                 discard;

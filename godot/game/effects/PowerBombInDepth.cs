@@ -174,7 +174,8 @@ public partial class PowerBombInDepth : Node2D
             else
                 _blast.Visible = false;
             _light.Enabled = bright > 0.02f;
-            _light.Energy = 3.2f * bright;
+            // At the share every light is given (#4673); the blast drawn stands in for the cartridge's oval, and shows whatever it.
+            _light.Energy = 3.2f * bright * room.Session.Light.Given;
             _light.TextureScale = Math.Max(0.2f, radii.X / 110f);
         }
 

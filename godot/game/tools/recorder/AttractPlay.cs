@@ -19,7 +19,7 @@ public sealed class AttractPlay : UnattendedPlay
     /// <paramref name="demos"/> demos, drawn in <paramref name="look"/>.
     /// </summary>
     public AttractPlay(Node host, ISoundOutput sound, int demos, RecordedLook look)
-        : base(host, sound, AttractMovieGame.Of(ProjectGame(), demos), "attract-movie", look) =>
+        : base(host, sound, AttractMovieGame.Of(ProjectGame(), demos), "attract-movie", look, new NothingPressed(), asCartridge: true) =>
         _schedule = Session.Service<Menus.DemoSchedule>();
 
     /// <inheritdoc/>

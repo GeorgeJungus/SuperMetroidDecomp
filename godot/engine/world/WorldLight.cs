@@ -156,6 +156,35 @@ public sealed class WorldLight
     }
 
     /// <summary>
+    /// How much of its strength every light and glow gives off: as much as the darkness is set to, none at none and all
+    /// of it at the usual and past it (#4673). The darkness works as a contrast: a room made lighter than the usual takes
+    /// light and glow off everything that shines in it alike, so that no hall or doorway shows brighter than the room
+    /// around it. Every light cast onto the room and every glow laid over a picture is given at this share.
+    /// </summary>
+    public float Given => Math.Min(_darkness, 1);
+
+    /// <summary>
+    /// The global uniform the looks that a light falls on read <see cref="Given"/> from: the rock, its edges and the
+    /// room's air, whose shaders take a light's colour alone, tuned as they are without its energy (project.godot's
+    /// shader globals declare it).
+    /// </summary>
+    private static readonly StringName GivenUniform = "light_given";
+
+    /// <summary>
+    /// What a glow added over the world (a tile's, a picture's) is modulated by: the dark undone, as <see
+    /// cref="Shining"/>, and of that as much as is given (<see cref="Given"/>).
+    /// </summary>
+    public Color Glowing
+    {
+        get
+        {
+            Color shining = Shining;
+            float given = Given;
+            return new Color(shining.R * given, shining.G * given, shining.B * given);
+        }
+    }
+
+    /// <summary>
     /// Whether the look <paramref name="look"/> is shown: every look is, until it is switched off, and none is while the
     /// cartridge's look alone is shown (<see cref="ShowsCartridgeOnly"/>).
     /// </summary>
@@ -220,6 +249,7 @@ public sealed class WorldLight
     {
         float left = Left;
         _cover.Color = new Color(left, left, left);
+        RenderingServer.GlobalShaderParameterSet(GivenUniform, Given);
         _cover.Visible = _drawn && (Shows(Look.Lighting) || left < 1);
     }
 }

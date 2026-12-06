@@ -12,17 +12,20 @@ public static class PlayerSettings
     public static readonly FlagSetting Lights = new("lights", fallback: true);
 
     /// <summary>
-    /// The darkness's usual level, its default, and how far a step of it goes: half its most, so a bright screen may be
-    /// given twice the usual darkness (#4565); in steps of half a level's, so every darkness it could be set to when the
-    /// usual was its most can still be set.
+    /// The darkness's usual level, the one every light and glow is given in full at and the darkness is a share of, and
+    /// how far a step of it goes: half its most, so a bright screen may be given twice the usual darkness (#4565); in
+    /// steps of half a level's, so every darkness it could be set to when the usual was its most can still be set.
     /// </summary>
     public const int UsualDarkness = FullLevel / 2, DarknessStep = LevelStep / 2;
+
+    /// <summary>The darkness a player starts with: lighter than the usual (the owner's, 2026-12-06).</summary>
+    public const int DefaultDarkness = 35;
 
     /// <summary>
     /// How dark the rooms are while the lights are on: from none, the cartridge's, through the lighting's usual darkness
     /// at <see cref="UsualDarkness"/>, to twice it at the most.
     /// </summary>
-    public static readonly LevelSetting Darkness = new("darkness", UsualDarkness, FullLevel, DarknessStep);
+    public static readonly LevelSetting Darkness = new("darkness", DefaultDarkness, FullLevel, DarknessStep);
 
     /// <summary>Every effect drawn in depth in place of the cartridge's pictures: shots, blasts, liquids and particles.</summary>
     public static readonly FlagSetting Effects3D = new("effects_3d", fallback: true);

@@ -147,6 +147,9 @@ public partial class TitleMode : GameMode
     private ColourSteps? _logoFade;
     private ColourSteps? _copyrightFade;
     private ScreenFade? _fade;
+
+    /// <summary>Whether it is at rest, its menu offered, come in from its opening or from wherever it was left for.</summary>
+    public bool IsAtRest => _doing == Doing.Resting && _fade is { IsDone: true };
     private Doing _doing;
     private bool _skipping;
     private int _step;
@@ -221,7 +224,7 @@ public partial class TitleMode : GameMode
     public override GameMode Step(GameInput input)
     {
         foreach (TitleScreenLight light in _screenLights)
-            light.Step();
+            light.Step(Session.Light.Given);
         DataNode data = Data();
         DataNode opening = data.Get("opening");
         if (_starting)

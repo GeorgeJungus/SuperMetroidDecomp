@@ -19,7 +19,8 @@ public partial class BackdropFront : Node2D
 
 /// <summary>
 /// What of a backdrop's picture glows (the experiment of #3999): its emission map, drawn over the picture unlit and added
-/// on, the world's dark undone for it, and lighting nothing, as far-off screens shine (the Wrecked Ship's screens that
+/// on, the world's dark undone for it and as much of it given as every glow is (<see cref="WorldLight.Given"/>), and
+/// lighting nothing, as far-off screens shine (the Wrecked Ship's screens that
 /// show metroids). Its backdrop makes it the first time its picture has a map, draws it laid as the picture is, and
 /// steps it with the picture. Shown while the experiment's glows are. Presentation alone: nothing of play reads it.
 /// </summary>
@@ -39,7 +40,7 @@ public partial class BackdropGlow : Node2D
         if (FindRoom() is not { } room)
             return;
         Visible = room.Session.Light.Shows(Look.Lighting);
-        SelfModulate = room.Session.Light.Shining;
+        SelfModulate = room.Session.Light.Glowing;
     }
 
     /// <summary>The room it is in: the nearest above it.</summary>

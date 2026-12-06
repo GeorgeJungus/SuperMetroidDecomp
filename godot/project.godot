@@ -32,6 +32,13 @@ project/assembly_name="Engine"
 
 game_definition="res://game/game_definition.tres"
 
+[shader_globals]
+
+light_given={
+"type": "float",
+"value": 1.0
+}
+
 [rendering]
 
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)

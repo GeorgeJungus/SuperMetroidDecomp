@@ -7,12 +7,17 @@ namespace Game.Filters;
 /// The game's picture as a television's tube of old shows it (#4546): each of the game's lines a beam of light across
 /// the window's pixels, brightest along its middle and wider where it is brighter, the dark between lines; the beam
 /// soft from one of the game's pixels to the next across; the tube's red, green and blue stripes; a faint glow about
-/// what is bright; and the glass bowed a little, its corners darker. Drawn at the window's own pixels.
+/// what is bright; and the glass bowed a little, its corners darker. Drawn at the window's own pixels. What is
+/// reflected on its glass (<see cref="GlassReflection"/>, #4679) is laid over all of that, flat at its place, its light
+/// added as a reflection's is: Samus over the terminal she types at in the opening.
 /// </summary>
 public sealed partial class CrtFilter : PictureFilter
 {
     /// <summary>The names of the uniforms the picture, its size in the game's pixels and its scale are given by.</summary>
     private const string PictureUniform = "picture", PixelsUniform = "pixels", ScaleUniform = "scale";
+
+    /// <summary>The names of the uniforms what is reflected on the glass is given by: its picture, where it lies and how strongly.</summary>
+    private const string ReflectionUniform = "reflection", ReflectionAtUniform = "reflection_at", ReflectionStrengthUniform = "reflection_strength";
 
     private const string Code = """
         shader_type canvas_item;
@@ -22,6 +27,12 @@ public sealed partial class CrtFilter : PictureFilter
         // The picture's size in the game's pixels, and how many of the window's each of them takes across.
         uniform vec2 pixels;
         uniform float scale;
+
+        // What is reflected on the glass: its picture, its left, top, width and height in the game's pixels, and how
+        // much of its light it adds.
+        uniform sampler2D reflection : filter_nearest, repeat_disable;
+        uniform vec4 reflection_at;
+        uniform float reflection_strength = 0.0;
 
         // How far the glass bows, how wide a dark line's beam is at its dimmest and at its brightest, in the game's
         // lines, how strong the tube's stripes and the glow are, and how much brighter it is shown to make up the dark
@@ -55,12 +66,22 @@ public sealed partial class CrtFilter : PictureFilter
             return exp(-(distance * distance) / (2.0 * width * width));
         }
 
+        // What the glass reflects at a pixel of the window, flat over the tube, as light to add.
+        vec3 reflected(vec2 shown) {
+            vec2 within = shown - reflection_at.xy;
+            if (reflection_strength <= 0.0 || within.x < 0.0 || within.y < 0.0 || within.x >= reflection_at.z || within.y >= reflection_at.w)
+                return vec3(0.0);
+            vec4 colour = texture(reflection, (floor(within) + 0.5) / reflection_at.zw);
+            return colour.rgb * colour.a * reflection_strength;
+        }
+
         void fragment() {
             vec2 centred = UV * 2.0 - 1.0;
             centred *= 1.0 + BOW * centred.yx * centred.yx;
             vec2 at = (centred * 0.5 + 0.5) * pixels;
+            vec3 glass = reflected(UV * pixels);
             if (abs(centred.x) > 1.0 || abs(centred.y) > 1.0) {
-                COLOR = vec4(0.0, 0.0, 0.0, 1.0);
+                COLOR = vec4(min(glass, vec3(1.0)), 1.0);
             } else {
                 float line = floor(at.y - 0.5);
                 float down = at.y - 0.5 - line;
@@ -85,12 +106,38 @@ public sealed partial class CrtFilter : PictureFilter
                 // The corners darker, as the glass curves away.
                 vec2 edge = smoothstep(vec2(1.0), vec2(0.86), abs(centred));
                 light *= LIFT * edge.x * edge.y;
-                COLOR = vec4(sqrt(light), 1.0);
+                COLOR = vec4(min(sqrt(light) + glass, vec3(1.0)), 1.0);
             }
         }
         """;
 
     private static readonly Shader Look = new() { Code = Code };
+
+    /// <summary>The tube's look as it is shown, once it is; and what is reflected on its glass.</summary>
+    private ShaderMaterial? _material;
+    private GlassReflection? _reflection;
+
+    /// <summary>Has the glass reflect <paramref name="reflection"/> from now on; null for nothing.</summary>
+    public void Reflect(GlassReflection? reflection)
+    {
+        _reflection = reflection;
+        if (_material is not null)
+            ShowReflection(_material);
+    }
+
+    private void ShowReflection(ShaderMaterial material)
+    {
+        if (_reflection is not { } reflection)
+        {
+            material.SetShaderParameter(ReflectionStrengthUniform, 0f);
+            return;
+        }
+
+        material.SetShaderParameter(ReflectionUniform, reflection.Picture);
+        Rect2 at = reflection.At;
+        material.SetShaderParameter(ReflectionAtUniform, new Vector4(at.Position.X, at.Position.Y, at.Size.X, at.Size.Y));
+        material.SetShaderParameter(ReflectionStrengthUniform, reflection.Strength);
+    }
 
     /// <inheritdoc/>
     public override void Show(Texture2D picture, Vector2I size, int scale)
@@ -106,6 +153,8 @@ public sealed partial class CrtFilter : PictureFilter
         material.SetShaderParameter(PictureUniform, picture);
         material.SetShaderParameter(PixelsUniform, (Vector2)size);
         material.SetShaderParameter(ScaleUniform, (float)scale);
+        ShowReflection(material);
+        _material = material;
         AddChild(new ColorRect { Name = "Shown", Size = size, MouseFilter = Control.MouseFilterEnum.Ignore, Material = material });
     }
 }

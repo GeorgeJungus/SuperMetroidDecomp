@@ -115,6 +115,9 @@ public sealed class ScreenDarkness
     /// <summary>Draws the darkness or not: the session draws it only while play is on screen or kept.</summary>
     internal void DrawWhile(bool drawn) => _cover.Visible = drawn;
 
+    /// <summary>How much of what lies beneath it the darkness takes away as it is drawn now: none while it is not drawn.</summary>
+    public float Covering => _cover.Covering;
+
     /// <summary>Counts the wait before a step, and says whether this update is spent waiting.</summary>
     private bool Waits()
     {

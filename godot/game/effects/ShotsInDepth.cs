@@ -250,6 +250,9 @@ public partial class ShotsInDepth : Node2D
 
         // Each scene covers the display, a unit to a pixel of the game, drawn at the window's size.
         PixelRect shown = room.Session.Shown.RectOf(room.Session.Camera);
+        // Every light the effects throw is given at the share every light is (#4673); what is drawn of them stands in
+        // for the cartridge's pictures, and shows whatever it.
+        float given = room.Session.Light.Given;
         Vector2I window = GamePicture.PixelsAround(this);
         _shotsLayer.Cover(room, shown, window);
         _blastsLayer.Cover(room, shown, window);
@@ -376,7 +379,7 @@ public partial class ShotsInDepth : Node2D
             burning.Light.Enabled = burning.Blast.Brightness > 0.02f;
             burning.Light.GlobalPosition = middle;
             burning.Light.Color = burning.Blast.Colour;
-            burning.Light.Energy = 3.6f * burning.Blast.Brightness;
+            burning.Light.Energy = 3.6f * burning.Blast.Brightness * given;
             burning.Light.TextureScale = 0.35f + burning.Blast.Reach / 28f;
         }
 
@@ -398,7 +401,7 @@ public partial class ShotsInDepth : Node2D
             _shots.Remove(gone);
         }
 
-        (_flare ??= new FlareInDepth(_shotsLayer.Scene, this)).Show(samus, InScene);
+        (_flare ??= new FlareInDepth(_shotsLayer.Scene, this)).Show(samus, InScene, given);
 
         // A pirate's eye beam: a bolt across its picture's length, or the knot of its flare alone, and its light.
         void Zap(Node2D thing, ActorVisual visual)
@@ -428,7 +431,7 @@ public partial class ShotsInDepth : Node2D
             zapping.Light.Enabled = true;
             zapping.Light.GlobalPosition = middle;
             zapping.Light.Color = colour;
-            zapping.Light.Energy = 2.2f * strength;
+            zapping.Light.Energy = 2.2f * strength * given;
             zapping.Light.TextureScale = 0.3f + half / 40f;
         }
 
@@ -451,7 +454,7 @@ public partial class ShotsInDepth : Node2D
             Vector2 inRoom = room.ToLocal(middle);
             Vector2 going = spitting.Last is { } last ? inRoom - last : Vector2.Zero;
             spitting.Last = inRoom;
-            spitting.Spit.Show(middle, InScene(middle), visual.Picture, picture, (float)delta, going);
+            spitting.Spit.Show(middle, InScene(middle), visual.Picture, picture, (float)delta, going, given);
         }
 
         // A Wrecked Ship spark, its picture made clear, built in the scene: its knot, arcs and sparks while its picture
@@ -470,7 +473,7 @@ public partial class ShotsInDepth : Node2D
             }
 
             Vector2 middle = visual.ToGlobal(visual.ShownMiddle);
-            sparking.Spark.Show(middle, InScene(middle), visual.Picture, MostColoured(picture), (float)delta);
+            sparking.Spark.Show(middle, InScene(middle), visual.Picture, MostColoured(picture), (float)delta, given);
         }
 
         // Her grapple beam: a bolt from her cannon to the line's end, its pictures made clear, and lights along it.
@@ -499,7 +502,7 @@ public partial class ShotsInDepth : Node2D
             Color colour = MostColoured(linkPicture);
             (_grappleBolt ??= new BoltInDepth(_blastsLayer.Scene, BoltInDepth.Crackling)).Show(InScene(from), InScene(to), 1.3f, colour, 1f, 8, (float)delta);
             // The burst at her cannon it leaves from: the charge flare's starburst, in the beam's colour.
-            (_grappleBurst ??= new FlareInDepth(_blastsLayer.Scene, this)).ShowBurst(from, InScene(from), colour);
+            (_grappleBurst ??= new FlareInDepth(_blastsLayer.Scene, this)).ShowBurst(from, InScene(from), colour, given);
             while (_grappleLights.Count < 3)
                 _grappleLights.Add(MakeLight());
             for (int i = 0; i < _grappleLights.Count; i++)
@@ -508,7 +511,7 @@ public partial class ShotsInDepth : Node2D
                 light.Enabled = true;
                 light.GlobalPosition = from.Lerp(to, (i + 1) / 3f);
                 light.Color = colour;
-                light.Energy = 1.6f;
+                light.Energy = 1.6f * given;
                 light.TextureScale = 0.45f;
             }
         }
@@ -535,6 +538,7 @@ public partial class ShotsInDepth : Node2D
             solid.Body.Position = InScene(middle);
             solid.Body.Scale = new Vector3(visual.ShownMirrored ? -1 : 1, 1, 1);
             solid.Light.Enabled = true;
+            solid.Light.Energy = ShotStrength * given;
             solid.Light.GlobalPosition = middle;
             solid.Light.Color = made.Colour;
             // A hyper shot cycles through the rainbow, as the cartridge's does: its body washed in the colour and its
@@ -713,12 +717,15 @@ public partial class ShotsInDepth : Node2D
         return HalfWidths[picture] = right < left ? 0 : (right - left + 1) / 2f;
     }
 
+    /// <summary>How strongly a shot's light falls, at the usual darkness.</summary>
+    private const float ShotStrength = 3.2f;
+
     /// <summary>A light in the room for a shot or a blast, showing in the air too.</summary>
     private PointLight2D MakeLight()
     {
         var light = new PointLight2D
         {
-            Texture = LightPictures.Round, Height = 40, Energy = 3.2f, ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf5, ShadowItemCullMask = 1 | BlocksLight.Mask,
+            Texture = LightPictures.Round, Height = 40, Energy = ShotStrength, ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf5, ShadowItemCullMask = 1 | BlocksLight.Mask,
         };
         AirLight.ShowIn(light);
         AddChild(light);

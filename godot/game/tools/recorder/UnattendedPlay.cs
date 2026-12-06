@@ -8,9 +8,10 @@ namespace Game.Tools;
 
 /// <summary>
 /// A game the recorder plays with no one at it (<see cref="IRecordedPlay"/>): begun as it is when switched on for the
-/// first time, on an empty folder of saves with the game's standard buttons, and nothing ever pressed. What it shows
-/// first, and when it has shown all there is to record, are its kind's own: the attract sequence (<see cref="AttractPlay"/>)
-/// or the ending (<see cref="EndingPlay"/>).
+/// first time, on an empty folder of saves with the game's standard buttons, and pressed by its kind's own input:
+/// nothing ever (<see cref="NothingPressed"/>), or a script. What it shows first, and when it has shown all there is to
+/// record, are its kind's own too: the attract sequence (<see cref="AttractPlay"/>), the ending (<see cref="EndingPlay"/>)
+/// or the showcase of the look's settings (<see cref="ShowcasePlay"/>).
 /// </summary>
 public abstract class UnattendedPlay : IRecordedPlay
 {
@@ -20,29 +21,31 @@ public abstract class UnattendedPlay : IRecordedPlay
 
     /// <summary>
     /// Begins <paramref name="definition"/> under <paramref name="host"/>, its sound played into <paramref name="sound"/>,
-    /// its saves in a folder of its own named for <paramref name="kind"/>, drawn in <paramref name="look"/>.
+    /// its saves in a folder of its own named for <paramref name="kind"/>, drawn in <paramref name="look"/>, pressed by
+    /// <paramref name="input"/>, held to the cartridge's play (TAS SYNC) when <paramref name="asCartridge"/>.
     /// </summary>
-    protected UnattendedPlay(Node host, ISoundOutput sound, SuperMetroid definition, string kind, RecordedLook look)
+    protected UnattendedPlay(Node host, ISoundOutput sound, SuperMetroid definition, string kind, RecordedLook look, IInputSource input, bool asCartridge)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(sound);
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         ArgumentNullException.ThrowIfNull(look);
+        ArgumentNullException.ThrowIfNull(input);
 
         // A game as switched on for the first time: an empty folder of saves, and the game's standard buttons.
         _saves = Path.Combine(Path.GetTempPath(), $"{kind}-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_saves);
         Options options = Options.Load(Path.Combine(_saves, "options.json"), definition.StandardBindings);
         // Recordings of the cartridge play as the cartridge does (#4375).
-        Game.Settings.PlayerSettings.TasSync.Set(options.Settings, true);
+        Game.Settings.PlayerSettings.TasSync.Set(options.Settings, asCartridge);
         Game.Settings.PlayerSettings.Lights.Set(options.Settings, look.Lights);
         Game.Settings.PlayerSettings.Effects3D.Set(options.Settings, look.Effects3D);
         options.AddMissingControls(definition.StandardControls);
         options.ApplyBindings(definition.AllActions);
 
         _loop = new GameLoop { Name = "UnattendedLoop" };
-        _loop.Start(definition, new NothingPressed(), ContentLibrary.ForProject(), new SaveFile(_saves, definition.SaveSlots), options);
+        _loop.Start(definition, input, ContentLibrary.ForProject(), new SaveFile(_saves, definition.SaveSlots), options);
         host.AddChild(_loop);
         // The recorder plays the game and its sound itself, so that it stops on the very update there is no more to record.
         _loop.SetPhysicsProcess(false);
@@ -86,7 +89,7 @@ public abstract class UnattendedPlay : IRecordedPlay
     }
 
     /// <summary>Input from no one: nothing is ever pressed.</summary>
-    private sealed class NothingPressed : IInputSource
+    protected sealed class NothingPressed : IInputSource
     {
         public IReadOnlySet<GameAction> TakeActionsDown() => new HashSet<GameAction>();
 

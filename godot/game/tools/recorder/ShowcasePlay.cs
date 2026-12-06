@@ -1,0 +1,112 @@
+using Engine.Audio;
+using Engine.Core;
+using Engine.Input;
+using Godot;
+
+namespace Game.Tools;
+
+/// <summary>
+/// The showcase of the look's settings, as the recorder plays it: the game begins as it does when switched on for the
+/// first time, playing as the game does, not held to the cartridge's (TAS SYNC off), its title's opening plays to the title at rest, and a script then goes into the options and shows the
+/// graphics page's lighting: the 3D effects switched off and on again, the darkness taken down to none and back up to
+/// its usual; it leaves the options for the title, chooses to play, takes the first saved game, which is empty, shows
+/// the difficulty HARD and takes NORMAL, and then presses A (jump and confirm) every half second through the new
+/// game's opening. Its last update to record is the first the game is played on, the new game begun.
+/// </summary>
+public sealed class ShowcasePlay : UnattendedPlay
+{
+    /// <summary>Begins the game under <paramref name="host"/>, its sound played into <paramref name="sound"/>, drawn in <paramref name="look"/>.</summary>
+    public ShowcasePlay(Node host, ISoundOutput sound, RecordedLook look)
+        : this(host, sound, look, new ShowcaseScript())
+    {
+    }
+
+    private ShowcasePlay(Node host, ISoundOutput sound, RecordedLook look, ShowcaseScript script)
+        : base(host, sound, SuperMetroid.Hosting<ShowcaseGame>(ProjectGame()), "showcase-movie", look, script, asCartridge: false) =>
+        script.Session = Session;
+
+    /// <inheritdoc/>
+    protected override bool HasShownAll => Session.Mode is PlayingMode;
+
+    /// <summary>
+    /// The presses of the showcase, each made once the game is ready for it and a while has passed for it to be seen:
+    /// one action down for one update at a time.
+    /// </summary>
+    private sealed class ShowcaseScript : IInputSource
+    {
+        /// <summary>One press: the action, once <see cref="Ready"/> holds, after <see cref="After"/> updates more.</summary>
+        private sealed record Press(GameAction Action, int After, Func<GameSession, bool> Ready);
+
+        private readonly Queue<Press> _presses;
+
+        /// <summary>Updates waited since the press next to make became ready.</summary>
+        private int _waited;
+
+        /// <summary>How often A is pressed through the new game's opening, once the script's own presses are made.</summary>
+        private const int ThroughOpening = 30;
+
+        /// <summary>The game it presses in, given once the game has begun.</summary>
+        public GameSession? Session { get; set; }
+
+        public ShowcaseScript()
+        {
+            static bool Any(GameSession _) => true;
+            static bool TitleAtRest(GameSession session) => session.Mode is Menus.TitleMode { IsAtRest: true };
+            static bool InOptions(GameSession session) => session.Mode is Menus.OptionsMenuMode;
+            static bool InSavedGames(GameSession session) => session.Mode is Menus.FileSelectMode;
+            static bool InDifficulty(GameSession session) => session.Mode is Menus.DifficultyMode;
+            const int Pause = 40, Enter = 60, Notch = 12, Look = 150, Read = 240;
+            const int Darkness = Settings.PlayerSettings.UsualDarkness / Settings.PlayerSettings.DarknessStep;
+            var presses = new List<Press>
+            {
+                // The title at rest: OPTIONS, taken.
+                new(GameAction.Down, Enter, TitleAtRest),
+                new(GameAction.Confirm, Pause, Any),
+                // The options at home: GRAPHICS opened, its rows ENABLE LIGHTS, DARKNESS and 3D EFFECTS.
+                new(GameAction.Confirm, Enter, InOptions),
+                new(GameAction.Down, Enter, Any),
+                new(GameAction.Down, Pause, Any),
+                // The 3D effects off, a look at them, and on again.
+                new(GameAction.Left, Enter, Any),
+                new(GameAction.Right, Look, Any),
+                // The darkness down to none a notch at a time, a look at it, and back up to its usual.
+                new(GameAction.Up, Look, Any),
+            };
+            presses.AddRange(Enumerable.Range(0, Darkness).Select(at => new Press(GameAction.Left, at == 0 ? Enter : Notch, Any)));
+            presses.AddRange(Enumerable.Range(0, Darkness).Select(at => new Press(GameAction.Right, at == 0 ? Look : Notch, Any)));
+            presses.AddRange(
+            [
+                // Back to the list of pages, out of the options to the title, PLAY taken, and the first saved game.
+                new(GameAction.Cancel, Look, Any),
+                new(GameAction.Cancel, Pause, Any),
+                new(GameAction.Up, Pause, TitleAtRest),
+                new(GameAction.Confirm, Pause, Any),
+                new(GameAction.Confirm, Enter, InSavedGames),
+                // The difficulty: HARD looked at, what it is read, and NORMAL taken.
+                new(GameAction.Down, Enter, InDifficulty),
+                new(GameAction.Up, Read, Any),
+                new(GameAction.Confirm, Look, Any),
+            ]);
+            _presses = new Queue<Press>(presses);
+        }
+
+        /// <exception cref="InvalidOperationException">The title has begun a demo: the showcase lost its way.</exception>
+        public IReadOnlySet<GameAction> TakeActionsDown()
+        {
+            GameSession session = Session ?? throw new InvalidOperationException("The showcase was asked for its presses before its game began.");
+            if (session.Mode is Menus.AttractDemoMode)
+                throw new InvalidOperationException("The title began a demo during the showcase: a press of its script was not taken.");
+            if (!_presses.TryPeek(out Press? press))
+                return ++_waited % ThroughOpening == 0 ? new HashSet<GameAction> { GameAction.Jump, GameAction.Confirm } : new HashSet<GameAction>();
+            if (_waited == 0 && !press.Ready(session))
+                return new HashSet<GameAction>();
+            if (++_waited < press.After)
+                return new HashSet<GameAction>();
+            _presses.Dequeue();
+            _waited = 0;
+            return new HashSet<GameAction> { press.Action };
+        }
+
+        public IReadOnlyList<string> TakeButtonsPressed() => [];
+    }
+}

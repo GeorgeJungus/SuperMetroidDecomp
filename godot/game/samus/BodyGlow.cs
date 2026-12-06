@@ -70,7 +70,8 @@ public partial class BodyGlow : Node2D
         // A crystal flash's light is its bubble's pink at its strongest: the mean of its pale pinks is near white, and lit
         // only grey on the dark rock about her (the owner's, 2026-11-30: it did not look to throw light).
         _light.Color = flash ? new Color(tint.R, tint.G, tint.B).Lerp(FlashPink, 0.85f) : tint;
-        _light.Energy = flash ? FlashStrength : shines ? ShiningStrength : Strength;
+        // At the share every light is given (#4673).
+        _light.Energy = (flash ? FlashStrength : shines ? ShiningStrength : Strength) * room.Session.Light.Given;
         _light.TextureScale = flash ? FlashReach : shines ? ShiningReach : Reach;
         _light.Enabled = true;
         Engine.Shared.PixelRect body = samus.BodyRect;

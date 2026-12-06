@@ -46,6 +46,23 @@ public partial class Intro : Cinematic, Filters.IShownOnCrt
     public bool ShownOnCrt => _phase is Phase.SettingUpFirstPage or Phase.WaitingForPageMusic or Phase.FadingInFirstPage or Phase.PageText
         or Phase.PageAwaitingInput or Phase.StartingLastPage or Phase.CrossfadingToScene or Phase.Scene or Phase.CrossfadingToPage or Phase.FadingOut;
 
+    /// <summary>
+    /// Samus reflected on the terminal while its pages show (#4679): at the corner of the standard screen the pages are
+    /// laid out on, as strongly as the pages show through the crossfade to and from a scene and as the fade and the
+    /// screen's darkness over them leave her.
+    /// </summary>
+    public Filters.GlassReflection? Reflection
+    {
+        get
+        {
+            if (_reflection is not { } reflection || _narration is not { Visible: true } narration)
+                return null;
+            ScreenFade fade = _fade ?? throw NotEntered();
+            float strength = narration.Modulate.A * (1 - fade.Covering) * (1 - Session.Darkness.Covering);
+            return new Filters.GlassReflection(reflection.GetTexture(), new Rect2(narration.GetGlobalTransformWithCanvas().Origin, reflection.Size), strength);
+        }
+    }
+
     private enum Phase
     {
         Initial,
@@ -105,6 +122,9 @@ public partial class Intro : Cinematic, Filters.IShownOnCrt
     /// <summary>The frame of a flashback: black beside the cartridge's shot while one is up, and nowhere else.</summary>
     private ScreenFrame? _flashbackFrame;
     private Node2D? _narration;
+
+    /// <summary>Samus's reflection on the terminal: her portrait and her eye, in a picture of their own (#4679).</summary>
+    private SubViewport? _reflection;
     private Sprite2D? _card;
     private PixelText? _words;
 
@@ -164,10 +184,17 @@ public partial class Intro : Cinematic, Filters.IShownOnCrt
         _narration = new Node2D { Name = "Narration", Visible = false };
         pages.AddChild(_narration);
 
-        // Her portrait lies under everything else of a page, her eye over it.
-        _narration.AddChild(Picture("Portrait", "portrait", "portrait"));
+        // Her portrait, her eye over it, is her reflection on the terminal she types at: drawn in a picture of its own and
+        // laid over the tube the pages are shown on, not drawn by it (#4679).
+        _reflection = new SubViewport
+        {
+            Name = "Reflection", Size = GameSession.StandardScreen, TransparentBg = true, Disable3D = true,
+            CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.Nearest, RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(_reflection);
+        _reflection.AddChild(Picture("Portrait", "portrait", "portrait"));
         _eye = Sprite("eye", "eye");
-        _narration.AddChild(_eye);
+        _reflection.AddChild(_eye);
         _narration.AddChild(Picture("FinalLine", "final_line", "final_line"));
         PixelFont font = PixelFont.Read(Session.Content, _data.Text("font"));
         DataNode wordsAt = _data.Get("places").Get("words");

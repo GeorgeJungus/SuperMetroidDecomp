@@ -8,13 +8,13 @@ namespace Game.Tests;
 public sealed class PlayerSettingsChecks
 {
     [Check]
-    public void WithNothingSetTheLightsAndEffectsAreOnAtTheUsualDarknessAndTheEndingTakesTheTimePlayed()
+    public void WithNothingSetTheLightsAndEffectsAreOnAtTheDefaultDarknessAndTheEndingTakesTheTimePlayed()
     {
         var settings = new LayeredSettings(new Dictionary<string, string>());
         Expect.True(PlayerSettings.Lights.In(settings));
         Expect.True(PlayerSettings.Effects3D.In(settings));
-        Expect.Equal(50, PlayerSettings.Darkness.In(settings));
-        Expect.Equal(1f, PlayerSettings.DarknessShare(settings));
+        Expect.Equal(35, PlayerSettings.Darkness.In(settings));
+        Expect.Equal(0.7f, PlayerSettings.DarknessShare(settings));
         Expect.True(PlayerSettings.EndingTime.In(settings) is null);
     }
 

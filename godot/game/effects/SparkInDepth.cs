@@ -96,9 +96,10 @@ public sealed class SparkInDepth
 
     /// <summary>
     /// Shows it about <paramref name="at"/> in the scene (<paramref name="global"/> in the room's world, for its light),
-    /// in its picture's colour, as its picture <paramref name="picture"/> shows it now.
+    /// in its picture's colour, as its picture <paramref name="picture"/> shows it now; its light given at <paramref
+    /// name="given"/> of its strength, the share every light is (<see cref="Engine.World.WorldLight.Given"/>, #4673).
     /// </summary>
-    public void Show(Vector2 global, Vector3 at, string picture, Color colour, float delta)
+    public void Show(Vector2 global, Vector3 at, string picture, Color colour, float delta, float given)
     {
         if (_kind == Kind.Trail)
             return;
@@ -153,7 +154,7 @@ public sealed class SparkInDepth
         _light.Enabled = true;
         _light.GlobalPosition = global;
         _light.Color = colour;
-        _light.Energy = (large ? 2.6f : 1.5f) * _random.RandfRange(0.3f, 1f);
+        _light.Energy = (large ? 2.6f : 1.5f) * _random.RandfRange(0.3f, 1f) * given;
         _light.TextureScale = large ? 0.55f : 0.35f;
     }
 

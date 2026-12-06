@@ -166,7 +166,7 @@ public partial class BlastSheet : Node
         }
 
         Texture2D shown = ImageTexture.CreateFromImage(Image.LoadFromFile(Path.Combine(Assets, Spits[_spit].Picture)));
-        _spitting.Show(Vector2.Zero, Vector3.Zero, Spits[_spit].Picture, shown, 1 / 60f, Vector2.Zero);
+        _spitting.Show(Vector2.Zero, Vector3.Zero, Spits[_spit].Picture, shown, 1 / 60f, Vector2.Zero, given: 1);
         _spitAge++;
         return true;
     }

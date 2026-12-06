@@ -370,7 +370,8 @@ public partial class BoilingLiquid : Node2D, IPlaced
             lamp.Color = _lightColour;
             // Each flickers a little on its own, as the surface it stands over burns.
             float flicker = 1 + 0.08f * MathF.Sin(time * 3.1f + at * 1.7f) + 0.05f * MathF.Sin(time * 7.3f + at * 0.9f);
-            lamp.Energy = (_isLava ? 0.62f : 0.32f) * flicker;
+            // At the share every light is given (#4673).
+            lamp.Energy = (_isLava ? 0.62f : 0.32f) * flicker * room.Session.Light.Given;
         }
 
         for (int unused = used; unused < _lamps.Count; unused++)

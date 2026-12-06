@@ -100,10 +100,13 @@ public partial class MorphBallInDepth : Node2D
 
     private readonly Sprite2D _shine = new() { Name = "Shine" };
 
+    /// <summary>How strongly its light falls, at the usual darkness.</summary>
+    private const float Strength = 1.6f;
+
     /// <summary>The light it throws about it, in its core's colour: strong, reaching some three tiles.</summary>
     private readonly PointLight2D _light = new()
     {
-        Name = "Light", Texture = LightPictures.Round, TextureScale = 0.35f, Energy = 1.6f, Height = 60,
+        Name = "Light", Texture = LightPictures.Round, TextureScale = 0.35f, Energy = Strength, Height = 60,
         ShadowEnabled = true, ShadowFilter = Light2D.ShadowFilterEnum.Pcf5,
     };
 
@@ -189,6 +192,8 @@ public partial class MorphBallInDepth : Node2D
     private void Throw(Room room, Vector2 middle, Look look)
     {
         _light.Enabled = room.Session.Light.Shows(Engine.World.Look.Lighting);
+        // At the share every light is given (#4673).
+        _light.Energy = Strength * room.Session.Light.Given;
         _light.Position = middle;
         _light.Color = look.Core;
     }

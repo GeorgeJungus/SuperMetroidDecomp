@@ -317,7 +317,8 @@ public partial class MorphBallEye : RoomObject
         beam.Rotation = _angle * Mathf.Tau / Turns.PerTurn;
         beam.TextureScale = 2f;
         beam.Color = new Color(1f, 1f, 0f);
-        beam.Energy = _light * FullLight * LightStrength;
+        // At the share every light is given (#4673).
+        beam.Energy = _light * FullLight * LightStrength * Room.Session.Light.Given;
         beam.Height = 160;
         beam.ShadowEnabled = true;
         beam.ShadowItemCullMask = 1 | BlocksLight.Mask;

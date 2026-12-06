@@ -37,6 +37,9 @@ public partial class ScreenFade : CanvasLayer
     /// <summary>Whether the screen is fully covered.</summary>
     public bool IsCovered => IsDone && _towardCovered;
 
+    /// <summary>How much of what lies beneath it its cover takes away as it is drawn now: none while it is not drawn.</summary>
+    public float Covering => Visible && _cover is { Visible: true } cover ? cover.Color.A : 0;
+
     /// <summary>Starts covering the screen over <paramref name="updates"/> updates.</summary>
     public void FadeOut(int updates) => Begin(updates, towardCovered: true);
 

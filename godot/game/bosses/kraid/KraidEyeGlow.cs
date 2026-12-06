@@ -111,17 +111,17 @@ public partial class KraidEyeGlow : Node2D
         static float Strongest(Color colour) => Math.Max(colour.R, Math.Max(colour.G, colour.B));
         (Color Pictured, Color Now) brightestEye = eyes.MaxBy(eye => Strongest(eye.Now));
         float brightest = Strongest(brightestEye.Now);
-        float shining = kraid.Room.Session.Light.Shining.R;
+        float shining = kraid.Room.Session.Light.Shining.R, given = kraid.Room.Session.Light.Given;
         _look.SetShaderParameter(EyesUniform, eyes.Count);
         _look.SetShaderParameter(PicturedUniform, eyes.Select(eye => new Vector3(eye.Pictured.R, eye.Pictured.G, eye.Pictured.B)).ToArray());
         _look.SetShaderParameter(NowUniform, eyes.Select(eye => new Vector3(eye.Now.R, eye.Now.G, eye.Now.B)).ToArray());
         _look.SetShaderParameter(BrightestUniform, brightest);
-        _look.SetShaderParameter(StrengthUniform, Glow * shining);
+        _look.SetShaderParameter(StrengthUniform, Glow * shining * given);
         (ZIndex, ZAsRelative) = (head.ZIndex, head.ZAsRelative);
 
         PointLight2D light = Lights.Of(Engine.World.GlowLight.ShapeOf(map).Light);
         light.Color = brightest > 0 ? new Color(brightestEye.Now.R / brightest, brightestEye.Now.G / brightest, brightestEye.Now.B / brightest) : Colors.Black;
-        light.Energy = LightStrength * brightest * brightest;
+        light.Energy = LightStrength * brightest * brightest * given;
         light.Position = head.Position + head.ShownMiddle;
         light.Enabled = brightest > 0;
     }

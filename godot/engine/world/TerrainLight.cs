@@ -48,6 +48,8 @@ public partial class TerrainLight : Node2D
         uniform vec2 unturn_y = vec2(0.0, 1.0);
         uniform vec2 unturn_o = vec2(0.0, 0.0);
         uniform int part = 0;
+        // As much as every light is given (WorldLight.Given, #4673).
+        global uniform float light_given;
         // What of a light this pixel takes, whichever light it is: worked out once a pixel, not once a light (#4608).
         varying vec3 takes;
         void fragment() {
@@ -60,7 +62,8 @@ public partial class TerrainLight : Node2D
             // A clear pixel of a tile takes none, whatever colour it keeps. Strong at the face, so even dark rock shows
             // the light on its edge, and fading evenly into the rock.
             vec4 tile = texture(TEXTURE, UV);
-            takes = tile.rgb * tile.a * left * 1.8;
+            // As much as every light is given (WorldLight.Given, #4673).
+            takes = tile.rgb * tile.a * left * 1.8 * light_given;
             // A pixel that takes none of any light adds nothing: it is let go before the lights are worked out for it,
             // which a layer the size of the room otherwise pays for at every pixel of the display, once a light (#4608).
             if (takes == vec3(0.0)) {

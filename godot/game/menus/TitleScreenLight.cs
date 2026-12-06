@@ -75,6 +75,9 @@ public partial class TitleScreenLight : Node2D
     /// <summary>How many more updates its look holds.</summary>
     private int _hold;
 
+    /// <summary>How much of its light the flicker takes away in the look held now.</summary>
+    private float _depth;
+
     /// <summary>
     /// The light the screen <paramref name="screen"/>, one of the title's "screens", throws on <paramref name="floor"/>,
     /// whose picture is loaded from <paramref name="content"/>; <paramref name="index"/> is its place among the screens,
@@ -109,15 +112,21 @@ public partial class TitleScreenLight : Node2D
         (_floor ?? throw new InvalidOperationException($"The screen light \"{Name}\" lights no floor."))
             .DrawLaid(this, _picture ?? throw new InvalidOperationException($"The screen light \"{Name}\" has no picture of its floor."));
 
-    /// <summary>One update of its flicker: once its look has held, a new one, mostly a little dimmer than full, at times a dip.</summary>
-    public void Step()
+    /// <summary>
+    /// One update of its flicker: once its look has held, a new one, mostly a little dimmer than full, at times a dip;
+    /// given off at <paramref name="given"/> of its strength, the share every light is given (<see
+    /// cref="Engine.World.WorldLight.Given"/>, #4673).
+    /// </summary>
+    public void Step(float given)
     {
-        if (--_hold > 0)
-            return;
-        uint dipDraw = Next(), depthDraw = Next(), holdDraw = Next();
-        float depth = dipDraw % DipsOneIn == 0 ? DipDepth : FlickerDepth * (depthDraw % 1000) / 1000f;
-        (_look ?? throw new InvalidOperationException($"The screen light \"{Name}\" has no look.")).SetShaderParameter(EnergyUniform, FullEnergy * (1 - depth));
-        _hold = ShortestHold + (int)(holdDraw % (LongestHold - ShortestHold + 1));
+        if (--_hold <= 0)
+        {
+            uint dipDraw = Next(), depthDraw = Next(), holdDraw = Next();
+            _depth = dipDraw % DipsOneIn == 0 ? DipDepth : FlickerDepth * (depthDraw % 1000) / 1000f;
+            _hold = ShortestHold + (int)(holdDraw % (LongestHold - ShortestHold + 1));
+        }
+
+        (_look ?? throw new InvalidOperationException($"The screen light \"{Name}\" has no look.")).SetShaderParameter(EnergyUniform, FullEnergy * (1 - _depth) * given);
     }
 
     /// <summary>The flicker's next number: its count, stirred.</summary>

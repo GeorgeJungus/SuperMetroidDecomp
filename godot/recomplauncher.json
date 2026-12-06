@@ -255,7 +255,7 @@
     {
       "id": "darkness",
       "label": "Darkness",
-      "help": "How dark the rooms are with the lights on. 50 is the usual.",
+      "help": "How dark the rooms are with the lights on. Lights and glows are at full from 50.",
       "group": "Graphics",
       "choices": [
         {
@@ -386,7 +386,7 @@
         }
       ],
       "defaults": {
-        "Settings/darkness": "\"50\""
+        "Settings/darkness": "\"35\""
       },
       "when": {
         "Settings/lights": "\"true\""

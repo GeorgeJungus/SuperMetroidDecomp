@@ -12,6 +12,14 @@ DataFile = "bosses/ridley.json"
 [node name="Baby" type="Node2D" parent="."]
 script = ExtResource("3")
 
+[node name="BabyShine" type="Node2D" parent="."]
+script = ExtResource("4")
+Visual = NodePath("../Baby")
+GlowsByMap = true
+Map = "shine"
+Glow = 0.15
+Strength = 0.0
+
 [node name="Tail0" type="Node2D" parent="."]
 script = ExtResource("3")
 

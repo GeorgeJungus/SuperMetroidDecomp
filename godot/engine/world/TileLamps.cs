@@ -13,7 +13,7 @@ namespace Engine.World;
 /// </summary>
 public partial class TileLamps : Node2D
 {
-    /// <summary>How strongly a lamp's light falls about it: as strongly as a glowing thing's own does.</summary>
+    /// <summary>How strongly a lamp's light falls about it: as strongly as a glowing thing's own does, at the share every light is given (<see cref="WorldLight.Given"/>).</summary>
     private const float Strength = 2.6f;
 
     /// <summary>The terrain whose tiles it lights from.</summary>
@@ -58,6 +58,7 @@ public partial class TileLamps : Node2D
         if (GetParent()?.GetParent() is not Room room)
             return;
         bool shown = room.Session.Light.Shows(Look.Lighting);
+        float strength = Strength * room.Session.Light.Given;
         int size = Of.TileSize;
         Transform2D canvas = GetGlobalTransform();
         foreach (((int row, int column), LightPerPicture lamp) in _lamps)
@@ -72,7 +73,7 @@ public partial class TileLamps : Node2D
             (ImageTexture shape, Color colour, Vector2 drawn) = GlowLight.ShapeOf(map);
             PointLight2D light = lamp.Of(shape);
             light.Color = colour;
-            light.Energy = Strength;
+            light.Energy = strength;
             light.Enabled = true;
             // The light stands at the middle of what glows, its shape spread about that middle so that what glows lies
             // where it is drawn (as a glowing thing's does).

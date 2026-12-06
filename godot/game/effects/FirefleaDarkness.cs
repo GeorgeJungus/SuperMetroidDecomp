@@ -34,6 +34,9 @@ public partial class FirefleaDarkness : RoomEffect
     /// <summary>How dark the room is shown, out of one; less than nothing before any has been shown.</summary>
     private float _shown = -1;
 
+    /// <summary>The share of their strength the room's lights were last given (<see cref="Engine.World.WorldLight.Given"/>).</summary>
+    private float _givenShown = -1;
+
     /// <summary>The room it darkens, from its setting up on.</summary>
     private Room? _in;
 
@@ -43,7 +46,7 @@ public partial class FirefleaDarkness : RoomEffect
         (_killed, _pulse, _wait) = (0, 0, PulseStepUpdates);
         _in = room;
 
-        _shown = -1;
+        (_shown, _givenShown) = (-1, -1);
         Darken(room);
     }
 
@@ -83,13 +86,15 @@ public partial class FirefleaDarkness : RoomEffect
     private void Darken(Room room)
     {
         float dark = IsActive ? Math.Min(31, DarknessLevels[_killed] + Pulse[_pulse]) / 31f : 0f;
-        if (dark == _shown)
+        float given = room.Session.Light.Given;
+        if (dark == _shown && given == _givenShown)
             return;
-        _shown = dark;
+        (_shown, _givenShown) = (dark, given);
 
         // The world's one dark takes the room's on top of its own; the room's lights are lit as strongly as all of it.
         room.Session.Light.RoomDark = dark;
-        float lit = 1 - room.Session.Light.Left;
+        // At the share every light is given (#4673).
+        float lit = (1 - room.Session.Light.Left) * given;
         foreach (PointLight2D light in room.FindChildren("*", nameof(PointLight2D), recursive: true, owned: false).OfType<PointLight2D>())
         {
             light.Energy = lit;
