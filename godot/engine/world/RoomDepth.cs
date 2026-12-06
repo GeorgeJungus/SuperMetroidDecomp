@@ -103,18 +103,26 @@ public static class RoomDepth
     /// <summary>In front of every tile of the room, the ones in front of its things too: where a pickup lies, a bomb of the player's, and an enemy whose data says so.</summary>
     public const int InFrontOfRoom = 30;
 
+    /// <summary>
+    /// What a room keeps hidden under black (<see cref="Objects.HiddenArea"/>), for good or until it is revealed: over
+    /// everything of the room, under its liquid and what is laid over the room, which lie over it as over what lies
+    /// past the room's edges, so that it looks as that does, with no edge between them (#4605). Over its liquid, a
+    /// cover in Halfie Climb's water stood out pure black against the water-tinted dark about it (#4602).
+    /// </summary>
+    public const int NotThere = 89;
+
     /// <summary>The room's liquid: over the room and what is in it, under the overlays.</summary>
     public const int Liquid = 90;
 
     /// <summary>What is laid over the whole room.</summary>
     public const int Overlay = 100;
 
-    /// <summary>What a room keeps hidden on a display larger than the camera's view (<see cref="Objects.HiddenArea"/>): over everything of the room.</summary>
-    public const int Hidden = 200;
+    /// <summary>The fog laid over the room and what lies past its edges, over the room's overlays and a heat's shimmer near the view.</summary>
+    public const int Fog = 201;
 
     /// <summary>
-    /// What a room keeps hidden under a cover of its own rock (<see cref="Objects.HiddenArea.Cover"/>): over the fog too,
-    /// which lies over <see cref="Hidden"/>, as the rock it shows would. Under it, a low haze lying on the hidden floor
+    /// What a room keeps hidden under a cover of its own rock (<see cref="Objects.HiddenArea.Cover"/>): over the
+    /// <see cref="Fog"/> too, as the rock it shows would. Under it, a low haze lying on the hidden floor
     /// showed the hidden way's shape through the cover (#4534).
     /// </summary>
     public const int HiddenUnderRock = 202;

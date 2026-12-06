@@ -13,8 +13,9 @@ using Godot;
 namespace Game.Menus;
 
 /// <summary>
-/// The Godot game's own options menu: a page for each kind of setting (graphics, controls, gameplay, audio, language,
-/// and the tester's debug settings), listed on its first page, each a row for each setting with what it is now set to. It is
+/// The Godot game's own options menu: a page for each kind of setting (graphics, controls, gameplay, audio, language),
+/// listed on its first page, each a row for each setting with what it is now set to. The tester's debug settings are a
+/// page of their own, listed nowhere: item select on the pause screen opens it alone (<see cref="DebugOver"/>, #4572). It is
 /// come to from the home screen, where what is set is the home layer of the settings that every new game starts from,
 /// and over the paused game, where what is set is that game's own layer, which overrides the home layer for it alone
 /// and is kept with its save as the menu is left, so that going back to the save keeps it (<see cref="LayeredSettings"/>, #4506). Up and down move between the rows; left, right and
@@ -95,8 +96,9 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>Whether a setting of the window was changed, which over play keeps the options as they are at home.</summary>
     private bool _windowChanged;
 
-    private OptionsMenuMode(GameMode? over, GraphicsPreview? preview, string room)
+    private OptionsMenuMode(GameMode? over, GraphicsPreview? preview, string room, bool debugOnly = false)
     {
+        _debugOnly = debugOnly;
         _over = over;
         _preview = preview;
         _room = room;
@@ -117,8 +119,38 @@ public partial class OptionsMenuMode : GameMode
     {
         ArgumentNullException.ThrowIfNull(over);
         ArgumentNullException.ThrowIfNull(roomScene);
-        return new OptionsMenuMode(over, preview: null, System.IO.Path.GetFileNameWithoutExtension(roomScene).Replace('_', ' '));
+        return new OptionsMenuMode(over, preview: null, RoomName(roomScene));
     }
+
+    /// <summary>
+    /// The tester's debug page alone, laid over the pause screen (<paramref name="over"/>), which item select opens and
+    /// leaving hands back to; Start goes on to play, as from the options. The room being played is named under its
+    /// heading, as <see cref="Over"/> names it (#4572).
+    /// </summary>
+    public static OptionsMenuMode DebugOver(GameMode over, string roomScene)
+    {
+        ArgumentNullException.ThrowIfNull(over);
+        ArgumentNullException.ThrowIfNull(roomScene);
+        return new OptionsMenuMode(over, preview: null, RoomName(roomScene), debugOnly: true);
+    }
+
+    /// <summary>The room a scene makes, named as the debug page names it.</summary>
+    private static string RoomName(string roomScene) => System.IO.Path.GetFileNameWithoutExtension(roomScene).Replace('_', ' ');
+
+    /// <summary>The heading of the tester's debug page, which is shown alone or not at all.</summary>
+    private const string DebugPage = "DEBUG";
+
+    /// <summary>Whether it is the tester's debug page alone, opened by item select on the pause screen (#4572).</summary>
+    private readonly bool _debugOnly;
+
+    /// <summary>
+    /// The screen it is a page of, whose bar it shows and whose buttons turn from it to that screen's other pages: the
+    /// pause screen it is laid over, but not for the debug page, which is no page of it.
+    /// </summary>
+    private IPageRing? Ring => _debugOnly ? null : _over as IPageRing;
+
+    /// <summary>Whether the page shown goes back to no other: the first page, or the debug page shown alone.</summary>
+    private bool GoesBackToNone => _page is null || _debugOnly;
 
     /// <summary>What it is laid over: over play, the game; at home, the picture of the game.</summary>
     public override GameMode? Keeps => _over ?? _preview;
@@ -142,18 +174,18 @@ public partial class OptionsMenuMode : GameMode
 
         // The picture of the game is drawn as the looks are set from the first.
         ShownSettings.ShowLooks(Session);
-        ShowPage(null);
-        if (!AtHomeScreen)
-            return;
+        ShowPage(_debugOnly ? PageNamed(DebugPage) : null);
 
-        // At home it fades in and out as the options do.
-        _fade = new ScreenFade { Name = "Fade", Layer = 20, Levels = _data.Int("fade_levels") };
+        // At home it fades in and out as the options do. Over play it shows at once and fades out over itself only as
+        // Start leaves it for play (#4571).
+        _fade = new ScreenFade { Name = "Fade", Layer = AtHomeScreen ? 20 : 31, Levels = _data.Int("fade_levels") };
         AddChild(_fade);
-        _fade.FadeIn(_fade.Levels);
+        if (AtHomeScreen)
+            _fade.FadeIn(_fade.Levels);
     }
 
     /// <summary>The pages that have rows, as the settings now stand.</summary>
-    private Page[] Pages() => [.. MakePages().Where(page => page.Rows.Length > 0)];
+    private Page[] Pages() => [.. MakePages().Where(page => page.Rows.Length > 0 && (page.Heading == DebugPage) == _debugOnly)];
 
     /// <summary>The pages, each with its rows: graphics, controls, gameplay, audio, language and debug, and the Mapping page under controls.</summary>
     private Page[] MakePages()
@@ -205,7 +237,7 @@ public partial class OptionsMenuMode : GameMode
                 // The language of the game's words, the cartridge's ENGLISH TEXT and JAPANESE TEXT (#4460).
                 new("TEXT", () => PlayerSettings.Language.In(settings), by => PlayerSettings.Language.Step(settings, _writes, by)),
             ]),
-            new("DEBUG",
+            new(DebugPage,
             [
                 Toggle("INVINCIBILITY", () => assists.Invincible, on => assists.Invincible = on),
                 Toggle("INFINITE AMMO", () => assists.AmmoNeverRunsOut, on => assists.AmmoNeverRunsOut = on),
@@ -219,6 +251,10 @@ public partial class OptionsMenuMode : GameMode
 
                 // The clear time the ending takes, a tester's tool for reaching each of its endings (#4447).
                 new("ENDING TIME", () => PlayerSettings.EndingTime.In(settings) is { } minutes ? $"{minutes / 60}.{minutes % 60:00}" : "OFF", StepEndingTime),
+
+                // The glitch beams, each switched on here, no more than one at a time (#4585).
+                .. GlitchBeams.All.Select(glitch => Toggle(glitch.Name, () => GlitchBeams.IsOn(Session.Player.Inventory, glitch.Beams),
+                    on => GlitchBeams.Switch(Session.Player.Inventory, glitch.Beams, on))),
             ]),
             new("MAPPING",
             [
@@ -408,7 +444,7 @@ public partial class OptionsMenuMode : GameMode
         if (previews)
             layer.MoveChild(Add(layer, new RowsShade { Name = "Shade", RightEdge = PreviewEdge }), backing.GetIndex() + 1);
         Add(layer, OptionsMenuLook.Heading(Session, data, page is { } shown ? _pages[shown].Heading : "OPTIONS", 0, previews ? PreviewEdge : OptionsMenuLook.ScreenWidth));
-        if (page is { } open && _pages[open].Heading == "DEBUG" && _room.Length > 0)
+        if (page is { } open && _pages[open].Heading == DebugPage && _room.Length > 0)
         {
             int roomWidth = _room.Length * OptionsMenuLook.CellWidth;
             Add(layer, OptionsMenuLook.Words("Room", _room, OptionsMenuLook.Lettering.Small, Math.Max(0, (OptionsMenuLook.ScreenWidth - roomWidth) / 2), RoomY));
@@ -416,7 +452,7 @@ public partial class OptionsMenuMode : GameMode
 
         // Over a screen it is a page of, that screen's bar stands at the foot, and the rows above it.
         int bottom = OptionsMenuLook.ScreenHeight;
-        if (_over is IPageRing ring)
+        if (Ring is { } ring)
             bottom = (int)Add(layer, ring.OptionsBar()).Position.Y;
         int values = previews ? PreviewValueX : page is { } at ? _pages[at].Values : ValueX;
         MenuRows.Row[] leave = HasLeaveRow ? [new(page is null ? "EXIT" : "BACK")] : [];
@@ -457,11 +493,19 @@ public partial class OptionsMenuMode : GameMode
             return this;
         }
 
+        // Laid over a screen it is a page of, Start fades it out and goes on to play, not back to that screen (#4571).
+        if (_over is IPageRing leaving && input.WasPressed(GameAction.Pause))
+        {
+            Keep();
+            (_fade ?? throw NotShown()).FadeOut((_fade ?? throw NotShown()).Levels);
+            _afterFade = leaving.ResumesPlayFromOptions;
+            return this;
+        }
         if (!AtHomeScreen && (input.WasPressed(GameAction.Pause) || input.WasPressed(Actions.ItemSelect)))
             return Leave();
 
         // Laid over a screen it is a page of, that screen's own buttons turn from it to its other pages.
-        if (_over is IPageRing ring && ring.TurnsFromOptions(input) is { } turned)
+        if (Ring is { } ring && ring.TurnsFromOptions(input) is { } turned)
         {
             Keep();
             return turned;
@@ -469,7 +513,7 @@ public partial class OptionsMenuMode : GameMode
         if (input.WasPressed(GameAction.Cancel))
         {
             Sound("select_sound");
-            if (_page is not null)
+            if (!GoesBackToNone)
             {
                 Back();
                 return this;
@@ -499,7 +543,7 @@ public partial class OptionsMenuMode : GameMode
             if (!confirm)
                 return this;
             Sound("select_sound");
-            if (_page is not null)
+            if (!GoesBackToNone)
             {
                 Back();
                 return this;

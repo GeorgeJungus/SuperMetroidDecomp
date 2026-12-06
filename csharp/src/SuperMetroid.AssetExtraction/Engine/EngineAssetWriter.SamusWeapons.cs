@@ -326,7 +326,8 @@ public sealed partial class EngineAssetWriter
 
     /// <summary>
     /// The Chainsaw's projectile, made from the shot it stands in for: where it starts stays its own, its size is the
-    /// charged Wave shot's as that shot's animation plays, and it is still, unseen, gone by no view, and it meets what it
+    /// charged Wave shot's as that shot's animation plays, its picture the charge flare's starburst in the Chainsaw's
+    /// colours, and it is still, gone by no view, and it meets what it
     /// touches on every update, striking a target again each time the target can be struck.
     /// </summary>
     private JsonObject ChainsawProjectile(JsonObject standard)
@@ -337,15 +338,20 @@ public sealed partial class EngineAssetWriter
 
         // Its size is the charged Wave shot's as that shot's animation plays, which the cartridge's Chainsaw plays as
         // its own, reading past the end of the uncharged table (Classic's SamusProjectileSelection): sixteen pixels wide,
-        // swelling from 24 to 48 tall and back, on a cycle of sixteen updates. It shows none of its pictures (#4373).
+        // swelling from 24 to 48 tall and back, on a cycle of sixteen updates (#4373). The cartridge draws none of it: its
+        // characters for the Chainsaw are uploaded from zeros past the beam tile table, so what shows where it is fired is
+        // the charge flare, a starburst in the Chainsaw's own colours. Its picture is that starburst, from the Chainsaw's
+        // sheet, at every step (#4621).
         SamusProjectileKind kind = SamusProjectileSelection.BeamShot(SamusBeamCombination.SpazerPlasmaWave, charged: false);
-        EngineSheetPictures pictures = ShotPictures(SamusBeamCombination.Wave);
+        EngineSheetPictures sizes = ShotPictures(SamusBeamCombination.Wave);
+        EngineSheetPictures chainsawSheet = ShotPictures(SamusBeamCombination.SpazerPlasmaWave);
+        string starburst = chainsawSheet.Of($"{FlareFrames}FlareMain.Starburst");
         foreach ((string way, SamusProjectileDirection direction, SamusProjectileDirection? _) in ShotDirections)
         {
-            JsonObject timeline = ShotTimeline(pictures, SamusProjectileKinds.Animation(kind, direction), sized: true);
+            JsonObject timeline = ShotTimeline(sizes, SamusProjectileKinds.Animation(kind, direction), sized: true);
             foreach (JsonNode? step in timeline["steps"]!.AsArray())
-                step!["picture"] = "";
-            timeline.Remove("offset");
+                step!["picture"] = starburst;
+            timeline["offset"] = new JsonObject { ["x"] = chainsawSheet.OffsetX, ["y"] = chainsawSheet.OffsetY };
             _tree.WriteData($"samus/shots/chainsaw/plain_{way}.json", timeline);
         }
 
@@ -506,16 +512,19 @@ public sealed partial class EngineAssetWriter
             glitch["when"] = when;
 
             // Enemies take each glitch beam by a column of their own tables, the Chainsaw's through a kind alone below,
-            // the others' through a kind of their own beside their shots' (EngineReactions.GlitchBeamColumns).
-            string? ownKind = beams == SamusBeamCombination.SpazerPlasma ? EngineReactions.SpazerPlasmaKind
+            // the others' through a kind of their own beside their shots' (EngineReactions.GlitchBeamColumns); the VAR
+            // Beam's (Spazer with Plasma) destroys whatever its shots harm with one hit (#4624).
+            string? ownKind = beams == SamusBeamCombination.SpazerPlasma ? EngineReactions.VarBeamKind
                 : beams == SamusBeamCombination.SpazerPlasmaIce ? EngineReactions.SpacetimeKind
                 : beams == SamusBeamCombination.SpazerPlasmaIceWave ? EngineReactions.MurderKind
                 : null;
 
-            // The Spacetime Beam's shots, plain and charged, are of a class of their own, which asks for the beam's
-            // travel as each is launched (the owner's design, #4114); they look and fly as the stub's.
+            // The Spacetime Beam's shots are of a class of their own, which holds play from the press as the beam's
+            // travel gathers (the owner's design, #4114, #4623); they look and fly as the stub's. It does not charge:
+            // the hold, everything stopped, stands for its charge, and a hold carried through the reset fires nothing.
             if (beams == SamusBeamCombination.SpazerPlasmaIce)
             {
+                glitch["charges"] = false;
                 foreach (string shots in new[] { "shots", "charged_shots" })
                 {
                     foreach (JsonNode? shot in glitch[shots]!.AsArray())
@@ -532,7 +541,11 @@ public sealed partial class EngineAssetWriter
                 glitch["charged_damage"] = MurderBeamDamage;
                 glitch["kinds"] = Kinds(beams);
                 foreach (JsonNode? shot in glitch["charged_shots"]!.AsArray())
+                {
                     shot!["projectile"] = MurderBeamProjectile(shot["projectile"]!.AsObject());
+                    // Its point shows where it strikes, a look of the Godot game's own (#4622).
+                    shot["scene"] = "res://game/samus/murder_shot.tscn";
+                }
             }
 
             // The Chainsaw's plain shot, the cartridge's uncharged Wave, Spazer and Plasma: unseen and still, struck for
@@ -549,6 +562,16 @@ public sealed partial class EngineAssetWriter
                 {
                     shot!["projectile"] = ChainsawProjectile(shot["projectile"]!.AsObject());
                     shot["scene"] = "res://game/samus/chainsaw_shot.tscn";
+                }
+            }
+
+            // The VAR Beam's shots (Spazer with Plasma) fly as the stub's and are black with white highlights (#4624).
+            if (beams == SamusBeamCombination.SpazerPlasma)
+            {
+                foreach (string shots in new[] { "shots", "charged_shots" })
+                {
+                    foreach (JsonNode? shot in glitch[shots]!.AsArray())
+                        shot!["scene"] = "res://game/samus/var_beam_shot.tscn";
                 }
             }
 

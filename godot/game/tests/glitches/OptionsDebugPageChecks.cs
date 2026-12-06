@@ -13,8 +13,8 @@ public sealed class OptionsDebugPageChecks
     /// <summary>The most updates any one step of the check may take before it is taken to have failed.</summary>
     private const int Most = 400;
 
-    /// <summary>Where DEBUG is listed on the first page (after GRAPHICS, CONTROLS, GAMEPLAY, AUDIO and LANGUAGE), and where ENDING TIME stands on it: after its seven assists.</summary>
-    private const int DebugPage = 5, EndingTimeRow = 7;
+    /// <summary>Where ENDING TIME stands on the Debug page: after its seven assists.</summary>
+    private const int EndingTimeRow = 7;
 
     /// <summary>ENDING TIME, a tester's tool, is the Debug page's last setting: a step on from off sets the ending's time to none.</summary>
     [Check]
@@ -30,22 +30,54 @@ public sealed class OptionsDebugPageChecks
             play.Step();
         }
 
-        // The options are turned to as a page, past the map, over several updates (#4553).
-        for (int update = 0; !(play.Session.Mode is OptionsMenuMode); update++)
-        {
-            if (update == Most)
-                throw new CheckFailedException($"L held did not turn to the options within {Most} updates.");
-            play.Step(Actions.AngleDown);
-        }
-        for (int row = 0; row < DebugPage; row++)
-            Press(play, GameAction.Down);
-        Press(play, GameAction.Confirm);
+        // Item select on the pause screen opens the Debug page alone: the options list it nowhere (#4572).
+        Press(play, Actions.ItemSelect);
+        Expect.True(play.Session.Mode is OptionsMenuMode, "item select on the pause screen opens the Debug page");
         for (int row = 0; row < EndingTimeRow; row++)
             Press(play, GameAction.Down);
 
         Expect.True(PlayerSettings.EndingTime.In(play.Session.Settings) is null, "the ending's time is set before it is changed");
         Press(play, GameAction.Right);
         Expect.Equal(0, PlayerSettings.EndingTime.In(play.Session.Settings));
+    }
+
+    /// <summary>
+    /// The glitch beams follow ENDING TIME on the Debug page, and no more than one is on at a time: the Chainsaw switched
+    /// on, then the Spacetime Beam, leaves the Spacetime Beam's beams alone switched on; switched off, the plasma beam
+    /// goes (#4585).
+    /// </summary>
+    [Check]
+    public void OneGlitchBeamIsOnAtATime()
+    {
+        GlitchRoom room = GlitchRoom.Open("options_glitch_beams", 16, 16, (_, row) => row == 12);
+        using var play = new GlitchPlay(room, PixelPosition.FromWhole(128, 171), Facing.Right);
+        play.Step(GameAction.Pause);
+        for (int update = 0; !(play.Session.Mode is PauseScreen { Doing: PauseScreen.Phase.InUse }); update++)
+        {
+            if (update == Most)
+                throw new CheckFailedException($"The pause screen did not come into use within {Most} updates.");
+            play.Step();
+        }
+
+        Press(play, Actions.ItemSelect);
+        Engine.Actors.Inventory inventory = play.Session.Player.Inventory;
+        string[] beams = [Equipment.WaveBeam, Equipment.IceBeam, Equipment.Spazer, Equipment.PlasmaBeam];
+        string On() => string.Join(",", beams.Where(inventory.IsOn));
+
+        // CHAINSAW, two rows past ENDING TIME.
+        for (int row = 0; row < EndingTimeRow + 2; row++)
+            Press(play, GameAction.Down);
+        Press(play, GameAction.Right);
+        Expect.Equal($"{Equipment.WaveBeam},{Equipment.Spazer},{Equipment.PlasmaBeam}", On());
+
+        // SPACETIME BEAM, the next row.
+        Press(play, GameAction.Down);
+        Press(play, GameAction.Right);
+        Expect.Equal($"{Equipment.IceBeam},{Equipment.Spazer},{Equipment.PlasmaBeam}", On());
+        Expect.False(Assists.GlitchBeams.IsOn(inventory, Assists.GlitchBeams.All[1].Beams), "the Chainsaw is off once the Spacetime Beam is on");
+
+        Press(play, GameAction.Right);
+        Expect.Equal($"{Equipment.IceBeam},{Equipment.Spazer}", On());
     }
 
     /// <summary>Presses <paramref name="action"/> for one update, after an update with nothing held.</summary>

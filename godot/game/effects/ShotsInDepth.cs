@@ -114,6 +114,13 @@ public partial class ShotsInDepth : Node2D
         }
     }
 
+    /// <summary>
+    /// How far from the display, in pixels, a spark is built (<see cref="SparkInDepth"/>): the furthest anything of it
+    /// reaches, its light (128 pixels across its picture's middle, at 0.55) and the sparks it throws (falling 260 pixels a
+    /// second each second for their 0.75 seconds, 73 pixels), five tiles.
+    /// </summary>
+    private const int SparkReach = 80;
+
     private readonly Layer _shotsLayer;
     private readonly Layer _blastsLayer;
     private readonly Layer _spitsLayer;
@@ -278,8 +285,7 @@ public partial class ShotsInDepth : Node2D
         {
             if (Showing(shot) is not { } visual)
                 continue;
-            // Her beam shots, by their pictures: a shinespark's echoes hit as a beam does, and repeat her body's picture.
-            if (ReferenceEquals(shot.Launcher, samus) && shot.Hit.Kinds.Contains(Beam) && visual.Picture.StartsWith("samus/shots/", StringComparison.Ordinal))
+            if (IsBeamShotInDepth(shot, visual, samus))
                 Show(shot, visual);
             else if (IsPirateBeam(visual.Picture))
                 Zap(shot, visual);
@@ -308,11 +314,16 @@ public partial class ShotsInDepth : Node2D
         }
 
         // The Wrecked Ship's sparks, the ones they drip and the trails those leave: built as what they show, at the depth
-        // each stands at.
+        // each stands at. Only those near enough to the display for anything of them to reach into it are: one further
+        // off is let go, as one gone is, and built again as it comes near. The awakened Wrecked Ship's main shaft built
+        // every spark on its walls and every spark they dripped, the whole shaft over, each frame (#4590).
         foreach (Sparking sparking in _sparks.Values)
             sparking.Seen = false;
+        Rect2 near = new Rect2(shown.Left, shown.Top, shown.Width, shown.Height).Grow(SparkReach);
         foreach (Node2D thing in ChildrenOf<Node2D>(room).Where(thing => thing is Enemy or Projectile or Effect))
         {
+            if (!near.HasPoint(room.ToLocal(thing.GlobalPosition)))
+                continue;
             if (ChildrenOf<ActorVisual>(thing).FirstOrDefault() is { } visual && SparkInDepth.Of(visual.Picture) is { } sparked)
                 Spark(thing, visual, sparked, StandingAt(visual.ZAsRelative ? thing.ZIndex + visual.ZIndex : visual.ZIndex));
         }
@@ -550,6 +561,16 @@ public partial class ShotsInDepth : Node2D
 
 
     /// <summary>
+    /// Whether <paramref name="shot"/>, shown by <paramref name="visual"/>, is one of her beam shots, which are drawn in
+    /// depth: known by their pictures, since a shinespark's echoes hit as a beam does and repeat her body's picture. A VAR
+    /// Beam shot is not: it is black with white highlights (<see cref="VarBeamLook"/>, #4624), which a scene added onto the
+    /// room cannot show, so its picture shows as it is, in that look.
+    /// </summary>
+    private static bool IsBeamShotInDepth(Projectile shot, ActorVisual visual, Samus samus) =>
+        ReferenceEquals(shot.Launcher, samus) && shot.Hit.Kinds.Contains(Beam) && visual.Picture.StartsWith("samus/shots/", StringComparison.Ordinal)
+        && shot.GetNodeOrNull<VarBeamLook>("Look") is null;
+
+    /// <summary>
     /// Effects in depth switched off: nothing of them drawn or lit, and every picture they would be drawn in place of
     /// shown as it is: her beam shots, the blasts, the pirates' eye beams, what enemies spit, her grapple beam and the
     /// flare at her cannon.
@@ -600,7 +621,7 @@ public partial class ShotsInDepth : Node2D
                 continue;
             bool drawnInDepth = (thing is not (Enemy or Pickup) && BlastInDepth.IsBlast(visual.Picture, room.Content)) || IsPirateBeam(visual.Picture) || SpitInDepth.Of(visual.Picture) is not null
                 || SparkInDepth.Of(visual.Picture) is not null
-                || (thing is Projectile shot && ReferenceEquals(shot.Launcher, samus) && shot.Hit.Kinds.Contains(Beam) && visual.Picture.StartsWith("samus/shots/", StringComparison.Ordinal));
+                || (thing is Projectile shot && IsBeamShotInDepth(shot, visual, samus));
             if (drawnInDepth)
                 visual.Modulate = Colors.White;
         }

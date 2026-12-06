@@ -7,18 +7,20 @@ namespace Engine.World.Objects;
 /// Parts of a room kept hidden on a display larger than the camera's view until the player has been in one of the
 /// places that reveal it, and shown for good from then on: for a secret the cartridge hides only by the edges of its
 /// screen, which a larger display would show; or, with no place that reveals it, hidden for good: what the cartridge never
-/// shows from the room at all, as the East Pants room's part of the Pants room's layout (#4530). It covers what it hides with black, or, where black would stand out
+/// shows from the room at all, which is not there to be seen (the Pants room's screen past its double door, as the
+/// display shows it from the room's bottom left, #4605). It covers what it hides with black, or, where black would stand out
 /// against what is about it, with a picture of the room's own repeated (<see cref="Cover"/>, #4532), whatever the camera
 /// shows: what it hides is to lie where the cartridge's camera never goes before a place that reveals it is reached. Revealed while
-/// the room is played it fades away; found revealed as the room is entered, by progress or by where the player
-/// arrives, it is not there at all. Its revealing is remembered in progress by its name, so it stays shown however the
+/// the room is played it fades away; found revealed as the room is entered, by progress, by where the player arrives or
+/// by what reveals it then (<see cref="RevealedWhen"/>), it is not there at all. Its revealing is remembered in progress by its name, so it stays shown however the
 /// room is left and come back to. Presentation alone: nothing of play reads it.
 /// </summary>
 /// <remarks>
 /// What it hides (<see cref="Hides"/>) and the places that reveal it (<see cref="Reveals"/>) are given in the room's own
 /// pixels; it stands at the room's corner. It is drawn over everything of the room, and no light falls on it: a cover of
-/// the room's rock is as dark as the rock deep in it. A black cover lies under the fog, which lies over the dark about the
-/// room too; a cover of the room's rock lies over it, as the rock would (<see cref="RoomDepth.HiddenUnderRock"/>, #4534).
+/// the room's rock is as dark as the rock deep in it. A black cover lies under the room's liquid, its overlays and its fog,
+/// which lie over the dark past the room's edges too, so it looks as that does (<see cref="RoomDepth.NotThere"/>, #4602);
+/// a cover of the room's rock lies over them, as the rock would (<see cref="RoomDepth.HiddenUnderRock"/>, #4534).
 /// </remarks>
 public partial class HiddenArea : RoomObject
 {
@@ -32,6 +34,14 @@ public partial class HiddenArea : RoomObject
     /// <summary>The places that reveal it when the player's middle is within one, each a rectangle in the room's own pixels.</summary>
     [Export]
     public Godot.Collections.Array<Rect2I> Reveals { get; set; } = [];
+
+    /// <summary>
+    /// What reveals it, if true as the room is entered, wherever the player arrives: the Climb's escape route, revealed
+    /// from Mother Brain's defeat on, so that it is there already as Samus comes to it in the escape (#4617). None for
+    /// one revealed by its places alone.
+    /// </summary>
+    [Export]
+    public Condition? RevealedWhen { get; set; }
 
     /// <summary>
     /// The picture it covers with, in the room's set of graphics (<c>{graphics}</c> in its path), laid again and again
@@ -67,11 +77,12 @@ public partial class HiddenArea : RoomObject
     {
         ZAsRelative = false;
         _coverPicture = Cover.Length > 0 ? Room.Content.LoadTexture(Cover) : null;
-        // A cover of the room's own tiles lies as those tiles do, under the fog laid over the room; a picture of its rock
-        // over it, as over a low haze lying on the hidden floor.
-        ZIndex = _coverPicture is null ? RoomDepth.Hidden : RoomDepth.HiddenUnderRock;
+        // A picture of the room's rock lies over the fog, as over a low haze lying on the hidden floor. Black, or the room's
+        // own tiles, looks as what lies past the room's edges does: under the room's liquid and what is laid over the
+        // room, which lie over that dark too, with no edge between them.
+        ZIndex = _coverPicture is not null ? RoomDepth.HiddenUnderRock : RoomDepth.NotThere;
         LightMask = 0;
-        if (!IsRemembered && PlayerIsInAReveal())
+        if (!IsRemembered && (PlayerIsInAReveal() || RevealedWhen?.IsTrue(Room) == true))
             Remember();
         _cover = IsRemembered ? 0 : 1;
         QueueRedraw();
