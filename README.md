@@ -2,133 +2,140 @@
 
 <p align="center"><strong><a href="https://discord.gg/N2W9pE7qWM">Join the Discord server</a> · <a href="https://github.com/MrJackSpade/SuperMetroidDecomp/releases">Download releases</a></strong></p>
 
-# Super Metroid — C# port
+# Super Metroid: Rebirth
+
+Super Metroid written new in Godot, for Windows and Android. It plays exactly as the cartridge does, from the opening to
+the ending, and adds widescreen, dynamic lighting, effects in depth, shader filters and a full options menu.
+
+Nothing of the game itself is shipped: you supply your own ROM, and the game's pictures, sounds and data are made from it
+on your machine.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/title-screen.png" alt="Super Metroid title screen"><br><sub>Title screen</sub></td>
-    <td align="center"><img src="docs/images/opening-cinematic.png" alt="Opening cinematic"><br><sub>Opening cinematic</sub></td>
+    <td align="center"><img src="docs/images/rebirth-landing-site.png" alt="Samus in the rain at the Landing Site, her visor lighting the way"><br><sub>Landing Site</sub></td>
+    <td align="center"><img src="docs/images/rebirth-green-hill-zone.png" alt="Samus firing up at a gate in Brinstar"><br><sub>Brinstar</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/ceres-arrival.png" alt="Samus arriving at Ceres Station"><br><sub>Ceres Station</sub></td>
-    <td align="center"><img src="docs/images/ceres-ridley.png" alt="Ridley battle at Ceres Station"><br><sub>Ridley battle</sub></td>
+    <td align="center"><img src="docs/images/rebirth-frog-speedway.png" alt="Samus running with the Speed Booster in Norfair"><br><sub>Speed Booster in Norfair</sub></td>
+    <td align="center"><img src="docs/images/rebirth-lava-dive.png" alt="Samus in the lava of Lava Dive"><br><sub>Lava Dive</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/ceres-escape.png" alt="Ceres escape sequence"><br><sub>Ceres escape</sub></td>
-    <td align="center"><img src="docs/images/draygon-grapple-kill.png" alt="Defeating Draygon through the electrified Grapple Beam conduit"><br><sub>Draygon Grapple Beam kill</sub></td>
+    <td align="center"><img src="docs/images/rebirth-mt-everest.png" alt="Samus swinging on the Grapple Beam in Maridia"><br><sub>Grapple Beam in Maridia</sub></td>
+    <td align="center"><img src="docs/images/rebirth-wrecked-ship.png" alt="Samus in the Wrecked Ship's basement"><br><sub>Wrecked Ship</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/maridia-aquatic-corridor.png" alt="Aquatic corridor in Maridia"><br><sub>Maridia</sub></td>
-    <td align="center"><img src="docs/images/maridia-water-shaft.png" alt="Underwater shaft in Maridia"><br><sub>Exploring underwater</sub></td>
+    <td align="center"><img src="docs/images/rebirth-below-spazer.png" alt="Samus jumping between spikes in Red Brinstar"><br><sub>Red Brinstar</sub></td>
+    <td align="center"><img src="docs/images/rebirth-statues.png" alt="Samus before the statues guarding Tourian"><br><sub>Tourian's statues</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/norfair-cavern.png" alt="Cavern in Norfair"><br><sub>Norfair</sub></td>
-    <td align="center"><img src="docs/images/lower-norfair-lava.png" alt="Lava chamber in Lower Norfair"><br><sub>Lower Norfair</sub></td>
+    <td align="center"><img src="docs/images/rebirth-title-menu.png" alt="The title screen with PLAY, OPTIONS and QUIT"><br><sub>Title</sub></td>
+    <td align="center"><img src="docs/images/rebirth-file-select.png" alt="The file select"><br><sub>File select</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/rebirth-equipment.png" alt="The pause screen's equipment page with every item"><br><sub>Equipment</sub></td>
+    <td></td>
   </tr>
 </table>
 
-The recomp is fully playable from beginning to end. Only minor known glitches remain.
+The gameplay pictures are from the game's own attract demos, drawn by Rebirth at 1920×1080.
+
+## What the project is for
+
+- **The same game as the cartridge.** Every update matches the cartridge: positions, timings, the order things happen
+  in, random draws, damage and drops, from power-on through the title, menus, cinematics, doors and pauses. The test
+  is recorded movies of real play, a full 100% run among them, played through the game update by update and checked
+  against the cartridge as they go.
+- **Designed as a Godot game, not ported.** Rebirth is written new, the way a Godot developer would build the game
+  today, with none of the original program's structure carried over.
+- **Assets anyone can open.** The assets made from your ROM are plain text, images and sound in neutral formats,
+  meant to be read and changed.
+
+The goals and rules in full are in [the v1.0.0 manifesto](docs/v1.0.0-manifesto.md).
+
+## Features
+
+All optional, except the map tiles.
+
+- Widescreen
+- Dynamic lighting and shadows
+- 3D effects
+- RetroArch shader filters
+- Hard mode (VARIA)
+- Fast doors (VARIA)
+- Fast elevators (VARIA)
+- No item fanfare (VARIA)
+- Respin (VARIA)
+- Speedkeep (VARIA)
+- Infinite Space Jump (VARIA)
+- Map tiles (VARIA)
+- Redux physics (Super Metroid Redux)
+- [Classic, GBA and Modern controls](#control-styles)
+- Auto run
+- Clear time to the second
+
+## Control styles
+
+- **Classic:** the original controls. Item select cycles through Missiles, Super Missiles, Power Bombs, Grapple and
+  X-Ray; each item can also have a button of its own that selects it.
+- **GBA:** Classic, except the selected item is only readied while ARM is held, as in Zero Mission and Fusion.
+- **Modern:** no item select. Each item has its own button that uses it at once.
+
+## Downloads
+
+Each [release](https://github.com/MrJackSpade/SuperMetroidDecomp/releases) carries:
+
+| File | What it is |
+| --- | --- |
+| `SuperMetroid-Rebirth-windows-x64.zip` | Windows |
+| `SuperMetroid-Rebirth-android-arm64.apk` | Android (ARM64), signed |
+
+Releases named `-test.N` are test builds for playtesting.
 
 ## How to set up and play
 
-You need your own **Super Metroid Japan/USA NTSC v1.0 ROM** (`.smc` or `.sfc`).
-ROMs and extracted game assets are not included in the downloads or this repository.
-The app checks your ROM, copies it into application storage, and extracts the required
-audio automatically. Your original file is kept.
+You need your own **Super Metroid Japan/USA NTSC v1.0 ROM** (`.smc` or `.sfc`), unheadered or with a 512-byte copier
+header. ZIP archives, PAL images, other revisions and patched ROMs are not supported.
 
 ### Windows
 
-1. Open [Releases](https://github.com/MrJackSpade/SuperMetroidDecomp/releases) and download **SuperMetroid-windows-x64.zip**.
-2. Extract the entire ZIP into a folder.
-3. Run **SuperMetroid.Game.exe**. The download includes the .NET runtime; no separate installation is needed.
-4. Click **Choose ROM** and select your ROM. Once setup finishes, the game starts.
+1. Unpack the ZIP into a folder of its own.
+2. Start `SuperMetroidRebirth.exe`. The first time, choose your ROM.
+3. Wait while the game makes its assets from the ROM; a bar shows the progress. The game then begins.
 
-Later launches use the installed copy. Game data, settings, saves, and recordings live
-under `%LOCALAPPDATA%\SuperMetroid`. Keep the extracted application files together when
-moving the app or installing an update.
+Keep `SuperMetroidRebirthAssets.exe`, which makes the assets, beside the game.
 
 ### Android
 
-The Android build is dormant until the Godot port supplies it: current releases ship
-no APK, and the steps below apply to the earlier releases that did.
+1. Copy your ROM to the device, `Download` for example.
+2. Install the APK and start the game. Choose the ROM in the file chooser that opens.
+3. Wait while the game makes its assets on the device. The game then begins.
 
-1. Open [Releases](https://github.com/MrJackSpade/SuperMetroidDecomp/releases) on your device and download **SuperMetroid-android-arm64.apk**.
-2. Install the APK. If Android asks, allow your browser or file manager to install apps.
-3. Open **Super Metroid C# Testing**, tap **Choose ROM**, and select your ROM through the file picker.
-4. Wait for extraction to finish, then play using your handheld's controls or a connected controller.
+More detail, and what happens after an update, is in [Rebirth setup](godot/REBIRTH-SETUP.md).
 
-The Android build targets **ARM64 devices running Android 8.0 or newer** and has been
-tested on the **Retroid Pocket Classic**, including ROM import and audio playback.
-It keeps its ROM copy and saves in app-private storage. Install new APKs over the existing
-app to keep your data; uninstalling the app or clearing its storage removes that data.
+## Help and bug reports
 
-### Controls and saves
+For help, release announcements and playtesting, [join Discord](https://discord.gg/N2W9pE7qWM). Report bugs through
+[GitHub Issues](https://github.com/MrJackSpade/SuperMetroidDecomp/issues) with the version you
+played, your platform, and how to make the problem happen.
 
-On Windows, use a gamepad or these default keyboard controls:
+## Development
 
-| Action | Keyboard |
-| --- | --- |
-| Move / aim | Arrow keys |
-| Jump / confirm | `Space` or `X` |
-| Dash / cancel | `Z` |
-| Fire | `S` |
-| Cancel selected item | `A` |
-| Aim up / down | `Q` / `W` |
-| Start / pause | `Enter` |
-| Select item | `Shift` |
+- Rebirth lives in [`godot/`](godot/). Start with [the v1.0.0 manifesto](docs/v1.0.0-manifesto.md),
+  [the architecture guide](docs/godot-architecture.md) and [the type system](docs/godot-types.md).
+- The asset extractor, which makes the game's assets from the ROM, lives in [`csharp/`](csharp/).
+- [Tagged releases and Discord announcements](docs/releases.md).
 
-Use the game's save stations or gunship for normal saves. The desktop toolbar also
-provides debugger save-state slots. On Android, press **Back/Mode** or long-press the game
-surface to open **Testing tools**, including save states, settings, and controller bindings.
+The cartridge's behaviour is cross-checked against:
 
-Setup accepts both the unheadered 3 MiB ROM and a copy with a 512-byte copier header.
-ZIP archives, PAL images, other revisions, and patched ROMs are not supported.
-See [ROM setup and storage](csharp/ROM-SETUP.md) for the expected ROM hash, command-line
-installation, and recovery details.
+- [InsaneFirebat's annotated disassembly](https://github.com/InsaneFirebat/sm_disassembly)
+- [snesrev's native C reconstruction](https://github.com/snesrev/sm)
+- [Patrick Johnston's bank reference](https://patrickjohnston.org/bank/index.html)
 
-For help, release announcements, and playtesting discussion, [join Discord](https://discord.gg/N2W9pE7qWM).
-Report bugs through [GitHub Issues](https://github.com/MrJackSpade/SuperMetroidDecomp/issues),
-including your platform, release version, and steps to reproduce the problem.
-
-## About the project
-
-This project translates Super Metroid's original program into readable, heavily commented
-C#. It aims to preserve the cartridge's behavior while making the game's systems easier
-to inspect, debug, and understand. The original ROM supplies the graphics, room data,
-tables, and audio resources used by the translated code.
-
-The Windows application draws with Direct3D 11. The Android application, which shared the same managed game core,
-is dormant until the Godot port supplies it.
-Music and sound effects run through a managed C# audio engine, with resources extracted
-from the player's ROM during setup.
-
-**The recomp is fully playable end to end, from the opening through the ending.** Movement,
-combat, enemies, bosses, rooms, menus, saving, rendering, and audio are all implemented.
-Minor known glitches and differences from the original game remain, so playtesting reports
-are welcome.
-
-### Credits
+## Credits
 
 Rebirth's menus are written in Patrick H. Lauke's FontStruct fonts "Super Metroid (Large) (SNES)" and
 "Super Metroid (SNES)", licensed under a [Creative Commons Attribution license](http://creativecommons.org/licenses/by/3.0/).
 See [godot/CREDITS.md](godot/CREDITS.md).
 
-### Development and references
-
-Start with the [developer guide](csharp/README.md) for build requirements, runnable
-projects, controls, diagnostics, and verification commands. Additional documentation:
-
-- [Desktop renderer build requirements](csharp/D3D11_BUILD.md)
-- [Android builds and testing](csharp/ANDROID-TESTING.md)
-- [Shared ROM extraction and installation](csharp/ROM-SETUP.md)
-- [Tagged releases and Discord announcements](docs/releases.md)
-
-Translation and diagnostics cross-check the original cartridge against these references:
-
-- [InsaneFirebat's annotated disassembly](https://github.com/InsaneFirebat/sm_disassembly), pinned to `362be646929cf8e483f692b73a6561cfc2dc1d0d`.
-- [snesrev's native C reconstruction](https://github.com/snesrev/sm), pinned to `578f90b3cc49557bb70060ad033bb90b8cf8ac50`.
-- [Patrick Johnston's bank reference](https://patrickjohnston.org/bank/index.html).
-
-Original addresses, data tables, ordering, and side effects guide the translation.
-Reference annotations support diagnosis; reproduced behavior and regression tests are
-used to check the implementation against the supported ROM revision.
+Rebirth's hard mode, quality-of-life options and maps follow [VARIA Randomizer](https://github.com/theonlydude/RandomMetroidSolver)'s;
+its Redux physics follow Super Metroid Redux.
