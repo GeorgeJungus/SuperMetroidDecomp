@@ -14,9 +14,9 @@ namespace Game;
 /// (<see cref="Terrain.DrawSeen"/>) is drawn clipped to the cone, as the cartridge shows its X-ray layer through a
 /// window shaped as the beam, so a block half in the beam shows half and one the beam has left shows nothing (#4404);
 /// the window lies over all the room's tiles (<see cref="RoomDepth.Sight"/>, #4514). While it looks, a room it sees
-/// through shows nothing of its backdrops, only a near-black behind everything, and the room outside its cone is washed
-/// with the scope's grey: added to every colour of the room and what is in it, or taken from them in a room whose own
-/// liquid or overlay darkens what it lies over, under the room's liquid and overlays (<see cref="RoomDepth.OverRoom"/>).
+/// through shows nothing of its backdrops, only a near-black behind everything, and the room outside its cone is darkened
+/// by the scope's grey, taken from every colour of the room and what is in it, under the room's liquid and overlays
+/// (<see cref="RoomDepth.OverRoom"/>), so the game darkens while it looks and the cone shows the room as it is.
 /// A room whose blocks it does not see keeps its backdrops and is not washed, and a Fireflea room's dark is not washed,
 /// as on the cartridge.
 /// It is a child of Samus. While it is open it suspends some of the
@@ -61,7 +61,7 @@ public partial class SamusXray : Node2D
     private readonly Node2D _window = new() { Name = "Window", LightMask = 0, ClipChildren = ClipChildrenMode.Only, ZAsRelative = false, ZIndex = RoomDepth.Sight },
         _seen = new() { Name = "Seen", LightMask = 0 };
 
-    /// <summary>The scope's grey over the room outside its cone, and the near-black behind a room whose backdrops it hides.</summary>
+    /// <summary>The scope's grey taken from the room outside its cone, and the near-black behind a room whose backdrops it hides.</summary>
     private readonly Node2D _wash = new() { Name = "Wash", LightMask = 0, ZAsRelative = false, ZIndex = RoomDepth.OverRoom },
         _behind = new() { Name = "Behind", LightMask = 0, ZAsRelative = false, ZIndex = RoomDepth.BackdropColour };
 
@@ -82,6 +82,7 @@ public partial class SamusXray : Node2D
     {
         _window.Draw += () => DrawCone(_window, Colors.White);
         _seen.Draw += DrawSeen;
+        _wash.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Sub };
         _wash.Draw += DrawWash;
         _behind.Draw += DrawBehind;
         _window.AddChild(_seen);
@@ -164,14 +165,9 @@ public partial class SamusXray : Node2D
         _swing = 0;
         _halfWidth = 0;
 
-        // The grey is taken from the room where the room's own liquid or overlay darkens what it lies over, whether
-        // or not any of it is in view, and added to it everywhere else.
         Room room = samus.Room;
         _seesThrough = room.ShowsBlocksToSight;
         _washes = _seesThrough && !room.GetChildren().OfType<FirefleaDarkness>().Any();
-        bool darkens = room.Liquid?.Type.Blend == CanvasItemMaterial.BlendModeEnum.Sub
-            || room.GetChildren().OfType<OverlayEffect>().Any(overlay => overlay.Material is CanvasItemMaterial { BlendMode: CanvasItemMaterial.BlendModeEnum.Sub });
-        _wash.Material = new CanvasItemMaterial { BlendMode = darkens ? CanvasItemMaterial.BlendModeEnum.Sub : CanvasItemMaterial.BlendModeEnum.Add };
         Redraw();
     }
 
