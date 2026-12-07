@@ -9,7 +9,8 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// The pieces the Godot game's options page over the pause screen is drawn with (#4692), cut from the pause screen's
 /// own pictures: the page's frame and one of the equipment page's boxes as pictures of nine cells with plain edges, the
 /// ends of the frame's name, the field of a box's heading, the equipment page's labels lit and dim with their letters
-/// left out, the lit label's bullet alone, and the brackets about the reserves' mode.
+/// left out, the lit label's bullet alone, the brackets about the reserves' mode, and a slider's knob made of the two
+/// brackets side by side.
 /// </summary>
 public sealed partial class EngineAssetWriter
 {
@@ -27,11 +28,12 @@ public sealed partial class EngineAssetWriter
     /// <summary>
     /// Writes the options page's pieces and gives the data that names them: from the area's <paramref name="backdrop"/>,
     /// the equipment page's <paramref name="equipmentBase"/>, a label <paramref name="lit"/> and <paramref name="dim"/>,
-    /// the reserves' <paramref name="mode"/> line, and the equipment page's <paramref name="selector"/> and reserve
-    /// <paramref name="bar"/>, which it names as they are.
+    /// the reserves' <paramref name="mode"/> line, and the equipment page's <paramref name="selector"/>, which it names as
+    /// it is; with the colour of the reserves' mode's letters, which the page's words and a slider's line are drawn in,
+    /// and the lit label's field's, which the lines that join a row to those under it are.
     /// </summary>
     /// <exception cref="InvalidDataException">A picture is not laid out as the cartridge's is.</exception>
-    private JsonObject OptionsPagePieces(string backdrop, string equipmentBase, string lit, string dim, string mode, string selector, JsonObject bar)
+    private JsonObject OptionsPagePieces(string backdrop, string equipmentBase, string lit, string dim, string mode, string selector)
     {
         const string folder = "pause";
         CutPicture frame = CutPicture.Read(_tree.Root, backdrop), box = CutPicture.Read(_tree.Root, equipmentBase);
@@ -64,16 +66,22 @@ public sealed partial class EngineAssetWriter
         // The bullet alone: the lit label's first cell with its field cleared.
         CutPicture bullet = litLabel.Cut(0, 0, Cell, Cell).Cleared(litField);
 
-        (CutPicture open, CutPicture close) = Brackets(modeLine, mode);
+        (CutPicture open, CutPicture close, RgbaPixel letters) = Brackets(modeLine, mode);
+
+        // A slider's knob: the open bracket and the close bracket side by side.
+        var knob = new CutPicture(open.Width + close.Width, Cell);
+        knob.Paste(open, 0, 0);
+        knob.Paste(close, open.Width, 0);
         return new JsonObject
         {
             ["frame"] = WriteCut(frameParts, $"{folder}/options_frame.png"),
             ["title"] = WriteCut(title, $"{folder}/options_title.png"),
+            ["letters"] = Hex(letters),
             ["box"] = WriteCut(boxParts, $"{folder}/options_box.png"),
             ["heading"] = WriteCut(heading.Widened(Cell), $"{folder}/options_heading.png"),
             ["label"] = new JsonObject
             {
-                ["lit"] = new JsonObject { ["picture"] = litPicture, ["letters"] = Hex(litLetters) },
+                ["lit"] = new JsonObject { ["picture"] = litPicture, ["letters"] = Hex(litLetters), ["field"] = Hex(litField) },
                 ["dim"] = new JsonObject { ["picture"] = dimPicture, ["letters"] = Hex(dimLetters) },
             },
             ["bullet"] = WriteCut(bullet, $"{folder}/options_bullet.png"),
@@ -82,8 +90,8 @@ public sealed partial class EngineAssetWriter
                 ["open"] = WriteCut(open, $"{folder}/options_bracket_open.png"),
                 ["close"] = WriteCut(close, $"{folder}/options_bracket_close.png"),
             },
+            ["knob"] = WriteCut(knob, $"{folder}/options_knob.png"),
             ["selector"] = selector,
-            ["bar"] = new JsonObject { ["full"] = bar["full"]!.DeepClone(), ["end_cap"] = bar["end_cap"]!.DeepClone(), ["fills"] = bar["fills"]!.DeepClone() },
         };
     }
 
@@ -110,9 +118,9 @@ public sealed partial class EngineAssetWriter
     /// <summary>
     /// The two brackets about the setting in the reserves' mode line <paramref name="line"/> (read from
     /// <paramref name="file"/>), MODE [ AUTO ]: the runs of columns holding a colour that is neither its field's nor its
-    /// letters', the colour most of what is not field is.
+    /// letters', the colour most of what is not field is; and that colour.
     /// </summary>
-    private static (CutPicture Open, CutPicture Close) Brackets(CutPicture line, string file)
+    private static (CutPicture Open, CutPicture Close, RgbaPixel Letters) Brackets(CutPicture line, string file)
     {
         RgbaPixel field = line.At(0, 0);
         RgbaPixel letters = line.Colours(0, 0, line.Width, line.Height, distinct: false).Where(colour => colour != field)
@@ -131,7 +139,7 @@ public sealed partial class EngineAssetWriter
 
         if (runs.Count != 2)
             throw new InvalidDataException($"The reserves' mode line {file} has {runs.Count} runs of bracket columns, where two were looked for.");
-        return (line.Cut(runs[0].Start, 0, runs[0].Width, line.Height), line.Cut(runs[1].Start, 0, runs[1].Width, line.Height));
+        return (line.Cut(runs[0].Start, 0, runs[0].Width, line.Height), line.Cut(runs[1].Start, 0, runs[1].Width, line.Height), letters);
     }
 
     private string WriteCut(CutPicture picture, string path)

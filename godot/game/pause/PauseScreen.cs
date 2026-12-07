@@ -31,9 +31,10 @@ namespace Game;
 /// of its "frame"; its three "buttons" ("map", "exit", "samus"), each "lit" or "dim"; the "options_field", the lit
 /// buttons' field with no letters, the options page's name is lettered in (#4552); the "options_page", the pieces
 /// the options page is drawn with as a page of this screen (<see cref="Menus.IPageRing.OptionsPictures"/>, #4692): the
-/// "frame" and the "title" gap of its name, the equipment page's "box" and the field of its "heading", the "label"
-/// "lit" and "dim" (each a "picture" of the bullet's cell and a cell of the field, and the colour of its "letters"),
-/// the "bullet" alone, the "brackets" ("open", "close"), the "selector", and the reserves' "bar"; its "fade" (how
+/// "frame" and the "title" gap of its name, the colour of its "letters", the equipment page's "box" and the field of
+/// its "heading", the "label" "lit" and "dim" (each a "picture" of the bullet's cell and a cell of the field, and the
+/// colour of its "letters"; the lit one's "field" too), the "bullet" alone, the "brackets" ("open", "close"), a
+/// slider's "knob", and the "selector"; its "fade" (how
 /// many "levels" of darkness there are, the updates it waits before each step of a fade ("wait"), and before each step of the
 /// fade out of a page ("page_out_wait")); "held_repeat_delay", the updates the buttons held must stay the same
 /// before one of them turns the page or leaves, on the update after; its "map", a plane behind the

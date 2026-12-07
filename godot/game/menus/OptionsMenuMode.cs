@@ -210,11 +210,12 @@ public partial class OptionsMenuMode : GameMode
             new("GRAPHICS",
             [
                 Flag("ENABLE LIGHTS", PlayerSettings.Lights),
+                // The darkness and the effects in depth are the lighting's sub-items: with it off they are held, at none
+                // and off, the effects being lit by the lighting (#4517).
                 new("DARKNESS", () => LightsOff() ? "0" : $"{PlayerSettings.Darkness.In(settings)}",
                     by => PlayerSettings.Darkness.Set(_writes, PlayerSettings.Darkness.In(settings) + by * PlayerSettings.Darkness.Step), LightsOff,
-                    Level: () => LightsOff() ? 0 : PlayerSettings.Darkness.Share(settings)),
-                // The effects in depth are lit by the lighting: with it off they are off too, held so (#4517).
-                Toggle("3D EFFECTS", () => !LightsOff() && PlayerSettings.Effects3D.In(settings), on => PlayerSettings.Effects3D.Set(_writes, on)) with { Locked = LightsOff, Blasts = true },
+                    Sub: true, Level: () => LightsOff() ? 0 : PlayerSettings.Darkness.Share(settings)),
+                Toggle("3D EFFECTS", () => !LightsOff() && PlayerSettings.Effects3D.In(settings), on => PlayerSettings.Effects3D.Set(_writes, on)) with { Locked = LightsOff, Blasts = true, Sub = true },
                 new("FILTER", () => PlayerSettings.Filter.In(settings) is null ? "OFF" : "ON", Opens: "FILTER"),
                 .. WindowRows(),
             ], Previews: true),
@@ -243,8 +244,9 @@ public partial class OptionsMenuMode : GameMode
             ], Values: WideValueX),
             new("AUDIO",
             [
-                Level("MUSIC", PlayerSettings.MusicVolume),
-                Level("SOUND EFFECTS", PlayerSettings.SoundVolume),
+                // The music (BGM) and the sound effects (SFX), named short to leave a slider room (#4692).
+                Level("BGM", PlayerSettings.MusicVolume),
+                Level("SFX", PlayerSettings.SoundVolume),
             ]),
             new("LANGUAGE",
             [
