@@ -38,7 +38,7 @@ namespace Game.Enemies;
 /// not show (<see cref="Engine.Ui.ColourChange"/>); and "colours", her colours as her fight changes them
 /// (<see cref="MotherBrainColours"/>). All her places are in the room's own pixels.</para>
 /// </remarks>
-public partial class MotherBrain : Enemy, IClosingStep
+public partial class MotherBrain : Enemy, IClosingStep, Engine.Actors.Components.IDarkened
 {
     /// <summary>A plasma beam stops on it, as the cartridge's does: it is one of the few a beam does not pass through.</summary>
     public override bool Stops(Hit hit, Collider part) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));

@@ -223,6 +223,8 @@ public partial class FxShots : Node
         ("t4651_colosseum_nolights_at30", "res://game/rooms/maridia/colosseum.tscn", "-", 400, 300, Facing.Right, false, 31),
         ("t4651_colosseum_nolights_mid_at30", "res://game/rooms/maridia/colosseum.tscn", "-", 900, 300, Facing.Right, false, 31),
         ("t4662_flyway_givehyper_no3d_holdfire40from10_at30.32.34.36.38.40", "res://game/rooms/crateria/flyway.tscn", "ToParlor", -1, -1, Facing.Right, false, 41),
+        ("t4711v_mblate_from2080", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 2701),
+        ("t4711_mblate_every30", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 2401),
         ("t4660_mblate_hold100_equip_tapfire_shootfrom1300to2100_nolights_at1600.1800.2000", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 2101),
         ("t4660_mblate_hold130_equip_tapfire_shootfrom1300to2100_nolights_at1600.1800.2000", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 2101),
         ("t4660_mblate_shootfrom1500to4000_nolights_at1800.1900.2000.2900.3000.3100.3300", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 4001),

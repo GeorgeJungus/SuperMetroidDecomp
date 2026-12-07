@@ -18,8 +18,9 @@ namespace Game.Enemies;
 /// <remarks>
 /// Her brain plays "charging_rainbow_beam", "firing_rainbow_beam", "two_onion_rings_phase2", "dying_drool",
 /// "stretching_phase3", "attacking_baby_metroid" and "four_onion_rings_phase3" here, with the cues
-/// "aim_rings_at_baby", "count_baby_attack", "reset_baby_attacks" and "baby_attack_sound". Her "Beam" is a polygon
-/// drawn as the beam. Her data gives "rainbow_explosions", the places from Samus of the blasts of the beam.
+/// "aim_rings_at_baby", "count_baby_attack", "reset_baby_attacks" and "baby_attack_sound". Her "Beam"
+/// (<see cref="MotherBrainBeam"/>) draws the beam. Her data gives "rainbow_explosions", the places from Samus of the
+/// blasts of the beam. Her glows shine only while her colours go round the rainbow as she fires it (#4711).
 /// </remarks>
 public partial class MotherBrain
 {
@@ -580,20 +581,30 @@ public partial class MotherBrain
     /// <summary>Shows the beam as a wedge from her mouth, as wide as it has grown.</summary>
     private void ShowBeam()
     {
-        if (GetNodeOrNull<Polygon2D>("Beam") is not { } beam)
+        if (GetNodeOrNull<MotherBrainBeam>("Beam") is not { } beam)
             return;
-        beam.Visible = BeamIsFiring;
-        if (!beam.Visible)
+        if (!BeamIsFiring)
+        {
+            beam.Stop();
             return;
+        }
+
         PixelOffset mouth = HeadPosition + PixelOffset.FromWhole(14, 5) - Position;
         int half = _beamWidth / 2 / 2;
         // Each edge leaves the mouth the way the cartridge's fine sine points it, 512 pixels out.
         const float reach = 512f / 32767f;
         Vector2 Edge(int angle) => new Vector2(mouth.X.Whole, mouth.Y.Whole)
             + new Vector2(CartridgeAngles.FineSignedSine(angle), CartridgeAngles.FineSignedSine(angle + Turns.PerTurn / 4)) * reach;
-        beam.Polygon = [new Vector2(mouth.X.Whole, mouth.Y.Whole), Edge(_beamAngle - half), Edge(_beamAngle + half)];
-        beam.Color = Color.FromHsv(_rainbowColour % 12 / 12f, 0.5f, 1f);
+        // Every colour of the rainbow in turn, each pure: paler, the owner found them "too flat" (2026-12-07, #4711).
+        beam.Show(new Vector2(mouth.X.Whole, mouth.Y.Whole), Edge(_beamAngle - half), Edge(_beamAngle + half),
+            Color.FromHsv(_rainbowColour % 12 / 12f, 1f, 1f), Room.Session.Light);
     }
+
+    /// <summary>
+    /// Whether her glows give off nothing now: they shine only while her colours go round the rainbow as she fires her
+    /// beam, her body flashing every colour in turn with it (#4711).
+    /// </summary>
+    public bool IsDark => !_rainbowColours;
 
     /// <summary>Her colours: every colour in turn while her beam fires, and by her health once she has come back.</summary>
     private void StepLateColours()
