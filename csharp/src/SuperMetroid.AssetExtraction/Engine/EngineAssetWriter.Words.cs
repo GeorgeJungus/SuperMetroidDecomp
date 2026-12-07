@@ -14,15 +14,22 @@ public sealed partial class EngineAssetWriter
     /// <summary>The words given so far, by name.</summary>
     private readonly SortedDictionary<string, string> _words = new(StringComparer.Ordinal);
 
+    /// <summary>Taken around each change of <see cref="_words"/>, which parts written at once give.</summary>
+    private readonly Lock _wordsGate = new();
+
     /// <summary>Gives the words the Godot game asks for by <paramref name="name"/>, and gives the name back.</summary>
     /// <exception cref="InvalidOperationException">Other words were already given under the name.</exception>
     private string Words(string name, string words)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(words);
-        if (_words.TryGetValue(name, out string? given) && given != words)
-            throw new InvalidOperationException($"The words named {name} are given twice, as \"{given}\" and as \"{words}\".");
-        _words[name] = words;
+        lock (_wordsGate)
+        {
+            if (_words.TryGetValue(name, out string? given) && given != words)
+                throw new InvalidOperationException($"The words named {name} are given twice, as \"{given}\" and as \"{words}\".");
+            _words[name] = words;
+        }
+
         return name;
     }
 

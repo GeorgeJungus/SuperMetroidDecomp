@@ -16,8 +16,18 @@ public sealed partial class EngineAssetWriter
     private readonly GameInstallation _installation;
     private EngineRoomObjects? _roomObjects;
 
+    /// <summary>
+    /// Whether what runs is a part written alongside the rooms (<see cref="AlongsideParts"/>), on that part's thread or
+    /// one it started: such a part reads neither the rooms' layouts nor their objects, which the rooms' parts are
+    /// changing meanwhile.
+    /// </summary>
+    private readonly AsyncLocal<bool> _alongsideTheRooms = new();
+
     /// <summary>The pictures of the things drawn with a room's own blocks; there once the layouts have said which sets of graphics there are.</summary>
-    private EngineRoomObjects RoomObjects => _roomObjects ?? throw new InvalidOperationException("The room objects' pictures are asked for before the layouts are written.");
+    /// <exception cref="InvalidOperationException">A part written alongside the rooms asks for them, or they are asked for before the layouts are written.</exception>
+    private EngineRoomObjects RoomObjects => _alongsideTheRooms.Value
+        ? throw new InvalidOperationException("A part written alongside the rooms asks for the room objects' pictures: it belongs with the rooms (RoomParts).")
+        : _roomObjects ?? throw new InvalidOperationException("The room objects' pictures are asked for before the layouts are written.");
 
     private EngineAssetWriter(GameInstallation installation, EngineAssetTree tree, Task audio)
     {
@@ -28,21 +38,18 @@ public sealed partial class EngineAssetWriter
     }
 
     /// <summary>
-    /// The parts the assets are written in, in the order they are written, each with what a watcher is told is being
-    /// written.
+    /// The parts that make the rooms, in the order they are written, each with what a watcher is told is being written:
+    /// the layouts, what is drawn with the rooms' own blocks, and everything that gives the layouts their patches, whose
+    /// order is the order of the patches. Written alongside <see cref="AlongsideParts"/>.
     /// </summary>
-    private static readonly (string Writing, Action<EngineAssetWriter> Write)[] Parts =
+    private static readonly (string Writing, Action<EngineAssetWriter> Write)[] RoomParts =
     [
-        ("what the rooms share", writer => writer.WriteShared()),
         ("the rooms' tiles", writer => writer.BuildLayouts()),
         ("the rooms' filled spaces", writer => writer.WriteFills()),
-        ("the enemies", writer => writer.WriteEnemies()),
         ("the doors' caps", writer => writer.WriteDoorCaps()),
         ("the gates", writer => writer.WriteGates()),
         ("the stations", writer => writer.WriteStations()),
         ("the items", writer => writer.WriteItems()),
-        ("the rooms' objects", writer => writer.WriteObjects()),
-        ("the animals", writer => writer.WriteAnimals()),
         ("the glass tube", writer => writer.WriteGlassTube()),
         ("Spore Spawn", writer => writer.WriteSporeSpawn()),
         ("Kraid", writer => writer.WriteKraid()),
@@ -50,17 +57,10 @@ public sealed partial class EngineAssetWriter
         ("Botwoon", writer => writer.WriteBotwoon()),
         ("the baby Metroid", writer => writer.WriteBabyMetroid()),
         ("Mother Brain", writer => writer.WriteMotherBrain()),
-        ("the Yard", writer => writer.WriteYard()),
-        ("the Magdollite", writer => writer.WriteMagdollite()),
-        ("Shaktool", writer => writer.WriteShaktool()),
-        ("the Nuclear Waffle", writer => writer.WriteNuclearWaffle()),
         ("the eye doors", writer => writer.WriteEyeDoorEye()),
         ("the Chozo statues", writer => writer.WriteChozoStatues()),
         ("the Torizos", writer => writer.WriteTorizos()),
-        ("Phantoon", writer => writer.WritePhantoon()),
         ("Draygon", writer => writer.WriteDraygon()),
-        ("Ridley", writer => writer.WriteRidley()),
-        ("Samus", writer => writer.WriteSamus()),
         ("the rooms' patches", writer => writer.WriteRoomPatches()),
         ("the backdrops", writer => writer.WriteBackdrops()),
         ("the doors' lit colours", writer => writer.WriteDoorLitColours()),
@@ -68,23 +68,52 @@ public sealed partial class EngineAssetWriter
         ("the liquids and overlays", writer => writer.WriteLiquidsAndOverlays()),
         ("Ceres's floors", writer => writer.WriteCeresFloors()),
         ("Ceres's debris", writer => writer.WriteCeresDebris()),
-        ("the escape shaft's wall's blast", writer => writer.WriteEscapeShaftWallBlast()),
         ("Ridley's wings at Ceres", writer => writer.WriteCeresGetawayWings()),
         ("the arrival at Ceres", writer => writer.WriteCeresArrival()),
         ("the Samus eaters", writer => writer.WriteSamusEaters()),
+        ("the status bar", writer => writer.WriteHud()),
+        ("the menus", writer => writer.WriteMenus()),
+        ("the rooms' scrolling", writer => writer.WriteScrollLayouts()),
+    ];
+
+    /// <summary>
+    /// The parts written alongside the rooms (<see cref="RoomParts"/>), in the order they are written: none reads the
+    /// rooms' layouts or their objects, which those parts are making meanwhile, and one that tries fails
+    /// (<see cref="_alongsideTheRooms"/>).
+    /// </summary>
+    private static readonly (string Writing, Action<EngineAssetWriter> Write)[] AlongsideParts =
+    [
+        ("what the rooms share", writer => writer.WriteShared()),
+        ("the enemies", writer => writer.WriteEnemies()),
+        ("the rooms' objects", writer => writer.WriteObjects()),
+        ("the animals", writer => writer.WriteAnimals()),
+        ("the Yard", writer => writer.WriteYard()),
+        ("the Magdollite", writer => writer.WriteMagdollite()),
+        ("Shaktool", writer => writer.WriteShaktool()),
+        ("the Nuclear Waffle", writer => writer.WriteNuclearWaffle()),
+        ("Phantoon", writer => writer.WritePhantoon()),
+        ("Ridley", writer => writer.WriteRidley()),
+        ("Samus", writer => writer.WriteSamus()),
+        ("the escape shaft's wall's blast", writer => writer.WriteEscapeShaftWallBlast()),
         ("the opening", writer => writer.WriteIntro()),
         ("Ceres's destruction", writer => writer.WriteCeresDestruction()),
         ("the ending", writer => writer.WriteEnding()),
-        ("the status bar", writer => writer.WriteHud()),
-        ("the menus", writer => writer.WriteMenus()),
         ("the pause screen", writer => writer.WritePause()),
         ("the choice of saved game", writer => writer.WriteFileSelect()),
         ("the options", writer => writer.WriteOptions()),
+        ("the save map", writer => writer.WriteSaveMap()),
+        ("the music sets", writer => writer.WriteMusicSets()),
+    ];
+
+    /// <summary>
+    /// The parts written once the rooms and what is written alongside them are done, in the order they are written:
+    /// those that read what the others gave.
+    /// </summary>
+    private static readonly (string Writing, Action<EngineAssetWriter> Write)[] FinishingParts =
+    [
         // The sounds and the music, begun with the writing (Write): this part waits for them.
         ("the sounds and the music", writer => writer._audio.GetAwaiter().GetResult()),
-        ("the save map", writer => writer.WriteSaveMap()),
-        ("the rooms' scrolling", writer => writer.WriteScrollLayouts()),
-        ("the music sets", writer => writer.WriteMusicSets()),
+        // The words once everything that shows words has given them.
         ("the words", writer => writer.WriteWords()),
         // The looks of the rooms' enemies after everything that writes an enemy.
         ("the looks of the rooms' enemies", writer => writer.WriteRoomLooks()),
@@ -108,6 +137,23 @@ public sealed partial class EngineAssetWriter
         ("the pictures' twins", writer => writer.WritePictureTwins()),
     ];
 
+    /// <summary>Writes <paramref name="parts"/> in order, telling <paramref name="progress"/> of each as it begins.</summary>
+    private static void WriteParts(EngineAssetWriter writer, (string Writing, Action<EngineAssetWriter> Write)[] parts, IProgress<string>? progress)
+    {
+        foreach ((string writing, Action<EngineAssetWriter> write) in parts)
+        {
+            progress?.Report($"Writing {writing}…");
+            write(writer);
+        }
+    }
+
+    /// <summary>Writes <see cref="AlongsideParts"/>, as parts that never read the rooms.</summary>
+    private void WriteAlongsideTheRooms(IProgress<string>? progress)
+    {
+        _alongsideTheRooms.Value = true;
+        WriteParts(this, AlongsideParts, progress);
+    }
+
     /// <summary>
     /// The threads the sounds and the music have while the installation is made: a quarter of the processors, half the
     /// cores' second threads, as many as the longest songs, whose render and encoding take longer than the rest of the
@@ -116,7 +162,7 @@ public sealed partial class EngineAssetWriter
     private static int AudioThreadsWhileInstalling => Math.Max(1, Environment.ProcessorCount / 4);
 
     /// <summary>How many parts the assets are written in: how many times <see cref="Write"/> tells its progress.</summary>
-    public static int PartCount => Parts.Length;
+    public static int PartCount => RoomParts.Length + AlongsideParts.Length + FinishingParts.Length;
 
     /// <summary>
     /// Writes the assets of the installation at <paramref name="installationRoot"/> into the directory
@@ -165,11 +211,24 @@ public sealed partial class EngineAssetWriter
             GameInstallation installation = install();
             idle.Widen();
             var writer = new EngineAssetWriter(installation, tree, audio);
-            foreach ((string writing, Action<EngineAssetWriter> write) in Parts)
+
+            // The rooms, and what never reads them, are written at once, each in its own order, on threads of their
+            // own; what reads what both gave is written once both are done, and not at all if either failed.
+            Task rooms = Task.Factory.StartNew(
+                () => WriteParts(writer, RoomParts, progress), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Task alongside = Task.Factory.StartNew(
+                () => writer.WriteAlongsideTheRooms(progress), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            try
             {
-                progress?.Report($"Writing {writing}…");
-                write(writer);
+                Task.WaitAll(rooms, alongside);
             }
+            catch (AggregateException lanes)
+            {
+                failures.AddRange(lanes.InnerExceptions);
+            }
+
+            if (failures.Count == 0)
+                WriteParts(writer, FinishingParts, progress);
         }
         catch (Exception exception)
         {
@@ -288,11 +347,14 @@ public sealed partial class EngineAssetWriter
                 throw new InvalidDataException($"The look {look.Word} of {enemy} ({look.Sheet}) differs from its look {looks[0].Word} ({looks[0].Sheet}) in more than its colours.");
             foreach (string population in look.Populations)
             {
-                if (!_roomLooks.TryGetValue(population, out SortedDictionary<string, string>? drawnThere))
-                    _roomLooks[population] = drawnThere = new SortedDictionary<string, string>(StringComparer.Ordinal);
-                if (drawnThere.TryGetValue(enemy, out string? had) && had != look.Word)
-                    throw new InvalidDataException($"The rooms of {population} draw {enemy} in the looks {had} and {look.Word}.");
-                drawnThere[enemy] = look.Word;
+                lock (_roomLooksGate)
+                {
+                    if (!_roomLooks.TryGetValue(population, out SortedDictionary<string, string>? drawnThere))
+                        _roomLooks[population] = drawnThere = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                    if (drawnThere.TryGetValue(enemy, out string? had) && had != look.Word)
+                        throw new InvalidDataException($"The rooms of {population} draw {enemy} in the looks {had} and {look.Word}.");
+                    drawnThere[enemy] = look.Word;
+                }
             }
         }
     }
@@ -316,6 +378,9 @@ public sealed partial class EngineAssetWriter
 
     /// <summary>For each room's enemy population, the word of the look each enemy drawn in a look of the room's own is drawn in there.</summary>
     private readonly SortedDictionary<string, SortedDictionary<string, string>> _roomLooks = new(StringComparer.Ordinal);
+
+    /// <summary>Taken around each change of <see cref="_roomLooks"/>: enemies are written in the rooms' parts and alongside them at once.</summary>
+    private readonly Lock _roomLooksGate = new();
 
     /// <summary>
     /// Writes, for the room generator, which look each room's enemy population draws each enemy in that is drawn in a

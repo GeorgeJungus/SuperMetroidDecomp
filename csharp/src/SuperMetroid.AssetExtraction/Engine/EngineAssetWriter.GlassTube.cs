@@ -21,7 +21,10 @@ public sealed partial class EngineAssetWriter
     private EngineLayouts? _layouts;
 
     /// <summary>The room layouts, to be given patches; there once they have been built.</summary>
-    private EngineLayouts Layouts => _layouts ?? throw new InvalidOperationException("The layouts are given a patch before they are built.");
+    /// <exception cref="InvalidOperationException">A part written alongside the rooms asks for them, or they are asked for before they are built.</exception>
+    private EngineLayouts Layouts => _alongsideTheRooms.Value
+        ? throw new InvalidOperationException("A part written alongside the rooms asks for their layouts: it belongs with the rooms (RoomParts).")
+        : _layouts ?? throw new InvalidOperationException("The layouts are given a patch before they are built.");
 
     /// <summary>Every placement of one kind of the old game's room objects, with the room and the state of it the placement is in.</summary>
     private static IEnumerable<(RoomDefinition Room, RoomStateSettings State, RoomObjectPlacement Placement)> Placed<TSetup>()

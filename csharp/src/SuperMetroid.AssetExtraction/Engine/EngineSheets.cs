@@ -18,7 +18,8 @@ internal sealed partial class EngineSheets
 {
     private readonly InstalledPictureStore _store;
     private readonly Dictionary<(string Family, string Sheet), InstalledSheetDocument> _documents = [];
-    private readonly Dictionary<(string Family, string Sheets, string Folder), EngineSheetPictures> _cut = [];
+    /// <summary>The pictures of each set of sheets cut together under a folder (<see cref="Cut"/>), cut once by whichever thread first asks.</summary>
+    private readonly ConcurrentDictionary<(string Family, string Sheets, string Folder), Lazy<EngineSheetPictures>> _cut = new();
 
     /// <summary>The sheets of the installation whose content is in <paramref name="content"/>.</summary>
     internal EngineSheets(string content)
@@ -349,11 +350,8 @@ internal sealed partial class EngineSheets
     internal EngineSheetPictures Cut(EngineAssetTree tree, string family, string folder, params ReadOnlySpan<string> sheets)
     {
         string together = string.Join('+', sheets);
-        if (_cut.TryGetValue((family, together, folder), out EngineSheetPictures? done))
-            return done;
-        EngineSheetPictures pictures = LaidOut(tree, family, folder, sheets);
-        _cut[(family, together, folder)] = pictures;
-        return pictures;
+        string[] named = sheets.ToArray();
+        return _cut.GetOrAdd((family, together, folder), _ => new Lazy<EngineSheetPictures>(() => LaidOut(tree, family, folder, named))).Value;
     }
 
     /// <summary>

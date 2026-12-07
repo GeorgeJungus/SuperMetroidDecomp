@@ -50,14 +50,16 @@ internal sealed partial class RateVoiceRender : IDspVoiceTap
     {
         // The frames at the rate whose moment falls within this cycle, each read where the voices are by then.
         double framesPerOutput = (double)ManagedSnesDsp.NativeStereoFramesPerVideoFrame / rate.FramesPerUpdate;
-        while (rate.NativeAt(frame) < cycle + 1)
+        double moment;
+        while ((moment = rate.NativeAt(frame)) < cycle + 1)
         {
-            double within = rate.NativeAt(frame) - cycle;
+            double within = moment - cycle;
             double left = 0, right = 0;
             if (!mute)
             {
-                foreach (VoiceReading reading in voices)
+                for (int voice = 0; voice < voices.Length; voice++)
                 {
+                    ref readonly VoiceReading reading = ref voices[voice];
                     if (reading.Gain == 0)
                         continue;
                     double value = BandLimitedRead.At(reading.Played, reading.Position + reading.Step * within, reading.Step * framesPerOutput)

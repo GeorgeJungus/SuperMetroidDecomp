@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>Frames of a sampled signal by index, silent or wrapped outside its stored frames as the source defines.</summary>
@@ -26,6 +29,14 @@ internal static partial class BandLimitedRead
     private static readonly float[] Kernel = BuildKernel();
 
     /// <summary>
+    /// The least position from which a read without a low-pass finds each frame's kernel entry from the position's
+    /// fraction alone. From 16 on a double's step is at least 2^-48, so the position less any whole frame within the
+    /// kernel's reach, under 9 frames away, is held exactly: each distance is the fraction, or its complement, plus a
+    /// whole number of frames, and the entry it gives is the fraction's entry offset by whole frames of the table.
+    /// </summary>
+    private const double FractionReadFrom = 16;
+
+    /// <summary>
     /// The source at <paramref name="position"/>, read by an output that steps <paramref name="framesPerOutput"/> source
     /// frames per frame.
     /// </summary>
@@ -39,6 +50,8 @@ internal static partial class BandLimitedRead
             int nearest = centre - KernelHalfWidth + 1;
             Span<double> near = Window(2 * KernelHalfWidth);
             source.Read(nearest, near);
+            if (position >= FractionReadFrom)
+                return FromFraction(near, position - centre);
             for (int at = 0; at < near.Length; at++)
             {
                 double distance = Math.Abs(position - (nearest + at));
@@ -63,6 +76,28 @@ internal static partial class BandLimitedRead
             sum += frames[at] * Kernel[(int)(distance * KernelResolution)];
         }
         return sum * cutoff;
+    }
+
+    /// <summary>
+    /// The read without a low-pass of <paramref name="near"/>, the frames from the kernel's reach before the position
+    /// on, at <paramref name="fraction"/> of a frame past the frame it lies in (<see cref="FractionReadFrom"/>): the same
+    /// products, summed in the same order, as measuring each frame's distance gives. The frames before it and the one
+    /// it lies in are the fraction and whole frames more away, those after it whole frames less the fraction; the
+    /// farthest after is a whole reach away, and left out, only where the fraction is none.
+    /// </summary>
+    private static double FromFraction(Span<double> near, double fraction)
+    {
+        double scaled = fraction * KernelResolution;
+        int below = (int)scaled, above = scaled > below ? below + 1 : below;
+        ref float kernel = ref MemoryMarshal.GetArrayDataReference(Kernel);
+        ref double frames = ref MemoryMarshal.GetReference(near);
+        double sum = 0;
+        for (int at = 0; at < KernelHalfWidth; at++)
+            sum += Unsafe.Add(ref frames, at) * Unsafe.Add(ref kernel, below + (KernelHalfWidth - 1 - at) * KernelResolution);
+        int end = above == 0 ? 2 * KernelHalfWidth - 1 : 2 * KernelHalfWidth;
+        for (int at = KernelHalfWidth; at < end; at++)
+            sum += Unsafe.Add(ref frames, at) * Unsafe.Add(ref kernel, (at - KernelHalfWidth + 1) * KernelResolution - above);
+        return sum;
     }
 
     /// <summary>Each thread's room for the frames a read takes, kept from read to read: filled before it is read.</summary>
