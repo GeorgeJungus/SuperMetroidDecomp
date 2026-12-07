@@ -305,7 +305,7 @@ public partial class PowerBomb : Projectile, IHasValues, IOpeningStep, IClosingS
 
         // What is neither an enemy nor a door or gate is reached by the rectangle of the reach. What the enemies
         // have launched is passed by: the few of it that a blast catches ask it themselves (Catches).
-        foreach ((IHittable target, HitResult result) in room.DeliverHit(
+        foreach ((IHittable target, Collider _, HitResult result) in room.DeliverHit(
             hit, blast, from: Launcher, skipping: lately,
             landsOn: target => target is not (Enemy or Engine.World.Objects.Barrier or Projectile { Side: HitSide.Enemies })))
         {

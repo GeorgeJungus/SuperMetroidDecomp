@@ -41,8 +41,11 @@ namespace Game.Enemies;
 /// </remarks>
 public partial class Ridley : Enemy
 {
-    /// <summary>A plasma beam stops on it, as the cartridge's does: it is one of the few a beam does not pass through.</summary>
-    public override bool Stops(Hit hit) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
+    /// <summary>
+    /// A plasma beam stops on it in Norfair, as the cartridge's does there: it is one of the few a beam does not pass
+    /// through. Aboard Ceres the cartridge's own answer to its shots lets a plasma beam fly on.
+    /// </summary>
+    public override bool Stops(Hit hit, Collider part) => !OnCeres && hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
 
     /// <summary>Whether this is its fight aboard Ceres station, not the one in Norfair.</summary>
     [Export]

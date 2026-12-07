@@ -26,7 +26,7 @@ namespace Game.Enemies;
 public partial class BabyMetroid : Enemy
 {
     /// <summary>A plasma beam stops on it, as the cartridge's does: it is one of the few a beam does not pass through.</summary>
-    public override bool Stops(Hit hit) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
+    public override bool Stops(Hit hit, Collider part) => hit.Carries(new HitKind(Game.Data.HitKinds.Beam));
 
     /// <summary>The Sidehopper it feeds on.</summary>
     [Export]

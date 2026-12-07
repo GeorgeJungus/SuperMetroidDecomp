@@ -26,4 +26,11 @@ public enum HitResult
     /// projectile flies on, still its launcher's.
     /// </summary>
     TurnedBack,
+
+    /// <summary>
+    /// The target was struck and took no damage, and shows no dud: what delivered the hit goes on through it as
+    /// through a target it hurts, where it goes through those, and is otherwise gone with nothing of its own left
+    /// behind, as from a dud.
+    /// </summary>
+    Touched,
 }

@@ -122,8 +122,9 @@ public partial class Metroid : Enemy
     protected override Reaction ReactionTo(Hit hit, Collider part)
     {
         // Unfrozen, nothing hurts it but a power bomb's blast, which hurts it frozen or not; what a shot does to it
-        // then is its own affair.
-        Reaction reaction = base.ReactionTo(hit, part);
+        // then is its own affair. A hit that does it no harm, frozen or not, only strikes it, as the cartridge's own
+        // answer to a shot marks the shot without an impact: no dud is shown, and a plasma beam flies on.
+        Reaction reaction = base.ReactionTo(hit, part) with { Touches = true };
         return IsFrozen || IsPowerBomb(hit) ? reaction : reaction with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never };
     }
 

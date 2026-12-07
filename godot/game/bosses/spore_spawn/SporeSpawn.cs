@@ -280,7 +280,14 @@ public partial class SporeSpawn : Enemy
     protected override Reaction ReactionTo(Hit hit, Collider part)
     {
         Reaction reaction = base.ReactionTo(hit, part);
-        return part.Name == "Core" && _coreTakesShots ? reaction : reaction with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never };
+        if (part.Name != "Core" || !_coreTakesShots)
+            return reaction with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never };
+
+        // Its open core turns a beam that is not charged away unharmed, as the cartridge's core marks it without an
+        // impact: no dud is shown, and a plasma beam flies on.
+        return hit.Carries(new HitKind(HitKinds.Beam)) && !hit.Carries(new HitKind(HitKinds.Charged))
+            ? reaction with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never, Touches = true }
+            : reaction;
     }
 
     /// <inheritdoc/>

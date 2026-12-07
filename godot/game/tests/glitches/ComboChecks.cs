@@ -1051,7 +1051,7 @@ public sealed partial class ComboChecks
     private sealed partial class StoppingZoomer : Crawler
     {
         /// <inheritdoc/>
-        public override bool Stops(Hit hit) => hit.Carries(new HitKind(HitKinds.Beam));
+        public override bool Stops(Hit hit, Engine.Collision.Collider part) => hit.Carries(new HitKind(HitKinds.Beam));
 
         /// <summary>One made as the Zoomer's scene makes its own, its parts moved onto this kind.</summary>
         public static StoppingZoomer Make()

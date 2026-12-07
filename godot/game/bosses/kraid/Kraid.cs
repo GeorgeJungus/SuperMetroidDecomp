@@ -453,9 +453,10 @@ public partial class Kraid : Enemy
         // A power bomb is not met by its arm or its foot.
         if ((IsArmShield(part) || IsFootShield(part)) && hit.Carries(new HitKind(HitKinds.PowerBomb)))
             return HitResult.Ignored;
-        // Its foot stops every other shot, and the shot is gone with nothing left of it or of the foot.
+        // Its foot is only struck by every other shot, which is gone with nothing left of it or of the foot, as the
+        // cartridge marks it without an impact; a plasma beam flies on.
         if (IsFootShield(part))
-            return HitResult.Dud;
+            return HitResult.Touched;
         // A beam that is not charged goes through its open mouth as if the mouth were not there.
         if (part.Name == "Mouth" && !hit.Carries(new HitKind(HitKinds.Charged)) &&
             hit.CarriesAny([new HitKind(HitKinds.Beam), new HitKind(HitKinds.Ice), new HitKind(HitKinds.Wave), new HitKind(HitKinds.Spazer), new HitKind(HitKinds.Plasma)]))
@@ -468,6 +469,12 @@ public partial class Kraid : Enemy
         // A shot that does it no harm leaves only what it shows for that: nothing of the shot's own.
         return result == HitResult.Absorbed && _leftDud ? HitResult.Dud : result;
     }
+
+    /// <summary>
+    /// Whatever its mouth takes ends there, a charged plasma beam's shot too, as the cartridge's mouth spends every shot
+    /// that reaches it.
+    /// </summary>
+    public override bool Stops(Hit hit, Collider part) => part.Name == "Mouth";
 
     /// <summary>A hit in the mouth, harmful or not, sets its colours flashing and marks an opening yet to come.</summary>
     private void MarkMouthHit()
@@ -483,7 +490,11 @@ public partial class Kraid : Enemy
         // No hit leaves it unhittable: the cartridge gives its body such a time, but its body heeds Samus only once it
         // has sunk, so the time never runs, and neither its mouth nor its arm waits on it.
         Reaction reaction = base.ReactionTo(hit, part) with { UnhittableUpdates = 0 };
-        return part.Name == "Mouth" ? reaction : reaction with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never };
+        // Its arm is only struck by what does it no harm, as the cartridge marks a shot there without an impact: a
+        // plasma beam flies on.
+        return part.Name == "Mouth"
+            ? reaction
+            : reaction with { DamageTimes = 0, Status = "", StatusWhen = StatusWhen.Never, Touches = IsArmShield(part) };
     }
 
     /// <inheritdoc/>

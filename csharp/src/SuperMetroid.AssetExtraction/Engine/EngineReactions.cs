@@ -25,7 +25,7 @@ internal static partial class EngineReactions
     /// <param name="Unhittable">How many updates the enemy cannot be hit after taking the damage.</param>
     private readonly partial record struct Outcome(
         int Halves, int KillingHit = 0, bool Freezes = false, bool FreezesInsteadOfKilling = false, int Unhittable = 0, bool Passes = false,
-        bool Swallows = false);
+        bool Swallows = false, bool Touches = false);
 
     /// <summary>What a hit with no reaction does in the Godot game: its whole damage and nothing more.</summary>
     private static readonly Outcome Unanswered = new(2);
@@ -45,6 +45,12 @@ internal static partial class EngineReactions
     private static readonly Outcome Swallowed = new(0, Swallows: true);
 
     /// <summary>
+    /// What a shot that does no harm comes to on an enemy whose own reaction to a shot only marks it without an impact:
+    /// the enemy is struck, no dud is shown, and the shot is spent but for a plasma beam, which flies on.
+    /// </summary>
+    private static readonly Outcome Struck = new(0, Touches: true);
+
+    /// <summary>
     /// The damage the grapple beam's hit carries. The old grapple takes no health from anything it touches: it stops
     /// on an enemy, holds it, or destroys it outright. A reaction can only take a share or a multiple of a hit's damage,
     /// so the hit carries the least damage there is, and the enemies it destroys take it as many times over as they have
@@ -52,8 +58,11 @@ internal static partial class EngineReactions
     /// </summary>
     internal const int GrappleHitDamage = 1;
 
-    /// <summary>The reactions of the enemy the old game defines as <paramref name="definition"/>.</summary>
-    internal static JsonArray Of(RoomEnemyDefinition definition)
+    /// <summary>
+    /// The reactions of the enemy the old game defines as <paramref name="definition"/>; a shot that does it no harm
+    /// only strikes it where <paramref name="shotsOnlyStrike"/> says its own reaction marks such a shot without an impact.
+    /// </summary>
+    internal static JsonArray Of(RoomEnemyDefinition definition, bool shotsOnlyStrike = false)
     {
         EnemyVulnerabilities table = definition.Vulnerability;
         // An enemy whose shots are duds, are ignored or pass it by is harmed by none of them whatever its table says.
@@ -133,6 +142,8 @@ internal static partial class EngineReactions
             _ => Nothing,
         }));
 
+        if (shotsOnlyStrike)
+            hits = [.. hits.Select(hit => hit.Outcome == Nothing && IsShot(hit.Kinds) ? (hit.Kinds, Struck) : hit)];
         var reactions = hits.Select(hit => (Kinds: hit.Kinds.ToList(), hit.Outcome)).ToList();
         bool AnswersAll() => hits.All(hit => Answer(reactions, hit.Kinds) == hit.Outcome);
         if (!AnswersAll())
@@ -188,6 +199,8 @@ internal static partial class EngineReactions
                 reaction["passes"] = true;
             if (outcome.Swallows)
                 reaction["swallows"] = true;
+            if (outcome.Touches)
+                reaction["touches"] = true;
             written.Add(reaction);
         }
 
@@ -230,6 +243,9 @@ internal static partial class EngineReactions
             : new Outcome(halves, FreezesInsteadOfKilling: ice && !beam.PreventsLethalFreeze,
                 Unhittable: plasma ? EnemyCollisionDefinitions.PlasmaShotInvincibilityUpdates : 0);
     }
+
+    /// <summary>Whether a hit of <paramref name="kinds"/> is a shot: a beam's, a missile's, a super missile's or the Chainsaw's.</summary>
+    private static bool IsShot(string[] kinds) => kinds.Any(kind => kind is "beam" or "missile" or "super_missile" or "chainsaw");
 
     /// <summary>How many halves of a hit's damage a factor takes.</summary>
     private static int Halves(WeaponDamageFactor factor) => factor.DamageFrom(2);

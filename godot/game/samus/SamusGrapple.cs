@@ -500,7 +500,7 @@ public partial class SamusGrapple : Node2D
         // What stands as part of the room, an item's shell or a door's cap, is no part of this: it is met as the end
         // moves into it, below, as the blocks it is on the cartridge. Nor is anything the enemies have launched: the
         // cartridge's line is tried against the enemies and the blocks and nothing else.
-        var met = new List<(IHittable Target, HitResult Result)>(room.DeliverHit(
+        var met = new List<(IHittable Target, Collider Part, HitResult Result)>(room.DeliverHit(
             hit, around, from: samus,
             landsOn: target => target is not (Enemy or Projectile) && !Engine.World.Room.IsStandingThing(target)));
         if (reached?.OwnRect is { } size)
@@ -519,7 +519,7 @@ public partial class SamusGrapple : Node2D
             return;
         }
 
-        if (met.Any(struck => struck.Target is Enemy && struck.Result is HitResult.Absorbed or HitResult.Dud or HitResult.TurnedBack))
+        if (met.Any(struck => struck.Target is Enemy && struck.Result is HitResult.Absorbed or HitResult.Dud or HitResult.Touched or HitResult.TurnedBack))
         {
             StopShort(reached);
             GiveUp();

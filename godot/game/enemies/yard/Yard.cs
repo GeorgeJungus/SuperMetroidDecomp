@@ -199,13 +199,16 @@ public partial class Yard : Enemy
         _ => null,
     };
 
-    /// <summary>Whether a hit is a shot, which only knocks its shell into the air: bombs alone do it harm.</summary>
+    /// <summary>
+    /// Whether a hit is a shot, which only knocks its shell into the air, striking it without an impact as the cartridge
+    /// does, so that a plasma beam flies on: bombs alone do it harm.
+    /// </summary>
     private static bool KnocksShell(Hit hit) =>
         hit.CarriesAny([new HitKind(HitKinds.Beam), new HitKind(HitKinds.Missile), new HitKind(HitKinds.SuperMissile)]);
 
     /// <inheritdoc/>
     protected override Reaction ReactionTo(Hit hit, Collider part) =>
-        KnocksShell(hit) ? Reaction.FullDamage with { DamageTimes = 0 } : base.ReactionTo(hit, part);
+        KnocksShell(hit) ? Reaction.FullDamage with { DamageTimes = 0, Touches = true } : base.ReactionTo(hit, part);
 
     /// <inheritdoc/>
     protected override void OnAbsorbed(Hit hit, Collider part)

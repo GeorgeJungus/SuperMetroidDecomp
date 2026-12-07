@@ -719,7 +719,7 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     public virtual bool IsOfTheRoom => false;
 
     /// <inheritdoc/>
-    public virtual bool Stops(Hit hit) => false;
+    public virtual bool Stops(Hit hit, Collider part) => false;
 
     /// <summary>Makes the enemy flash for <paramref name="updates"/> updates, as a hit that hurt it does.</summary>
     protected void FlashFor(int updates) => _flash = Countdown.Of(updates);
@@ -797,6 +797,13 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
         {
             if (takesStatus)
                 return HitResult.Hurt;
+            // One its reaction says it is only struck by shows no dud.
+            if (reaction.Touches)
+            {
+                OnAbsorbed(hit, part);
+                return HitResult.Touched;
+            }
+
             HitResult answer = LeaveDud(hit);
             OnAbsorbed(hit, part);
             return answer;

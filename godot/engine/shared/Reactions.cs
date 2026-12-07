@@ -68,7 +68,8 @@ public sealed class Reactions
                 entry.Has("unhittable_updates") ? entry.Int("unhittable_updates") : 0,
                 entry.Has("status_unhittable_updates") ? entry.Int("status_unhittable_updates") : 0,
                 entry.Has("passes") && entry.Flag("passes"),
-                entry.Has("swallows") && entry.Flag("swallows")));
+                entry.Has("swallows") && entry.Flag("swallows"),
+                entry.Has("touches") && entry.Flag("touches")));
         }
 
         return new Reactions(reactions);

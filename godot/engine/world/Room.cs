@@ -1177,17 +1177,18 @@ public partial class Room : Node2D
     /// Lands a hit on everything that can be hit within <paramref name="area"/>: each owner of a hurtbox there that
     /// takes hits from the hit's side, once, in the order the hurtboxes were registered. Each decides what the hit
     /// does to it. An owner whose part takes no notice of the hit (<see cref="HitResult.Ignored"/>) is tried again by
-    /// its next part there: the hit has not landed on it yet.
+    /// its next part there: the hit has not landed on it yet. Each is given back with the part the hit landed on and
+    /// its answer.
     /// </summary>
     /// <param name="hit">The hit.</param>
     /// <param name="area">Where it lands, in room pixels.</param>
     /// <param name="from">Whatever delivers the hit, which it never lands on.</param>
     /// <param name="skipping">Targets the hit passes over, such as those a piercing shot has already hurt.</param>
     /// <param name="landsOn">Which targets the hit is tried against at all; every one, when null.</param>
-    public IReadOnlyList<(IHittable Target, HitResult Result)> DeliverHit(
+    public IReadOnlyList<(IHittable Target, Collider Part, HitResult Result)> DeliverHit(
         Hit hit, PixelRect area, ICollisionOwner? from = null, IReadOnlySet<IHittable>? skipping = null, Func<IHittable, bool>? landsOn = null)
     {
-        var results = new List<(IHittable, HitResult)>();
+        var results = new List<(IHittable, Collider, HitResult)>();
         var seen = new HashSet<ICollisionOwner>();
         foreach (Collider hurtbox in Collision.Overlapping(area, ColliderRole.Hurtbox, except: from))
         {
@@ -1203,7 +1204,7 @@ public partial class Room : Node2D
             HitResult result = target.TakeHit(hit, hurtbox);
             if (result != HitResult.Ignored)
                 seen.Add(owner);
-            results.Add((target, result));
+            results.Add((target, hurtbox, result));
         }
 
         return results;

@@ -158,12 +158,19 @@ public partial class DeadSidehopper : Enemy
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A hit that does it no harm only strikes it, as the cartridge's corpse marks every shot without an impact: no dud
+    /// is shown, and a plasma beam flies on.
+    /// </remarks>
+    protected override Reaction ReactionTo(Hit hit, Collider part) => base.ReactionTo(hit, part) with { Touches = true };
+
+    /// <inheritdoc/>
     public override HitResult TakeHit(Hit hit, Collider part)
     {
         if (_doing != Doing.Husk)
             return base.TakeHit(hit, part);
         Crumble();
-        return HitResult.Absorbed;
+        return HitResult.Touched;
     }
 
     /// <inheritdoc/>

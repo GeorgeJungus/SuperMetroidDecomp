@@ -225,6 +225,48 @@ public sealed class CombatChecks
         Expect.Equal(70, second.Health.Current);
     }
 
+    /// <summary>An enemy a bomb's hit only strikes, doing it no harm (<see cref="HitResult.Touched"/>).</summary>
+    private const string StruckEnemy = """
+        {
+          "health": 100, "contact_damage": 10,
+          "reactions": [ { "kinds": ["bomb"], "damage": "none", "touches": true } ]
+        }
+        """;
+
+    /// <summary>
+    /// A hit an enemy's reaction says only strikes it does it no harm and shows no dud: a shot that goes on through
+    /// what it hurts goes on through it to the next, and one that does not is gone on it (#4704).
+    /// </summary>
+    [Check]
+    public void AShotThatOnlyStrikesAnEnemyGoesOnThroughItAsThroughOneItHurts()
+    {
+        using var world = new StandInWorld(OpenRoom).StartAt(24, 80);
+        world.Assets.With("struck.json", StruckEnemy);
+        world.Assets.With("enemy.json", ToughEnemy);
+        var struck = world.Place(new StandInEnemy { Name = "Struck", DataFile = "struck.json" }, 120, 72);
+        var behind = world.Place(new StandInEnemy { Name = "Behind", DataFile = "enemy.json" }, 180, 72);
+        world.Setup();
+        Collider part = EntityNode.ColliderOf(struck, ColliderRole.Hurtbox) ?? throw new CheckFailedException("no hurtbox");
+        Expect.Equal(HitResult.Touched, struck.TakeHit(new Hit(30, HitSide.Player, new HitKind("bomb")), part));
+
+        var piercing = new ProjectileSettings { MeetingTarget = ProjectileSettings.Target.PassesThrough };
+        world.Room.Spawn(Projectile.Of(
+            new Hit(30, HitSide.Player, new HitKind("bomb")), PixelPosition.FromWhole(60, 72),
+            new PixelVelocity(Pixels.FromWhole(2), Pixels.Zero), piercing, world.Player));
+        world.Step(80);
+        Expect.Equal(100, struck.Health.Current);
+        Expect.Equal(70, behind.Health.Current);
+
+        var ending = Projectile.Of(
+            new Hit(30, HitSide.Player, new HitKind("bomb")), PixelPosition.FromWhole(60, 72),
+            new PixelVelocity(Pixels.FromWhole(2), Pixels.Zero), new ProjectileSettings(), world.Player);
+        world.Room.Spawn(ending);
+        world.Step(80);
+        Expect.True(ending.HasEnded, "a shot that does not go through what it hurts is gone on what it strikes");
+        Expect.Equal(100, struck.Health.Current);
+        Expect.Equal(70, behind.Health.Current);
+    }
+
     [Check]
     public void AShotMeetingAWallEndsOrPassesThroughAsItsSettingsSay()
     {

@@ -83,8 +83,9 @@ public partial class DeadTorizo : Enemy
     /// <inheritdoc/>
     public override HitResult TakeHit(Hit hit, Collider part)
     {
+        // Every hit only strikes it, as the cartridge's corpse marks a shot without an impact: a plasma beam flies on.
         Crumble();
-        return HitResult.Absorbed;
+        return HitResult.Touched;
     }
 
     /// <inheritdoc/>

@@ -406,9 +406,18 @@ charged.
     spent on it and gone (`Reaction.Swallows`, "swallows" in data; the answer is a dud that leaves nothing). The
     extractor writes it for the other shots of an enemy the cartridge's shots are ignored by: there a beam that is
     not plasma, a missile or a super missile is marked as collided and deleted, and the super missile shakes the room.
-- What is hit may say, for a hit, that what delivered it and would pass through stops on it (`IHittable.Stops`):
-  a shot that goes on through what it hurts ends there as a shot that does not. This game's Ridley, Mother Brain
-  and baby say so of a beam's hit, which is why a plasma beam does not pass them; a blast's hit still sweeps on.
+  - whether a hit that does the thing no harm only strikes it (`Reaction.Touches`, "touches" in data): it is done to
+    as by any hit that harms it not, but nothing shows a dud, and the answer is `HitResult.Touched`: what delivered
+    the hit goes on through it as through a thing it hurts, as a plasma beam's shot does, and anything else is gone
+    with nothing of its own left behind. That is the cartridge's shot marked without an impact by an enemy's own
+    reaction. The extractor writes it for the shootable shutter and the Kamer; this game's Metroid, Crocomire's own
+    parts, Kraid's arm and foot, Spore Spawn's open core turning away a beam not charged, the Torizos' guarded poses,
+    Yard's shell and the corpses of the Sidehopper and the Torizo answer so in their own code (#4704).
+- What is hit may say, for a hit landing on a part of it, that what delivered it and would pass through stops on it
+  (`IHittable.Stops`, given the part `Room.DeliverHit` says the hit landed on): a shot that goes on through what it
+  hurts ends there as a shot that does not. This game's Norfair Ridley, Mother Brain and baby say so of a beam's
+  hit, which is why a plasma beam does not pass them, and Kraid of whatever his mouth takes; a blast's hit still
+  sweeps on.
 - What is hit may say it is part of the room as its blocks are (`IHittable.IsOfTheRoom`): a shot whose hit lands
   on it is felt as terrain is, shaken and sounded (`terrain_sound`), not as a target. A door's cap, a gate and the
   glass tube say so; of the enemies, this game's eye door's eye does, as the cartridge's eye is its door's blocks,

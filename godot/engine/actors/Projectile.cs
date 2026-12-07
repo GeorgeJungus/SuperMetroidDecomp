@@ -473,8 +473,8 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
         /// <summary>It ends, leaving what it leaves.</summary>
         Ends,
 
-        /// <summary>Its target has shown a dud: it goes with nothing of its own left behind.</summary>
-        AsDud,
+        /// <summary>It goes with nothing of its own left behind: its target showed a dud, or was only struck.</summary>
+        LeavingNothing,
     }
 
     /// <summary>
@@ -499,7 +499,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
     {
         Spent how = _spent;
         _spent = Spent.No;
-        if (how == Spent.AsDud)
+        if (how == Spent.LeavingNothing)
         {
             OnEnded(room);
             Leave(room);
@@ -976,7 +976,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
         if (!MeetsStandingThingsAtEnd || !_settings.MeetsRoomThings || !HarmsNow || Side == HitSide.Enemies)
             return;
         _alreadyHurt.Add(this);
-        foreach ((IHittable target, HitResult result) in room.DeliverHit(
+        foreach ((IHittable target, Collider _, HitResult result) in room.DeliverHit(
             Hit with { At = Position }, squares, from: _launcher, skipping: _alreadyHurt, landsOn: StandsAsPartOfRoom).ToList())
         {
             OnMetTarget(room, target, result);
@@ -1098,7 +1098,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
             // next step, with nothing left behind. One that passes through what it meets is not even marked.
             _alreadyHurt.Add(this);
             bool landed = false;
-            foreach ((IHittable _, HitResult result) in Room.DeliverHit(
+            foreach ((IHittable _, Collider _, HitResult result) in Room.DeliverHit(
                          Hit with { At = Position }, enemyShot.Area, from: _launcher, skipping: _alreadyHurt,
                          landsOn: target => ReferenceEquals(target, enemyShot)).ToList())
             {
@@ -1108,7 +1108,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
             if (landed && MeetsTargetAs == ProjectileSettings.Target.Ends)
             {
                 _spentOnTheirShots |= _spent == Spent.No;
-                Spend(Spent.AsDud);
+                Spend(Spent.LeavingNothing);
             }
         }
     }
@@ -1178,7 +1178,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
         if (_settings.HitsEachUpdate)
             _alreadyHurt.Clear();
         _alreadyHurt.Add(this);
-        foreach ((IHittable target, HitResult result) in room.DeliverHit(Hit with { At = Position }, area, from: _launcher, skipping: _alreadyHurt, landsOn: landsOn).ToList())
+        foreach ((IHittable target, Collider part, HitResult result) in room.DeliverHit(Hit with { At = Position }, area, from: _launcher, skipping: _alreadyHurt, landsOn: landsOn).ToList())
         {
             answered = true;
             OnMetTarget(room, target, result);
@@ -1235,7 +1235,7 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
 
                     if (spends)
                     {
-                        Spend(Spent.AsDud);
+                        Spend(Spent.LeavingNothing);
                         return false;
                     }
 
@@ -1243,9 +1243,31 @@ public partial class Projectile : Node2D, IRoomEntity, IHittable, Ui.IRecoloured
                     OnEnded(room);
                     Leave(room);
                     return false;
+                case HitResult.Touched:
+                    // Struck without harm or a dud, its target is gone through as one it hurts would be, by one that
+                    // goes through those; any other is gone as from a dud, with nothing of its own left behind.
+                    if (stays)
+                        break;
+                    if (MeetsTargetAs is ProjectileSettings.Target.PassesThrough or ProjectileSettings.Target.PassesThroughAndRehits
+                        && !target.Stops(Hit, part))
+                    {
+                        if (MeetsTargetAs == ProjectileSettings.Target.PassesThrough)
+                            _alreadyHurt.Add(target);
+                        break;
+                    }
+
+                    if (spends)
+                    {
+                        Spend(Spent.LeavingNothing);
+                        return false;
+                    }
+
+                    OnEnded(room);
+                    Leave(room);
+                    return false;
                 case HitResult.Hurt:
                 case HitResult.Destroyed:
-                    if (!stays && (MeetsTargetAs == ProjectileSettings.Target.Ends || target.Stops(Hit)))
+                    if (!stays && (MeetsTargetAs == ProjectileSettings.Target.Ends || target.Stops(Hit, part)))
                     {
                         if (spends)
                         {

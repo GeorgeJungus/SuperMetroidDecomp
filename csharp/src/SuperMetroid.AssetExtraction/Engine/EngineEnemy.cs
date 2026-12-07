@@ -29,6 +29,13 @@ internal sealed partial class EngineEnemy
         EnemyDefinitionId.PhantoonBody, EnemyDefinitionId.DraygonBody,
     ];
 
+    /// <summary>
+    /// The enemies whose own reaction to a shot only marks it without an impact, doing them no harm: the shootable
+    /// shutter and the Kamer, which a shot sets off. A shot that does them no harm shows no dud, and a plasma beam
+    /// flies on.
+    /// </summary>
+    private static readonly HashSet<EnemyDefinitionId> ShotsOnlyStrike = [EnemyDefinitionId.ShutterShootable, EnemyDefinitionId.Kamer];
+
     private readonly JsonObject _timelines = [];
     private readonly JsonObject _colliders = [];
 
@@ -84,7 +91,7 @@ internal sealed partial class EngineEnemy
         // One whose every picture the cartridge draws in front of all the room's tiles is drawn there.
         if (pictures.Depth == SuperMetroid.Core.Assets.ActorDepth.InFront)
             Data["in_front_of_tiles"] = true;
-        Data["reactions"] = EngineReactions.Of(Definition);
+        Data["reactions"] = EngineReactions.Of(Definition, shotsOnlyStrike: ShotsOnlyStrike.Contains(id));
         if (EngineAssetWriter.Drops(Definition.Drops) is { } drops)
             Data["drops"] = drops;
         Data["death"] = EngineAssetWriter.Death(Definition.DeathExplosion);

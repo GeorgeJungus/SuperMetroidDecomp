@@ -375,12 +375,13 @@ public partial class Torizo : Enemy
     {
         bool bomb = hit.Carries(new HitKind(HitKinds.Bomb));
         bool shot = !bomb && IsProjectileHit(hit);
+        // A shot it does not take only strikes it, as the cartridge marks it without an impact: a plasma beam flies on.
         if (shot && !Golden && (_sitting || IsFlashing || _locked))
-            return HitResult.Absorbed;
+            return HitResult.Touched;
         if (shot && Golden)
         {
             if (IsFlashing || (_sitting && _locked))
-                return HitResult.Absorbed;
+                return HitResult.Touched;
             if (!_sitting && !_locked)
             {
                 if (_caught)
