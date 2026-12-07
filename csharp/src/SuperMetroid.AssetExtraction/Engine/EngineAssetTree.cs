@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -44,6 +45,12 @@ internal sealed partial class EngineAssetTree : IDisposable
 
     /// <summary>Each folder of the tree a file has been written in, made once.</summary>
     private readonly ConcurrentDictionary<string, Lazy<string>> _folders = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The bytes each picture was encoded as, by its size and the SHA-256 of its pixels: most pictures are written more
+    /// than once, at their twins' paths and again at their own, and the encoding depends on nothing else. Read only.
+    /// </summary>
+    private readonly ConcurrentDictionary<(int Width, int Height, string Pixels), byte[]> _encodedPictures = new();
 
     /// <summary>The first failure of a writing; null while none has failed.</summary>
     private Exception? _failure;
@@ -170,7 +177,17 @@ internal sealed partial class EngineAssetTree : IDisposable
         int count = pixels.Length;
         RgbaPixel[] copy = ArrayPool<RgbaPixel>.Shared.Rent(count);
         pixels.CopyTo(copy);
-        Write(path, () => RgbaPng.Encode(size, copy.AsSpan(0, count), Buffers), () => ArrayPool<RgbaPixel>.Shared.Return(copy));
+        Write(path, () => Encoded(size, copy.AsSpan(0, count)), () => ArrayPool<RgbaPixel>.Shared.Return(copy));
+    }
+
+    /// <summary>The picture of <paramref name="size"/> with <paramref name="pixels"/> encoded, once for all its writings.</summary>
+    private byte[] Encoded(Extent16<ImagePixels> size, ReadOnlySpan<RgbaPixel> pixels)
+    {
+        var picture = (size.X, size.Y, Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pixels))));
+        // Two threads may encode the same picture at once; both make the same bytes, and the first kept is used.
+        return _encodedPictures.TryGetValue(picture, out byte[]? encoded)
+            ? encoded
+            : _encodedPictures.GetOrAdd(picture, RgbaPng.Encode(size, pixels, Buffers));
     }
 
     /// <summary>

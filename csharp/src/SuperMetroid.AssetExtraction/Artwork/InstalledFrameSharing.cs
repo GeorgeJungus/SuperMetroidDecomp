@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Spatial;
@@ -24,21 +25,28 @@ internal static partial class InstalledFrameSharing
         Ensure.NotNull(pixels);
         Ensure.NotNull(blending);
         var held = new List<Rectangle>();
+        // The held rectangles by the hash of what they hold: no two held hold the same, so a rectangle is the same as
+        // at most one of them, and that one hashes alike.
+        var heldByContent = new Dictionary<int, List<Rectangle>>();
         var vacated = new List<Rectangle>();
         var shownAt = new Dictionary<Rectangle, Rectangle>();
         foreach (Rectangle rectangle in frames.Values.Where(frame => frame.Size.X > 0 && frame.Size.Y > 0)
             .Select(frame => new Rectangle(frame.Corner, frame.Size)).Distinct()
             .OrderBy(rectangle => rectangle.Corner.Y).ThenBy(rectangle => rectangle.Corner.X))
         {
-            int same = held.FindIndex(earlier => Same(earlier, rectangle, size, pixels, regions, blending));
+            int content = ContentHash(rectangle, size, pixels, regions, blending);
+            if (!heldByContent.TryGetValue(content, out List<Rectangle>? alike))
+                heldByContent[content] = alike = [];
+            int same = alike.FindIndex(earlier => Same(earlier, rectangle, size, pixels, regions, blending));
             if (same >= 0)
             {
-                shownAt.Add(rectangle, held[same]);
+                shownAt.Add(rectangle, alike[same]);
                 vacated.Add(rectangle);
             }
             else
             {
                 held.Add(rectangle);
+                alike.Add(rectangle);
             }
         }
         if (vacated.Count == 0)
@@ -59,20 +67,36 @@ internal static partial class InstalledFrameSharing
     {
         if (first.Size != second.Size)
             return false;
+        int width = first.Size.X;
         for (int y = 0; y < first.Size.Y; y++)
         {
             int left = (first.Corner.Y + y) * size.X + first.Corner.X;
             int right = (second.Corner.Y + y) * size.X + second.Corner.X;
-            for (int x = 0; x < first.Size.X; x++)
+            if (!MemoryMarshal.AsBytes(pixels.AsSpan(left, width)).SequenceEqual(MemoryMarshal.AsBytes(pixels.AsSpan(right, width)))
+                || !blending.AsSpan(left, width).SequenceEqual(blending.AsSpan(right, width))
+                || (regions is not null && !regions.AsSpan(left, width).SequenceEqual(regions.AsSpan(right, width))))
             {
-                if (pixels[left + x] != pixels[right + x] || blending[left + x] != blending[right + x]
-                    || (regions is not null && regions[left + x] != regions[right + x]))
-                {
-                    return false;
-                }
+                return false;
             }
         }
         return true;
+    }
+
+    /// <summary>A hash of the size of <paramref name="rectangle"/> and what it holds, alike wherever <see cref="Same"/> holds.</summary>
+    private static int ContentHash(Rectangle rectangle, Extent16<ImagePixels> size, RgbaPixel[] pixels, int[]? regions, bool[] blending)
+    {
+        var hash = new HashCode();
+        hash.Add(rectangle.Size);
+        int width = rectangle.Size.X;
+        for (int y = 0; y < rectangle.Size.Y; y++)
+        {
+            int start = (rectangle.Corner.Y + y) * size.X + rectangle.Corner.X;
+            hash.AddBytes(MemoryMarshal.AsBytes(pixels.AsSpan(start, width)));
+            hash.AddBytes(MemoryMarshal.AsBytes(blending.AsSpan(start, width)));
+            if (regions is not null)
+                hash.AddBytes(MemoryMarshal.AsBytes(regions.AsSpan(start, width)));
+        }
+        return hash.ToHashCode();
     }
 
     /// <summary>Clears the pixels of <paramref name="rectangle"/> that no rectangle of <paramref name="kept"/> covers.</summary>
