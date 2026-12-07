@@ -8,8 +8,8 @@ namespace Game.Tools;
 /// <summary>
 /// The showcase of the look's settings, as the recorder plays it: the game begins as it does when switched on for the
 /// first time, playing as the game does, not held to the cartridge's (TAS SYNC off), its title's opening plays to the title at rest, and a script then goes into the options and shows the
-/// graphics page's lighting: the 3D effects switched off and on again, the darkness taken down to none and back up to
-/// its usual; it leaves the options for the title, chooses to play, takes the first saved game, which is empty, shows
+/// graphics page's lighting: the 3D effects switched off and on again, the darkness taken down from where it starts to
+/// none, up to its most and back to where it started; it leaves the options for the title, chooses to play, takes the first saved game, which is empty, shows
 /// the difficulty HARD and takes NORMAL, and then presses A (jump and confirm) every half second through the new
 /// game's opening. Its last update to record is the first the game is played on, the new game begun.
 /// </summary>
@@ -56,7 +56,10 @@ public sealed class ShowcasePlay : UnattendedPlay
             static bool InSavedGames(GameSession session) => session.Mode is Menus.FileSelectMode;
             static bool InDifficulty(GameSession session) => session.Mode is Menus.DifficultyMode;
             const int Pause = 40, Enter = 60, Notch = 12, Look = 150, Read = 240;
-            const int Darkness = Settings.PlayerSettings.UsualDarkness / Settings.PlayerSettings.DarknessStep;
+            const int Started = Settings.PlayerSettings.DefaultDarkness / Settings.PlayerSettings.DarknessStep;
+            const int Most = Settings.PlayerSettings.FullLevel / Settings.PlayerSettings.DarknessStep;
+            static IEnumerable<Press> Notches(GameAction way, int count, int first) =>
+                Enumerable.Range(0, count).Select(at => new Press(way, at == 0 ? first : Notch, Any));
             var presses = new List<Press>
             {
                 // The title at rest: OPTIONS, taken.
@@ -69,11 +72,13 @@ public sealed class ShowcasePlay : UnattendedPlay
                 // The 3D effects off, a look at them, and on again.
                 new(GameAction.Left, Enter, Any),
                 new(GameAction.Right, Look, Any),
-                // The darkness down to none a notch at a time, a look at it, and back up to its usual.
+                // The darkness down from where it starts to none a notch at a time, a look at it, up to its most, a look,
+                // and back down to where it started.
                 new(GameAction.Up, Look, Any),
             };
-            presses.AddRange(Enumerable.Range(0, Darkness).Select(at => new Press(GameAction.Left, at == 0 ? Enter : Notch, Any)));
-            presses.AddRange(Enumerable.Range(0, Darkness).Select(at => new Press(GameAction.Right, at == 0 ? Look : Notch, Any)));
+            presses.AddRange(Notches(GameAction.Left, Started, Enter));
+            presses.AddRange(Notches(GameAction.Right, Most, Look));
+            presses.AddRange(Notches(GameAction.Left, Most - Started, Look));
             presses.AddRange(
             [
                 // Back to the list of pages, out of the options to the title, PLAY taken, and the first saved game.

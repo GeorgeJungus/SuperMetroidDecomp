@@ -16,8 +16,8 @@
 #   -Ending records the ending by itself, the game cleared in an hour with every item, in place of the attract
 #   sequence; ending.webm unless -Out is given.
 #   -Showcase records the showcase of the look's settings by itself, in place of the attract sequence: the title's
-#   opening, the options' graphics page with the 3D effects switched off and on and the darkness taken down to none
-#   and back, and a new game begun, to the first update it is played on; showcase.webm unless -Out is given.
+#   opening, the options' graphics page with the 3D effects switched off and on and the darkness taken from where it
+#   starts down to none, up to its most and back, and a new game begun, to the first update it is played on; showcase.webm unless -Out is given.
 #   -Lossless writes the recording as it was made, its video lossless and its sound in FLAC, in a Matroska file (-Out
 #   ending .mkv), in place of the encode for YouTube: to cut and join recordings before their one lossy encode.
 #   -NoLights draws the recording with the lights off (ENABLE LIGHTS), -No3D with the 3D effects off (3D EFFECTS).

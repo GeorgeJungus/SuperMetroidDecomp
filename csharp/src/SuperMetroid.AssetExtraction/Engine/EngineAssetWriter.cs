@@ -112,7 +112,8 @@ public sealed partial class EngineAssetWriter
 
     /// <summary>
     /// Writes the assets of the installation at <paramref name="installationRoot"/> into the directory
-    /// <paramref name="assets"/>, which is the Godot project's <c>assets</c> folder.
+    /// <paramref name="assets"/>, which is the Godot project's <c>assets</c> folder, with the empty <c>.gdignore</c> that
+    /// keeps the Godot editor from importing them.
     /// </summary>
     /// <param name="installationRoot">The installation the assets are written from.</param>
     /// <param name="assets">The folder they are written into.</param>
@@ -153,6 +154,9 @@ public sealed partial class EngineAssetWriter
 
         if (failed is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+
+        // Godot leaves a folder holding a .gdignore alone: the game reads its assets as files, never as imported resources.
+        File.WriteAllBytes(Path.Combine(assets, ".gdignore"), []);
     }
 
     /// <summary>The writing of the sounds and the music, begun with the writing; null before it is.</summary>

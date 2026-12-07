@@ -116,6 +116,7 @@ played, your platform, and how to make the problem happen.
 
 ## Development
 
+- [Setting up the Godot project](godot/README.md): from a fresh clone to the game running in the Godot editor.
 - Rebirth lives in [`godot/`](godot/). Start with [the v1.0.0 manifesto](docs/v1.0.0-manifesto.md),
   [the architecture guide](docs/godot-architecture.md) and [the type system](docs/godot-types.md).
 - The asset extractor, which makes the game's assets from the ROM, lives in [`csharp/`](csharp/).

@@ -67,15 +67,14 @@ try {
 
     New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
     # Made whole beside the assets and put in their place, so the folder holds what this extractor writes and nothing
-    # an earlier one wrote that this one does not. Godot is told to leave the folder alone (.gdignore): the game reads
-    # it as files, never as imported resources.
+    # an earlier one wrote that this one does not. The extractor writes the .gdignore that has Godot leave the folder
+    # alone: the game reads it as files, never as imported resources.
     $making = "$assets.making"
     if (Test-Path $making) { Remove-Item -Recurse -Force $making }
     Write-Output "Extracting from $installation into $making..."
     & $runner assets engine-assets $installation $making 2>&1 | Tee-Object -FilePath $log
     if ($LASTEXITCODE -ne 0) { throw "The extractor failed (exit $LASTEXITCODE). Its output is above and in $log." }
     Write-Output "Putting the assets in place at $assets..."
-    New-Item -ItemType File -Path (Join-Path $making '.gdignore') | Out-Null
     if (Test-Path $assets) { Remove-Item -Recurse -Force $assets }
     Move-Item $making $assets
 
