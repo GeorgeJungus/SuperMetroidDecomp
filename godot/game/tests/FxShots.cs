@@ -178,6 +178,7 @@ public partial class FxShots : Node
 
     private static readonly (string Name, string Scene, string Entry, int X, int Y, Facing Facing, bool Charge, int Frames)[] Rooms =
     [
+        ("t4709_phantoon_swoop_every20", "res://game/rooms/wrecked_ship/phantoon.tscn", "ToBasement", -1, -1, Facing.Right, false, 1801),
         ("t4705_rinka_freezeat150_killat170_at165.180.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
         ("t4710_rinka_freezeat150_at60.120.160.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
         ("t4710_rinka_freezeat150_no3d_at60.120.160.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
@@ -1944,6 +1945,10 @@ public partial class FxShots : Node
             if (_frames < Rooms[_index].Frames && System.Text.RegularExpressions.Regex.Match(name, "_at([0-9.]+)") is { Success: true } shotsAt
                 && shotsAt.Groups[1].Value.Split('.', StringSplitOptions.RemoveEmptyEntries).Contains(_frames.ToString(System.Globalization.CultureInfo.InvariantCulture)))
                 SaveShot($"{name}_f{_frames}");
+            // A row "_every" and a count ("_every20") saves a shot every that many frames, to find a moment (#4709).
+            else if (_frames < Rooms[_index].Frames && System.Text.RegularExpressions.Regex.Match(name, "_every([0-9]+)") is { Success: true } shotsEvery
+                && _frames % int.Parse(shotsEvery.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) == 0)
+                SaveShot($"{name}_f{_frames:00000}");
             // A row "_from" and a frame ("_from360") saves a shot at every frame from that one on, for a video.
             else if (_frames < Rooms[_index].Frames && System.Text.RegularExpressions.Regex.Match(name, "_from([0-9]+)") is { Success: true } shotsFrom
                 && _frames >= int.Parse(shotsFrom.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
