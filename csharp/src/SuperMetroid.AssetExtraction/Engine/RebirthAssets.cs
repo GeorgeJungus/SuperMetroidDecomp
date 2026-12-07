@@ -36,7 +36,8 @@ public static partial class RebirthAssets
         var tally = new Tally(progress);
         try
         {
-            // The sounds and the music are rendered from the ROM while the installation everything else reads is made.
+            // The installation everything else reads is made first; the sounds and the music are rendered from the ROM
+            // alongside the rest of the writing.
             EngineAssetWriter.Write(rom, audio, () =>
             {
                 // The classic game's audio clips are not read by the Godot game's assets, which render their own at
