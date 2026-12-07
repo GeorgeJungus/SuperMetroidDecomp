@@ -89,8 +89,7 @@ internal sealed partial class EngineSheets
         string name = SheetOf(sheet);
         if (placed.Picture is null)
             throw new InvalidDataException($"The frame {frame} of the sheet {name} shows nothing.");
-        if (!_images.TryGetValue((SpriteFamily, name), out SpriteImagePixels? image))
-            _images[(SpriteFamily, name)] = image = _store.Assemble(name, document);
+        SpriteImagePixels image = ImageOf(SpriteFamily, name, document);
         Dictionary<(int Colour, int Region), RgbaPixel>? shown = shades.Length == 0 ? null : ShadesOf(name, document, shades);
         int width = placed.Size.X, height = placed.Size.Y;
         var pixels = new RgbaPixel[width * height];

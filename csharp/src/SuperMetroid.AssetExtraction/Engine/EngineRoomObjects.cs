@@ -24,6 +24,12 @@ internal sealed partial class EngineRoomObjects
     private readonly IReadOnlyList<string> _graphicsSets;
     private readonly Dictionary<string, Dictionary<string, JsonArray>> _frames = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The emission maps written of all their frame's cells (<see cref="WriteEmission"/>), by the frame, the frame they are
+    /// measured against, and their folder: the same in every set each time, as the sets are given once, so written once.
+    /// </summary>
+    private readonly HashSet<(string Directory, string Frame, string OtherDirectory, string OtherFrame, string Folder)> _emissions = [];
+
     /// <summary>The room objects' pictures of the installation at <paramref name="content"/>, for the sets of graphics <paramref name="graphicsSets"/>.</summary>
     internal EngineRoomObjects(EngineAssetTree tree, EngineSheets sheets, string content, IReadOnlyList<string> graphicsSets)
     {
@@ -317,6 +323,8 @@ internal sealed partial class EngineRoomObjects
     /// </summary>
     internal void WriteEmission(string directory, string frame, string otherDirectory, string otherFrame, string folder, Func<int, int, bool>? wanted = null)
     {
+        if (wanted is null && !_emissions.Add((directory, frame, otherDirectory, otherFrame, folder)))
+            return;
         JsonArray cells = Cells(directory, frame), otherCells = Cells(otherDirectory, otherFrame);
         (int firstColumn, int firstRow, int columns, int rows) = Bounds(directory, frame, wanted);
         (int otherColumn, int otherRow, int otherColumns, int otherRows) = Bounds(otherDirectory, otherFrame, wanted);

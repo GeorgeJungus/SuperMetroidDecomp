@@ -74,10 +74,33 @@ internal sealed partial class EngineAudio
             string importData = Path.Combine(scratch, "import"), clips = Path.Combine(scratch, "clips");
             SpcAudioAssetExtractor.Extract(new CartridgeImportAddressSpace(rom), importData);
             ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(importData);
-            AudioClipManifest manifest = AudioClipExporter.Render(
-                catalog, clips, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), ClipRate.Rebirth,
-                LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState);
-            new EngineAudio(tree).Write(manifest, clips);
+            // Each clip's encoding is begun as soon as its render is made, on the scheduler the sounds are written on.
+            var encodings = new EngineSoundEncodings(clips, ClipRate.Rebirth.SampleRate, TaskScheduler.Current);
+            try
+            {
+                AudioClipManifest manifest = AudioClipExporter.Render(
+                    catalog, clips, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), ClipRate.Rebirth,
+                    LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState,
+                    music => encodings.Begin(music.Clip, music.LoopStart),
+                    effect => BeginLayers(encodings, effect));
+                new EngineAudio(tree).Write(manifest, encodings);
+            }
+            catch (Exception failure)
+            {
+                // The encodings begun end before the clips they read are removed, and any that failed is told too.
+                try
+                {
+                    encodings.Finish();
+                }
+                catch (AggregateException alsoFailed)
+                {
+                    throw new AggregateException([failure, .. alsoFailed.InnerExceptions]);
+                }
+
+                throw;
+            }
+
+            encodings.Finish();
         }
         finally
         {
@@ -88,44 +111,45 @@ internal sealed partial class EngineAudio
     }
 
     /// <summary>
-    /// Writes every sound, every stop of sounds, and every piece of music from the clips <paramref name="manifest"/>
-    /// indexes under <paramref name="root"/>. Each file is encoded on its own (<see cref="EngineAssetTree.WriteSound"/>),
-    /// so they are gathered first and encoded on every core, the longest first, so no core is left with a long one
-    /// at the end.
+    /// The layers a shape plays, each the clip and where it loops: a one-shot is one layer, of nothing where the old game
+    /// plays it with nothing to hear; a never-ending sound is a layer for each channel, each looping on its own, as the
+    /// old game plays it, never mixed into one run through every channel's loop at once, which lasts minutes. The
+    /// installation names a clip by what is in it, so equal layers are equal sounds.
     /// </summary>
-    private void Write(AudioClipManifest manifest, string root)
+    private static SoundLayer[] LayersOf(SoundEffectId sound, InstalledSoundEffectShape shape) => shape switch
     {
-        var sounds = new List<SoundFile>();
+        InstalledOneShotSoundEffect { Clip: { } clip } => [new SoundLayer(clip, null)],
+        InstalledOneShotSoundEffect => [new SoundLayer(null, null)],
+        InstalledLoopingSoundEffect looping => [.. looping.Layers.Select(layer => new SoundLayer(layer.Clip, layer.LoopStart))],
+        _ => throw new InvalidDataException($"The sound {sound} is of a shape this does not know."),
+    };
 
-        short[] Samples(AudioClipFile clip)
+    /// <summary>Begins encoding every layer of every version of <paramref name="effect"/> that is written (<see cref="Write(AudioClipManifest, EngineSoundEncodings)"/>).</summary>
+    private static void BeginLayers(EngineSoundEncodings encodings, InstalledSoundEffectClip effect)
+    {
+        // A request that only stops sounds has its own file of nothing.
+        if (EngineNames.Sound(effect.Sound) is null)
+            return;
+        foreach (InstalledSoundEffectShape shape in effect.ByDataSet.Select(set => set.Shape).Prepend(effect.Shape))
         {
-            string path = Path.Combine(root, clip.Path);
-            PcmSamples read = PcmWaveFile.ReadStereoPcm16(File.ReadAllBytes(path), path);
-            if (read.SampleRate != manifest.SampleRate)
-                throw new InvalidDataException($"The audio clip {path} is at {read.SampleRate} frames a second, not {manifest.SampleRate}.");
-            if (read.Samples.Length != clip.Frames * PcmSampleFormat.StereoChannelCount)
-                throw new InvalidDataException($"The audio clip {path} has {read.Samples.Length / PcmSampleFormat.StereoChannelCount} frames, not {clip.Frames}.");
-            return read.Samples;
+            foreach (SoundLayer layer in LayersOf(effect.Sound, shape))
+            {
+                if (layer.Clip is { } clip)
+                    encodings.Begin(clip, layer.LoopStart);
+            }
         }
+    }
 
-        void WriteSound(string file, AudioClipFile clip, long? loopStart) =>
-            sounds.Add(new SoundFile(file, clip.Frames, () => Samples(clip), loopStart));
+    /// <summary>
+    /// Writes every sound, every stop of sounds, and every piece of music from the clips <paramref name="manifest"/>
+    /// indexes, each file from its clip's encoding in <paramref name="encodings"/>, begun as the clip was rendered.
+    /// </summary>
+    private void Write(AudioClipManifest manifest, EngineSoundEncodings encodings)
+    {
+        void WriteSound(string file, AudioClipFile clip, long? loopStart) => _tree.WriteSound(file, encodings.Of(clip, loopStart));
 
         // A file of one silent frame: a sound the old game plays with nothing to hear, or a request that only stops sounds.
-        void WriteSilence(string file) =>
-            sounds.Add(new SoundFile(file, 1, () => new short[PcmSampleFormat.StereoChannelCount], null));
-
-        // The layers a shape plays, each the clip and where it loops: a one-shot is one layer, of nothing where the old
-        // game plays it with nothing to hear; a never-ending sound is a layer for each channel, each looping on its own,
-        // as the old game plays it, never mixed into one run through every channel's loop at once, which lasts minutes.
-        // The installation names a clip by what is in it, so equal layers are equal sounds.
-        static SoundLayer[] LayersOf(SoundEffectId sound, InstalledSoundEffectShape shape) => shape switch
-        {
-            InstalledOneShotSoundEffect { Clip: { } clip } => [new SoundLayer(clip, null)],
-            InstalledOneShotSoundEffect => [new SoundLayer(null, null)],
-            InstalledLoopingSoundEffect looping => [.. looping.Layers.Select(layer => new SoundLayer(layer.Clip, layer.LoopStart))],
-            _ => throw new InvalidDataException($"The sound {sound} is of a shape this does not know."),
-        };
+        void WriteSilence(string file) => _tree.WriteSound(file, encodings.Silence);
 
         void WriteLayer(string file, SoundLayer layer)
         {
@@ -238,20 +262,10 @@ internal sealed partial class EngineAudio
         }
 
         _tree.WriteData(MusicVersionsFile, musicVersions);
-
-        SoundFile[] longestFirst = [.. sounds.OrderByDescending(sound => sound.Frames)];
-        InstallationWork.For(0, longestFirst.Length, index =>
-        {
-            SoundFile sound = longestFirst[index];
-            _tree.WriteSound(sound.Path, manifest.SampleRate, sound.Samples(), sound.LoopStart);
-        });
     }
 
     /// <summary>One layer of a sound: its clip, or none for a moment of nothing, and the frame it loops from, or none for a layer played once.</summary>
     private readonly partial record struct SoundLayer(AudioClipFile? Clip, long? LoopStart);
-
-    /// <summary>A sound file to write: its path in the tree, how many frames long it is, its samples, read when it is written, and where it loops.</summary>
-    private sealed partial record SoundFile(string Path, long Frames, Func<short[]> Samples, long? LoopStart);
 
     /// <summary>Every sound of the old game's three libraries.</summary>
     /// <summary>

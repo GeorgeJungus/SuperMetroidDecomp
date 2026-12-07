@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Assets;
@@ -23,7 +24,7 @@ internal readonly partial record struct ShadeSwap(int From, int Region, int To)
 /// </summary>
 internal sealed partial class EngineSheets
 {
-    private readonly Dictionary<(string Family, string Sheet), Dictionary<int, SortedSet<int>>> _regionsDrawn = [];
+    private readonly ConcurrentDictionary<(string Family, string Sheet), Lazy<Dictionary<int, SortedSet<int>>>> _regionsDrawn = new();
 
     /// <summary>
     /// The colours one shade of a sheet leaves as they are, of those the sheet's pictures draw: each with the region
@@ -271,10 +272,12 @@ internal sealed partial class EngineSheets
     }
 
     /// <summary>The regions each colour of a sheet is drawn in, over all of the sheet's pixels.</summary>
-    private Dictionary<int, SortedSet<int>> RegionsDrawn(string family, string sheet, InstalledSheetDocument document)
+    private Dictionary<int, SortedSet<int>> RegionsDrawn(string family, string sheet, InstalledSheetDocument document) =>
+        _regionsDrawn.GetOrAdd((family, sheet), _ => new Lazy<Dictionary<int, SortedSet<int>>>(() => FindRegionsDrawn(family, sheet, document))).Value;
+
+    /// <summary>The regions each colour of a sheet is drawn in (<see cref="RegionsDrawn"/>), found.</summary>
+    private Dictionary<int, SortedSet<int>> FindRegionsDrawn(string family, string sheet, InstalledSheetDocument document)
     {
-        if (_regionsDrawn.TryGetValue((family, sheet), out Dictionary<int, SortedSet<int>>? known))
-            return known;
         SpriteImagePixels image = ImageOf(family, sheet, document);
         var drawn = new Dictionary<int, SortedSet<int>>();
         for (int pixel = 0; pixel < image.Pixels.Length; pixel++)
@@ -288,14 +291,10 @@ internal sealed partial class EngineSheets
             regions.Add(image.RecolourRegions is { } placed ? placed[pixel] : 0);
         }
 
-        return _regionsDrawn[(family, sheet)] = drawn;
+        return drawn;
     }
 
     /// <summary>A sheet's whole image, put together once.</summary>
-    private SpriteImagePixels ImageOf(string family, string sheet, InstalledSheetDocument document)
-    {
-        if (!_images.TryGetValue((family, sheet), out SpriteImagePixels? image))
-            _images[(family, sheet)] = image = _store.Assemble(sheet, document);
-        return image;
-    }
+    private SpriteImagePixels ImageOf(string family, string sheet, InstalledSheetDocument document) =>
+        _images.GetOrAdd((family, sheet), key => new Lazy<SpriteImagePixels>(() => _store.Assemble(key.Sheet, document))).Value;
 }

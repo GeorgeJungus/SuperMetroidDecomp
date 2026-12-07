@@ -64,16 +64,23 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes, for every layout of a room that runs a heat colour effect, what glows in each such effect's colours.</summary>
     private void WriteHeatGlows()
     {
+        // Each layout's glow in each effect, by the first state that draws the layout: every state drawing a layout
+        // draws the same blocks. Each glow reads only what the layouts were made from, and writes its own files, so
+        // they are written on every core.
+        var glows = new List<(RoomStateSettings State, string Layout, ColourEffectId Effect)>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach ((RoomDefinition room, RoomStateSettings state) in EngineLayouts.States())
         {
             string layout = EngineLayouts.PathOf(room, state);
             foreach (ColourEffectId effect in RoomColourEffectsOf(state).Where(HeatColourEffects.Contains).Distinct())
             {
-                if (_tree.Holds(HeatGlowPath(layout, effect, "glow")))
-                    continue;
-                WriteHeatGlow(state, layout, effect);
+                string glow = HeatGlowPath(layout, effect, "glow");
+                if (!_tree.Holds(glow) && taken.Add(glow))
+                    glows.Add((state, layout, effect));
             }
         }
+
+        InstallationWork.For(0, glows.Count, index => WriteHeatGlow(glows[index].State, glows[index].Layout, glows[index].Effect));
     }
 
     /// <summary>Writes what of one layout glows in one heat effect's colours.</summary>
@@ -106,7 +113,7 @@ public sealed partial class EngineAssetWriter
         _tree.WritePicture(HeatGlowPath(layout, effect, "glow_front"), width, height, inFront);
 
         // What the level draws behind itself, where any of it glows: its picture is the level's, shared by every room
-        // drawing that level in that set of graphics, and written once.
+        // drawing that level in that set of graphics, and written once, or the same by two glows written at once.
         if (Layouts.LevelBackgroundOf(state) is not { Any: true } background)
             return;
         string picture = EngineLayouts.LevelBackgroundPath(state, EngineSheets.FileName(sheet));

@@ -48,8 +48,7 @@ internal sealed partial class EngineSheets
             throw new InvalidDataException($"The sheet {sheet} has no frame {frame}.");
         if (placed.Picture is null)
             return null;
-        if (!_images.TryGetValue((family, sheet), out SpriteImagePixels? image))
-            _images[(family, sheet)] = image = _store.Assemble(sheet, document);
+        SpriteImagePixels image = ImageOf(family, sheet, document);
         int across = -placed.Origin.X - cut.OffsetX, down = -placed.Origin.Y - cut.OffsetY;
         if (across < 0 || down < 0 || across + placed.Size.X > cut.Width || down + placed.Size.Y > cut.Height)
             throw new InvalidDataException($"The frame {frame} of the sheet {sheet} lies off the canvas its sheet was cut onto.");

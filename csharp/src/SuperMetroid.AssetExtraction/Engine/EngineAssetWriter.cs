@@ -108,6 +108,13 @@ public sealed partial class EngineAssetWriter
         ("the pictures' twins", writer => writer.WritePictureTwins()),
     ];
 
+    /// <summary>
+    /// The threads the sounds and the music have while the installation is made: a quarter of the processors, half the
+    /// cores' second threads, as many as the longest songs, whose render and encoding take longer than the rest of the
+    /// writing, and few enough that the making is little slowed.
+    /// </summary>
+    private static int AudioThreadsWhileInstalling => Math.Max(1, Environment.ProcessorCount / 4);
+
     /// <summary>How many parts the assets are written in: how many times <see cref="Write"/> tells its progress.</summary>
     public static int PartCount => Parts.Length;
 
@@ -129,12 +136,12 @@ public sealed partial class EngineAssetWriter
 
     /// <summary>
     /// Writes the assets into the directory <paramref name="assets"/>, as <see cref="Write(string, string, IProgress{string}, Action{int})"/>
-    /// does: everything but the sounds and the music from the installation <paramref name="install"/> gives, which it may
-    /// make first, and the sounds and the music from the ROM at <paramref name="rom"/>, begun once it is made.
+    /// does: the sounds and the music from the ROM at <paramref name="rom"/>, begun at once, and everything else from the
+    /// installation <paramref name="install"/> gives, which it may make meanwhile.
     /// </summary>
     /// <param name="rom">The ROM file the sounds and the music are rendered from.</param>
     /// <param name="audioScratch">The folder they are rendered in, made and removed by the writing.</param>
-    /// <param name="install">Gives the installation everything else is written from; called first.</param>
+    /// <param name="install">Gives the installation everything else is written from; called once the sounds and the music are begun.</param>
     /// <param name="assets">The folder the assets are written into.</param>
     /// <param name="progress">Told each part of the writing as it starts; null for a writing nobody watches.</param>
     /// <param name="written">Told how many files have been written, after each; null for a writing nobody watches.</param>
@@ -144,19 +151,19 @@ public sealed partial class EngineAssetWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(audioScratch);
         ArgumentNullException.ThrowIfNull(install);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
-        using var idle = new IdleProcessorScheduler();
+        // The sounds and the music read the cartridge alone and nothing else reads them, and they render on every core:
+        // they are written alongside everything else rather than after it, on the processors the rest leaves idle, as
+        // nothing waits on them until the end. The making of the installation keeps every core busy, and a core's second
+        // thread is shared whatever runs on it, so while it is made they have a few processors, for their longest songs,
+        // which would otherwise be the last thing written; once it is made, they have every one.
+        using var idle = new IdleProcessorScheduler(AudioThreadsWhileInstalling);
         using var tree = new EngineAssetTree(assets, written);
-        Task audio = Task.CompletedTask;
+        Task audio = idle.Run(() => EngineAudio.Write(tree, rom, audioScratch));
         var failures = new List<Exception>();
         try
         {
             GameInstallation installation = install();
-            // The sounds and the music read the cartridge alone and nothing else reads them, and they render on every
-            // core: they are written alongside every other part rather than after them, on the processors those leave
-            // idle, as nothing waits on them until the end. They begin once the installation is made, as its making
-            // keeps every core busy, and would be slowed by them though they run below it: a core's second thread is
-            // shared, whatever runs on it.
-            audio = idle.Run(() => EngineAudio.Write(tree, rom, audioScratch));
+            idle.Widen();
             var writer = new EngineAssetWriter(installation, tree, audio);
             foreach ((string writing, Action<EngineAssetWriter> write) in Parts)
             {

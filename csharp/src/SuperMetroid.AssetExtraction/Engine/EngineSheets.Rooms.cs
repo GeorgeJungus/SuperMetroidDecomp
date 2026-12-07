@@ -16,8 +16,7 @@ internal sealed partial class EngineSheets
         InstalledSheetDocument document = Document(family, sheet);
         if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || placed.Picture is null)
             throw new InvalidDataException($"The sheet {sheet} has no picture for the frame {frame}.");
-        if (!_images.TryGetValue((family, sheet), out SpriteImagePixels? image))
-            _images[(family, sheet)] = image = _store.Assemble(sheet, document);
+        SpriteImagePixels image = ImageOf(family, sheet, document);
         Dictionary<(int Colour, int Region), RgbaPixel>? shown = shades.Length == 0 ? null : ShadesOf(sheet, document, shades);
         int width = placed.Size.X, height = placed.Size.Y;
         var pixels = new RgbaPixel[width * height];

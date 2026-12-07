@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus.Grapple;
@@ -133,6 +134,48 @@ internal static partial class EngineReactions
             _ => Nothing,
         }));
 
+        string answering = string.Join(';', hits.Select(hit => $"{string.Join(',', hit.Kinds)}={hit.Outcome}"));
+        (string[] Kinds, Outcome Outcome)[] reactions = FewestByHits.GetOrAdd(answering, _ => Fewest(hits));
+
+        var written = new JsonArray();
+        foreach ((string[] kinds, Outcome outcome) in reactions)
+        {
+            var kindsWritten = new JsonArray();
+            foreach (string kind in kinds.Order(StringComparer.Ordinal))
+                kindsWritten.Add(kind);
+            var reaction = new JsonObject { ["kinds"] = kindsWritten, ["damage"] = Damage(outcome, definition) };
+            if (outcome.Freezes || outcome.FreezesInsteadOfKilling)
+            {
+                reaction["status"] = "frozen";
+                reaction["status_when"] = outcome.Freezes ? "always" : "instead_of_dying";
+                reaction["status_updates"] = EnemyCollisionDefinitions.FreezeUpdates;
+                reaction["status_unhittable_updates"] = EnemyCollisionDefinitions.FreezeInvincibilityUpdates;
+            }
+
+            if (outcome.Unhittable > 0)
+                reaction["unhittable_updates"] = outcome.Unhittable;
+            if (outcome.Passes)
+                reaction["passes"] = true;
+            if (outcome.Swallows)
+                reaction["swallows"] = true;
+            written.Add(reaction);
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// The fewest reactions found for each list of hits, by the hits and what each comes to: many enemies' tables come
+    /// to the same for every hit, and finding the fewest is slow (<see cref="Fewest"/>).
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, (string[] Kinds, Outcome Outcome)[]> FewestByHits = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The fewest reactions, each naming the fewest kinds, that answer each of <paramref name="hits"/> as it comes to:
+    /// a reaction for every hit, then every reaction, and every kind in one, taken away that the rest answer for.
+    /// </summary>
+    private static (string[] Kinds, Outcome Outcome)[] Fewest(List<(string[] Kinds, Outcome Outcome)> hits)
+    {
         var reactions = hits.Select(hit => (Kinds: hit.Kinds.ToList(), hit.Outcome)).ToList();
         bool AnswersAll() => hits.All(hit => Answer(reactions, hit.Kinds) == hit.Outcome);
         if (!AnswersAll())
@@ -167,31 +210,7 @@ internal static partial class EngineReactions
             }
         }
 
-        var written = new JsonArray();
-        foreach ((List<string> kinds, Outcome outcome) in reactions)
-        {
-            var kindsWritten = new JsonArray();
-            foreach (string kind in kinds.Order(StringComparer.Ordinal))
-                kindsWritten.Add(kind);
-            var reaction = new JsonObject { ["kinds"] = kindsWritten, ["damage"] = Damage(outcome, definition) };
-            if (outcome.Freezes || outcome.FreezesInsteadOfKilling)
-            {
-                reaction["status"] = "frozen";
-                reaction["status_when"] = outcome.Freezes ? "always" : "instead_of_dying";
-                reaction["status_updates"] = EnemyCollisionDefinitions.FreezeUpdates;
-                reaction["status_unhittable_updates"] = EnemyCollisionDefinitions.FreezeInvincibilityUpdates;
-            }
-
-            if (outcome.Unhittable > 0)
-                reaction["unhittable_updates"] = outcome.Unhittable;
-            if (outcome.Passes)
-                reaction["passes"] = true;
-            if (outcome.Swallows)
-                reaction["swallows"] = true;
-            written.Add(reaction);
-        }
-
-        return written;
+        return [.. reactions.Select(reaction => (reaction.Kinds.ToArray(), reaction.Outcome))];
     }
 
     /// <summary>

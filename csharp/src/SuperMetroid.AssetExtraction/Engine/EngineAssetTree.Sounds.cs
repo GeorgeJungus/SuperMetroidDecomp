@@ -26,8 +26,8 @@ internal sealed partial class EngineAssetTree
     private const int EncodeBlockFrames = 4096;
 
     /// <summary>
-    /// Writes a sound. One that goes on and on says so in the file itself: from <paramref name="loopStart"/>, a
-    /// count of frames from its start, to its end it is played over and over.
+    /// Encodes a sound as its Ogg Vorbis file. One that goes on and on says so in the file itself: from
+    /// <paramref name="loopStart"/>, a count of frames from its start, to its end it is played over and over.
     /// </summary>
     /// <remarks>
     /// An Ogg Vorbis file holds exactly its frames: its last page's granule position is their count, which the decoder
@@ -37,21 +37,20 @@ internal sealed partial class EngineAssetTree
     /// right are the same in every frame, as most of the old game's are, is written with that one channel, which Godot's
     /// player plays on both sides: the same sound in nearly half the bytes and half the encoding.
     /// </remarks>
-    /// <param name="path">The sound's path within the tree, ending in <c>.ogg</c>.</param>
+    /// <param name="name">What the sound is called in a failure: the clip it is encoded from.</param>
     /// <param name="sampleRate">How many frames of it are played a second.</param>
     /// <param name="samples">Its samples, left then right for each frame.</param>
     /// <param name="loopStart">The frame it loops back to from its end, or null for a sound played once.</param>
-    /// <exception cref="ArgumentException">The path is not an Ogg file's, the samples are not whole frames, there are none, or the loop starts outside them.</exception>
-    internal void WriteSound(string path, int sampleRate, ReadOnlySpan<short> samples, long? loopStart)
+    /// <returns>The file's bytes, which <see cref="WriteSound"/> writes.</returns>
+    /// <exception cref="ArgumentException">The samples are not whole frames, there are none, or the loop starts outside them.</exception>
+    internal static byte[] EncodeSound(string name, int sampleRate, ReadOnlySpan<short> samples, long? loopStart)
     {
         const int given = 2;
-        if (!path.EndsWith(".ogg", StringComparison.Ordinal))
-            throw new ArgumentException($"A sound is written as an Ogg Vorbis file, which {path} is not named as.", nameof(path));
         if (samples.Length == 0 || samples.Length % given != 0)
-            throw new ArgumentException($"The sound {path} has {samples.Length} samples, which is no whole number of stereo frames.", nameof(samples));
+            throw new ArgumentException($"The sound {name} has {samples.Length} samples, which is no whole number of stereo frames.", nameof(samples));
         int frames = samples.Length / given;
         if (loopStart is { } start && (start < 0 || start >= frames))
-            throw new ArgumentException($"The sound {path} loops from frame {start} of {frames}.", nameof(loopStart));
+            throw new ArgumentException($"The sound {name} loops from frame {start} of {frames}.", nameof(loopStart));
         int channels = SameOnBothSides(samples) ? 1 : 2;
 
         VorbisInfo info = VorbisInfo.InitVariableBitRate(channels, sampleRate, Quality);
@@ -105,7 +104,16 @@ internal sealed partial class EngineAssetTree
         encoding.WriteEndOfStream();
         Packets(encoding);
         Pages(flush: true);
-        Write(path, file.ToArray());
+        return file.ToArray();
+    }
+
+    /// <summary>Writes the sound at <paramref name="path"/>, as <see cref="EncodeSound"/> encoded it.</summary>
+    /// <exception cref="ArgumentException">The path is not an Ogg file's.</exception>
+    internal void WriteSound(string path, byte[] encoded)
+    {
+        if (!path.EndsWith(".ogg", StringComparison.Ordinal))
+            throw new ArgumentException($"A sound is written as an Ogg Vorbis file, which {path} is not named as.", nameof(path));
+        Write(path, encoded);
     }
 
     /// <summary>Whether every frame of <paramref name="samples"/>, left then right, has its left the same as its right.</summary>

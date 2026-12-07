@@ -357,18 +357,23 @@ public sealed partial class EngineAssetWriter
     private void WriteEnemyGlows()
     {
         string[] written = [.. _tree.WrittenPaths];
-        foreach ((string folder, int[]? colours, bool inSets, var only, bool graded, var inRegions, string map, int[]? alsoColours, bool below, string? named, string[]? notInSets) in GlowingEnemies)
+        // Each glowing enemy's pictures, found and checked in turn; then each picture's map, read and written on its own,
+        // on every core.
+        var enemies = new List<(GlowingEnemy Enemy, Dictionary<int, float>? Glowing)>();
+        var pictures = new List<(int Enemy, string Picture)>();
+        foreach (GlowingEnemy enemy in GlowingEnemies)
         {
+            (string folder, int[]? colours, bool inSets, var only, bool graded, _, _, int[]? alsoColours, bool below, string? named, string[]? notInSets) = enemy;
             static string? Folder(string? path) => Path.GetDirectoryName(path)?.Replace('\\', '/');
-            string[] pictures = [.. written.Where(path => (below ? path.Replace('\\', '/').StartsWith(folder + "/", StringComparison.Ordinal)
+            string[] found = [.. written.Where(path => (below ? path.Replace('\\', '/').StartsWith(folder + "/", StringComparison.Ordinal)
                     : (inSets ? Folder(Folder(path)) : Folder(path)) == folder)
                 && (named is null || Path.GetFileName(path).StartsWith(named, StringComparison.Ordinal))
                 && (notInSets is null || !notInSets.Contains(Path.GetFileName(Folder(path))))
                 && path.EndsWith(".png", StringComparison.Ordinal) && Path.GetFileName(path).Count(c => c == '.') == 1
                 && (only is null || only.Any(part => part.Picture == Path.GetFileNameWithoutExtension(path))))];
-            if (pictures.Length == 0)
+            if (found.Length == 0)
                 throw new InvalidDataException($"The glowing enemy's folder {folder} has no pictures.");
-            if (only?.FirstOrDefault(part => !pictures.Any(path => Path.GetFileNameWithoutExtension(path) == part.Picture)) is { Picture: { } missing })
+            if (only?.FirstOrDefault(part => !found.Any(path => Path.GetFileNameWithoutExtension(path) == part.Picture)) is { Picture: { } missing })
                 throw new InvalidDataException($"The glowing enemy's folder {folder} has no picture {missing}.");
             // Each colour that glows, with how strongly: as bright as it is against the brightest of its set, squared.
             Dictionary<int, float>? glowing = null;
@@ -384,58 +389,76 @@ public sealed partial class EngineAssetWriter
                 }
             }
 
-            bool any = false;
-            foreach (string picture in pictures)
-            {
-                RgbaPixel[] pixels;
-                Extent16<ImagePixels> size;
-                pixels = _tree.ReadPicture(picture, out size);
-                var emission = new RgbaPixel[pixels.Length];
-                bool glows = false;
-                var parts = only?.Where(each => each.Picture == Path.GetFileNameWithoutExtension(picture)).ToArray();
-                // The region each pixel lies in, by the picture's map of regions; the first for a picture with none.
-                int[]? regions = null;
-                string regionMap = _tree.RegionMapOf(picture);
-                if (inRegions is not null && _tree.Holds(regionMap))
-                {
-                    regions = [.. _tree.ReadGrey(regionMap).Select(grey => EngineAssetTree.MostRegions - 1 - grey)];
-                }
-                for (int i = 0; i < pixels.Length; i++)
-                {
-                    RgbaPixel pixel = pixels[i];
-                    if (pixel.A == 0)
-                        continue;
-                    if (parts is not null && !parts.Any(within => i % size.X >= within.Left && i % size.X <= within.Right && i / size.X >= within.Top && i / size.X <= within.Bottom))
-                        continue;
-                    int colourOf = (pixel.R << 16) | (pixel.G << 8) | pixel.B;
-                    if (inRegions is not null && inRegions.Contains((colourOf, regions?[i] ?? 0)))
-                    {
-                        emission[i] = pixel;
-                        glows = true;
-                    }
-                    else if (glowing is null)
-                    {
-                        emission[i] = pixel;
-                        glows = true;
-                    }
-                    else if (glowing.TryGetValue((pixel.R << 16) | (pixel.G << 8) | pixel.B, out float strength))
-                    {
-                        static byte Dimmed(byte value, float by) => (byte)MathF.Round(value * by);
-                        emission[i] = new RgbaPixel(Dimmed(pixel.R, strength), Dimmed(pixel.G, strength), Dimmed(pixel.B, strength), pixel.A);
-                        glows = true;
-                    }
-                }
-
-                // A picture with nothing in it that glows has no map: its enemy gives off nothing while it shows it (a
-                // dragon's wing; a frozen ripper).
-                if (!glows)
-                    continue;
-                any = true;
-                _tree.WritePicture(EngineAssetTree.MapPath(picture, map), size.X, size.Y, emission);
-            }
-
-            if (!any)
-                throw new InvalidDataException($"None of the pictures of the glowing enemy {folder} has a pixel in the colours that glow.");
+            enemies.Add((enemy, glowing));
+            foreach (string picture in found)
+                pictures.Add((enemies.Count - 1, picture));
         }
+
+        bool[] glows = new bool[enemies.Count];
+        InstallationWork.For(0, pictures.Count, index =>
+        {
+            (int enemy, string picture) = pictures[index];
+            if (WriteEnemyGlow(enemies[enemy].Enemy, enemies[enemy].Glowing, picture))
+                glows[enemy] = true;
+        });
+        for (int enemy = 0; enemy < enemies.Count; enemy++)
+        {
+            if (!glows[enemy])
+                throw new InvalidDataException($"None of the pictures of the glowing enemy {enemies[enemy].Enemy.Folder} has a pixel in the colours that glow.");
+        }
+    }
+
+    /// <summary>
+    /// Writes the emission map beside one picture of a glowing enemy, whose colours that glow are
+    /// <paramref name="glowing"/>, where anything in it glows: whether anything does.
+    /// </summary>
+    private bool WriteEnemyGlow(GlowingEnemy enemy, Dictionary<int, float>? glowing, string picture)
+    {
+        (_, _, _, var only, _, var inRegions, string map, _, _, _, _) = enemy;
+        RgbaPixel[] pixels;
+        Extent16<ImagePixels> size;
+        pixels = _tree.ReadPicture(picture, out size);
+        var emission = new RgbaPixel[pixels.Length];
+        bool glows = false;
+        var parts = only?.Where(each => each.Picture == Path.GetFileNameWithoutExtension(picture)).ToArray();
+        // The region each pixel lies in, by the picture's map of regions; the first for a picture with none.
+        int[]? regions = null;
+        string regionMap = _tree.RegionMapOf(picture);
+        if (inRegions is not null && _tree.Holds(regionMap))
+        {
+            regions = [.. _tree.ReadGrey(regionMap).Select(grey => EngineAssetTree.MostRegions - 1 - grey)];
+        }
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            RgbaPixel pixel = pixels[i];
+            if (pixel.A == 0)
+                continue;
+            if (parts is not null && !parts.Any(within => i % size.X >= within.Left && i % size.X <= within.Right && i / size.X >= within.Top && i / size.X <= within.Bottom))
+                continue;
+            int colourOf = (pixel.R << 16) | (pixel.G << 8) | pixel.B;
+            if (inRegions is not null && inRegions.Contains((colourOf, regions?[i] ?? 0)))
+            {
+                emission[i] = pixel;
+                glows = true;
+            }
+            else if (glowing is null)
+            {
+                emission[i] = pixel;
+                glows = true;
+            }
+            else if (glowing.TryGetValue((pixel.R << 16) | (pixel.G << 8) | pixel.B, out float strength))
+            {
+                static byte Dimmed(byte value, float by) => (byte)MathF.Round(value * by);
+                emission[i] = new RgbaPixel(Dimmed(pixel.R, strength), Dimmed(pixel.G, strength), Dimmed(pixel.B, strength), pixel.A);
+                glows = true;
+            }
+        }
+
+        // A picture with nothing in it that glows has no map: its enemy gives off nothing while it shows it (a dragon's
+        // wing; a frozen ripper).
+        if (!glows)
+            return false;
+        _tree.WritePicture(EngineAssetTree.MapPath(picture, map), size.X, size.Y, emission);
+        return true;
     }
 }

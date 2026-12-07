@@ -101,13 +101,17 @@ internal static partial class AudioClipExporter
     /// Renders the given tracks and effects into <paramref name="audioDirectory"/> at <paramref name="rate"/>, every frame
     /// count and position at that rate, and returns their index without writing it.
     /// </summary>
+    /// <param name="musicRendered">Told each listing of a track as it is rendered, on the thread that rendered it.</param>
+    /// <param name="effectRendered">Told each effect as it is rendered, on the thread that rendered it.</param>
     internal static AudioClipManifest Render(
         ExtractedAudioAssetCatalog catalog,
         string audioDirectory,
         IReadOnlyList<MusicKey> tracks,
         IReadOnlyList<SoundEffectKey> effects,
         ClipRate rate,
-        MusicLoopPoint loopPoint)
+        MusicLoopPoint loopPoint,
+        Action<MusicClipEntry>? musicRendered = null,
+        Action<InstalledSoundEffectClip>? effectRendered = null)
     {
         Ensure.NotNull(catalog);
         Ensure.NotNull(rate);
@@ -121,15 +125,33 @@ internal static partial class AudioClipExporter
             .GroupBy(index => MusicTrackNumbers.Decode(tracks[index].DataSet, tracks[index].Track))
             .Select(listings => listings.ToArray())];
 
+        // Each song's first listing is analysed first, which is quick, so the songs are rendered the longest first: the
+        // longest are begun at once rather than whenever their turn comes, and no core is left rendering one at the end.
+        var firstAnalyses = new MusicTrackAnalysis[songs.Length];
+        InstallationWork.For(0, songs.Length, song =>
+        {
+            MusicKey first = tracks[songs[song][0]];
+            firstAnalyses[song] = MusicTrackAnalysis.Analyze(catalog, first.Bank, first.Track, loopPoint);
+        });
+        int[] longestFirst = [.. Enumerable.Range(0, songs.Length)
+            .OrderByDescending(song => firstAnalyses[song].ClipEndSample - firstAnalyses[song].StartSample)];
+
         // Songs and sounds in one pool, so no core waits on the longest song before the sounds begin.
         var music = new MusicClipEntry[tracks.Count];
         var soundEffects = new InstalledSoundEffectClip[effects.Count];
-        InstallationWork.For(0, songs.Length + effects.Count, index =>
+        InstallationWork.For(0, longestFirst.Length + effects.Count, index =>
         {
-            if (index < songs.Length)
-                ExportSong(catalog, root, files, tracks, songs[index], music, rate, loopPoint);
+            if (index < longestFirst.Length)
+            {
+                int song = longestFirst[index];
+                ExportSong(catalog, root, files, tracks, songs[song], firstAnalyses[song], music, rate, loopPoint, musicRendered);
+            }
             else
-                soundEffects[index - songs.Length] = ExportSoundEffect(catalog, root, files, scans, effects[index - songs.Length], rate);
+            {
+                InstalledSoundEffectClip effect = ExportSoundEffect(catalog, root, files, scans, effects[index - longestFirst.Length], rate);
+                soundEffects[index - longestFirst.Length] = effect;
+                effectRendered?.Invoke(effect);
+            }
         });
 
         return new AudioClipManifest(
@@ -154,9 +176,11 @@ internal static partial class AudioClipExporter
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         IReadOnlyList<MusicKey> tracks,
         int[] listings,
+        MusicTrackAnalysis firstAnalysis,
         MusicClipEntry[] music,
         ClipRate rate,
-        MusicLoopPoint loopPoint)
+        MusicLoopPoint loopPoint,
+        Action<MusicClipEntry>? musicRendered)
     {
         var rendered = new List<(RenderFootprint Footprint, int Number, MusicClipEntry Entry)>();
         foreach (int listing in listings)
@@ -179,24 +203,30 @@ internal static partial class AudioClipExporter
             if (same is null)
             {
                 var footprint = new RenderFootprint();
-                same = ExportTrack(catalog, root, files, key, rate, loopPoint, footprint);
+                MusicTrackAnalysis track = listing == listings[0]
+                    ? firstAnalysis
+                    : MusicTrackAnalysis.Analyze(catalog, key.Bank, key.Track, loopPoint);
+                same = ExportTrack(catalog, root, files, key, track, rate, footprint);
                 rendered.Add((footprint, key.Track, same));
             }
             music[listing] = same;
+            musicRendered?.Invoke(same);
         }
     }
 
-    /// <summary>Analyzes and renders one track and records its loop and tempo timeline, keeping what the render read in <paramref name="footprint"/>.</summary>
+    /// <summary>
+    /// Renders one track, analysed as <paramref name="track"/>, and records its loop and tempo timeline, keeping what the
+    /// render read in <paramref name="footprint"/>.
+    /// </summary>
     private static MusicClipEntry ExportTrack(
         ExtractedAudioAssetCatalog catalog,
         string root,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         MusicKey key,
+        MusicTrackAnalysis track,
         ClipRate rate,
-        MusicLoopPoint loopPoint,
         RenderFootprint footprint)
     {
-        MusicTrackAnalysis track = MusicTrackAnalysis.Analyze(catalog, key.Bank, key.Track, loopPoint);
         short[] pcm = MusicTrackRendering.RenderClip(catalog, track, rate, footprint);
         long start = track.StartSample;
         long clipSamples = track.ClipEndSample - start;

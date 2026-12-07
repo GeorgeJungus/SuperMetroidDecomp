@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -236,8 +237,7 @@ internal sealed partial class EngineSheets
             }
 
             InstalledSheetDocument document = _documents[(family, frame.Sheet)];
-            if (!_images.TryGetValue((family, frame.Sheet), out SpriteImagePixels? image))
-                _images[(family, frame.Sheet)] = image = _store.Assemble(frame.Sheet, document);
+            SpriteImagePixels image = ImageOf(family, frame.Sheet, document);
             Array.Clear(canvas);
             int across = -placed.Origin.X - left, down = -placed.Origin.Y - top;
             Dictionary<(int Colour, int Region), RgbaPixel>? shown = shades is null ? null : ShadesOf(frame.Sheet, document, shades);
@@ -447,7 +447,8 @@ internal sealed partial class EngineSheets
         return new EngineSheetPictures(left, top, width, height, paths) { Depth = depths.Length == 1 ? depths[0] : null };
     }
 
-    private readonly Dictionary<(string Family, string Sheet), SpriteImagePixels> _images = [];
+    /// <summary>Each sheet's whole image, put together once, by whichever thread first asks (<see cref="ImageOf"/>).</summary>
+    private readonly ConcurrentDictionary<(string Family, string Sheet), Lazy<SpriteImagePixels>> _images = new();
 
     /// <summary>
     /// The pixels of one frame of a sheet, row by row, where the frame is of the size given; null where the sheet has
@@ -463,8 +464,7 @@ internal sealed partial class EngineSheets
             return null;
         if (placed.Size.X != width || placed.Size.Y != height)
             throw new InvalidDataException($"The frame {frame} of the sheet {sheet} is {placed.Size.X} by {placed.Size.Y}, not {width} by {height}.");
-        if (!_images.TryGetValue((family, sheet), out SpriteImagePixels? image))
-            _images[(family, sheet)] = image = _store.Assemble(sheet, document);
+        SpriteImagePixels image = ImageOf(family, sheet, document);
         var pixels = new RgbaPixel[width * height];
         for (int y = 0; y < height; y++)
             image.Pixels.AsSpan((placed.Corner.Y + y) * document.Size.X + placed.Corner.X, width).CopyTo(pixels.AsSpan(y * width, width));

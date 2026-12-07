@@ -3,45 +3,51 @@ using System.Collections.Concurrent;
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
-/// Runs work that fills the processors the rest of the writing leaves idle: its tasks run on threads of its own, one for
-/// each of the processor's, below normal priority, so whatever the writing waits on is never slowed by it. Work started
-/// in one of its tasks that schedules on the current scheduler (<see cref="Parallel"/>'s loops) runs here too.
-/// Disposing it ends its threads once every task given has run.
+/// Runs work that fills the processors the rest of the writing leaves idle: its tasks run on threads of its own, below
+/// normal priority, so whatever the writing waits on is not held up by them. It begins with some threads and is widened
+/// to one for each of the processor's when the rest leaves them all idle enough (<see cref="Widen"/>). Work started in
+/// one of its tasks that schedules on the current scheduler (<see cref="Parallel"/>'s loops given
+/// <see cref="InstallationWork.WhereCalled"/>) runs here too. Disposing it ends its threads once every task given has run.
 /// </summary>
 internal sealed partial class IdleProcessorScheduler : TaskScheduler, IDisposable
 {
     /// <summary>The tasks waiting for a thread.</summary>
     private readonly BlockingCollection<Task> _waiting = [];
 
-    /// <summary>The threads the tasks run on.</summary>
-    private readonly Thread[] _threads;
+    /// <summary>The threads the tasks run on, guarded by itself.</summary>
+    private readonly List<Thread> _threads = [];
 
     /// <summary>Whether the calling thread is one of a scheduler's.</summary>
     [ThreadStatic]
     private static IdleProcessorScheduler? t_runningFor;
 
-    /// <summary>A scheduler with its threads started.</summary>
-    internal IdleProcessorScheduler()
+    /// <summary>A scheduler with <paramref name="threads"/> threads started.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is not from one to the processor count.</exception>
+    internal IdleProcessorScheduler(int threads)
     {
-        _threads = new Thread[Environment.ProcessorCount];
-        for (int index = 0; index < _threads.Length; index++)
-        {
-            _threads[index] = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = $"Idle processor work {index}" };
-            _threads[index].Start();
-        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(threads, Environment.ProcessorCount);
+        StartThreads(threads);
     }
 
     /// <inheritdoc />
-    public override int MaximumConcurrencyLevel => _threads.Length;
+    /// <remarks>As many as it will have once widened: a loop begun before then has its share of the threads widening adds.</remarks>
+    public override int MaximumConcurrencyLevel => Environment.ProcessorCount;
 
     /// <summary>Runs <paramref name="work"/> here.</summary>
     internal Task Run(Action work) => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.DenyChildAttach, this);
+
+    /// <summary>Gives the scheduler a thread for each of the processor's.</summary>
+    internal void Widen() => StartThreads(Environment.ProcessorCount);
 
     /// <summary>Ends the threads once every task given has run.</summary>
     public void Dispose()
     {
         _waiting.CompleteAdding();
-        foreach (Thread thread in _threads)
+        Thread[] threads;
+        lock (_threads)
+            threads = [.. _threads];
+        foreach (Thread thread in threads)
             thread.Join();
         _waiting.Dispose();
     }
@@ -56,6 +62,20 @@ internal sealed partial class IdleProcessorScheduler : TaskScheduler, IDisposabl
 
     /// <inheritdoc />
     protected override IEnumerable<Task> GetScheduledTasks() => [.. _waiting];
+
+    /// <summary>Starts threads until there are <paramref name="count"/>.</summary>
+    private void StartThreads(int count)
+    {
+        lock (_threads)
+        {
+            while (_threads.Count < count)
+            {
+                var thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = $"Idle processor work {_threads.Count}" };
+                thread.Start();
+                _threads.Add(thread);
+            }
+        }
+    }
 
     /// <summary>What each thread does: the tasks waiting, one at a time, until the scheduler is disposed.</summary>
     private void Run()

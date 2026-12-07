@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
 
@@ -21,24 +22,25 @@ internal sealed partial class EngineLayouts
     };
 
     /// <summary>The levels read so far, each without the blocks not imported from it.</summary>
-    private readonly Dictionary<RoomLevelId, InstalledRoomLevel> _imported = [];
+    private readonly ConcurrentDictionary<RoomLevelId, Lazy<InstalledRoomLevel>> _imported = new();
 
     /// <summary>
     /// The level <paramref name="id"/> as the layouts are made from it: without the blocks not imported from it
     /// (<see cref="NotImported"/>), each drawing nothing.
     /// </summary>
     /// <exception cref="InvalidDataException">An area not imported lies outside the level, or two rooms that leave out blocks share the level.</exception>
-    private InstalledRoomLevel Level(RoomLevelId id)
+    private InstalledRoomLevel Level(RoomLevelId id) =>
+        _imported.GetOrAdd(id, _ => new Lazy<InstalledRoomLevel>(() => Imported(id))).Value;
+
+    /// <summary>The level <paramref name="id"/> as the layouts are made from it (<see cref="Level"/>), made.</summary>
+    private InstalledRoomLevel Imported(RoomLevelId id)
     {
-        if (_imported.TryGetValue(id, out InstalledRoomLevel? kept))
-            return kept;
         InstalledRoomLevel level = _levels.Get(id);
         RoomDefinition[] leaving = [.. States().Where(placed => placed.State.Level == id && NotImported.ContainsKey(placed.Room)).Select(placed => placed.Room).Distinct()];
         if (leaving.Length > 1)
             throw new InvalidDataException($"The rooms {string.Join(", ", leaving.Select(room => room.Name))} share a level and leave blocks of it out.");
         if (leaving.Length == 1)
             level = Without(level, NotImported[leaving[0]], leaving[0]);
-        _imported[id] = level;
         return level;
     }
 
