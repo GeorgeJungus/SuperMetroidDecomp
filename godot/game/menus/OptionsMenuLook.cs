@@ -64,6 +64,16 @@ public static class OptionsMenuLook
         };
     }
 
+    /// <summary>
+    /// Words in the small lettering in one colour, <paramref name="colour"/>, without its shadow, as words lettered on a
+    /// field are, the corner of their first character's cell at (<paramref name="x"/>, <paramref name="y"/>).
+    /// </summary>
+    public static Label Lettered(string name, string words, Color colour, int x, int y) => new()
+    {
+        Name = name, Text = Shown(SmallLettering.Font, words), MouseFilter = Control.MouseFilterEnum.Ignore, Position = PlaceOf(Lettering.Small, x, y),
+        LabelSettings = new LabelSettings { Font = SmallLettering.Font, FontSize = SmallLettering.FontSize, FontColor = colour },
+    };
+
     /// <summary>Where words in <paramref name="lettering"/> stand, the corner of their first character's cell at (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public static Vector2 PlaceOf(Lettering lettering, int x, int y) => new(x, y + (lettering == Lettering.Large ? 2 : 0));
 
