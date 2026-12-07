@@ -64,6 +64,67 @@ public sealed class GlitchBeamChecks
     }
 
     /// <summary>
+    /// The Murder Beam's charged shots hold no place of the five (#4685): six fired one after another all stay where
+    /// they were fired, and a plain shot fires after them. On the cartridge five held every place for as long as the
+    /// room lasted, and nothing could be fired again, not even at the door out.
+    /// </summary>
+    [Check]
+    public void MurderBeamShotsLeaveTheShotsFree()
+    {
+        GlitchRoom room = GlitchRoom.Open("murder_beam_places", 16, 16, (_, row) => row >= 12);
+        using var play = new GlitchPlay(room, PixelPosition.FromWhole(128, 160), Facing.Left);
+        Samus samus = play.Samus;
+        foreach (string beam in new[] { Equipment.ChargeBeam, Equipment.WaveBeam, Equipment.IceBeam, Equipment.Spazer, Equipment.PlasmaBeam })
+            samus.Inventory.Grant(beam);
+        for (int update = 0; update < 20; update++)
+            play.Step();
+        for (int fired = 1; fired <= 6; fired++)
+        {
+            for (int update = 0; update < 200 && !samus.Weapons.IsCharged; update++)
+                play.Step(GameAction.Attack);
+            Expect.True(samus.Weapons.IsCharged, $"charged for shot {fired}");
+            for (int update = 0; update < 30; update++)
+                play.Step();
+            Expect.Equal(fired, MurderShotsOut(), $"the Murder Beam's shots out after the charged shot {fired}");
+        }
+
+        // The plain shots fired as each charge began are gone well before this.
+        for (int update = 0; update < 120; update++)
+            play.Step();
+        int plainBefore = play.Room.Projectiles.Count(projectile => projectile.Launcher == samus && !projectile.HasEnded) - MurderShotsOut();
+        play.Step(GameAction.Attack);
+        play.Step();
+        Expect.Equal(0, plainBefore, "no plain shot is out before the last press");
+        Expect.Equal(1, play.Room.Projectiles.Count(projectile => projectile.Launcher == samus && !projectile.HasEnded) - MurderShotsOut(),
+            "a plain shot fires after six Murder Beam shots");
+        Expect.Equal(6, MurderShotsOut(), "the six Murder Beam shots are all still where they were fired");
+
+        int MurderShotsOut() => play.Room.Projectiles.Count(projectile => projectile.Launcher == samus && !projectile.HasEnded && projectile.Hit.Damage == 200);
+    }
+
+    /// <summary>
+    /// The Chainsaw does not charge (#4686): held for as long as a beam takes to charge and longer, it is not charged.
+    /// The cartridge's charged Chainsaw reads past the end of its charged table and runs whatever Samus's state holds as
+    /// code, which is not emulated.
+    /// </summary>
+    [Check]
+    public void TheChainsawDoesNotCharge()
+    {
+        GlitchRoom room = GlitchRoom.Open("chainsaw_charge", 16, 16, (_, row) => row >= 12);
+        using var play = new GlitchPlay(room, PixelPosition.FromWhole(128, 160), Facing.Left);
+        Samus samus = play.Samus;
+        foreach (string beam in new[] { Equipment.ChargeBeam, Equipment.WaveBeam, Equipment.Spazer, Equipment.PlasmaBeam })
+            samus.Inventory.Grant(beam);
+        for (int update = 0; update < 20; update++)
+            play.Step();
+        for (int update = 0; update < 200; update++)
+        {
+            play.Step(GameAction.Attack);
+            Expect.False(samus.Weapons.IsCharged, $"update {update}: the Chainsaw is not charged");
+        }
+    }
+
+    /// <summary>
     /// The Chainsaw (#4113; Classic #396, <c>VerifyChainsawFiring</c>), with no Power Bomb out: Wave, Spazer and Plasma
     /// switched on together, Samus standing facing a blue door's cap, a shot let go. Its Wave scan opens the door it
     /// lies in on the update it is fired, and the shot, unseen and still, is gone after that update, as the cartridge's

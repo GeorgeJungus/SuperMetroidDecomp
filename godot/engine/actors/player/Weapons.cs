@@ -27,8 +27,11 @@ public sealed class Weapons
         /// <summary>The name of the weapon whose firing holds them; empty for a projectile no weapon fired.</summary>
         public string Weapon { get; init; } = "";
 
-        /// <summary>Whether a projectile it holds for is still out.</summary>
-        private bool ShotsOut => Shots.Any(shot => GodotObject.IsInstanceValid(shot) && !shot.HasEnded);
+        /// <summary>Whether a projectile it holds for is still out, one that holds no place (<see cref="ProjectileSettings.HoldsNoPlace"/>) aside.</summary>
+        private bool ShotsOut => Shots.Any(Holds);
+
+        /// <summary>Whether <paramref name="shot"/> holds its place: it is still out, and its settings do not give the place up.</summary>
+        private static bool Holds(Projectile shot) => GodotObject.IsInstanceValid(shot) && !shot.HasEnded && !shot.Settings.HoldsNoPlace;
 
         /// <summary>How many places it holds: all it took while a projectile is out, and what is left holds after.</summary>
         public int Places => ShotsOut ? places : Math.Min(places, placesLeftHeld ?? places);
@@ -47,7 +50,7 @@ public sealed class Weapons
         public bool ByNothing { get; init; }
 
         public bool StillHolds =>
-            ByNothing || Shots.Any(shot => GodotObject.IsInstanceValid(shot) && !shot.HasEnded) || Left.Any(GodotObject.IsInstanceValid);
+            ByNothing || ShotsOut || Left.Any(GodotObject.IsInstanceValid);
     }
 
     /// <summary>

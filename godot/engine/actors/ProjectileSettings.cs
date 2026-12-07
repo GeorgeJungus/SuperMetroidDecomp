@@ -207,6 +207,13 @@ public sealed record ProjectileSettings
     /// </summary>
     public bool HitsEachUpdate { get; init; }
 
+    /// <summary>
+    /// Whether, once launched, it gives its place in its weapon's pool up while it goes on ("holds_no_place"): for a
+    /// shot that lasts as long as the room and would otherwise hold its place for good, so that enough of them out leave
+    /// nothing to fire, not even at a door (the Murder Beam's charged shot, #4685).
+    /// </summary>
+    public bool HoldsNoPlace { get; init; }
+
     /// <summary>How many updates it lasts; zero for no limit.</summary>
     public int LastsUpdates { get; init; }
 
@@ -317,6 +324,7 @@ public sealed record ProjectileSettings
             DeliversHit = !data.Has("delivers_hit") || data.Flag("delivers_hit"),
             MeetsRoomThings = !data.Has("meets_room_things") || data.Flag("meets_room_things"),
             HitsEachUpdate = data.Has("hits_each_update") && data.Flag("hits_each_update"),
+            HoldsNoPlace = data.Has("holds_no_place") && data.Flag("holds_no_place"),
             LastsUpdates = data.Has("lasts_updates") ? data.Int("lasts_updates") : 0,
             ViewMargin = data.Has("view_margin") ? data.Int("view_margin") : plain.ViewMargin,
             LaunchDelayUpdates = data.Has("launch_delay_updates") ? data.Int("launch_delay_updates") : 0,

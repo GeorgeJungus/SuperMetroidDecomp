@@ -390,6 +390,10 @@ public sealed partial class EngineAssetWriter
         murder["meeting_target"] = "passes_through_and_rehits";
         murder["hits_each_update"] = true;
         murder["view_margin"] = -1;
+        // It holds no place of the shots out once fired. On the cartridge each holds one of the five for as long as the
+        // room lasts, so five of them leave nothing to fire, not even at the door out: a softlock, which is not kept
+        // (#4685).
+        murder["holds_no_place"] = true;
         return murder;
     }
 
@@ -553,10 +557,12 @@ public sealed partial class EngineAssetWriter
 
             // The Chainsaw's plain shot, the cartridge's uncharged Wave, Spazer and Plasma: unseen and still, struck for
             // 150, gone on any update no power bomb is exploding through, its first update's Wave scan opening a blue
-            // door it lies in. Its charged shot runs data as code on the cartridge and stays the stub (#4113).
+            // door it lies in. It does not charge: its charged shot reads past the end of the cartridge's charged table and
+            // runs whatever Samus's changing state holds as code (#4113), which is not emulated, so no stand-in is fired
+            // for it either (#4686).
             if (beams == SamusBeamCombination.SpazerPlasmaWave)
             {
-                glitch["charged_damage"] = (int)glitch["damage"]! * SamusProjectileDamageDefinitions.ChargedBeamDamageMultiplier;
+                glitch["charges"] = false;
                 glitch["damage"] = ChainsawDamage;
                 // Its strike is of a kind of its own: enemies take it as a Super Missile, through that column, and a
                 // blue door's cap opens to it, as to the cartridge's beam family; no other door does.
