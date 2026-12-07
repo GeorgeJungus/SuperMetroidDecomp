@@ -1,3 +1,4 @@
+using Engine.Content;
 using Engine.Core;
 using Engine.Input;
 using Godot;
@@ -28,4 +29,15 @@ public interface IPageRing
     /// top left, above which the options' rows stay.
     /// </summary>
     Node2D OptionsBar();
+
+    /// <summary>
+    /// The pieces the options page is drawn with as a page of this screen (<see cref="PauseOptionsLook"/>, #4692), cut from
+    /// this screen's own pictures: its frame and the gap of the frame's name, a box and the field of a box's heading, a
+    /// label lit and dim with the colour of its letters, the bullet, the brackets about a setting, the selector, and the
+    /// bar of little tanks a level is shown by.
+    /// </summary>
+    DataNode OptionsPictures { get; }
+
+    /// <summary>The colour behind this screen's pages.</summary>
+    Color Backdrop { get; }
 }

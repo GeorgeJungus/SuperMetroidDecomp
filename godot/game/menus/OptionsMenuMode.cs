@@ -1,80 +1,65 @@
-using Engine.Actors.Components;
 using Engine.Content;
 using Engine.Core;
 using Engine.Input;
-using Engine.Shared;
 using Engine.Ui;
 using Game.Assists;
 using Game.Data;
 using Game.Filters;
 using Game.Settings;
-using Godot;
 
 namespace Game.Menus;
 
 /// <summary>
 /// The Godot game's own options menu: a page for each kind of setting (graphics, controls, gameplay, audio, language),
-/// listed on its first page, each a row for each setting with what it is now set to. The tester's debug settings are a
-/// page of their own, listed nowhere: item select on the pause screen opens it alone (<see cref="DebugOver"/>, #4572). It is
-/// come to from the home screen, where what is set is the home layer of the settings that every new game starts from,
-/// and over the paused game, where what is set is that game's own layer, which overrides the home layer for it alone
-/// and is kept with its save as the menu is left, so that going back to the save keeps it (<see cref="LayeredSettings"/>, #4506). Up and down move between the rows; left, right and
-/// confirm change a setting, confirm opens a page; cancel goes back a page, and from the first leaves, as confirm does
-/// on its last row. Over the paused game, pause and item select leave at once. It is drawn in the look of the game's own
-/// menus (<see cref="OptionsMenuLook"/>), with the options' sounds. At home it keeps a picture of the game beneath it
-/// (<see cref="GraphicsPreview"/>), which the Graphics page shows over the whole display, its rows on a shade left of it,
-/// playing and changing as they change (#4293, #4453), with blasts going off while 3D EFFECTS is chosen (#4452).
-/// Nothing of it is the cartridge's.
+/// each a row for each setting with what it is now set to. The tester's debug settings are a page of their own, listed
+/// nowhere: item select on the pause screen opens it alone (<see cref="DebugOver"/>, #4572). It is come to from the home
+/// screen, where what is set is the home layer of the settings that every new game starts from, and over the paused
+/// game, where what is set is that game's own layer, which overrides the home layer for it alone and is kept with its save
+/// as the menu is left, so that going back to the save keeps it (<see cref="LayeredSettings"/>, #4506). Up and down move
+/// between the rows; left, right and confirm change a setting, confirm opens a page; cancel goes back a page, and from the
+/// first leaves, as confirm does on the row a page is left by. Over the paused game, pause and item select leave at once.
+/// What a page holds and what the presses do are the menu's; how it shows is its look's (<see cref="IOptionsLook"/>). At
+/// home, and over play that is not the pause screen, its first page lists the others, drawn as lists in the look of the
+/// game's own menus (<see cref="ListedOptionsLook"/>), with a picture of the game kept beneath it at home
+/// (<see cref="GraphicsPreview"/>), which the Graphics page shows over the whole display, playing and changing as its rows
+/// change (#4293, #4453), with blasts going off while 3D EFFECTS is chosen (#4452). As a page of the pause screen its first
+/// page holds every setting, a group for each kind, drawn as a page of the pause screen (<see cref="PauseOptionsLook"/>,
+/// #4692). Nothing of it is the cartridge's.
 /// </summary>
 public partial class OptionsMenuMode : GameMode
 {
-    /// <summary>
-    /// One row: its name, what it now shows, what a step one way or the other does to it, whether it is held as it is
-    /// for now, the page it opens by its heading, what confirming it does alone, the action whose button it takes, on the
-    /// Mapping page, whether it is a sub-item of the row above it, in the small lettering (#4449), and whether the
-    /// picture of the game shows blasts going off while it is chosen (#4452).
-    /// </summary>
-    private sealed record Row(
-        string Name, Func<string> Shows, Action<int>? Changes = null, Func<bool>? Locked = null, string? Opens = null,
-        Action? OnConfirm = null, GameAction? Binds = null, bool Sub = false, bool Blasts = false);
+    /// <summary>The first page's heading where it lists the others.</summary>
+    private const string OptionsHeading = "OPTIONS";
+
+    /// <summary>The first page's heading as a page of the pause screen, which holds every setting.</summary>
+    private const string ConfigurationHeading = "CONFIGURATION";
+
+    /// <summary>The heading of the tester's debug page, which is shown alone or not at all.</summary>
+    private const string DebugPage = "DEBUG";
 
     /// <summary>
-    /// One page: its heading, its rows, the page it is opened from if not the first, where its settings stand across,
-    /// and whether it shows the picture of the game beneath its rows where there is one.
+    /// The groups of the first page as a page of the pause screen, in order: the tall GAMEPLAY last, so that on a wide
+    /// screen the others stand in one column and it in the next.
     /// </summary>
-    private sealed record Page(string Heading, Row[] Rows, string? Within = null, int Values = ValueX, bool Previews = false);
-
-    /// <summary>Where the line naming the room stands on the debug page: between the heading and the rows, centred on the standard screen.</summary>
-    private const int RoomY = 31;
+    private static readonly string[] ConfigurationGroups = ["GRAPHICS", "CONTROLS", "AUDIO", "LANGUAGE", "GAMEPLAY"];
 
     /// <summary>
     /// The warning at the foot of the first page at home (#4646): what is set there is the home layer, which every new
-    /// game starts from; and where it stands, beneath the rows.
+    /// game starts from.
     /// </summary>
     private const string HomeWarning = "DEFAULTS FOR ALL NEW SAVE FILES";
 
     /// <summary>The first page's row over play that leaves the game for the title.</summary>
     private const string QuitToTitle = "QUIT TO TITLE";
 
-    private const int HomeWarningY = 200;
-
-    /// <summary>Where the settings of a page's rows stand across.</summary>
-    private const int ValueX = 184;
-
-    /// <summary>Where the Mapping page's buttons stand across, clear of its longest row.</summary>
+    /// <summary>Where a list of the Mapping page's rows stands its buttons across, clear of its longest row.</summary>
     private const int MappingValueX = 200;
 
-    /// <summary>Where the settings of a page with long names and short settings stand across, clear of its longest row.</summary>
+    /// <summary>Where a list of a page with long names and short settings stands its settings across, clear of its longest row.</summary>
     private const int WideValueX = 216;
 
-    /// <summary>Where the Filter page's settings stand across, clear of its longest row, and how many letters of them fit on the screen.</summary>
+    /// <summary>Where a list of the Filter page's rows stands its settings across, and how many letters of them fit on the screen.</summary>
     private const int FilterValueX = 112, FilterValueLetters = 17;
-
-    /// <summary>
-    /// A page that shows the picture of the game: where its heading and names stand across, where its settings do,
-    /// and the line the shade its rows stand on reaches to, clear of its longest name and setting.
-    /// </summary>
-    private const int PreviewNameX = 24, PreviewValueX = 136, PreviewEdge = 168;
 
     /// <summary>How many minutes one step of the ending's time is, and the most it can be set to.</summary>
     private const int EndingStep = 60, EndingMost = 99 * 60;
@@ -83,18 +68,14 @@ public partial class OptionsMenuMode : GameMode
     private readonly GraphicsPreview? _preview;
     private readonly string _room;
     private Dictionary<string, string> _writes = [];
-    private readonly List<Node> _lines = [];
-    private MenuRows? _rows;
-    private Page[] _pages = [];
+    private OptionsPage[] _pages = [];
     private DataNode? _data;
-    private CinematicSprite? _cursor;
-    private ScreenLayer? _layer;
-    private Node2D? _backing;
+    private IOptionsLook? _look;
     private ScreenFade? _fade;
     private Func<GameMode?>? _afterFade;
 
-    /// <summary>The page shown: none for the first page, which lists the others.</summary>
-    private int? _page;
+    /// <summary>The page shown, by its place among the pages; the first, at 0, is the one every other is opened under.</summary>
+    private int _page;
     private int _row;
 
     /// <summary>The button mapping the Mapping page binds by, made as the menu is come to.</summary>
@@ -148,9 +129,6 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>The room a scene makes, named as the debug page names it.</summary>
     private static string RoomName(string roomScene) => System.IO.Path.GetFileNameWithoutExtension(roomScene).Replace('_', ' ');
 
-    /// <summary>The heading of the tester's debug page, which is shown alone or not at all.</summary>
-    private const string DebugPage = "DEBUG";
-
     /// <summary>Whether it is the tester's debug page alone, opened by item select on the pause screen (#4572).</summary>
     private readonly bool _debugOnly;
 
@@ -160,46 +138,69 @@ public partial class OptionsMenuMode : GameMode
     /// </summary>
     private IPageRing? Ring => _debugOnly ? null : _over as IPageRing;
 
-    /// <summary>Whether the page shown goes back to no other: the first page, or the debug page shown alone.</summary>
-    private bool GoesBackToNone => _page is null || _debugOnly;
-
     /// <summary>What it is laid over: over play, the game; at home, the picture of the game.</summary>
     public override GameMode? Keeps => _over ?? _preview;
 
     private bool AtHomeScreen => _over is null;
 
-    /// <summary>Whether the page shown shows the picture of the game: one that does, where there is a picture.</summary>
-    private bool Previews => _page is { } shown && _pages[shown].Previews && _preview is not null;
-
     /// <inheritdoc/>
     protected override void Enter()
     {
-        _data = Session.Content.ReadData(OptionsMenuLook.DataFile);
+        DataNode data = _data = Session.Content.ReadData(OptionsMenuLook.DataFile);
         _writes = AtHomeScreen ? Session.Options.Settings : Session.GameLayer;
         _mapping = new ButtonMapping(Session);
         _grantedAtEntry = TesterAssists.Of(Session).Settings.GrantsAllEquipment;
-        _pages = Pages();
 
         // Over the pause screen and its fade, and covering both; at home, a screen of its own.
-        (_layer, _cursor, _backing) = OptionsMenuLook.Lay(this, Session, _data, depth: AtHomeScreen ? 10 : 30);
+        int depth = AtHomeScreen ? 10 : 30;
+        _look = Ring is { } ring ? new PauseOptionsLook(this, Session, ring, depth) : new ListedOptionsLook(this, Session, data, depth, _preview);
 
         // The picture of the game is drawn as the looks are set from the first.
         ShownSettings.ShowLooks(Session);
-        ShowPage(_debugOnly ? PageNamed(DebugPage) : null);
+        ShowPage(0);
 
         // At home it fades in and out as the options do. Over play it shows at once and fades out over itself only as
         // Start leaves it for play (#4571).
-        _fade = new ScreenFade { Name = "Fade", Layer = AtHomeScreen ? 20 : 31, Levels = _data.Int("fade_levels") };
+        _fade = new ScreenFade { Name = "Fade", Layer = AtHomeScreen ? 20 : 31, Levels = data.Int("fade_levels") };
         AddChild(_fade);
         if (AtHomeScreen)
             _fade.FadeIn(_fade.Levels);
     }
 
-    /// <summary>The pages that have rows, as the settings now stand.</summary>
-    private Page[] Pages() => [.. MakePages().Where(page => page.Rows.Length > 0 && (page.Heading == DebugPage) == _debugOnly)];
+    /// <summary>
+    /// The pages as the settings now stand, the first page first: the debug page alone; or as a page of the pause screen,
+    /// every setting on the first page, a group for each kind, with the pages it opens; or the first page listing the
+    /// others. A page with no rows is left out.
+    /// </summary>
+    private OptionsPage[] Pages()
+    {
+        OptionsPage[] made = [.. MakePages().Where(page => page.Rows.Length > 0)];
+        if (_debugOnly)
+            return [made.Single(page => page.Heading == DebugPage)];
 
-    /// <summary>The pages, each with its rows: graphics, controls, gameplay, audio, language and debug, and the Mapping page under controls.</summary>
-    private Page[] MakePages()
+        OptionsPage[] kinds = [.. made.Where(page => page.Within is null && page.Heading != DebugPage)];
+        OptionsPage[] under = [.. made.Where(page => page.Within is not null)];
+        OptionsRow[] quit = AtHomeScreen ? [] : [new OptionsRow(QuitToTitle, () => "", OnConfirm: LeaveForTitle)];
+        if (Ring is not null)
+        {
+            OptionsRow[] grouped = [.. ConfigurationGroups.SelectMany(group => kinds.Single(kind => kind.Heading == group).Rows.Select(row => row with { Group = group }))];
+            return [new OptionsPage(ConfigurationHeading, [.. grouped, .. quit]), .. under.Select(page => page with { Within = ConfigurationHeading })];
+        }
+
+        OptionsRow[] listing = [.. kinds.Select(kind => new OptionsRow(kind.Heading, () => "", Opens: kind.Heading))];
+        return
+        [
+            new OptionsPage(OptionsHeading, [.. listing, .. quit], Footnote: AtHomeScreen ? HomeWarning : null),
+            .. kinds.Select(kind => kind with { Within = OptionsHeading }),
+            .. under,
+        ];
+    }
+
+    /// <summary>
+    /// The pages of settings, each with its rows: graphics, controls, gameplay, audio, language and debug, and the Mapping
+    /// page under controls and the Filter page under graphics.
+    /// </summary>
+    private OptionsPage[] MakePages()
     {
         LayeredSettings settings = Session.Settings;
         AssistSettings assists = TesterAssists.Of(Session).Settings;
@@ -210,7 +211,8 @@ public partial class OptionsMenuMode : GameMode
             [
                 Flag("ENABLE LIGHTS", PlayerSettings.Lights),
                 new("DARKNESS", () => LightsOff() ? "0" : $"{PlayerSettings.Darkness.In(settings)}",
-                    by => PlayerSettings.Darkness.Set(_writes, PlayerSettings.Darkness.In(settings) + by * PlayerSettings.Darkness.Step), LightsOff),
+                    by => PlayerSettings.Darkness.Set(_writes, PlayerSettings.Darkness.In(settings) + by * PlayerSettings.Darkness.Step), LightsOff,
+                    Level: () => LightsOff() ? 0 : PlayerSettings.Darkness.Share(settings)),
                 // The effects in depth are lit by the lighting: with it off they are off too, held so (#4517).
                 Toggle("3D EFFECTS", () => !LightsOff() && PlayerSettings.Effects3D.In(settings), on => PlayerSettings.Effects3D.Set(_writes, on)) with { Locked = LightsOff, Blasts = true },
                 new("FILTER", () => PlayerSettings.Filter.In(settings) is null ? "OFF" : "ON", Opens: "FILTER"),
@@ -267,11 +269,11 @@ public partial class OptionsMenuMode : GameMode
                 // The glitch beams, each switched on here, no more than one at a time (#4585).
                 .. GlitchBeams.All.Select(glitch => Toggle(glitch.Name, () => GlitchBeams.IsOn(Session.Player.Inventory, glitch.Beams),
                     on => GlitchBeams.Switch(Session.Player.Inventory, glitch.Beams, on))),
-            ]),
+            ], Subheading: _room.Length > 0 ? _room : null),
             new("MAPPING",
             [
                 .. ButtonMapping.Rows(PlayerSettings.ControlStyle.In(settings))
-                    .Select(row => new Row(row.Name, () => Mapping().ButtonOf(row.Action), Binds: row.Action)),
+                    .Select(row => new OptionsRow(row.Name, () => Mapping().ButtonOf(row.Action), Binds: row.Action)),
                 new("RESET TO DEFAULT", () => "", OnConfirm: () => Mapping().Reset()),
             ], Within: "CONTROLS", Values: MappingValueX),
             new("FILTER",
@@ -288,7 +290,7 @@ public partial class OptionsMenuMode : GameMode
     /// On a computer, the rows of the window (#4446): its RESOLUTION, held while it fills the screen, and FULL SCREEN.
     /// They are the machine's, as the buttons are: set in the home layer, over play too, and kept with the options.
     /// </summary>
-    private Row[] WindowRows()
+    private OptionsRow[] WindowRows()
     {
         if (!GameLoop.WindowIsSettable)
             return [];
@@ -373,36 +375,28 @@ public partial class OptionsMenuMode : GameMode
         return at >= 0 ? at : throw new InvalidOperationException($"The options menu has no page \"{heading}\".");
     }
 
-    /// <summary>The pages the first page lists: those opened from no other.</summary>
-    private Page[] Listed => [.. _pages.Where(page => page.Within is null)];
-
     /// <summary>Goes back from the page shown to the one it was opened from, the cursor on the row that opened it.</summary>
     private void Back()
     {
-        Page shown = _pages[_page ?? throw new InvalidOperationException("The first page has no page to go back to.")];
-        if (shown.Within is { } within)
-        {
-            int parent = PageNamed(within);
-            ShowPage(parent, Array.FindIndex(_pages[parent].Rows, row => row.Opens == shown.Heading));
-            return;
-        }
-
-        ShowPage(null, Array.IndexOf(Listed, shown));
+        OptionsPage shown = _pages[_page];
+        int parent = PageNamed(shown.Within ?? throw new InvalidOperationException("The first page has no page to go back to."));
+        ShowPage(parent, Array.FindIndex(_pages[parent].Rows, row => row.Opens == shown.Heading));
     }
 
     /// <summary>Whether the lights are off, which holds the darkness at none and the 3D effects off (#4517).</summary>
     private bool LightsOff() => !PlayerSettings.Lights.In(Session.Settings);
 
     /// <summary>A row for one of the settings that is on or off: any step changes it to the other, in the layer this menu sets.</summary>
-    private Row Flag(string name, FlagSetting setting) => Toggle(name, () => setting.In(Session.Settings), on => setting.Set(_writes, on));
+    private OptionsRow Flag(string name, FlagSetting setting) => Toggle(name, () => setting.In(Session.Settings), on => setting.Set(_writes, on));
 
     /// <summary>A row for one of the settings that is a level: each step moves it a step up or down, in the layer this menu sets.</summary>
-    private Row Level(string name, LevelSetting setting) =>
-        new(name, () => $"{setting.In(Session.Settings)}", by => setting.Set(_writes, setting.In(Session.Settings) + by * setting.Step));
+    private OptionsRow Level(string name, LevelSetting setting) =>
+        new(name, () => $"{setting.In(Session.Settings)}", by => setting.Set(_writes, setting.In(Session.Settings) + by * setting.Step),
+            Level: () => setting.Share(Session.Settings));
 
     /// <summary>A row that is on or off: any step changes it to the other.</summary>
-    private static Row Toggle(string name, Func<bool> isOn, Action<bool> set) =>
-        new(name, () => isOn() ? "ON" : "OFF", _ => set(!isOn()));
+    private static OptionsRow Toggle(string name, Func<bool> isOn, Action<bool> set) =>
+        new(name, () => isOn() ? "ON" : "OFF", _ => set(!isOn()), IsOn: isOn);
 
     /// <summary>The ending's time one step on or back: off, then from nothing up by the hour, and round again.</summary>
     private void StepEndingTime(int by)
@@ -414,74 +408,32 @@ public partial class OptionsMenuMode : GameMode
     }
 
     /// <summary>
-    /// The rows of the page shown: on the first page, a row for each page it lists, and over play one to quit to the
-    /// title under them.
+    /// The rows of the page shown, and under them the row it is left by where it has one: every page but the first over
+    /// play, which leaves by the pause screen's bar or its own QUIT TO TITLE instead (#4464); EXIT on the first page at
+    /// home, BACK on the others and on the debug page shown alone. It goes in the group of the row above it.
     /// </summary>
-    private Row[] Rows => _page is { } page
-        ? _pages[page].Rows
-        : [.. Listed.Select(each => new Row(each.Heading, () => "", Opens: each.Heading)), .. AtHomeScreen ? Array.Empty<Row>() : [new Row(QuitToTitle, () => "", OnConfirm: LeaveForTitle)]];
-
-    /// <summary>
-    /// Whether the page has a row to leave by, below its settings: every page but the first over play, which the pause
-    /// screen's bar leaves and turns from instead (#4464).
-    /// </summary>
-    private bool HasLeaveRow => AtHomeScreen || _page is not null;
-
-    /// <summary>The row to leave the page by, below its settings, where it has one.</summary>
-    private int LeaveRow => Rows.Length;
-
-    /// <summary>How many rows the cursor moves among: the settings, and the row to leave by where there is one.</summary>
-    private int RowCount => Rows.Length + (HasLeaveRow ? 1 : 0);
-
-    /// <summary>
-    /// Lays out <paramref name="page"/>, or the first page: its heading in its frame, and its rows and their settings with
-    /// the row to leave by under them, the cursor on <paramref name="row"/>.
-    /// </summary>
-    private void ShowPage(int? page, int row = 0)
+    private OptionsRow[] Rows
     {
-        ScreenLayer layer = _layer ?? throw NotShown();
-        Node2D backing = _backing ?? throw NotShown();
-        DataNode data = _data ?? throw NotShown();
+        get
+        {
+            OptionsRow[] rows = _pages[_page].Rows;
+            if (!AtHomeScreen && _page == 0 && !_debugOnly)
+                return rows;
+            string leave = _page == 0 && !_debugOnly ? "EXIT" : "BACK";
+            return [.. rows, new OptionsRow(leave, () => "", Group: rows.Length > 0 ? rows[^1].Group : null, Leaves: true)];
+        }
+    }
 
+    /// <summary>Shows <paramref name="page"/>, the cursor on <paramref name="row"/>.</summary>
+    private void ShowPage(int page, int row = 0)
+    {
         // The pages are made again as the settings now stand: the Mapping page's rows go by the control style.
         _pages = Pages();
         _page = page;
-        if (page is { } opened && _pages[opened].Rows.Any(each => each.Binds is not null))
+        if (_pages[page].Rows.Any(each => each.Binds is not null))
             Mapping().BeginTaking();
-        foreach (Node line in _lines)
-            line.QueueFree();
-        _lines.Clear();
-
-        // A page that shows the picture of the game, where there is one, shows it over the whole display in place of
-        // the backdrop, its rows and heading standing on a shade at its left, beneath the cursor.
-        bool previews = Previews;
-        backing.Visible = !previews;
-        if (previews)
-            layer.MoveChild(Add(layer, new RowsShade { Name = "Shade", RightEdge = PreviewEdge }), backing.GetIndex() + 1);
-        Add(layer, OptionsMenuLook.Heading(Session, data, page is { } shown ? _pages[shown].Heading : "OPTIONS", 0, previews ? PreviewEdge : OptionsMenuLook.ScreenWidth));
-        if (page is { } open && _pages[open].Heading == DebugPage && _room.Length > 0)
-        {
-            int roomWidth = _room.Length * OptionsMenuLook.CellWidth;
-            Add(layer, OptionsMenuLook.Words("Room", _room, OptionsMenuLook.Lettering.Small, Math.Max(0, (OptionsMenuLook.ScreenWidth - roomWidth) / 2), RoomY));
-        }
-
-        if (AtHomeScreen && page is null)
-        {
-            int warningWidth = HomeWarning.Length * OptionsMenuLook.CellWidth;
-            Add(layer, OptionsMenuLook.Words("Warning", HomeWarning, OptionsMenuLook.Lettering.Small, (OptionsMenuLook.ScreenWidth - warningWidth) / 2, HomeWarningY));
-        }
-
-        // Over a screen it is a page of, that screen's bar stands at the foot, and the rows above it.
-        int bottom = OptionsMenuLook.ScreenHeight;
-        if (Ring is { } ring)
-            bottom = (int)Add(layer, ring.OptionsBar()).Position.Y;
-        int values = previews ? PreviewValueX : page is { } at ? _pages[at].Values : ValueX;
-        MenuRows.Row[] leave = HasLeaveRow ? [new(page is null ? "EXIT" : "BACK")] : [];
-        _rows = Add(layer, new MenuRows([.. Rows.Select(each => new MenuRows.Row(each.Name, each.Sub)), .. leave],
-            previews ? PreviewNameX : OptionsMenuLook.NameX, values, bottom: bottom));
         _row = row;
-        ShowValues();
-        PlaceCursor();
+        (_look ?? throw NotShown()).Show(_pages[page], Rows, row);
     }
 
     /// <inheritdoc/>
@@ -490,9 +442,8 @@ public partial class OptionsMenuMode : GameMode
         // What is held is noted for Samus, who plays none of these updates, as on the pause screen.
         if (!AtHomeScreen)
             Session.Player.NoteHeld(input);
-        (_cursor ?? throw NotShown()).Step();
-        if (Previews && _preview is { } preview)
-            preview.Play(blasts: _row < Rows.Length && Rows[_row].Blasts);
+        IOptionsLook look = _look ?? throw NotShown();
+        look.Step(_row);
         if (_fade is { } fade && !fade.IsDone)
         {
             fade.Step();
@@ -506,11 +457,11 @@ public partial class OptionsMenuMode : GameMode
         // go on to move about and leave as on every page.
         ButtonMapping mapping = Mapping();
         mapping.NoteDevice(input);
-        Row[] shown = Rows;
-        if (_row < shown.Length && shown[_row].Binds is { } action && mapping.Pressed(input) is { } pressed && mapping.Bind(action, pressed))
+        OptionsRow[] shown = Rows;
+        if (shown[_row].Binds is { } action && mapping.Pressed(input) is { } pressed && mapping.Bind(action, pressed))
         {
             Sound("select_sound");
-            ShowValues();
+            look.ShowValues();
             return this;
         }
 
@@ -534,7 +485,7 @@ public partial class OptionsMenuMode : GameMode
         if (input.WasPressed(GameAction.Cancel))
         {
             Sound("select_sound");
-            if (!GoesBackToNone)
+            if (_page != 0)
             {
                 Back();
                 return this;
@@ -544,13 +495,12 @@ public partial class OptionsMenuMode : GameMode
         }
 
         // Up wins when both are pressed, as in the options.
-        int rows = RowCount;
-        int move = input.WasPressed(GameAction.Up) ? rows - 1 : input.WasPressed(GameAction.Down) ? 1 : 0;
+        int move = input.WasPressed(GameAction.Up) ? shown.Length - 1 : input.WasPressed(GameAction.Down) ? 1 : 0;
         if (move != 0)
         {
-            _row = (_row + move) % rows;
+            _row = (_row + move) % shown.Length;
             Sound("move_sound");
-            PlaceCursor();
+            look.Choose(_row);
             return this;
         }
 
@@ -559,12 +509,13 @@ public partial class OptionsMenuMode : GameMode
         int by = confirm || input.WasPressed(GameAction.Right) ? 1 : input.WasPressed(GameAction.Left) ? -1 : 0;
         if (by == 0)
             return this;
-        if (HasLeaveRow && _row == LeaveRow)
+        OptionsRow row = shown[_row];
+        if (row.Leaves)
         {
             if (!confirm)
                 return this;
             Sound("select_sound");
-            if (!GoesBackToNone)
+            if (_page != 0)
             {
                 Back();
                 return this;
@@ -573,7 +524,6 @@ public partial class OptionsMenuMode : GameMode
             return Leave();
         }
 
-        Row row = Rows[_row];
         if (row.Opens is { } page)
         {
             if (!confirm)
@@ -589,7 +539,7 @@ public partial class OptionsMenuMode : GameMode
                 return this;
             Sound("select_sound");
             act();
-            ShowValues();
+            look.ShowValues();
             return this;
         }
 
@@ -600,7 +550,7 @@ public partial class OptionsMenuMode : GameMode
         // A look changed shows changed at once, over the paused game too.
         ShownSettings.ShowLooks(Session);
         Sound("select_sound");
-        ShowValues();
+        look.ShowValues();
         return this;
     }
 
@@ -653,36 +603,6 @@ public partial class OptionsMenuMode : GameMode
             Session.Saves.KeepSettings(Session.Slot, Session.GameLayer);
         if (!AtHomeScreen && assists.Settings.GrantsAllEquipment && !_grantedAtEntry)
             TesterAssists.GrantEquipment(Session);
-    }
-
-    /// <summary>Shows each row's setting as it now stands.</summary>
-    private void ShowValues()
-    {
-        MenuRows shown = _rows ?? throw NotShown();
-        Row[] rows = Rows;
-        for (int row = 0; row < rows.Length; row++)
-        {
-            shown.Show(row, rows[row].Shows());
-            // A row held as it is, for now, is greyed out (#4517).
-            shown.Grey(row, rows[row].Locked?.Invoke() == true);
-        }
-    }
-
-    /// <summary>Puts the cursor beside the row it points at.</summary>
-    private void PlaceCursor()
-    {
-        CinematicSprite cursor = _cursor ?? throw NotShown();
-        cursor.Place = (_rows ?? throw NotShown()).Choose(_row);
-        cursor.ShowPlace();
-    }
-
-    /// <summary>Adds a part of the page shown, which goes as another page is shown.</summary>
-    private T Add<T>(ScreenLayer layer, T part)
-        where T : Node
-    {
-        layer.AddChild(part);
-        _lines.Add(part);
-        return part;
     }
 
     private void Sound(string name) => Session.Sounds.Request((_data ?? throw NotShown()).Text(name), channel: "menu");

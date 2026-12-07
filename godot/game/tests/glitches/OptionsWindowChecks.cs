@@ -15,7 +15,7 @@ public sealed class OptionsWindowChecks
     /// <summary>The most updates any one step of the check may take before it is taken to have failed.</summary>
     private const int Most = 400;
 
-    /// <summary>Where RESOLUTION stands on the Graphics page: after ENABLE LIGHTS, DARKNESS, 3D EFFECTS, FILTER and ASPECT RATIO.</summary>
+    /// <summary>Where RESOLUTION stands in the Graphics group: after ENABLE LIGHTS, DARKNESS, 3D EFFECTS, FILTER and ASPECT RATIO.</summary>
     private const int ResolutionRow = 5;
 
     /// <summary>
@@ -35,8 +35,8 @@ public sealed class OptionsWindowChecks
         // The options are turned to as a page, past the map, over several updates (#4553).
         StepUntil(play, () => play.Session.Mode is OptionsMenuMode, "L held turns to the options", Actions.AngleDown);
 
-        // GRAPHICS is the first page listed; its window rows come after FILTER, ASPECT RATIO first.
-        Press(play, GameAction.Confirm);
+        // GRAPHICS is the first group of the pause screen's options page (#4692); its window rows come after FILTER,
+        // ASPECT RATIO first.
         for (int row = 0; row < ResolutionRow; row++)
             Press(play, GameAction.Down);
         Press(play, GameAction.Right);

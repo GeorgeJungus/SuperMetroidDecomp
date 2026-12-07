@@ -29,8 +29,12 @@ namespace Game;
 /// <remarks>
 /// Its data gives its "backdrop" colour; the picture behind everything for each area ("backdrops"); the pictures
 /// of its "frame"; its three "buttons" ("map", "exit", "samus"), each "lit" or "dim"; the "options_field", the lit
-/// buttons' field with no letters, the options page's name is lettered in (#4552); its "fade" (how many "levels"
-/// of darkness there are, the updates it waits before each step of a fade ("wait"), and before each step of the
+/// buttons' field with no letters, the options page's name is lettered in (#4552); the "options_page", the pieces
+/// the options page is drawn with as a page of this screen (<see cref="Menus.IPageRing.OptionsPictures"/>, #4692): the
+/// "frame" and the "title" gap of its name, the equipment page's "box" and the field of its "heading", the "label"
+/// "lit" and "dim" (each a "picture" of the bullet's cell and a cell of the field, and the colour of its "letters"),
+/// the "bullet" alone, the "brackets" ("open", "close"), the "selector", and the reserves' "bar"; its "fade" (how
+/// many "levels" of darkness there are, the updates it waits before each step of a fade ("wait"), and before each step of the
 /// fade out of a page ("page_out_wait")); "held_repeat_delay", the updates the buttons held must stay the same
 /// before one of them turns the page or leaves, on the update after; its "map", a plane behind the
 /// page that the directions move: the size of a "cell" and of the screen ("screen_width", "screen_height"); the
@@ -1150,6 +1154,12 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
         ShowBar(bar, new Vector2(0, -top), Named.Equipment, _map is not null ? Named.Map : Named.Equipment);
         return bar;
     }
+
+    /// <inheritdoc/>
+    public DataNode OptionsPictures => Data().Get("options_page");
+
+    /// <inheritdoc/>
+    public Color Backdrop => new(Data().Text("backdrop"));
 
     /// <summary>
     /// Shows the bar in <paramref name="parent"/>, moved by <paramref name="offset"/>: the way out lit, and at the

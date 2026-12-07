@@ -208,6 +208,16 @@ public sealed partial class EngineAssetWriter
         map["highlight"] = MapHighlightData(screens);
         map["arrows"] = MapArrowData(screens, MapFramingDefinitions.Pause, folder);
         map["indicator"] = MapIndicatorPulse(MapSpriteScreen.Pause, folder, null);
+
+        // The options page's pieces, cut from the frame of the first area's backdrop (the areas' differ in their names
+        // alone), the equipment page's base, the first control's labels, the reserves' mode line, and named with the
+        // selector of the suits and the reserves' bar (#4692).
+        JsonObject equipmentBase = Placed(PauseEquipmentPictures.BaseFrame);
+        JsonObject autoMode = Placed(PauseEquipmentPictures.ReserveModeFrame(ReserveTankMode.Auto));
+        JsonObject optionsPage = OptionsPagePieces(
+            backdrops[Named(AreaIds.All.First())]!["picture"]!.GetValue<string>(), equipmentBase["picture"]!.GetValue<string>(),
+            controls[0]!["on"]!.GetValue<string>(), controls[0]!["off"]!.GetValue<string>(), autoMode["picture"]!.GetValue<string>(),
+            selectorLooks[Named(PauseEquipmentCategory.Suits)]![0]!["picture"]!.GetValue<string>(), bar);
         _tree.WriteData("pause/pause.json", new JsonObject
         {
             ["backdrop"] = Colour(screens.Backdrops.Pause),
@@ -216,6 +226,7 @@ public sealed partial class EngineAssetWriter
             ["buttons"] = buttons,
             // The field the options page's name is lettered in on the bar, lit as the buttons beside it are (#4552).
             ["options_field"] = LetterlessField(buttons["map"]!["lit"]!.GetValue<string>(), $"{folder}/pause_options_field_lit.png"),
+            ["options_page"] = optionsPage,
             ["fade"] = new JsonObject
             {
                 ["levels"] = SuperMetroid.Core.Rendering.DisplayBrightness.StepsFromBlackToFull,
@@ -244,7 +255,7 @@ public sealed partial class EngineAssetWriter
             },
             ["equipment"] = new JsonObject
             {
-                ["base"] = Placed(PauseEquipmentPictures.BaseFrame),
+                ["base"] = equipmentBase,
                 ["hyper"] = Placed(PauseEquipmentPictures.HyperBeamsFrame),
                 ["hyper_side"] = "left",
                 // The suit the selector goes to from the beams when it is sent right.
@@ -267,7 +278,7 @@ public sealed partial class EngineAssetWriter
                     ["arrow_pulse"] = arrowPulse,
                     ["pour_per_update"] = PauseEquipmentRules.ReserveEnergyPerFrame,
                     ["bar"] = bar,
-                    ["auto"] = Placed(PauseEquipmentPictures.ReserveModeFrame(ReserveTankMode.Auto)),
+                    ["auto"] = autoMode,
                     ["manual"] = Placed(PauseEquipmentPictures.ReserveModeFrame(ReserveTankMode.Manual)),
                     ["digits"] = digits,
                     ["mode_selector"] = Selector(PauseEquipmentControls.ReserveMode),
