@@ -36,7 +36,7 @@ public static partial class RgbaPng
     /// <summary>
     /// Encodes an RGBA image as a PNG file's bytes: the header chunk, every row filtered by whichever of the five filters
     /// leaves the least sum of its bytes' sizes (each taken as signed: the standard choice, which leaves the most runs of
-    /// small values for the compression), compressed as one zlib stream at the smallest size in one data chunk, and the
+    /// small values for the compression; see <see cref="BestFilter"/>), compressed as one zlib stream at the smallest size in one data chunk, and the
     /// end chunk. The rows and their compressed stream are laid out in <paramref name="buffers"/>, which the caller reuses
     /// from one image to the next, so encoding allocates only the finished file once the buffers have grown to the
     /// image's size. The pixels read back are exactly those given, whatever the filters.
@@ -73,23 +73,17 @@ public static partial class RgbaPng
     {
         int stride = size.X * channels;
         Span<byte> raw = buffers.Scanlines(size.Y * (stride + 1));
-        Span<byte> trial = buffers.Trial(stride);
+        // The row above the first is taken as zeros.
+        ReadOnlySpan<byte> zeros = buffers.Zeros(stride);
         for (int row = 0; row < size.Y; row++)
         {
             Span<byte> line = raw.Slice(row * (stride + 1), stride + 1);
             ReadOnlySpan<byte> here = image.Slice(row * stride, stride);
-            ReadOnlySpan<byte> above = row > 0 ? image.Slice((row - 1) * stride, stride) : ReadOnlySpan<byte>.Empty;
-            long least = long.MaxValue;
-            foreach (PngRowFilter filter in Filters)
-            {
-                long sum = Filter(filter, here, above, trial, channels);
-                if (sum >= least)
-                    continue;
-                least = sum;
-                // The reused buffer still holds the previous image's rows, so each row's filter byte is written too.
-                line[0] = (byte)filter;
-                trial.CopyTo(line[1..]);
-            }
+            ReadOnlySpan<byte> above = row > 0 ? image.Slice((row - 1) * stride, stride) : zeros;
+            PngRowFilter filter = BestFilter(here, above, channels);
+            // The reused buffer still holds the previous image's rows, so each row's filter byte is written too.
+            line[0] = (byte)filter;
+            ApplyFilter(filter, here, above, line[1..], channels);
         }
         MemoryStream compressed = buffers.EmptyCompressed();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
@@ -106,40 +100,6 @@ public static partial class RgbaPng
         rest = WriteChunk(rest, "IDAT"u8, data);
         WriteChunk(rest, "IEND"u8, []);
         return file;
-    }
-
-    /// <summary>The five filters a row may be stored by, in the order they are tried: the first of equals is kept.</summary>
-    private static readonly PngRowFilter[] Filters = [PngRowFilter.None, PngRowFilter.Sub, PngRowFilter.Up, PngRowFilter.Average, PngRowFilter.Paeth];
-
-    /// <summary>
-    /// Filters the row <paramref name="here"/> by <paramref name="filter"/> against the row <paramref name="above"/> (empty
-    /// for the first row, which is taken as zeros) into <paramref name="filtered"/>, and returns the sum of the filtered
-    /// bytes' sizes, each taken as signed. A byte's neighbour to the left is the byte a pixel (<paramref name="channels"/>
-    /// bytes) before it.
-    /// </summary>
-    private static long Filter(PngRowFilter filter, ReadOnlySpan<byte> here, ReadOnlySpan<byte> above, Span<byte> filtered, int channels)
-    {
-        long sum = 0;
-        for (int index = 0; index < here.Length; index++)
-        {
-            int left = index >= channels ? here[index - channels] : 0;
-            int up = above.IsEmpty ? 0 : above[index];
-            int upLeft = above.IsEmpty || index < channels ? 0 : above[index - channels];
-            int prediction = filter switch
-            {
-                PngRowFilter.None => 0,
-                PngRowFilter.Sub => left,
-                PngRowFilter.Up => up,
-                PngRowFilter.Average => (left + up) >> 1,
-                PngRowFilter.Paeth => Paeth(left, up, upLeft),
-                _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "No such PNG filter."),
-            };
-            byte value = unchecked((byte)(here[index] - prediction));
-            filtered[index] = value;
-            sum += Math.Abs((int)(sbyte)value);
-        }
-
-        return sum;
     }
 
     /// <summary>The bytes of a chunk's type name.</summary>

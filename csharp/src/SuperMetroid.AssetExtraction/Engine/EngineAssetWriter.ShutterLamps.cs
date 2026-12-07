@@ -43,8 +43,7 @@ public sealed partial class EngineAssetWriter
         {
             RgbaPixel[] pixels;
             Extent16<ImagePixels> size;
-            using (FileStream input = File.OpenRead(Path.Combine(_tree.Root, housing)))
-                pixels = RgbaPng.Read(input, out size);
+            pixels = _tree.ReadPicture(housing, out size);
             var emission = new RgbaPixel[pixels.Length];
             bool lit = false;
             for (int i = 0; i < pixels.Length; i++)

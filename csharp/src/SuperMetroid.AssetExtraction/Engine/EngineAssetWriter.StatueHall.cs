@@ -315,11 +315,7 @@ public sealed partial class EngineAssetWriter
     /// <exception cref="InvalidDataException">The looks are not the same size, or its brightest and darkest are alike.</exception>
     private void WriteStatueEyeGlows(string bright, string dim, string dark)
     {
-        RgbaPixel[] Read(string picture, out Extent16<ImagePixels> size)
-        {
-            using FileStream input = File.OpenRead(Path.Combine(_tree.Root, picture));
-            return RgbaPng.Read(input, out size);
-        }
+        RgbaPixel[] Read(string picture, out Extent16<ImagePixels> size) => _tree.ReadPicture(picture, out size);
 
         static float Strongest(RgbaPixel pixel) => Math.Max(pixel.R, Math.Max(pixel.G, pixel.B)) / 255f;
         static byte Dimmed(byte value, float by) => (byte)MathF.Round(value * by);

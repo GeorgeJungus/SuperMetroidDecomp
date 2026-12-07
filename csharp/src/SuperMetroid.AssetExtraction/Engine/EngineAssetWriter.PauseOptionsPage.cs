@@ -36,8 +36,8 @@ public sealed partial class EngineAssetWriter
     private JsonObject OptionsPagePieces(string backdrop, string equipmentBase, string lit, string dim, string mode, string selector)
     {
         const string folder = "pause";
-        CutPicture frame = CutPicture.Read(_tree.Root, backdrop), box = CutPicture.Read(_tree.Root, equipmentBase);
-        CutPicture litLabel = CutPicture.Read(_tree.Root, lit), dimLabel = CutPicture.Read(_tree.Root, dim), modeLine = CutPicture.Read(_tree.Root, mode);
+        CutPicture frame = CutPicture.Read(_tree, backdrop), box = CutPicture.Read(_tree, equipmentBase);
+        CutPicture litLabel = CutPicture.Read(_tree, lit), dimLabel = CutPicture.Read(_tree, dim), modeLine = CutPicture.Read(_tree, mode);
 
         // The frame's middle is the grid beside its corner, which repeats every cell.
         var frameParts = new CutPicture(3 * Cell, 3 * Cell);
@@ -159,12 +159,9 @@ public sealed partial class EngineAssetWriter
 
         public RgbaPixel[] Pixels { get; } = new RgbaPixel[width * height];
 
-        public static CutPicture Read(string root, string path)
+        public static CutPicture Read(EngineAssetTree tree, string path)
         {
-            RgbaPixel[] pixels;
-            Extent16<ImagePixels> size;
-            using (FileStream input = File.OpenRead(Path.Combine(root, path)))
-                pixels = RgbaPng.Read(input, out size);
+            RgbaPixel[] pixels = tree.ReadPicture(path, out Extent16<ImagePixels> size);
             var picture = new CutPicture(size.X, size.Y);
             pixels.CopyTo(picture.Pixels, 0);
             return picture;

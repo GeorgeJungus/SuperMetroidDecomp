@@ -42,8 +42,7 @@ public sealed partial class EngineAssetWriter
                 foreach (string picture in pictures)
                 {
                     Extent16<ImagePixels> own;
-                    using (FileStream input = File.OpenRead(Path.Combine(_tree.Root, picture)))
-                        read.Add(RgbaPng.Read(input, out own));
+                    read.Add(_tree.ReadPicture(picture, out own));
                     if (read.Count > 1 && own != size)
                         throw new InvalidDataException($"The elevator platform's picture {picture} is not the size of the others its block {part.Cell.X}, {part.Cell.Y} shows.");
                     size = own;

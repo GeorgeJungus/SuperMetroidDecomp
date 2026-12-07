@@ -39,15 +39,13 @@ public sealed partial class EngineAssetWriter
         {
             RgbaPixel[] pixels;
             Extent16<ImagePixels> size;
-            using (FileStream input = File.OpenRead(Path.Combine(_tree.Root, picture)))
-                pixels = RgbaPng.Read(input, out size);
+            pixels = _tree.ReadPicture(picture, out size);
             // The lamp as it is seen: the housing's part drawn in front lies over the column, which slides behind it, so
             // the lamp shows lit there all the while the column moves, though the column covers it in the picture itself.
             string front = EngineAssetTree.FrontPath(picture);
-            if (File.Exists(Path.Combine(_tree.Root, front)))
+            if (_tree.Holds(front))
             {
-                using FileStream input = File.OpenRead(Path.Combine(_tree.Root, front));
-                RgbaPixel[] inFront = RgbaPng.Read(input, out _);
+                RgbaPixel[] inFront = _tree.ReadPicture(front, out _);
                 for (int i = 0; i < pixels.Length; i++)
                 {
                     if (inFront[i].A != 0)

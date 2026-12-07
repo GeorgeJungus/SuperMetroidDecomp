@@ -17,8 +17,7 @@ public sealed partial class EngineAssetWriter
     {
         RgbaPixel[] pixels;
         Extent16<ImagePixels> size;
-        using (FileStream input = File.OpenRead(Path.Combine(_tree.Root, button)))
-            pixels = RgbaPng.Read(input, out size);
+        pixels = _tree.ReadPicture(button, out size);
         const int End = SpriteArtwork.CharacterPixels;
         if (size.X % End != 0 || size.X < 3 * End)
             throw new InvalidDataException($"The pause button {button} is {size.X} pixels wide: not whole characters with letters between its ends.");

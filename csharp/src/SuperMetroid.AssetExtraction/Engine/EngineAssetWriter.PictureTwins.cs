@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -22,17 +21,10 @@ public sealed partial class EngineAssetWriter
         static bool IsPicture(string path) => path.EndsWith(".png", StringComparison.Ordinal) && Path.GetFileName(path).Count(c => c == '.') == 1;
 
         var groups = new List<string[]>();
-        foreach (IGrouping<int, string> alike in _tree.WrittenSums.Where(each => IsPicture(each.Path)).GroupBy(each => each.Sum, each => each.Path))
+        foreach (IGrouping<string, string> same in _tree.WrittenContents.Where(each => IsPicture(each.Path)).GroupBy(each => each.Content, each => each.Path))
         {
-            if (alike.Count() < 2)
-                continue;
-
-            // The same sum, told apart by the files themselves.
-            foreach (IGrouping<string, string> same in alike.GroupBy(path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(_tree.Root, path))))))
-            {
-                if (same.Count() > 1)
-                    groups.Add([.. same.Order(StringComparer.Ordinal)]);
-            }
+            if (same.Count() > 1)
+                groups.Add([.. same.Order(StringComparer.Ordinal)]);
         }
 
         var written = new JsonArray();

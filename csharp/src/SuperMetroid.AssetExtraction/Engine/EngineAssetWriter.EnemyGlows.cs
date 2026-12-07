@@ -389,18 +389,16 @@ public sealed partial class EngineAssetWriter
             {
                 RgbaPixel[] pixels;
                 Extent16<ImagePixels> size;
-                using (FileStream input = File.OpenRead(Path.Combine(_tree.Root, picture)))
-                    pixels = RgbaPng.Read(input, out size);
+                pixels = _tree.ReadPicture(picture, out size);
                 var emission = new RgbaPixel[pixels.Length];
                 bool glows = false;
                 var parts = only?.Where(each => each.Picture == Path.GetFileNameWithoutExtension(picture)).ToArray();
                 // The region each pixel lies in, by the picture's map of regions; the first for a picture with none.
                 int[]? regions = null;
                 string regionMap = _tree.RegionMapOf(picture);
-                if (inRegions is not null && File.Exists(Path.Combine(_tree.Root, regionMap)))
+                if (inRegions is not null && _tree.Holds(regionMap))
                 {
-                    using FileStream regionPixels = File.OpenRead(Path.Combine(_tree.Root, regionMap));
-                    regions = [.. RgbaPng.ReadGrey(regionPixels, out _).Select(grey => EngineAssetTree.MostRegions - 1 - grey)];
+                    regions = [.. _tree.ReadGrey(regionMap).Select(grey => EngineAssetTree.MostRegions - 1 - grey)];
                 }
                 for (int i = 0; i < pixels.Length; i++)
                 {

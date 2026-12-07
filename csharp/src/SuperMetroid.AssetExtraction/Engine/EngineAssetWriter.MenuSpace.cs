@@ -28,8 +28,7 @@ public sealed partial class EngineAssetWriter
     {
         RgbaPixel[] pixels;
         Extent16<ImagePixels> size;
-        using (FileStream input = File.OpenRead(Path.Combine(_tree.Root, picture)))
-            pixels = RgbaPng.Read(input, out size);
+        pixels = _tree.ReadPicture(picture, out size);
         int[] planet = [.. Enumerable.Range(0, size.X).Where(x => LongestRun(x) >= PlanetColumnRun)];
         if (planet.Length == 0)
             throw new InvalidDataException($"No column of the picture of space {picture} shows the planet.");

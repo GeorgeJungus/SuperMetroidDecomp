@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,19 +13,39 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// The tree of files the Godot game loads its assets from: pictures as PNG and data as JSON, each named by its path
 /// within the tree, with forward slashes, as the game names it.
 /// </summary>
+/// <remarks>
+/// A file is taken at once and written on another thread, so that the pictures are encoded on every core while the
+/// writer goes on: the tree holds a file from the moment it is given. What reads a file back reads it through the tree
+/// (<see cref="ReadPicture"/>, <see cref="ReadGrey"/>, <see cref="WrittenContents"/>), which waits for it to be written.
+/// The first file that fails to be written fails the next thing given to the tree or read from it, and
+/// <see cref="Finish"/> waits for every file and fails with every failure.
+/// </remarks>
 internal sealed partial class EngineAssetTree
 {
-    /// <summary>The buffers every picture this tree writes is encoded with.</summary>
-    private readonly RgbaPngBuffers _buffers = new();
+    /// <summary>The paths given so far, each with the writing of its file, which gives the SHA-256 of its bytes in hexadecimal.</summary>
+    private readonly Dictionary<string, Task<string>> _written = new(StringComparer.Ordinal);
 
-    /// <summary>The paths written so far, so that writing one twice with different contents is caught.</summary>
-    private readonly Dictionary<string, int> _written = new(StringComparer.Ordinal);
+    /// <summary>Every writing begun, the second writings of a path among them.</summary>
+    private readonly List<Task> _writings = [];
 
-    /// <summary>Taken around <see cref="_written"/>: the sounds and the music are written alongside the rest.</summary>
+    /// <summary>Taken around <see cref="_written"/> and <see cref="_writings"/>: the sounds and the music are written alongside the rest.</summary>
     private readonly Lock _writtenGate = new();
+
+    /// <summary>
+    /// How many files may be waiting to be written at once: each holds what it is made from (a picture's pixels), so the
+    /// writer does not run far ahead of the writing.
+    /// </summary>
+    private readonly SemaphoreSlim _writingSlots = new(Environment.ProcessorCount * 2);
+
+    /// <summary>The first failure of a writing; null while none has failed.</summary>
+    private Exception? _failure;
 
     /// <summary>Told how many files have been written, after each; null when nobody watches.</summary>
     private readonly Action<int>? _onWritten;
+
+    /// <summary>The buffers every picture is encoded with on this thread.</summary>
+    [ThreadStatic]
+    private static RgbaPngBuffers? t_buffers;
 
     /// <summary>
     /// The maps of regions given so far, by the path beside their picture: each map's size, its greys, and what tells it
@@ -44,21 +66,21 @@ internal sealed partial class EngineAssetTree
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         _onWritten = written;
-        Root = Path.GetFullPath(root);
-        Directory.CreateDirectory(Root);
+        _root = Path.GetFullPath(root);
+        Directory.CreateDirectory(_root);
     }
 
     /// <summary>The directory the tree is in.</summary>
-    internal string Root { get; }
+    private readonly string _root;
 
-    /// <summary>Whether a file has been written at <paramref name="path"/>.</summary>
+    /// <summary>Whether a file has been given at <paramref name="path"/>.</summary>
     internal bool Holds(string path)
     {
         lock (_writtenGate)
             return _written.ContainsKey(path);
     }
 
-    /// <summary>The path of every file written so far, for a part that writes beside what others wrote (the glowing enemies' emission maps).</summary>
+    /// <summary>The path of every file given so far, for a part that writes beside what others wrote (the glowing enemies' emission maps).</summary>
     internal IReadOnlyList<string> WrittenPaths
     {
         get
@@ -68,14 +90,43 @@ internal sealed partial class EngineAssetTree
         }
     }
 
-    /// <summary>The path of every file written so far, and the sum of its bytes, which files with the same bytes share (the pictures' twins).</summary>
-    internal IReadOnlyList<(string Path, int Sum)> WrittenSums
+    /// <summary>
+    /// The path of every file given so far, once all are written, with the SHA-256 of its bytes in hexadecimal, which
+    /// files with the same bytes share (the pictures' twins).
+    /// </summary>
+    internal IReadOnlyList<(string Path, string Content)> WrittenContents
     {
         get
         {
+            Finish();
             lock (_writtenGate)
-                return [.. _written.Select(each => (each.Key, each.Value))];
+                return [.. _written.Select(each => (each.Key, each.Value.Result))];
         }
+    }
+
+    /// <summary>Reads back the picture written at <paramref name="path"/>, once it is written.</summary>
+    /// <exception cref="FileNotFoundException">No file was given at the path.</exception>
+    internal RgbaPixel[] ReadPicture(string path, out Extent16<ImagePixels> size)
+    {
+        using FileStream input = File.OpenRead(WrittenFile(path));
+        return RgbaPng.Read(input, out size);
+    }
+
+    /// <summary>Reads back the map of greys written at <paramref name="path"/>, once it is written.</summary>
+    /// <exception cref="FileNotFoundException">No file was given at the path.</exception>
+    internal byte[] ReadGrey(string path)
+    {
+        using FileStream input = File.OpenRead(WrittenFile(path));
+        return RgbaPng.ReadGrey(input, out _);
+    }
+
+    /// <summary>Waits for every file given to be written, and fails with every writing that failed.</summary>
+    internal void Finish()
+    {
+        Task[] writings;
+        lock (_writtenGate)
+            writings = [.. _writings];
+        Task.WaitAll(writings);
     }
 
     /// <summary>Writes a picture of <paramref name="width"/> by <paramref name="height"/> pixels, given row by row.</summary>
@@ -84,7 +135,12 @@ internal sealed partial class EngineAssetTree
     {
         if (pixels.Length != width * height)
             throw new ArgumentException($"The picture {path} is {width} by {height} but has {pixels.Length} pixels.", nameof(pixels));
-        Write(path, RgbaPng.Encode(new Extent16<ImagePixels>(width, height), pixels, _buffers));
+        CheckPath(path);
+        var size = new Extent16<ImagePixels>(width, height);
+        int count = pixels.Length;
+        RgbaPixel[] copy = ArrayPool<RgbaPixel>.Shared.Rent(count);
+        pixels.CopyTo(copy);
+        Write(path, () => RgbaPng.Encode(size, copy.AsSpan(0, count), Buffers), () => ArrayPool<RgbaPixel>.Shared.Return(copy));
     }
 
     /// <summary>
@@ -171,7 +227,9 @@ internal sealed partial class EngineAssetTree
         {
             var ordered = alike.OrderBy(map => map.Path, StringComparer.Ordinal).ToArray();
             var first = ordered[0];
-            Write(first.Path, RgbaPng.EncodeGrey(new Extent16<ImagePixels>(checked((ushort)first.Width), checked((ushort)first.Height)), first.Greys, _buffers));
+            var size = new Extent16<ImagePixels>(checked((ushort)first.Width), checked((ushort)first.Height));
+            CheckPath(first.Path);
+            Write(first.Path, () => RgbaPng.EncodeGrey(size, first.Greys, Buffers));
             foreach (var other in ordered.Skip(1))
             {
                 lock (_writtenGate)
@@ -210,28 +268,95 @@ internal sealed partial class EngineAssetTree
     /// <summary>Writes a file's bytes, once; writing the same bytes again changes nothing.</summary>
     private void Write(string path, byte[] bytes)
     {
+        CheckPath(path);
+        Write(path, () => bytes);
+    }
+
+    /// <summary>The buffers pictures are encoded with on the calling thread.</summary>
+    private static RgbaPngBuffers Buffers => t_buffers ??= new RgbaPngBuffers();
+
+    /// <exception cref="ArgumentException"><paramref name="path"/> is not a path within the tree with forward slashes.</exception>
+    private static void CheckPath(string path)
+    {
         if (path.Contains('\\') || path.StartsWith('/') || path.Contains(".."))
             throw new ArgumentException($"An asset is named by its path within the tree, with forward slashes: {path}", nameof(path));
-        int sum = 17;
-        foreach (byte value in bytes)
-            sum = unchecked(sum * 31 + value);
-        int count;
+    }
+
+    /// <summary>
+    /// Takes the file at <paramref name="path"/>, whose bytes <paramref name="make"/> makes, and writes it on another
+    /// thread, once: a second file given at the path is made too, and must have the same bytes as the first.
+    /// <paramref name="done"/> is called once the bytes are made and dealt with, whatever happened.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">(From the writing) A different file was already given at the path.</exception>
+    private void Write(string path, Func<byte[]> make, Action? done = null)
+    {
+        ThrowIfFailed();
+        var writing = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? first;
+        int count = 0;
         lock (_writtenGate)
         {
-            if (_written.TryGetValue(path, out int before))
+            if (!_written.TryGetValue(path, out first))
             {
-                if (before != sum)
-                    throw new InvalidOperationException($"Two different files were written as the asset {path}.");
-                return;
+                _written[path] = writing.Task;
+                count = _written.Count;
             }
-
-            _written[path] = sum;
-            count = _written.Count;
+            _writings.Add(writing.Task);
         }
 
-        string full = Path.Combine(Root, path.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllBytes(full, bytes);
-        _onWritten?.Invoke(count);
+        _writingSlots.Wait();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                byte[] bytes = make();
+                string content = Convert.ToHexString(SHA256.HashData(bytes));
+                if (first is not null)
+                {
+                    if (first.GetAwaiter().GetResult() != content)
+                        throw new InvalidOperationException($"Two different files were written as the asset {path}.");
+                }
+                else
+                {
+                    string full = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    File.WriteAllBytes(full, bytes);
+                    _onWritten?.Invoke(count);
+                }
+                writing.SetResult(content);
+            }
+            catch (Exception exception)
+            {
+                Interlocked.CompareExchange(ref _failure, exception, null);
+                writing.SetException(exception);
+            }
+            finally
+            {
+                _writingSlots.Release();
+                done?.Invoke();
+            }
+        });
+    }
+
+    /// <summary>The file of the tree at <paramref name="path"/>, once it is written.</summary>
+    /// <exception cref="FileNotFoundException">No file was given at the path.</exception>
+    private string WrittenFile(string path)
+    {
+        ThrowIfFailed();
+        Task<string>? writing;
+        lock (_writtenGate)
+        {
+            if (!_written.TryGetValue(path, out writing))
+                throw new FileNotFoundException($"No asset was written at {path}.", path);
+        }
+        writing.GetAwaiter().GetResult();
+        return Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    /// <summary>Fails with the first failure of a writing, if one has failed.</summary>
+    private void ThrowIfFailed()
+    {
+        if (Volatile.Read(ref _failure) is { } failure)
+            ExceptionDispatchInfo.Throw(failure);
     }
 }

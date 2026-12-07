@@ -127,7 +127,7 @@ public sealed partial class EngineAssetWriter
         // The sounds and the music read the cartridge alone and nothing else reads them, and they render on every core:
         // they are written alongside every other part, which mostly runs on one, rather than after them.
         writer._audio = Task.Run(writer.WriteAudio);
-        Exception? failed = null;
+        var failures = new List<Exception>();
         try
         {
             foreach ((string writing, Action<EngineAssetWriter> write) in Parts)
@@ -138,25 +138,43 @@ public sealed partial class EngineAssetWriter
         }
         catch (Exception exception)
         {
-            failed = exception;
+            failures.Add(exception);
         }
 
-        // Whatever happened to the rest, the sounds and the music are done before the writing is: never left writing
-        // into a folder about to be removed. Both failures are told when both fail.
+        // Whatever happened to the rest, the sounds and the music, and every file the tree was given, are done before
+        // the writing is: never left writing into a folder about to be removed. Every failure is told, each once.
         try
         {
             writer._audio.GetAwaiter().GetResult();
         }
-        catch (Exception audioFailed) when (failed is not null && audioFailed != failed)
+        catch (Exception audioFailed)
         {
-            throw new AggregateException(failed, audioFailed);
+            Told(audioFailed);
         }
 
-        if (failed is not null)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+        try
+        {
+            writer._tree.Finish();
+        }
+        catch (AggregateException treeFailed)
+        {
+            foreach (Exception each in treeFailed.InnerExceptions)
+                Told(each);
+        }
+
+        if (failures.Count == 1)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures.Count > 1)
+            throw new AggregateException(failures);
 
         // Godot leaves a folder holding a .gdignore alone: the game reads its assets as files, never as imported resources.
         File.WriteAllBytes(Path.Combine(assets, ".gdignore"), []);
+
+        void Told(Exception failure)
+        {
+            if (!failures.Contains(failure))
+                failures.Add(failure);
+        }
     }
 
     /// <summary>The writing of the sounds and the music, begun with the writing; null before it is.</summary>
