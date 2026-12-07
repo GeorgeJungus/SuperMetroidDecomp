@@ -237,6 +237,7 @@ public partial class OptionsMenuMode : GameMode
                 Flag("SPEEDKEEP", PlayerSettings.Speedkeep),
                 Flag("INFINITE SPACE JUMP", PlayerSettings.InfiniteSpaceJump),
                 Flag("REDUX PHYSICS", PlayerSettings.ReduxPhysics),
+                Flag("CHARGE SAW", PlayerSettings.ChargeSaw),
             ], Values: WideValueX),
             new("AUDIO",
             [

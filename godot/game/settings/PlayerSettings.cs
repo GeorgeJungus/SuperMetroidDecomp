@@ -136,6 +136,12 @@ public static class PlayerSettings
     /// <summary>VARIA's infinite Space Jump (#3030): no window of falling speed for the Space Jump. Off by default.</summary>
     public static readonly FlagSetting InfiniteSpaceJump = new("infinite_space_jump", fallback: false);
 
+    /// <summary>
+    /// The charge as a saw (#4687, a player's ask): while the charge's glow is shown at the end of the arm cannon, it
+    /// strikes what it touches as the charged spin does. Off by default.
+    /// </summary>
+    public static readonly FlagSetting ChargeSaw = new("charge_saw", fallback: false);
+
     /// <summary>Super Metroid Redux's physics (#4291): Samus moves as the Redux patch moves her (<see cref="Settings.ReduxPhysics"/>). Off by default.</summary>
     public static readonly FlagSetting ReduxPhysics = new(Settings.ReduxPhysics.Rule, fallback: false);
 

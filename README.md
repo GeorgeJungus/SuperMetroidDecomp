@@ -67,6 +67,7 @@ All optional, except the map tiles.
 - Redux physics (Super Metroid Redux)
 - [Classic, GBA and Modern controls](#control-styles)
 - Auto run
+- Charge saw: the charge at the arm cannon strikes what it touches
 - Clear time to the second
 
 ## Control styles

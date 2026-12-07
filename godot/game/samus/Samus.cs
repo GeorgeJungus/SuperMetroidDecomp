@@ -2961,6 +2961,7 @@ public partial class Samus : Player
         WarnOfLowEnergy();
         Grapple?.Step(this);
         Flare?.Step(this);
+        StrikeWithCharge();
         ShowSelection();
         Assists.TesterAssists.Of(Room.Session).TakeAmmoBack(Room.Session);
         // The time of a knockback she carries is counted on every update, but its last update waits for one on which

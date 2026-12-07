@@ -184,10 +184,14 @@ public partial class SamusFlare : Node2D
             part.CountBackFromLast(_backStepUpdates);
     }
 
+    /// <summary>Whether the charge's glow was shown at the end of her arm cannon by the update last played.</summary>
+    public bool GlowShown { get; private set; }
+
     /// <summary>Plays one update of the flare, once her weapons have counted the charge and she is where the update leaves her.</summary>
     public void Step(Samus samus)
     {
         ArgumentNullException.ThrowIfNull(samus);
+        GlowShown = false;
         if (_main is not { } main || _slow is not { } slow || _fast is not { } fast || _grapple is not { } grapple)
             return;
         if (!_bound)
@@ -237,6 +241,8 @@ public partial class SamusFlare : Node2D
             part.Picture.SetShown(armOut && picture is not null);
             if (!armOut || picture is null)
                 return;
+            if (part == main)
+                GlowShown = true;
             part.Picture.PictureOffset = pictures.Offset;
             part.Picture.Position = at;
             part.Picture.Mirror(part.MirroredFacingLeft && !facingRight);
