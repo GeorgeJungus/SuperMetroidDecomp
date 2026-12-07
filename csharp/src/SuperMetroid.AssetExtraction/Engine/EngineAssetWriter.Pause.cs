@@ -210,14 +210,14 @@ public sealed partial class EngineAssetWriter
         map["indicator"] = MapIndicatorPulse(MapSpriteScreen.Pause, folder, null);
 
         // The options page's pieces, cut from the frame of the first area's backdrop (the areas' differ in their names
-        // alone), the equipment page's base, the first control's labels, the reserves' mode line, and named with the
-        // selector of the suits and the reserves' bar (#4692).
+        // alone), the equipment page's base, the first control's labels and the reserves' mode line, and named with the
+        // selector of the suits (#4692).
         JsonObject equipmentBase = Placed(PauseEquipmentPictures.BaseFrame);
         JsonObject autoMode = Placed(PauseEquipmentPictures.ReserveModeFrame(ReserveTankMode.Auto));
         JsonObject optionsPage = OptionsPagePieces(
             backdrops[Named(AreaIds.All.First())]!["picture"]!.GetValue<string>(), equipmentBase["picture"]!.GetValue<string>(),
             controls[0]!["on"]!.GetValue<string>(), controls[0]!["off"]!.GetValue<string>(), autoMode["picture"]!.GetValue<string>(),
-            selectorLooks[Named(PauseEquipmentCategory.Suits)]![0]!["picture"]!.GetValue<string>(), bar);
+            selectorLooks[Named(PauseEquipmentCategory.Suits)]![0]!["picture"]!.GetValue<string>());
         _tree.WriteData("pause/pause.json", new JsonObject
         {
             ["backdrop"] = Colour(screens.Backdrops.Pause),

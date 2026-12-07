@@ -32,9 +32,9 @@ public interface IPageRing
 
     /// <summary>
     /// The pieces the options page is drawn with as a page of this screen (<see cref="PauseOptionsLook"/>, #4692), cut from
-    /// this screen's own pictures: its frame and the gap of the frame's name, a box and the field of a box's heading, a
-    /// label lit and dim with the colour of its letters, the bullet, the brackets about a setting, the selector, and the
-    /// bar of little tanks a level is shown by.
+    /// this screen's own pictures: its frame and the gap of the frame's name, the colour of its words, a box and the field
+    /// of a box's heading, a label lit and dim with the colour of its letters (and the lit one's field, which joins a row
+    /// to its sub-items), the bullet, the brackets about a setting, a slider's knob, and the selector.
     /// </summary>
     DataNode OptionsPictures { get; }
 

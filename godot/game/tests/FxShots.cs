@@ -180,6 +180,7 @@ public partial class FxShots : Node
     [
         ("pauseopts_t4692_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
         ("pauseoptsup_t4692_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
+        ("pauseopts_t4692_set-lights=false_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
         ("pauseoptsmap_t4692_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
         ("pauseopts_t4692_window1024x896_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
         ("pauseoptsup_t4692_window1024x896_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
