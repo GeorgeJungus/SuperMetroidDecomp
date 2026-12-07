@@ -475,6 +475,12 @@ public partial class MotherBrain : Enemy, IClosingStep
             BrainShake = 1;
         if (samus.Position.X.Whole >= 236 || HeadHealth != 0)
             return;
+        SeemToDie();
+    }
+
+    /// <summary>She seems to die: her turrets are put out, her Rinkas' sources stop, the music falls silent and she sinks.</summary>
+    private void SeemToDie()
+    {
         foreach (MotherBrainTurret turret in Room.Enemies.OfType<MotherBrainTurret>().ToList())
             turret.PutOut();
         foreach (RinkaSpawner source in Room.GetChildren().OfType<RinkaSpawner>())

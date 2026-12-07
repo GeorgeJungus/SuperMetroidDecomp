@@ -1803,8 +1803,8 @@ public partial class FxShots : Node
                 {
                     foreach (var glass in Everything(_loop).OfType<Game.Enemies.MotherBrainGlass>().ToList())
                         glass.GetType().GetMethod("Vanish", flags)!.Invoke(glass, null);
-                    typeof(Game.Enemies.MotherBrain).GetProperty("CurrentForm", flags)!.SetValue(mb, Enum.Parse(typeof(Game.Enemies.MotherBrain).GetNestedType("Form", flags)!, "FakeDeath"));
-                    typeof(Game.Enemies.MotherBrain).GetMethod("BeginDescent", flags)!.Invoke(mb, null);
+                    // As the game does once her glass is gone: her turrets and Rinkas stop too (#4712, #4713).
+                    typeof(Game.Enemies.MotherBrain).GetMethod("SeemToDie", flags)!.Invoke(mb, null);
                 }
                 string stage = typeof(Game.Enemies.MotherBrain).GetProperty("CurrentStage", flags)!.GetValue(mb)!.ToString()!;
                 if (stage == "SecondPhase")
@@ -1822,8 +1822,8 @@ public partial class FxShots : Node
                 {
                     foreach (var glass in Everything(_loop).OfType<Game.Enemies.MotherBrainGlass>().ToList())
                         glass.GetType().GetMethod("Vanish", flags)!.Invoke(glass, null);
-                    typeof(Game.Enemies.MotherBrain).GetProperty("CurrentForm", flags)!.SetValue(mb, Enum.Parse(typeof(Game.Enemies.MotherBrain).GetNestedType("Form", flags)!, "FakeDeath"));
-                    typeof(Game.Enemies.MotherBrain).GetMethod("BeginDescent", flags)!.Invoke(mb, null);
+                    // As the game does once her glass is gone: her turrets and Rinkas stop too (#4712, #4713).
+                    typeof(Game.Enemies.MotherBrain).GetMethod("SeemToDie", flags)!.Invoke(mb, null);
                 }
                 GD.Print($"[mbfake] f{_frames} stage {typeof(Game.Enemies.MotherBrain).GetProperty("CurrentStage", flags)!.GetValue(mb)} descent {typeof(Game.Enemies.MotherBrain).GetField("_descent", flags)!.GetValue(mb)} ascent {typeof(Game.Enemies.MotherBrain).GetField("_ascent", flags)!.GetValue(mb)}");
             }
