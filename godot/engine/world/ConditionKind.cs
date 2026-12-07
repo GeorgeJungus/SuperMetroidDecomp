@@ -9,8 +9,11 @@ public enum ConditionKind
     /// <summary>Does this room have no live enemies?</summary>
     RoomHasNoEnemies,
 
-    /// <summary>Does the player own the named piece of equipment?</summary>
-    PlayerOwns,
+    /// <summary>
+    /// Has the world given the player the named piece of equipment? What they carried over from another world does not
+    /// count (<see cref="Engine.Actors.Inventory.CarryOver"/>).
+    /// </summary>
+    PlayerCollected,
 
     /// <summary>Is the named thing placed in this room gone: dead, or opened?</summary>
     PlacedThingGone,
@@ -24,7 +27,10 @@ public enum ConditionKind
     /// <summary>Is none of the listed conditions true?</summary>
     None,
 
-    /// <summary>The player can carry some of a named amount: they have found at least one of what holds it.</summary>
+    /// <summary>
+    /// The player can carry some of a named amount that the world has given: they have found at least one of what holds
+    /// it in this world, whatever they carried over from another.
+    /// </summary>
     PlayerCarries,
 
     /// <summary>Have at least so many enemies been killed in this room since it was set up? The number is what the condition is about.</summary>

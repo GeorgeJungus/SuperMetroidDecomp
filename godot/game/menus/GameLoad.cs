@@ -138,20 +138,25 @@ public partial class GameLoad : GameMode
 
     /// <summary>
     /// The Spacetime Beam's reset (<see cref="SpacetimeTravel"/>): the world begins again as a new game's does, but
-    /// Samus keeps all she carries, her equipment and every amount of it, with all her equipment switched off (#4689),
-    /// and comes down Ceres's elevator as at the game's beginning. Unlike a new game's arrival, this one is not saved: the file stays as it was until she saves
-    /// again at a save location, so that quitting before then loses nothing of it.
+    /// Samus carries over all she carries, her equipment and every amount of it, with the equipment the pause screen
+    /// switches switched off (#4689), and comes down Ceres's elevator as at the game's beginning. What she carried over
+    /// is hers to use and not the new world's doing: what the world does once she has something (Zebes waking, the eye by
+    /// the Morph Ball watching her) waits for her to collect it again, and collecting it adds nothing to
+    /// what she carried. Unlike a new game's arrival, this one is not saved: the file stays as it was until she
+    /// saves again at a save location, so that quitting before then loses nothing of it.
     /// </summary>
     public static GameLoad OfSpacetimeReset() => new(session =>
     {
         var carried = new Engine.Actors.Inventory();
         carried.TakeAllOf(session.Player.Inventory);
         session.BeginAgain();
-        session.Player.Inventory.TakeAllOf(carried);
+        Engine.Actors.Inventory inventory = session.Player.Inventory;
+        inventory.CarryOver(carried);
         // She keeps all she carries with all of it switched off (#4689): she fires the plain beam and wears nothing, and
-        // the Spacetime Beam, whose beams are switched off with the rest, is off on the debug page.
-        foreach (string equipment in session.Player.Inventory.SwitchedOn.Where(session.Player.Inventory.Owns).ToList())
-            session.Player.Inventory.Switch(equipment, false);
+        // the Spacetime Beam, whose beams are switched off with the rest, is off on the debug page. What the pause screen
+        // cannot switch on again stays on, to be selected from the HUD.
+        foreach (string equipment in inventory.SwitchedOn.Where(inventory.Owns).Except(Data.Equipment.Unswitched).ToList())
+            inventory.Switch(equipment, false);
         return new Arrival(new PlayingMode(), Arrival.OrdinaryWaits);
     });
 

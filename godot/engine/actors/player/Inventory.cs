@@ -4,6 +4,12 @@ namespace Engine.Actors;
 /// What the player carries: equipment owned and switched on, and amounts with their capacities, such as energy and
 /// each kind of ammunition. The engine keeps the books; the game says which equipment and amounts exist.
 /// </summary>
+/// <remarks>
+/// What the player carries into a world begun again (<see cref="CarryOver"/>) is theirs to use, but not the world's
+/// doing: the world's questions about what it has given them (<see cref="Collected"/>, <see cref="CollectedCapacity"/>)
+/// leave it out until the world gives it again (<see cref="Collect"/>, <see cref="Expand"/>). A capacity carried over is
+/// given back by the world's expansions before they add to it, so the player never holds more than the world has.
+/// </remarks>
 public sealed class Inventory
 {
     /// <summary>The name of the amount that is the player's health.</summary>
@@ -14,6 +20,8 @@ public sealed class Inventory
     private readonly Dictionary<string, int> _amounts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _capacities = new(StringComparer.Ordinal);
     private readonly HashSet<string> _needs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _carriedOver = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _carriedCapacities = new(StringComparer.Ordinal);
 
     /// <summary>Whether the player is in the named need: short of something, and not yet recovered.</summary>
     public bool IsInNeed(string need) => _needs.Contains(need);
@@ -45,8 +53,32 @@ public sealed class Inventory
             _switchedOn.Add(equipment);
     }
 
+    /// <summary>
+    /// The world gives the player a piece of equipment: owned and switched on, and no longer carried over from another
+    /// world, if it was.
+    /// </summary>
+    public void Collect(string equipment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(equipment);
+        _owned.Add(equipment);
+        _switchedOn.Add(equipment);
+        _carriedOver.Remove(equipment);
+    }
+
     /// <summary>Whether the player owns a piece of equipment.</summary>
     public bool Owns(string equipment) => _owned.Contains(equipment);
+
+    /// <summary>Whether the world has given the player a piece of equipment: owned, and not carried over from another world.</summary>
+    public bool Collected(string equipment) => _owned.Contains(equipment) && !_carriedOver.Contains(equipment);
+
+    /// <summary>The equipment owned that was carried over from another world and that this one has not given, for saving.</summary>
+    public IReadOnlyCollection<string> CarriedOver => _carriedOver;
+
+    /// <summary>How much of the most of an amount was carried over from another world and not given by this one.</summary>
+    public int CarriedCapacity(string amount) => _carriedCapacities.GetValueOrDefault(amount);
+
+    /// <summary>How much of the most of an amount the world has given the player: all of it but what was carried over.</summary>
+    public int CollectedCapacity(string amount) => Capacity(amount) - CarriedCapacity(amount);
 
     /// <summary>Whether a piece of equipment is switched on: owned and switched on, or lent (<see cref="Lend"/>).</summary>
     public bool IsOn(string equipment) => _switchedOn.Contains(equipment);
@@ -93,6 +125,68 @@ public sealed class Inventory
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         _capacities[amount] = capacity;
         _amounts[amount] = Math.Min(Amount(amount), capacity);
+    }
+
+    /// <summary>
+    /// The world raises the most of an amount the player can hold by <paramref name="by"/>: as much of it as was carried
+    /// over from another world is given back first, and only the rest raises it.
+    /// </summary>
+    public void Expand(string amount, int by)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(amount);
+        ArgumentOutOfRangeException.ThrowIfNegative(by);
+        int given = Math.Min(by, CarriedCapacity(amount));
+        SetCarriedCapacity(amount, CarriedCapacity(amount) - given);
+        SetCapacity(amount, Capacity(amount) + by - given);
+    }
+
+    /// <summary>
+    /// Takes everything <paramref name="other"/> holds into a world begun again, in place of what this one held: what it
+    /// owns beyond what this one owned, and the most of each amount beyond this one's, is carried over, the player's to
+    /// use and not the world's doing (see the remarks).
+    /// </summary>
+    public void CarryOver(Inventory other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (ReferenceEquals(other, this))
+            throw new InvalidOperationException("An inventory cannot carry itself over into a world begun again.");
+        var begunWith = new HashSet<string>(_owned, StringComparer.Ordinal);
+        var begunCapacities = new Dictionary<string, int>(_capacities, StringComparer.Ordinal);
+        TakeAllOf(other);
+        _carriedOver.Clear();
+        _carriedOver.UnionWith(_owned.Where(equipment => !begunWith.Contains(equipment)));
+        _carriedCapacities.Clear();
+        foreach ((string amount, int capacity) in _capacities)
+            SetCarriedCapacity(amount, Math.Max(0, capacity - begunCapacities.GetValueOrDefault(amount)));
+    }
+
+    /// <summary>Puts back what a saved game says was carried over from another world (<see cref="CarryOver"/>).</summary>
+    public void RestoreCarriedOver(IEnumerable<string> equipment, IReadOnlyDictionary<string, int> capacities)
+    {
+        ArgumentNullException.ThrowIfNull(equipment);
+        ArgumentNullException.ThrowIfNull(capacities);
+        foreach (string owned in equipment)
+        {
+            if (!_owned.Contains(owned))
+                throw new InvalidOperationException($"\"{owned}\" is carried over, and the player does not own it.");
+            _carriedOver.Add(owned);
+        }
+
+        foreach ((string amount, int carried) in capacities)
+        {
+            if (carried > Capacity(amount))
+                throw new InvalidOperationException($"{carried} of the most of \"{amount}\" is carried over, more than the {Capacity(amount)} held.");
+            SetCarriedCapacity(amount, carried);
+        }
+    }
+
+    private void SetCarriedCapacity(string amount, int carried)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(carried);
+        if (carried == 0)
+            _carriedCapacities.Remove(amount);
+        else
+            _carriedCapacities[amount] = carried;
     }
 
     /// <summary>Adds to an amount, up to its capacity, and returns how much was added.</summary>
@@ -155,8 +249,8 @@ public sealed class Inventory
 
     /// <summary>
     /// Takes everything <paramref name="other"/> holds in place of what this one held: what is owned and what is
-    /// switched on, each amount and the most of it, and each need. For a player made anew who carries what the one
-    /// before carried.
+    /// switched on, each amount and the most of it, each need, and what of it was carried over from another world. For a
+    /// player made anew who carries what the one before carried.
     /// </summary>
     public void TakeAllOf(Inventory other)
     {
@@ -175,5 +269,10 @@ public sealed class Inventory
         _amounts.Clear();
         foreach ((string amount, int quantity) in other._amounts)
             _amounts[amount] = quantity;
+        _carriedOver.Clear();
+        _carriedOver.UnionWith(other._carriedOver);
+        _carriedCapacities.Clear();
+        foreach ((string amount, int carried) in other._carriedCapacities)
+            _carriedCapacities[amount] = carried;
     }
 }

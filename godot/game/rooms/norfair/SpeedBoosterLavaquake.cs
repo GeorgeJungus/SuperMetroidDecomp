@@ -39,7 +39,7 @@ public partial class SpeedBoosterLavaquake : RoomSequence
         if (elapsed == 0)
         {
             // Without the Speed Booster there is no chase, and nothing to have outrun.
-            (_moving, _passed, _idle) = (false, 0, !room.Player.Inventory.Owns(Equipment.SpeedBooster));
+            (_moving, _passed, _idle) = (false, 0, !room.Player.Inventory.Collected(Equipment.SpeedBooster));
             // The lava is given its speed, toward the height and after the wait its room gives it.
             if (!_idle)
                 lava.HeadFor(lava.HighSurface, StartSpeed, lava.MoveDelay);

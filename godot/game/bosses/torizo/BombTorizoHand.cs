@@ -70,7 +70,7 @@ public partial class BombTorizoHand : RoomObject
     /// <inheritdoc/>
     protected override void OnStep()
     {
-        if (_stage == Stage.Resting && Room.Player.Inventory.Owns(Equipment.Bombs))
+        if (_stage == Stage.Resting && Room.Player.Inventory.Collected(Equipment.Bombs))
         {
             foreach (Torizo torizo in Room.Enemies.OfType<Torizo>())
                 torizo.ShowLook(DebrisLook);

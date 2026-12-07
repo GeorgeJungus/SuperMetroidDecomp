@@ -32,6 +32,15 @@ public sealed class SaveData
     /// <summary>The most of each amount the player can hold, by name.</summary>
     public Dictionary<string, int> Capacities { get; set; } = [];
 
+    /// <summary>
+    /// The equipment owned that was carried over from another world (<see cref="Inventory.CarryOver"/>) and that this
+    /// one has not given; empty in a save made before this was kept.
+    /// </summary>
+    public List<string> CarriedOver { get; set; } = [];
+
+    /// <summary>How much of the most of each amount was carried over from another world and not given by this one, by name.</summary>
+    public Dictionary<string, int> CarriedCapacities { get; set; } = [];
+
     /// <summary>The scene of the room the player resumes in.</summary>
     public string Room { get; set; } = "";
 
@@ -64,6 +73,8 @@ public sealed class SaveData
             SwitchedOn = [.. inventory.SwitchedOn.Order(StringComparer.Ordinal)],
             Amounts = inventory.Amounts.ToDictionary(amount => amount, inventory.Amount),
             Capacities = inventory.Amounts.ToDictionary(amount => amount, inventory.Capacity),
+            CarriedOver = [.. inventory.CarriedOver.Order(StringComparer.Ordinal)],
+            CarriedCapacities = inventory.Amounts.Where(amount => inventory.CarriedCapacity(amount) > 0).ToDictionary(amount => amount, inventory.CarriedCapacity),
             Room = room,
             EntryPoint = entryPoint,
             Controls = new Dictionary<string, string>(session.Options.Controls),
@@ -114,5 +125,6 @@ public sealed class SaveData
             inventory.SetCapacity(amount, capacity);
         foreach ((string amount, int quantity) in Amounts)
             inventory.Restore(amount, quantity);
+        inventory.RestoreCarriedOver(CarriedOver, CarriedCapacities);
     }
 }

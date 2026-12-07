@@ -95,8 +95,10 @@ public sealed class SpacetimeChecks
     /// Held three seconds with the Charge Beam on, the beam resets the world, the attack still held (#4623):
     /// once the load's black and the arrival have played she is in the game's first room, Ceres's elevator, at its
     /// first way in, as at the game's beginning; what had happened in the game is forgotten; she keeps her equipment,
-    /// all of it switched off, so the Spacetime Beam is off (#4689), and her Missiles; nothing is saved; and the attack
-    /// held through it all, and let go after, fires nothing more.
+    /// all of it switched off, so the Spacetime Beam is off (#4689), but for the Grapple Beam and X-ray Scope, which
+    /// nothing on the pause screen switches; the world takes none of it for given, nor her Missiles' capacity, which a
+    /// tank found again adds nothing to; she keeps her Missiles; nothing is saved; and the attack held through it all,
+    /// and let go after, fires nothing more.
     /// </summary>
     [Check]
     public void AHeldChargeResetsTheWorldWithoutSaving()
@@ -105,6 +107,8 @@ public sealed class SpacetimeChecks
         Samus samus = play.Samus;
         samus.Inventory.SetCapacity(Amounts.Missiles, 35);
         samus.Inventory.Restore(Amounts.Missiles, 23);
+        foreach (string equipment in new[] { Equipment.MorphBall, Equipment.GrappleBeam, Equipment.XrayScope })
+            samus.Inventory.Collect(equipment);
         play.Session.Progress.Record("spacetime_check_fact");
 
         // The glitch game begins in the check's room as its first; the reset goes to the game's own, Ceres's elevator.
@@ -124,11 +128,23 @@ public sealed class SpacetimeChecks
         Engine.Actors.Inventory kept = play.Samus.Inventory;
         Expect.True(kept.Owns(Equipment.ChargeBeam) && kept.Owns(Equipment.IceBeam) && kept.Owns(Equipment.Spazer) && kept.Owns(Equipment.PlasmaBeam),
             "she keeps her equipment");
-        Expect.Equal("", string.Join(",", kept.SwitchedOn), "all of it is switched off (#4689)");
+        Expect.Equal(string.Join(",", Equipment.Unswitched.Order()), string.Join(",", kept.SwitchedOn.Order()),
+            "all of it is switched off (#4689) but what the pause screen has no switch for");
+        Expect.True(kept.Owns(Equipment.MorphBall) && !kept.Collected(Equipment.MorphBall), "she has the Morph Ball, which the world has not given her");
+        Expect.True(kept.Owns(Equipment.GrappleBeam) && !kept.Collected(Equipment.GrappleBeam), "she has the Grapple Beam, which the world has not given her");
+        Expect.Equal(35, kept.Capacity(Amounts.Missiles), "she keeps her Missiles' capacity");
+        Expect.Equal(0, kept.CollectedCapacity(Amounts.Missiles), "the world has given her no Missiles' capacity");
         Expect.False(Game.Assists.GlitchBeams.IsOn(kept, Game.Assists.GlitchBeams.All.Single(glitch => glitch.Name == "SPACETIME BEAM").Beams),
             "the debug page's Spacetime Beam is off");
         Expect.Equal(23, play.Samus.Inventory.Amount(Amounts.Missiles), "she keeps her Missiles");
         Expect.False(play.Session.Saves.Has(play.Session.Slot), "nothing is saved");
+
+        // A tank found again gives back what she carried of it and no more; the Morph Ball found again is the world's.
+        kept.Expand(Amounts.Missiles, 5);
+        Expect.Equal(35, kept.Capacity(Amounts.Missiles), "a Missile tank found again adds nothing to what she carried");
+        Expect.Equal(5, kept.CollectedCapacity(Amounts.Missiles), "the tank found again is the world's");
+        kept.Collect(Equipment.MorphBall);
+        Expect.True(kept.Collected(Equipment.MorphBall), "the Morph Ball found again is the world's");
         for (int update = 0; update < 200; update++)
         {
             if (update < 100)

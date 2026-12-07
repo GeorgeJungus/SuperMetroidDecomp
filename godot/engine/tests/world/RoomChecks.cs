@@ -116,13 +116,13 @@ public sealed class RoomChecks
         Expect.False(Condition.Of(ConditionKind.None, first, second).IsTrue(world.Room));
         Expect.False(Condition.Of(ConditionKind.RoomHasNoEnemies).IsTrue(world.Room));
         Expect.False(Condition.Of(ConditionKind.PlacedThingGone, "Guard").IsTrue(world.Room));
-        Expect.False(Condition.Of(ConditionKind.PlayerOwns, "boots").IsTrue(world.Room));
+        Expect.False(Condition.Of(ConditionKind.PlayerCollected, "boots").IsTrue(world.Room));
 
         enemy.Die();
         world.Player.Inventory.Grant("boots");
         Expect.True(Condition.Of(ConditionKind.RoomHasNoEnemies).IsTrue(world.Room));
         Expect.True(Condition.Of(ConditionKind.PlacedThingGone, "Guard").IsTrue(world.Room));
-        Expect.True(Condition.Of(ConditionKind.PlayerOwns, "boots").IsTrue(world.Room));
+        Expect.True(Condition.Of(ConditionKind.PlayerCollected, "boots").IsTrue(world.Room));
     }
 
     [Check]

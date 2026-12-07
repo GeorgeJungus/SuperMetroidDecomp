@@ -35,12 +35,12 @@ public partial class Condition : Resource
     {
         ConditionKind.FactRecorded => room.Session.Progress.Has(RequireAbout()),
         ConditionKind.RoomHasNoEnemies => !room.HasLiveEnemies,
-        ConditionKind.PlayerOwns => room.Player.Inventory.Owns(RequireAbout()),
+        ConditionKind.PlayerCollected => room.Player.Inventory.Collected(RequireAbout()),
         ConditionKind.PlacedThingGone => room.IsGone(RequireAbout()),
         ConditionKind.All => Parts.All(part => part.IsTrue(room)),
         ConditionKind.Any => Parts.Any(part => part.IsTrue(room)),
         ConditionKind.None => !Parts.Any(part => part.IsTrue(room)),
-        ConditionKind.PlayerCarries => room.Player.Inventory.Capacity(RequireAbout()) > 0,
+        ConditionKind.PlayerCarries => room.Player.Inventory.CollectedCapacity(RequireAbout()) > 0,
         ConditionKind.EnteredAt => room.Entry?.EntryPoint == RequireAbout(),
         ConditionKind.PlayerIsAbove => room.Player.Position.Y.Whole < (int.TryParse(RequireAbout(), out int height)
             ? height

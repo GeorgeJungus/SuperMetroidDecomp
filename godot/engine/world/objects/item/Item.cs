@@ -173,7 +173,7 @@ public partial class Item : RoomObject, IFinishesAfterMessages
 
         Inventory inventory = Room.Player.Inventory;
         if (Type.GrantsEquipment.Length > 0)
-            inventory.Grant(Type.GrantsEquipment);
+            inventory.Collect(Type.GrantsEquipment);
         foreach (string equipment in Type.SwitchesOff)
         {
             if (inventory.Owns(equipment))
@@ -182,7 +182,7 @@ public partial class Item : RoomObject, IFinishesAfterMessages
 
         if (Type.Expands.Length > 0)
         {
-            inventory.SetCapacity(Type.Expands, inventory.Capacity(Type.Expands) + Type.ExpandsBy);
+            inventory.Expand(Type.Expands, Type.ExpandsBy);
             if (Type.Fills)
                 inventory.Fill(Type.Expands);
             else

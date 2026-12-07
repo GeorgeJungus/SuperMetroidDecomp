@@ -11,7 +11,8 @@ using Godot;
 namespace Game.Objects;
 
 /// <summary>
-/// The eye set in the wall near the Morph Ball. Once Samus has the Morph Ball it opens when she comes near, turns to
+/// The eye set in the wall near the Morph Ball. Once the world has given Samus the Morph Ball (not one she carried over
+/// from another, the Spacetime Beam's reset) it opens when she comes near, turns to
 /// follow her and plays a beam of light on her, and closes again when she goes. It does nothing else.
 /// </summary>
 /// <remarks>
@@ -176,7 +177,7 @@ public partial class MorphBallEye : RoomObject
 
         // Set up, it glows from its first level if Samus already has the Morph Ball, as the face blocks whose colours
         // it shares on the cartridge do.
-        if (Room.Player.Inventory.Owns(Equipment.MorphBall))
+        if (Room.Player.Inventory.Collected(Equipment.MorphBall))
             Glow();
     }
 
@@ -186,7 +187,7 @@ public partial class MorphBallEye : RoomObject
         Player samus = Room.Player;
         StepBeam();
 
-        if (!samus.Inventory.Owns(Equipment.MorphBall))
+        if (!samus.Inventory.Collected(Equipment.MorphBall))
         {
             ShowBeam();
             return;

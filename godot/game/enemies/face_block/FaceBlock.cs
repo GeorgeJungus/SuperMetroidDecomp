@@ -39,7 +39,7 @@ public partial class FaceBlock : Enemy, Engine.World.ISetInRock
     [Export]
     public int TriggerDistance { get; set; } = 64;
 
-    /// <summary>The equipment Samus must have for it to wake.</summary>
+    /// <summary>The equipment the world must have given Samus for it to wake: not what she carried over from another.</summary>
     [Export, DataValue("wakes_with")]
     public string WakesWith { get; set; } = "";
 
@@ -255,6 +255,6 @@ public partial class FaceBlock : Enemy, Engine.World.ISetInRock
         return GlowMasks[picture] = ImageTexture.CreateFromImage(mask);
     }
 
-    /// <summary>Whether Samus has what wakes it.</summary>
-    private bool IsAwake => Room.Player.Inventory.Owns(WakesWith);
+    /// <summary>Whether the world has given Samus what wakes it.</summary>
+    private bool IsAwake => Room.Player.Inventory.Collected(WakesWith);
 }
