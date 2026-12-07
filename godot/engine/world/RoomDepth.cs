@@ -117,12 +117,6 @@ public static class RoomDepth
     public const int TakenFromRoom = 40;
 
     /// <summary>
-    /// Over the room and everything in it, under what it keeps hidden, its liquid and its overlays: where something
-    /// lies that changes how the whole room is seen, as the wash of a player's scope does.
-    /// </summary>
-    public const int OverRoom = 80;
-
-    /// <summary>
     /// What a room keeps hidden under black (<see cref="Objects.HiddenArea"/>), for good or until it is revealed: over
     /// everything of the room, under its liquid and what is laid over the room, which lie over it as over what lies
     /// past the room's edges, so that it looks as that does, with no edge between them (#4605). Over its liquid, a
@@ -145,6 +139,13 @@ public static class RoomDepth
     /// showed the hidden way's shape through the cover (#4534).
     /// </summary>
     public const int HiddenUnderRock = 202;
+
+    /// <summary>
+    /// Over all that is seen of the room, its liquid, overlays, fog and covers too, whatever draws them: where something
+    /// lies that changes how the whole room is seen, as the darkening of a player's scope does. Under it, the scope's
+    /// grey darkened the room but not its water drawn in depth, which stood out bright about the beam.
+    /// </summary>
+    public const int OverRoom = 203;
 
     /// <summary>The depth of a standing against the player.</summary>
     public static int Of(Standing standing) => standing switch
