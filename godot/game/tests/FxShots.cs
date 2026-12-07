@@ -197,6 +197,7 @@ public partial class FxShots : Node
         ("t4688_ceres_elevator_equip_xray_at100", "res://game/rooms/ceres/ceres_elevator.tscn", "-", 128, 60, Facing.Left, false, 101),
         ("t4688_ceres_elevator_plain_at100", "res://game/rooms/ceres/ceres_elevator.tscn", "-", 128, 60, Facing.Left, false, 101),
         ("t4690_landing_rain_at60", "res://game/rooms/crateria/landing_site.tscn", "-", 900, 1000, Facing.Left, false, 61),
+        ("t4682_phantoon_flames_at200.300.400.500.600.700.800", "res://game/rooms/wrecked_ship/phantoon.tscn", "ToBasement", -1, -1, Facing.Right, false, 801),
         ("x3d_parlor_equip_xray_at100", "res://game/rooms/crateria/parlor.tscn", "-", 300, 650, Facing.Left, false, 101),
         ("x3d_parlor_equip_xray_no3d_at100", "res://game/rooms/crateria/parlor.tscn", "-", 300, 650, Facing.Left, false, 101),
         ("x3d_xrayroom_equip_xray_at100", "res://game/rooms/brinstar/xray_scope.tscn", "-", 440, 140, Facing.Left, false, 101),

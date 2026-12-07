@@ -221,12 +221,12 @@ public sealed class SpitInDepth
         _root.Position = at;
         float light = _kind switch
         {
-            Kind.Fireball => ShowFireball(colours, flicker, new Vector2(picture.Contains("_left_", StringComparison.Ordinal) ? -1 : 1, 0), 1),
+            Kind.Fireball => ShowFireball(colours, flicker, new Vector2(picture.Contains("_left_", StringComparison.Ordinal) ? -1 : 1, 0), 1, FireballShape),
             Kind.EnergyBall => ShowEnergyBall(picture, colours),
             // Ridley's fireball flies any way; standing, its tail hangs behind it as it last flew.
-            Kind.Blaze => ShowFireball(colours, flicker, going == Vector2.Zero ? _lastGoing : _lastGoing = going.Normalized(), 1),
+            Kind.Blaze => ShowFireball(colours, flicker, going == Vector2.Zero ? _lastGoing : _lastGoing = going.Normalized(), 1, FireballShape),
             // A flame burns upward: its round head below, its tip above, as large as its picture is tall.
-            Kind.Flame => ShowFireball(colours, flicker, Vector2.Down, Math.Clamp(ExtentOf(shown).Y / FlameStands, 0.2f, 1.4f)),
+            Kind.Flame => ShowFireball(colours, flicker, Vector2.Down, Math.Clamp(ExtentOf(shown).Y / FlameStands, 0.2f, 1.4f), FlameShape),
             Kind.Orb => ShowOrb(picture, shown, colours, flicker),
             Kind.Ring => ShowRing(shown, colours, flicker),
             Kind.BlueRing => ShowBlueRing(shown, colours, flicker),
@@ -257,48 +257,68 @@ public sealed class SpitInDepth
     /// <summary>The way it last flew, for one that stands: its tail hangs behind it as it was.</summary>
     private Vector2 _lastGoing = Vector2.Right;
 
-    /// <summary>How tall a flame of Phantoon's stands at its full size, in game pixels: its picture burning brightest.</summary>
-    private const float FlameStands = 28;
+    /// <summary>How tall a flame of Phantoon's stands at its full size, in game pixels: its picture burning brightest, 16 by 32.</summary>
+    private const float FlameStands = 32;
+
+    /// <summary>
+    /// The make of a fireball at its full size, in game pixels: how far ahead of its picture's middle its head lies, its
+    /// core's radius and its shell's, how wide its halo is, its eye's iris and pupil (their radii, and where the pupil
+    /// lies from the iris's middle, across and up), and how its tail of flame is stretched along it and across it.
+    /// </summary>
+    private sealed record Shape(float HeadAhead, float Core, float Shell, float Halo, float Iris, float Pupil, Vector2 PupilAt, float TailAlong, float TailAcross);
+
+    /// <summary>The Fune's and Ridley's fireballs, and the hand's.</summary>
+    private static readonly Shape FireballShape = new(2.5f, 3f, 4.4f, 18, 1.9f, 0.7f, new Vector2(-0.7f, 0.7f), 1, 1);
+
+    /// <summary>
+    /// A flame of Phantoon's, as its burning picture is drawn on the cartridge (#4682): its head the picture's ball, 16
+    /// across, its middle 8 below the picture's; its eye the dark middle of the picture's ring, 4 across inside the ring's
+    /// 8, the ring itself the bright head about it, and its glint, 2 across, 2 left of the eye's middle and 1 above; its
+    /// tips at the picture's top, 24 above the ball's middle. Its core keeps the fireball's share of its shell, and its
+    /// halo grows with its shell.
+    /// </summary>
+    private static readonly Shape FlameShape = new(8, 8 * 3f / 4.4f, 8, 18 * 8 / 4.4f, 2, 1, new Vector2(-2, 1),
+        24 / (FlameLength - FlameHead), 16 / FlameHeight);
 
     /// <summary>
     /// The fireball: its core and shell at its head, its tail of flame behind it, away from the way it goes
     /// (<paramref name="going"/>, in the room, down the screen positive), all of it <paramref name="size"/> times its full
     /// size; how bright its light is.
     /// </summary>
-    private float ShowFireball(Colours colours, float flicker, Vector2 going, float size)
+    private float ShowFireball(Colours colours, float flicker, Vector2 going, float size, Shape shape)
     {
         // In the scene up is positive: the room's way down is the scene's way down.
         var way = new Vector3(going.X, -going.Y, 0);
-        Vector3 head = way * 2.5f * size + new Vector3(0, 0, 2);
+        Vector3 head = way * shape.HeadAhead * size + new Vector3(0, 0, 2);
         _core.Visible = true;
-        _core.Mesh = Sphere(3f * size);
+        _core.Mesh = Sphere(shape.Core * size);
         _core.Position = head;
         Paint(_core, Shown(colours.Hot, CoreShows));
         _shell.Visible = true;
-        _shell.Mesh = Sphere(4.4f * flicker * size);
+        _shell.Mesh = Sphere(shape.Shell * flicker * size);
         _shell.Position = head;
         Tint(_shell, colours.Mid with { A = ShellShows });
         _ring.Visible = false;
-        _halo.Scale = new Vector3(18 * size, 18 * size, 1);
+        _halo.Scale = new Vector3(shape.Halo * size, shape.Halo * size, 1);
         Tint(_halo, colours.Mid with { A = HaloShows });
         // A flame of Phantoon's looks out of its head: its iris before its core, its pupil before its iris.
         bool eyed = _kind == Kind.Flame;
         (_iris.Visible, _pupil.Visible) = (eyed, eyed);
         if (eyed)
         {
-            _iris.Mesh = Sphere(1.9f * size);
-            _iris.Position = head + new Vector3(0, 0, 3.5f * size);
+            _iris.Mesh = Sphere(shape.Iris * size);
+            _iris.Position = head + new Vector3(0, 0, (shape.Shell - shape.Iris / 2) * size);
             Paint(_iris, Shown(colours.Deep, IrisShows));
-            _pupil.Mesh = Sphere(0.7f * size);
-            _pupil.Position = head + new Vector3(-0.7f * size, 0.7f * size, 5.5f * size);
+            _pupil.Mesh = Sphere(shape.Pupil * size);
+            _pupil.Position = head + new Vector3(shape.PupilAt.X * size, shape.PupilAt.Y * size, (shape.Shell + shape.Iris / 2) * size);
             Paint(_pupil, Shown(Colors.White, CoreShows));
         }
         // Its round head about the ball, its tip behind it: the flame drawn along its length the way it streams back,
         // turned to the way it flies, so the head is always the ball's side.
         _flame.Visible = true;
-        _flame.Position = head - way * (FlameLength / 2 - FlameHead) * size + new Vector3(0, 0, -3);
+        _flame.Position = head - way * (FlameLength / 2 - FlameHead) * shape.TailAlong * size + new Vector3(0, 0, -3);
         _flame.Rotation = new Vector3(0, 0, Mathf.Atan2(-way.Y, -way.X));
-        _flame.Scale = new Vector3(size, size, 1);
+        _flame.Scale = new Vector3(shape.TailAlong * size, shape.TailAcross * size, 1);
         _flameLook.SetShaderParameter(HotUniform, colours.Hot);
         _flameLook.SetShaderParameter(MidUniform, colours.Mid);
         _flameLook.SetShaderParameter(DeepUniform, colours.Deep);
@@ -435,7 +455,7 @@ public sealed class SpitInDepth
         };
         float size = Math.Max(0.5f, ExtentOf(shown).X / HandFireAcross);
         // Its flames rise from it: the ball below, their tips above.
-        ShowFireball(colours, flicker, Vector2.Down, size);
+        ShowFireball(colours, flicker, Vector2.Down, size, FireballShape);
         _core.Position = Vector3.Zero;
         _shell.Position = Vector3.Zero;
         _flame.Position = new Vector3(0, (FlameLength / 2 - FlameHead) * size * 0.6f, -3);
