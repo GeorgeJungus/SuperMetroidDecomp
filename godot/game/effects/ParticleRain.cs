@@ -109,8 +109,11 @@ public partial class ParticleRain : OverlayEffect
     /// <inheritdoc/>
     protected override Look? Own => Look.InDepth;
 
-    /// <summary>The drops are lit by the room's lights like anything else in it.</summary>
-    protected override int OwnLightMask => 1 | Engine.World.GlowLight.Mask;
+    /// <summary>
+    /// The drops are lit by the room's lights like anything else in it, Samus's visor's too, thrown from behind the
+    /// front (<see cref="Engine.World.BehindFront"/>), which without it passed through the rain unseen (#4690).
+    /// </summary>
+    protected override int OwnLightMask => 1 | Engine.World.GlowLight.Mask | Engine.World.BehindFront.Mask;
 
     /// <inheritdoc/>
     public override void _Process(double delta)
