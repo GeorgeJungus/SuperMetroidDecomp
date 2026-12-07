@@ -120,6 +120,8 @@ played, your platform, and how to make the problem happen.
 - Rebirth lives in [`godot/`](godot/). Start with [the v1.0.0 manifesto](docs/v1.0.0-manifesto.md),
   [the architecture guide](docs/godot-architecture.md) and [the type system](docs/godot-types.md).
 - The asset extractor, which makes the game's assets from the ROM, lives in [`csharp/`](csharp/).
+- The test fixtures (`glitch-demos/`, `csharp/test-fixtures/`, the Godot glitch fixtures) are kept in Git LFS, and a
+  clone leaves them out. To run the checks, fetch them: `git config lfs.fetchexclude ""` then `git lfs pull`.
 - [Tagged releases and Discord announcements](docs/releases.md).
 
 The cartridge's behaviour is cross-checked against:

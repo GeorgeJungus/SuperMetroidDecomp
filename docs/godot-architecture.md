@@ -449,6 +449,7 @@ freely for the look; they are only off limits as a clock or as a source of gamep
 
 - The Godot project is built and run from the command line without opening the editor. `godot/build.ps1` builds it
   and `godot/check.ps1` builds it and then runs its checks; they are the only way the agent builds or checks.
+  The glitch checks' fixtures come through Git LFS, which a clone skips; the README says how to fetch them.
   `build.ps1` builds nothing when the assembly is newer than the project file and every C# source under `engine/`
   and `game/`, and those are the sources it was last built from: a check or a movie on unchanged code starts at once.
 - The build also fails on what compiles and still cannot load in the editor (`godot/check-editor-types.ps1`, run by

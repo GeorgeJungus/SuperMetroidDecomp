@@ -2,10 +2,13 @@
 set -eu
 . "$(dirname "$0")/attribution-guard.sh"
 
+pushed=$(cat)
+
 # Refuse to publish any commit that names an AI assistant vendor, including
 # commits created with --no-verify or before the commit-msg hook existed.
 zero=0000000000000000000000000000000000000000
 while read -r local_ref local_sha remote_ref remote_sha; do
+    [ -z "$local_sha" ] && continue
     [ "$local_sha" = "$zero" ] && continue
     if [ "$remote_sha" = "$zero" ]; then
         range="$local_sha --not --remotes"
@@ -18,7 +21,17 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             exit 1
         fi
     done
-done
+done <<EOF
+$pushed
+EOF
+
+# Upload the Git LFS files (the test fixtures) the pushed commits refer to.
+if ! command -v git-lfs >/dev/null 2>&1; then
+    echo "Push blocked: this repository keeps its test fixtures in Git LFS, and git-lfs is not installed." >&2
+    exit 1
+fi
+printf '%s\n' "$pushed" | git lfs pre-push "$@"
+
 printf '%s\n' '
 
 DISCORD UPDATES: AFTER this push succeeds, drain the published commit queue.
