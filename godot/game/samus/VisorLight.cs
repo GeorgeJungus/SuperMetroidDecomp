@@ -12,7 +12,7 @@ namespace Game;
 /// its glass: a long, bright cone thrown the way she looks, which is the way she aims (ahead, up, down or slanting),
 /// strong enough to see by, and a glint on the glass itself, nothing out behind her; facing the screen, a soft glow
 /// about the glass. Spinning in a jump (a wall jump, the space jump and the screw attack too) she looks nowhere for long:
-/// her cone is out, the glint on the glass alone kept. All but the glint cast the terrain's shadows. It stands at her
+/// her cone is out, the glint on the glass alone kept, and so it is while her X-ray scope is open, whose beam lights nothing. All but the glint cast the terrain's shadows. It stands at her
 /// visor as the picture she shows now has it, in every pose (hanging from the grapple, sparking, curled in a jump): its
 /// bright green, found once a picture, where the picture shows it (and so where any turn of the room shows her). A
 /// picture that shows no visor (she has turned from us) keeps the light where her visor was last seen, as far from her
@@ -151,7 +151,9 @@ public partial class VisorLight : Node2D
         // Facing the screen (on an elevator, saving, in her gunship, appearing) her aim is left as it was: the look
         // says so, as her form does while she is given a suit.
         bool facesScreen = SamusLooks.FacesOut(samus) || samus.Form == Samus.FacingForward;
-        _beam.Enabled = _beamInAir.Enabled = !facesScreen && samus.State is not SpinJumpingState;
+        // While her X-ray scope is open its own beam is all she throws: it darkens the room about it and lights nothing,
+        // and her visor's cone, thrown the same way, made the X-ray's beam glow.
+        _beam.Enabled = _beamInAir.Enabled = !facesScreen && samus.State is not SpinJumpingState && samus.Xray is not { IsOpen: true };
         _front.Enabled = facesScreen;
         // The cone turns to the way she looks: the way she aims, ahead of the way she faces, up, down or slanting.
         int down = samus.Aim switch

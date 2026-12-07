@@ -68,8 +68,12 @@ public partial class SamusXray : Node2D
     /// <summary>The scope's grey, as a part of each colour: seven of the cartridge's thirty-one levels.</summary>
     private const float WashLevel = 7f / 31f;
 
-    /// <summary>What shows behind everything while it looks through a room it sees through: the cartridge's 24 of 255.</summary>
-    private static readonly Color BehindColour = Color.Color8(24, 24, 24);
+    /// <summary>
+    /// What shows behind everything while it looks through a room it sees through: black. The scope darkens and lights
+    /// nothing; the cartridge's 24 of 255 here showed lighter than the room's own background under the world's dark, and
+    /// the beam seemed to glow.
+    /// </summary>
+    private static readonly Color BehindColour = Colors.Black;
 
     /// <summary>The room it looks through, whose backdrops it has hidden; none while none are.</summary>
     private Room? _hidingBackdrops;

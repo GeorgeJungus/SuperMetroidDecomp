@@ -192,6 +192,8 @@ public partial class FxShots : Node
         ("x3d_glasstunnel_equip_xray_no3d_at100", "res://game/rooms/maridia/glass_tunnel.tscn", "-", -1, -1, Facing.Left, false, 101),
         ("x3d_crateriapb_equip_xray_at100", "res://game/rooms/crateria/crateria_power_bombs.tscn", "-", -1, -1, Facing.Left, false, 101),
         ("x3d_crateriapb_equip_xray_no3d_at100", "res://game/rooms/crateria/crateria_power_bombs.tscn", "-", -1, -1, Facing.Left, false, 101),
+        ("x3d_phantoon_plain_at100", "res://game/rooms/wrecked_ship/phantoon.tscn", "-", -1, -1, Facing.Left, false, 101),
+        ("x3d_crateriapb_plain_at100", "res://game/rooms/crateria/crateria_power_bombs.tscn", "-", -1, -1, Facing.Left, false, 101),
         ("x3d_parlor_equip_xray_at100", "res://game/rooms/crateria/parlor.tscn", "-", 300, 650, Facing.Left, false, 101),
         ("x3d_parlor_equip_xray_no3d_at100", "res://game/rooms/crateria/parlor.tscn", "-", 300, 650, Facing.Left, false, 101),
         ("x3d_xrayroom_equip_xray_at100", "res://game/rooms/brinstar/xray_scope.tscn", "-", 440, 140, Facing.Left, false, 101),
