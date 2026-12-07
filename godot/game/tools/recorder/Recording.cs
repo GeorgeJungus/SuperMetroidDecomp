@@ -10,7 +10,7 @@ namespace Game.Tools;
 
 /// <summary>
 /// A recording of the game as fast as the machine draws it: each frame the window draws, read back and handed to
-/// ffmpeg, which encodes it losslessly on the graphics card's own HEVC encoder while the game goes on, and the game's sound, mixed an update at a
+/// ffmpeg, which encodes it on the graphics card's own HEVC encoder while the game goes on (<see cref="Encoder"/>), and the game's sound, mixed an update at a
 /// time (<see cref="MixedSoundOutput"/>) into a WAV file beside it. A frame is read back without waiting for the card
 /// (<see cref="GlFrameReader"/>) and written to ffmpeg straight from where it was read into, on a thread of its own. The game is run one update a frame, each frame a
 /// fixed sixtieth of a second however long it takes to draw (Godot's <c>--fixed-fps</c>), so pictures and sound keep
@@ -33,6 +33,9 @@ public sealed class Recording
     private readonly Viewport _viewport;
     private readonly Vector2I _size;
     private readonly Process _encoder;
+
+    /// <summary>The ffmpeg encoder the video is encoded with (<see cref="Encoder"/>).</summary>
+    private readonly string _encoderName;
     private readonly BlockingCollection<(nint Frame, int Buffer)> _frames = new(FramesAhead);
     private readonly System.Threading.Thread _writer;
     private readonly FileStream _sound;
@@ -77,17 +80,14 @@ public sealed class Recording
         RenderingServer.ViewportSetMeasureRenderTime(viewport.GetViewportRid(), true);
         Sound = new MixedSoundOutput();
 
+        string[] encoder = Encoder(ffmpeg);
+        _encoderName = encoder[1];
         var start = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardInput = true };
         foreach (string argument in new[]
         {
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pix_fmt", "x2bgr10le", "-s", $"{size.X}x{size.Y}", "-framerate", $"{FramesPerSecond}", "-i", "-",
-            // The graphics card's own HEVC encoder at its fastest preset, lossless, given the 10-bit frames as read: it
-            // converts them itself, so encoding takes next to none of the processor the game runs on (x264 at any preset
-            // took several threads' worth and held the game back). Nothing is lost here: the video's one lossy encode is
-            // made from it once the recording is whole (record.ps1).
-            "-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "lossless", "-pix_fmt", "p010le", video,
-        })
+        }.Concat(encoder).Append(video))
         {
             start.ArgumentList.Add(argument);
         }
@@ -99,6 +99,49 @@ public sealed class Recording
         _sound = File.Create(sound);
         // The header is written once the sound's length is known; its room is kept now.
         _sound.Write(new byte[44]);
+    }
+
+    /// <summary>
+    /// The encoders the 10-bit frames as read may be given to, in the order they are tried, each as ffmpeg's arguments for
+    /// it: a graphics card's own HEVC encoder at its fastest preset first, so encoding takes next to none of the processor
+    /// the game runs on (x264 at any preset took several threads' worth and held the game back). NVIDIA's encodes
+    /// losslessly; AMD's has no lossless mode and encodes at quantiser 0, the least loss it has; with neither, the
+    /// processor encodes losslessly in x265. The video's one lossy encode is made from it once the recording is whole
+    /// (record.ps1).
+    /// </summary>
+    private static readonly string[][] Encoders =
+    [
+        ["-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "lossless", "-pix_fmt", "p010le"],
+        ["-c:v", "hevc_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "0", "-qp_p", "0", "-pix_fmt", "p010le"],
+        ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "lossless=1:log-level=error", "-pix_fmt", "yuv420p10le"],
+    ];
+
+    /// <summary>
+    /// The first of <see cref="Encoders"/> the ffmpeg at <paramref name="ffmpeg"/> can encode a frame with on this
+    /// machine: what it was built with and the cards present and their drivers decide it, and asking ffmpeg is the one
+    /// sure way to know, a machine having one card's encoder whichever card draws the game.
+    /// </summary>
+    private static string[] Encoder(string ffmpeg)
+    {
+        foreach (string[] encoder in Encoders[..^1])
+        {
+            var probe = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardError = true };
+            foreach (string argument in new[] { "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=256x256", "-frames:v", "1" }
+                .Concat(encoder).Concat(["-f", "null", "-"]))
+            {
+                probe.ArgumentList.Add(argument);
+            }
+
+            using Process? process = Process.Start(probe);
+            if (process is null)
+                continue;
+            process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            if (process.ExitCode == 0)
+                return encoder;
+        }
+
+        return Encoders[^1];
     }
 
     /// <summary>The updates recorded so far: the frame drawn after the last is frame <c>UpdatesRecorded - 1</c> of the video.</summary>
@@ -247,7 +290,7 @@ public sealed class Recording
             $"{(seconds - _readingBack.Elapsed.TotalSeconds - _waitingOnEncoder.Elapsed.TotalSeconds - _mixing.Elapsed.TotalSeconds - _updating.Elapsed.TotalSeconds):F1} s, " +
             $"is drawing the frames and Godot's own work between them, of which Godot measured drawing at {_drawingCpu / 1000:F1} s on the processor " +
             $"and {_drawingGpu / 1000:F1} s on the graphics card. Drawn by {RenderingServer.GetVideoAdapterName()} through " +
-            $"{RenderingServer.GetCurrentRenderingDriverName()}, vsync {DisplayServer.WindowGetVsyncMode()}, frames a second held to {(Godot.Engine.MaxFps == 0 ? "none" : Godot.Engine.MaxFps)}.";
+            $"{RenderingServer.GetCurrentRenderingDriverName()}, vsync {DisplayServer.WindowGetVsyncMode()}, frames a second held to {(Godot.Engine.MaxFps == 0 ? "none" : Godot.Engine.MaxFps)}, encoded with {_encoderName}.";
     }
 
     /// <summary>
