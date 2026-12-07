@@ -356,7 +356,16 @@ public sealed partial class EngineAssetWriter
     /// <exception cref="InvalidDataException">A glowing enemy has no pictures, or none of its pictures has a pixel that glows.</exception>
     private void WriteEnemyGlows()
     {
-        string[] written = [.. _tree.WrittenPaths];
+        // Every picture written so far, its folders and names found once: each glowing enemy looks through them all.
+        static string? Folder(string? path) => Path.GetDirectoryName(path)?.Replace('\\', '/');
+        WrittenPicture[] written = [.. _tree.WrittenPaths
+            .Where(path => path.EndsWith(".png", StringComparison.Ordinal) && Path.GetFileName(path).Count(c => c == '.') == 1)
+            .Select(path =>
+            {
+                string? folder = Folder(path);
+                return new WrittenPicture(
+                    path, path.Replace('\\', '/'), folder, Folder(folder), Path.GetFileName(folder), Path.GetFileName(path), Path.GetFileNameWithoutExtension(path));
+            })];
         // Each glowing enemy's pictures, found and checked in turn; then each picture's map, read and written on its own,
         // on every core.
         var enemies = new List<(GlowingEnemy Enemy, Dictionary<int, float>? Glowing)>();
@@ -364,13 +373,12 @@ public sealed partial class EngineAssetWriter
         foreach (GlowingEnemy enemy in GlowingEnemies)
         {
             (string folder, int[]? colours, bool inSets, var only, bool graded, _, _, int[]? alsoColours, bool below, string? named, string[]? notInSets) = enemy;
-            static string? Folder(string? path) => Path.GetDirectoryName(path)?.Replace('\\', '/');
-            string[] found = [.. written.Where(path => (below ? path.Replace('\\', '/').StartsWith(folder + "/", StringComparison.Ordinal)
-                    : (inSets ? Folder(Folder(path)) : Folder(path)) == folder)
-                && (named is null || Path.GetFileName(path).StartsWith(named, StringComparison.Ordinal))
-                && (notInSets is null || !notInSets.Contains(Path.GetFileName(Folder(path))))
-                && path.EndsWith(".png", StringComparison.Ordinal) && Path.GetFileName(path).Count(c => c == '.') == 1
-                && (only is null || only.Any(part => part.Picture == Path.GetFileNameWithoutExtension(path))))];
+            string within = folder + "/";
+            string[] found = [.. written.Where(each => (below ? each.Slashed.StartsWith(within, StringComparison.Ordinal)
+                    : (inSets ? each.SetsFolder : each.Folder) == folder)
+                && (named is null || each.Name.StartsWith(named, StringComparison.Ordinal))
+                && (notInSets is null || !notInSets.Contains(each.FolderName))
+                && (only is null || only.Any(part => part.Picture == each.Stem))).Select(each => each.Path)];
             if (found.Length == 0)
                 throw new InvalidDataException($"The glowing enemy's folder {folder} has no pictures.");
             if (only?.FirstOrDefault(part => !found.Any(path => Path.GetFileNameWithoutExtension(path) == part.Picture)) is { Picture: { } missing })
@@ -407,6 +415,16 @@ public sealed partial class EngineAssetWriter
                 throw new InvalidDataException($"None of the pictures of the glowing enemy {enemies[enemy].Enemy.Folder} has a pixel in the colours that glow.");
         }
     }
+
+    /// <summary>A picture written, with what the glowing enemies find it by.</summary>
+    /// <param name="Path">Its path in the tree.</param>
+    /// <param name="Slashed">Its path with forward slashes alone.</param>
+    /// <param name="Folder">Its folder.</param>
+    /// <param name="SetsFolder">The folder its folder is in, for a picture in a folder of each set of colours.</param>
+    /// <param name="FolderName">Its folder's own name.</param>
+    /// <param name="Name">Its file's name.</param>
+    /// <param name="Stem">Its file's name without the extension.</param>
+    private sealed partial record WrittenPicture(string Path, string Slashed, string? Folder, string? SetsFolder, string? FolderName, string Name, string Stem);
 
     /// <summary>
     /// Writes the emission map beside one picture of a glowing enemy, whose colours that glow are

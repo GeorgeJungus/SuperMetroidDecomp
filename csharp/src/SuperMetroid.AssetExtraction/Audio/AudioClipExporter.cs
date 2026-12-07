@@ -99,10 +99,10 @@ internal static partial class AudioClipExporter
 
     /// <summary>
     /// Renders the given tracks and effects into <paramref name="audioDirectory"/> at <paramref name="rate"/>, every frame
-    /// count and position at that rate, and returns their index without writing it.
+    /// count and position at that rate, and returns their index without writing it. Each listing of a track, and each
+    /// effect, is told to <paramref name="musicRendered"/> or <paramref name="effectRendered"/> as it is rendered, on the
+    /// thread that rendered it.
     /// </summary>
-    /// <param name="musicRendered">Told each listing of a track as it is rendered, on the thread that rendered it.</param>
-    /// <param name="effectRendered">Told each effect as it is rendered, on the thread that rendered it.</param>
     internal static AudioClipManifest Render(
         ExtractedAudioAssetCatalog catalog,
         string audioDirectory,

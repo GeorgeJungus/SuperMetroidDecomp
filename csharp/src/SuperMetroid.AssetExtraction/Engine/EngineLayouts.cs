@@ -248,7 +248,20 @@ internal sealed partial class EngineLayouts
     /// <summary>Builds the layout of every state of every room.</summary>
     internal void BuildAll()
     {
-        foreach ((RoomDefinition room, RoomStateSettings state) in States())
+        (RoomDefinition Room, RoomStateSettings State)[] states = [.. States()];
+
+        // What a level draws behind itself is the same whichever of its states asks, and no layout reads it: each is
+        // written once, for the first state that draws it, all of them at once on every core.
+        var backgrounds = new List<RoomStateSettings>();
+        var drawn = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((_, RoomStateSettings state) in states)
+        {
+            if (state.Background is null && drawn.Add(LevelBackgroundPath(state, EngineSheets.FileName(state.GraphicsSet.ToString()))))
+                backgrounds.Add(state);
+        }
+
+        InstallationWork.For(0, backgrounds.Count, index => WriteLevelBackground(backgrounds[index]));
+        foreach ((RoomDefinition room, RoomStateSettings state) in states)
             Build(room, state);
     }
 
@@ -743,7 +756,6 @@ internal sealed partial class EngineLayouts
         string tileset = state.GraphicsSet.ToString();
         _moving = MovedIn(state);
         _heavySpikesHurt = HeavySpikeDamageIn(room, state);
-        WriteLevelBackground(state, level, tileset);
         Dictionary<int, JsonObject> placed = PlacedTiles(room, state, level, tileset, path);
         string placedAs = string.Join('|', placed.OrderBy(tile => tile.Key).Select(tile => $"{tile.Key}:{tile.Value.ToJsonString()}"));
         if (_layouts.TryGetValue(path, out Layout? built))

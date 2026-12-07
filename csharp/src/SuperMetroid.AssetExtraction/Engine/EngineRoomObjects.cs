@@ -46,11 +46,16 @@ internal sealed partial class EngineRoomObjects
     /// The pixels of one block of a set of graphics, mirrored as asked: the part of it behind a room's things and the
     /// part in front, as one picture. None for a block the set does not draw.
     /// </summary>
-    internal static RgbaPixel[]? BlockPixels(EngineSheets sheets, string graphicsSet, int block, bool mirroredAcross, bool mirroredDown)
+    /// <remarks>Drawn once and shared (<see cref="EngineSheets.BlockPixels"/>): read, never changed.</remarks>
+    internal static RgbaPixel[]? BlockPixels(EngineSheets sheets, string graphicsSet, int block, bool mirroredAcross, bool mirroredDown) =>
+        sheets.BlockPixels(new EngineSheets.BlockDrawing(graphicsSet, BlockFrame(block), InFront: false, mirroredAcross, mirroredDown));
+
+    /// <summary>Draws what <see cref="BlockPixels"/> gives, for the picture named <paramref name="frame"/>.</summary>
+    internal static RgbaPixel[]? DrawPixels(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
         const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
-        RgbaPixel[]? behind = sheets.FramePixels(family, graphicsSet, $"block {block}", Block, Block);
-        RgbaPixel[]? front = sheets.FramePixels(family, graphicsSet, $"block {block}^front", Block, Block);
+        RgbaPixel[]? behind = sheets.FramePixels(family, graphicsSet, frame, Block, Block);
+        RgbaPixel[]? front = sheets.FramePixels(family, graphicsSet, $"{frame}^front", Block, Block);
         if (behind is null && front is null)
             return null;
         var pixels = new RgbaPixel[Block * Block];
@@ -71,7 +76,12 @@ internal sealed partial class EngineRoomObjects
     /// <see cref="BlockPixels"/> lays its part in front over its part behind. Null for a set whose sheet tells no
     /// regions apart, and for a picture the set does not draw.
     /// </summary>
-    internal static int[]? NamedBlockRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
+    /// <remarks>Found once and shared (<see cref="EngineSheets.BlockRegions"/>): read, never changed.</remarks>
+    internal static int[]? NamedBlockRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown) =>
+        sheets.BlockRegions(new EngineSheets.BlockDrawing(graphicsSet, frame, InFront: false, mirroredAcross, mirroredDown));
+
+    /// <summary>Finds what <see cref="NamedBlockRegions"/> gives.</summary>
+    internal static int[]? DrawRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
         const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
         if (!sheets.HasRegions(family, graphicsSet))
@@ -99,7 +109,12 @@ internal sealed partial class EngineRoomObjects
     /// The pixels of the part of a named picture of a set of graphics that lies in front of a room's things, a block
     /// in size and mirrored as asked. Null for a picture with no such part, or whose such part shows nothing.
     /// </summary>
-    internal static RgbaPixel[]? NamedBlockFrontPixels(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
+    /// <remarks>Drawn once and shared (<see cref="EngineSheets.BlockPixels"/>): read, never changed.</remarks>
+    internal static RgbaPixel[]? NamedBlockFrontPixels(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown) =>
+        sheets.BlockPixels(new EngineSheets.BlockDrawing(graphicsSet, frame, InFront: true, mirroredAcross, mirroredDown));
+
+    /// <summary>Draws what <see cref="NamedBlockFrontPixels"/> gives.</summary>
+    internal static RgbaPixel[]? DrawFrontPixels(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
         const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
         RgbaPixel[]? front = sheets.FramePixels(family, graphicsSet, $"{frame}^front", Block, Block);
@@ -119,7 +134,12 @@ internal sealed partial class EngineRoomObjects
     /// The region of each pixel of the part <see cref="NamedBlockFrontPixels"/> gives. Null for a set whose sheet
     /// tells no regions apart, and for a picture with no such part.
     /// </summary>
-    internal static int[]? NamedBlockFrontRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
+    /// <remarks>Found once and shared (<see cref="EngineSheets.BlockRegions"/>): read, never changed.</remarks>
+    internal static int[]? NamedBlockFrontRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown) =>
+        sheets.BlockRegions(new EngineSheets.BlockDrawing(graphicsSet, frame, InFront: true, mirroredAcross, mirroredDown));
+
+    /// <summary>Finds what <see cref="NamedBlockFrontRegions"/> gives.</summary>
+    internal static int[]? DrawFrontRegions(EngineSheets sheets, string graphicsSet, string frame, bool mirroredAcross, bool mirroredDown)
     {
         const string family = GameInstallationLayout.RoomBlockSheetDirectoryName;
         if (!sheets.HasRegions(family, graphicsSet) || sheets.FrameRegions(family, graphicsSet, $"{frame}^front", Block, Block) is not { } front)

@@ -124,8 +124,6 @@ internal sealed partial class EngineLayouts
     internal static string LevelBackgroundPath(RoomStateSettings state, string graphics) =>
         $"backdrops/{graphics}/level_{EngineSheets.FileName(state.Level.Name)}.png";
 
-    private readonly HashSet<string> _levelBackgrounds = new(StringComparer.Ordinal);
-
     /// <summary>
     /// Writes what a level draws behind itself as one picture, for a state whose room has no picture of its own behind
     /// it: every block of the level's background, where it lies. A level that draws nothing there gets a picture of
@@ -133,13 +131,11 @@ internal sealed partial class EngineLayouts
     /// room is written beside the picture as a tile's is, where any block has one: the cartridge draws that part of
     /// its background over the things in the room and over the part of the room's own blocks that lies behind them.
     /// </summary>
-    private void WriteLevelBackground(RoomStateSettings state, InstalledRoomLevel level, string tileset)
+    private void WriteLevelBackground(RoomStateSettings state)
     {
-        if (state.Background is not null)
-            return;
+        string tileset = state.GraphicsSet.ToString();
+        InstalledRoomLevel level = Level(state.Level);
         string path = LevelBackgroundPath(state, EngineSheets.FileName(tileset));
-        if (!_levelBackgrounds.Add(path))
-            return;
         (int width, int height, RgbaPixel[] canvas, int[]? canvasRegions, RgbaPixel[] front, int[]? frontRegions, bool any, bool anyInFront) =
             LevelBackground(level, tileset);
         if (any)
