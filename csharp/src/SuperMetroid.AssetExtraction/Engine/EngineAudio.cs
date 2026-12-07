@@ -16,8 +16,13 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// request that only stops sounds has a name too, and its file is of nothing: played where its library sounds, it ends
 /// what was sounding.
 /// </summary>
-public sealed partial class EngineAssetWriter
+internal sealed partial class EngineAudio
 {
+    /// <summary>The tree the sounds and the music are written into.</summary>
+    private readonly EngineAssetTree _tree;
+
+    private EngineAudio(EngineAssetTree tree) => _tree = tree;
+
     /// <summary>The folders of the asset tree the Godot game's definition names for its sounds and its music.</summary>
     private const string SoundFolder = "sounds", MusicFolder = "music";
 
@@ -45,24 +50,26 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private const bool LoopMusicAfterOnePass = true;
 
-    /// <summary>The folder beside the installation's content the Godot game's own clips are rendered into, then removed.</summary>
-    private const string RebirthAudioFolder = "rebirth-audio";
+    /// <summary>The folder of an installation the Godot game's own clips are rendered into from its ROM, then removed.</summary>
+    internal const string InstallationScratchFolder = "rebirth-audio";
 
     /// <summary>
     /// Writes every sound, every stop of sounds, and every piece of music, from clips rendered for the Godot game at its
     /// own rate (<see cref="ClipRate.Rebirth"/>): the installed clips are at the S-DSP's rate the classic game's sound
     /// clock is built on, while the Godot game plays its files through a mixer tied to no clock. The clips are rendered
-    /// from the audio data of the installation's cartridge copy, extracted again for them.
+    /// from the audio data of the ROM, extracted again for them, which reads nothing else.
     /// </summary>
-    private void WriteAudio()
+    /// <param name="tree">The tree they are written into.</param>
+    /// <param name="romFile">The ROM file.</param>
+    /// <param name="scratch">The folder the clips are rendered into, made and removed here.</param>
+    internal static void Write(EngineAssetTree tree, string romFile, string scratch)
     {
-        string scratch = Path.Combine(_installation.Root, RebirthAudioFolder);
         if (Directory.Exists(scratch))
             Directory.Delete(scratch, recursive: true);
         try
         {
             byte[] rom;
-            using (Stream source = File.OpenRead(_installation.RomPath))
+            using (Stream source = File.OpenRead(romFile))
                 rom = SupportedCartridge.Read(source);
             string importData = Path.Combine(scratch, "import"), clips = Path.Combine(scratch, "clips");
             SpcAudioAssetExtractor.Extract(new CartridgeImportAddressSpace(rom), importData);
@@ -70,7 +77,7 @@ public sealed partial class EngineAssetWriter
             AudioClipManifest manifest = AudioClipExporter.Render(
                 catalog, clips, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), ClipRate.Rebirth,
                 LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState);
-            WriteAudio(manifest, clips);
+            new EngineAudio(tree).Write(manifest, clips);
         }
         finally
         {
@@ -86,7 +93,7 @@ public sealed partial class EngineAssetWriter
     /// so they are gathered first and encoded on every core, the longest first, so no core is left with a long one
     /// at the end.
     /// </summary>
-    private void WriteAudio(AudioClipManifest manifest, string root)
+    private void Write(AudioClipManifest manifest, string root)
     {
         var sounds = new List<SoundFile>();
 
@@ -161,7 +168,7 @@ public sealed partial class EngineAssetWriter
                 SoundLayer[] layers = LayersOf(entry.Sound, set.Shape);
                 if (layers.SequenceEqual(own))
                     continue;
-                string folder = $"{SoundFolder}/{MusicSetName(set.DataSet)}";
+                string folder = $"{SoundFolder}/{EngineAssetWriter.MusicSetName(set.DataSet)}";
                 if (!layers.Any(placed.ContainsKey))
                 {
                     WriteLayers($"{folder}/{name}.ogg", layers, placed);
@@ -186,7 +193,7 @@ public sealed partial class EngineAssetWriter
                     _tree.WriteData($"{folder}/{name}.layers.json", new JsonObject { ["layers"] = files });
                 }
 
-                sets.Add(MusicSetName(set.DataSet));
+                sets.Add(EngineAssetWriter.MusicSetName(set.DataSet));
             }
 
             if (sets.Count > 0)
@@ -216,18 +223,18 @@ public sealed partial class EngineAssetWriter
             if (kept.Length == 0)
                 throw new InvalidDataException($"The installation keeps no clip for the music {track}.");
             MusicClipEntry entry = kept[0];
-            WriteSound($"{MusicFolder}/{MusicName(track)}.ogg", entry.Clip, entry.LoopStart);
+            WriteSound($"{MusicFolder}/{EngineAssetWriter.MusicName(track)}.ogg", entry.Clip, entry.LoopStart);
             var sets = new JsonArray();
             foreach (MusicClipEntry other in kept.Skip(1))
             {
                 if (other.Clip.Path == entry.Clip.Path && other.LoopStart == entry.LoopStart)
                     continue;
-                WriteSound($"{MusicFolder}/{MusicSetName(other.AudioSet)}/{MusicName(track)}.ogg", other.Clip, other.LoopStart);
-                sets.Add(MusicSetName(other.AudioSet));
+                WriteSound($"{MusicFolder}/{EngineAssetWriter.MusicSetName(other.AudioSet)}/{EngineAssetWriter.MusicName(track)}.ogg", other.Clip, other.LoopStart);
+                sets.Add(EngineAssetWriter.MusicSetName(other.AudioSet));
             }
 
             if (sets.Count > 0)
-                musicVersions[MusicName(track)] = sets;
+                musicVersions[EngineAssetWriter.MusicName(track)] = sets;
         }
 
         _tree.WriteData(MusicVersionsFile, musicVersions);

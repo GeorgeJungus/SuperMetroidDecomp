@@ -19,11 +19,12 @@ public sealed partial class EngineAssetWriter
     /// <summary>The pictures of the things drawn with a room's own blocks; there once the layouts have said which sets of graphics there are.</summary>
     private EngineRoomObjects RoomObjects => _roomObjects ?? throw new InvalidOperationException("The room objects' pictures are asked for before the layouts are written.");
 
-    private EngineAssetWriter(GameInstallation installation, string assets, Action<int>? written)
+    private EngineAssetWriter(GameInstallation installation, EngineAssetTree tree, Task audio)
     {
-        _tree = new EngineAssetTree(assets, written);
+        _tree = tree;
         _sheets = new EngineSheets(installation.ContentDirectory);
         _installation = installation;
+        _audio = audio;
     }
 
     /// <summary>
@@ -80,7 +81,7 @@ public sealed partial class EngineAssetWriter
         ("the choice of saved game", writer => writer.WriteFileSelect()),
         ("the options", writer => writer.WriteOptions()),
         // The sounds and the music, begun with the writing (Write): this part waits for them.
-        ("the sounds and the music", writer => writer._audio!.GetAwaiter().GetResult()),
+        ("the sounds and the music", writer => writer._audio.GetAwaiter().GetResult()),
         ("the save map", writer => writer.WriteSaveMap()),
         ("the rooms' scrolling", writer => writer.WriteScrollLayouts()),
         ("the music sets", writer => writer.WriteMusicSets()),
@@ -122,14 +123,35 @@ public sealed partial class EngineAssetWriter
     public static void Write(string installationRoot, string assets, IProgress<string>? progress = null, Action<int>? written = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installationRoot);
+        var installation = new GameInstallation(installationRoot);
+        Write(installation.RomPath, Path.Combine(installation.Root, EngineAudio.InstallationScratchFolder), () => installation, assets, progress, written);
+    }
+
+    /// <summary>
+    /// Writes the assets into the directory <paramref name="assets"/>, as <see cref="Write(string, string, IProgress{string}, Action{int})"/>
+    /// does: the sounds and the music from the ROM at <paramref name="rom"/>, begun at once, and everything else from the
+    /// installation <paramref name="install"/> gives, which it may make meanwhile.
+    /// </summary>
+    /// <param name="rom">The ROM file the sounds and the music are rendered from.</param>
+    /// <param name="audioScratch">The folder they are rendered in, made and removed by the writing.</param>
+    /// <param name="install">Gives the installation everything else is written from; called once the sounds and the music are begun.</param>
+    /// <param name="assets">The folder the assets are written into.</param>
+    /// <param name="progress">Told each part of the writing as it starts; null for a writing nobody watches.</param>
+    /// <param name="written">Told how many files have been written, after each; null for a writing nobody watches.</param>
+    internal static void Write(string rom, string audioScratch, Func<GameInstallation> install, string assets, IProgress<string>? progress, Action<int>? written)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rom);
+        ArgumentException.ThrowIfNullOrWhiteSpace(audioScratch);
+        ArgumentNullException.ThrowIfNull(install);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
-        var writer = new EngineAssetWriter(new GameInstallation(installationRoot), assets, written);
+        using var tree = new EngineAssetTree(assets, written);
         // The sounds and the music read the cartridge alone and nothing else reads them, and they render on every core:
-        // they are written alongside every other part, which mostly runs on one, rather than after them.
-        writer._audio = Task.Run(writer.WriteAudio);
+        // they are written alongside every other part, and the making of the installation, rather than after them.
+        Task audio = Task.Run(() => EngineAudio.Write(tree, rom, audioScratch));
         var failures = new List<Exception>();
         try
         {
+            var writer = new EngineAssetWriter(install(), tree, audio);
             foreach ((string writing, Action<EngineAssetWriter> write) in Parts)
             {
                 progress?.Report($"Writing {writing}…");
@@ -145,7 +167,7 @@ public sealed partial class EngineAssetWriter
         // the writing is: never left writing into a folder about to be removed. Every failure is told, each once.
         try
         {
-            writer._audio.GetAwaiter().GetResult();
+            audio.GetAwaiter().GetResult();
         }
         catch (Exception audioFailed)
         {
@@ -154,7 +176,7 @@ public sealed partial class EngineAssetWriter
 
         try
         {
-            writer._tree.Finish();
+            tree.Finish();
         }
         catch (AggregateException treeFailed)
         {
@@ -177,8 +199,8 @@ public sealed partial class EngineAssetWriter
         }
     }
 
-    /// <summary>The writing of the sounds and the music, begun with the writing; null before it is.</summary>
-    private Task? _audio;
+    /// <summary>The writing of the sounds and the music, begun before the installation is read.</summary>
+    private readonly Task _audio;
 
     /// <summary>Reads the rooms' layouts, which say which sets of graphics there are, and readies the pictures of what is drawn with them.</summary>
     private void BuildLayouts()

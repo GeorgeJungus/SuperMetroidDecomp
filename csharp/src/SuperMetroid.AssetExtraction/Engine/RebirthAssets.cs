@@ -15,7 +15,8 @@ public static partial class RebirthAssets
     /// <remarks>
     /// The folder holds all of the assets or is not touched: they are written into a folder beside it, named as it is
     /// with <c>.making</c> after, which takes its place only once every file is written. What is read out of the ROM on
-    /// the way is kept in another, named with <c>.installation</c> after. Both are removed whatever happens, and any
+    /// the way is kept in another, named with <c>.installation</c> after, and the sounds and the music are rendered in a
+    /// third, named with <c>.audio</c> after. All are removed whatever happens, and any
     /// left by a run that was cut short are removed first; they lie beside the assets so that they are on the same
     /// storage, which on a handheld is the one place the game may write this much.
     /// </remarks>
@@ -28,19 +29,24 @@ public static partial class RebirthAssets
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
         ArgumentNullException.ThrowIfNull(progress);
         assets = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assets));
-        string installation = assets + ".installation", making = assets + ".making";
+        string installation = assets + ".installation", making = assets + ".making", audio = assets + ".audio";
         Remove(installation);
         Remove(making);
+        Remove(audio);
         var tally = new Tally(progress);
         try
         {
-            // The classic game's audio clips are not read by the Godot game's assets, which render their own at its rate:
-            // the installation is made without them.
-            InstallationWork.Watching(tally.Read, () => GameAssetInstaller.Install(rom, installation,
-                [.. GameAssetInstaller.Components.Where(component => component.DirectoryName != Installation.GameInstallationLayout.AudioDirectoryName)],
-                CancellationToken.None, tally));
-            tally.BeginWriting();
-            EngineAssetWriter.Write(installation, making, tally, tally.Wrote);
+            // The sounds and the music are rendered from the ROM while the installation everything else reads is made.
+            EngineAssetWriter.Write(rom, audio, () =>
+            {
+                // The classic game's audio clips are not read by the Godot game's assets, which render their own at
+                // its rate: the installation is made without them.
+                InstallationWork.Watching(tally.Read, () => GameAssetInstaller.Install(rom, installation,
+                    [.. GameAssetInstaller.Components.Where(component => component.DirectoryName != Installation.GameInstallationLayout.AudioDirectoryName)],
+                    CancellationToken.None, tally));
+                tally.BeginWriting();
+                return new GameInstallation(installation);
+            }, making, tally, tally.Wrote);
             Remove(assets);
             Directory.Move(making, assets);
         }
@@ -48,6 +54,7 @@ public static partial class RebirthAssets
         {
             Remove(installation);
             Remove(making);
+            Remove(audio);
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -14,13 +15,14 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// within the tree, with forward slashes, as the game names it.
 /// </summary>
 /// <remarks>
-/// A file is taken at once and written on another thread, so that the pictures are encoded on every core while the
-/// writer goes on: the tree holds a file from the moment it is given. What reads a file back reads it through the tree
+/// A file is taken at once and written on one of the tree's own threads, one for each of the processor's, so that the
+/// pictures are encoded on every core while the writer goes on, beside whatever else is at work there (the sounds and
+/// the music): the tree holds a file from the moment it is given. What reads a file back reads it through the tree
 /// (<see cref="ReadPicture"/>, <see cref="ReadGrey"/>, <see cref="WrittenContents"/>), which waits for it to be written.
 /// The first file that fails to be written fails the next thing given to the tree or read from it, and
-/// <see cref="Finish"/> waits for every file and fails with every failure.
+/// <see cref="Finish"/> waits for every file and fails with every failure. Disposing the tree ends its threads.
 /// </remarks>
-internal sealed partial class EngineAssetTree
+internal sealed partial class EngineAssetTree : IDisposable
 {
     /// <summary>The paths given so far, each with the writing of its file, which gives the SHA-256 of its bytes in hexadecimal.</summary>
     private readonly Dictionary<string, Task<string>> _written = new(StringComparer.Ordinal);
@@ -32,10 +34,16 @@ internal sealed partial class EngineAssetTree
     private readonly Lock _writtenGate = new();
 
     /// <summary>
-    /// How many files may be waiting to be written at once: each holds what it is made from (a picture's pixels), so the
-    /// writer does not run far ahead of the writing.
+    /// The writings waiting for a thread: no more than twice as many as there are threads, as each holds what its file
+    /// is made from (a picture's pixels), so the writer does not run far ahead of the writing.
     /// </summary>
-    private readonly SemaphoreSlim _writingSlots = new(Environment.ProcessorCount * 2);
+    private readonly BlockingCollection<Action> _waiting = new(Environment.ProcessorCount * 2);
+
+    /// <summary>The threads the files are written on.</summary>
+    private readonly Thread[] _writers;
+
+    /// <summary>Each folder of the tree a file has been written in, made once.</summary>
+    private readonly ConcurrentDictionary<string, Lazy<string>> _folders = new(StringComparer.Ordinal);
 
     /// <summary>The first failure of a writing; null while none has failed.</summary>
     private Exception? _failure;
@@ -68,6 +76,28 @@ internal sealed partial class EngineAssetTree
         _onWritten = written;
         _root = Path.GetFullPath(root);
         Directory.CreateDirectory(_root);
+        _writers = new Thread[Environment.ProcessorCount];
+        for (int index = 0; index < _writers.Length; index++)
+        {
+            _writers[index] = new Thread(WriteWaiting) { IsBackground = true, Name = $"Asset tree writer {index}" };
+            _writers[index].Start();
+        }
+    }
+
+    /// <summary>Ends the tree's threads, once every writing given has been done.</summary>
+    public void Dispose()
+    {
+        _waiting.CompleteAdding();
+        foreach (Thread writer in _writers)
+            writer.Join();
+        _waiting.Dispose();
+    }
+
+    /// <summary>What each of the tree's threads does: the writings waiting, one at a time, until the tree is disposed.</summary>
+    private void WriteWaiting()
+    {
+        foreach (Action writing in _waiting.GetConsumingEnumerable())
+            writing();
     }
 
     /// <summary>The directory the tree is in.</summary>
@@ -304,8 +334,7 @@ internal sealed partial class EngineAssetTree
             _writings.Add(writing.Task);
         }
 
-        _writingSlots.Wait();
-        _ = Task.Run(() =>
+        _waiting.Add(() =>
         {
             try
             {
@@ -319,7 +348,8 @@ internal sealed partial class EngineAssetTree
                 else
                 {
                     string full = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
-                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    string folder = Path.GetDirectoryName(full)!;
+                    _ = _folders.GetOrAdd(folder, made => new Lazy<string>(() => Directory.CreateDirectory(made).FullName)).Value;
                     File.WriteAllBytes(full, bytes);
                     _onWritten?.Invoke(count);
                 }
@@ -332,7 +362,6 @@ internal sealed partial class EngineAssetTree
             }
             finally
             {
-                _writingSlots.Release();
                 done?.Invoke();
             }
         });
