@@ -19,7 +19,7 @@ public static class PlayerSettings
     public const int UsualDarkness = FullLevel / 2, DarknessStep = LevelStep / 2;
 
     /// <summary>The darkness a player starts with: lighter than the usual (the owner's, 2026-12-06).</summary>
-    public const int DefaultDarkness = 35;
+    public const int DefaultDarkness = 40;
 
     /// <summary>
     /// How dark the rooms are while the lights are on: from none, the cartridge's, through the lighting's usual darkness

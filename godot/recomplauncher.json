@@ -386,7 +386,7 @@
         }
       ],
       "defaults": {
-        "Settings/darkness": "\"35\""
+        "Settings/darkness": "\"40\""
       },
       "when": {
         "Settings/lights": "\"true\""

@@ -13,8 +13,8 @@ public sealed class PlayerSettingsChecks
         var settings = new LayeredSettings(new Dictionary<string, string>());
         Expect.True(PlayerSettings.Lights.In(settings));
         Expect.True(PlayerSettings.Effects3D.In(settings));
-        Expect.Equal(35, PlayerSettings.Darkness.In(settings));
-        Expect.Equal(0.7f, PlayerSettings.DarknessShare(settings));
+        Expect.Equal(40, PlayerSettings.Darkness.In(settings));
+        Expect.Equal(0.8f, PlayerSettings.DarknessShare(settings));
         Expect.True(PlayerSettings.EndingTime.In(settings) is null);
     }
 
