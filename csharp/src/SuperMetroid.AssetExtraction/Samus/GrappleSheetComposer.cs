@@ -3,13 +3,15 @@ using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Video;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Composes the grapple sheet (#1392) from the installed stock artwork: the endpoint in each animation frame over the
 /// characters that frame uploads, and every rope segment frame in each orientation and rope-direction mirroring over
-/// the orientation's characters, coloured as a room load leaves the sprite rows. Each picture is centred on its frame's
+/// the orientation's characters, coloured as a room load leaves the sprite rows but for the rope's colour, which firing
+/// the grapple sets (<see cref="FiredRopeColour"/>). Each picture is centred on its frame's
 /// origin, since the beam places its endpoint and every rope picture by its centre (#1588).
 /// </summary>
 internal static partial class GrappleSheetComposer
@@ -31,6 +33,16 @@ internal static partial class GrappleSheetComposer
 
     /// <summary>The grapple's endpoint character.</summary>
     private const int EndpointCharacter = GrappleTileDefinitions.FirstCharacter;
+
+    /// <summary>
+    /// The sprite colour the rope is drawn in, the last of the fifth row, and the colour firing the grapple writes there:
+    /// $7F91, a light cyan (`$9B:C686`, as it loads the beam's palette). As a room load leaves it the colour is a dark blue,
+    /// and the rope drawn in it was darker than the cartridge's while the grapple is out (#4691).
+    /// </summary>
+    private const int RopeInk = 5 * 16 + 15;
+
+    /// <inheritdoc cref="RopeInk"/>
+    private static readonly RgbColor FiredRopeColour = RgbColor.FromWord(0x7F91);
 
     /// <summary>The first and last of the four rope characters an orientation uploads.</summary>
     private const int FirstRopeCharacter = EndpointCharacter + 1, LastRopeCharacter = EndpointCharacter + 4;
@@ -71,6 +83,8 @@ internal static partial class GrappleSheetComposer
                 }
             }
         }
-        return new SpriteSheetSources(frames, inputs.RoomLoadSpriteColours(), ObjectSelectionCodec.GameplaySizes, Shades: inputs.Shades);
+        RgbColor[] colours = inputs.RoomLoadSpriteColours();
+        colours[RopeInk] = FiredRopeColour;
+        return new SpriteSheetSources(frames, colours, ObjectSelectionCodec.GameplaySizes, Shades: inputs.Shades);
     }
 }
