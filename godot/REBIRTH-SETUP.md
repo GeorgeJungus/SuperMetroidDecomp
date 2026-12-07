@@ -15,6 +15,20 @@ The game makes its assets with `SuperMetroidRebirthAssets.exe`, which came besid
 ROM is read and never changed. The game keeps a copy of it beside its assets, in the game's folder, so that a new
 version unpacked over this one can make its assets again without asking.
 
+## Linux
+
+One build for x86_64 Linux, whatever the distribution.
+
+1. Unpack the archive into a folder of its own, one you can write to: `tar -xzf SuperMetroid-Rebirth-linux-x86_64.tar.gz`.
+2. Start `SuperMetroidRebirth.x86_64`. The first time, your desktop's file chooser opens for you to choose your ROM.
+3. Wait while the assets are made. A bar shows how far the making has come. Leave the game open until it is done:
+   if it is closed part-way, nothing half-made is kept, and the making starts again the next time.
+4. The game begins.
+
+The game makes its assets with `SuperMetroidRebirthAssets`, which came beside it; keep the two together. The file
+chooser is the desktop's own, through `xdg-desktop-portal`, which desktop Linux systems carry. Your ROM is read and
+never changed; the game keeps a copy of it beside its assets, in the game's folder, as on Windows.
+
 ## Android
 
 The game makes its own assets on the device, the first time it starts.
@@ -35,7 +49,7 @@ without asking. Both go with the game when it is uninstalled.
 
 A new version may read assets the old one did not write.
 
-- **Windows:** unpacked over the old version, it makes them again from the ROM it kept, the first time it starts.
+- **Windows and Linux:** unpacked over the old version, it makes them again from the ROM it kept, the first time it starts.
   Unpacked into a new folder, it asks for the ROM again.
 - **Android:** nothing to do. A new version sees that the assets were made by another, and makes them again from
   the ROM it kept, the first time it starts. To have it ask for a ROM again, clear the game's storage in the

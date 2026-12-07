@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -52,6 +53,51 @@ class ReleaseTests(unittest.TestCase):
                 release.package("rebirth-windows", source, Path(root) / "out")
             with self.assertRaisesRegex(ValueError, "Unknown artifact"):
                 release.package("windows", source, Path(root) / "out")
+
+    def test_rebirth_linux_package_lets_only_its_programs_run(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "export"
+            (source / "data_Engine_linuxbsd_x86_64").mkdir(parents=True)
+            (source / "SuperMetroidRebirth.x86_64").write_bytes(b"synthetic executable")
+            with self.assertRaisesRegex(ValueError, "missing SuperMetroidRebirthAssets"):
+                release.package("rebirth-linux", source, Path(root) / "out")
+            (source / "SuperMetroidRebirthAssets").write_bytes(b"synthetic tool")
+            (source / "REBIRTH-SETUP.md").write_text("setup")
+            (source / "CREDITS.md").write_text("credits")
+            (source / "data_Engine_linuxbsd_x86_64/SuperMetroidRebirth.dll").write_bytes(b"synthetic")
+            release.package("rebirth-linux", source, Path(root) / "out")
+            with tarfile.open(Path(root) / "out/SuperMetroid-Rebirth-linux-x86_64.tar.gz") as archive:
+                modes = {member.name: member.mode for member in archive.getmembers()}
+            self.assertEqual(modes, {
+                "data_Engine_linuxbsd_x86_64": 0o755,
+                "data_Engine_linuxbsd_x86_64/SuperMetroidRebirth.dll": 0o644,
+                "SuperMetroidRebirth.x86_64": 0o755, "SuperMetroidRebirthAssets": 0o755,
+                "REBIRTH-SETUP.md": 0o644, "CREDITS.md": 0o644})
+            (source / "assets").mkdir()
+            (source / "assets/room.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "never ship"):
+                release.package("rebirth-linux", source, Path(root) / "out")
+
+    def test_linux_archive_rejects_wrong_leave_to_run_and_links(self):
+        cases = [("CREDITS.md", 0o755, tarfile.REGTYPE, "leave to run"),
+                 ("SuperMetroidRebirth.x86_64", 0o644, tarfile.REGTYPE, "leave to run"),
+                 ("link", 0o777, tarfile.SYMTYPE, "other than files")]
+        for name, mode, kind, message in cases:
+            with tempfile.TemporaryDirectory() as root:
+                path = Path(root) / "SuperMetroid-Rebirth-linux-x86_64.tar.gz"
+                with tarfile.open(path, "w:gz") as archive:
+                    for program in release.REBIRTH_LINUX_PROGRAMS:
+                        if program != name:
+                            info = tarfile.TarInfo(program)
+                            info.mode = 0o755
+                            archive.addfile(info)
+                    info = tarfile.TarInfo(name)
+                    info.mode, info.type = mode, kind
+                    if kind == tarfile.SYMTYPE:
+                        info.linkname = "/etc/passwd"
+                    archive.addfile(info)
+                with self.assertRaisesRegex(ValueError, message):
+                    release.check_archive(path)
 
     def test_recomplauncher_file_starts_a_program_the_rebirth_zip_ships(self):
         manifest = json.loads((Path(__file__).resolve().parents[1] / "godot/recomplauncher.json").read_text(encoding="utf-8"))

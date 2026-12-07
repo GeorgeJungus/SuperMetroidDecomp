@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
@@ -46,6 +47,9 @@ def check_names(names):
 
 
 def check_archive(path):
+    if path.name.endswith(".tar.gz"):
+        check_tarball(path)
+        return
     with zipfile.ZipFile(path) as archive:
         check_names(archive.namelist())
         for name in archive.namelist():
@@ -59,22 +63,62 @@ def check_archive(path):
             raise ValueError(f"Corrupt release archive: {path.name}")
 
 
+# The programs of the Linux build, which the player runs: the archive gives them leave to run, and nothing else.
+REBIRTH_LINUX_PROGRAMS = ("SuperMetroidRebirth.x86_64", "SuperMetroidRebirthAssets")
+
+
+def check_tarball(path):
+    # A tar keeps what the Linux build needs and a zip loses: which files may be run (#4708).
+    with tarfile.open(path, "r:gz") as archive:
+        members = archive.getmembers()
+        check_names(member.name for member in members)
+        for member in members:
+            if not (member.isfile() or member.isdir()):
+                raise ValueError(f"Release archive holds something other than files and folders: {member.name}")
+            runs = member.isfile() and member.name in REBIRTH_LINUX_PROGRAMS
+            if bool(member.mode & 0o111) != (runs or member.isdir()):
+                raise ValueError(f"Release archive gives the wrong leave to run: {member.name}")
+        for program in REBIRTH_LINUX_PROGRAMS:
+            if program not in {member.name for member in members if member.isfile()}:
+                raise ValueError(f"Release archive is missing {program}.")
+
+
 # The two games a release carries: Classic, the C# port under csharp/, and Rebirth, the Godot game under godot/.
 ARTIFACTS = {
     "classic-windows": "SuperMetroid-Classic-windows-x64.zip",
     "rebirth-windows": "SuperMetroid-Rebirth-windows-x64.zip",
+    "rebirth-linux": "SuperMetroid-Rebirth-linux-x86_64.tar.gz",
     "rebirth-android": "SuperMetroid-Rebirth-android-arm64.apk",
 }
 # recomplauncher.json tells RecompLauncher how to start Rebirth and where its saves are (#4669); the launcher reads it
 # only from the top of the release's zip, never from the repository.
 REBIRTH_WINDOWS_FILES = ("SuperMetroidRebirth.exe", "SuperMetroidRebirthAssets.exe", "REBIRTH-SETUP.md", "CREDITS.md",
                          "recomplauncher.json")
+REBIRTH_LINUX_FILES = (*REBIRTH_LINUX_PROGRAMS, "REBIRTH-SETUP.md", "CREDITS.md")
+# What each of Rebirth's computer builds must carry.
+REBIRTH_DESKTOP_FILES = {"rebirth-windows": REBIRTH_WINDOWS_FILES, "rebirth-linux": REBIRTH_LINUX_FILES}
 
 
 def zip_folder(source, target, files):
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(files):
             archive.write(path, path.relative_to(source))
+
+
+def tar_folder(source, target, files):
+    # Each file's leave to run is set here, by name, not taken from the disk it was exported to.
+    def member(info):
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        info.mode = 0o755 if info.isdir() or info.name in REBIRTH_LINUX_PROGRAMS else 0o644
+        return info
+
+    folders = sorted({parent for path in files for parent in path.relative_to(source).parents if parent != Path(".")})
+    with tarfile.open(target, "w:gz") as archive:
+        for folder in folders:
+            archive.add(source / folder, folder.as_posix(), recursive=False, filter=member)
+        for path in sorted(files):
+            archive.add(path, path.relative_to(source).as_posix(), recursive=False, filter=member)
 
 
 def package(kind, source, output):
@@ -92,15 +136,15 @@ def package(kind, source, output):
             raise ValueError("Desktop publish is missing its documented default INI.")
         check_default_ini((source / DEFAULT_INI_NAME).read_bytes())
         zip_folder(source, target, files)
-    elif kind == "rebirth-windows":
+    elif kind in REBIRTH_DESKTOP_FILES:
         files = [p for p in source.rglob("*") if p.is_file()]
         check_names(str(p.relative_to(source)) for p in files)
-        for name in REBIRTH_WINDOWS_FILES:
+        for name in REBIRTH_DESKTOP_FILES[kind]:
             if not (source / name).is_file():
                 raise ValueError(f"Rebirth export is missing {name}.")
         if (source / "assets").exists():
             raise ValueError("Rebirth export carries an assets folder; the game's assets never ship.")
-        zip_folder(source, target, files)
+        (tar_folder if target.name.endswith(".tar.gz") else zip_folder)(source, target, files)
     else:
         check_archive(source)
         shutil.copyfile(source, target)
@@ -209,7 +253,7 @@ def publish(directory):
     tag = os.environ["RELEASE_TAG"]
     version(tag)
     root = Path(directory)
-    # A release carries both games: Classic for Windows, and Rebirth for Windows and for Android (#3258).
+    # A release carries both games: Classic for Windows, and Rebirth for Windows, Linux and Android (#3258, #4708).
     assets = [root / name for name in ARTIFACTS.values()]
     for asset in assets:
         check_archive(asset)
@@ -228,7 +272,8 @@ def publish(directory):
         gh("release", "create", tag, "--verify-tag", "--draft", "--title", tag, "--generate-notes")
         release = release_info(tag)
         set_body(release, (release["body"] or "") + "\n\nDownloads: Classic for Windows x64 (self-contained ZIP); "
-                 "Rebirth for Windows x64 (ZIP) and for Android arm64 (APK). No game assets are bundled: each is set up "
+                 "Rebirth for Windows x64 (ZIP), Linux x86_64 (tar.gz) and Android arm64 (APK). No game assets are "
+                 "bundled: each is set up "
                  "from your own ROM, as the setup notes in its download say.\n")
     gh("release", "upload", tag, *(str(p) for p in assets), "--clobber")
     args = ["release", "edit", tag, "--tag", tag, "--draft=false"]

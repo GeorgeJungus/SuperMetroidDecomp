@@ -5,10 +5,11 @@ The workflow builds the tagged source, stages the download in a draft GitHub
 Release, and publishes it only after the build and asset checks pass. Tags with a
 suffix become prereleases. Ordinary branch pushes and pull requests do not publish.
 
-Downloads are `SuperMetroid-windows-x64.zip` (self-contained .NET desktop app) and
-`SHA256SUMS.txt`. The app contains no ROM or extracted game resources. The Android
-host is dormant until the Godot port supplies it (#1408), so releases ship no APK;
-the Android notes below describe how it was built and signed. Players supply their ROM at first launch.
+Downloads are Classic for Windows (`SuperMetroid-Classic-windows-x64.zip`, a self-contained .NET
+desktop app), Rebirth for Windows (`SuperMetroid-Rebirth-windows-x64.zip`), for Linux
+(`SuperMetroid-Rebirth-linux-x86_64.tar.gz`, a tar so that its two programs keep their leave to run, #4708) and
+for Android (`SuperMetroid-Rebirth-android-arm64.apk`), and `SHA256SUMS.txt`. None contains a ROM or extracted
+game resources. Players supply their ROM at first launch.
 Windows builds retain the existing pinned shader compiler/version/hash check.
 
 The Windows publish includes the canonical `SuperMetroid.defaults.ini`, embedded
