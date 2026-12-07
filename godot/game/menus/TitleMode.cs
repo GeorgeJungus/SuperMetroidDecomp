@@ -174,6 +174,15 @@ public partial class TitleMode : GameMode
     /// <inheritdoc/>
     protected override void Enter()
     {
+        // The title begun afresh, as the game starts or starts again after a game is left, is no game's: the last
+        // game is forgotten, its layer of settings with it, so that the title and the options laid over it go by the
+        // player's own settings, and the looks are shown as those have them.
+        if (_beginning == Beginning.Afresh)
+        {
+            Session.BeginAgain();
+            Game.Settings.ShownSettings.ShowLooks(Session);
+        }
+
         _data = Session.Content.ReadData(DataFile);
         var layer = new ScreenLayer { Name = "Screen" };
         AddChild(layer);
