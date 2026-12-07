@@ -32,6 +32,7 @@ internal static partial class MusicTrackRendering
         if (footprint is not null)
             renderer.KeepFootprint(footprint);
         MusicTrackAnalysis.QueueBanks(renderer, track.Bank);
+        renderer.Reserve(end);
         short[] clip = new short[checked((int)((end - start) * 2))];
         short[] frame = new short[SpcAudioClipRenderer.NativeSamplesPerFrame];
         renderer.RenderFrame(frame);

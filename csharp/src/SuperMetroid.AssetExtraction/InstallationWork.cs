@@ -45,13 +45,13 @@ internal sealed partial class InstallationWork
 
     /// <summary>
     /// Runs <paramref name="body"/> for each index of a range at once, each a piece of work, handed out one at a time in
-    /// order (<see cref="OneAtATime"/>).
+    /// order (<see cref="OneAtATime"/>), on the scheduler of the work that runs the loop (<see cref="WhereCalled"/>).
     /// </summary>
     internal static void For(int from, int to, Action<int> body)
     {
         InstallationWork? work = Watched.Value;
         work?.Expect(to - from);
-        Parallel.ForEach(OneAtATime(from, to), index =>
+        Parallel.ForEach(OneAtATime(from, to), WhereCalled, index =>
         {
             body(index);
             work?.Did();
@@ -60,19 +60,27 @@ internal sealed partial class InstallationWork
 
     /// <summary>
     /// Runs <paramref name="body"/> for each index of a range at once, each thread with what <paramref name="local"/>
-    /// makes for it, each index a piece of work handed out one at a time in order (<see cref="OneAtATime"/>).
+    /// makes for it, each index a piece of work handed out one at a time in order (<see cref="OneAtATime"/>), on the
+    /// scheduler of the work that runs the loop (<see cref="WhereCalled"/>).
     /// </summary>
     internal static void For<TLocal>(int from, int to, Func<TLocal> local, Func<int, ParallelLoopState, TLocal, TLocal> body, Action<TLocal> finished)
     {
         InstallationWork? work = Watched.Value;
         work?.Expect(to - from);
-        Parallel.ForEach(OneAtATime(from, to), local, (index, state, held) =>
+        Parallel.ForEach(OneAtATime(from, to), WhereCalled, local, (index, state, held) =>
         {
             held = body(index, state, held);
             work?.Did();
             return held;
         }, finished);
     }
+
+    /// <summary>
+    /// Has a loop run on the scheduler of the work that runs it: the thread pool for an installation's, and the
+    /// processors left idle for the Godot game's sounds and music, written alongside everything else
+    /// (<c>Engine.IdleProcessorScheduler</c>). A loop given no options runs on the thread pool, whatever its caller runs on.
+    /// </summary>
+    internal static ParallelOptions WhereCalled => new() { TaskScheduler = TaskScheduler.Current };
 
     /// <summary>
     /// The indices from <paramref name="from"/> to before <paramref name="to"/>, each taken by the next thread free, in

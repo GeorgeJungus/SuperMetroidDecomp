@@ -144,10 +144,12 @@ public sealed partial class EngineAssetWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(audioScratch);
         ArgumentNullException.ThrowIfNull(install);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
+        using var idle = new IdleProcessorScheduler();
         using var tree = new EngineAssetTree(assets, written);
         // The sounds and the music read the cartridge alone and nothing else reads them, and they render on every core:
-        // they are written alongside every other part, and the making of the installation, rather than after them.
-        Task audio = Task.Run(() => EngineAudio.Write(tree, rom, audioScratch));
+        // they are written alongside every other part, and the making of the installation, rather than after them, on
+        // the processors those leave idle, as nothing waits on them until the end.
+        Task audio = idle.Run(() => EngineAudio.Write(tree, rom, audioScratch));
         var failures = new List<Exception>();
         try
         {

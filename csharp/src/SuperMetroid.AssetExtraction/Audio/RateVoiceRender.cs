@@ -30,6 +30,17 @@ internal sealed partial class RateVoiceRender : IDspVoiceTap
     /// <summary>Creates a render at <paramref name="rate"/>.</summary>
     internal RateVoiceRender(ClipRate rate) => this.rate = rate;
 
+    /// <summary>
+    /// Makes room at once for a render that runs to native sample <paramref name="end"/>, in whole frames, so what it
+    /// keeps is held without growing: a song's render is long, and grown as it went it was copied again and again.
+    /// </summary>
+    internal void Reserve(long end)
+    {
+        long natives = checked(end + ManagedSnesDsp.NativeStereoFramesPerVideoFrame);
+        side.EnsureCapacity(checked((int)(natives * 2)));
+        dry.EnsureCapacity(checked((int)((rate.Frame(natives) + 1) * 2)));
+    }
+
     /// <inheritdoc />
     public void Cycled(int voice, PlayedSamples played, double position, double step, int envelope, int volumeLeft, int volumeRight, bool dry) =>
         voices[voice] = new VoiceReading(played, position, step, dry ? envelope / 2048.0 : 0, volumeLeft / 64.0, volumeRight / 64.0);
@@ -80,7 +91,7 @@ internal sealed partial class RateVoiceRender : IDspVoiceTap
         var output = new short[checked((last - first) * 2)];
         // Each frame is read on its own, so blocks of them are read on every core at once.
         long blocks = (last - first + CutBlock - 1) / CutBlock;
-        Parallel.For(0L, blocks * 2, piece =>
+        Parallel.For(0L, blocks * 2, InstallationWork.WhereCalled, piece =>
         {
             int channel = (int)(piece % 2);
             var native = new NativeChannel(side, channel);
