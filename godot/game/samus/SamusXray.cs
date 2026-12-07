@@ -18,7 +18,8 @@ namespace Game;
 /// by the scope's grey, taken from every colour of the room and what is in it, under the room's liquid and overlays
 /// (<see cref="RoomDepth.OverRoom"/>), so the game darkens while it looks and the cone shows the room as it is.
 /// A room whose blocks it does not see keeps its backdrops and is not washed, and a Fireflea room's dark is not washed,
-/// as on the cartridge.
+/// as on the cartridge; in a room whose blocks it does not see, its cone shows the room clear of its liquid, overlays
+/// and fog, as the cartridge's beam shows such a room unblended within it, so the beam is seen there too.
 /// It is a child of Samus. While it is open it suspends some of the
 /// room (<see cref="Suspends"/>), and its beam runs its own course (<see cref="StepBeam"/>) whoever has hold of her:
 /// it warms up, is looked along while the run action is held, closes once that is let go, and then finishes, which
@@ -65,6 +66,28 @@ public partial class SamusXray : Node2D
     private readonly Node2D _wash = new() { Name = "Wash", LightMask = 0, ZAsRelative = false, ZIndex = RoomDepth.OverRoom },
         _behind = new() { Name = "Behind", LightMask = 0, ZAsRelative = false, ZIndex = RoomDepth.BackdropColour };
 
+    /// <summary>
+    /// In a room whose blocks it does not see, the room as it stands under its liquid, overlays and fog, read off the
+    /// screen just over the room (<see cref="RoomDepth.OverRoom"/>); and its cone, drawn over the fog with that reading,
+    /// so the cone shows the room clear of them, as the cartridge's window shows the room unblended, its liquid and haze
+    /// taken out within the beam. None of those rooms hides anything under rock, which would lie over the fog.
+    /// </summary>
+    private readonly BackBufferCopy _readRoom = new() { Name = "ReadRoom", CopyMode = BackBufferCopy.CopyModeEnum.Viewport, ZAsRelative = false, ZIndex = RoomDepth.OverRoom + 1, Visible = false };
+
+    /// <inheritdoc cref="_readRoom"/>
+    private readonly Node2D _clear = new() { Name = "Clear", LightMask = 0, ZAsRelative = false, ZIndex = RoomDepth.Fog + 1, Visible = false };
+
+    /// <summary>Draws the room as read off the screen, where it draws.</summary>
+    private static readonly Shader ClearShader = new()
+    {
+        Code = """
+            shader_type canvas_item;
+            render_mode unshaded, blend_disabled;
+            uniform sampler2D screen : hint_screen_texture, filter_nearest;
+            void fragment() { COLOR = vec4(texture(screen, SCREEN_UV).rgb, 1.0); }
+            """,
+    };
+
     /// <summary>The scope's grey, as a part of each colour: seven of the cartridge's thirty-one levels.</summary>
     private const float WashLevel = 7f / 31f;
 
@@ -85,10 +108,14 @@ public partial class SamusXray : Node2D
         _wash.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Sub };
         _wash.Draw += DrawWash;
         _behind.Draw += DrawBehind;
+        _clear.Material = new ShaderMaterial { Shader = ClearShader };
+        _clear.Draw += () => DrawCone(_clear, Colors.White);
         _window.AddChild(_seen);
         AddChild(_window);
         AddChild(_wash);
         AddChild(_behind);
+        AddChild(_readRoom);
+        AddChild(_clear);
     }
 
     /// <inheritdoc/>
@@ -314,13 +341,16 @@ public partial class SamusXray : Node2D
         _hidingBackdrops = null;
     }
 
-    /// <summary>Draws it again: its cone, what it sees, its wash and what lies behind.</summary>
+    /// <summary>Draws it again: its cone, what it sees, its wash, what lies behind, and the room clear inside its cone.</summary>
     private void Redraw()
     {
         _window.QueueRedraw();
         _seen.QueueRedraw();
         _wash.QueueRedraw();
         _behind.QueueRedraw();
+        bool clears = IsOpen && _lookedThrough && !_seesThrough;
+        _readRoom.Visible = _clear.Visible = clears;
+        _clear.QueueRedraw();
     }
 
     /// <summary>Draws what it sees of the room's tiles, laid where they are, on its part that shows them.</summary>
