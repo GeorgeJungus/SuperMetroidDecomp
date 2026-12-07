@@ -159,12 +159,44 @@ public partial class OptionsMenuMode : GameMode
         ShownSettings.ShowLooks(Session);
         ShowPage(0);
 
-        // At home it fades in and out as the options do. Over play it shows at once and fades out over itself only as
-        // Start leaves it for play (#4571).
-        _fade = new ScreenFade { Name = "Fade", Layer = AtHomeScreen ? 20 : 31, Levels = data.Int("fade_levels") };
+        // At home it fades in and out as the options do. As a page of a screen it is turned to and from as that
+        // screen's pages are, brightening from the black of the turn, and fades out over itself as Start leaves
+        // it for play (#4571). The tester's debug page shows at once.
+        _fade = new ScreenFade { Name = "Fade", Layer = AtHomeScreen ? 20 : 31 };
         AddChild(_fade);
         if (AtHomeScreen)
-            _fade.FadeIn(_fade.Levels);
+            Fade(toBlack: false, data.Int("fade_levels"), data.Int("fade_levels"));
+        else if (Ring is { } turned)
+            Fade(toBlack: false, turned.PageFade.Levels, turned.PageFade.InUpdates);
+    }
+
+    /// <summary>Begins the fade of the menu's own screen, in <paramref name="levels"/> levels over <paramref name="updates"/> updates.</summary>
+    private void Fade(bool toBlack, int levels, int updates)
+    {
+        ScreenFade fade = _fade ?? throw NotShown();
+        fade.Levels = levels;
+        if (toBlack)
+            fade.FadeOut(updates);
+        else
+            fade.FadeIn(updates);
+    }
+
+    /// <summary>The options' own fade out, as Start leaves for play and as the menu goes home or to the title.</summary>
+    private void FadeOutAsOptions()
+    {
+        int levels = (_data ?? throw NotShown()).Int("fade_levels");
+        Fade(toBlack: true, levels, levels);
+    }
+
+    /// <summary>
+    /// Turns from the menu as a page of <paramref name="ring"/>: it darkens as that screen's pages do, then hands over to
+    /// the screen, turning on to the page <paramref name="forward"/> or back of it, or (null) to the one beneath.
+    /// </summary>
+    private OptionsMenuMode TurnAway(IPageRing ring, bool? forward)
+    {
+        Fade(toBlack: true, ring.PageFade.Levels, ring.PageFade.OutUpdates);
+        _afterFade = () => ring.TurnedFromOptions(forward);
+        return this;
     }
 
     /// <summary>
@@ -471,7 +503,7 @@ public partial class OptionsMenuMode : GameMode
         if (_over is IPageRing leaving && input.WasPressed(GameAction.Pause))
         {
             Keep();
-            (_fade ?? throw NotShown()).FadeOut((_fade ?? throw NotShown()).Levels);
+            FadeOutAsOptions();
             _afterFade = leaving.ResumesPlayFromOptions;
             return this;
         }
@@ -479,10 +511,10 @@ public partial class OptionsMenuMode : GameMode
             return Leave();
 
         // Laid over a screen it is a page of, that screen's own buttons turn from it to its other pages.
-        if (Ring is { } ring && ring.TurnsFromOptions(input) is { } turned)
+        if (Ring is { } ring && ring.TurnsFromOptions(input) is { } forward)
         {
             Keep();
-            return turned;
+            return TurnAway(ring, forward);
         }
         if (input.WasPressed(GameAction.Cancel))
         {
@@ -558,7 +590,8 @@ public partial class OptionsMenuMode : GameMode
 
     /// <summary>
     /// Keeps what was set and leaves: over play, gives the full inventory if it was switched on here and hands back to
-    /// what the menu was laid over; at home, fades out to the home screen.
+    /// what the menu was laid over, as a page of it turned back to the page beneath; at home, fades out to the home
+    /// screen.
     /// </summary>
     private GameMode Leave()
     {
@@ -566,11 +599,13 @@ public partial class OptionsMenuMode : GameMode
         if (AtHomeScreen)
         {
             Session.Options.Save();
-            (_fade ?? throw NotShown()).FadeOut((_fade ?? throw NotShown()).Levels);
+            FadeOutAsOptions();
             _afterFade = static () => new TitleMode(TitleMode.Beginning.FromOptions);
             return this;
         }
 
+        if (Ring is { } ring)
+            return TurnAway(ring, forward: null);
         return _over ?? throw NotShown();
     }
 
@@ -580,8 +615,7 @@ public partial class OptionsMenuMode : GameMode
     private void LeaveForTitle()
     {
         Keep();
-        ScreenFade fade = _fade ?? throw NotShown();
-        fade.FadeOut(fade.Levels);
+        FadeOutAsOptions();
         _afterFade = static () => new TitleMode();
     }
 

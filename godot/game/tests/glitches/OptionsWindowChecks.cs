@@ -32,8 +32,11 @@ public sealed class OptionsWindowChecks
 
         play.Step(GameAction.Pause);
         StepUntil(play, () => play.Session.Mode is PauseScreen { Doing: PauseScreen.Phase.InUse }, "the pause screen comes into use");
-        // The options are turned to as a page, past the map, over several updates (#4553).
+        int fadeIn = ((PauseScreen)play.Session.Mode).PageFade.InUpdates;
+        // The options are turned to as a page, past the map, over several updates (#4553), and fade in as one before
+        // they take input.
         StepUntil(play, () => play.Session.Mode is OptionsMenuMode, "L held turns to the options", Actions.AngleDown);
+        play.Steps(fadeIn);
 
         // GRAPHICS is the first group of the pause screen's options page (#4692); its window rows come after FILTER,
         // ASPECT RATIO first.

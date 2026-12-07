@@ -32,8 +32,8 @@ namespace Game;
 /// buttons' field with no letters, the options page's name is lettered in (#4552); the "options_page", the pieces
 /// the options page is drawn with as a page of this screen (<see cref="Menus.IPageRing.OptionsPictures"/>, #4692): the
 /// "frame" and the "title" gap of its name, the colour of its "letters", the equipment page's "box" and the field of
-/// its "heading", the "label" "lit" and "dim" (each a "picture" of the bullet's cell and a cell of the field, and the
-/// colour of its "letters"; the lit one's "field" too), the "bullet" alone, the "brackets" ("open", "close"), a
+/// its "heading", the "label" "lit" and "dim" (each its "bullet" alone and the colours of its "field" and its
+/// "letters"), the "brackets" ("open", "close"), a
 /// slider's "knob", and the "selector"; its "fade" (how
 /// many "levels" of darkness there are, the updates it waits before each step of a fade ("wait"), and before each step of the
 /// fade out of a page ("page_out_wait")); "held_repeat_delay", the updates the buttons held must stay the same
@@ -98,7 +98,10 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
         FadingIn,
     }
 
-    /// <summary>What an update of the screen in use comes to: it stays, it is left, it turns to the options, or it opens the debug page.</summary>
+    /// <summary>
+    /// What an update of the screen in use comes to: it stays, it is left, the options are put in place over the black
+    /// update of a turn to them, or it opens the debug page.
+    /// </summary>
     private enum InUse
     {
         Stays,
@@ -107,11 +110,12 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
         OpensDebug,
     }
 
-    /// <summary>Which of the buttons along the bottom are lit besides the way out.</summary>
+    /// <summary>Which of the buttons along the bottom are lit besides the way out: as the page turned to has them.</summary>
     private enum Lit
     {
         OnMapPage,
         OnEquipmentPage,
+        OnOptionsPage,
         Leaving,
     }
 
@@ -288,7 +292,6 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
                         Doing = Phase.FadingOut;
                         break;
                     case InUse.TurnsToOptions:
-                        Sound("page");
                         return OpenOptions();
                     case InUse.OpensDebug:
                         Sound("page");
@@ -615,8 +618,8 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
                 _arrows[way].Visible = Map().CanScroll(way);
         }
 
-        if (StepPageTurn())
-            return InUse.Stays;
+        if (StepPageTurn() is { } turning)
+            return turning;
         if (input.WasPressed(Actions.ItemSelect))
             return InUse.OpensDebug;
         bool forward = _repeating.Contains(OnButton(Controls.R)), back = _repeating.Contains(OnButton(Controls.L));
@@ -625,7 +628,7 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
             if (forward)
                 BeginPageTurn(Lit.OnEquipmentPage);
             else if (back)
-                return InUse.TurnsToOptions;
+                BeginPageTurn(Lit.OnOptionsPage);
             bool leaving = Leaves();
 
             // VARIA's switch to the map of another area explored (#3032), on the cartridge's A, which the map page has
@@ -649,26 +652,44 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
         if (back && _map is not null)
             BeginPageTurn(Lit.OnMapPage);
         else if (forward || back)
-            return InUse.TurnsToOptions;
+            BeginPageTurn(Lit.OnOptionsPage);
         return Leaves() ? InUse.Leaves : InUse.Stays;
     }
 
-    /// <summary>
-    /// From the options, R turns forward to the map and L back to the equipment, or either to the equipment where the
-    /// area has no map; turning to the page already beneath the options shows it as it was.
-    /// </summary>
-    public GameMode? TurnsFromOptions(GameInput input)
+    /// <summary>From the options, R turns forward and L back, with the sound of a page turning.</summary>
+    public bool? TurnsFromOptions(GameInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
         bool forward = input.WasPressed(OnButton(Controls.R));
         if (!forward && !input.WasPressed(OnButton(Controls.L)))
             return null;
-        bool toMap = forward && _map is not null;
-        if (toMap != _showsMap)
-            BeginPageTurn(toMap ? Lit.OnMapPage : Lit.OnEquipmentPage);
-        else
-            Sound("page");
+        Sound("page");
+        return forward;
+    }
+
+    /// <summary>
+    /// The turn from the options, which have darkened as a page does, goes on as a turn of this screen's pages: the page
+    /// turned to is put in place over a black update and brightens. Forward is the map, back the equipment, either the
+    /// equipment where the area has no map; with neither, the page the options were turned to from.
+    /// </summary>
+    public GameMode TurnedFromOptions(bool? forward)
+    {
+        bool toMap = forward is { } way ? way && _map is not null : _showsMap;
+        _lit = toMap ? Lit.OnMapPage : Lit.OnEquipmentPage;
+        ShowFrame();
+        (_turn, _pageDark) = (PageTurn.Loading, _levels);
+        ShowDarkness();
         return this;
+    }
+
+    /// <inheritdoc/>
+    public Menus.PageFade PageFade
+    {
+        get
+        {
+            DataNode fade = Data().Get("fade");
+            return new Menus.PageFade(fade.Int("levels"), fade.Int("wait"), fade.Int("page_out_wait"));
+        }
     }
 
     /// <summary>
@@ -735,23 +756,31 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
     }
 
     /// <summary>
-    /// Plays one update of a page being turned, and says whether one was: the page showing darkens a level after each
-    /// wait, the other page is put in its place over one black update, and that brightens a level after each wait.
+    /// Plays one update of a page being turned, and says what it comes to, or nothing where no page is being turned: the
+    /// page showing darkens a level after each wait, the other page is put in place over one black update, and that
+    /// brightens a level after each wait. The options are a page put in place as the others are, and brighten by
+    /// themselves.
     /// </summary>
-    private bool StepPageTurn()
+    private InUse? StepPageTurn()
     {
         DataNode fade = Data().Get("fade");
         switch (_turn)
         {
             case PageTurn.None:
-                return false;
+                return null;
 
             case PageTurn.FadingOut:
                 if (StepPageFade(darker: true, fade.Int("page_out_wait")))
                     _turn = PageTurn.Loading;
-                return true;
+                return InUse.Stays;
 
             case PageTurn.Loading:
+                if (_lit == Lit.OnOptionsPage)
+                {
+                    _turn = PageTurn.None;
+                    return InUse.TurnsToOptions;
+                }
+
                 if (_switchingTo.Length > 0)
                 {
                     ShowMap(_switchingTo);
@@ -766,12 +795,12 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
                 ShowPage(map: _lit == Lit.OnMapPage);
                 _turn = PageTurn.FadingIn;
                 _fadeWaitLeft = fade.Int("wait");
-                return true;
+                return InUse.Stays;
 
             case PageTurn.FadingIn:
                 if (StepPageFade(darker: false, fade.Int("wait")))
                     _turn = PageTurn.None;
-                return true;
+                return InUse.Stays;
 
             default:
                 throw new InvalidOperationException($"A page of the pause screen is being turned as {_turn}, which is no way to turn one.");
@@ -1128,9 +1157,7 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
         if (_shownArea.Length > 0)
             Show(data.Get("backdrops").Get(_shownArea), parent: frame);
 
-        // As the screen is left only the way out is lit; until then each side names the page its button turns to:
-        // from the map, L back to the options and R on to the equipment; from the equipment, L back to the map (or
-        // the options where there is no map) and R on to the options (#4438).
+        // As the screen is left only the way out is lit; until then each side names the page its button turns to.
         if (_lit == Lit.Leaving)
         {
             foreach (DataNode picture in data.List("frame"))
@@ -1140,19 +1167,31 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
             return;
         }
 
-        (Named left, Named right) = _lit == Lit.OnMapPage
-            ? (Named.Options, Named.Equipment)
-            : (_map is not null ? Named.Map : Named.Options, Named.Options);
+        (Named left, Named right) = Sides(_lit);
         ShowBar(frame, Vector2.Zero, left, right);
     }
+
+    /// <summary>
+    /// The pages L and R turn to from the page <paramref name="lit"/> names: from the map, L back to the options and R
+    /// on to the equipment; from the equipment, L back to the map (or the options where there is no map) and R on to
+    /// the options; from the options, L back to the equipment and R on to the map, or to the equipment where there is
+    /// none (#4438).
+    /// </summary>
+    private (Named Left, Named Right) Sides(Lit lit) => lit switch
+    {
+        Lit.OnMapPage => (Named.Options, Named.Equipment),
+        Lit.OnEquipmentPage => (_map is not null ? Named.Map : Named.Options, Named.Options),
+        Lit.OnOptionsPage => (Named.Equipment, _map is not null ? Named.Map : Named.Equipment),
+        _ => throw new InvalidOperationException($"The pause screen's bar names no pages to turn to as {lit}."),
+    };
 
     /// <inheritdoc/>
     public Node2D OptionsBar()
     {
-        // From the options, L turns back to the equipment and R on to the map, or to the equipment where there is none.
         int top = Data().List("frame").Min(picture => picture.Int("y"));
         var bar = new Node2D { Name = "Bar", Position = new Vector2(0, top) };
-        ShowBar(bar, new Vector2(0, -top), Named.Equipment, _map is not null ? Named.Map : Named.Equipment);
+        (Named left, Named right) = Sides(Lit.OnOptionsPage);
+        ShowBar(bar, new Vector2(0, -top), left, right);
         return bar;
     }
 

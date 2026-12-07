@@ -11,11 +11,21 @@ namespace Game.Menus;
 /// </summary>
 public interface IPageRing
 {
+    /// <summary>How this screen's pages fade as they turn, which the options page turns by too.</summary>
+    PageFade PageFade { get; }
+
     /// <summary>
-    /// The mode that takes over from the options menu when <paramref name="input"/> turns from it to one of this
-    /// screen's pages, that page turned to; none when it turns to none.
+    /// Which way <paramref name="input"/> turns from the options by this screen's own buttons: forward, back, or none
+    /// (null). A turn is heard as it begins.
     /// </summary>
-    GameMode? TurnsFromOptions(GameInput input);
+    bool? TurnsFromOptions(GameInput input);
+
+    /// <summary>
+    /// The mode that takes over once the options page, turned from, has darkened as a page does: this screen, turning
+    /// on to the page <paramref name="forward"/> or back of the options, or with neither (null) to the page they were
+    /// turned to from.
+    /// </summary>
+    GameMode TurnedFromOptions(bool? forward);
 
     /// <summary>
     /// The mode that takes over when Start leaves the options menu, which has faded the screen out: play, restored
@@ -33,8 +43,9 @@ public interface IPageRing
     /// <summary>
     /// The pieces the options page is drawn with as a page of this screen (<see cref="PauseOptionsLook"/>, #4692), cut from
     /// this screen's own pictures: its frame and the gap of the frame's name, the colour of its words, a box and the field
-    /// of a box's heading, a label lit and dim with the colour of its letters (and the lit one's field, which joins a row
-    /// to its sub-items), the bullet, the brackets about a setting, a slider's knob, and the selector.
+    /// of a box's heading, a label lit and dim, each its bullet and the colours of its field and letters (the lit one's
+    /// field joins a row to its sub-items, and its bullet starts any other row), the brackets about a setting, a slider's
+    /// knob, and the selector.
     /// </summary>
     DataNode OptionsPictures { get; }
 

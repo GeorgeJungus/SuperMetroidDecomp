@@ -28,28 +28,33 @@ public sealed class PauseRingChecks
         using var play = new GlitchPlay(room, PixelPosition.FromWhole(128, 171), Facing.Right);
         play.Step(GameAction.Pause);
         StepUntil(play, () => play.Session.Mode is PauseScreen { Doing: PauseScreen.Phase.InUse }, [], "the pause screen comes into use");
+        // The options fade in as a page of the pause screen does, and take no input until they have.
+        int fadeIn = ((PauseScreen)play.Session.Mode).PageFade.InUpdates;
 
         // L does nothing on the cartridge's map: held, it turns back round the ring to the options.
         StepUntil(play, () => play.Session.Mode is OptionsMenuMode, [Actions.AngleDown], "L held on the map opens the options");
+        play.Steps(fadeIn);
 
-        // R from the options turns forward to the map.
-        play.Step();
+        // R from the options turns forward to the map, once they have faded out as a page does.
         play.Step(Actions.AngleUp);
-        Expect.True(play.Session.Mode is PauseScreen, "R pressed in the options turns to the pause screen's map");
+        StepUntil(play, () => play.Session.Mode is PauseScreen, [], "R pressed in the options turns to the pause screen's map");
 
         // R held turns to the equipment, as on the cartridge, and on to the options, which R does nothing on there.
         int toOptions = StepUntil(play, () => play.Session.Mode is OptionsMenuMode, [Actions.AngleUp], "R held from the map turns through the equipment to the options");
         Expect.True(toOptions > 1, "the turn to the equipment came first");
+        play.Steps(fadeIn);
 
         // L from the options turns back to the equipment.
         play.Step();
         play.Step(Actions.AngleDown);
-        Expect.True(play.Session.Mode is PauseScreen, "L pressed in the options turns to the pause screen's equipment");
+        StepUntil(play, () => play.Session.Mode is PauseScreen, [], "L pressed in the options turns to the pause screen's equipment");
 
         // Item select on the pause screen opens the tester's debug page alone, not the settings (#4553, #4572), and item
         // select there hands back to the pause screen.
         play.Step();
         StepUntil(play, () => play.Session.Mode is PauseScreen { Doing: PauseScreen.Phase.InUse }, [], "the pause screen is in use again");
+        // Its page fades in from the turn, as it does turning from its own pages, and takes no input until it has.
+        play.Steps(2 * fadeIn);
         play.Step(Actions.ItemSelect);
         Expect.True(play.Session.Mode is OptionsMenuMode, "item select on the pause screen opens the debug page");
         play.Step();

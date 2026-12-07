@@ -8,8 +8,8 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// <summary>
 /// The pieces the Godot game's options page over the pause screen is drawn with (#4692), cut from the pause screen's
 /// own pictures: the page's frame and one of the equipment page's boxes as pictures of nine cells with plain edges, the
-/// ends of the frame's name, the field of a box's heading, the equipment page's labels lit and dim with their letters
-/// left out, the lit label's bullet alone, the brackets about the reserves' mode, and a slider's knob made of the two
+/// ends of the frame's name, the field of a box's heading, the bullets of the equipment page's labels lit and dim with
+/// the colours of their fields and letters, the brackets about the reserves' mode, and a slider's knob made of the two
 /// brackets side by side.
 /// </summary>
 public sealed partial class EngineAssetWriter
@@ -60,11 +60,8 @@ public sealed partial class EngineAssetWriter
         if (Enumerable.Range(0, Cell).Any(y => heading.At(0, y) != inside))
             throw new InvalidDataException($"The column of the SUIT box's heading in {equipmentBase} is not the box's black throughout.");
 
-        (string litPicture, RgbaPixel litLetters, RgbaPixel litField) = LabelField(litLabel, lit, $"{folder}/options_label_lit.png");
-        (string dimPicture, RgbaPixel dimLetters, _) = LabelField(dimLabel, dim, $"{folder}/options_label_dim.png");
-
-        // The bullet alone: the lit label's first cell with its field cleared.
-        CutPicture bullet = litLabel.Cut(0, 0, Cell, Cell).Cleared(litField);
+        (string litBullet, RgbaPixel litLetters, RgbaPixel litField) = LabelParts(litLabel, lit, $"{folder}/options_bullet_lit.png");
+        (string dimBullet, RgbaPixel dimLetters, RgbaPixel dimField) = LabelParts(dimLabel, dim, $"{folder}/options_bullet_dim.png");
 
         (CutPicture open, CutPicture close, RgbaPixel letters) = Brackets(modeLine, mode);
 
@@ -81,10 +78,9 @@ public sealed partial class EngineAssetWriter
             ["heading"] = WriteCut(heading.Widened(Cell), $"{folder}/options_heading.png"),
             ["label"] = new JsonObject
             {
-                ["lit"] = new JsonObject { ["picture"] = litPicture, ["letters"] = Hex(litLetters), ["field"] = Hex(litField) },
-                ["dim"] = new JsonObject { ["picture"] = dimPicture, ["letters"] = Hex(dimLetters) },
+                ["lit"] = new JsonObject { ["bullet"] = litBullet, ["letters"] = Hex(litLetters), ["field"] = Hex(litField) },
+                ["dim"] = new JsonObject { ["bullet"] = dimBullet, ["letters"] = Hex(dimLetters), ["field"] = Hex(dimField) },
             },
-            ["bullet"] = WriteCut(bullet, $"{folder}/options_bullet.png"),
             ["brackets"] = new JsonObject
             {
                 ["open"] = WriteCut(open, $"{folder}/options_bracket_open.png"),
@@ -96,11 +92,10 @@ public sealed partial class EngineAssetWriter
     }
 
     /// <summary>
-    /// Writes at <paramref name="path"/> the field of the label <paramref name="label"/> (read from <paramref name="file"/>)
-    /// with its letters left out: its first cell, the bullet on the field, and a cell of the field beside it; and gives the
-    /// colour of its letters and of its field.
+    /// Writes at <paramref name="path"/> the bullet of the label <paramref name="label"/> (read from <paramref name="file"/>),
+    /// its first cell with the field cleared, and gives the colour of its letters and of its field, which is one colour.
     /// </summary>
-    private (string Picture, RgbaPixel Letters, RgbaPixel Field) LabelField(CutPicture label, string file, string path)
+    private (string Bullet, RgbaPixel Letters, RgbaPixel Field) LabelParts(CutPicture label, string file, string path)
     {
         // The bullet's cell ends in a column of the field alone.
         RgbaPixel field = label.At(Cell - 1, 0);
@@ -109,10 +104,7 @@ public sealed partial class EngineAssetWriter
         RgbaPixel[] letters = [.. label.Colours(Cell, 0, label.Width - Cell, label.Height).Where(colour => colour != field)];
         if (letters.Length != 1)
             throw new InvalidDataException($"The label {file} has {letters.Length} colours of letters on its field, where one was looked for.");
-        var parts = new CutPicture(2 * Cell, Cell);
-        parts.Paste(label.Cut(0, 0, Cell, Cell), 0, 0);
-        parts.Paste(label.Cut(Cell - 1, 0, 1, Cell).Widened(Cell), Cell, 0);
-        return (WriteCut(parts, path), letters[0], field);
+        return (WriteCut(label.Cut(0, 0, Cell, Cell).Cleared(field), path), letters[0], field);
     }
 
     /// <summary>

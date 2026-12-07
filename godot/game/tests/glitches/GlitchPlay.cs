@@ -144,6 +144,13 @@ public sealed class GlitchPlay : IDisposable
         _held = now;
     }
 
+    /// <summary>Plays <paramref name="count"/> updates with nothing held.</summary>
+    public void Steps(int count)
+    {
+        for (int update = 0; update < count; update++)
+            Step();
+    }
+
     /// <summary>An arrival at a place given, with the view where given or about her.</summary>
     private static RoomEntry Arrival(PixelPosition at, Facing facing, (int X, int Y)? viewAt) =>
         new("", PixelVelocity.Zero, facing) { At = at, ViewAt = viewAt };

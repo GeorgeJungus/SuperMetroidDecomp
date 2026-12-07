@@ -14,7 +14,7 @@ namespace Game.Menus;
 /// hold, all as wide, each column taking them in order while they fit, spread evenly down it; the last takes the rest,
 /// and where they reach past the frame the boxes move up and down beneath it to show the row chosen. Its words are the
 /// pause screen's: one colour, without the menus' shadow. A row that is on or off is the equipment page's label, lit
-/// while it is on and dim while it is off; any other row is a bullet and a name, with a level at its right as a slider
+/// while it is on and dim while it is off, its field the label's colour and its bullet the label's; any other row is a bullet and a name, with a level at its right as a slider
 /// and any other setting between the brackets of the reserves' mode, the brackets of a box standing in one column. A
 /// row under another (a sub-item) is joined to it by a line ending in an arrow where its bullet would be, in the lit
 /// label's colour, and shows its setting between the brackets, whatever kind it is. The equipment page's selector stands
@@ -42,6 +42,13 @@ public sealed class PauseOptionsLook : IOptionsLook
 
     /// <summary>Where a row's name stands from its start: past the bullet's cell and two pixels, as the equipment page's labels are lettered.</summary>
     private const int NameIndent = Cell + 2;
+
+    /// <summary>
+    /// How far a bullet stands above its cell. The equipment page's bullet is laid out beside its own short
+    /// letters, two pixels down their cell; the menus' letters begin at its top. A pixel up, it stands beside them, and
+    /// under the selector's own bullet, as the selector stands a pixel out about the row.
+    /// </summary>
+    private const int BulletRise = 1;
 
     /// <summary>The least room between a row's name and its setting, and after the name of a label.</summary>
     private const int SettingRoom = Cell;
@@ -397,18 +404,17 @@ public sealed class PauseOptionsLook : IOptionsLook
         if (setting == Setting.Label)
         {
             DataNode label = _pictures.Get("label").Get(row.IsOn!() ? "lit" : "dim");
-            holder.AddChild(new NinePatchRect
+            holder.AddChild(new ColorRect
             {
-                Name = "Label", Texture = _session.Content.LoadTexture(label.Text("picture")), Size = new Vector2(width, Cell),
-                PatchMarginLeft = Cell, AxisStretchHorizontal = NinePatchRect.AxisStretchMode.Tile,
-                TextureFilter = CanvasItem.TextureFilterEnum.Nearest, MouseFilter = Control.MouseFilterEnum.Ignore,
+                Name = "Label", Color = new Color(label.Text("field")), Size = new Vector2(width, Cell), MouseFilter = Control.MouseFilterEnum.Ignore,
             });
+            holder.AddChild(Bullet(label));
             holder.AddChild(OptionsMenuLook.Lettered("Name", row.Name, new Color(label.Text("letters")), NameIndent, 0));
             return;
         }
 
         if (!row.Sub)
-            holder.AddChild(Placed("Bullet", Picture("bullet"), 0));
+            holder.AddChild(Bullet(_pictures.Get("label").Get("lit")));
         holder.AddChild(Words("Name", row.Name, NameIndent));
         if (setting == Setting.Slider)
             ShowSlider(holder, row.Level!(), sliderStart, width);
@@ -457,10 +463,13 @@ public sealed class PauseOptionsLook : IOptionsLook
 
     private Texture2D Picture(string name) => _session.Content.LoadTexture(_pictures.Text(name));
 
-    /// <summary>A picture with its corner at <paramref name="x"/> across the top of a row.</summary>
-    private static Sprite2D Placed(string name, Texture2D picture, int x) => new()
+    /// <summary>The bullet of <paramref name="label"/> at the start of a row, as high as the selector's own bullet stands over it.</summary>
+    private Sprite2D Bullet(DataNode label) => Placed("Bullet", _session.Content.LoadTexture(label.Text("bullet")), 0, -BulletRise);
+
+    /// <summary>A picture with its corner at <paramref name="x"/> across a row, <paramref name="y"/> down from its top.</summary>
+    private static Sprite2D Placed(string name, Texture2D picture, int x, int y = 0) => new()
     {
-        Name = name, Texture = picture, Centered = false, Position = new Vector2(x, 0), TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        Name = name, Texture = picture, Centered = false, Position = new Vector2(x, y), TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
     };
 
     /// <summary>Adds a part of the page shown to its layer, which goes as the page is laid out again.</summary>
