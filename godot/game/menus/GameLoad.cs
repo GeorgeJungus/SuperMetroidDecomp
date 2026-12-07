@@ -138,8 +138,8 @@ public partial class GameLoad : GameMode
 
     /// <summary>
     /// The Spacetime Beam's reset (<see cref="SpacetimeTravel"/>): the world begins again as a new game's does, but
-    /// Samus keeps all she carries, her equipment and every amount of it, and comes down Ceres's elevator as at the
-    /// game's beginning. Unlike a new game's arrival, this one is not saved: the file stays as it was until she saves
+    /// Samus keeps all she carries, her equipment and every amount of it, with all her equipment switched off (#4689),
+    /// and comes down Ceres's elevator as at the game's beginning. Unlike a new game's arrival, this one is not saved: the file stays as it was until she saves
     /// again at a save location, so that quitting before then loses nothing of it.
     /// </summary>
     public static GameLoad OfSpacetimeReset() => new(session =>
@@ -148,6 +148,10 @@ public partial class GameLoad : GameMode
         carried.TakeAllOf(session.Player.Inventory);
         session.BeginAgain();
         session.Player.Inventory.TakeAllOf(carried);
+        // She keeps all she carries with all of it switched off (#4689): she fires the plain beam and wears nothing, and
+        // the Spacetime Beam, whose beams are switched off with the rest, is off on the debug page.
+        foreach (string equipment in session.Player.Inventory.SwitchedOn.Where(session.Player.Inventory.Owns).ToList())
+            session.Player.Inventory.Switch(equipment, false);
         return new Arrival(new PlayingMode(), Arrival.OrdinaryWaits);
     });
 

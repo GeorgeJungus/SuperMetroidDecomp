@@ -9,7 +9,7 @@ namespace Game;
 /// <summary>
 /// Where the Spacetime Beam sends Samus: let go, it sends her to an open place picked at random in a room picked at
 /// random, anywhere but Ceres; held three seconds with the Charge Beam on, it resets the world, sending her down
-/// Ceres's elevator as at the game's beginning with all she carries. This is the owner's design for the glitch beam (#4114, 2026-12-03), not the cartridge's memory
+/// Ceres's elevator as at the game's beginning with all she carries, all of it switched off (#4689). This is the owner's design for the glitch beam (#4114, 2026-12-03), not the cartridge's memory
 /// corruption: it works in any room, and the reset is not saved until she saves again at a save location.
 /// </summary>
 public sealed class SpacetimeTravel : ISessionService

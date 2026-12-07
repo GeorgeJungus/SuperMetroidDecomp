@@ -94,8 +94,9 @@ public sealed class SpacetimeChecks
     /// <summary>
     /// Held three seconds with the Charge Beam on, the beam resets the world, the attack still held (#4623):
     /// once the load's black and the arrival have played she is in the game's first room, Ceres's elevator, at its
-    /// first way in, as at the game's beginning; what had happened in the game is forgotten; she keeps her equipment and
-    /// her Missiles; nothing is saved; and the attack held through it all, and let go after, fires nothing more.
+    /// first way in, as at the game's beginning; what had happened in the game is forgotten; she keeps her equipment,
+    /// all of it switched off, so the Spacetime Beam is off (#4689), and her Missiles; nothing is saved; and the attack
+    /// held through it all, and let go after, fires nothing more.
     /// </summary>
     [Check]
     public void AHeldChargeResetsTheWorldWithoutSaving()
@@ -120,7 +121,12 @@ public sealed class SpacetimeChecks
         PlayingMode playing = PlayAgain(play, GameAction.Attack);
         Expect.Equal(play.Session.Definition.FirstRoom, playing.Room.SceneFilePath, "she arrives in the game's first room");
         Expect.False(play.Session.Progress.Has("spacetime_check_fact"), "what had happened in the game is forgotten");
-        Expect.True(samus.Inventory.Owns(Equipment.ChargeBeam) && samus.Inventory.IsOn(Equipment.PlasmaBeam), "she keeps her equipment");
+        Engine.Actors.Inventory kept = play.Samus.Inventory;
+        Expect.True(kept.Owns(Equipment.ChargeBeam) && kept.Owns(Equipment.IceBeam) && kept.Owns(Equipment.Spazer) && kept.Owns(Equipment.PlasmaBeam),
+            "she keeps her equipment");
+        Expect.Equal("", string.Join(",", kept.SwitchedOn), "all of it is switched off (#4689)");
+        Expect.False(Game.Assists.GlitchBeams.IsOn(kept, Game.Assists.GlitchBeams.All.Single(glitch => glitch.Name == "SPACETIME BEAM").Beams),
+            "the debug page's Spacetime Beam is off");
         Expect.Equal(23, play.Samus.Inventory.Amount(Amounts.Missiles), "she keeps her Missiles");
         Expect.False(play.Session.Saves.Has(play.Session.Slot), "nothing is saved");
         for (int update = 0; update < 200; update++)
