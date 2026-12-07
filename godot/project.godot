@@ -18,9 +18,9 @@ config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
 
 window/size/viewport_width=256
 window/size/viewport_height=224
+window/size/resizable=false
 window/size/window_width_override=1280
 window/size/window_height_override=720
-window/size/resizable=false
 window/stretch/mode="canvas_items"
 window/stretch/scale_mode="integer"
 
@@ -32,17 +32,17 @@ project/assembly_name="Engine"
 
 game_definition="res://game/game_definition.tres"
 
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+
 [shader_globals]
 
 light_given={
 "type": "float",
 "value": 1.0
 }
-
-[rendering]
-
-environment/defaults/default_clear_color=Color(0, 0, 0, 1)
-textures/canvas_textures/default_texture_filter=0
-renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="gl_compatibility"
-textures/vram_compression/import_etc2_astc=true
