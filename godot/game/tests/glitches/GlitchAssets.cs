@@ -119,7 +119,9 @@ public sealed class GlitchAssets : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (string argument in new[] { "/c", "mklink", "/J", link, target })
+        // Both in Windows' own form: Godot's paths are written with forward slashes, and mklink takes an unquoted path
+        // with no space in it, as C:/git/..., for a switch ("Invalid switch - "git"").
+        foreach (string argument in new[] { "/c", "mklink", "/J", Path.GetFullPath(link), Path.GetFullPath(target) })
             start.ArgumentList.Add(argument);
         using Process process = Process.Start(start) ?? throw new InvalidOperationException("cmd.exe could not be started to make a junction.");
         string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
