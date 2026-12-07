@@ -443,7 +443,8 @@ public partial class ShotsInDepth : Node2D
             if (!_spits.TryGetValue(id, out Spitting? spitting))
                 _spits[id] = spitting = new Spitting { Spit = new SpitInDepth(layer.Scene, this, kind) };
             spitting.Seen = true;
-            if (visual.ShownPicture is not { } picture)
+            // Hidden, as a killed rinka waiting to form again is (#4705), it shows nothing.
+            if (visual.ShownPicture is not { } picture || !visual.IsVisibleInTree())
             {
                 spitting.Spit.Hide();
                 return;
@@ -454,7 +455,8 @@ public partial class ShotsInDepth : Node2D
             Vector2 inRoom = room.ToLocal(middle);
             Vector2 going = spitting.Last is { } last ? inRoom - last : Vector2.Zero;
             spitting.Last = inRoom;
-            spitting.Spit.Show(middle, InScene(middle), visual.Picture, picture, (float)delta, going, given);
+            // Its colours as they are shown now, frozen or flashing from a hit (#4710); a spit's pictures are of one region.
+            spitting.Spit.Show(middle, InScene(middle), visual.Picture, picture, colour => visual.ShownAs(colour, 0), (float)delta, going, given);
         }
 
         // A Wrecked Ship spark, its picture made clear, built in the scene: its knot, arcs and sparks while its picture

@@ -178,6 +178,9 @@ public partial class FxShots : Node
 
     private static readonly (string Name, string Scene, string Entry, int X, int Y, Facing Facing, bool Charge, int Frames)[] Rooms =
     [
+        ("t4705_rinka_freezeat150_killat170_at165.180.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
+        ("t4710_rinka_freezeat150_at60.120.160.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
+        ("t4710_rinka_freezeat150_no3d_at60.120.160.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
         ("pauseoptsturn_t4699_from96", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 300),
         ("pauseoptsdown_t4698_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
         ("pauseopts_t4692_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
@@ -1296,8 +1299,19 @@ public partial class FxShots : Node
                 pocketRoom.GetNode<Engine.World.CameraZone>("Screen1x0").Triggered("close");
             }
 
-            // A row "_freeze" freezes the room's enemies on frame 2, Samus lent the ice beam, which a freeze lasts by (#4614).
-            if (name.Contains("_freeze", StringComparison.Ordinal) && _frames == 2)
+            // A row "_killatN" kills the room's enemies on frame N with a beam's hit as large as any health (#4705).
+            if (System.Text.RegularExpressions.Regex.Match(name, "_killat([0-9]+)") is { Success: true } killAt && _frames == int.Parse(killAt.Groups[1].Value))
+            {
+                foreach (Engine.Actors.Enemy killed in Everything(_loop).OfType<Engine.Actors.Enemy>().ToList())
+                {
+                    if (Engine.World.EntityNode.ColliderOf(killed, Engine.Collision.ColliderRole.Hurtbox) is { } hurtbox)
+                        killed.TakeHit(new Engine.Shared.Hit(10000, Engine.Shared.HitSide.Player, new Engine.Shared.HitKind("beam")), hurtbox);
+                }
+            }
+
+            // A row "_freeze" freezes the room's enemies on frame 2, or "_freezeatN" on frame N, Samus lent the ice beam,
+            // which a freeze lasts by (#4614).
+            if (name.Contains("_freeze", StringComparison.Ordinal) && _frames == (System.Text.RegularExpressions.Regex.Match(name, "_freezeat([0-9]+)") is { Success: true } freezeAt ? int.Parse(freezeAt.Groups[1].Value) : 2))
             {
                 _loop.Session.Player.Inventory.Lend(Game.Data.Equipment.IceBeam);
                 foreach (Engine.Actors.Enemy frozen in Everything(_loop).OfType<Engine.Actors.Enemy>())

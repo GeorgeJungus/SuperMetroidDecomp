@@ -140,7 +140,9 @@ public partial class Rinka : Enemy, IReachedByBlast
     /// <remarks>
     /// One of Mother Brain's does not die: as the cartridge's, it hides where it is with its puff and gives up the place
     /// its source holds, and its hurt holds it still as any enemy's does; then it waits <see cref="RespawnUpdates"/>
-    /// and forms again at that same place, its health whole.
+    /// and forms again at that same place, its health whole. Killed frozen, it stays frozen until the freeze runs out,
+    /// which its wait waits on, but hidden it is no longer something Samus can stand on, as the cartridge's hidden
+    /// Rinka meets her no more (#4705).
     /// </remarks>
     protected override bool DiesAtOnce(Hit hit)
     {
@@ -148,6 +150,7 @@ public partial class Rinka : Enemy, IReachedByBlast
             return true;
         LeavePuff();
         Hide(true);
+        DropFrozenSolid();
         _inHiding = true;
         (_doing, _respawnIn) = (Doing.Respawning, RespawnUpdates);
         Source!.GiveUpPlace();

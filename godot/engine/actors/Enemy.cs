@@ -1374,8 +1374,11 @@ public abstract partial class Enemy : Node2D, IRoomEntity, IHittable, IPlaced, I
     /// <summary>The tint of an enemy flashing from a hit whose data gives the flash no colours.</summary>
     private static readonly Color HurtTint = new(2f, 2f, 2f);
 
-    /// <summary>Takes away the solid the engine made for the enemy's freeze, if it has one.</summary>
-    private void DropFrozenSolid()
+    /// <summary>
+    /// Takes away the solid the engine made for the enemy's freeze, if it has one. Its freeze goes on: an enemy that no
+    /// longer meets the player while it stands frozen, as one that has hidden, gives up the solid it stood as.
+    /// </summary>
+    protected void DropFrozenSolid()
     {
         if (_frozenSolid is null)
             return;

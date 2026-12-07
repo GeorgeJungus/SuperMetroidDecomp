@@ -208,14 +208,17 @@ public sealed class SpitInDepth
 
     /// <summary>
     /// Shows it at <paramref name="middle"/> (<paramref name="at"/> in the scene) as its picture
-    /// <paramref name="picture"/>, shown as <paramref name="shown"/>, has it, <paramref name="delta"/> seconds on, flying
+    /// <paramref name="picture"/>, shown as <paramref name="shown"/>, has it, its colours as <paramref name="shownAs"/>
+    /// shows them now (a frozen enemy's, or one flashing from a hit), <paramref name="delta"/> seconds on, flying
     /// the way <paramref name="going"/> points in the room (none while it stands); its light given at <paramref
     /// name="given"/> of its strength, the share every light is (<see cref="Engine.World.WorldLight.Given"/>, #4673).
     /// </summary>
-    public void Show(Vector2 middle, Vector3 at, string picture, Texture2D shown, float delta, Vector2 going, float given)
+    public void Show(Vector2 middle, Vector3 at, string picture, Texture2D shown, Func<Color, Color> shownAs, float delta, Vector2 going, float given)
     {
+        ArgumentNullException.ThrowIfNull(shownAs);
         _age += delta;
-        Colours colours = _kind == Kind.HandFire ? HandFireColours : ColoursOf(shown);
+        Colours pictured = _kind == Kind.HandFire ? HandFireColours : ColoursOf(shown);
+        Colours colours = _kind == Kind.HandFire ? pictured : new Colours(shownAs(pictured.Hot), shownAs(pictured.Mid), shownAs(pictured.Deep));
         float flicker = _random.RandfRange(0.85f, 1.15f);
         _root.Visible = true;
         _root.Position = at;
@@ -228,7 +231,7 @@ public sealed class SpitInDepth
             // A flame burns upward: its round head below, its tip above, as large as its picture is tall.
             Kind.Flame => ShowFireball(colours, flicker, Vector2.Down, Math.Clamp(ExtentOf(shown).Y / FlameStands, 0.2f, 1.4f), FlameShape),
             Kind.Orb => ShowOrb(picture, shown, colours, flicker),
-            Kind.Ring => ShowRing(shown, colours, flicker),
+            Kind.Ring => ShowRing(shown, colours, recoloured: colours != pictured, flicker),
             Kind.BlueRing => ShowBlueRing(shown, colours, flicker),
             Kind.HandFire => ShowHandFire(picture, shown, colours, flicker),
             _ => ShowEnergy(picture, shown, colours),
@@ -388,7 +391,7 @@ public sealed class SpitInDepth
     /// <summary>A rinka: a ring of fire as large as its picture, turning slowly, glowing in its picture's colours. How bright its light is.</summary>
     private static readonly Color RinkaYellow = new(1f, 0.85f, 0.2f);
 
-    private float ShowRing(Texture2D shown, Colours colours, float flicker)
+    private float ShowRing(Texture2D shown, Colours colours, bool recoloured, float flicker)
     {
         _flame.Visible = false;
         _core.Visible = false;
@@ -397,8 +400,9 @@ public sealed class SpitInDepth
         _ring.Visible = true;
         _ring.Scale = new Vector3(size, size, size);
         _ring.Rotation = new Vector3(Mathf.Pi / 2 + 0.35f * Mathf.Sin(_age * 2.1f), 0.35f * Mathf.Cos(_age * 1.7f), 0);
-        // Yellower than its picture's own fire (the owner's, 2026-12-01).
-        Tint(_ring, Shown(colours.Mid.Lerp(RinkaYellow, 0.6f), flicker) with { A = 0.9f });
+        // Yellower than its picture's own fire (the owner's, 2026-12-01), but in the colours it is shown in while they
+        // are changed, frozen or flashing from a hit (#4710).
+        Tint(_ring, Shown(recoloured ? colours.Mid : colours.Mid.Lerp(RinkaYellow, 0.6f), flicker) with { A = 0.9f });
         // A ring and nothing in its middle: no soft glow over it, which filled the hole (the owner's: a "cheerio").
         _halo.Scale = Vector3.Zero;
         return 0.8f;
