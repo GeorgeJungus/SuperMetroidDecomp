@@ -1,6 +1,6 @@
 # Install game data from your ROM
 
-Desktop and Android use the same `SuperMetroid.AssetExtraction` library. Application
+The desktop game uses the `SuperMetroid.AssetExtraction` libraries. Application
 packages contain no ROM or extracted audio. Initial setup imports the supported ROM
 into a private installation and extracts the current presentation catalogs, including
 indexed PNGs, JSON, and 112 PCM WAVs. No upstream disassembly checkout is needed.
@@ -49,23 +49,9 @@ before the console's Enter prompt. A forcibly killed process leaves its flushed 
 instead. The executable folder must be writable. Logs may include personal paths; review
 before posting publicly. Logging is always enabled and does not require GitHub reporting.
 
-## Android
-
-Install the APK and tap **Choose ROM**. Use Android's document picker to select your
-ROM from local storage or a document provider. The app reads the selected stream once,
-validates it, and installs a private copy under its `files/` directory. Broad storage
-permission and a permanently accessible source URI are unnecessary. Cancelling the
-picker returns to setup. Updating the APK with `adb install -r` preserves app data.
-
-Android also accepts a complete, validated extracted installation when its private
-ROM copy is absent. Its ROM-free play scope has the same experimental limitation.
-
-Existing installations with a private ROM but no installation receipt automatically
-extract and validate their audio on startup. No ROM is copied out of the APK.
-
 ## Storage and recovery
 
-Within either platform's application-data root:
+Within the application-data root:
 
 - `import/SuperMetroid.smc`: the import's validated, unheadered ROM copy, retained by default beside the
   content and never inside `game/`; optional only while all extracted assets remain complete and valid. An
@@ -186,7 +172,7 @@ dotnet run --project csharp/src/SuperMetroid.Verification -c Release -- --room-a
 
 The integration verifier tests non-seekable document streams,
 header normalization, invalid input, cancellation, asset repair, interrupted publication,
-save preservation, and booting the production Android session from the installed layout.
+save preservation, and booting the production session from the installed layout.
 Legacy raw-data/PNG/map extraction commands remain developer tools; normal setup does not
 require their input directories. Keep all ROMs and generated game resources out of Git.
 
@@ -681,7 +667,7 @@ blocks hold none), with no behaviour byte or reaction number (#1709, #1722). The
 collision kinds `room-level-streams.json` names by the position the files write
 them at (#1693), and its `reactions` name each reacting kind's reactions by the
 position the files write them at (#1722). These files are
-not artwork, and a missing or corrupt file fails with its path. Installed desktop and Android room loads do not decompress these
+not artwork, and a missing or corrupt file fails with its path. Installed desktop room loads do not decompress these
 level streams from the ROM. The room-layout JSON changes only rendered
 visual words; it cannot modify the installed physical allocation or the native
 overread tail. Development verifiers can still read the pinned ROM to compare
@@ -1018,6 +1004,6 @@ and excluded from attract demos.
 
 ### Door-transition recovery states
 
-`[Game] DoorTransitionAutosave=true` saves a recovery state after each completed door transition on Windows and Android. It also defaults to true when absent from an existing INI. Set it to false and restart to disable new autosaves.
+`[Game] DoorTransitionAutosave=true` saves a recovery state after each completed door transition. It also defaults to true when absent from an existing INI. Set it to false and restart to disable new autosaves.
 
 Choose `auto` in the existing state-slot selector and use **Load State**. The file is `debug-states/SuperMetroid-debug-slot-auto.smstate` under the player-data directory, beside the numbered states; attach it for diagnostic handoff. It is separate from manual slots 0–9. Each completed write atomically replaces the previous auto state; failed writes retain the last valid state and log the exception. Playback replays do not autosave.

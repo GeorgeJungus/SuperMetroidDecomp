@@ -37,7 +37,6 @@ Each group is one module: `X.projitems` compiles exactly the `X/` directory besi
 Each consumer explicitly imports its groups. These internal fixture types compile into each
 consumer; no runner reaches into another executable's source tree.
 
-Production code is consumed through its owning assembly: portable Android session, import,
-policy and preference services live in Diagnostics; GameForm and desktop audio adapters live
-in Desktop. Existing namespaces are retained. Platform Activity/View/AudioTrack implementations
-remain in Android. The portable integration suite requires no Android workload.
+Production code is consumed through its owning assembly: import, policy and preference
+services live in Diagnostics; GameForm and desktop audio adapters live in Desktop. Existing
+namespaces are retained.

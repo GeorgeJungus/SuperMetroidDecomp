@@ -9,9 +9,8 @@ architectural boundary is not a claim of complete gameplay parity. It targets
 or use the commands below from this directory. The playable build is fully managed and requires
 the .NET 10 SDK; it no longer builds or deploys a native audio DLL or requires the C++ workload.
 
-`SuperMetroid.slnx` includes all 15 non-Android projects, grouped as apps, libraries, tools,
-and verification. `SuperMetroid.Full.slnx` includes all 16 projects and requires the Android
-workload. See the [shared test support](test-support/README.md) for fixture imports.
+`SuperMetroid.slnx` and `SuperMetroid.Full.slnx` include all 18 projects, grouped as apps,
+libraries, tools, and verification. See the [shared test support](test-support/README.md) for fixture imports.
 
 Portable import validation is explicitly ROM-free:
 
@@ -451,8 +450,7 @@ project's suite plus the SMV replays. The replays read committed compact traces 
 ### Developer tools
 
 `SuperMetroid.DebugRunner` hosts file-taking developer tools: extracted-installation
-preparation and validation, Android bundle replay, captured-frame
-comparisons, state-fixture exporters, and the generated-definition writer
+preparation and validation, captured-frame comparisons, state-fixture exporters, and the generated-definition writer
 `--generate-room-fx-records`. The enemy visual selector catalog is frozen generated data (#1367);
 `SuperMetroid.Verification --verify-enemy-visual-selectors` checks every entry against the cartridge. The dispatchers live in
 `src/SuperMetroid.DebugRunner/Tools/`.
@@ -583,9 +581,8 @@ As with SFX, edits must retain each program's `byteCapacity`; overlapping native
 accepted only while they compile to the same bytes. Conflicting aliases, missing phrases/called
 programs, changed routing identities, or malformed effect operand counts fail explicitly.
 
-Each validated audio selection has a canonical `ContentIdentity`: SHA-256 over the normalized
-manifest, which already contains every upload/WAV digest and all authored definitions. Windows
-and Android combine that value with the selected map/projectile identities, supported source
+Each installed audio library has a `ContentIdentity`: SHA-256 over its clip manifest. Windows
+combines that value with the selected map/projectile identities, supported source
 revision, and compiled Core build into a framed installation identity printed at session start.
 Formatting-only JSON changes retain identity; any audible or visual content edit changes the
 responsible component and aggregate digest. New controller recordings and debugger states store

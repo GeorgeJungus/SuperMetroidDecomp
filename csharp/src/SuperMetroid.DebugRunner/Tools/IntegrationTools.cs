@@ -3,8 +3,7 @@ using SuperMetroid.AssetExtraction.Installation;
 namespace SuperMetroid.DebugRunner.Tools;
 
 /// <summary>
-/// Installation, Android-export and state-fixture tools that operate on caller-supplied files. The
-/// Android release gate drives the installation commands; the rest serve local diagnostics.
+/// Installation and state-fixture tools that operate on caller-supplied files, for local diagnostics.
 /// </summary>
 internal static class IntegrationTools
 {
@@ -24,10 +23,6 @@ internal static class IntegrationTools
                 GameAssetInstallerTooling.ValidateExtractedContent(installed.Root);
                 Console.WriteLine($"PASS fresh extracted installation: {installed.Root}; source ROM was imported, not mapped into gameplay.");
                 return 0;
-            case ["--compare-file-select-capture", var journalPath, var wavePath]:
-                return FileSelectCaptureComparison.Run(journalPath, wavePath);
-            case ["--replay-android-bundle", var bundle, var recordingName]:
-                return AndroidBundleReplay.Run(bundle, recordingName);
             case ["--export-autonomous-performance-state", var frameText, var autonomousDestination]:
                 return AutonomousPerformanceStateFixture.Export(int.Parse(frameText), autonomousDestination);
             case ["--export-ceres-descent-state", var destination]:

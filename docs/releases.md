@@ -5,10 +5,9 @@ The workflow builds the tagged source, stages the download in a draft GitHub
 Release, and publishes it only after the build and asset checks pass. Tags with a
 suffix become prereleases. Ordinary branch pushes and pull requests do not publish.
 
-Downloads are `SuperMetroid-windows-x64.zip` (self-contained .NET desktop app) and
-`SHA256SUMS.txt`. The app contains no ROM or extracted game resources. The Android
-host is dormant until the Godot port supplies it (#1408), so releases ship no APK;
-the Android notes below describe how it was built and signed. Players supply their ROM at first launch.
+Downloads are `SuperMetroid-Classic-windows-x64.zip`, `SuperMetroid-Rebirth-windows-x64.zip`,
+`SuperMetroid-Rebirth-android-arm64.apk` and `SHA256SUMS.txt` (`ARTIFACTS` in `tools/release.py`).
+None contains a ROM or extracted game resources. Players supply their ROM at first launch.
 Windows builds retain the existing pinned shader compiler/version/hash check.
 
 The Windows publish includes the canonical `SuperMetroid.defaults.ini`, embedded
@@ -45,8 +44,7 @@ Keep the keystore backed up privately. The workflow decodes it into a temporary 
 passes passwords using MSBuild's `env:` mechanism, and deletes its temporary copy in
 `finally`. No secret belongs in a workflow file, Git commit, release asset, or log.
 
-The existing Android testing package ID/signature are retained for update compatibility.
-It remains a debuggable sideloading build; this workflow does not submit to an app store.
+This workflow does not submit the APK to an app store.
 Android version codes use the workflow run number plus one (reruns retain the same code).
 Keep using this workflow for monotonically increasing codes; recreating it with a reset
 run counter would require choosing a higher code before shipping another update.
