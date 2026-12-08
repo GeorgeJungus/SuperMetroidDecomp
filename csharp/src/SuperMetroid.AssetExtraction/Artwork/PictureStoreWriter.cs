@@ -45,6 +45,7 @@ internal static partial class PictureStoreWriter
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(content));
         var store = new StoreContents();
         var placed = new List<SheetPictures>();
+        var sheets = new List<(InstalledSheetFamily Family, NamedInstalledSheet Sheet)>();
         var familyNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (InstalledSheetFamily family in families)
         {
@@ -59,9 +60,15 @@ internal static partial class PictureStoreWriter
             {
                 if (!sheetNames.Add(sheet.Name))
                     throw new InvalidDataException($"Sheet family {family.DirectoryName} installs two sheets named {sheet.Name}.");
-                placed.Add(new SheetPictures(family, sheet, Store(family, sheet, store)));
+                sheets.Add((family, sheet));
             }
         }
+        // Each sheet's pictures are read on its own, on every core at once; they are stored in the sheets' order, so the
+        // first sheet to show a picture holds it as when the sheets are read one by one.
+        var looked = new SheetLook[sheets.Count];
+        InstallationWork.For(0, sheets.Count, index => looked[index] = Look(sheets[index].Family, sheets[index].Sheet));
+        for (int index = 0; index < sheets.Count; index++)
+            placed.Add(new SheetPictures(sheets[index].Family, sheets[index].Sheet, Store(looked[index], store)));
         List<StoredPicture> stored = store.Pictures;
         var shelves = new PicturePageShelves(stored.Count == 0 ? 0 : stored.Max(picture => picture.Content.Rectangle.Size.X));
         // Each picture's tag is its page and its place in the page's write order, so it is the same at every install (#1639).
@@ -87,12 +94,12 @@ internal static partial class PictureStoreWriter
     /// </summary>
     /// <returns>Each rectangle showing a picture, with the stored copy, where it lies in the rectangle, and the maps it names.</returns>
     /// <exception cref="InvalidDataException">A frame leaves the sheet, or shows a recolour region or blending but no pixel.</exception>
-    private static Dictionary<FrameRectangle, ShownPicture> Store(InstalledSheetFamily family, NamedInstalledSheet sheet, StoreContents store)
+    private static SheetLook Look(InstalledSheetFamily family, NamedInstalledSheet sheet)
     {
         InstalledSheet installed = Ensure.NotNull(sheet.Sheet);
         InstalledImagePlanes image = installed.Image;
         string sheetName = $"{family.DirectoryName}/{sheet.Name}";
-        var shownAt = new Dictionary<FrameRectangle, ShownPicture>();
+        var pictures = new List<LookedPicture>();
         foreach (IGrouping<FrameRectangle, string> rectangle in installed.Manifest.Frames
             .GroupBy(frame => new FrameRectangle(frame.Value.Corner, frame.Value.Size), frame => frame.Key)
             .Where(rectangle => !rectangle.Key.IsEmpty)
@@ -126,17 +133,48 @@ internal static partial class PictureStoreWriter
                 : image.ContentBox(rectangle.Key);
             bool repeats = installed.ShownWhole && box != rectangle.Key;
             InstalledPictureContent picture = box == rectangle.Key ? whole : new InstalledPictureContent(image, box);
-            if (!store.PictureOf.TryGetValue(picture, out StoredPicture? copy))
+            pictures.Add(new LookedPicture(rectangle.Key, frames, picture, box.Corner - rectangle.Key.Corner,
+                picture.RecolourRegions, picture.Blending, repeats));
+        }
+        return new SheetLook(sheetName, pictures);
+    }
+
+    /// <summary>
+    /// Stores the pictures <paramref name="look"/> found that <paramref name="store"/> does not hold yet, in the order they
+    /// were found, and names each frame rectangle's picture and maps.
+    /// </summary>
+    private static Dictionary<FrameRectangle, ShownPicture> Store(SheetLook look, StoreContents store)
+    {
+        var shownAt = new Dictionary<FrameRectangle, ShownPicture>();
+        foreach (LookedPicture looked in look.Pictures)
+        {
+            if (!store.PictureOf.TryGetValue(looked.Picture, out StoredPicture? copy))
             {
-                copy = new StoredPicture(picture, sheetName, frames);
-                store.PictureOf.Add(picture, copy);
+                copy = new StoredPicture(looked.Picture, look.Sheet, looked.Frames);
+                store.PictureOf.Add(looked.Picture, copy);
                 store.Pictures.Add(copy);
             }
-            shownAt.Add(rectangle.Key, new ShownPicture(copy, box.Corner - rectangle.Key.Corner,
-                store.RecolourRegionMaps.Named(picture.RecolourRegions), store.BlendMaps.Named(picture.Blending), repeats));
+            shownAt.Add(looked.Rectangle, new ShownPicture(copy, looked.Offset,
+                store.RecolourRegionMaps.Named(looked.RecolourRegions), store.BlendMaps.Named(looked.Blending), looked.Repeats));
         }
         return shownAt;
     }
+
+    /// <summary>What one sheet shows, read from it before anything is stored.</summary>
+    /// <param name="Sheet">The sheet's name within the content.</param>
+    /// <param name="Pictures">Each frame rectangle showing anything, in the order the store takes them.</param>
+    private sealed partial record SheetLook(string Sheet, List<LookedPicture> Pictures);
+
+    /// <summary>One frame rectangle's picture as its sheet shows it.</summary>
+    /// <param name="Rectangle">The frame rectangle.</param>
+    /// <param name="Frames">The frames shown at it.</param>
+    /// <param name="Picture">Its picture, cut to the box of what it holds.</param>
+    /// <param name="Offset">Where the picture lies within the rectangle.</param>
+    /// <param name="RecolourRegions">The picture's recolour regions, if it has any.</param>
+    /// <param name="Blending">The picture's blending, if it has any.</param>
+    /// <param name="Repeats">Whether the picture is repeated over the rectangle.</param>
+    private sealed partial record LookedPicture(FrameRectangle Rectangle, string Frames, InstalledPictureContent Picture,
+        Offset16<ImagePixels> Offset, PictureMap<int>? RecolourRegions, PictureMap<bool>? Blending, bool Repeats);
 
     /// <summary>
     /// Writes every page of the store's pictures under <paramref name="root"/>, each picture admitted to the installation's

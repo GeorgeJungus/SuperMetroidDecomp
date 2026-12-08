@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 namespace SuperMetroid.AssetExtraction.Audio;
@@ -19,9 +20,6 @@ internal sealed partial class RateVoiceRender : IDspVoiceTap
     private readonly List<float> dry = [];
     /// <summary>The DSP's echo and noise-voice output, interleaved stereo at the native rate, from frame 0.</summary>
     private readonly List<short> side = [];
-    /// <summary>How many frames at the rate one thread of a cut reads together.</summary>
-    private const int CutBlock = 1 << 14;
-
     /// <summary>Native cycles run.</summary>
     private long cycle;
     /// <summary>The next frame at the rate to render.</summary>
@@ -42,10 +40,23 @@ internal sealed partial class RateVoiceRender : IDspVoiceTap
     }
 
     /// <inheritdoc />
-    public void Cycled(int voice, PlayedSamples played, double position, double step, int envelope, int volumeLeft, int volumeRight, bool dry) =>
-        voices[voice] = new VoiceReading(played, position, step, dry ? envelope / 2048.0 : 0, volumeLeft / 64.0, volumeRight / 64.0);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Cycled(int voice, PlayedSamples played, double position, double step, int envelope, int volumeLeft, int volumeRight, bool dry)
+    {
+        ref VoiceReading reading = ref voices[voice];
+        // The frames change only at a key-on; stored only then, as storing what holds arrays costs the collector's
+        // bookkeeping each time.
+        if (!reading.Played.SameAs(played))
+            reading.Played = played;
+        reading.Position = position;
+        reading.Step = step;
+        reading.Gain = dry ? envelope / 2048.0 : 0;
+        reading.Left = volumeLeft / 64.0;
+        reading.Right = volumeRight / 64.0;
+    }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void CycleEnded(int masterLeft, int masterRight, bool mute)
     {
         // The frames at the rate whose moment falls within this cycle, each read where the voices are by then.
@@ -91,45 +102,37 @@ internal sealed partial class RateVoiceRender : IDspVoiceTap
             throw new InvalidOperationException($"Native samples {start} to {end} reach past the {side.Count / 2} rendered.");
         double framesPerOutput = (double)ManagedSnesDsp.NativeStereoFramesPerVideoFrame / rate.FramesPerUpdate;
         var output = new short[checked((last - first) * 2)];
-        // Each frame is read on its own, so blocks of them are read on every core at once.
-        long blocks = (last - first + CutBlock - 1) / CutBlock;
-        Parallel.For(0L, blocks * 2, InstallationWork.WhereCalled, piece =>
-        {
-            int channel = (int)(piece % 2);
-            var native = new NativeChannel(side, channel);
-            long from = first + piece / 2 * CutBlock, to = Math.Min(last, from + CutBlock);
-            for (long at = from; at < to; at++)
-            {
-                double value = dry[(int)(at * 2 + channel)] + BandLimitedRead.At(native, rate.NativeAt(at), framesPerOutput);
-                output[(at - first) * 2 + channel] = (short)Math.Clamp(Math.Round(value), short.MinValue, short.MaxValue);
-            }
-        });
+        ReadOnlySpan<short> sides = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(side);
+        for (int channel = 0; channel < 2; channel++)
+            CutChannel(ChannelFrames.Of(sides, channel), channel, first, last, framesPerOutput, output);
         return output;
     }
 
-    /// <summary>One voice's reading this cycle.</summary>
-    /// <param name="Played">The frames it plays.</param>
-    /// <param name="Position">Where it reads this cycle.</param>
-    /// <param name="Step">The frames it advances a cycle.</param>
-    /// <param name="Gain">Its envelope as a share of full, zero when this does not play it.</param>
-    /// <param name="Left">Its left volume as a multiplier.</param>
-    /// <param name="Right">Its right volume as a multiplier.</param>
-    private readonly partial record struct VoiceReading(PlayedSamples Played, double Position, double Step, double Gain, double Left, double Right);
-
-    /// <summary>One channel of the native side output, silent outside what was rendered.</summary>
-    /// <param name="side">The interleaved stereo side output.</param>
-    /// <param name="channel">The channel, 0 left and 1 right.</param>
-    private readonly partial struct NativeChannel(List<short> side, int channel) : IFrameSource
+    /// <summary>Channel <paramref name="channel"/> of <see cref="Cut"/>, frames [<paramref name="first"/>, <paramref name="last"/>) into <paramref name="output"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void CutChannel(ChannelFrames native, int channel, long first, long last, double framesPerOutput, short[] output)
     {
-        /// <inheritdoc />
-        public void Read(int first, Span<double> into)
+        for (long at = first; at < last; at++)
         {
-            ReadOnlySpan<short> frames = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(side);
-            for (int at = 0; at < into.Length; at++)
-            {
-                int index = first + at;
-                into[at] = index < 0 || index * 2 + channel >= frames.Length ? 0 : frames[index * 2 + channel];
-            }
+            double value = dry[(int)(at * 2 + channel)] + BandLimitedRead.At(native, rate.NativeAt(at), framesPerOutput);
+            output[(at - first) * 2 + channel] = (short)Math.Clamp(Math.Round(value), short.MinValue, short.MaxValue);
         }
+    }
+
+    /// <summary>One voice's reading this cycle, changed in place each cycle.</summary>
+    private partial struct VoiceReading
+    {
+        /// <summary>The frames it plays.</summary>
+        public PlayedSamples Played;
+        /// <summary>Where it reads this cycle.</summary>
+        public double Position;
+        /// <summary>The frames it advances a cycle.</summary>
+        public double Step;
+        /// <summary>Its envelope as a share of full, zero when this does not play it.</summary>
+        public double Gain;
+        /// <summary>Its left volume as a multiplier.</summary>
+        public double Left;
+        /// <summary>Its right volume as a multiplier.</summary>
+        public double Right;
     }
 }

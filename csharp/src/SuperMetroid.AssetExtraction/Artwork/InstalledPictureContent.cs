@@ -70,7 +70,7 @@ internal sealed partial class InstalledPictureContent : IEquatable<InstalledPict
             return true;
         for (int row = 0; row < Rectangle.Size.Y; row++)
         {
-            if (!Row(row).SequenceEqual(other.Row(row)))
+            if (!PlaneBits.Same<RgbaPixel>(Row(row), other.Row(row)))
                 return false;
         }
         return true;

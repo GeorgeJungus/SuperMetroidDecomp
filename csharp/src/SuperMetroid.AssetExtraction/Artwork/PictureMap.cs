@@ -59,7 +59,7 @@ internal sealed partial class PictureMap<T> : IEquatable<PictureMap<T>>
         for (int row = 0; row < rectangle.Size.Y; row++)
         {
             ReadOnlySpan<T> line = plane.AsSpan(((rectangle.Corner.Y + row) * imageSize.X) + rectangle.Corner.X, width);
-            shown |= line.ContainsAnyExcept(default(T));
+            shown |= PlaneBits.AnyHeld(line);
             line.CopyTo(values.AsSpan(row * width, width));
         }
         return shown ? new PictureMap<T>(rectangle.Size, values) : null;
@@ -84,7 +84,7 @@ internal sealed partial class PictureMap<T> : IEquatable<PictureMap<T>>
 
     /// <summary>Whether both are the same map, value for value.</summary>
     public bool Equals(PictureMap<T>? other) =>
-        other is not null && (ReferenceEquals(other, this) || (other.Size == Size && other.values.SequenceEqual(values)));
+        other is not null && (ReferenceEquals(other, this) || (other.Size == Size && PlaneBits.Same<T>(other.values, values)));
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is PictureMap<T> other && Equals(other);

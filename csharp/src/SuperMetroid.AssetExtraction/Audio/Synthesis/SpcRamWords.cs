@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 using SuperMetroid.Core;
@@ -13,10 +14,12 @@ internal static partial class SpcRamWords
     private const int AddressMask = ushort.MaxValue;
 
     /// <summary>Reads the little-endian word at <paramref name="address"/>, low byte first.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static ushort Read(SpcRam ram, int address) =>
         LittleEndianBytes.Word(ram[address & AddressMask], ram[(address + 1) & AddressMask]);
 
     /// <summary>Writes <paramref name="value"/> little-endian at <paramref name="address"/>, low byte first.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void Write(SpcRam ram, int address, ushort value)
     {
         ram[address & AddressMask] = unchecked((byte)value);

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -53,6 +54,39 @@ internal readonly partial struct PlayedSamples : IFrameSource
                 inLoop = loopStart;
         }
     }
+
+    /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryHeld(int first, int count, out ReadOnlySpan<short> frames)
+    {
+        if (start is not null && first >= 0)
+        {
+            if (first + count <= start.Length)
+            {
+                frames = new ReadOnlySpan<short>(start, first, count);
+                return true;
+            }
+
+            if (first >= start.Length)
+            {
+                // Within one round of the loop, before it wraps back to its start.
+                int inLoop = loopStart + (int)((first - (long)start.Length) % period);
+                if (inLoop + count <= loop!.Length)
+                {
+                    frames = new ReadOnlySpan<short>(loop, inLoop, count);
+                    return true;
+                }
+            }
+        }
+
+        frames = default;
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="other"/> plays the same frames from the same key-on: the same arrays and loop.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool SameAs(in PlayedSamples other) =>
+        ReferenceEquals(start, other.start) && ReferenceEquals(loop, other.loop) && loopStart == other.loopStart && period == other.period;
 
     /// <summary>The sample's frames as the array that holds them.</summary>
     /// <exception cref="InvalidDataException">The sample's frames are not array-backed.</exception>

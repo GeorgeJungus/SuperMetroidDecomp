@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Compatibility;
@@ -306,6 +308,7 @@ public sealed partial class ManagedSnesDsp
     }
 
     /// <summary>Runs one native 32.04-kHz sample cycle.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Cycle()
     {
         int totalLeft = 0;
@@ -385,6 +388,7 @@ public sealed partial class ManagedSnesDsp
     }
 
     /// <summary>Advances one voice's pitch, decoded window, interpolation, and envelope output.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     private void CycleVoice(int index)
     {
         Voice voice = voices[index];
@@ -456,10 +460,12 @@ public sealed partial class ManagedSnesDsp
     /// <c>n + 1</c> and <c>n + 2</c>, which hold played frames <c>16 (k - 1) + n - 2</c> and the next after <c>k</c>
     /// windows.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double PlayedPosition(Voice voice) =>
         16 * (voice.WindowsDecoded - 1) + (voice.PitchCounter >> 12) - 2 + (voice.PitchCounter & 0xFFF) / 4096.0;
 
     /// <summary>Applies one attack, decay, sustain, gain-mode, or release envelope step.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void HandleGain(Voice voice)
     {
         switch (voice.AdsrState)
@@ -521,6 +527,7 @@ public sealed partial class ManagedSnesDsp
     /// <c>k</c> windows. The position is the DSP's own exact state, so equal states read equal samples and loops repeat
     /// sample-exactly.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static short GetBandLimitedSample(Voice voice, long scaledPitch)
     {
         double value = BandLimitedRead.At(voice.Played, PlayedPosition(voice), scaledPitch / 4096.0);
@@ -528,6 +535,7 @@ public sealed partial class ManagedSnesDsp
     }
 
     /// <summary>Interpolates four neighboring PCM samples with the native Gaussian tap table.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static short GetInterpolatedSample(Voice voice, int sampleNumber, int offset)
     {
         var taps = SnesDspTables.GaussianCoefficients(offset);
@@ -634,6 +642,7 @@ public sealed partial class ManagedSnesDsp
     }
 
     /// <summary>Advances the noise shift register at the configured DSP clock period.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void HandleNoise()
     {
         if (noiseRate != 0)
@@ -647,6 +656,7 @@ public sealed partial class ManagedSnesDsp
     }
 
     /// <summary>Filters echo history, mixes it into both channels, and optionally writes feedback to RAM.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     private void HandleEcho(ref int outputLeft, ref int outputRight)
     {
         ushort address = unchecked((ushort)(echoBufferAddress + echoBufferIndex * 4));
@@ -657,11 +667,16 @@ public sealed partial class ManagedSnesDsp
             unchecked((short)ReadWord(unchecked((ushort)(address + 2)))) >> 1));
         int sumLeft = 0;
         int sumRight = 0;
+        // The eight-entry rings and coefficients read without bounds checks: every index is masked to the ring.
+        ref short historyLeft = ref MemoryMarshal.GetArrayDataReference(firBufferLeft);
+        ref short historyRight = ref MemoryMarshal.GetArrayDataReference(firBufferRight);
+        ref sbyte coefficients = ref MemoryMarshal.GetArrayDataReference(firValues);
         for (int tap = 0; tap < 8; tap++)
         {
             int index = (firBufferIndex + tap + 1) & 7;
-            sumLeft += (firBufferLeft[index] * firValues[tap]) >> 6;
-            sumRight += (firBufferRight[index] * firValues[tap]) >> 6;
+            int coefficient = Unsafe.Add(ref coefficients, tap);
+            sumLeft += (Unsafe.Add(ref historyLeft, index) * coefficient) >> 6;
+            sumRight += (Unsafe.Add(ref historyRight, index) * coefficient) >> 6;
             if (tap == 6)
             {
                 sumLeft = unchecked((short)sumLeft);
@@ -700,18 +715,22 @@ public sealed partial class ManagedSnesDsp
     }
 
     /// <summary>Reads a wrapped little-endian DSP word from shared audio RAM.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ushort ReadWord(int address) => SpcRamWords.Read(apuRam, address);
 
     /// <summary>Writes a wrapped little-endian echo word into shared audio RAM.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void WriteWord(int address, ushort value) => SpcRamWords.Write(apuRam, address, value);
 
     /// <summary>
     /// How far an exponential envelope falls in one step from <paramref name="gain"/>: a 256th of the level below it,
     /// rounded toward negative infinity, plus one, so a level of zero stays where it is.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int ExponentialDecayStep(int gain) => ((gain - 1) >> 8) + 1;
 
     /// <summary>Clamps an intermediate mix or echo sum to signed 16-bit amplitude.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Clamp16(int value) => Math.Clamp(value, short.MinValue, short.MaxValue);
 
     /// <summary>The stepped gain mode a GAIN register byte's mode field selects (#2560), decoded once at the write.</summary>
@@ -851,6 +870,7 @@ public sealed partial class ManagedSnesDsp
         /// phase's place in a list.
         /// </summary>
         /// <exception cref="InvalidDataException">The phase is the release, which steps every cycle and has no rate.</exception>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ushort RateOf(EnvelopeState phase) => phase switch
         {
             EnvelopeState.Attack => AttackRate,

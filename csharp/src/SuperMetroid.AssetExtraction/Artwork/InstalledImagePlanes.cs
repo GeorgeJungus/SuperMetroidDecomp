@@ -152,13 +152,13 @@ internal readonly partial record struct InstalledImagePlanes(SpriteImagePixels P
 
     /// <summary>Whether the <paramref name="width"/> entries from <paramref name="first"/> and from <paramref name="second"/> match in every plane.</summary>
     private bool SameRun(int first, int second, int width) =>
-        Planes.Pixels.AsSpan(first, width).SequenceEqual(Planes.Pixels.AsSpan(second, width)) &&
+        PlaneBits.Same<RgbaPixel>(Planes.Pixels.AsSpan(first, width), Planes.Pixels.AsSpan(second, width)) &&
         SameRun(Planes.RecolourRegions, first, second, width) && SameRun(Planes.Blending, first, second, width);
 
     /// <summary>Whether a plane's <paramref name="width"/> entries from two places match; a missing plane always does.</summary>
     private static bool SameRun<T>(T[]? plane, int first, int second, int width)
-        where T : struct, IEquatable<T> =>
-        plane is null || plane.AsSpan(first, width).SequenceEqual(plane.AsSpan(second, width));
+        where T : unmanaged =>
+        plane is null || PlaneBits.Same<T>(plane.AsSpan(first, width), plane.AsSpan(second, width));
 
     /// <summary>
     /// The first and last places of the <paramref name="width"/> entries from <paramref name="line"/> that some plane holds
@@ -177,24 +177,24 @@ internal readonly partial record struct InstalledImagePlanes(SpriteImagePixels P
     /// that are not the default; null where none is, and for a missing plane.
     /// </summary>
     private static ImageRowRun? HeldRun<T>(T[]? plane, int line, int width)
-        where T : struct, IEquatable<T>
+        where T : unmanaged
     {
         if (plane is null)
             return null;
         ReadOnlySpan<T> run = plane.AsSpan(line, width);
-        int first = run.IndexOfAnyExcept(default(T));
-        return first < 0 ? null : new ImageRowRun(first, run.LastIndexOfAnyExcept(default(T)));
+        int first = PlaneBits.FirstHeld(run);
+        return first < 0 ? null : new ImageRowRun(first, PlaneBits.LastHeld(run));
     }
 
     /// <summary>Whether every entry of <paramref name="plane"/> in <paramref name="rectangle"/> is the default; a missing plane is.</summary>
     private bool AllDefault<T>(T[]? plane, FrameRectangle rectangle)
-        where T : struct, IEquatable<T>
+        where T : unmanaged
     {
         if (plane is null)
             return true;
         for (int row = 0; row < rectangle.Size.Y; row++)
         {
-            if (plane.AsSpan(((rectangle.Corner.Y + row) * Size.X) + rectangle.Corner.X, rectangle.Size.X).ContainsAnyExcept(default(T)))
+            if (PlaneBits.AnyHeld<T>(plane.AsSpan(((rectangle.Corner.Y + row) * Size.X) + rectangle.Corner.X, rectangle.Size.X)))
                 return false;
         }
         return true;

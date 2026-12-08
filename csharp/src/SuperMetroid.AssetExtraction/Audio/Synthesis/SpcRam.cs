@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
@@ -16,12 +18,14 @@ internal sealed partial class SpcRam
     /// <summary>The byte at <paramref name="address"/>.</summary>
     internal byte this[int address]
     {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get
         {
             byte value = bytes[address];
             Footprint?.Read(address, value);
             return value;
         }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         set
         {
             bytes[address] = value;
