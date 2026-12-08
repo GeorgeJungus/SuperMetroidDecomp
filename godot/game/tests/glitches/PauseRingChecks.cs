@@ -79,7 +79,7 @@ public sealed class PauseRingChecks
         play.Steps(fadeIn);
 
         // QUIT TO TITLE is the page's last row, up from the first.
-        play.Step(GameAction.Up);
+        play.Step(GameAction.MenuUp);
         play.Step();
         play.Step(GameAction.Confirm);
         StepUntil(play, () => play.Session.Mode is TitleMode, [], "QUIT TO TITLE goes to the title");

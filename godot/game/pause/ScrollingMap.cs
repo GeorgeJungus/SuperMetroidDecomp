@@ -30,8 +30,8 @@ public partial class ScrollingMap : Node2D
     /// <summary>The ways the map can be moved: left and right, across, and up and down.</summary>
     public static readonly (string Name, GameAction Action, Vector2I Step)[] Ways =
     [
-        ("left", GameAction.Left, new Vector2I(-1, 0)), ("right", GameAction.Right, new Vector2I(1, 0)),
-        ("up", GameAction.Up, new Vector2I(0, -1)), ("down", GameAction.Down, new Vector2I(0, 1)),
+        ("left", GameAction.MenuLeft, new Vector2I(-1, 0)), ("right", GameAction.MenuRight, new Vector2I(1, 0)),
+        ("up", GameAction.MenuUp, new Vector2I(0, -1)), ("down", GameAction.MenuDown, new Vector2I(0, 1)),
     ];
 
     /// <summary>The two lines the map moves along, each with its two ways: across, and up and down.</summary>

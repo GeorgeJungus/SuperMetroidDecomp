@@ -10,9 +10,11 @@ namespace Game.Menus;
 /// page and, where play is held to the cartridge's, by the cartridge's own page of buttons. With the mark on an
 /// action's row the next button pressed becomes that row's: a button of one of the cartridge's controls puts the row's
 /// action of play on that control, the action that was there taking the one it leaves, and any other button becomes the
-/// button of the control the row's action is on. An item button of the control style (#4295), and the GBA style's ARM,
-/// has a control of its own, which takes any button: one of a cartridge's control's the control gives up (#4457). The
-/// directions and Start keep their buttons. Putting the standard buttons back puts every control back as a new player has it.
+/// button of the control the row's action is on. An item button of the control style (#4295), the GBA style's ARM, and
+/// each of the player's directions (#4747) has a control of its own, which takes any button: one of a cartridge's
+/// control's the control gives up (#4457), and one another control of its own has that one gives up. Start keeps its
+/// button; so do the menus' directions, on the cartridge's own page, which the cartridge's are. Putting the standard
+/// buttons back puts every control back as a new player has it.
 /// </summary>
 public sealed class ButtonMapping
 {
@@ -21,17 +23,24 @@ public sealed class ButtonMapping
 
     private readonly GameSession _session;
 
+    /// <summary>Whether the menus' directions keep their buttons, as on the cartridge's own page of buttons.</summary>
+    private readonly bool _keepsMenuDirections;
+
     /// <summary>The axes that read as pushed as the page of buttons was come to, each as a binding writes it: they rest there, and are no press.</summary>
     private readonly HashSet<string> _restingAxes = [];
 
     /// <summary>Whether the last key or button pressed was a controller's.</summary>
     private bool _onController;
 
-    /// <summary>The mapping of <paramref name="session"/>'s options.</summary>
-    public ButtonMapping(GameSession session)
+    /// <summary>
+    /// The mapping of <paramref name="session"/>'s options; one that gives no row a button of the menus' directions
+    /// where <paramref name="keepsMenuDirections"/>, as the cartridge's own page of buttons, whose rows take a press at once.
+    /// </summary>
+    public ButtonMapping(GameSession session, bool keepsMenuDirections)
     {
         ArgumentNullException.ThrowIfNull(session);
         _session = session;
+        _keepsMenuDirections = keepsMenuDirections;
     }
 
     /// <summary>Whether a button has been bound, or the standard ones put back, which the options keep.</summary>
@@ -42,18 +51,26 @@ public sealed class ButtonMapping
 
     private static IReadOnlyList<string> PlayActions => [.. Actions.Play.Select(action => action.Name)];
 
-    /// <summary>The controls of their own that the item buttons and ARM are on.</summary>
-    private static IReadOnlyList<string> OwnControls => [.. Actions.ItemButtons.Select(button => button.Action.Name), Actions.Arm.Name];
+    /// <summary>The controls of their own that the item buttons, ARM and the player's directions are on.</summary>
+    private static IReadOnlyList<string> OwnControls =>
+        [.. Actions.ItemButtons.Select(button => button.Action.Name), Actions.Arm.Name, .. DirectionControls];
+
+    /// <summary>The controls the player's directions are on, each its own.</summary>
+    private static IReadOnlyList<string> DirectionControls => [.. GameAction.Directions.Select(direction => direction.Name)];
 
     /// <summary>
-    /// The Mapping page's rows, each its words and its action, for the control style set: the cartridge's seven, but
-    /// item select and item cancel in the Modern, where each item has its button and there is nothing to cycle through
-    /// (#4455, #4456); then the five item buttons (SELECT and the item in the Classic and GBA styles, the item alone in
-    /// the Modern), then ARM in the GBA.
+    /// The Mapping page's rows, each its words and its action, for the control style set: the player's four directions
+    /// (#4747); the cartridge's seven, but item select and item cancel in the Modern, where each item has its button and
+    /// there is nothing to cycle through (#4455, #4456); then the five item buttons (SELECT and the item in the Classic
+    /// and GBA styles, the item alone in the Modern), then ARM in the GBA.
     /// </summary>
     public static IReadOnlyList<(string Name, GameAction Action)> Rows(string style)
     {
-        var rows = new List<(string, GameAction)> { ("SHOT", GameAction.Attack), ("JUMP", GameAction.Jump), ("DASH", Actions.Run) };
+        var rows = new List<(string, GameAction)>
+        {
+            ("UP", GameAction.Up), ("DOWN", GameAction.Down), ("LEFT", GameAction.Left), ("RIGHT", GameAction.Right),
+            ("SHOT", GameAction.Attack), ("JUMP", GameAction.Jump), ("DASH", Actions.Run),
+        };
         if (style != "MODERN")
             rows.AddRange([("ITEM SELECT", Actions.ItemSelect), ("ITEM CANCEL", Actions.ItemCancel)]);
         rows.AddRange([("ANGLE UP", Actions.AngleUp), ("ANGLE DOWN", Actions.AngleDown)]);
@@ -119,7 +136,7 @@ public sealed class ButtonMapping
 
     /// <summary>
     /// Makes <paramref name="pressed"/> the button of <paramref name="action"/>'s row, and says whether the row took it: a
-    /// button of the directions or of Start it does not.
+    /// button of Start it does not, nor one of the menus' directions where they keep theirs.
     /// </summary>
     public bool Bind(GameAction action, string pressed)
     {
@@ -142,8 +159,8 @@ public sealed class ButtonMapping
         }
         else
         {
-            // An item button takes the button pressed from whichever control has it, a cartridge's control too: on a
-            // controller each of its buttons is one of theirs (#4457).
+            // An item button or a direction takes the button pressed from whichever control has it, a cartridge's
+            // control too: on a controller each of its buttons is one of theirs (#4457).
             if (playControl is not null)
                 options.Bindings[playControl] = [.. options.Bindings[playControl].Where(button => button != pressed)];
             LetGo(pressed);
@@ -157,7 +174,8 @@ public sealed class ButtonMapping
 
     /// <summary>
     /// Puts back every control as a new player has it: each action of play on the control a new file has it on, with
-    /// the standard button of the device the player is on, the item buttons with none and ARM with its own.
+    /// the standard button of the device the player is on, the item buttons with none, ARM with its own and the
+    /// directions with all of theirs, the keys', the D-pad's and the stick's.
     /// </summary>
     public void Reset()
     {
@@ -168,7 +186,7 @@ public sealed class ButtonMapping
         options.KeepOneButton(PlayControls, _onController);
         foreach (string control in OwnControls)
             options.Bindings.Remove(control);
-        options.RestoreBindings([Actions.Arm.Name], _session.Definition.StandardBindings);
+        options.RestoreBindings([Actions.Arm.Name, .. DirectionControls], _session.Definition.StandardBindings);
         options.ApplyBindings(_session.Definition.AllActions);
         Changed = true;
     }
@@ -196,12 +214,17 @@ public sealed class ButtonMapping
         };
     }
 
-    /// <summary>The buttons no row can be given: those that move about and the one that is Start, which the cartridge's page keeps as they are.</summary>
-    private HashSet<string> KeptButtons() =>
-    [
-        .. new[] { GameAction.Up, GameAction.Down, GameAction.Left, GameAction.Right, GameAction.Pause }
-            .SelectMany(action => _session.Options.ButtonsOf(action.Name)),
-    ];
+    /// <summary>
+    /// The buttons no row can be given: Start's, and where they keep theirs, those that move about the menus, which the
+    /// cartridge's page keeps as they are.
+    /// </summary>
+    private HashSet<string> KeptButtons()
+    {
+        IEnumerable<GameAction> kept = _keepsMenuDirections
+            ? [GameAction.Pause, GameAction.MenuUp, GameAction.MenuDown, GameAction.MenuLeft, GameAction.MenuRight]
+            : [GameAction.Pause];
+        return [.. kept.SelectMany(action => _session.Options.ButtonsOf(action.Name))];
+    }
 
     /// <summary>Takes <paramref name="pressed"/> off every control of its own that has it, so that no two give one button.</summary>
     private void LetGo(string pressed)

@@ -87,6 +87,12 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>The button mapping the Mapping page binds by, made as the menu is come to.</summary>
     private ButtonMapping? _mapping;
 
+    /// <summary>What a Mapping row shows while it waits for its button.</summary>
+    private const string Waiting = "...";
+
+    /// <summary>The action of the Mapping row confirmed, whose button is the next pressed; null while no row waits for one.</summary>
+    private GameAction? _binding;
+
     /// <summary>The folder of presets the Filter page shows, "" for the filters folder itself; null until it is first shown.</summary>
     private string? _filterFolder;
     private bool _grantedAtEntry;
@@ -154,7 +160,7 @@ public partial class OptionsMenuMode : GameMode
     {
         DataNode data = _data = Session.Content.ReadData(OptionsMenuLook.DataFile);
         _writes = AtHomeScreen ? Session.Options.Settings : Session.GameLayer;
-        _mapping = new ButtonMapping(Session);
+        _mapping = new ButtonMapping(Session, keepsMenuDirections: false);
         _grantedAtEntry = TesterAssists.Of(Session).Settings.GrantsAllEquipment;
 
         // Over the pause screen and its fade, and covering both; at home, a screen of its own.
@@ -263,6 +269,7 @@ public partial class OptionsMenuMode : GameMode
                 new("STYLE", () => PlayerSettings.ControlStyle.In(settings), by => PlayerSettings.ControlStyle.Step(settings, _writes, by)),
                 new("MAPPING", () => "", Opens: "MAPPING", Sub: true),
                 Flag("AUTO RUN", PlayerSettings.AutoRun),
+                Level("DEADZONE", PlayerSettings.Deadzone),
                 Flag("BACKGROUND INPUT", PlayerSettings.BackgroundInput),
             ], Values: ControlsValueX),
             new("GAMEPLAY",
@@ -314,7 +321,7 @@ public partial class OptionsMenuMode : GameMode
             new("MAPPING",
             [
                 .. ButtonMapping.Rows(PlayerSettings.ControlStyle.In(settings))
-                    .Select(row => new OptionsRow(row.Name, () => Mapping().ButtonOf(row.Action), Binds: row.Action)),
+                    .Select(row => new OptionsRow(row.Name, () => _binding == row.Action ? Waiting : Mapping().ButtonOf(row.Action), Binds: row.Action)),
                 new("RESET TO DEFAULT", () => "", OnConfirm: () => Mapping().Reset()),
             ], Within: "CONTROLS", Values: MappingValueX),
             new("FILTER",
@@ -494,14 +501,21 @@ public partial class OptionsMenuMode : GameMode
             return then() ?? this;
         }
 
-        // On the Mapping page a row that takes a button takes whatever is pressed but the directions and Start, which
-        // go on to move about and leave as on every page.
+        // A Mapping row confirmed takes the next button pressed, the menus' directions too, which can be given to
+        // actions of play (#4747); Start stops it waiting.
         ButtonMapping mapping = Mapping();
         mapping.NoteDevice(input);
         OptionsRow[] shown = Rows;
-        if (shown[_row].Binds is { } action && mapping.Pressed(input) is { } pressed && mapping.Bind(action, pressed))
+        if (_binding is { } binding)
         {
-            Sound("select_sound");
+            if (input.WasPressed(GameAction.Pause))
+                _binding = null;
+            else if (mapping.Pressed(input) is { } pressed && mapping.Bind(binding, pressed))
+            {
+                _binding = null;
+                Sound("select_sound");
+            }
+
             look.ShowValues();
             return this;
         }
@@ -536,7 +550,7 @@ public partial class OptionsMenuMode : GameMode
         }
 
         // Up wins when both are pressed, as in the options.
-        int move = input.WasPressed(GameAction.Up) ? shown.Length - 1 : input.WasPressed(GameAction.Down) ? 1 : 0;
+        int move = input.WasPressed(GameAction.MenuUp) ? shown.Length - 1 : input.WasPressed(GameAction.MenuDown) ? 1 : 0;
         if (move != 0)
         {
             _row = (_row + move) % shown.Length;
@@ -547,10 +561,21 @@ public partial class OptionsMenuMode : GameMode
 
         // At home, pause confirms, as on the cartridge's menus.
         bool confirm = input.WasPressed(GameAction.Confirm) || (AtHomeScreen && input.WasPressed(GameAction.Pause));
-        int by = confirm || input.WasPressed(GameAction.Right) ? 1 : input.WasPressed(GameAction.Left) ? -1 : 0;
+        int by = confirm || input.WasPressed(GameAction.MenuRight) ? 1 : input.WasPressed(GameAction.MenuLeft) ? -1 : 0;
         if (by == 0)
             return this;
         OptionsRow row = shown[_row];
+        if (row.Binds is { } binds)
+        {
+            if (!confirm)
+                return this;
+            Sound("select_sound");
+            _binding = binds;
+            mapping.BeginTaking();
+            look.ShowValues();
+            return this;
+        }
+
         if (row.Leaves)
         {
             if (!confirm)

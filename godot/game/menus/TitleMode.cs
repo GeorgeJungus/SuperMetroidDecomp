@@ -420,7 +420,7 @@ public partial class TitleMode : GameMode
         if (!_offered.Contains(Choice.Update) && Session.Service<ReleaseCheck>().NewerRelease is not null)
             ShowChoices();
         int choices = _offered.Count;
-        int move = input.WasPressed(GameAction.Up) ? choices - 1 : input.WasPressed(GameAction.Down) ? 1 : 0;
+        int move = input.WasPressed(GameAction.MenuUp) ? choices - 1 : input.WasPressed(GameAction.MenuDown) ? 1 : 0;
         if (move != 0)
         {
             _choice = _offered[(_offered.IndexOf(_choice) + move) % choices];

@@ -41,17 +41,17 @@ public sealed class OptionsWindowChecks
         // GRAPHICS is the first group of the pause screen's options page (#4692); its window rows come after FILTER,
         // ASPECT RATIO first.
         for (int row = 0; row < ResolutionRow; row++)
-            Press(play, GameAction.Down);
-        Press(play, GameAction.Right);
+            Press(play, GameAction.MenuDown);
+        Press(play, GameAction.MenuRight);
         Expect.Equal("900", PlayerSettings.Resolution.In(play.Session.Settings));
 
-        Press(play, GameAction.Down);
-        Press(play, GameAction.Right);
+        Press(play, GameAction.MenuDown);
+        Press(play, GameAction.MenuRight);
         Expect.True(PlayerSettings.FullScreen.In(play.Session.Settings), "FULL SCREEN is not on");
 
         // Filling the screen, the resolution is held.
-        Press(play, GameAction.Up);
-        Press(play, GameAction.Right);
+        Press(play, GameAction.MenuUp);
+        Press(play, GameAction.MenuRight);
         Expect.Equal("900", PlayerSettings.Resolution.In(play.Session.Settings));
 
         Expect.Equal("900", play.Session.Options.Settings[PlayerSettings.Resolution.Name]);

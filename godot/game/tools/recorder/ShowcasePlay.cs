@@ -63,33 +63,33 @@ public sealed class ShowcasePlay : UnattendedPlay
             var presses = new List<Press>
             {
                 // The title at rest: OPTIONS, taken.
-                new(GameAction.Down, Enter, TitleAtRest),
+                new(GameAction.MenuDown, Enter, TitleAtRest),
                 new(GameAction.Confirm, Pause, Any),
                 // The options at home: GRAPHICS opened, its rows ENABLE LIGHTS, DARKNESS and 3D EFFECTS.
                 new(GameAction.Confirm, Enter, InOptions),
-                new(GameAction.Down, Enter, Any),
-                new(GameAction.Down, Pause, Any),
+                new(GameAction.MenuDown, Enter, Any),
+                new(GameAction.MenuDown, Pause, Any),
                 // The 3D effects off, a look at them, and on again.
-                new(GameAction.Left, Enter, Any),
-                new(GameAction.Right, Look, Any),
+                new(GameAction.MenuLeft, Enter, Any),
+                new(GameAction.MenuRight, Look, Any),
                 // The darkness down from where it starts to none a notch at a time, a look at it, up to its most, a look,
                 // and back down to where it started.
-                new(GameAction.Up, Look, Any),
+                new(GameAction.MenuUp, Look, Any),
             };
-            presses.AddRange(Notches(GameAction.Left, Started, Enter));
-            presses.AddRange(Notches(GameAction.Right, Most, Look));
-            presses.AddRange(Notches(GameAction.Left, Most - Started, Look));
+            presses.AddRange(Notches(GameAction.MenuLeft, Started, Enter));
+            presses.AddRange(Notches(GameAction.MenuRight, Most, Look));
+            presses.AddRange(Notches(GameAction.MenuLeft, Most - Started, Look));
             presses.AddRange(
             [
                 // Back to the list of pages, out of the options to the title, PLAY taken, and the first saved game.
                 new(GameAction.Cancel, Look, Any),
                 new(GameAction.Cancel, Pause, Any),
-                new(GameAction.Up, Pause, TitleAtRest),
+                new(GameAction.MenuUp, Pause, TitleAtRest),
                 new(GameAction.Confirm, Pause, Any),
                 new(GameAction.Confirm, Enter, InSavedGames),
                 // The difficulty: HARD looked at, what it is read, and NORMAL taken.
-                new(GameAction.Down, Enter, InDifficulty),
-                new(GameAction.Up, Read, Any),
+                new(GameAction.MenuDown, Enter, InDifficulty),
+                new(GameAction.MenuUp, Read, Any),
                 new(GameAction.Confirm, Look, Any),
             ]);
             _presses = new Queue<Press>(presses);

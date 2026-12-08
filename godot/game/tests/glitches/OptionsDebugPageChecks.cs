@@ -34,10 +34,10 @@ public sealed class OptionsDebugPageChecks
         Press(play, Actions.ItemSelect);
         Expect.True(play.Session.Mode is OptionsMenuMode, "item select on the pause screen opens the Debug page");
         for (int row = 0; row < EndingTimeRow; row++)
-            Press(play, GameAction.Down);
+            Press(play, GameAction.MenuDown);
 
         Expect.True(PlayerSettings.EndingTime.In(play.Session.Settings) is null, "the ending's time is set before it is changed");
-        Press(play, GameAction.Right);
+        Press(play, GameAction.MenuRight);
         Expect.Equal(0, PlayerSettings.EndingTime.In(play.Session.Settings));
     }
 
@@ -66,17 +66,17 @@ public sealed class OptionsDebugPageChecks
 
         // CHAINSAW, two rows past ENDING TIME.
         for (int row = 0; row < EndingTimeRow + 2; row++)
-            Press(play, GameAction.Down);
-        Press(play, GameAction.Right);
+            Press(play, GameAction.MenuDown);
+        Press(play, GameAction.MenuRight);
         Expect.Equal($"{Equipment.WaveBeam},{Equipment.Spazer},{Equipment.PlasmaBeam}", On());
 
         // SPACETIME BEAM, the next row.
-        Press(play, GameAction.Down);
-        Press(play, GameAction.Right);
+        Press(play, GameAction.MenuDown);
+        Press(play, GameAction.MenuRight);
         Expect.Equal($"{Equipment.IceBeam},{Equipment.Spazer},{Equipment.PlasmaBeam}", On());
         Expect.False(Assists.GlitchBeams.IsOn(inventory, Assists.GlitchBeams.All[1].Beams), "the Chainsaw is off once the Spacetime Beam is on");
 
-        Press(play, GameAction.Right);
+        Press(play, GameAction.MenuRight);
         Expect.Equal($"{Equipment.IceBeam},{Equipment.Spazer}", On());
     }
 

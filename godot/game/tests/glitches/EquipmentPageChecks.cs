@@ -35,10 +35,10 @@ public sealed class EquipmentPageChecks
         {
             // Right enters the suits at the Morph Ball; four presses down pass the Bombs, the Spring Ball and the Screw
             // Attack into the boots.
-            var presses = new Dictionary<int, GameAction[]> { [200] = [GameAction.Right] };
+            var presses = new Dictionary<int, GameAction[]> { [200] = [GameAction.MenuRight] };
             for (int step = 0; step < 4 + boot; step++)
-                presses[202 + step * 2] = [GameAction.Down];
-            presses[220] = [GameAction.Left, GameAction.Jump, GameAction.Confirm];
+                presses[202 + step * 2] = [GameAction.MenuDown];
+            presses[220] = [GameAction.MenuLeft, GameAction.Jump, GameAction.Confirm];
             string switched = PlayTheEquipmentPage(room, assets, presses, had: [.. beams, .. suits, .. boots], on: [Equipment.Spazer, Equipment.HiJumpBoots]);
             Expect.Equal("000C", switched, $"the beams switched on, left and confirm from boot {boot}");
         }
@@ -48,13 +48,13 @@ public sealed class EquipmentPageChecks
         string[] items = [Equipment.Bombs, .. boots];
         (string Label, GameAction[] Left, GameAction[] Next, string Beams)[] scenarios =
         [
-            ("left and confirm together", [GameAction.Left, GameAction.Jump, GameAction.Confirm], [], "000C"),
-            ("left, then confirm", [GameAction.Left], [GameAction.Jump, GameAction.Confirm], "0008"),
-            ("left alone", [GameAction.Left], [], "0004"),
+            ("left and confirm together", [GameAction.MenuLeft, GameAction.Jump, GameAction.Confirm], [], "000C"),
+            ("left, then confirm", [GameAction.MenuLeft], [GameAction.Jump, GameAction.Confirm], "0008"),
+            ("left alone", [GameAction.MenuLeft], [], "0004"),
         ];
         foreach ((string label, GameAction[] left, GameAction[] next, string expected) in scenarios)
         {
-            var presses = new Dictionary<int, GameAction[]> { [200] = [GameAction.Right], [202] = [GameAction.Down], [210] = left, [211] = next };
+            var presses = new Dictionary<int, GameAction[]> { [200] = [GameAction.MenuRight], [202] = [GameAction.MenuDown], [210] = left, [211] = next };
             string switched = PlayTheEquipmentPage(room, assets, presses, had: [.. beams, .. items], on: [Equipment.Spazer, .. items]);
             Expect.Equal(expected, switched, $"the beams switched on, {label}");
         }

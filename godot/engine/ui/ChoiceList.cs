@@ -78,7 +78,7 @@ public partial class ChoiceList : VBoxContainer
             return Outcome.Confirmed;
         if (input.WasPressed(GameAction.Cancel))
             return Outcome.Cancelled;
-        int move = input.WasPressed(GameAction.Down) ? 1 : input.WasPressed(GameAction.Up) ? -1 : 0;
+        int move = input.WasPressed(GameAction.MenuDown) ? 1 : input.WasPressed(GameAction.MenuUp) ? -1 : 0;
         if (move == 0)
             return Outcome.Nothing;
         Chosen = (Chosen + move + _lines.Count) % _lines.Count;

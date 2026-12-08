@@ -121,7 +121,7 @@ public partial class OptionsMode : GameMode
         layer.AddChild(_cursor);
         _fade = new ScreenFade { Name = "Fade", Layer = 20 };
         AddChild(_fade);
-        _mapping = new ButtonMapping(Session);
+        _mapping = new ButtonMapping(Session, keepsMenuDirections: true);
         Show(Page.Primary);
         // Its fades go a level of brightness an update, by the engine's own stepped fade.
         _levels = _data.Int("fade_levels");
@@ -313,7 +313,7 @@ public partial class OptionsMode : GameMode
             return;
         }
 
-        if (!Confirms(input) && !input.WasPressed(GameAction.Left) && !input.WasPressed(GameAction.Right))
+        if (!Confirms(input) && !input.WasPressed(GameAction.MenuLeft) && !input.WasPressed(GameAction.MenuRight))
             return;
         Sound("select_sound");
         if (_row >= _specialRows.Count)
@@ -342,7 +342,7 @@ public partial class OptionsMode : GameMode
     private bool MovesRow(GameInput input, int rows)
     {
         // Up wins when both are pressed.
-        int step = input.WasPressed(GameAction.Up) ? rows - 1 : input.WasPressed(GameAction.Down) ? 1 : 0;
+        int step = input.WasPressed(GameAction.MenuUp) ? rows - 1 : input.WasPressed(GameAction.MenuDown) ? 1 : 0;
         if (step == 0)
             return false;
         _row = (_row + step) % rows;

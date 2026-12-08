@@ -150,6 +150,23 @@ public sealed class SavingChecks
     }
 
     [Check]
+    public void DirectionsOfAnOlderFileTakeTheStandardOfNow()
+    {
+        using var assets = new TempAssets();
+        string file = Path.Combine(assets.Folder, "options.json");
+
+        // Before #4747 the directions were no control a player set: a file then holds their standard of then.
+        File.WriteAllText(file, """{ "Bindings": { "left": ["key:Left", "pad:13"], "jump": ["key:Space"] } }""");
+        Options older = Options.Load(file, new Dictionary<string, List<string>>());
+        Expect.True(older.Bindings[GameAction.Left.Name].SequenceEqual(Options.StandardBindings[GameAction.Left.Name]), "the left of an older file is the standard of now");
+        Expect.True(older.Bindings[GameAction.Jump.Name].SequenceEqual(["key:Space"]), "the rest of it is kept");
+
+        older.Bindings[GameAction.Left.Name] = ["key:A"];
+        older.Save(file);
+        Expect.True(Options.Load(file, new Dictionary<string, List<string>>()).Bindings[GameAction.Left.Name].SequenceEqual(["key:A"]), "a left the player set is kept");
+    }
+
+    [Check]
     public void BindingsArePutIntoTheInputMap()
     {
         var options = new Options { Bindings = { ["check jump"] = ["key:Space", "pad:3"] } };

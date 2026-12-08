@@ -38,7 +38,8 @@ public sealed class Options
     /// as "key:Space"; a controller button "pad:" and its number; a controller's axis pushed one way "axis:", its
     /// number and "+" or "-", such as "axis:5+", which is how a trigger, a stick or a pad that reports itself as axes
     /// is bound. A controller's binding holds for whichever controller is used. A control's standard buttons are a
-    /// key and a controller's button, so that either works; one the player has set has the one button they pressed.
+    /// key and a controller's button, so that either works, and for the player's directions the left stick as well;
+    /// one the player has set has the one button they pressed.
     /// </summary>
     public Dictionary<string, List<string>> Bindings { get; set; } = [];
 
@@ -48,10 +49,11 @@ public sealed class Options
     /// </summary>
     public static Dictionary<string, List<string>> StandardBindings => new()
     {
-        [GameAction.Left.Name] = ["key:Left", "pad:13"],
-        [GameAction.Right.Name] = ["key:Right", "pad:14"],
-        [GameAction.Up.Name] = ["key:Up", "pad:11"],
-        [GameAction.Down.Name] = ["key:Down", "pad:12"],
+        // The player's directions are on the arrow keys, the D-pad and the left stick (#4747).
+        [GameAction.Left.Name] = ["key:Left", "pad:13", "axis:0-"],
+        [GameAction.Right.Name] = ["key:Right", "pad:14", "axis:0+"],
+        [GameAction.Up.Name] = ["key:Up", "pad:11", "axis:1-"],
+        [GameAction.Down.Name] = ["key:Down", "pad:12", "axis:1+"],
         [GameAction.Jump.Name] = ["key:X", "pad:0"],
         [GameAction.Attack.Name] = ["key:Z", "pad:2"],
         [GameAction.Pause.Name] = ["key:Enter", "pad:6"],
@@ -59,11 +61,40 @@ public sealed class Options
         [GameAction.Cancel.Name] = ["key:Z", "pad:1"],
     };
 
+    /// <summary>
+    /// The menus' directions, each with the player's direction of the same way, whose buttons it has as well, and the
+    /// buttons it always has: its arrow key and its D-pad button. They are no control, so nothing the player binds
+    /// takes those from the menus, and the menus can always be moved about (#4747).
+    /// </summary>
+    private static readonly Dictionary<string, (string Player, string[] Always)> MenuDirections = new()
+    {
+        [GameAction.MenuLeft.Name] = (GameAction.Left.Name, ["key:Left", "pad:13"]),
+        [GameAction.MenuRight.Name] = (GameAction.Right.Name, ["key:Right", "pad:14"]),
+        [GameAction.MenuUp.Name] = (GameAction.Up.Name, ["key:Up", "pad:11"]),
+        [GameAction.MenuDown.Name] = (GameAction.Down.Name, ["key:Down", "pad:12"]),
+    };
+
+    /// <summary>
+    /// The version of the file's layout. 1 from #4747, when the player's directions became controls the player binds:
+    /// a file before it holds the directions' standard buttons of then, which no player chose, and they are read as
+    /// unbound, to be given the standard buttons of now.
+    /// </summary>
+    public int Version { get; set; }
+
+    /// <summary>The version of the file's layout this game writes (<see cref="Version"/>).</summary>
+    private const int CurrentVersion = 1;
+
     /// <summary>The control an action is on: the one the game put it on, or its own, of the action's name.</summary>
     public string ControlOf(string action) => Controls.GetValueOrDefault(action, action);
 
-    /// <summary>The buttons that give an action now: those bound to the control it is on.</summary>
-    public IReadOnlyList<string> ButtonsOf(string action) => Bindings.GetValueOrDefault(ControlOf(action)) ?? [];
+    /// <summary>
+    /// The buttons that give an action now: those bound to the control it is on; for one of the menus' directions, its
+    /// own buttons and those of the player's direction of the same way.
+    /// </summary>
+    public IReadOnlyList<string> ButtonsOf(string action) =>
+        MenuDirections.TryGetValue(action, out (string Player, string[] Always) menu)
+            ? [.. menu.Always.Union(ButtonsOf(menu.Player))]
+            : Bindings.GetValueOrDefault(ControlOf(action)) ?? [];
 
     /// <summary>
     /// Reads the options kept in <paramref name="file"/>, or new ones when there is no such file yet. A control with no
@@ -80,7 +111,14 @@ public sealed class Options
             Options options = File.Exists(file)
                 ? JsonSerializer.Deserialize<Options>(File.ReadAllText(file))
                     ?? throw new InvalidDataException($"The options file {file} holds nothing that can be read.")
-                : new Options();
+                : new Options { Version = CurrentVersion };
+            if (options.Version < CurrentVersion)
+            {
+                foreach (GameAction direction in GameAction.Directions)
+                    options.Bindings.Remove(direction.Name);
+                options.Version = CurrentVersion;
+            }
+
             foreach ((string control, List<string> buttons) in gameStandard)
                 options.Bindings.TryAdd(control, [.. buttons]);
             foreach ((string control, List<string> buttons) in StandardBindings)

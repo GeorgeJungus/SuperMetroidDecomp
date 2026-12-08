@@ -981,8 +981,8 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
     /// </summary>
     private void MoveSelector(GameInput input, Line chosen)
     {
-        bool left = input.WasPressed(GameAction.Left), right = input.WasPressed(GameAction.Right);
-        bool up = input.WasPressed(GameAction.Up), down = input.WasPressed(GameAction.Down);
+        bool left = input.WasPressed(GameAction.MenuLeft), right = input.WasPressed(GameAction.MenuRight);
+        bool up = input.WasPressed(GameAction.MenuUp), down = input.WasPressed(GameAction.MenuDown);
         Inventory inventory = Samus.Inventory;
         if (chosen.Group == ReserveGroup)
         {

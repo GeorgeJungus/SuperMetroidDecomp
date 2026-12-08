@@ -146,7 +146,7 @@ public partial class GameOverMode : GameMode
             return this;
         }
 
-        if (input.WasPressed(Actions.ItemSelect) || input.WasPressed(GameAction.Up) || input.WasPressed(GameAction.Down))
+        if (input.WasPressed(Actions.ItemSelect) || input.WasPressed(GameAction.MenuUp) || input.WasPressed(GameAction.MenuDown))
         {
             _yes = !_yes;
             CinematicSprite cursor = _cursor ?? throw NotShown();

@@ -86,7 +86,7 @@ public partial class DifficultyMode : GameMode
         }
 
         // Up wins when both are pressed, as in the options.
-        int move = input.WasPressed(GameAction.Up) ? Choices.Length - 1 : input.WasPressed(GameAction.Down) ? 1 : 0;
+        int move = input.WasPressed(GameAction.MenuUp) ? Choices.Length - 1 : input.WasPressed(GameAction.MenuDown) ? 1 : 0;
         if (move != 0)
         {
             _row = (_row + move) % Choices.Length;

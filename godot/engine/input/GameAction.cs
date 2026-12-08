@@ -14,7 +14,7 @@ public readonly record struct GameAction(string Name)
     /// <summary>Move or aim right.</summary>
     public static GameAction Right { get; } = new("right");
 
-    /// <summary>Aim up, or move up where that means something.</summary>
+    /// <summary>Aim up, or move up where that means something, in play.</summary>
     public static GameAction Up { get; } = new("up");
 
     /// <summary>Crouch or aim down, or move down where that means something.</summary>
@@ -35,8 +35,27 @@ public readonly record struct GameAction(string Name)
     /// <summary>Go back, in a menu or a message.</summary>
     public static GameAction Cancel { get; } = new("cancel");
 
+    /// <summary>
+    /// Move up in a menu. The menus read their own directions, never the player's (#4747): a player may put the
+    /// player's directions on other buttons, and the menus are still moved about (<see cref="Core.Options.ButtonsOf"/>).
+    /// </summary>
+    public static GameAction MenuUp { get; } = new("menu_up");
+
+    /// <summary>Move down in a menu.</summary>
+    public static GameAction MenuDown { get; } = new("menu_down");
+
+    /// <summary>Move left in a menu.</summary>
+    public static GameAction MenuLeft { get; } = new("menu_left");
+
+    /// <summary>Move right in a menu.</summary>
+    public static GameAction MenuRight { get; } = new("menu_right");
+
     /// <summary>The actions the engine itself names.</summary>
-    public static IReadOnlyList<GameAction> Standard { get; } = [Left, Right, Up, Down, Jump, Attack, Pause, Confirm, Cancel];
+    public static IReadOnlyList<GameAction> Standard { get; } =
+        [Left, Right, Up, Down, Jump, Attack, Pause, Confirm, Cancel, MenuUp, MenuDown, MenuLeft, MenuRight];
+
+    /// <summary>The player's directions, each a control the player may put on any button.</summary>
+    public static IReadOnlyList<GameAction> Directions { get; } = [Up, Down, Left, Right];
 
     /// <summary>The action's name.</summary>
     public override string ToString() => Name;

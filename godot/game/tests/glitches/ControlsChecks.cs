@@ -121,7 +121,7 @@ public sealed class ControlsChecks
         GlitchRoom room = Floor();
         using GlitchPlay play = Standing(room, "CLASSIC");
         Options options = play.Session.Options;
-        var mapping = new ButtonMapping(play.Session);
+        var mapping = new ButtonMapping(play.Session, keepsMenuDirections: false);
         try
         {
             // A button of another of the cartridge's controls swaps the two actions, as on the cartridge's page.
@@ -130,8 +130,20 @@ public sealed class ControlsChecks
             Expect.Equal(jumpControl, options.ControlOf(GameAction.Attack.Name), "the shot is on the jump's control");
             Expect.Equal(shotControl, options.ControlOf(GameAction.Jump.Name), "and the jump on the one the shot left");
 
-            // The directions and Start keep their buttons.
-            Expect.False(mapping.Bind(GameAction.Jump, options.ButtonsOf(GameAction.Up.Name)[0]), "no row takes a direction's button");
+            // Start keeps its button.
+            Expect.False(mapping.Bind(GameAction.Jump, options.ButtonsOf(GameAction.Pause.Name)[0]), "no row takes Start's button");
+
+            // A D-pad button given to an item button leaves the player's direction and stays the menus' (#4747); the
+            // cartridge's own page gives no row a button of the menus' directions.
+            Expect.True(mapping.Bind(Actions.Xray, "pad:11"), "an item button takes the D-pad's up");
+            Expect.False(options.ButtonsOf(GameAction.Up.Name).Contains("pad:11"), "the player's up gives it up");
+            Expect.True(options.ButtonsOf(GameAction.MenuUp.Name).Contains("pad:11"), "the menus' up keeps it");
+            Expect.False(new ButtonMapping(play.Session, keepsMenuDirections: true).Bind(GameAction.Jump, "pad:12"), "the cartridge's page takes no button of the menus' directions");
+
+            // A direction takes the stick alone, and the menus' direction has the stick as well as its own buttons.
+            Expect.True(mapping.Bind(GameAction.Left, "axis:0-"), "the player's left takes the stick");
+            Expect.True(options.ButtonsOf(GameAction.Left.Name).SequenceEqual(["axis:0-"]), "the player's left is the stick's alone");
+            Expect.True(options.ButtonsOf(GameAction.MenuLeft.Name).SequenceEqual(["key:Left", "pad:13", "axis:0-"]), "the menus' left has its own and the stick");
 
             // An item button takes a button of the cartridge's controls, which the control gives up (#4457).
             string taken = options.Bindings[jumpControl][0];
@@ -146,6 +158,7 @@ public sealed class ControlsChecks
             mapping.Reset();
             Expect.Equal(play.Session.Definition.StandardControls[GameAction.Attack.Name], options.ControlOf(GameAction.Attack.Name), "reset puts the shot back");
             Expect.Equal("NONE", mapping.ButtonOf(Actions.Grapple), "and the item buttons back to none");
+            Expect.True(options.ButtonsOf(GameAction.Left.Name).SequenceEqual(Options.StandardBindings[GameAction.Left.Name]), "and the directions back to all of theirs");
         }
         finally
         {

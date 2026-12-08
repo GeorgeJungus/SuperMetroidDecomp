@@ -35,11 +35,11 @@ public sealed class PauseMapChecks
         ScrollingMap map = ScrollingMap.Of(data, area, progress, play.Session.Content, Vector2I.Zero, Vector2I.Zero, ScrollingMap.MiddleOf(data, area, progress));
         Expect.True(map.CanScroll("right") && map.CanScroll("left"), "the revealed map of Crateria can be moved either way from its middle");
 
-        var right = new GameInput([GameAction.Right], []);
+        var right = new GameInput([GameAction.MenuRight], []);
         Expect.Equal("0 1 1 2 2 2", string.Join(" ", Moves(map, right, 6)));
         Expect.Equal("2 1 1 0", string.Join(" ", Moves(map, GameInput.None, 4)));
 
-        var left = new GameInput([GameAction.Left], []);
+        var left = new GameInput([GameAction.MenuLeft], []);
         int sounds = 0;
         for (int update = 0; update < Most && (map.CanScroll("left") || sounds == 0); update++)
             sounds += map.StepScroll(left) ? 1 : 0;

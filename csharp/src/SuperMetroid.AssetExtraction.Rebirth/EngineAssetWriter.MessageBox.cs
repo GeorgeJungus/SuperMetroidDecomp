@@ -168,9 +168,9 @@ public sealed partial class EngineAssetWriter
             ["silences_sounds"] = true,
             ["first_read_updates"] = firstRead,
             ["updates_between_reads"] = betweenReads,
-            // The old question's choice is moved by left, right and select: select is the button the old game gives
-            // the choosing of an item to.
-            ["move_actions"] = new JsonArray("left", "right", "item_select"),
+            // The old question's choice is moved by the menus' left and right, and by select: select is the button the
+            // old game gives the choosing of an item to.
+            ["move_actions"] = new JsonArray("menu_left", "menu_right", "item_select"),
             ["move_sound"] = EngineNames.Sound(SamusSound.MenuCursor),
             ["written"] = WriteMessageLettering(family, Layouts.GraphicsSets),
         });

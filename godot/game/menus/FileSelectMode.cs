@@ -253,10 +253,10 @@ public partial class FileSelectMode : GameMode
         // With nothing saved there is nothing to copy or clear, and the cursor passes those rows by.
         int[] rows = AnySaved ? [0, 1, 2, CopyRow, ClearRow, ExitRow] : [0, 1, 2, ExitRow];
 
-        if (input.WasPressed(GameAction.Up) || input.WasPressed(GameAction.Down))
+        if (input.WasPressed(GameAction.MenuUp) || input.WasPressed(GameAction.MenuDown))
         {
             int at = Array.IndexOf(rows, _row);
-            int step = input.WasPressed(GameAction.Up) ? rows.Length - 1 : 1;
+            int step = input.WasPressed(GameAction.MenuUp) ? rows.Length - 1 : 1;
             _row = at < 0 ? ExitRow : rows[(at + step) % rows.Length];
             MoveSound();
             PlaceCursor();
@@ -304,8 +304,8 @@ public partial class FileSelectMode : GameMode
     /// <summary>Moves on a page that asks which saved game: only ones that hold something can be pointed at, and the way out.</summary>
     private void StepWhich(GameInput input)
     {
-        bool up = input.WasPressed(GameAction.Up);
-        if (up || input.WasPressed(GameAction.Down))
+        bool up = input.WasPressed(GameAction.MenuUp);
+        if (up || input.WasPressed(GameAction.MenuDown))
         {
             // Up wins when both are pressed.
             for (int row = _dataRow + (up ? -1 : 1); row >= 0 && row <= DataExitRow; row += up ? -1 : 1)
@@ -352,7 +352,7 @@ public partial class FileSelectMode : GameMode
         int[] rows = CopyTargets;
         int at = Array.IndexOf(rows, _dataRow);
         // The cursor stops at the first row and at the last.
-        int next = input.WasPressed(GameAction.Up) ? Math.Max(0, at - 1) : input.WasPressed(GameAction.Down) ? Math.Min(rows.Length - 1, at + 1) : at;
+        int next = input.WasPressed(GameAction.MenuUp) ? Math.Max(0, at - 1) : input.WasPressed(GameAction.MenuDown) ? Math.Min(rows.Length - 1, at + 1) : at;
         if (next != at)
         {
             _dataRow = rows[next];
@@ -385,7 +385,7 @@ public partial class FileSelectMode : GameMode
     /// <summary>Moves on a page that asks whether: up and down change the answer, cancelling is no.</summary>
     private void StepConfirm(GameInput input)
     {
-        if (input.WasPressed(GameAction.Up) || input.WasPressed(GameAction.Down))
+        if (input.WasPressed(GameAction.MenuUp) || input.WasPressed(GameAction.MenuDown))
         {
             _yes = !_yes;
             MoveSound();
