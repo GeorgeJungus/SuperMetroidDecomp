@@ -6,11 +6,19 @@ A Godot capture run started through it draws there, without taking the focus or 
 
 The desktop is a Windows desktop object named "HiddenShots" in the caller's window station, made the first time and
 kept for the session. The program's output goes where this script's goes; its exit code is this script's.
+
+Nobody plays a program on a desktop that is never shown, so it reads no controller: it is started with the SDL hints
+of tools/no-controllers.json in its environment, which the SDL Godot reads controllers through takes over its own, and
+SDL opens none and runs no thread for them. A controller dropping off USB froze every Godot run that read controllers
+(#4754); one that reads none goes on.
 """
 import ctypes
+import json
+import os
 import subprocess
 import sys
 from ctypes import wintypes
+from pathlib import Path
 
 DESKTOP = "HiddenShots"
 DESKTOP_ALL_ACCESS = 0x01FF
@@ -60,6 +68,9 @@ def main() -> int:
         if handle and handle != wintypes.HANDLE(-1).value and not kernel32.SetHandleInformation(handle, 1, 1):
             raise ctypes.WinError(ctypes.get_last_error(), "A standard handle could not be handed down.")
     startup.hStdInput, startup.hStdOutput, startup.hStdError = handles
+
+    # The program is handed this script's environment, with the hints that keep it from reading controllers.
+    os.environ.update(json.loads((Path(__file__).parent / "no-controllers.json").read_text(encoding="utf-8")))
 
     information = ProcessInformation()
     command = ctypes.create_unicode_buffer(subprocess.list2cmdline(sys.argv[1:]))
