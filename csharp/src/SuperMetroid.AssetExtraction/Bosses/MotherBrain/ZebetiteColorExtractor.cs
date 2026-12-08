@@ -16,7 +16,7 @@ public static partial class ZebetiteColorExtractor
     /// <returns>A new UTF-8 JSON buffer with eight two-color RGB5 frames, each channel in 0..31.</returns>
     /// <remarks>Only lower-fifteen-bit channels are represented. Pulse cadence, Zebetite health/destruction, palette-slot selection, and collision behavior are not exported or changed.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static ZebetiteColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var frames = new PaletteRgb5[ZebetiteColorFormat.FrameCount][];
@@ -31,7 +31,13 @@ public static partial class ZebetiteColorExtractor
                 frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
         }
-        return ZebetiteColorFile.Write(new() { Version = ZebetiteColorFile.Version,
-            Frames = frames });
+        return new() { Version = ZebetiteColorFile.Version,
+            Frames = frames };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => ZebetiteColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static ZebetiteColorCatalog Decode(ISnesAddressSpace bus) => ZebetiteColorFile.Compile(Document(bus));
 }

@@ -16,7 +16,7 @@ public static partial class SamusHyperBeamColorExtractor
     /// <remarks>This body-palette resource is distinct from Hyper-shot flashes and the eight-color palette-FX program. Bit 15 is omitted; native phase selection and timing are not exported.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static SamusHyperBeamColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var frames = new PaletteRgb5[SamusHyperBeamColorFormat.FrameCount][];
@@ -32,10 +32,16 @@ public static partial class SamusHyperBeamColorExtractor
                 frames[frame][index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
         }
-        return SamusHyperBeamColorFile.Write(new SamusHyperBeamColorDocument
+        return new SamusHyperBeamColorDocument
         {
             Version = SamusHyperBeamColorFormat.Version,
             Frames = frames,
-        });
+        };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => SamusHyperBeamColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledSamusHyperBeamColors Decode(ISnesAddressSpace bus) => SamusHyperBeamColorFile.Compile(Document(bus));
 }

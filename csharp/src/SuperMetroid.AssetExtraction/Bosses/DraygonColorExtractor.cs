@@ -18,10 +18,10 @@ public static partial class DraygonColorExtractor
     /// <remarks>The document supplies colors; the runtime retains health-band selection and palette-transfer timing.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A native color uses bit 15, which the RGB5 document cannot represent.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static DraygonColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return DraygonColorFile.Write(new DraygonColorDocument
+        return new DraygonColorDocument
         {
             Version = DraygonColorFormat.Version,
             Intro = Read(DraygonSourceDefinitions.IntroColors, DraygonColorDefinitions.IntroCount),
@@ -34,7 +34,7 @@ public static partial class DraygonColorExtractor
             HealthBands = Rgb5Rows.KeyedInTableOrder(DraygonSourceDefinitions.HealthTableOrder, band => band.Key,
                 row => Read(DraygonSourceDefinitions.HealthBandColors + row * DraygonColorDefinitions.HealthBandColorCount * sizeof(ushort),
                     DraygonColorDefinitions.HealthBandColorCount)),
-        });
+        };
 
         PaletteRgb5[] Read(int source, int count)
         {
@@ -51,4 +51,10 @@ public static partial class DraygonColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => DraygonColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static DraygonColorCatalog Decode(ISnesAddressSpace bus) => DraygonColorFile.Compile(Document(bus));
 }

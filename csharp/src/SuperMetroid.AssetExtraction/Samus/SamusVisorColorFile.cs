@@ -25,6 +25,13 @@ public static partial class SamusVisorColorFile
         Ensure.NotNull(json);
         SamusVisorColorDocument document;
         document = JsonAssetDocument.Read<SamusVisorColorDocument>(json, ArtworkJson.Options, "Samus visor color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledSamusVisorColors Compile(SamusVisorColorDocument document)
+    {
         if (document.Version != Version || document.Widening is null || document.Cycle is null ||
             document.Widening.Length + document.Cycle.Length != SamusVisorColorFormat.ColorCount || document.Widening.Length != document.Cycle.Length)
             throw new InvalidDataException("Samus visor colors require the supported version, three widening and three cycle RGB5 colors.");

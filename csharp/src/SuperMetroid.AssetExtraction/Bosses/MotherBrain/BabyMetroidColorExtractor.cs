@@ -18,7 +18,7 @@ public static partial class BabyMetroidColorExtractor
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
     /// <exception cref="InvalidDataException">A source color sets bit 15, which the RGB5 document cannot represent.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static BabyMetroidColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var normal = new PaletteRgb5[BabyMetroidColorDefinitions.NormalFrameCount][];
@@ -26,7 +26,7 @@ public static partial class BabyMetroidColorExtractor
             normal[frame] = Read(MotherBrainSourceDefinitions.BabyMetroidEnemy.NormalCycle +
                 frame * BabyMetroidColorDefinitions.NormalColorsPerFrame * MotherBrainSourceDefinitions.ColorWordBytes,
                 BabyMetroidColorDefinitions.NormalColorsPerFrame);
-        return BabyMetroidColorFile.Write(new BabyMetroidColorDocument
+        return new BabyMetroidColorDocument
         {
             Version = BabyMetroidColorFormat.Version,
             Normal = normal,
@@ -36,7 +36,7 @@ public static partial class BabyMetroidColorExtractor
                 BabyMetroidColorDefinitions.TargetColorCount),
             DeadSidehopper = Read(MotherBrainSourceDefinitions.BabyMetroidEnemy.DeadSidehopperTarget,
                 BabyMetroidColorDefinitions.TargetColorCount),
-        });
+        };
 
         PaletteRgb5[] Read(int source, int count)
         {
@@ -53,4 +53,10 @@ public static partial class BabyMetroidColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => BabyMetroidColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static BabyMetroidColorCatalog Decode(ISnesAddressSpace bus) => BabyMetroidColorFile.Compile(Document(bus));
 }

@@ -15,7 +15,7 @@ public static partial class CeresRidleyMode7ColorExtractor
     /// <summary>Reads the nine fixed-stride native palette rows selected by the compiled getaway zoom curve and serializes their RGB5 components.</summary>
     /// <param name="bus">Supported-cartridge address space containing the Ceres Ridley Mode 7 zoom colors.</param>
     /// <returns>UTF-8 JSON bytes for the versioned zoom-color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static CeresRidleyMode7ColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var rows = new PaletteRgb5[CeresRidleyShadeDefinitions.GetawayZoomStepCount][];
@@ -32,10 +32,16 @@ public static partial class CeresRidleyMode7ColorExtractor
                 rows[row][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
         }
-        return CeresRidleyMode7ColorFile.Write(new CeresRidleyMode7ColorDocument
+        return new CeresRidleyMode7ColorDocument
         {
             Version = CeresRidleyFloorColorFormat.Version,
             ZoomRows = rows,
-        });
+        };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => CeresRidleyMode7ColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static CeresRidleyFloorColorCatalog Decode(ISnesAddressSpace bus) => CeresRidleyMode7ColorFile.Compile(Document(bus));
 }

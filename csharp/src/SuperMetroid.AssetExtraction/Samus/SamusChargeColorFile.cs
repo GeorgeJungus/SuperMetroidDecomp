@@ -17,6 +17,13 @@ public static partial class SamusChargeColorFile
         Ensure.NotNull(json);
         SamusChargeColorDocument document;
         document = JsonAssetDocument.Read<SamusChargeColorDocument>(json, ArtworkJson.Options, "Samus charge color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledSamusChargeColors Compile(SamusChargeColorDocument document)
+    {
         if (document.Version != SamusChargeColorFormat.Version)
             throw new InvalidDataException("Samus charge colors require the supported version.");
         return new(CompileCharge(document.ChargedBeam, "charged beam"),

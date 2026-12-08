@@ -20,6 +20,13 @@ public static partial class BabyMetroidCutsceneColorFile
         Ensure.NotNull(json);
         BabyMetroidCutsceneColorDocument document;
         document = JsonAssetDocument.Read<BabyMetroidCutsceneColorDocument>(json, ArtworkJson.Options, "cutscene Baby color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static BabyMetroidCutsceneColorCatalog Compile(BabyMetroidCutsceneColorDocument document)
+    {
         if (document.Version != BabyMetroidCutsceneColorFormat.Version)
             throw new InvalidDataException("Cutscene Baby colors require the supported version.");
         if (document.Fade is null ||

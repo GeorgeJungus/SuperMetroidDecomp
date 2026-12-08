@@ -17,17 +17,17 @@ public static partial class SamusFullBodyCycleColorExtractor
     /// <remarks>Suits are ordered Power, Varia, Gravity; colors retain complete row order including transparent color zero, with channels 0..31 and bit 15 omitted. Extracted shades are artwork selections, not a replacement for native playback cadence.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static SamusFullBodyCycleColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return SamusFullBodyCycleColorFile.Write(new SamusFullBodyCycleColorDocument
+        return new SamusFullBodyCycleColorDocument
         {
             Version = SamusFullBodyCycleColorFormat.Version,
             SpeedBooster = ReadFamily(SamusFullBodyCycleFamily.SpeedBooster),
             ScrewAttack = ReadFamily(SamusFullBodyCycleFamily.ScrewAttack),
             StoredShine = ReadFamily(SamusFullBodyCycleFamily.StoredShine),
             ActiveShinespark = ReadFamily(SamusFullBodyCycleFamily.ActiveShinespark),
-        });
+        };
 
         Dictionary<string, PaletteRgb5[][]> ReadFamily(SamusFullBodyCycleFamily family) => SamusSuitListLayout.BySuit(suit =>
             {
@@ -56,4 +56,10 @@ public static partial class SamusFullBodyCycleColorExtractor
                 return shades;
             });
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => SamusFullBodyCycleColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledSamusFullBodyCycleColors Decode(ISnesAddressSpace bus) => SamusFullBodyCycleColorFile.Compile(Document(bus));
 }

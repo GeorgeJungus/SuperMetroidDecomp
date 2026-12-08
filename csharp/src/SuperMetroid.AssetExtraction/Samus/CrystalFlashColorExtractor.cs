@@ -20,7 +20,7 @@ public static partial class CrystalFlashColorExtractor
     /// <remarks>The two bands partition OBJ palette six into body colors 0..9 and bubble colors 10..15. Bit 15 is omitted from channel output; adjacent duration words, phase progression, activation costs, and recovery behavior are not exported.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static CrystalFlashColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var body = new PaletteRgb5[CrystalFlashColorFormat.BodyFrameCount][];
@@ -38,12 +38,12 @@ public static partial class CrystalFlashColorExtractor
                 SamusSourceDefinitions.BubblePointers.Value + frame * sizeof(ushort));
             bubble[frame] = ReadColors(pointer, CrystalFlashColorFormat.BubbleColorCount);
         }
-        return CrystalFlashColorFile.Write(new CrystalFlashColorDocument
+        return new CrystalFlashColorDocument
         {
             Version = CrystalFlashColorFile.Version,
             Body = body,
             Bubble = bubble,
-        });
+        };
 
         PaletteRgb5[] ReadColors(int pointer, int count)
         {
@@ -58,4 +58,10 @@ public static partial class CrystalFlashColorExtractor
             return result;
         }
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => CrystalFlashColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledCrystalFlashColors Decode(ISnesAddressSpace bus) => CrystalFlashColorFile.Compile(Document(bus));
 }

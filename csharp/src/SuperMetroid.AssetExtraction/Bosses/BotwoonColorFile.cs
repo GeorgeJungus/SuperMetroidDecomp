@@ -18,6 +18,13 @@ public static partial class BotwoonColorFile
         Ensure.NotNull(json);
         BotwoonColorDocument document;
         document = JsonAssetDocument.Read<BotwoonColorDocument>(json, ArtworkJson.Options, "Botwoon color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static BotwoonColorCatalog Compile(BotwoonColorDocument document)
+    {
         if (document.Version != BotwoonColorFormat.Version)
             throw new InvalidDataException("Botwoon colors require the supported version.");
         return new(Rgb5Rows.CompileKeyed(document.Health, BotwoonHealthBandDefinitions.InOrderShown, band => band.Key,

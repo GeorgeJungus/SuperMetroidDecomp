@@ -14,10 +14,16 @@ public static partial class HyperBeamFxColorExtractor
     /// <returns>A new UTF-8 JSON buffer with ten ordered frames of eight colors, each channel expressed as an integer 0..31.</returns>
     /// <remarks>Only color channels are imported; the two-update holds, entry command, loop, and program pointer domain remain compiled. Native bit 15 is not represented in RGB5 channel output.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static HyperBeamFxColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         PaletteRgb5[][] frames = PaletteFxColorExtraction.ReadFrames(bus, HyperBeamPaletteFxColorDefinitions.ColorFrames);
-        return HyperBeamFxColorFile.Write(new() { Version = HyperBeamFxColorFormat.Version, Frames = frames });
+        return new() { Version = HyperBeamFxColorFormat.Version, Frames = frames };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => HyperBeamFxColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledHyperBeamFxColors Decode(ISnesAddressSpace bus) => HyperBeamFxColorFile.Compile(Document(bus));
 }

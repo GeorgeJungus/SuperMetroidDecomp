@@ -19,6 +19,14 @@ public static partial class WorkRobotPaletteCycleFile
         WorkRobotPaletteCycleDocument document;
         document = JsonAssetDocument.Read<WorkRobotPaletteCycleDocument>(json, ArtworkJson.Options, "Work Robot palette cycle");
 
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static WorkRobotPaletteCycle Compile(WorkRobotPaletteCycleDocument document)
+    {
+
         if (document.Version != WorkRobotPaletteCycleFormat.Version ||
             document.Frames is null ||
             document.Frames.Length != WorkRobotGlowAnimations.Cycle.Count)

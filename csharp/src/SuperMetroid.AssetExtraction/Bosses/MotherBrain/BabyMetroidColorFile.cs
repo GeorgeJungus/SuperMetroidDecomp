@@ -17,6 +17,13 @@ public static partial class BabyMetroidColorFile
         Ensure.NotNull(json);
         BabyMetroidColorDocument document;
         document = JsonAssetDocument.Read<BabyMetroidColorDocument>(json, ArtworkJson.Options, "Shitroid color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static BabyMetroidColorCatalog Compile(BabyMetroidColorDocument document)
+    {
         if (document.Version != BabyMetroidColorFormat.Version)
             throw new InvalidDataException("Shitroid colors require the supported version.");
         if (document.Normal is null ||

@@ -25,6 +25,13 @@ public static partial class MotherBrainDeathColorFile
         Ensure.NotNull(json);
         MotherBrainDeathColorDocument document;
         document = JsonAssetDocument.Read<MotherBrainDeathColorDocument>(json, ArtworkJson.Options, "Mother Brain death color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static MotherBrainDeathColorCatalog Compile(MotherBrainDeathColorDocument document)
+    {
         if (document.Version != MotherBrainDeathColorFormat.Version)
             throw new InvalidDataException(
                 "Mother Brain death colors require the supported version.");

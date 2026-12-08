@@ -17,6 +17,13 @@ public static partial class ChozoAndTubeColorFile
         Ensure.NotNull(json);
         ChozoAndTubeColorDocument document;
         document = JsonAssetDocument.Read<ChozoAndTubeColorDocument>(json, ArtworkJson.Options, "Chozo/tube color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static ChozoAndTubeColorCatalog Compile(ChozoAndTubeColorDocument document)
+    {
         if (document.Version != ChozoAndTubeColorFormat.Version)
             throw new InvalidDataException("Chozo/tube colors require the supported version.");
         return new(

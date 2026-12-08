@@ -20,6 +20,13 @@ public static partial class DachoraColorFile
         Ensure.NotNull(json);
         DachoraColorDocument document;
         document = JsonAssetDocument.Read<DachoraColorDocument>(json, ArtworkJson.Options, "Dachora color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static DachoraColorCatalog Compile(DachoraColorDocument document)
+    {
         if (document.Version != DachoraColorFormat.Version)
             throw new InvalidDataException("Dachora colors require the supported version.");
         return new(Compile(document.Normal, "normal"),

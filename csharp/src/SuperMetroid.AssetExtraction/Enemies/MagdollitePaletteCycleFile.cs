@@ -21,6 +21,14 @@ public static partial class MagdollitePaletteCycleFile
         MagdollitePaletteCycleDocument document;
         document = JsonAssetDocument.Read<MagdollitePaletteCycleDocument>(json, ArtworkJson.Options, "Magdollite palette cycle");
 
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static MagdollitePaletteCycle Compile(MagdollitePaletteCycleDocument document)
+    {
+
         if (document.Version != MagdollitePaletteCycleFormat.Version ||
             document.Frames is null ||
             document.Frames.Length != MagdolliteGlowAnimations.Cycle.Count)

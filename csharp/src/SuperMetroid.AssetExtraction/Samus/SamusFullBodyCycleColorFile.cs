@@ -16,6 +16,13 @@ public static partial class SamusFullBodyCycleColorFile
         Ensure.NotNull(json);
         SamusFullBodyCycleColorDocument document;
         document = JsonAssetDocument.Read<SamusFullBodyCycleColorDocument>(json, ArtworkJson.Options, "Samus full-body cycle color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledSamusFullBodyCycleColors Compile(SamusFullBodyCycleColorDocument document)
+    {
         if (document.Version != SamusFullBodyCycleColorFormat.Version)
             throw new InvalidDataException("Samus full-body cycle colors require the supported version.");
 

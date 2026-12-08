@@ -24,6 +24,13 @@ public static partial class TourianStatueColorFile
     {
         TourianStatueColorDocument document;
         document = JsonAssetDocument.Read<TourianStatueColorDocument>(json, Options, "Tourian statue color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static TourianStatuePalettes Compile(TourianStatueColorDocument document)
+    {
         if (document.Version != TourianStatueColorFormat.Version)
             throw new InvalidDataException("Tourian statue colors require the supported version.");
         Dictionary<SuperMetroid.Core.Areas.Tourian.TourianStatue, RgbColor[]> eye = Rgb5Rows.CompileKeyed(document.Eye,

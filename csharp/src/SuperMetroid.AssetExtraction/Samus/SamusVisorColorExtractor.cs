@@ -17,7 +17,7 @@ public static partial class SamusVisorColorExtractor
     /// <remarks>Bit 15 is omitted. This is a single-color selection band, not six complete suit palettes; visor phase/timer selectors and X-ray activation behavior stay compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static SamusVisorColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         byte[] source = RomDataReader.ReadFixedBank(bus,
@@ -29,11 +29,17 @@ public static partial class SamusVisorColorExtractor
             int word = unchecked(LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]));
             colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
         }
-        return SamusVisorColorFile.Write(new SamusVisorColorDocument
+        return new SamusVisorColorDocument
         {
             Version = SamusVisorColorFile.Version,
             Widening = colors[..(colors.Length / 2)],
             Cycle = colors[(colors.Length / 2)..],
-        });
+        };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => SamusVisorColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledSamusVisorColors Decode(ISnesAddressSpace bus) => SamusVisorColorFile.Compile(Document(bus));
 }

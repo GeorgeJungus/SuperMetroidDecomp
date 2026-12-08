@@ -34,6 +34,14 @@ public static partial class HyperBeamFxColorFile
             throw new InvalidDataException("Invalid Hyper Beam FX color JSON.", error);
         }
 
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledHyperBeamFxColors Compile(HyperBeamFxColorDocument document)
+    {
+
         if (document.Version != HyperBeamFxColorFormat.Version ||
             !HyperBeamFxColorFormat.Shape.HasRows(document.Frames))
             throw new InvalidDataException("Hyper Beam FX colors require ten frames at the supported version.");

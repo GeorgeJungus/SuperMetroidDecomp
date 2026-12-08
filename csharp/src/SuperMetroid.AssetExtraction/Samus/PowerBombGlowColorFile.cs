@@ -29,6 +29,13 @@ public static partial class PowerBombGlowColorFile
         Ensure.NotNull(json);
         PowerBombGlowColorDocument document;
         document = JsonAssetDocument.Read<PowerBombGlowColorDocument>(json, ArtworkJson.Options, "Power Bomb glow colour");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledPowerBombGlowColors Compile(PowerBombGlowColorDocument document)
+    {
         if (document.Version != Version)
             throw new InvalidDataException("Power Bomb glow colours require the supported version.");
         return new(

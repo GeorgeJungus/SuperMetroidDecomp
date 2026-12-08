@@ -18,6 +18,13 @@ public static partial class CrocomireColorFile
         Ensure.NotNull(json);
         CrocomireColorDocument document;
         document = JsonAssetDocument.Read<CrocomireColorDocument>(json, ArtworkJson.Options, "Crocomire color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CrocomireColorCatalog Compile(CrocomireColorDocument document)
+    {
         if (document.Version != CrocomireColorFormat.Version)
             throw new InvalidDataException("Crocomire colors require the supported version.");
         return new(new()

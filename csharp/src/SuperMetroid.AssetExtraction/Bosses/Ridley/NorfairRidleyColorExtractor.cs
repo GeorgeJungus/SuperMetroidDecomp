@@ -15,7 +15,7 @@ public static partial class NorfairRidleyColorExtractor
     /// <summary>Reads Ridley's initial palette and zero-terminated native reveal-pointer sequence, preserving authored row order and rejecting invalid pointers or high-bit colors.</summary>
     /// <param name="bus">Supported-cartridge address space containing the Norfair Ridley palette data and reveal pointer table.</param>
     /// <returns>UTF-8 JSON bytes for the versioned Norfair Ridley color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static NorfairRidleyColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var reveal = new PaletteRgb5[NorfairRidleyRevealDefinitions.RevealStepCount][];
@@ -32,14 +32,20 @@ public static partial class NorfairRidleyColorExtractor
             EnemySourceDefinitions.RevealSourcePointers.AddWithinBank(reveal.Length * sizeof(ushort)));
         if (terminator != 0)
             throw new InvalidDataException("Norfair Ridley reveal has no zero pointer terminator.");
-        return NorfairRidleyColorFile.Write(new NorfairRidleyColorDocument
+        return new NorfairRidleyColorDocument
         {
             Version = NorfairRidleyColorFormat.Version,
             Initial = ReadColors(bus, EnemySourceDefinitions.NorfairRidleyInitialColors,
                 NorfairRidleyColorFormat.InitialColorCount),
             Reveal = reveal,
-        });
+        };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => NorfairRidleyColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static NorfairRidleyColorCatalog Decode(ISnesAddressSpace bus) => NorfairRidleyColorFile.Compile(Document(bus));
 
     /// <summary>Decodes contiguous SNES BGR555 words into RGB5 channels and rejects bit fifteen, which is outside palette color data.</summary>
     private static PaletteRgb5[] ReadColors(ISnesAddressSpace bus, int source, int count)

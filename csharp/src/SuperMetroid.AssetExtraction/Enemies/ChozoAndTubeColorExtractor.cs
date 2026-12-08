@@ -14,16 +14,16 @@ public static partial class ChozoAndTubeColorExtractor
     /// <summary>Reads the tube-crack, Wrecked Ship, and Lower Norfair native target palettes, rejects high-bit colors, and serializes their RGB5 components.</summary>
     /// <param name="bus">Supported-cartridge address space containing the three bank-$AA palette pairs.</param>
     /// <returns>UTF-8 JSON bytes for the versioned Chozo and tube color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static ChozoAndTubeColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return ChozoAndTubeColorFile.Write(new ChozoAndTubeColorDocument
+        return new ChozoAndTubeColorDocument
         {
             Version = ChozoAndTubeColorFormat.Version,
             TubeCracks = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.TubeCracksColors),
             WreckedShip = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.WreckedShipColors),
             LowerNorfair = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.LowerNorfairColors),
-        });
+        };
 
         PaletteRgb5[] Read(int source)
         {
@@ -40,4 +40,10 @@ public static partial class ChozoAndTubeColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => ChozoAndTubeColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static ChozoAndTubeColorCatalog Decode(ISnesAddressSpace bus) => ChozoAndTubeColorFile.Compile(Document(bus));
 }

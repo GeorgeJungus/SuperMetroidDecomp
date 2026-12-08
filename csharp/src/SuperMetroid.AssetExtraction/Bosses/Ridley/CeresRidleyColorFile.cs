@@ -19,6 +19,13 @@ public static partial class CeresRidleyColorFile
         Ensure.NotNull(json);
         CeresRidleyColorDocument document;
         document = JsonAssetDocument.Read<CeresRidleyColorDocument>(json, ArtworkJson.Options, "Ceres Ridley color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CeresRidleyColorCatalog Compile(CeresRidleyColorDocument document)
+    {
         if (document.Version != CeresRidleyColorFormat.Version)
             throw new InvalidDataException("Ceres Ridley colors require the supported version.");
         RgbColor[][] bodyFade = CompileRows(document.BodyFade, RidleyShadeDefinitions.BodyFadeShadeCount,

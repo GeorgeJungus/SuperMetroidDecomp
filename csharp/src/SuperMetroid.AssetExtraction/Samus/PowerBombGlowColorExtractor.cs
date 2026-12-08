@@ -20,16 +20,22 @@ public static partial class PowerBombGlowColorExtractor
     /// <returns>New UTF-8 JSON bytes containing the ordered colours, each native component masked to its five-bit level.</returns>
     /// <remarks>Radius-based selection, HDMA geometry, and shared Crystal Flash or Ceres explosion behavior remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PowerBombGlowColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return PowerBombGlowColorFile.Write(new PowerBombGlowColorDocument
+        return new PowerBombGlowColorDocument
         {
             Version = PowerBombGlowColorFile.Version,
             PreExplosion = Read(bus, PowerBombGlowSequence.PreExplosion),
             Explosion = Read(bus, PowerBombGlowSequence.Explosion),
-        });
+        };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => PowerBombGlowColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledPowerBombGlowColors Decode(ISnesAddressSpace bus) => PowerBombGlowColorFile.Compile(Document(bus));
 
     /// <summary>Decodes one glow sequence from native three-byte triplets of five-bit levels into the installed colours.</summary>
     private static string[] Read(ISnesAddressSpace bus, PowerBombGlowSequence sequence)

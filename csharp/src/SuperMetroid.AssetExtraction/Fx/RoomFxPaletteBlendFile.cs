@@ -19,6 +19,13 @@ public static partial class RoomFxPaletteBlendFile
         Ensure.NotNull(json);
         RoomFxPaletteBlendDocument document;
         document = JsonAssetDocument.Read<RoomFxPaletteBlendDocument>(json, ArtworkJson.Options, "room-FX blend palette");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static RoomFxBlendInks Compile(RoomFxPaletteBlendDocument document)
+    {
         if (document.Version != RoomFxPaletteBlendDefinitions.Version ||
             document.Blends is null || document.Blends.Count != RoomFxPaletteBlendDocumentRules.Ids.Count())
             throw new InvalidDataException("Room-FX blend palettes require the supported version and all eight selections.");

@@ -18,6 +18,13 @@ public static partial class SamusHyperBeamColorFile
         Ensure.NotNull(json);
         SamusHyperBeamColorDocument document;
         document = JsonAssetDocument.Read<SamusHyperBeamColorDocument>(json, ArtworkJson.Options, "Samus Hyper Beam color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledSamusHyperBeamColors Compile(SamusHyperBeamColorDocument document)
+    {
         if (document.Version != SamusHyperBeamColorFormat.Version)
             throw new InvalidDataException("Samus Hyper Beam colors require the supported version.");
         return FromFrames(document.Frames);

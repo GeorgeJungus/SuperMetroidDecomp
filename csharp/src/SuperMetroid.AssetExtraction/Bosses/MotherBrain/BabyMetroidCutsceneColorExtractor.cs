@@ -15,20 +15,20 @@ public static partial class BabyMetroidCutsceneColorExtractor
     /// <summary>Reads the initial Baby palette and every authored fade row, rejects colors with the native high bit set, and serializes the versioned RGB5 document.</summary>
     /// <param name="bus">Supported-cartridge address space containing the compiled cutscene palette tables.</param>
     /// <returns>UTF-8 JSON bytes for the complete Baby cutscene color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static BabyMetroidCutsceneColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var fade = new PaletteRgb5[BabyMetroidCutsceneColorDefinitions.FadeFrameCount][];
         for (int frame = 0; frame < fade.Length; frame++)
             fade[frame] = Read(MotherBrainSourceDefinitions.BabyMetroid.FadeColors(frame),
                 BabyMetroidCutsceneColorFormat.FadeColorCount);
-        return BabyMetroidCutsceneColorFile.Write(new BabyMetroidCutsceneColorDocument
+        return new BabyMetroidCutsceneColorDocument
         {
             Version = BabyMetroidCutsceneColorFormat.Version,
             Initial = Read(MotherBrainSourceDefinitions.BabyMetroid.InitialColors,
                 BabyMetroidCutsceneColorFormat.InitialColorCount),
             Fade = fade,
-        });
+        };
 
         PaletteRgb5[] Read(int source, int count)
         {
@@ -45,4 +45,10 @@ public static partial class BabyMetroidCutsceneColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => BabyMetroidCutsceneColorFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static BabyMetroidCutsceneColorCatalog Decode(ISnesAddressSpace bus) => BabyMetroidCutsceneColorFile.Compile(Document(bus));
 }

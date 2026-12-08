@@ -17,6 +17,13 @@ public static partial class SporeSpawnColorFile
         Ensure.NotNull(json);
         SporeSpawnColorDocument document;
         document = JsonAssetDocument.Read<SporeSpawnColorDocument>(json, ArtworkJson.Options, "Spore Spawn color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static SporeSpawnColorCatalog Compile(SporeSpawnColorDocument document)
+    {
         if (document.Version != SporeSpawnColorFormat.Version)
             throw new InvalidDataException("Spore Spawn colors require the supported version.");
         return new(

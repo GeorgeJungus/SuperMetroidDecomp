@@ -17,11 +17,18 @@ public static partial class CeresRidleyMode7ColorFile
     /// <exception cref="InvalidDataException">The document schema, row dimensions, or RGB5 colors are invalid.</exception>
     public static CeresRidleyFloorColorCatalog Read(Stream json)
     {
-        FixedGridShape zoomShape = new(CeresRidleyShadeDefinitions.GetawayZoomStepCount,
-            CeresRidleyColorFormat.GetawayZoomColorCount);
         Ensure.NotNull(json);
         CeresRidleyMode7ColorDocument document;
         document = JsonAssetDocument.Read<CeresRidleyMode7ColorDocument>(json, ArtworkJson.Options, "Ceres Ridley Mode-7 color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CeresRidleyFloorColorCatalog Compile(CeresRidleyMode7ColorDocument document)
+    {
+        FixedGridShape zoomShape = new(CeresRidleyShadeDefinitions.GetawayZoomStepCount,
+            CeresRidleyColorFormat.GetawayZoomColorCount);
         if (document.Version != CeresRidleyFloorColorFormat.Version ||
             !zoomShape.HasRows(document.ZoomRows))
             throw new InvalidDataException("Ceres Ridley Mode-7 colors require version one and nine zoom rows.");

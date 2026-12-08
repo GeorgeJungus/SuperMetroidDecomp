@@ -44,6 +44,13 @@ public static partial class ZebetiteColorFile
         {
             throw new InvalidDataException("Invalid Zebetite color JSON.", error);
         }
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static ZebetiteColorCatalog Compile(ZebetiteColorDocument document)
+    {
         if (document.Version != Version ||
             !Shape.HasRows(document.Frames))
             throw new InvalidDataException("Zebetite colors require all eight frames at the supported version.");

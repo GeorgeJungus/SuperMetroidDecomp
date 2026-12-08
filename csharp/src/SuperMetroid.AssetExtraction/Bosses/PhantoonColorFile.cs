@@ -18,6 +18,13 @@ public static partial class PhantoonColorFile
         Ensure.NotNull(json);
         PhantoonColorDocument document;
         document = JsonAssetDocument.Read<PhantoonColorDocument>(json, ArtworkJson.Options, "Phantoon color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static PhantoonColorCatalog Compile(PhantoonColorDocument document)
+    {
         if (document.Version != PhantoonColorFormat.Version)
             throw new InvalidDataException("Phantoon colors require the supported version.");
         if (document.HealthBands is null ||

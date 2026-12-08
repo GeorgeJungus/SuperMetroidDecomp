@@ -18,7 +18,7 @@ public static partial class RoomFxPaletteBlendExtractor
     /// <returns>New UTF-8 JSON bytes containing RGB5 triplets in CGRAM 25..27 write order.</returns>
     /// <remarks>Each selection's three colour words are copied as the cartridge stores them; selectors, CGRAM destinations, and fade timing remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static RoomFxPaletteBlendDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var blends = new Dictionary<string, PaletteRgb5[]>();
@@ -39,10 +39,16 @@ public static partial class RoomFxPaletteBlendExtractor
             }
             blends.Add(RoomFxPaletteBlendDocumentRules.Key(id), colors);
         }
-        return RoomFxPaletteBlendFile.Write(new RoomFxPaletteBlendDocument
+        return new RoomFxPaletteBlendDocument
         {
             Version = RoomFxPaletteBlendDefinitions.Version,
             Blends = blends,
-        });
+        };
     }
+
+    /// <summary>The cartridge's document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => RoomFxPaletteBlendFile.Write(Document(bus));
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static RoomFxBlendInks Decode(ISnesAddressSpace bus) => RoomFxPaletteBlendFile.Compile(Document(bus));
 }

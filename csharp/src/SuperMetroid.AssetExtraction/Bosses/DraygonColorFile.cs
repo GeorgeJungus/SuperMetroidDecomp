@@ -17,6 +17,13 @@ public static partial class DraygonColorFile
         Ensure.NotNull(json);
         DraygonColorDocument document;
         document = JsonAssetDocument.Read<DraygonColorDocument>(json, ArtworkJson.Options, "Draygon color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static DraygonColorCatalog Compile(DraygonColorDocument document)
+    {
         if (document.Version != DraygonColorFormat.Version)
             throw new InvalidDataException("Draygon colors require the supported version.");
         return new(

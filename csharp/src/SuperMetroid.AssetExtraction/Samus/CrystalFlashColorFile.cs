@@ -25,6 +25,13 @@ public static partial class CrystalFlashColorFile
         Ensure.NotNull(json);
         CrystalFlashColorDocument document;
         document = JsonAssetDocument.Read<CrystalFlashColorDocument>(json, ArtworkJson.Options, "Crystal Flash color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledCrystalFlashColors Compile(CrystalFlashColorDocument document)
+    {
         if (document.Version != Version)
             throw new InvalidDataException("Crystal Flash colors require the supported version.");
         return new InstalledCrystalFlashColors(Compile(document.Body, CrystalFlashColorFormat.BodyFrameCount,

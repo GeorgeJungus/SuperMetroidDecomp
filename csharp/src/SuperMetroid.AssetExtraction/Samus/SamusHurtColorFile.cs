@@ -25,6 +25,13 @@ public static partial class SamusHurtColorFile
         Ensure.NotNull(json);
         SamusHurtColorDocument document;
         document = JsonAssetDocument.Read<SamusHurtColorDocument>(json, ArtworkJson.Options, "Samus hurt color");
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledSamusHurtColors Compile(SamusHurtColorDocument document)
+    {
         if (document.Version != Version)
             throw new InvalidDataException("Samus hurt colors require the supported version.");
         return new InstalledSamusHurtColors(Compile(document.Hurt, "hurt"), Compile(document.Intro, "intro"));

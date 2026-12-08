@@ -26,6 +26,14 @@ public static partial class NorfairRidleyColorFile
         NorfairRidleyColorDocument document;
         document = JsonAssetDocument.Read<NorfairRidleyColorDocument>(json, Options, "Norfair Ridley color");
 
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static NorfairRidleyColorCatalog Compile(NorfairRidleyColorDocument document)
+    {
+
         if (document.Version != NorfairRidleyColorFormat.Version ||
             document.Initial is null ||
             document.Initial.Length != NorfairRidleyColorFormat.InitialColorCount ||
