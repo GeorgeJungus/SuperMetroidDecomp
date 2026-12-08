@@ -454,7 +454,9 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>Begins making a layout for a controller, the Advanced page saying what it asks for.</summary>
     private void BeginSetup()
     {
-        _setup = new ControllerSetup(Session.Options);
+        // With no controller to ask there is nothing to lay out, and the page stays as it is.
+        var setup = new ControllerSetup(Session.Options);
+        _setup = setup.IsDone ? null : setup;
         ShowPage(_page, _row);
     }
 
