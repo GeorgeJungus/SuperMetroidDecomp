@@ -209,8 +209,7 @@ public sealed partial class EngineAssetWriter
         List<SuperMetroid.Core.Fx.BlockAnimation> going = [.. (state.Fx?.Effects ?? []).SelectMany(effect => effect.BlockAnimations).Distinct()];
         if (going.Count == 0)
             return;
-        string manifest = Path.Combine(_installation.ContentDirectory, RoomBlockFamily, RoomBlockSheetFiles.BackgroundManifestFileName);
-        if (JsonNode.Parse(File.ReadAllText(manifest))?["cells"]?[sheet]?.AsArray() is not { } cells)
+        if (!_cartridge.RoomBlockSheets.Composition.Backgrounds.TryGetValue(sheet, out ComposedRoomBackground? composed))
             return;
         string blockSheet = RoomBlockSheet.NameOf(RoomTilesets.Get(state.GraphicsSet));
         const int cellSize = RoomGridConversions.BlockPixels;
@@ -220,15 +219,15 @@ public sealed partial class EngineAssetWriter
         {
             string input = $"animation {SuperMetroid.Core.Fx.BlockAnimationFrames.Frame(animation, "idle 0").Animation.Name}";
             var moved = new List<(int X, int Y, string Picture)>();
-            foreach (JsonNode? cell in cells)
+            foreach (RoomBackgroundCell cell in composed.Cells)
             {
-                string[] inputs = [.. cell!["inputs"]!.AsArray().Select(named => named!.GetValue<string>())];
+                string[] inputs = [.. cell.Inputs.Select(named => named.Token)];
                 if (!inputs.Contains(input, StringComparer.Ordinal))
                     continue;
                 if (inputs.Length != 1)
                     throw new InvalidDataException($"A block of the background {sheet} changes with {string.Join(", ", inputs)}, and a backdrop is moved by one animation.");
-                int at = cell["cell"]!.GetValue<int>();
-                moved.Add((at % columns * cellSize, at / columns * cellSize, cell["picture"]!.GetValue<string>()));
+                int at = cell.Cell;
+                moved.Add((at % columns * cellSize, at / columns * cellSize, cell.Picture));
             }
 
             if (moved.Count == 0)

@@ -48,15 +48,18 @@ public static partial class EnemySheetFiles
     /// <summary>The installation directory holding the sheets and their manifest.</summary>
     public const string DirectoryName = "enemy-sheets";
 
+    /// <summary>Composes every enemy sheet from the cartridge's decoded parts, with the variant manifest.</summary>
+    internal static EnemySheetComposition Compose(DecodedCartridge cartridge) => EnemySheetComposer.Compose(EnemySheetInputs.Load(cartridge));
+
     /// <summary>
-    /// Composes every enemy sheet and writes the variant manifest; the sheets are returned for the picture store to write
-    /// (<see cref="PictureStoreFiles"/>, #1635).
+    /// Writes the variant manifest of <paramref name="composition"/>; the sheets are returned for the picture store to
+    /// write (<see cref="PictureStoreFiles"/>, #1635).
     /// </summary>
-    /// <param name="content">Installed stock content holding the tiles, compositions and colours the sheets compose from.</param>
+    /// <param name="composition">The composed sheets and their manifest.</param>
     /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory)
+    internal static InstalledSheetFamily Write(EnemySheetComposition composition, string directory)
     {
-        EnemySheetComposition composition = EnemySheetComposer.Compose(EnemySheetInputs.Load(cartridge));
+        Ensure.NotNull(composition);
         Directory.CreateDirectory(directory);
         File.WriteAllBytes(Path.Combine(directory, ManifestFileName),
             JsonSerializer.SerializeToUtf8Bytes(composition.Manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemySheetManifestDocument>(JsonOptions)));

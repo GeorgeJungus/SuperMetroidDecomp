@@ -21,7 +21,7 @@ internal sealed partial class EngineSheets
     private (InstalledSheetDocument Document, InstalledSheetFrameDocument Frame) SpriteFrame(SpriteSheetId sheet, string frame)
     {
         string name = SheetOf(sheet);
-        InstalledSheetDocument document = _documents.TryGetValue((SpriteFamily, name), out InstalledSheetDocument? found)
+        InstalledSheetDocument document = _composed.TryGetValue((SpriteFamily, name), out InstalledSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {name} in {SpriteFamily}.");
         return document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed)
@@ -31,40 +31,40 @@ internal sealed partial class EngineSheets
 
     /// <summary>Whether a sprite sheet has a frame named <paramref name="frame"/>.</summary>
     internal bool HasSprite(SpriteSheetId sheet, string frame) =>
-        _documents.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document) && document.Frames.ContainsKey(frame);
+        _composed.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document) && document.Frames.ContainsKey(frame);
 
     /// <summary>Whether a sprite sheet's frame named <paramref name="frame"/> shows anything.</summary>
-    internal bool SpriteShows(SpriteSheetId sheet, string frame) => SpriteFrame(sheet, frame).Frame.Picture is not null;
+    internal bool SpriteShows(SpriteSheetId sheet, string frame) => _composed.Shows(SpriteFamily, SheetOf(sheet), SpriteFrame(sheet, frame).Frame);
 
     /// <summary>Whether the installation lists <paramref name="frame"/> among the pictures of a sprite sheet that show nothing.</summary>
     internal bool SpriteIsBlank(SpriteSheetId sheet, string frame) =>
-        _documents.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document) && document.Blank is { } blank && blank.Contains(frame);
+        _composed.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document) && document.Blank is { } blank && blank.Contains(frame);
 
     /// <summary>The names of a sprite sheet's frames, in the sheet's order.</summary>
     internal IReadOnlyList<string> SpriteNames(SpriteSheetId sheet) =>
-        _documents.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document)
+        _composed.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document)
             ? [.. document.Frames.Keys]
             : throw new InvalidDataException($"The installation has no sheet {SheetOf(sheet)} in {SpriteFamily}.");
 
     /// <summary>The names of a sprite sheet's shades that begin with <paramref name="prefix"/>, in the sheet's order.</summary>
     internal IReadOnlyList<string> SpriteShades(SpriteSheetId sheet, string prefix) =>
-        _documents.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document)
+        _composed.TryGetValue((SpriteFamily, SheetOf(sheet)), out InstalledSheetDocument? document)
             ? [.. (document.Shades?.Keys.AsEnumerable() ?? []).Where(shade => shade.StartsWith(prefix, StringComparison.Ordinal))]
             : throw new InvalidDataException($"The installation has no sheet {SheetOf(sheet)} in {SpriteFamily}.");
 
     /// <summary>Whether a sheet of any family has a frame named <paramref name="frame"/> that shows something.</summary>
     internal bool Shows(string family, string sheet, string frame) =>
-        _documents.TryGetValue((family, sheet), out InstalledSheetDocument? document)
-        && document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) && placed.Picture is not null;
+        _composed.TryGetValue((family, sheet), out InstalledSheetDocument? document)
+        && document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) && _composed.Shows(family, sheet, placed);
 
     /// <summary>The pixels of one frame of a sheet of any family, row by row, at the frame's own size and in the sheet's own colours.</summary>
     /// <exception cref="InvalidDataException">The sheet or the frame is not there, or the frame shows nothing.</exception>
     internal (RgbaPixel[] Pixels, int Width, int Height) PictureOf(string family, string sheet, string frame)
     {
-        InstalledSheetDocument document = _documents.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        InstalledSheetDocument document = _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || placed.Picture is null)
+        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             throw new InvalidDataException($"The sheet {sheet} has no frame {frame} that shows anything.");
         RgbaPixel[] pixels = FramePixels(family, sheet, frame, placed.Size.X, placed.Size.Y)
             ?? throw new InvalidDataException($"The frame {frame} of the sheet {sheet} shows nothing.");
@@ -87,9 +87,9 @@ internal sealed partial class EngineSheets
     {
         (InstalledSheetDocument document, InstalledSheetFrameDocument placed) = SpriteFrame(sheet, frame);
         string name = SheetOf(sheet);
-        if (placed.Picture is null)
+        if (!_composed.Shows(SpriteFamily, name, placed))
             throw new InvalidDataException($"The frame {frame} of the sheet {name} shows nothing.");
-        SpriteImagePixels image = ImageOf(SpriteFamily, name, document);
+        SpriteImagePixels image = ImageOf(SpriteFamily, name);
         Dictionary<(int Colour, int Region), RgbaPixel>? shown = shades.Length == 0 ? null : ShadesOf(name, document, shades);
         int width = placed.Size.X, height = placed.Size.Y;
         var pixels = new RgbaPixel[width * height];
@@ -120,7 +120,7 @@ internal sealed partial class EngineSheets
     internal EngineSheetPictures CutSprites(EngineAssetTree tree, SpriteSheetId sheet, string folder, IEnumerable<string> frames, params string[] shades)
     {
         string name = SheetOf(sheet);
-        if (!_documents.ContainsKey((SpriteFamily, name)))
+        if (!_composed.ContainsKey((SpriteFamily, name)))
             throw new InvalidDataException($"The installation has no sheet {name} in {SpriteFamily}.");
         return CutFrames(
             tree, SpriteFamily, folder, [.. frames.Distinct(StringComparer.Ordinal).Select(frame => (frame, name))], shades.Length == 0 ? null : shades,

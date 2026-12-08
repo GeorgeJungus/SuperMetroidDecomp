@@ -116,7 +116,7 @@ internal static partial class PictureStoreWriter
                 throw new InvalidDataException($"Sheet {sheetName}: {error.Message}", error);
             }
             string frames = string.Join(", ", rectangle.Order(StringComparer.Ordinal));
-            if (whole.IsClear)
+            if (!installed.Shows(rectangle.Key))
             {
                 // A rectangle of clear black pixels shows nothing: the import keys no clear pixel, so it has no maps either.
                 if (!image.IsClear(rectangle.Key))

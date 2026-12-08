@@ -46,9 +46,9 @@ internal sealed partial class EngineSheets
         InstalledSheetDocument document = Document(family, sheet);
         if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed))
             throw new InvalidDataException($"The sheet {sheet} has no frame {frame}.");
-        if (placed.Picture is null)
+        if (!_composed.Shows(family, sheet, placed))
             return null;
-        SpriteImagePixels image = ImageOf(family, sheet, document);
+        SpriteImagePixels image = ImageOf(family, sheet);
         int across = -placed.Origin.X - cut.OffsetX, down = -placed.Origin.Y - cut.OffsetY;
         if (across < 0 || down < 0 || across + placed.Size.X > cut.Width || down + placed.Size.Y > cut.Height)
             throw new InvalidDataException($"The frame {frame} of the sheet {sheet} lies off the canvas its sheet was cut onto.");
@@ -69,7 +69,7 @@ internal sealed partial class EngineSheets
 
     /// <summary>One sheet's document.</summary>
     private InstalledSheetDocument Document(string family, string sheet) =>
-        _documents.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
 }

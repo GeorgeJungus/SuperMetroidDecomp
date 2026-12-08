@@ -72,7 +72,7 @@ internal sealed partial class EngineSheets
         var shown = new SortedDictionary<int, int>();
         foreach ((string frame, InstalledSheetFrameDocument placed) in Document(family, shownAs).Frames)
         {
-            if (placed.Picture is null)
+            if (!_composed.Shows(family, shownAs, placed))
                 continue;
             RgbaPixel[] theirs = FramePixels(family, shownAs, frame, placed.Size.X, placed.Size.Y)
                 ?? throw new InvalidDataException($"The frame {frame} of the sheet {shownAs} shows nothing.");
@@ -247,12 +247,12 @@ internal sealed partial class EngineSheets
     internal int[]? FrameRegions(string family, string sheet, string frame, int width, int height)
     {
         InstalledSheetDocument document = Document(family, sheet);
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || placed.Picture is null)
+        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             return null;
         if (placed.Size.X != width || placed.Size.Y != height)
             throw new InvalidDataException($"The frame {frame} of the sheet {sheet} is {placed.Size.X} by {placed.Size.Y}, not {width} by {height}.");
         var regions = new int[width * height];
-        if (ImageOf(family, sheet, document).RecolourRegions is { } held)
+        if (ImageOf(family, sheet).RecolourRegions is { } held)
         {
             for (int y = 0; y < height; y++)
                 held.AsSpan((placed.Corner.Y + y) * document.Size.X + placed.Corner.X, width).CopyTo(regions.AsSpan(y * width, width));
@@ -266,7 +266,7 @@ internal sealed partial class EngineSheets
     internal int[] FrameRegions(string family, string sheet, string frame)
     {
         InstalledSheetDocument document = Document(family, sheet);
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || placed.Picture is null)
+        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             throw new InvalidDataException($"The sheet {sheet} has no picture for the frame {frame}.");
         return FrameRegions(family, sheet, frame, placed.Size.X, placed.Size.Y)!;
     }
@@ -278,7 +278,7 @@ internal sealed partial class EngineSheets
     /// <summary>The regions each colour of a sheet is drawn in (<see cref="RegionsDrawn"/>), found.</summary>
     private Dictionary<int, SortedSet<int>> FindRegionsDrawn(string family, string sheet, InstalledSheetDocument document)
     {
-        SpriteImagePixels image = ImageOf(family, sheet, document);
+        SpriteImagePixels image = ImageOf(family, sheet);
         var drawn = new Dictionary<int, SortedSet<int>>();
         for (int pixel = 0; pixel < image.Pixels.Length; pixel++)
         {
@@ -294,7 +294,6 @@ internal sealed partial class EngineSheets
         return drawn;
     }
 
-    /// <summary>A sheet's whole image, put together once.</summary>
-    private SpriteImagePixels ImageOf(string family, string sheet, InstalledSheetDocument document) =>
-        _images.GetOrAdd((family, sheet), key => new Lazy<SpriteImagePixels>(() => _store.Assemble(key.Sheet, document))).Value;
+    /// <summary>A sheet's whole image.</summary>
+    private SpriteImagePixels ImageOf(string family, string sheet) => _composed.Image(family, sheet);
 }

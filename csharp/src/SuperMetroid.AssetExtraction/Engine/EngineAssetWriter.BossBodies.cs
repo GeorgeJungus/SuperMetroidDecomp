@@ -45,12 +45,9 @@ public sealed partial class EngineAssetWriter
     private BossBody CutBossBody(string boss, string folder)
     {
         const string family = GameInstallationLayout.BossBodySheetDirectoryName;
-        string list = Path.Combine(_installation.ContentDirectory, family, BossBodySheetFiles.ManifestFileName);
-        JsonObject listed = JsonNode.Parse(File.ReadAllText(list))?["sheets"]?[boss]?["frames"]?.AsObject()
-            ?? throw new InvalidDataException($"The list of the bosses' bodies {list} has no body of {boss}.");
         var frames = new Dictionary<string, (string Picture, int X, int Y)>(StringComparer.Ordinal);
-        foreach ((string frame, JsonNode? placed) in listed)
-            frames[frame] = (placed!["picture"]!.GetValue<string>(), placed["anchor"]!["x"]!.GetValue<int>(), placed["anchor"]!["y"]!.GetValue<int>());
+        foreach ((string frame, string picture, int x, int y) in _sheets.BossBodyFrames(boss))
+            frames[frame] = (picture, x, y);
         EngineSheetPictures pictures = _sheets.Cut(_tree, family, folder, _sheets.SheetNamed(family, BossBodySheetPrefix + boss));
         return new BossBody(boss, pictures, frames);
     }

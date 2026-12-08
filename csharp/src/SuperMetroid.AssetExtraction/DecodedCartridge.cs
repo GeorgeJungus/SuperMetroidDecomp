@@ -63,6 +63,14 @@ internal sealed partial class DecodedCartridge
 
     private readonly Lazy<Rooms.RoomBlockInventory> _roomBlockInventory;
 
+    private readonly Lazy<Artwork.NamedInstalledSheet[]> _spriteSheets;
+
+    private readonly Lazy<Installation.RoomBlockSheetFiles.ComposedFamily> _roomBlockSheets;
+
+    private readonly Lazy<Installation.BossBodySheetFiles.ComposedFamily> _bossBodySheets;
+
+    private readonly Lazy<Enemies.EnemySheetComposition> _enemySheets;
+
     /// <summary>Decodes the parts of <paramref name="cartridge"/>, each as it is first asked for.</summary>
     internal DecodedCartridge(CartridgeImportAddressSpace cartridge)
     {
@@ -89,6 +97,10 @@ internal sealed partial class DecodedCartridge
         _xrayRevealDocument = new(() => Samus.XrayRevealVisualFiles.Document(Cartridge));
         _xrayReveals = new(() => Samus.XrayRevealVisualFiles.Decode(XrayRevealDocument));
         _roomBlockInventory = new(() => Rooms.RoomBlockInventory.Decode(this));
+        _spriteSheets = new(() => Installation.SpriteSheetFiles.Compose(this));
+        _roomBlockSheets = new(() => Installation.RoomBlockSheetFiles.Compose(this));
+        _bossBodySheets = new(() => Installation.BossBodySheetFiles.Compose(this));
+        _enemySheets = new(() => Installation.EnemySheetFiles.Compose(this));
     }
 
     /// <summary>The cartridge the parts are decoded from; it is read, never written.</summary>
@@ -162,4 +174,16 @@ internal sealed partial class DecodedCartridge
 
     /// <summary>Every block each tileset's rooms show, which the block sheets are composed for.</summary>
     internal Rooms.RoomBlockInventory RoomBlockInventory => _roomBlockInventory.Value;
+
+    /// <summary>The sprite sheets, as the installation holds them.</summary>
+    internal Artwork.NamedInstalledSheet[] SpriteSheets => _spriteSheets.Value;
+
+    /// <summary>The room block sheets and background images, with what each pictures.</summary>
+    internal Installation.RoomBlockSheetFiles.ComposedFamily RoomBlockSheets => _roomBlockSheets.Value;
+
+    /// <summary>The bosses' body sheets, with the manifest of their frames.</summary>
+    internal Installation.BossBodySheetFiles.ComposedFamily BossBodySheets => _bossBodySheets.Value;
+
+    /// <summary>The enemy sheets, with the manifest of which rooms draw which.</summary>
+    internal Enemies.EnemySheetComposition EnemySheets => _enemySheets.Value;
 }

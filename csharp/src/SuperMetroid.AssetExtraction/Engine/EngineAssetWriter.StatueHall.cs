@@ -88,9 +88,9 @@ public sealed partial class EngineAssetWriter
 
         // The background picture, and the blocks of it that change with a guardian's eyes.
         (RgbaPixel[] plain, int imageWidth, int imageHeight) = _sheets.FrameShown(RoomBlockFamily, imageSheet, RoomBackgroundImage.FrameName);
-        string manifest = Path.Combine(_installation.ContentDirectory, RoomBlockFamily, RoomBlockSheetFiles.BackgroundManifestFileName);
-        JsonArray cells = JsonNode.Parse(File.ReadAllText(manifest))?["cells"]?[imageSheet]?.AsArray()
-            ?? throw new InvalidDataException($"The installation lists no changing blocks for the background {imageSheet}.");
+        IReadOnlyList<RoomBackgroundCell> cells = _cartridge.RoomBlockSheets.Composition.Backgrounds.TryGetValue(imageSheet, out ComposedRoomBackground? composed)
+            ? composed.Cells
+            : throw new InvalidDataException($"The installation lists no changing blocks for the background {imageSheet}.");
         const int cellSize = RoomGridConversions.BlockPixels;
         int columns = imageWidth / cellSize;
 
@@ -150,12 +150,12 @@ public sealed partial class EngineAssetWriter
                 // A figure that is part of the background picture: the blocks at its eyes change, and its colours.
                 string animation = $"animation {definition.Animation.Name}";
                 var eyes = new List<(int X, int Y, string Picture)>();
-                foreach (JsonNode? cell in cells)
+                foreach (RoomBackgroundCell cell in cells)
                 {
-                    if (cell!["inputs"]!.AsArray().Any(input => input!.GetValue<string>() == animation))
+                    if (cell.Inputs.Any(input => input.Token == animation))
                     {
-                        int at = cell["cell"]!.GetValue<int>();
-                        eyes.Add((at % columns * cellSize, at / columns * cellSize, cell["picture"]!.GetValue<string>()));
+                        int at = cell.Cell;
+                        eyes.Add((at % columns * cellSize, at / columns * cellSize, cell.Picture));
                     }
                 }
 

@@ -36,7 +36,7 @@ public sealed partial class EngineAssetWriter
     private EngineAssetWriter(GameInstallation installation, DecodedCartridge cartridge, EngineAssetTree tree, Task audio)
     {
         _tree = tree;
-        _sheets = new EngineSheets(installation.ContentDirectory);
+        _sheets = new EngineSheets(cartridge);
         _installation = installation;
         _cartridge = cartridge;
         _audio = audio;

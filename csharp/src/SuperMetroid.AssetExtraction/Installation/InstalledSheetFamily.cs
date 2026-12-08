@@ -12,12 +12,11 @@ namespace SuperMetroid.AssetExtraction.Installation;
 internal sealed partial record InstalledSheetFamily(string Directory, IReadOnlyList<NamedInstalledSheet> Sheets)
 {
     /// <summary>
-    /// The family of <paramref name="sheets"/>, each converted as the installation holds it (#1633); the sheets convert in
-    /// parallel, each into its own place, so the family's order stays the sheets' own.
+    /// <paramref name="sheets"/>, each converted as the installation holds it (#1633); the sheets convert in parallel, each
+    /// into its own place, so the order stays the sheets' own.
     /// </summary>
-    /// <param name="directory">The family's directory.</param>
     /// <param name="sheets">The composed sheets, each under its installed name.</param>
-    internal static InstalledSheetFamily Install(string directory, IReadOnlyList<NamedComposedSheet> sheets)
+    internal static NamedInstalledSheet[] Convert(IReadOnlyList<NamedComposedSheet> sheets)
     {
         Ensure.NotNull(sheets);
         var installed = new NamedInstalledSheet[sheets.Count];
@@ -27,7 +26,7 @@ internal sealed partial record InstalledSheetFamily(string Directory, IReadOnlyL
             installed[index] = new NamedInstalledSheet(sheets[index].Name,
                 InstalledSheetConversion.Install(sheet.Manifest, sheet.Size, sheet.Pixels, sheet.Inks) with { ShownWhole = sheet.ShownWhole });
         });
-        return new InstalledSheetFamily(directory, installed);
+        return installed;
     }
 
     /// <summary>The family's directory name, which orders it among the families the store writes.</summary>

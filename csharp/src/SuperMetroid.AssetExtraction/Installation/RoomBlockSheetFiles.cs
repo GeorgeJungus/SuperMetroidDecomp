@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Collections.Immutable;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -64,18 +65,45 @@ public static partial class RoomBlockSheetFiles
     private const int FloorManifestVersion = 4;
 
     /// <summary>
-    /// Composes every tileset's block sheet and background image and writes the manifests of what they picture; the sheets
-    /// are returned for the picture store to write (<see cref="PictureStoreFiles"/>, #1635).
+    /// Every tileset's block sheet and background image composed, with the sheets as the installation holds them: what
+    /// the classic installation writes and the Godot game's pictures are cut from.
     /// </summary>
-    /// <param name="content">Installed stock content holding the characters, definitions, palettes, tilemaps and uploads the sheets compose from.</param>
-    /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory)
+    /// <param name="Composition">The sheets as composed, with what each pictures.</param>
+    /// <param name="Sheets">The sheets as the installation holds them.</param>
+    internal sealed partial record ComposedFamily(RoomSheetComposition Composition, IReadOnlyList<NamedInstalledSheet> Sheets);
+
+    /// <summary>Composes every tileset's block sheet and background image from the cartridge's decoded parts.</summary>
+    internal static ComposedFamily Compose(DecodedCartridge cartridge)
     {
         RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge), cartridge.RoomBlockInventory);
+        return new ComposedFamily(composition, InstalledSheetFamily.Convert([
+            .. composition.BlockSheets.Select(entry => new NamedComposedSheet(RoomBlockSheet.NameOf(entry.Key), entry.Value)),
+            .. composition.Backgrounds.Select(entry => new NamedComposedSheet(entry.Key, entry.Value.Sheet)),
+            .. WrittenSheets(composition).Select(written => new NamedComposedSheet(WrittenPictureSheet.NameOf(written.Layer, written.Tileset), written.Sheet)),
+            .. composition.Hud.Select(entry => new NamedComposedSheet(HudPictureSheet.NameOf(entry.Key), entry.Value)),
+            .. composition.MessageBoxes.Select(entry => new NamedComposedSheet(MessageBoxSheet.NameOf(entry.Key), entry.Value)),
+            .. composition.Floors.Select(entry => new NamedComposedSheet(RoomFloorSheet.NameOf(entry.Key), entry.Value)),
+        ]));
+    }
+
+    /// <summary>The sheets of pictures written over a room's blocks: each tileset's, then each room effect's.</summary>
+    private static ComposedWrittenPictureSheet[] WrittenSheets(RoomSheetComposition composition) =>
+        [.. composition.Written.Values, .. composition.RoomEffects.Values];
+
+    /// <summary>
+    /// Writes the manifests of what <paramref name="family"/>'s sheets picture; the sheets are returned for the picture store
+    /// to write (<see cref="PictureStoreFiles"/>, #1635).
+    /// </summary>
+    /// <param name="family">The composed sheets.</param>
+    /// <param name="directory">The family's directory, created if absent.</param>
+    internal static InstalledSheetFamily Write(ComposedFamily family, string directory)
+    {
+        Ensure.NotNull(family);
+        RoomSheetComposition composition = family.Composition;
         Directory.CreateDirectory(directory);
         foreach ((TilesetDefinition tileset, RoomBlockAppearances appearances) in composition.BlockAppearances)
             RoomBlockAppearanceFiles.Write(directory, tileset, appearances);
-        ComposedWrittenPictureSheet[] writtenSheets = [.. composition.Written.Values, .. composition.RoomEffects.Values];
+        ComposedWrittenPictureSheet[] writtenSheets = WrittenSheets(composition);
         File.WriteAllBytes(Path.Combine(directory, FloorManifestFileName), JsonSerializer.SerializeToUtf8Bytes(new FloorManifest(FloorManifestVersion, [.. composition.Floors.Keys.Select(RoomBlockSheet.NameOf).Order(StringComparer.Ordinal)]), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.FloorManifest>(JsonOptions)));
         var sheets = new WrittenManifest(WrittenManifestVersion, [.. writtenSheets.Select(written => new WrittenSheetDocument(written.Layer,
             RoomBlockSheet.NameOf(written.Tileset), [.. written.Inputs.OrderBy(entry => entry.Key, StringComparer.Ordinal)
@@ -86,14 +114,7 @@ public static partial class RoomBlockSheetFiles
             composition.Backgrounds.ToDictionary(entry => entry.Key, entry => entry.Value.Cells.Select(cell => new CellDocument(cell.Cell, cell.Picture,
                 [.. cell.Inputs.Select(input => input.Token)])).ToArray(), StringComparer.Ordinal));
         File.WriteAllBytes(Path.Combine(directory, BackgroundManifestFileName), JsonSerializer.SerializeToUtf8Bytes(manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.BackgroundManifest>(JsonOptions)));
-        return InstalledSheetFamily.Install(directory, [
-            .. composition.BlockSheets.Select(entry => new NamedComposedSheet(RoomBlockSheet.NameOf(entry.Key), entry.Value)),
-            .. composition.Backgrounds.Select(entry => new NamedComposedSheet(entry.Key, entry.Value.Sheet)),
-            .. writtenSheets.Select(written => new NamedComposedSheet(WrittenPictureSheet.NameOf(written.Layer, written.Tileset), written.Sheet)),
-            .. composition.Hud.Select(entry => new NamedComposedSheet(HudPictureSheet.NameOf(entry.Key), entry.Value)),
-            .. composition.MessageBoxes.Select(entry => new NamedComposedSheet(MessageBoxSheet.NameOf(entry.Key), entry.Value)),
-            .. composition.Floors.Select(entry => new NamedComposedSheet(RoomFloorSheet.NameOf(entry.Key), entry.Value)),
-        ]);
+        return new InstalledSheetFamily(directory, family.Sheets);
     }
 
     /// <summary>

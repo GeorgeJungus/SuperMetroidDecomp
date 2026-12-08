@@ -35,35 +35,45 @@ public static partial class BossBodySheetFiles
     /// </summary>
     private const int ManifestVersion = 14;
 
-    /// <summary>
-    /// Composes every boss's body sheet and writes their manifest; the sheets are returned for the picture store to write
-    /// (<see cref="PictureStoreFiles"/>, #1635).
-    /// </summary>
-    /// <param name="content">Installed stock content holding the frames, characters and palettes the sheets compose from.</param>
-    /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory) =>
-        Write(BossBodySheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge)), directory);
+    /// <summary>The bosses' body sheets composed, with the manifest of their frames and the maps their pictures dissolve by.</summary>
+    /// <param name="Manifest">Each boss's frames: the picture of its sheet each is and where it lies.</param>
+    /// <param name="Dissolves">Each dissolving picture's dissolve map, by name.</param>
+    /// <param name="Sheets">The sheets as the installation holds them.</param>
+    internal sealed partial record ComposedFamily(Manifest Manifest, IReadOnlyList<KeyValuePair<string, PictureDissolve>> Dissolves,
+        IReadOnlyList<NamedInstalledSheet> Sheets);
 
-    /// <summary>
-    /// Writes the manifest of composed <paramref name="sheets"/> and gives the sheets as the installation holds them, which
-    /// <see cref="Load"/> reads once the picture store has written them (#1635).
-    /// </summary>
+    /// <summary>Composes every boss's body sheet from the cartridge's decoded parts.</summary>
+    internal static ComposedFamily Compose(DecodedCartridge cartridge) =>
+        Compose(BossBodySheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge)));
+
+    /// <summary>The manifest and dissolve maps of composed <paramref name="sheets"/>, with the sheets as the installation holds them.</summary>
     /// <param name="sheets">Every boss's composed body sheet.</param>
-    /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Write(IReadOnlyList<ComposedBossBodySheet> sheets, string directory)
+    internal static ComposedFamily Compose(IReadOnlyList<ComposedBossBodySheet> sheets)
     {
         Ensure.NotNull(sheets);
-        Directory.CreateDirectory(directory);
         var dissolves = new List<KeyValuePair<string, PictureDissolve>>();
         var manifest = new Manifest(ManifestVersion, sheets.ToDictionary(sheet => BossBodyOwnerKeys.Installed.Of(sheet.Owner), sheet => new SheetDocument(
             sheet.Frames.ToDictionary(frame => frame.Key, frame => Document(sheet.Owner, frame.Key, frame.Value, dissolves), StringComparer.Ordinal)),
             StringComparer.Ordinal));
-        File.WriteAllBytes(Path.Combine(directory, ManifestFileName), JsonSerializer.SerializeToUtf8Bytes(manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.BossBodySheetFiles.Manifest>(JsonOptions)));
+        return new ComposedFamily(manifest, dissolves,
+            InstalledSheetFamily.Convert([.. sheets.Select(sheet => new NamedComposedSheet(BossBodySheetComposer.SheetNameOf(sheet.Owner), sheet.Sheet))]));
+    }
+
+    /// <summary>
+    /// Writes the manifest and dissolve maps of <paramref name="family"/> and gives its sheets as the installation holds
+    /// them, which <see cref="Load"/> reads once the picture store has written them (#1635).
+    /// </summary>
+    /// <param name="family">The composed sheets.</param>
+    /// <param name="directory">The family's directory, created if absent.</param>
+    internal static InstalledSheetFamily Write(ComposedFamily family, string directory)
+    {
+        Ensure.NotNull(family);
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, ManifestFileName), JsonSerializer.SerializeToUtf8Bytes(family.Manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.BossBodySheetFiles.Manifest>(JsonOptions)));
         string content = ContentOf(directory);
         Directory.CreateDirectory(Path.Combine(content, GameInstallationLayout.DissolveMapDirectoryName));
-        File.WriteAllBytes(BossBodyDissolveMapFile.PathIn(content), BossBodyDissolveMapFile.Encode(dissolves));
-        return InstalledSheetFamily.Install(directory,
-            [.. sheets.Select(sheet => new NamedComposedSheet(BossBodySheetComposer.SheetNameOf(sheet.Owner), sheet.Sheet))]);
+        File.WriteAllBytes(BossBodyDissolveMapFile.PathIn(content), BossBodyDissolveMapFile.Encode(family.Dissolves));
+        return new InstalledSheetFamily(directory, family.Sheets);
     }
 
     /// <summary>Loads every boss's body sheet from the installed files, its pictures from the picture store.</summary>

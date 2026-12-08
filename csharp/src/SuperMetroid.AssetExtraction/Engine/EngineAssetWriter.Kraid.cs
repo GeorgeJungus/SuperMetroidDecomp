@@ -195,7 +195,7 @@ public sealed partial class EngineAssetWriter
 
         // Its body and head, from the sheet of its body.
         const string bodyFolder = "body";
-        IReadOnlyDictionary<string, EngineBodyFrame> body = _sheets.CutBossBody(_tree, _installation.ContentDirectory, $"{kraid.Folder}/{bodyFolder}", "Kraid");
+        IReadOnlyDictionary<string, EngineBodyFrame> body = _sheets.CutBossBody(_tree, $"{kraid.Folder}/{bodyFolder}", "Kraid");
         JsonObject Offset(EngineBodyFrame frame) => new() { ["x"] = frame.OffsetX - kraid.Pictures.OffsetX, ["y"] = frame.OffsetY - kraid.Pictures.OffsetY };
 
         EngineBodyFrame trunk = body[KraidBodyFrameNames.Body];

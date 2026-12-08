@@ -30,7 +30,7 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The installation has no such sheet, or the sheet lacks one of the shades.</exception>
     internal EngineSheetPictures CutShades(EngineAssetTree tree, string family, string folder, string sheet, params string[] shades)
     {
-        InstalledSheetDocument document = _documents.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        InstalledSheetDocument document = _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
         return CutFrames(tree, family, folder, [.. document.Frames.Keys.Select(name => (name, sheet))], shades);

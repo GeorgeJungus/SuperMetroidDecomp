@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
-using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Assets;
 
@@ -16,28 +16,24 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// </summary>
 internal sealed partial class EngineSheets
 {
-    private readonly InstalledPictureStore _store;
-    private readonly Dictionary<(string Family, string Sheet), InstalledSheetDocument> _documents = [];
+    private readonly DecodedCartridge _cartridge;
+    private readonly EngineSheetSource _composed;
     /// <summary>The pictures of each set of sheets cut together under a folder (<see cref="Cut"/>), cut once by whichever thread first asks.</summary>
     private readonly ConcurrentDictionary<(string Family, string Sheets, string Folder), Lazy<EngineSheetPictures>> _cut = new();
 
-    /// <summary>The sheets of the installation whose content is in <paramref name="content"/>.</summary>
-    internal EngineSheets(string content)
+    /// <summary>The sheets composed from <paramref name="cartridge"/>'s decoded parts.</summary>
+    internal EngineSheets(DecodedCartridge cartridge)
     {
-        _store = InstalledPictureStore.Open(Path.Combine(content, PictureStoreFiles.DirectoryName));
-        foreach (InstalledSheetManifest manifest in InstalledSheetManifests.Read(content))
-            _documents[(manifest.Family, manifest.Sheet)] = manifest.Document;
-        string looks = Path.Combine(content, GameInstallationLayout.EnemySheetDirectoryName, EnemySheetFiles.ManifestFileName);
-        _enemyLooks = JsonNode.Parse(File.ReadAllText(looks))?.AsObject()
-            ?? throw new InvalidDataException($"The list of the enemies' sheets {looks} is empty.");
+        _cartridge = cartridge;
+        _composed = new EngineSheetSource(cartridge);
     }
 
     /// <summary>
-    /// The installed list of which sheet each room's enemies, and the things they spawn, are drawn from. The old game
-    /// draws some of them differently from room to room: an enemy is given a set of its pictures for each look it has
+    /// The list of which sheet each room's enemies, and the things they spawn, are drawn from. The old game draws some
+    /// of them differently from room to room: an enemy is given a set of its pictures for each look it has
     /// (<see cref="EnemyLooks"/>); what they spawn is drawn in one look of each.
     /// </summary>
-    private readonly JsonObject _enemyLooks;
+    private EnemySheetManifestDocument EnemyListing => _cartridge.EnemySheets.Manifest;
 
     /// <summary>The name of the sheets' family that holds the enemies and what they spawn.</summary>
     private const string EnemyFamily = GameInstallationLayout.EnemySheetDirectoryName;
@@ -65,9 +61,9 @@ internal sealed partial class EngineSheets
     internal IReadOnlyList<EngineEnemyLook> EnemyLooks(string enemy)
     {
         var drawnBy = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach ((string population, JsonNode? listed) in _enemyLooks["populations"]!.AsObject())
+        foreach ((string population, PopulationArtworkDocument listed) in EnemyListing.Populations)
         {
-            if (listed!["enemies"]![enemy]?.GetValue<string>() is not { } look)
+            if (!listed.Enemies.TryGetValue(enemy, out string? look))
                 continue;
             if (!drawnBy.TryGetValue(look, out List<string>? populations))
                 drawnBy[look] = populations = [];
@@ -79,7 +75,7 @@ internal sealed partial class EngineSheets
         return [.. drawnBy
             .OrderByDescending(look => look.Value.Count)
             .ThenBy(look => look.Key, StringComparer.Ordinal)
-            .Select(look => new EngineEnemyLook(FileName(look.Value[0]), _enemyLooks["variants"]![look.Key]!["sheet"]!.GetValue<string>(), look.Value))];
+            .Select(look => new EngineEnemyLook(FileName(look.Value[0]), EnemyListing.Variants[look.Key].Sheet, look.Value))];
     }
 
     /// <summary>The sheet the rooms whose enemy populations are <paramref name="populations"/> all draw an enemy from.</summary>
@@ -97,32 +93,31 @@ internal sealed partial class EngineSheets
     }
 
     /// <summary>The look of what <paramref name="spawner"/> spawns that the most rooms show.</summary>
-    private JsonObject SpawnedLook(string spawner)
+    private SpawnedObjectSheetDocument SpawnedLook(string spawner)
     {
-        string look = MostCommon(_enemyLooks["populations"]!.AsObject()
-            .Select(population => population.Value!["spawned"]![spawner]?.GetValue<string>())
+        string look = MostCommon(EnemyListing.Populations.Values
+            .Select(population => population.Spawned.GetValueOrDefault(spawner))
             .OfType<string>())
             ?? throw new InvalidDataException($"The installation lists no room that draws what {spawner} spawns.");
-        return _enemyLooks["spawnedVariants"]![look]!.AsObject();
+        return EnemyListing.SpawnedVariants[look];
     }
 
     /// <summary>
     /// The look of the shared things that the most rooms holding <paramref name="spawner"/> show. What every room
     /// shares is not drawn alike in every room, and some of it is drawn only where the enemy that leaves it is.
     /// </summary>
-    private JsonObject SharedLookBeside(string spawner)
+    private SpawnedObjectSheetDocument SharedLookBeside(string spawner)
     {
-        string look = MostCommon(_enemyLooks["populations"]!.AsObject()
-            .Where(population => population.Value!["spawned"]![spawner] is not null)
-            .Select(population => population.Value!["spawned"]![SharedSpawner]?.GetValue<string>())
+        string look = MostCommon(EnemyListing.Populations.Values
+            .Where(population => population.Spawned.ContainsKey(spawner))
+            .Select(population => population.Spawned.GetValueOrDefault(SharedSpawner))
             .OfType<string>())
             ?? throw new InvalidDataException($"The installation lists no room that draws what {spawner} spawns.");
-        return _enemyLooks["spawnedVariants"]![look]!.AsObject();
+        return EnemyListing.SpawnedVariants[look];
     }
 
     /// <summary>The look of the shared things in a room that holds no enemies, which has some pictures no other look has.</summary>
-    private JsonObject StandardLook() =>
-        _enemyLooks["spawnedVariants"]![_enemyLooks["standard"]!["spawned"]![SharedSpawner]!.GetValue<string>()]!.AsObject();
+    private SpawnedObjectSheetDocument StandardLook() => EnemyListing.SpawnedVariants[EnemyListing.Standard.Spawned[SharedSpawner]];
 
     /// <summary>The name the installation gives the things every room's enemies share: explosions, drops, dust.</summary>
     internal const string SharedSpawner = "Shared";
@@ -131,17 +126,17 @@ internal sealed partial class EngineSheets
     /// Where a look keeps the picture named <paramref name="frame"/>: its sheet, or an empty name for a picture that
     /// shows nothing; null when the look has no such picture.
     /// </summary>
-    private string? SheetOfSpawned(JsonObject look, string frame)
+    private string? SheetOfSpawned(SpawnedObjectSheetDocument look, string frame)
     {
-        if (look["sheet"]?.GetValue<string>() is { } own && _documents[(EnemyFamily, own)].Frames.ContainsKey(frame))
+        if (look.Sheet is { } own && _composed[(EnemyFamily, own)].Frames.ContainsKey(frame))
             return own;
-        foreach ((string sheet, JsonNode? held) in look["commonPictures"]!.AsObject())
+        foreach ((string sheet, List<string> held) in look.CommonPictures)
         {
-            if (held!.AsArray().Any(name => name!.GetValue<string>() == frame))
+            if (held.Contains(frame, StringComparer.Ordinal))
                 return sheet;
         }
 
-        return look["empty"]?.AsArray().Any(name => name!.GetValue<string>() == frame) == true ? "" : null;
+        return look.Empty.Contains(frame, StringComparer.Ordinal) ? "" : null;
     }
 
     /// <summary>
@@ -160,8 +155,8 @@ internal sealed partial class EngineSheets
         if ((SheetOfSpawned(SpawnedLook(spawner), frame) ?? SheetOfSpawned(SharedLookBeside(spawner), frame)
             ?? SheetOfSpawned(SpawnedLook(SharedSpawner), frame) ?? SheetOfSpawned(StandardLook(), frame)) is { } found)
             return found;
-        IEnumerable<string> sharedLooks = _enemyLooks["populations"]!.AsObject()
-            .Select(population => population.Value!["spawned"]![SharedSpawner]?.GetValue<string>())
+        IEnumerable<string> sharedLooks = EnemyListing.Populations.Values
+            .Select(population => population.Spawned.GetValueOrDefault(SharedSpawner))
             .OfType<string>()
             .GroupBy(look => look, StringComparer.Ordinal)
             .OrderByDescending(group => group.Count())
@@ -169,7 +164,7 @@ internal sealed partial class EngineSheets
             .Select(group => group.Key);
         foreach (string look in sharedLooks)
         {
-            if (SheetOfSpawned(_enemyLooks["spawnedVariants"]![look]!.AsObject(), frame) is { } sheet)
+            if (SheetOfSpawned(EnemyListing.SpawnedVariants[look], frame) is { } sheet)
                 return sheet;
         }
 
@@ -200,7 +195,7 @@ internal sealed partial class EngineSheets
         string sheet = SheetHolding(spawner, frame);
         if (sheet.Length == 0)
             throw new InvalidDataException($"The picture {frame} of what {spawner} spawns shows nothing.");
-        InstalledSheetFrameDocument placed = _documents[(EnemyFamily, sheet)].Frames[frame];
+        InstalledSheetFrameDocument placed = _composed[(EnemyFamily, sheet)].Frames[frame];
         RgbaPixel[] pixels = FramePixels(EnemyFamily, sheet, frame, placed.Size.X, placed.Size.Y)
             ?? throw new InvalidDataException($"The picture {frame} of what {spawner} spawns shows nothing.");
         return (pixels, placed.Size.X, placed.Size.Y);
@@ -212,7 +207,7 @@ internal sealed partial class EngineSheets
         Func<string, string>? fileName = null, bool regionMaps = false)
     {
         InstalledSheetFrameDocument FrameOf((string Name, string Sheet) frame) =>
-            _documents[(family, frame.Sheet)].Frames.TryGetValue(frame.Name, out InstalledSheetFrameDocument? found)
+            _composed[(family, frame.Sheet)].Frames.TryGetValue(frame.Name, out InstalledSheetFrameDocument? found)
                 ? found
                 : throw new InvalidDataException($"The sheet {frame.Sheet} has no frame {frame.Name}.");
 
@@ -231,14 +226,14 @@ internal sealed partial class EngineSheets
         var canvas = new RgbaPixel[width * height];
         foreach ((string Name, string Sheet) frame in frames)
         {
-            if (frame.Sheet.Length == 0 || FrameOf(frame) is not { Picture: not null } placed)
+            if (frame.Sheet.Length == 0 || FrameOf(frame) is not { } placed || !_composed.Shows(family, frame.Sheet, placed))
             {
                 paths[frame.Name] = "";
                 continue;
             }
 
-            InstalledSheetDocument document = _documents[(family, frame.Sheet)];
-            SpriteImagePixels image = ImageOf(family, frame.Sheet, document);
+            InstalledSheetDocument document = _composed[(family, frame.Sheet)];
+            SpriteImagePixels image = ImageOf(family, frame.Sheet);
             Array.Clear(canvas);
             int across = -placed.Origin.X - left, down = -placed.Origin.Y - top;
             Dictionary<(int Colour, int Region), RgbaPixel>? shown = shades is null ? null : ShadesOf(frame.Sheet, document, shades);
@@ -293,7 +288,7 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The sheet has no such shade.</exception>
     internal EngineSheetPictures CutShade(EngineAssetTree tree, string family, string folder, string sheet, string shade)
     {
-        InstalledSheetDocument document = _documents.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        InstalledSheetDocument document = _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
         return CutFrames(tree, family, folder, [.. document.Frames.Keys.Select(name => (name, sheet))], [shade]);
@@ -326,8 +321,7 @@ internal sealed partial class EngineSheets
 
     /// <summary>The names of a family's sheets that begin with <paramref name="prefix"/>, in order.</summary>
     internal IReadOnlyList<string> SheetsBeginning(string family, string prefix) =>
-        [.. _documents.Keys.Where(key => key.Family == family && key.Sheet.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(key => key.Sheet).Order(StringComparer.Ordinal)];
+        [.. _composed.Names(family).Where(sheet => sheet.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
 
     /// <summary>
     /// The one sheet of a family named <paramref name="name"/>, or named that with a mark of which colours it is in
@@ -336,7 +330,7 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The family has no such sheet.</exception>
     internal string SheetNamed(string family, string name)
     {
-        if (_documents.ContainsKey((family, name)))
+        if (_composed.ContainsKey((family, name)))
             return name;
         IReadOnlyList<string> marked = SheetsBeginning(family, name + ".");
         return marked.Count > 0 ? marked[0] : throw new InvalidDataException($"The installation has no sheet {name} in {family}.");
@@ -366,7 +360,7 @@ internal sealed partial class EngineSheets
         var documents = new List<(string Sheet, InstalledSheetDocument Document)>();
         foreach (string sheet in sheets)
         {
-            documents.Add((sheet, _documents.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+            documents.Add((sheet, _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
                 ? found
                 : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.")));
         }
@@ -387,12 +381,12 @@ internal sealed partial class EngineSheets
         foreach ((string sheet, InstalledSheetDocument document) in documents)
         {
             // The sheet's pixels are needed only to write its pictures.
-            SpriteImagePixels? image = tree is null ? null : _store.Assemble(sheet, document);
+            SpriteImagePixels? image = tree is null ? null : _composed.Image(family, sheet);
             foreach ((string name, InstalledSheetFrameDocument frame) in document.Frames)
             {
                 if (paths.ContainsKey(name))
                     continue;
-                if (frame.Picture is null)
+                if (!_composed.Shows(family, sheet, frame))
                 {
                     // A frame that shows nothing has no picture, and a step that shows it shows nothing.
                     paths[name] = "";
@@ -445,9 +439,6 @@ internal sealed partial class EngineSheets
         return new EngineSheetPictures(left, top, width, height, paths) { Depth = depths.Length == 1 ? depths[0] : null };
     }
 
-    /// <summary>Each sheet's whole image, put together once, by whichever thread first asks (<see cref="ImageOf"/>).</summary>
-    private readonly ConcurrentDictionary<(string Family, string Sheet), Lazy<SpriteImagePixels>> _images = new();
-
     /// <summary>
     /// The pixels of one frame of a sheet, row by row, where the frame is of the size given; null where the sheet has
     /// no such frame or the frame shows nothing.
@@ -455,14 +446,14 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The family has no such sheet, or the frame is of another size.</exception>
     internal RgbaPixel[]? FramePixels(string family, string sheet, string frame, int width, int height)
     {
-        InstalledSheetDocument document = _documents.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        InstalledSheetDocument document = _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || placed.Picture is null)
+        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             return null;
         if (placed.Size.X != width || placed.Size.Y != height)
             throw new InvalidDataException($"The frame {frame} of the sheet {sheet} is {placed.Size.X} by {placed.Size.Y}, not {width} by {height}.");
-        SpriteImagePixels image = ImageOf(family, sheet, document);
+        SpriteImagePixels image = ImageOf(family, sheet);
         var pixels = new RgbaPixel[width * height];
         for (int y = 0; y < height; y++)
             image.Pixels.AsSpan((placed.Corner.Y + y) * document.Size.X + placed.Corner.X, width).CopyTo(pixels.AsSpan(y * width, width));
