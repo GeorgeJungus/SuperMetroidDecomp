@@ -167,6 +167,17 @@ public sealed class FilterChecks
     }
 
     [Check]
+    public void AWrapModeRetroArchDoesNotKnowIsItsDefault()
+    {
+        // #4736: shutter-to-side-by-side's "edge", read as RetroArch's video_shader_wrap_str_to_mode reads it.
+        string path = Path.GetFullPath("edge.slangp");
+        const string text = "shaders = 2\nshader0 = first.slang\nwrap_mode0 = \"edge\"\nshader1 = second.slang\nwrap_mode1 = clamp_to_edge\n";
+        RetroArchPreset preset = RetroArchPreset.Read(path, _ => text);
+        Expect.Equal(TextureWrap.ClampToBorder, preset.Passes[0].Wrap);
+        Expect.Equal(TextureWrap.ClampToEdge, preset.Passes[1].Wrap);
+    }
+
+    [Check]
     public void AUintColourIsDrawnAsItsFourBytesAndAUsamplerReadsThemBack()
     {
         // #4735: RetroArch's test/format, an R32_UINT pass and the pass that reads it.

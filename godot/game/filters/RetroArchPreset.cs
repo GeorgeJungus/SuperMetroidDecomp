@@ -200,13 +200,16 @@ public sealed partial class RetroArchPreset
         { } other => throw new FormatException($"{Path}: \"{key}\" is \"{other}\", which is neither true nor false."),
     };
 
+    /// <summary>
+    /// A wrap mode, as RetroArch's <c>video_shader_wrap_str_to_mode</c> reads one: a name it does not know is its
+    /// default, clamp_to_border, as unset is (#4736: shutter-to-side-by-side's "edge", cathode-retro's "clamp").
+    /// </summary>
     private TextureWrap Wrap(string key) => Get(key) switch
     {
-        null or "" or "clamp_to_border" => TextureWrap.ClampToBorder,
         "clamp_to_edge" => TextureWrap.ClampToEdge,
         "repeat" => TextureWrap.Repeat,
         "mirrored_repeat" => TextureWrap.MirroredRepeat,
-        { } other => throw new FormatException($"{Path}: \"{key}\" is \"{other}\", which is no way of wrapping."),
+        _ => TextureWrap.ClampToBorder,
     };
 
     private PresetPass Pass(int index)
