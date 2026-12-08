@@ -73,13 +73,23 @@ public partial class GamePicture : SubViewport
 
     /// <summary>
     /// What the window shows of the picture: drawn over the window's canvas from its top left to the size of the game's
-    /// picture in its pixels, as it is, or through the filter set, which then draws it.
+    /// picture in its pixels, as it is, or through the filter set, which then draws it. The filter is its maker's: one
+    /// freed by its maker leaves the picture, which lets it go at once and is drawn as it is until it is given another
+    /// (#4724).
     /// </summary>
-    private sealed partial class PictureShown(GamePicture picture) : Node2D
+    private sealed partial class PictureShown : Node2D
     {
+        private readonly GamePicture _picture;
+        private readonly Action _filterLeaving;
         private PictureFilter? _filter;
         private Vector2I _size;
         private int _scale;
+
+        public PictureShown(GamePicture picture)
+        {
+            _picture = picture;
+            _filterLeaving = LetFilterGo;
+        }
 
         public PictureFilter? Filter
         {
@@ -89,31 +99,42 @@ public partial class GamePicture : SubViewport
                 if (ReferenceEquals(_filter, value))
                     return;
                 if (_filter is { } old)
+                {
+                    old.TreeExiting -= _filterLeaving;
                     RemoveChild(old);
+                }
 
                 _filter = value;
                 if (value is not null)
                 {
                     AddChild(value);
+                    value.TreeExiting += _filterLeaving;
                     if (_scale > 0)
-                        value.Show(picture.GetTexture(), _size, _scale);
+                        value.Show(_picture.GetTexture(), _size, _scale);
                 }
 
                 QueueRedraw();
             }
         }
 
+        /// <summary>Lets go of the filter as it leaves the picture by any way but its being replaced here: its maker freeing it.</summary>
+        private void LetFilterGo()
+        {
+            _filter = null;
+            QueueRedraw();
+        }
+
         public void Fit(Vector2I size, int scale)
         {
             (_size, _scale) = (size, scale);
-            _filter?.Show(picture.GetTexture(), size, scale);
+            _filter?.Show(_picture.GetTexture(), size, scale);
             QueueRedraw();
         }
 
         public override void _Draw()
         {
             if (_filter is null && _scale > 0)
-                DrawTextureRect(picture.GetTexture(), new Rect2(Vector2.Zero, _size), tile: false);
+                DrawTextureRect(_picture.GetTexture(), new Rect2(Vector2.Zero, _size), tile: false);
         }
     }
 }
