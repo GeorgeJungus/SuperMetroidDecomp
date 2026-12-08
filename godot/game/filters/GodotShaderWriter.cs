@@ -55,6 +55,14 @@ public sealed class GodotShaderWriter
     /// <summary>The uniform that holds the size in pixels of what the pass draws, which <c>gl_FragCoord</c> is made from.</summary>
     public const string OutputPixelsUniform = "ra_output_pixels";
 
+    /// <summary>
+    /// The uniform a GLSL pass declares, true when it is drawn onto the window: RetroArch's GL driver, which draws GLSL
+    /// presets, draws the pass it draws onto the screen from the bottom up (<c>vertexes_flipped</c>), so that its
+    /// <c>VertexCoord</c> and <c>gl_FragCoord</c> count up from the picture's bottom there, and down from its top in every
+    /// pass drawn into a picture of its own (#4728). A slang preset's passes, as Vulkan draws them, count down from the top.
+    /// </summary>
+    public const string BottomUpUniform = "ra_bottom_up";
+
     /// <summary>The varying that carries the coordinate across what the pass draws, (0, 0) at its top left.</summary>
     private const string PlaceVarying = "ra_place";
 
@@ -89,6 +97,19 @@ public sealed class GodotShaderWriter
 
     /// <summary>How many for loops have been written whose start declares nothing.</summary>
     private int _loops;
+
+    /// <summary>
+    /// The assignments within expressions that are written as statements of their own just before theirs, each written
+    /// where it stood as what it assigned (#4725): Godot's shaders take one there, but write it into GLSL without its
+    /// parentheses, which GLSL cannot compile.
+    /// </summary>
+    private readonly HashSet<GlslAssign> _lifted = [];
+
+    /// <summary>The expression being written as a statement of its own, which is written whole even if it assigns.</summary>
+    private GlslExpr? _standing;
+
+    /// <summary>Whether the pass is a GLSL preset's, whose position and pixel count up from the bottom when it is drawn onto the window.</summary>
+    private bool _glsl;
     private int _indent;
 
     private GodotShaderWriter(GlslProgram vertex, GlslProgram fragment, Func<string, SamplerLook> lookOf)
@@ -116,6 +137,7 @@ public sealed class GodotShaderWriter
 
     private GodotPassShader WriteAll(bool byLocation, Func<GlslVariable, AttributeValue> attributeOf)
     {
+        _glsl = !byLocation;
         List<PassUniform> uniforms = Uniforms();
         string[] varyings = LinkVaryings(byLocation);
         Name(_vertex, "vs_");
@@ -133,7 +155,10 @@ public sealed class GodotShaderWriter
         head.Append("shader_type canvas_item;\nrender_mode unshaded, blend_disabled;\n\n");
         foreach (PassUniform uniform in uniforms)
             head.Append(UniformLine(uniform));
-        head.Append(CultureInfo.InvariantCulture, $"uniform vec2 {OutputPixelsUniform};\n\n");
+        head.Append(CultureInfo.InvariantCulture, $"uniform vec2 {OutputPixelsUniform};\n");
+        if (_glsl)
+            head.Append(CultureInfo.InvariantCulture, $"uniform bool {BottomUpUniform};\n");
+        head.Append('\n');
         foreach (string varying in varyings)
             head.Append(varying);
         head.Append(CultureInfo.InvariantCulture, $"varying vec2 {PlaceVarying};\n\n");
@@ -307,7 +332,7 @@ public sealed class GodotShaderWriter
         }
 
         foreach (GlslVariable constant in program.Globals.Where(each => each.Storage == GlslStorage.GlobalConstant))
-            text.Append(CultureInfo.InvariantCulture, $"const {TypeName(constant.Type)} {constant.WrittenAs}{ArraySuffix(constant.Type)} = {Expr(constant.Initial!)};\n");
+            text.Append(CultureInfo.InvariantCulture, $"const {TypeName(constant.Type)} {constant.WrittenAs}{ArraySuffix(constant.Type)} = {Start(constant.Initial!)};\n");
         text.Append('\n');
 
         // Only the functions the stage runs are written: one it never calls may read what the pass is not given.
@@ -385,7 +410,7 @@ public sealed class GodotShaderWriter
             string value = variable.Storage switch
             {
                 GlslStorage.Attribute => Attribute(variable.Type, attributeOf(variable)),
-                GlslStorage.Global when variable.Initial is { } initial => Expr(initial),
+                GlslStorage.Global when variable.Initial is { } initial => Start(initial),
                 _ => Zero(variable.Type),
             };
             text.Append(CultureInfo.InvariantCulture, $"    {TypeName(variable.Type)} {variable.WrittenAs}{ArraySuffix(variable.Type)} = {value};\n");
@@ -427,9 +452,9 @@ public sealed class GodotShaderWriter
             string value = variable.Storage switch
             {
                 GlslStorage.Varying when variable.Type.Shape != GlslShape.Struct => _varyings[variable],
-                GlslStorage.Builtin when variable.Name == "gl_FragCoord" => $"vec4({PlaceVarying} * {OutputPixelsUniform}, 0.0, 1.0)",
+                GlslStorage.Builtin when variable.Name == "gl_FragCoord" => $"vec4({Place(PlaceVarying)} * {OutputPixelsUniform}, 0.0, 1.0)",
                 GlslStorage.Builtin when variable.Name == "gl_FrontFacing" => "true",
-                GlslStorage.Global when variable.Initial is { } initial => Expr(initial),
+                GlslStorage.Global when variable.Initial is { } initial => Start(initial),
                 _ => Zero(variable.Type),
             };
             text.Append(CultureInfo.InvariantCulture, $"    {TypeName(variable.Type)} {variable.WrittenAs}{ArraySuffix(variable.Type)} = {value};\n");
@@ -446,12 +471,20 @@ public sealed class GodotShaderWriter
     private static bool IsPassed(GlslVariable variable) =>
         variable.Storage is GlslStorage.Global or GlslStorage.Attribute or GlslStorage.Varying or GlslStorage.Output or GlslStorage.Builtin;
 
-    /// <summary>What an attribute of <paramref name="type"/> is given, as its meaning says.</summary>
-    private static string Attribute(GlslType type, AttributeValue value)
+    /// <summary>
+    /// A place across what the pass draws, from <paramref name="topDown"/> counted down from its top: in a GLSL pass,
+    /// counted up from its bottom when the pass is drawn onto the window, as RetroArch's GL driver counts it there.
+    /// </summary>
+    private string Place(string topDown) =>
+        _glsl ? $"vec2({topDown}.x, {BottomUpUniform} ? 1.0 - {topDown}.y : {topDown}.y)" : topDown;
+
+    /// <summary>What an attribute of <paramref name="type"/> is given, as its meaning says: the texture coordinate counted down from the top always, the position as the pass is drawn.</summary>
+    private string Attribute(GlslType type, AttributeValue value)
     {
         string whole = value switch
         {
-            AttributeValue.Position or AttributeValue.TexCoord => "vec4(UV, 0.0, 1.0)",
+            AttributeValue.Position => $"vec4({Place("UV")}, 0.0, 1.0)",
+            AttributeValue.TexCoord => "vec4(UV, 0.0, 1.0)",
             AttributeValue.White => "vec4(1.0)",
             _ => "vec4(0.0, 0.0, 0.0, 1.0)",
         };
@@ -473,7 +506,13 @@ public sealed class GodotShaderWriter
     private static string Zero(GlslType type)
     {
         if (type.HeldLength is { } length)
-            return $"{TypeName(type.Innermost)}[{length}]({string.Join(", ", Enumerable.Repeat(Zero(type.Innermost), length))})";
+        {
+            // Godot's shaders make an array of structures only from a list in braces where it is declared (#4726), which
+            // is where a zero is written.
+            string elements = string.Join(", ", Enumerable.Repeat(Zero(type.Innermost), length));
+            return type.Innermost.Shape == GlslShape.Struct ? $"{{ {elements} }}" : $"{TypeName(type.Innermost)}[{length}]({elements})";
+        }
+
         return type.Shape switch
         {
             GlslShape.Struct => $"{TypeName(type)}({string.Join(", ", type.Struct!.Fields.Select(field => Zero(field.Type)))})",
@@ -510,21 +549,35 @@ public sealed class GodotShaderWriter
                 Line("}");
                 break;
             case GlslDeclarationStatement declared:
-                foreach (string line in Declarations(declared.Declaration))
-                    Line(line + ";");
+                foreach (GlslDeclarator name in declared.Declaration.Names)
+                {
+                    if (name.Initial is { } initial)
+                        Lift(initial, standsAlone: false);
+                    Line(Declaration(name) + ";");
+                }
+
                 break;
             case GlslStructStatement:
                 // Its structure was declared at the stage's top level when it was checked.
                 break;
             case GlslExpressionStatement { Expression: GlslSequence sequence }:
                 foreach (GlslExpr item in sequence.Items)
-                    Line(Expr(item, statement: true) + ";");
+                {
+                    Lift(item, standsAlone: true);
+                    Line(Standing(item) + ";");
+                }
+
                 break;
             case GlslExpressionStatement expression:
                 if (expression.Expression is { } value)
-                    Line(Expr(value, statement: true) + ";");
+                {
+                    Lift(value, standsAlone: true);
+                    Line(Standing(value) + ";");
+                }
+
                 break;
             case GlslIf branch:
+                Lift(branch.Condition, standsAlone: false);
                 _code.Append(' ', _indent * 4).Append(CultureInfo.InvariantCulture, $"if ({Expr(branch.Condition)}) ");
                 Nested(branch.Then);
                 if (branch.Else is { } otherwise)
@@ -544,10 +597,16 @@ public sealed class GodotShaderWriter
                     null or GlslExpressionStatement => $"int ra_loop{++_loops} = 0",
                     _ => throw GlslException.At(loop.At, "a for loop starts with what cannot be drawn"),
                 };
+                if (loop.Initial is GlslDeclarationStatement { Declaration: { } start }
+                    && start.Names.Any(name => name.Initial is { } initial && Assigns(initial, standsAlone: false)))
+                    throw GlslException.At(loop.At, "a for loop whose start assigns within an expression cannot be drawn: Godot's shaders take an assignment only as a statement");
                 if (loop.Initial is GlslExpressionStatement { Expression: { } first })
                 {
                     foreach (GlslExpr part in first is GlslSequence parts ? parts.Items : [first])
-                        Line($"{Expr(part, statement: true)};");
+                    {
+                        Lift(part, standsAlone: true);
+                        Line($"{Standing(part)};");
+                    }
                 }
 
                 // Godot's shaders have no comma operator: a loop stepping by more than one expression steps by the
@@ -560,8 +619,10 @@ public sealed class GodotShaderWriter
                 };
                 if (steps.Count > 1 && ContinuesLoop(loop.Body))
                     throw GlslException.At(loop.At, "a for loop stepping by more than one expression, which goes on early with continue, cannot be drawn: Godot's shaders have no comma operator");
+                if ((loop.Condition is { } tested && Assigns(tested, standsAlone: false)) || steps.Any(each => Assigns(each, standsAlone: true)))
+                    throw GlslException.At(loop.At, "a for loop that assigns within its condition or its step's expression cannot be drawn: Godot's shaders take an assignment only as a statement");
                 string condition = loop.Condition is { } test ? Expr(test) : "true";
-                string step = steps.Count > 0 ? Expr(steps[0], statement: true) : "";
+                string step = steps.Count > 0 ? Standing(steps[0]) : "";
                 _code.Append(' ', _indent * 4).Append(CultureInfo.InvariantCulture, $"for ({initial}; {condition}; {step}) ");
                 if (steps.Count <= 1)
                 {
@@ -574,22 +635,27 @@ public sealed class GodotShaderWriter
                 foreach (GlslStatement inner in loop.Body is GlslBlockStatement block ? block.Statements : [loop.Body])
                     Statement(inner);
                 foreach (GlslExpr later in steps.Skip(1))
-                    Line($"{Expr(later, statement: true)};");
+                    Line($"{Standing(later)};");
                 _indent--;
                 Line("}");
                 break;
             }
 
             case GlslWhile loop:
+                if (Assigns(loop.Condition, standsAlone: false))
+                    throw GlslException.At(loop.At, "a while loop that assigns within its condition cannot be drawn: Godot's shaders take an assignment only as a statement");
                 _code.Append(' ', _indent * 4).Append(CultureInfo.InvariantCulture, $"while ({Expr(loop.Condition)}) ");
                 Nested(loop.Body);
                 break;
             case GlslDoWhile loop:
+                if (Assigns(loop.Condition, standsAlone: false))
+                    throw GlslException.At(loop.At, "a do loop that assigns within its condition cannot be drawn: Godot's shaders take an assignment only as a statement");
                 _code.Append(' ', _indent * 4).Append("do ");
                 Nested(loop.Body);
                 Line($"while ({Expr(loop.Condition)});");
                 break;
             case GlslSwitch choice:
+                Lift(choice.Value, standsAlone: false);
                 _code.Append(' ', _indent * 4).Append(CultureInfo.InvariantCulture, $"switch ({Expr(choice.Value)}) {{\n");
                 _indent++;
                 _switches.Add(choice.Value.Type!);
@@ -609,6 +675,8 @@ public sealed class GodotShaderWriter
                 });
                 break;
             case GlslReturn back:
+                if (back.Value is { } returned)
+                    Lift(returned, standsAlone: false);
                 Line(back.Value is { } given ? $"return {Expr(given)};" : "return;");
                 break;
             case GlslJump jump:
@@ -666,11 +734,167 @@ public sealed class GodotShaderWriter
     {
         foreach (GlslDeclarator name in declaration.Names)
         {
-            GlslVariable variable = name.Variable!;
-            string written = $"{TypeName(variable.Type)} {LocalName(variable)}{ArraySuffix(variable.Type)}";
-            yield return name.Initial is { } initial ? $"{written} = {Expr(initial)}" : written;
+            yield return Declaration(name);
         }
     }
+
+    /// <summary>One name of a declaration written, with its type and what it starts as.</summary>
+    private string Declaration(GlslDeclarator name)
+    {
+        GlslVariable variable = name.Variable!;
+        string written = $"{TypeName(variable.Type)} {LocalName(variable)}{ArraySuffix(variable.Type)}";
+        return name.Initial is { } initial ? $"{written} = {Start(initial)}" : written;
+    }
+
+    /// <summary>
+    /// What a declared variable starts as, written: an array of structures made by its constructor as a list in braces
+    /// (#4726), since Godot's shaders make an array by its constructor only of a built-in type, and take braces only
+    /// where the array is declared; anything else as it is.
+    /// </summary>
+    private string Start(GlslExpr initial) =>
+        initial is GlslCall { Kind: GlslCallKind.Constructor, Type: { IsArray: true, Innermost.Shape: GlslShape.Struct } } made
+            ? $"{{ {string.Join(", ", ArrayElements(made))} }}"
+            : Expr(initial);
+
+    /// <summary>An expression standing as a statement of its own, written whole even if it assigns.</summary>
+    private string Standing(GlslExpr expression)
+    {
+        GlslExpr? outer = _standing;
+        _standing = expression;
+        try
+        {
+            return Expr(expression, statement: true);
+        }
+        finally
+        {
+            _standing = outer;
+        }
+    }
+
+    /// <summary>
+    /// Writes each assignment within <paramref name="expression"/> as a statement of its own, innermost first, before
+    /// the statement it stands in, which then reads what it assigned (#4725). That is the same as GLSL's order only if
+    /// nothing worked out before the assignment reads what it assigns or changes anything, and the assignment is always
+    /// worked out; where it is not, the shader is refused. <paramref name="standsAlone"/> says that the expression is
+    /// itself a statement, so that an assignment it is stays where it is.
+    /// </summary>
+    private void Lift(GlslExpr expression, bool standsAlone)
+    {
+        var read = new HashSet<GlslVariable>();
+        bool changed = false;
+        Walk(expression, standsAlone);
+
+        void Walk(GlslExpr part, bool alone)
+        {
+            switch (part)
+            {
+                case GlslName name:
+                    read.Add(name.Variable!);
+                    break;
+                case GlslAssign assign:
+                {
+                    GlslVariable assigned = AssignedIn(assign.Target);
+                    bool earlier = read.Contains(assigned) || changed;
+                    WalkTarget(assign.Target);
+                    if (assign.Operator != "=")
+                        read.Add(assigned);
+                    Walk(assign.Value, alone: false);
+                    if (alone)
+                        break;
+                    if (earlier)
+                        throw GlslException.At(assign.At, "an assignment within an expression, after a part that reads what it assigns or changes something, cannot be drawn: Godot's shaders take an assignment only as a statement");
+                    _lifted.Add(assign);
+                    Line(Standing(assign) + ";");
+                    break;
+                }
+
+                case GlslUnary unary:
+                    Walk(unary.Operand, alone: false);
+                    changed |= unary.Operator is "++" or "--";
+                    break;
+                case GlslBinary binary:
+                    Walk(binary.Left, alone: false);
+                    if (binary.Operator is "&&" or "||" && Assigns(binary.Right, standsAlone: false))
+                        throw GlslException.At(binary.At, $"an assignment on the right of {binary.Operator}, worked out only sometimes, cannot be drawn: Godot's shaders take an assignment only as a statement");
+                    Walk(binary.Right, alone: false);
+                    break;
+                case GlslConditional choice:
+                    Walk(choice.Condition, alone: false);
+                    if (Assigns(choice.Then, standsAlone: false) || Assigns(choice.Else, standsAlone: false))
+                        throw GlslException.At(choice.At, "an assignment within a choice (?:), worked out only sometimes, cannot be drawn: Godot's shaders take an assignment only as a statement");
+                    Walk(choice.Then, alone: false);
+                    Walk(choice.Else, alone: false);
+                    break;
+                case GlslCall call:
+                    foreach (GlslExpr argument in call.Arguments)
+                        Walk(argument, alone: false);
+                    changed |= call.Kind == GlslCallKind.Function || (call.Builtin?.Directions.Any(direction => direction != "in") ?? false);
+                    break;
+                case GlslIndex index:
+                    Walk(index.Base, alone: false);
+                    Walk(index.Index, alone: false);
+                    break;
+                case GlslMember member:
+                    Walk(member.Base, alone: false);
+                    break;
+                case GlslConvert convert:
+                    Walk(convert.Value, alone: false);
+                    break;
+                case GlslLength length:
+                    Walk(length.Base, alone: false);
+                    break;
+                case GlslSequence sequence:
+                    foreach (GlslExpr item in sequence.Items)
+                        Walk(item, alone: false);
+                    break;
+                case GlslInitializerList list:
+                    foreach (GlslExpr item in list.Items)
+                        Walk(item, alone: false);
+                    break;
+            }
+        }
+
+        // What an assignment writes to is not read, but the places within it are.
+        void WalkTarget(GlslExpr target)
+        {
+            switch (target)
+            {
+                case GlslIndex index:
+                    WalkTarget(index.Base);
+                    Walk(index.Index, alone: false);
+                    break;
+                case GlslMember member:
+                    WalkTarget(member.Base);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>The variable an assignment's target is, or is a part of.</summary>
+    private static GlslVariable AssignedIn(GlslExpr target) => target switch
+    {
+        GlslName name => name.Variable!,
+        GlslIndex index => AssignedIn(index.Base),
+        GlslMember member => AssignedIn(member.Base),
+        _ => throw GlslException.At(target.At, "this cannot be assigned to"),
+    };
+
+    /// <summary>Whether <paramref name="expression"/> holds an assignment, other than itself where it <paramref name="standsAlone"/>.</summary>
+    private static bool Assigns(GlslExpr expression, bool standsAlone) => expression switch
+    {
+        GlslAssign assign => !standsAlone || Assigns(assign.Target, standsAlone: false) || Assigns(assign.Value, standsAlone: false),
+        GlslUnary unary => Assigns(unary.Operand, standsAlone: false),
+        GlslBinary binary => Assigns(binary.Left, standsAlone: false) || Assigns(binary.Right, standsAlone: false),
+        GlslConditional choice => Assigns(choice.Condition, standsAlone: false) || Assigns(choice.Then, standsAlone: false) || Assigns(choice.Else, standsAlone: false),
+        GlslCall call => call.Arguments.Any(argument => Assigns(argument, standsAlone: false)),
+        GlslIndex index => Assigns(index.Base, standsAlone: false) || Assigns(index.Index, standsAlone: false),
+        GlslMember member => Assigns(member.Base, standsAlone: false),
+        GlslConvert convert => Assigns(convert.Value, standsAlone: false),
+        GlslLength length => Assigns(length.Base, standsAlone: false),
+        GlslSequence sequence => sequence.Items.Any(item => Assigns(item, standsAlone: false)),
+        GlslInitializerList list => list.Items.Any(item => Assigns(item, standsAlone: false)),
+        _ => false,
+    };
 
     /// <summary>An expression written; one standing as a statement is not put in parentheses.</summary>
     private string Expr(GlslExpr expression, bool statement = false)
@@ -696,11 +920,12 @@ public sealed class GodotShaderWriter
                 return binary.Operator == "^^"
                     ? $"({Expr(binary.Left)} != {Expr(binary.Right)})"
                     : $"({Operand(binary.Left, binary.Right, binary.Operator, left: true)} {binary.Operator} {Operand(binary.Right, binary.Left, binary.Operator, left: false)})";
+            case GlslAssign assign when ReferenceEquals(assign, _standing):
+                return $"{Expr(assign.Target, statement: true)} {assign.Operator} {Expr(assign.Value, statement: true)}";
+            case GlslAssign assign when _lifted.Contains(assign):
+                return Expr(assign.Target, statement);
             case GlslAssign assign:
-            {
-                string text = $"{Expr(assign.Target, statement: true)} {assign.Operator} {Expr(assign.Value, statement: true)}";
-                return statement ? text : $"({text})";
-            }
+                throw GlslException.At(assign.At, "an assignment within an expression cannot be drawn here: Godot's shaders take an assignment only as a statement");
 
             case GlslConditional conditional:
                 return $"({Expr(conditional.Condition)} ? {Expr(conditional.Then)} : {Expr(conditional.Else)})";
@@ -736,6 +961,17 @@ public sealed class GodotShaderWriter
                 throw GlslException.At(expression.At, "this expression cannot be drawn");
         }
     }
+
+    /// <summary>
+    /// The elements of an array made by its constructor, written: an array of arrays is made of its arrays' elements,
+    /// row after row, each array made in place.
+    /// </summary>
+    private IEnumerable<string> ArrayElements(GlslCall made) => made.Arguments.SelectMany(argument => argument switch
+    {
+        GlslCall { Kind: GlslCallKind.Constructor } inner when inner.Type!.IsArray => ArrayElements(inner),
+        { Type.IsArray: true } => throw GlslException.At(argument.At, "an array of arrays made of arrays not made in place cannot be drawn"),
+        _ => [Expr(argument, statement: true)],
+    });
 
     /// <summary>A fraction as Godot's shaders write it: always with a point.</summary>
     private static string FloatText(string value)
@@ -969,21 +1205,12 @@ public sealed class GodotShaderWriter
     private string Constructor(GlslCall call)
     {
         GlslType type = call.Type!;
-        if (type.IsArrayOfArrays)
-        {
-            // An array of arrays is made of its arrays' elements, row after row, each array made in place.
-            IEnumerable<string> Elements(GlslExpr made) => made switch
-            {
-                GlslCall { Kind: GlslCallKind.Constructor } inner when inner.Type!.IsArray => inner.Arguments.SelectMany(Elements),
-                { Type.IsArray: true } => throw GlslException.At(made.At, "an array of arrays made of arrays not made in place cannot be drawn"),
-                _ => [Expr(made, statement: true)],
-            };
-            return $"{TypeName(type.Innermost)}[{type.HeldLength}]({string.Join(", ", call.Arguments.SelectMany(Elements))})";
-        }
+        if (type.IsArray && type.Innermost.Shape == GlslShape.Struct)
+            throw GlslException.At(call.At, "an array of structures made other than where it is declared cannot be drawn: Godot's shaders make one only from a list in braces where it is declared");
+        if (type.IsArray)
+            return $"{TypeName(type.Innermost)}[{type.HeldLength}]({string.Join(", ", ArrayElements(call))})";
 
         List<string> written = [.. call.Arguments.Select(argument => Expr(argument, statement: true))];
-        if (type.ArrayLength is { } length)
-            return $"{TypeName(type.Element)}[{length}]({string.Join(", ", written)})";
         if (type.Shape == GlslShape.Struct)
             return $"{TypeName(type)}({string.Join(", ", written)})";
 

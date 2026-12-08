@@ -146,6 +146,69 @@ public sealed class FilterChecks
     }
 
     [Check]
+    public void AGlslPassesPositionAndPixelCountUpFromTheBottomWhenDrawnOntoTheWindowAndASlangPassesNever()
+    {
+        // #4728: RetroArch's GL driver draws a GLSL preset's last pass onto the screen from the bottom up.
+        string glsl = ReadShader("stock.glsl", StockGlsl.Replace("TEX0.xy = TexCoord.xy;", "TEX0.xy = VertexCoord.xy;", StringComparison.Ordinal)
+            .Replace("FragColor = COMPAT_TEXTURE(Texture, TEX0.xy);", "FragColor = COMPAT_TEXTURE(Texture, TEX0.xy) * gl_FragCoord.y;", StringComparison.Ordinal)).Write(_ => Plain).Code;
+        Expect.True(glsl.Contains($"uniform bool {GodotShaderWriter.BottomUpUniform};", StringComparison.Ordinal), glsl);
+        Expect.True(glsl.Contains($"vec4(vec2(UV.x, {GodotShaderWriter.BottomUpUniform} ? 1.0 - UV.y : UV.y), 0.0, 1.0)", StringComparison.Ordinal), glsl);
+        Expect.True(glsl.Contains($"{GodotShaderWriter.BottomUpUniform} ? 1.0 - ra_place.y : ra_place.y", StringComparison.Ordinal), glsl);
+        Expect.True(new Godot.Shader { Code = glsl }.GetShaderUniformList().Count > 0, glsl);
+        string slang = ReadShader("stock.slang", StockSlang).Write(_ => Plain).Code;
+        Expect.False(slang.Contains(GodotShaderWriter.BottomUpUniform, StringComparison.Ordinal), slang);
+    }
+
+    [Check]
+    public void AnArrayOfStructuresStartsAsAListInBracesWhichGodotCompiles()
+    {
+        // #4726: pmalin-waterfalls' way. Godot makes no array of structures by its constructor; it takes braces where one is declared.
+        string code = WrittenFragment("struct S { mat3 m; float f; };\nS zeroed[2];\nvoid main() { S made[2] = S[2](S(mat3(1.0), 1.0), S(mat3(0.0), 0.5)); gl_FragColor = vec4(zeroed[0].f + made[1].f); }").Code;
+        Expect.True(code.Contains("[2] = { ", StringComparison.Ordinal), code);
+        Expect.True(new Godot.Shader { Code = code }.GetShaderUniformList().Count > 0, code);
+    }
+
+    [Check]
+    public void AnArrayOfStructuresMadeOtherThanWhereItIsDeclaredIsRefused()
+    {
+        Expect.Throws<GlslException>(() => WrittenFragment("struct S { float f; };\nvoid main() { S made[2]; made = S[2](S(1.0), S(0.5)); gl_FragColor = vec4(made[1].f); }"));
+    }
+
+    [Check]
+    public void AParameterWhoseInitialValueFollowsTheClosingQuoteWithNoSpaceIsKnown()
+    {
+        // #4727: kaizer's way. RetroArch reads the numbers after the description as strtod does, past any spaces or none.
+        RetroArchShader shader = ReadShader("kaizer.slang", StockSlang.Replace("\"Brightness\" 1.0", "\"Brightness \"8.0", StringComparison.Ordinal));
+        Expect.Equal("BRIGHT", shader.Parameters.Single().Name);
+        Expect.Equal(8f, shader.Parameters.Single().Initial);
+    }
+
+    [Check]
+    public void AnAssignmentWithinAnExpressionIsWrittenAsAStatementBeforeIt()
+    {
+        // #4725: MMJ_Cel_Shader's way. Godot writes an assignment within an expression into GLSL without its
+        // parentheses, which GLSL cannot compile; it is written on its own first, and what it assigned read in its place.
+        string code = WrittenFragment("void main() { vec4 o = vec4(0.0); o.xy = -(o.zw = vec2(1.0, 2.0)); gl_FragColor = o; }").Code;
+        int assigned = code.IndexOf(".zw = vec2(1.0, 2.0);", StringComparison.Ordinal);
+        int read = code.IndexOf(".xy = (-", StringComparison.Ordinal);
+        Expect.True(assigned >= 0 && read > assigned, code);
+        Expect.True(code[read..code.IndexOf(';', read)].EndsWith(".zw)", StringComparison.Ordinal), code);
+    }
+
+    [Check]
+    public void AnAssignmentWithinAnExpressionWorkedOutOnlySometimesIsRefused()
+    {
+        Expect.Throws<GlslException>(() => WrittenFragment("void main() { float x = 0.0; float y = x > 0.5 ? (x = 1.0) : 0.0; gl_FragColor = vec4(x, y, 0.0, 1.0); }"));
+    }
+
+    [Check]
+    public void AnAssignmentWithinAnExpressionAfterAReadOfWhatItAssignsIsRefused()
+    {
+        // Lifted, it would come before the read of x on its left, which GLSL works out first.
+        Expect.Throws<GlslException>(() => WrittenFragment("void main() { float x = 0.0; float y = x + (x = 1.0); gl_FragColor = vec4(x, y, 0.0, 1.0); }"));
+    }
+
+    [Check]
     public void AFunctionUnknownToGodotsShadersIsRefused()
     {
         const string text = "#if defined(FRAGMENT)\nuniform sampler2D Texture;\nvoid main() { gl_FragColor = noSuchFunction(Texture); }\n#else\nattribute vec4 VertexCoord;\nvoid main() { gl_Position = VertexCoord; }\n#endif\n";

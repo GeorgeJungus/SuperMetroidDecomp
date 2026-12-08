@@ -85,6 +85,7 @@ public sealed partial class RetroArchFilter : PictureFilter
 
     private static readonly StringName PictureUniform = "picture";
     private static readonly StringName OutputPixelsUniform = GodotShaderWriter.OutputPixelsUniform;
+    private static readonly StringName BottomUpUniform = GodotShaderWriter.BottomUpUniform;
 
     private readonly IReadOnlyList<Pass> _passes;
     private readonly IReadOnlyList<(PresetTexture Settings, Texture2D Texture)> _luts;
@@ -94,7 +95,6 @@ public sealed partial class RetroArchFilter : PictureFilter
     /// <summary>The materials of the passes, as last built, and the pictures moved on each update.</summary>
     private readonly List<ShaderMaterial> _materials = [];
     private readonly List<SubViewport> _movedOnEachUpdate = [];
-    private long _frames;
 
     private RetroArchFilter(string preset, IReadOnlyList<Pass> passes, IReadOnlyList<(PresetTexture, Texture2D)> luts)
     {
@@ -420,6 +420,7 @@ public sealed partial class RetroArchFilter : PictureFilter
             void Bind(ShaderMaterial material)
             {
                 material.SetShaderParameter(OutputPixelsUniform, (Vector2)drawn);
+                material.SetShaderParameter(BottomUpUniform, pass == last && lastDrawnInPlace);
                 foreach ((PassUniform uniform, Meaning meaning) in _passes[pass].Bindings)
                 {
                     Variant value = meaning switch
@@ -504,7 +505,6 @@ public sealed partial class RetroArchFilter : PictureFilter
     /// <summary>Each of the game's updates is a frame of the core's: the frame count moves on, and the frames before and last frames are copied once.</summary>
     public override void _PhysicsProcess(double delta)
     {
-        _frames++;
         foreach (SubViewport moved in _movedOnEachUpdate)
             moved.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         ShowFrameCount();
@@ -514,13 +514,17 @@ public sealed partial class RetroArchFilter : PictureFilter
     {
         if (_materials.Count != _passes.Count)
             return;
+
+        // RetroArch counts a shader's frames from when the content starts, on across a change of shader (#4729): here the
+        // game's updates since it started, which Godot counts as its physics frames.
+        long frames = (long)Godot.Engine.GetPhysicsFrames();
         int material = 0;
         foreach (Pass pass in _passes)
         {
             ShaderMaterial shown = _materials[material++];
             foreach (Binding binding in pass.Bindings.Where(binding => binding.Meaning is FrameCount))
             {
-                long count = pass.Settings.FrameCountMod > 0 ? _frames % pass.Settings.FrameCountMod : _frames;
+                long count = pass.Settings.FrameCountMod > 0 ? frames % pass.Settings.FrameCountMod : frames;
                 Variant value = binding.Uniform.Type.Scalar == GlslScalar.Float ? (float)count : (Variant)(int)(count & int.MaxValue);
                 shown.SetShaderParameter(binding.Uniform.WrittenAs, value);
             }

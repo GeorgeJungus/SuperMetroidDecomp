@@ -193,6 +193,8 @@ public sealed partial class RetroArchShader
     [GeneratedRegex(@"^\s*#\s*pragma\s+(stage|name|format)\s+(.*)$")]
     private static partial Regex PragmaLine();
 
-    [GeneratedRegex(@"^\s*#\s*pragma\s+parameter\s+(\S+)\s+""([^""]*)""\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+(\S+))?")]
+    // RetroArch reads the numbers as C's strtod does, each after any spaces: the first may follow the description's
+    // closing quote with none (#4727, kaizer's "sy").
+    [GeneratedRegex(@"^\s*#\s*pragma\s+parameter\s+(\S+)\s+""([^""]*)""\s*(\S+)\s+(\S+)\s+(\S+)(?:\s+(\S+))?")]
     private static partial Regex ParameterLine();
 }
