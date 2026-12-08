@@ -178,6 +178,11 @@ public partial class FxShots : Node
 
     private static readonly (string Name, string Scene, string Entry, int X, int Y, Facing Facing, bool Charge, int Frames)[] Rooms =
     [
+        ("t4739_aqueduct_speedbreak10_at8.40", "res://game/rooms/maridia/aqueduct.tscn", "-", 1100, 190, Facing.Right, false, 140),
+        ("walk_left_t4740_waterway_noenemies_at150.160.170.180.190", "res://game/rooms/brinstar/waterway_energy_tank.tscn", "ToBigPink", -1, -1, Facing.Left, false, 191),
+        ("t4741_pants_left", "res://game/rooms/maridia/pants.tscn", "-", 200, 900, Facing.Right, false, 60),
+        ("t4741_pants_rightleg", "res://game/rooms/maridia/pants.tscn", "-", 400, 300, Facing.Right, false, 60),
+        ("t4741_pants_ledge_at90", "res://game/rooms/maridia/pants.tscn", "-", 380, 560, Facing.Left, false, 91),
         ("t4709_phantoon_swoop_every20", "res://game/rooms/wrecked_ship/phantoon.tscn", "ToBasement", -1, -1, Facing.Right, false, 1801),
         ("t4705_rinka_freezeat150_killat170_at165.180.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
         ("t4710_rinka_freezeat150_at60.120.160.200", "res://game/rooms/tourian/mother_brain.tscn", "-", 230, 190, Facing.Left, false, 201),
@@ -1927,6 +1932,20 @@ public partial class FxShots : Node
                 string[] kinds = ["big_energy", "small_energy", "missile", "power_bomb"];
                 for (int k = 0; k < kinds.Length; k++)
                     dropRoom.Spawn(Engine.Actors.Pickup.Of(Engine.Actors.PickupType.Read(dropRoom.Content.ReadData($"pickups/{kinds[k]}.json")), standing + Engine.Shared.PixelOffset.FromWhole(30 + k * 24, -8)));
+            }
+
+            // A row "_noenemies" takes the room's enemies away on its first frame, so nothing stands in Samus's way.
+            if (name.Contains("_noenemies", StringComparison.Ordinal) && _frames == 1)
+            {
+                foreach (Engine.Actors.Enemy enemy in Everything(_loop).OfType<Engine.Actors.Enemy>().ToList())
+                    enemy.Room.Remove(enemy);
+            }
+
+            // A row "_speedbreak<N>" breaks every Speed Booster block of the room at frame N, as a boost through them would (#4739).
+            if (System.Text.RegularExpressions.Regex.Match(name, "_speedbreak([0-9]+)") is { Success: true } speedBreak && _frames == int.Parse(speedBreak.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+            {
+                Engine.World.Room broken = Everything(_loop).OfType<Engine.World.Room>().First();
+                broken.Terrain.TakeHit(new Hit(1, HitSide.Player, new HitKind("speed_boost")), new PixelRect(0, 0, 4096, 4096), atOnce: true);
             }
 
             // A row "_fire-<EnemyClass>-<shot>" has the first enemy of that class fire that shot toward Samus every 20 frames.

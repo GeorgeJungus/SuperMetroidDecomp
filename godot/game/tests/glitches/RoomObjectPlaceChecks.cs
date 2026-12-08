@@ -16,6 +16,19 @@ namespace Game.Tests.Glitches;
 public sealed class RoomObjectPlaceChecks
 {
     /// <summary>
+    /// A crumble or Speed Booster block comes back from breaking looking like the block it is, not hidden as the level's
+    /// tile again: the cartridge's setup of one restores it as its parent's picture (#4526; #4739, Aqueduct's speed
+    /// blocks came back as its pipe).
+    /// </summary>
+    [Check]
+    public void CrumbleAndSpeedBlocksComeBackLookingLikeThemselves()
+    {
+        Engine.Content.ContentLibrary content = Engine.Content.ContentLibrary.ForProject();
+        foreach (string block in new[] { "special_respawning_speed_block", "special_brinstar_respawning_speed_block", "special_permanent_speed_block", "special_respawning_crumble1x1" })
+            Expect.False(BlockType.Read(content.ReadData($"blocks/{block}.json")).HidesAgain, $"{block} hides again as it comes back");
+    }
+
+    /// <summary>
     /// Samus falls from rest onto a block of one kind laid on row 10 of column 8, a floor along row 14 below it. With
     /// places free she lands on every kind (a crumble then gives way under her). With every place held by something
     /// else, crumble, Speed Booster and bomb blocks are as air, "only if they haven't been stepped on before", and she

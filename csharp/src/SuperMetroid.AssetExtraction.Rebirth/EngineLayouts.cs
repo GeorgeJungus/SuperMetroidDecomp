@@ -1152,8 +1152,9 @@ internal sealed partial class EngineLayouts
 
                 // A bomb shows each of these for what it is; one of them only looks like a block that speed breaks.
                 pictures.Add(AddReveal(rules, BombSpecialBlockReactions.ChangeFor(special), width, height));
-                // A crumble block comes back looking like the crumble block it is, not as the level's tile (#4526).
-                pictures.AddRange(AddSight(rules, collision, reaction, width, height, showsItselfAgain: rules.ContainsKey("breaks_when_stood_on")));
+                // A crumble block or a Speed Booster block comes back looking like the block it is, not as the level's tile:
+                // its setup restores it as its parent's picture (#4526, #4739).
+                pictures.AddRange(AddSight(rules, collision, reaction, width, height, showsItselfAgain: rules.ContainsKey("breaks_when_stood_on") || rules.ContainsKey("broken_by")));
                 return new ReactingBlock($"special_{EngineSheets.FileName(reaction)}", rules, width, height, pictures);
             }
 
