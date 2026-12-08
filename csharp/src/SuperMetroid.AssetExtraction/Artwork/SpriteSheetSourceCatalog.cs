@@ -40,16 +40,14 @@ internal sealed partial class SpriteSheetSourceCatalog
     /// <summary>The ending's Mode 7 artwork.</summary>
     private readonly Lazy<EndingFloorCharacters> endingMode7;
 
-    /// <summary>Reads inputs from installed stock content and the ending's decoded colours.</summary>
+    /// <summary>Reads inputs from the cartridge's decoded parts and the ending's decoded colours.</summary>
     /// <param name="cartridge">The cartridge's decoded parts.</param>
-    /// <param name="content">Installed stock content.</param>
     /// <param name="endingColours">The ending's colours, which the import decodes from the cartridge (#1544).</param>
-    internal SpriteSheetSourceCatalog(DecodedCartridge cartridge, string content, EndingPaletteSet endingColours)
+    internal SpriteSheetSourceCatalog(DecodedCartridge cartridge, EndingPaletteSet endingColours)
     {
         Ensure.NotNull(cartridge);
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
         endingPalettes = Ensure.NotNull(endingColours);
-        samus = new(() => SamusSheetInputs.Load(cartridge, content));
+        samus = new(() => SamusSheetInputs.Load(cartridge));
         maps = new(() => cartridge.Maps);
         intro = new(() => cartridge.Intro);
         ending = new(() => cartridge.EndingObjects);

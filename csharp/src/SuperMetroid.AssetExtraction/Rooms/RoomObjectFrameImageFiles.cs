@@ -67,9 +67,26 @@ internal static partial class RoomObjectFrameImageFiles
     internal static void Extract<TFrame>(ISnesAddressSpace bus, string directory, RoomObjectFrameFamily<TFrame> family)
         where TFrame : notnull
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        FrameDocument document = Document(bus, family);
+        Directory.CreateDirectory(directory);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectFrameImageFiles.FrameDocument>(JsonOptions));
+        using var output = new FileStream(Path.Combine(directory, family.FileName), FileMode.CreateNew, FileAccess.Write);
+        output.Write(json);
+    }
+
+    /// <summary>The pictures of every frame of <paramref name="family"/>, decoded from the cartridge, as the installation holds them.</summary>
+    /// <exception cref="InvalidDataException">A frame's draw list differs from the geometry or collision the game draws by.</exception>
+    internal static RoomObjectFrameImages<TFrame> Decode<TFrame>(ISnesAddressSpace bus, RoomObjectFrameFamily<TFrame> family)
+        where TFrame : notnull => Create(Document(bus, family), family);
+
+    /// <summary>Pictures every frame of <paramref name="family"/> from the cartridge into the document the installation holds.</summary>
+    /// <exception cref="InvalidDataException">A frame's draw list differs from the geometry or collision the game draws by.</exception>
+    internal static FrameDocument Document<TFrame>(ISnesAddressSpace bus, RoomObjectFrameFamily<TFrame> family)
+        where TFrame : notnull
+    {
         Ensure.NotNull(bus);
         Ensure.NotNull(family);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         var frames = new List<FrameEntry>();
         foreach (RoomObjectFamilyFrame<TFrame> frame in family.Frames)
         {
@@ -78,10 +95,7 @@ internal static partial class RoomObjectFrameImageFiles
                 .Select(cell => new FrameCell(cell.Key.X, cell.Key.Y, cell.Value.Shows == RoomBlockShown.Nothing ? null : cell.Value.Block,
                     cell.Value.Mirroring)).ToArray()));
         }
-        Directory.CreateDirectory(directory);
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new FrameDocument(FormatVersion, frames.ToArray()), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectFrameImageFiles.FrameDocument>(JsonOptions));
-        using var output = new FileStream(Path.Combine(directory, family.FileName), FileMode.CreateNew, FileAccess.Write);
-        output.Write(json);
+        return new FrameDocument(FormatVersion, frames.ToArray());
     }
 
     /// <summary>Loads the installed pictures of every frame of <paramref name="family"/> as the player left them, without the cartridge.</summary>

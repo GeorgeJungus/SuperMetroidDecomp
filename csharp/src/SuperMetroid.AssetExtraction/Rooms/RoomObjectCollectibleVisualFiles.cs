@@ -72,6 +72,15 @@ public static partial class RoomObjectCollectibleVisualFiles
     public static InstalledRoomObjectPictures Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
+    /// <summary>Checks the block pairs against the cartridge and pictures every frame from its draw lists (#1557).</summary>
+    /// <exception cref="InvalidDataException">A selector, a draw list's geometry or a block pair's terrain differs from what the game draws.</exception>
+    internal static InstalledRoomObjectPictures Decode(ISnesAddressSpace bus)
+    {
+        Ensure.NotNull(bus);
+        VerifyBlockPairs(bus);
+        return new(RoomObjectFrameImageFiles.Decode(bus, Family));
+    }
+
     /// <summary>
     /// The artwork identifier of a draw: the installed file's name for an editable frame, and for a block-pair frame, which
     /// the file does not hold, the name its native checks report.

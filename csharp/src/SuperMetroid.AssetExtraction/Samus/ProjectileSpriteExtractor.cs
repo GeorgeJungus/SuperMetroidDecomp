@@ -1,6 +1,5 @@
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
-using System.Text.Json;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
@@ -10,21 +9,18 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Extracts timed-projectile visual parts only; physical fields and instruction programs stay compiled.</summary>
 public static partial class ProjectileSpriteExtractor
 {
-    /// <summary>JSON options: Camel-case property names, indented output.</summary>
-    private static readonly JsonSerializerOptions CamelCaseIndentedJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-
     /// <summary>
     /// Decodes all catalogued bank-$93 Samus-projectile OAM compositions, each once: a record the cartridge stores again
     /// holds the composition it copies, which it must store byte for byte (#2295).
     /// </summary>
     /// <param name="bus">Cartridge-import-capable address space containing the native projectile spritemaps.</param>
-    /// <returns>New UTF-8 JSON bytes containing named frames with signed pixel offsets, 8- or 16-pixel part sizes, tile references, palettes, depths, and flips.</returns>
+    /// <returns>The named frames with signed pixel offsets, 8- or 16-pixel part sizes, tile references, palettes, depths, and flips.</returns>
     /// <remarks>Physical projectile fields, animation timing, and instruction programs are not exported.</remarks>
     /// <exception cref="InvalidDataException">
     /// A native frame exceeds the OAM part limit, a record held as another composition's copy stores other bytes, or two
     /// compositions store the same bytes.
     /// </exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static ProjectileSpriteDocument Document(ISnesAddressSpace bus)
     {
         Dictionary<ProjectileSpriteId, ushort> first = ProjectileSpriteLocations.Projectiles();
         foreach ((int address, ProjectileSpriteId sprite) in ProjectileSpriteLocations.StoredProjectiles())
@@ -34,8 +30,12 @@ public static partial class ProjectileSpriteExtractor
                     $"stored at $93:{first[sprite]:X4}, but the two records differ: a record is one composition's copy only when it " +
                     "stores it byte for byte (#2295).");
         }
-        return ExtractFrames(bus, ProjectileSpriteDefinitions.All, first);
+        return Frames(bus, ProjectileSpriteDefinitions.All, first);
     }
+
+    /// <summary>The projectile compositions decoded from the cartridge, compiled as the sheets compose from them.</summary>
+    internal static InstalledProjectileSprites Decode(ISnesAddressSpace bus) =>
+        InstalledProjectileSprites.Compile(Document(bus), ProjectileSpriteDefinitions.All);
 
     /// <summary>The bus address of bank-$93 composition record <paramref name="address"/>.</summary>
     private static SnesAddress Bank(int address) =>
@@ -51,11 +51,11 @@ public static partial class ProjectileSpriteExtractor
     }
 
     /// <summary>Decodes the <paramref name="required"/> compositions, each from the bank-$93 record <paramref name="locations"/> places it at, into named OAM parts.</summary>
-    internal static byte[] ExtractFrames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
+    internal static ProjectileSpriteDocument Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
         IReadOnlyDictionary<ProjectileSpriteId, ushort> locations)
     {
         Ensure.NotNull(locations);
-        return ExtractFrames(bus, required, locations.ToDictionary(entry => entry.Key, entry => Bank(entry.Value)));
+        return Frames(bus, required, locations.ToDictionary(entry => entry.Key, entry => Bank(entry.Value)));
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ public static partial class ProjectileSpriteExtractor
     /// one picture.
     /// </summary>
     /// <exception cref="InvalidDataException">A record exceeds the OAM part limit, or two records store the same bytes.</exception>
-    internal static byte[] ExtractFrames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
+    internal static ProjectileSpriteDocument Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
         IReadOnlyDictionary<ProjectileSpriteId, SnesAddress> locations)
     {
         Ensure.NotNull(locations);
@@ -92,7 +92,6 @@ public static partial class ProjectileSpriteExtractor
             }
             frames.Add(id.Name, parts);
         }
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new ProjectileSpriteDocument { Version = ProjectileSpriteDefinitions.Version, Frames = frames }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.ProjectileSpriteDocument>(CamelCaseIndentedJson));
-        return json;
+        return new ProjectileSpriteDocument { Version = ProjectileSpriteDefinitions.Version, Frames = frames };
     }
 }

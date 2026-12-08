@@ -22,8 +22,7 @@ internal static class ChargeFlareCompositionsVerification
     /// <summary>Checks extracted parts across selector, position, and OAM capacity cases, then rejects malformed assets.</summary>
     internal static void VerifyChargeFlareCompositions(CartridgeImportAddressSpace bus)
     {
-        byte[] json = ChargeFlareSpriteExtractor.Extract(bus);
-        var stock = ChargeFlareSprites.Load(new MemoryStream(json));
+        var stock = ChargeFlareSpriteExtractor.Decode(bus);
         // The shared installed fixtures, which a capture names by path rather than copies.
         SamusBodySources body = InstalledFixtures.SamusBody;
         var roomAssets = MapPresentationInstalledRoomAssets.Shared;
@@ -55,19 +54,16 @@ internal static class ChargeFlareCompositionsVerification
                 cases++;
             }
         }
-        var document = RequiredJson.Parse(json);
+        var document = ChargeFlareSpriteExtractor.Document(bus);
         string first = ChargeFlareSpriteDefinitions.All[0].Name;
-        document.Required("frames").AsObject().Remove(first);
-        AssertThrows<InvalidDataException>(() => Load(document), "Missing charge-flare composition rejected");
-        document = JsonNode.Parse(json); (document ?? throw new InvalidOperationException("Verification requires document."))["damage"] = 1;
-        AssertThrows<InvalidDataException>(() => Load(document), "Charge-flare composition rejects mechanics fields");
-        document = JsonNode.Parse(json); (document ?? throw new InvalidOperationException("Verification requires document.")).Required("frames").Required(first).Required(0)["palette"] = 8;
-        AssertThrows<InvalidDataException>(() => Load(document), "Invalid flare palette rejected");
-        AssertThrows<InvalidDataException>(() => ChargeFlareSprites.Load(new MemoryStream(Encoding.UTF8.GetBytes("{\"version\":1,\"version\":1}"))), "Duplicate flare JSON rejected");
+        document.Frames.Remove(first);
+        AssertThrows<InvalidDataException>(() => ChargeFlareSprites.Compile(document), "Missing charge-flare composition rejected");
+        document = ChargeFlareSpriteExtractor.Document(bus);
+        document.Frames[first][0] = document.Frames[first][0] with { Palette = 8 };
+        AssertThrows<InvalidDataException>(() => ChargeFlareSprites.Compile(document), "Invalid flare palette rejected");
         AssertThrows<InvalidDataException>(() => stock.Draw(54, new OamBuffer(), new(0, 0)), "Non-charge selector is not silently substituted");
         AssertThrows<InvalidDataException>(() => stock.Draw(ushort.MaxValue, new OamBuffer(), new(0, 0)), "Invalid selector is not clamped");
         Console.WriteLine($"Charge-flare compositions: {cases} native OAM comparisons and invalid-resource checks pass.");
-        static ChargeFlareSprites Load(JsonNode node) => ChargeFlareSprites.Load(new MemoryStream(Encoding.UTF8.GetBytes(node.ToJsonString())));
     }
 
     /// <summary>Import-only oracle for the bank-$93 flare selector and part records.</summary>

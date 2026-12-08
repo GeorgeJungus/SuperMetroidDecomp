@@ -77,6 +77,11 @@ public static partial class RoomObjectDraygonCannonVisualFiles
     public static InstalledDraygonCannonFrames Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
+    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
+    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
+    internal static InstalledDraygonCannonFrames Decode(ISnesAddressSpace bus) =>
+        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+
     /// <summary>
     /// Every cannon frame's geometry as the cartridge writes it: the runs of its draw list, each cell colliding as the
     /// game's block shape for the frame says (#1608). The run form is the cartridge's; the game draws the shape.

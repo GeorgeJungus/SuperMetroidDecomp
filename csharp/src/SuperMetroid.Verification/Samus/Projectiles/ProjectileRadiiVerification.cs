@@ -93,8 +93,7 @@ internal static class ProjectileRadiiVerification
         }
         AssertEqual(Extent16<RoomPixels>.Zero, SamusProjectilePlayback.InitialRadius(null), "bounded Murder Beam zero-list radii");
 
-        byte[] stockJson = ProjectileFrameBindingExtractor.Extract(rom);
-        var stock = ProjectileFrameBindingFile.Load(new MemoryStream(stockJson));
+        var stock = ProjectileFrameBindingFile.Compile(ProjectileFrameBindingExtractor.Document(rom));
         var stockArtwork = InstalledFixtures.SamusArtwork(projectileFrames: stock);
         var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), stockArtwork, new global::SuperMetroid.Core.Fx.RoomEarthquake());
         var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), stockArtwork);

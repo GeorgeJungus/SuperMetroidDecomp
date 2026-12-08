@@ -36,6 +36,11 @@ public static partial class RoomObjectPhantoonDoorVisualFiles
     public static InstalledPhantoonDoorFrames Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
+    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
+    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
+    internal static InstalledPhantoonDoorFrames Decode(ISnesAddressSpace bus) =>
+        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+
     /// <summary>
     /// Every door frame's geometry as the cartridge writes it: one run down each column of the frame's block shape, the
     /// door's transition column first, each cell colliding as the shape says. The run form is the cartridge's; the game

@@ -94,14 +94,7 @@ internal static class LookupStream1Verification
         const int explosionCharacters = 0x9b8000;
         byte[] native = Enumerable.Range(0, SamusDeathTileAtlasFormat.TotalByteCount)
             .Select(index => LookupStream1DeathPixelsRomByte(rom, explosionCharacters + SamusDeathTileAtlasFormat.ExplosionByte(index))).ToArray();
-        SamusDeathTileAtlas Create(byte[] planar)
-        {
-            byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, 8, out Extent16<ImagePixels> size);
-            using var png = new MemoryStream();
-            IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-            png.Position = 0;
-            return SamusDeathTileAtlas.Load(png);
-        }
+        SamusDeathTileAtlas Create(byte[] planar) => new(planar);
         void Check(SamusDeathTileAtlas art, byte[] expected)
         {
             ReadOnlySpan<byte> explosion = art.Explosion.Characters;
@@ -447,8 +440,7 @@ internal static class LookupStream1Verification
     /// <summary>Checks the drained crouch's installed frame placements against the native table, and their actual draws.</summary>
     internal static void VerifyLookupStream1DrainedGeometry(ISnesAddressSpace rom)
     {
-        string directory = CartridgeImportContent.Component(GameInstallationLayout.SamusBodyDirectoryName);
-        SamusBodyCharacterArtwork stockArt = SamusBodyArtworkFiles.LoadCharacters(directory, CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName));
+        SamusBodyCharacterArtwork stockArt = CartridgeImportContent.Decoded.SamusBody.Characters;
         SamusBodySources stock = stockArt.Body;
         int[] native = Enumerable.Range(0, 32).Select(index => (int)unchecked((sbyte)LookupStream1DrainedGeometryRomByte(rom, 0x908def + index))).ToArray();
         foreach (SamusPoseId pose in new[] { SamusPoseId.DrainedCrouchingRightPose, SamusPoseId.DrainedCrouchingLeftPose })
@@ -484,8 +476,7 @@ internal static class LookupStream1Verification
     /// <summary>Checks morph-transition posture offsets through actual draws.</summary>
     internal static void VerifyLookupStream1PostureGeometry(ISnesAddressSpace rom)
     {
-        string directory = CartridgeImportContent.Component(GameInstallationLayout.SamusBodyDirectoryName);
-        SamusBodyCharacterArtwork stockArt = SamusBodyArtworkFiles.LoadCharacters(directory, CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName));
+        SamusBodyCharacterArtwork stockArt = CartridgeImportContent.Decoded.SamusBody.Characters;
         sbyte[] native = Enumerable.Range(0, 24).Select(index => unchecked((sbyte)LookupStream1PostureGeometryRomByte(rom, 0x908d80 + index))).ToArray();
         foreach (SamusPoseId pose in new[]
         {
@@ -586,12 +577,8 @@ internal static class LookupStream1Verification
     /// <summary>Checks arm-cannon pose pointers against native selections.</summary>
     internal static void VerifyLookupStream1CannonPoses(ISnesAddressSpace rom)
     {
-        byte[] json = File.ReadAllBytes(Path.Combine(CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName), SamusArmCannonArtworkFormat.ArtworkFileName));
-        var document = RequiredJson.Deserialize<SamusArmCannonArtworkDocument>(json,
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true, Converters = { new SamusPoseIdJsonConverter(),
-                new SamusProjectileDirectionJsonConverter(), new SamusArmCannonCoverOrientationJsonConverter() } });
-        SamusArmCannonSourceArtwork Load(SamusArmCannonArtworkDocument value) => SamusArmCannonSourceArtwork.FromPlacement(
-            SamusArmCannonSourceArtwork.LoadPlacement(new MemoryStream(SamusArmCannonSourceArtwork.Write(value))));
+        var document = SamusArmCannonArtworkFiles.Document(rom);
+        SamusArmCannonSourceArtwork Load(SamusArmCannonArtworkDocument value) => InstalledSamusArmCannonArtworkTooling.Compile(value);
         var stock = Load(document);
         ushort Native(int pose) => LittleEndianBytes.Word(LookupStream1CannonPosesRomByte(rom, 0x90C7DF + pose * 2), LookupStream1CannonPosesRomByte(rom, 0x90C7E0 + pose * 2));
         AssertEqual(253, SamusBodyTableDecoding.PoseCount, "cannon original 506-byte pointer extent");
@@ -663,9 +650,7 @@ internal static class LookupStream1Verification
     internal static void VerifyLookupStream1FlarePlacement(ISnesAddressSpace rom)
     {
         short Word(int address) => unchecked((short)(LittleEndianBytes.Word(LookupStream1FlarePlacementRomByte(rom, address), LookupStream1FlarePlacementRomByte(rom, address + 1))));
-        byte[] json = ChargeFlarePlacementExtractor.Extract(rom);
-        var stock = ChargeFlarePlacementFile.Load(new MemoryStream(json));
-        var options = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var stock = ChargeFlarePlacementFile.Compile(ChargeFlarePlacementExtractor.Document(rom));
         foreach (ChargeFlarePlacement placement in ChargeFlarePlacements.Placements(ChargeFlareSource.Beam))
         {
             int row = SamusProjectileDirectionCodec.FlarePlacementRow(placement.Aim);
@@ -675,8 +660,7 @@ internal static class LookupStream1Verification
         }
         AssertEqual(23, ChargeFlarePlacements.Placements(ChargeFlareSource.Beam).Count(),
             "The beam flare is placed at ten muzzles in each movement mode and three turning placements standing");
-        var grappleDocument = RequiredJson.Deserialize<ChargeFlarePlacementDocument>(GrappleFlarePlacementExtractor.Extract(rom), options);
-        var grapple = ChargeFlarePlacementFile.LoadGrapple(new MemoryStream(ChargeFlarePlacementFile.Write(grappleDocument)));
+        var grapple = ChargeFlarePlacementFile.CompileGrapple(GrappleFlarePlacementExtractor.Document(rom));
         foreach (ChargeFlarePlacement placement in ChargeFlarePlacements.Placements(ChargeFlareSource.Grapple))
         {
             int row = SamusProjectileDirectionCodec.FlarePlacementRow(placement.Aim);
@@ -685,7 +669,7 @@ internal static class LookupStream1Verification
             AssertEqual(expected.Offset, grapple.AtMuzzle(placement.Running, ((SamusFlareAim.AtMuzzle)placement.Aim).Direction), "Installed Grapple defaults match native");
         }
         AssertEqual(20, ChargeFlarePlacements.Placements(ChargeFlareSource.Grapple).Count(), "The Grapple flare is placed at ten muzzles in each movement mode");
-        var compositions = ChargeFlareSprites.Load(new MemoryStream(ChargeFlareSpriteExtractor.Extract(rom)));
+        var compositions = ChargeFlareSpriteExtractor.Decode(rom);
         var body = CreateSamusIdentityFixture();
         var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
         var draw = new Action<SpriteFrameBuffer, SamusState, Position16<RoomPixels>, ChargeFlareComponent, TurningFloorTransform?, ChargeFlareArtwork>(system.Animation.DrawFlareComponent);
@@ -976,8 +960,7 @@ internal static class LookupStream1Verification
     {
         ushort Word(int address) => LittleEndianBytes.Word(LookupStream1VisualCatalogsRomByte(rom, address), LookupStream1VisualCatalogsRomByte(rom, address + 1));
        var nativePointers = new List<ushort>();
-        byte[] json = ChargeFlareSpriteExtractor.Extract(rom);
-        var stock = ChargeFlareSprites.Load(new MemoryStream(json));
+        var stock = ChargeFlareSpriteExtractor.Decode(rom);
         for (ushort selector = 0; selector < 54; selector++)
         {
             ushort pointer = Word(0x93a1a1 + selector * 2);
@@ -1112,9 +1095,7 @@ internal static class LookupStream1Verification
         }
         foreach (int invalid in new[] { int.MinValue, -1, expected.Length, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => _ = sources[invalid], "Calculated cannon source index bounds preserve array contract");
-        byte[] json = File.ReadAllBytes(Path.Combine(CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName), SamusArmCannonArtworkFormat.ArtworkFileName));
-        byte[] png = File.ReadAllBytes(Path.Combine(CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName), SamusArmCannonArtworkFormat.TileFileName));
-        SamusArmCannonCoverCharacters cover = InstalledSamusArmCannonArtworkToolingConstants.LoadWithCover(new MemoryStream(json), new MemoryStream(png));
+        SamusArmCannonCoverCharacters cover = SamusArmCannonArtworkFiles.DecodeCoverCharacters(SamusArmCannonArtworkFiles.Decode(rom), rom);
         SamusArmCannonSourceArtwork stock = cover.Cannon;
         Suite(nameof(VerifySelectors), () => VerifySelectors(stock));
         foreach (int invalid in new[] { int.MinValue, -1, 10, int.MaxValue })
@@ -1180,12 +1161,8 @@ internal static class LookupStream1Verification
     /// <summary>Checks arm-cannon drawing commands and extracted placement through native OAM results.</summary>
     internal static void VerifyLookupStream1CannonDrawingControls(ISnesAddressSpace rom)
     {
-        byte[] json = File.ReadAllBytes(Path.Combine(CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName), SamusArmCannonArtworkFormat.ArtworkFileName));
-        var document = RequiredJson.Deserialize<SamusArmCannonArtworkDocument>(json,
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true, Converters = { new SamusPoseIdJsonConverter(),
-                new SamusProjectileDirectionJsonConverter(), new SamusArmCannonCoverOrientationJsonConverter() } });
-        SamusArmCannonSourceArtwork Load(SamusArmCannonArtworkDocument value) => SamusArmCannonSourceArtwork.FromPlacement(
-            SamusArmCannonSourceArtwork.LoadPlacement(new MemoryStream(SamusArmCannonSourceArtwork.Write(value))));
+        var document = SamusArmCannonArtworkFiles.Document(rom);
+        SamusArmCannonSourceArtwork Load(SamusArmCannonArtworkDocument value) => InstalledSamusArmCannonArtworkTooling.Compile(value);
         var stock = Load(document);
         const int start = 0xC9D9, count = SamusArmCannonArtworkFormat.DrawingDataByteCount;
         for (int index = 0; index < count; index++)
@@ -1582,12 +1559,8 @@ internal static class LookupStream1Verification
     internal static void VerifyLookupStream1CannonPlacement(ISnesAddressSpace rom)
     {
         SamusBodySources body = InstalledFixtures.SamusBody;
-        byte[] json = File.ReadAllBytes(Path.Combine(CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName), SamusArmCannonArtworkFormat.ArtworkFileName));
-        var document = RequiredJson.Deserialize<SamusArmCannonArtworkDocument>(json,
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true, Converters = { new SamusPoseIdJsonConverter(),
-                new SamusProjectileDirectionJsonConverter(), new SamusArmCannonCoverOrientationJsonConverter() } });
-        SamusArmCannonSourceArtwork Load(SamusArmCannonArtworkDocument value) => SamusArmCannonSourceArtwork.FromPlacement(
-            SamusArmCannonSourceArtwork.LoadPlacement(new MemoryStream(SamusArmCannonSourceArtwork.Write(value))));
+        var document = SamusArmCannonArtworkFiles.Document(rom);
+        SamusArmCannonSourceArtwork Load(SamusArmCannonArtworkDocument value) => InstalledSamusArmCannonArtworkTooling.Compile(value);
         var stock = body.ArmCannon;
         SamusArmCannonSourceArtwork loaded = Load(document);
         foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
@@ -1679,8 +1652,7 @@ internal static class LookupStream1Verification
     /// <summary>Checks that composed body pictures hold the characters the cartridge's split body DMA copies for their frames.</summary>
     internal static void VerifyLookupStream1BodyTransfers(ISnesAddressSpace rom)
     {
-        string directory = CartridgeImportContent.Component(GameInstallationLayout.SamusBodyDirectoryName);
-        var bodyArt = SamusBodyArtworkFiles.LoadCharacters(directory, CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName));
+        var bodyArt = CartridgeImportContent.Decoded.SamusBody.Characters;
         var body = bodyArt.Body;
         ushort Word(int address) => LittleEndianBytes.Word(LookupStream1BodyTransfersRomByte(rom, address), LookupStream1BodyTransfersRomByte(rom, address + 1));
         int transfers = 0;

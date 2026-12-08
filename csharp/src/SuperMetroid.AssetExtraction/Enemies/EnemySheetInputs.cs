@@ -28,11 +28,10 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     IReadOnlyDictionary<RoomEnemyGraphicsSetDefinition, RoomEnemyGraphicsSetMembers> SetMembers)
     : IInstalledEncounterArtwork
 {
-    /// <summary>Loads the stock artwork from installed content.</summary>
-    internal static EnemySheetInputs Load(DecodedCartridge cartridge, string content)
+    /// <summary>The stock artwork, from the cartridge's decoded parts.</summary>
+    internal static EnemySheetInputs Load(DecodedCartridge cartridge)
     {
         Ensure.NotNull(cartridge);
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
         ImportEnemyArtwork installed = cartridge.EnemyArtwork;
         return new(
             installed.Enemies,
@@ -43,7 +42,7 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
             cartridge.Maps.EscapeTimerTiles,
             RoomEnemyGraphicsSetLists.Members)
         {
-            BeamPalettes = LoadBeamPalettes(Path.Combine(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.ProjectileDirectoryName)), BeamPaletteFile.FileName)),
+            BeamPalettes = cartridge.Projectiles.BeamPalettes,
             Maps = cartridge.Maps,
         };
     }
@@ -56,13 +55,6 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     /// their sprites (#1512).
     /// </summary>
     internal required ImportAreaMapPresentation Maps { get; init; }
-
-    /// <summary>The beam colours the import extracted at <paramref name="path"/> (#1637).</summary>
-    private static InstalledBeamPalettes LoadBeamPalettes(string path)
-    {
-        using FileStream json = File.OpenRead(path);
-        return BeamPaletteFile.Read(json);
-    }
 
     /// <inheritdoc/>
     EnemyTileSourceArtwork IInstalledSpriteCharacterArtwork.EnemyTiles => Enemies;

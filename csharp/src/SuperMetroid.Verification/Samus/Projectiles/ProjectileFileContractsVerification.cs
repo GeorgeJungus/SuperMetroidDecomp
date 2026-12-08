@@ -13,20 +13,17 @@ using SuperMetroid.Verification.Harness;
 internal static class ProjectileFileContractsVerification
 {
     /// <summary>
-    /// Compares the loader's beam catalog with one assembled from the installed beam PNGs, and checks the beam assembler
+    /// Compares the loader's beam catalog with one assembled from the decoded beam pages, and checks the beam assembler
     /// owns its input and rejects an incomplete selection set.
     /// </summary>
     internal static void VerifyProjectileFileContracts(GameInstallation installed)
     {
         Ensure.NotNull(installed);
-        // The beam pages are import data no installation holds (#1636): the cartridge-derived extraction's are assembled.
-        string directory = CartridgeImportContent.ImportData(GameInstallationLayout.ProjectileDirectoryName);
-        var expectedBeams = BeamTileCatalog.Load(BeamTileAtlasDefinitions.Pictured
-            .ToDictionary(BeamTileAtlasDefinitions.FileName, index => File.ReadAllBytes(
-                Path.Combine(directory, BeamTileAtlasDefinitions.FileName(index)))));
+        // The beam pages are decoded from the cartridge; no installation holds them (#1636).
+        IReadOnlyDictionary<SuperMetroid.Core.Progression.SamusBeamCombination, BeamTileAtlas> decoded =
+            BeamTileExtractor.Decode(CartridgeImportContent.Decoded.Cartridge);
+        var expectedBeams = BeamTileCatalog.Load(decoded);
         var compiledBeams = InstalledFixtures.ImportProjectiles.BeamTiles;
-        AssertTrue(!File.Exists(Path.Combine(installed.ProjectileDirectory, BeamPaletteFile.FileName)),
-            "the installation holds no beam colours: they are import data (#1637)");
         AssertTrue(ReferenceEquals(compiledBeams.HyperBeamFxColors, InstalledFixtures.ImportProjectiles.HyperBeamFxColors),
             "the beam catalog and the import's read share the Hyper Beam colours read from the import data");
         AssertTrue(ReferenceEquals(compiledBeams.Palettes, InstalledFixtures.ImportProjectiles.BeamPalettes),
@@ -35,11 +32,7 @@ internal static class ProjectileFileContractsVerification
             AssertTrue(compiledBeams.Resolve(SamusBeamCombinationTableOrderConstants.FromTableIndex(selection)).Span.SequenceEqual(
                 expectedBeams.Resolve(SamusBeamCombinationTableOrderConstants.FromTableIndex(selection)).Span),
                 "file-context beam assembly retains every transfer byte and selection");
-        Dictionary<SuperMetroid.Core.Progression.SamusBeamCombination, BeamTileAtlas> sheets = BeamTileAtlasDefinitions.Pictured.ToDictionary(index => index, index =>
-        {
-            using var png = File.OpenRead(Path.Combine(directory, BeamTileAtlasDefinitions.FileName(index)));
-            return BeamTileAtlas.Load(png, index);
-        });
+        Dictionary<SuperMetroid.Core.Progression.SamusBeamCombination, BeamTileAtlas> sheets = new(decoded);
         var ownedBeams = BeamTileCatalog.FromAtlases(sheets, (compiledBeams.Palettes ?? throw new InvalidOperationException("Verification requires compiledBeams.Palettes.")), (compiledBeams.HyperBeamFxColors ?? throw new InvalidOperationException("Verification requires compiledBeams.HyperBeamFxColors.")));
         sheets[SuperMetroid.Core.Progression.SamusBeamCombination.Power] = sheets[SuperMetroid.Core.Progression.SamusBeamCombination.Wave];
         AssertTrue(ownedBeams.Resolve(SamusBeamCombinationTableOrderConstants.FromTableIndex(0)).Span.SequenceEqual(

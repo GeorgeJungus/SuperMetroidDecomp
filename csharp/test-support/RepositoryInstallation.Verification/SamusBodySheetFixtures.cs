@@ -24,7 +24,7 @@ internal static class SamusBodySheetFixtures
     /// import data no installation holds (#1636).
     /// </summary>
     private static readonly Lazy<SamusSheetInputs> inputs = new(() => SharedFixtureTiming.Load("Fixture: Samus sheet inputs",
-        () => SamusSheetInputs.Load(CartridgeImportContent.Decoded, CartridgeImportContent.Directory)));
+        () => SamusSheetInputs.Load(CartridgeImportContent.Decoded)));
 
     /// <summary>The installation's stock artwork and the colour tables Samus's sheets are pre-coloured from.</summary>
     internal static SamusSheetInputs Inputs => inputs.Value;
@@ -199,8 +199,7 @@ internal static class SamusBodySheetFixtures
             SpriteSheetId id = replaced[index];
             // A fixture's cannon places the stock cover characters, which the cartridge-derived extraction holds (#1636).
             composedSources[index] = id == SpriteSheetId.SamusOverlays
-                ? SamusOverlaySheetComposer.Sources(fixture, SamusArmCannonArtworkFiles.LoadCoverCharacters(cannon,
-                    CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.SamusBodyDirectoryName)))
+                ? SamusOverlaySheetComposer.Sources(fixture, SamusArmCannonArtworkFiles.DecodeCoverCharacters(cannon, CartridgeImportContent.Decoded.Cartridge))
                 : SamusSheetSources.For(fixture, id);
             var layout = new SpriteSheetLayout(composedSources[index], 0, SuperMetroid.Core.Assets.ActorDepth.BehindRoom);
             composedSheets[index] = paintedLayouts.GetOrAdd($"{id}-{layout.Identity}", _ => new(() =>

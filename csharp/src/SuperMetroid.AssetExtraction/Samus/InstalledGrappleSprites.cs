@@ -36,22 +36,10 @@ public sealed partial class InstalledGrappleSprites
         WriteIndented = true,
     };
 
-    /// <summary>Validates the endpoint and four rope appearances and keeps each as installed.</summary>
-    /// <param name="json">Case-sensitive UTF-8 JSON read from its current position; the caller retains ownership of the stream.</param>
-    /// <returns>An immutable appearance catalog that does not retain mutable document arrays or control rope geometry, cadence or physics.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">JSON is malformed or contains duplicate/unknown properties, the version or segment count is wrong, or a style is null or has invalid tile, palette or priority values.</exception>
-    public static InstalledGrappleSprites Load(Stream json)
+    /// <summary>Validates the endpoint and four rope appearances <paramref name="document"/> holds and keeps each.</summary>
+    /// <exception cref="InvalidDataException">The version or an appearance is invalid.</exception>
+    internal static InstalledGrappleSprites Compile(GrappleSpriteDocument document)
     {
-        GrappleSpriteDocument document;
-        try
-        {
-            using var parsed = JsonDocument.Parse(json);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<GrappleSpriteDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.GrappleSpriteDocument>(Options))
-                ?? throw new InvalidDataException("Grapple sprite document is null.");
-        }
-        catch (JsonException error) { throw new InvalidDataException("Invalid Grapple sprite JSON.", error); }
         if (document.Version != GrappleSpriteDefinitions.Version || document.Segments is null ||
             document.Segments.Count != GrappleSheetDefinitions.RopePattern.Count)
             throw new InvalidDataException($"Grapple sprites require version {GrappleSpriteDefinitions.Version} and one appearance for each rope picture.");

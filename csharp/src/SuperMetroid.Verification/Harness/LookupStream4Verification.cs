@@ -1173,9 +1173,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks beam palette relations and installed CGRAM and VRAM output against native data.</summary>
     internal static void VerifyLookupStream4BeamColorRelations(ISnesAddressSpace rom)
     {
-        byte[] source = BeamPaletteExtractor.Extract(rom);
-        var stock = BeamPaletteFile.Read(new MemoryStream(source));
-        var artwork = BeamTileCatalog.Load(BeamTileExtractor.Extract(rom), stock);
+        var stock = BeamPaletteExtractor.Decode(rom);
+        var artwork = BeamTileCatalog.Load(BeamTileExtractor.Decode(rom), stock);
         for (int selection = 0; selection < 12; selection++)
         {
             var actual = new SamusColours();
@@ -2136,23 +2135,20 @@ internal static class LookupStream4Verification
     /// <summary>Checks the installed beam tiles and their VRAM words against the native uploads.</summary>
     internal static void VerifyLookupStream4BeamTileGeometry(ISnesAddressSpace rom)
     {
-        var files = BeamTileExtractor.Extract(rom);
-        var palettes = BeamPaletteFile.Read(new MemoryStream(BeamPaletteExtractor.Extract(rom)));
+        var files = BeamTileExtractor.Decode(rom);
+        var palettes = BeamPaletteExtractor.Decode(rom);
         var catalog = BeamTileCatalog.Load(files, palettes);
         for (int selection = 0; selection < 12; selection++)
         {
             int sourceAddress = 0x9a0000 | rom.ReadCartridgeWord((0x90c3b1 + selection * 2));
             byte[] native = Enumerable.Range(0, 256).Select(offset => rom.ReadCartridgeByte(sourceAddress + offset)).ToArray();
-            byte[] png = files[BeamTileAtlasDefinitions.FileName(SamusBeamCombinationTableOrderConstants.FromTableIndex(selection))];
-            var atlas = BeamTileAtlas.Load(new MemoryStream(png), SamusBeamCombinationTableOrderConstants.FromTableIndex(selection));
+            var atlas = files[SamusBeamCombinationTableOrderConstants.FromTableIndex(selection)];
             AssertTrue(native.SequenceEqual(atlas.Characters.Span), "Installed DMA view matches all256 original bytes per beam selection");
             var directVram = new SnesVram();
             atlas.LoadTo(directVram);
             AssertTrue(native.SequenceEqual(directVram.Bytes.Slice(0x6300 * 2, 256)), "Actual direct beam upload uses the installed native bytes");
             VerifyQueued(catalog, selection, native);
         }
-        foreach (int invalid in new[] { int.MinValue, -1, 12, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => BeamTileAtlas.Load(new MemoryStream(), SamusBeamCombinationTableOrderConstants.FromTableIndex(invalid)), "Beam atlas rejects unsupported selection before decoding PNG");
         Console.WriteLine("Beam tiles: twelve native256-byte uploads and the bound projectile page pass.");
 
         // The projectile page the selection binds shows the calculated characters where `$90:AC8D`'s DMA put them

@@ -45,6 +45,11 @@ public static partial class RoomObjectMotherBrainFakeDeathVisualFiles
     public static InstalledMotherBrainFakeDeathFrames Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
+    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
+    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
+    internal static InstalledMotherBrainFakeDeathFrames Decode(ISnesAddressSpace bus) =>
+        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+
     /// <summary>
     /// Every fake-death room frame's geometry as the cartridge writes it, and its published name, in the installed file's
     /// order: the wall and the door, the mural's rows top to bottom, then the tube clears. Each frame's geometry is the runs

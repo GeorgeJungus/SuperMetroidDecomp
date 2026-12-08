@@ -58,7 +58,7 @@ public static partial class SpriteSheetFiles
         // The ending's colours and the escape timer's sheet read the cartridge bus, so they are read on this thread; every
         // other sheet composes from the installed sources and those colours in parallel (#1530), each into its own place,
         // so the order stays the sheets' own.
-        var sources = new SpriteSheetSourceCatalog(cartridge, content, EndingPaletteImport.Read(bus));
+        var sources = new SpriteSheetSourceCatalog(cartridge, EndingPaletteImport.Read(bus));
         IReadOnlyList<SpriteSheetId> sheets = SpriteSheetDefinitions.Sheets;
         // Each place holds its sheet's name with its composition.
         var composed = new NamedComposedSheet[sheets.Count];

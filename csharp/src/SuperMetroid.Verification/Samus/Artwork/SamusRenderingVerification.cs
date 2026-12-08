@@ -465,21 +465,17 @@ internal static void VerifySamusArmCannon()
     SeedPoseOneSamusData(bus);
 
     // Keep the fixture's custom selector, after-body order and signed offsets, expressed through the extracted drawing
-    // data rather than a patched ROM record; the extracted document is import data (#1638).
-    var document = RequiredJson.Parse(File.ReadAllText(Path.Combine(
-        CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.SamusBodyDirectoryName),
-        SamusArmCannonArtworkFormat.ArtworkFileName)));
-    document.Required("poseDescriptors")[nameof(SamusPoseId.FacingRightNormalPose)] = 0;
+    // data rather than a patched ROM record; the document is the cartridge's, decoded (#1638).
+    var cartridge = CartridgeImportContent.Decoded.Cartridge;
+    SamusArmCannonArtworkDocument document = SamusArmCannonArtworkFiles.Document(cartridge);
+    document.PoseDescriptors[SamusPoseId.FacingRightNormalPose] = 0;
     int[] drawing = [2, 2, 7, 0xfd, 9, 0xfb];
-    for (int index = 0; index < drawing.Length; index++)
-        document.Required("drawingData")[index] = drawing[index];
+    drawing.CopyTo(document.DrawingData, 0);
     // Direction two's cover keeps its installed appearance, the retail $281F: tile $1F, palette four, priority two.
-    document.Required("coverOrientations")["Right"] = "Vertical";
-    using var placement = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString()));
-    // The cover characters are import data no installation holds (#1636): the cartridge-derived extraction's are bound.
-    using var tiles = File.OpenRead(Path.Combine(CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.SamusBodyDirectoryName),
-        SamusArmCannonArtworkFormat.TileFileName));
-    SamusArmCannonCoverCharacters coverCharacters = InstalledSamusArmCannonArtworkToolingConstants.LoadWithCover(placement, tiles);
+    document.CoverOrientations[SamusProjectileDirection.Right] = SamusArmCannonCoverOrientation.Vertical;
+    // The cover characters are the cartridge's, which no installation holds (#1636).
+    SamusArmCannonCoverCharacters coverCharacters = SamusArmCannonArtworkFiles.DecodeCoverCharacters(
+        InstalledSamusArmCannonArtworkTooling.Compile(document), cartridge);
     SamusArmCannonSourceArtwork artwork = coverCharacters.Cannon;
     var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {

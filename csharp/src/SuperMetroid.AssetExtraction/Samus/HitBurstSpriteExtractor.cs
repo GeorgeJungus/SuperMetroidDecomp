@@ -15,6 +15,7 @@ public static partial class HitBurstSpriteExtractor
     /// <summary>Extracts the burst's four spritemaps' parts.</summary>
     /// <param name="bus">Supported-cartridge address space containing the burst's spritemaps.</param>
     /// <returns>UTF-8 JSON bytes containing the burst's sprite parts only.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus) =>
-        ProjectileSpriteExtractor.ExtractFrames(bus, HitBurstSpriteDefinitions.All, ProjectileSpriteLocations.HitBursts());
+    internal static InstalledProjectileSprites Decode(ISnesAddressSpace bus) =>
+        InstalledProjectileSprites.Compile(ProjectileSpriteExtractor.Frames(bus, HitBurstSpriteDefinitions.All, ProjectileSpriteLocations.HitBursts()),
+            HitBurstSpriteDefinitions.All);
 }

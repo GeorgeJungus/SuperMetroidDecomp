@@ -104,8 +104,7 @@ internal static void VerifySamusCrystalFlash()
     SeedCrystalFlashCartridge(bus);
 
     var crystalColors = CrystalFlashColorFile.Compile(SuperMetroid.AssetExtraction.Samus.CrystalFlashColorExtractor.Document(bus));
-    var beamPalettes = BeamPaletteFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.BeamPaletteExtractor.Extract(bus)));
+    var beamPalettes = SuperMetroid.AssetExtraction.Samus.BeamPaletteExtractor.Decode(bus);
     const GameplayAction chord = (GameplayAction.Down | GameplayAction.AimDown | GameplayAction.AimUp | GameplayAction.Shoot);
     var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {

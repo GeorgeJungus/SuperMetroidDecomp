@@ -61,6 +61,21 @@ internal static partial class RoomDoorBlockFiles
     /// <exception cref="IOException">The document exists or filesystem access fails.</exception>
     internal static void Extract(string directory, IReadOnlyDictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>> doorLinks)
     {
+        using var output = new FileStream(Path.Combine(directory, FileName), FileMode.CreateNew, FileAccess.Write);
+        JsonSerializer.Serialize(output, Document(doorLinks), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomDoorBlockFiles.RoomDoorBlocksDocument>(JsonOptions));
+    }
+
+    /// <summary>
+    /// Where every retail room's door blocks lead in each level its states use, decoded as the installation holds it, from
+    /// each level's door blocks and the position in the room's door list each leads through.
+    /// </summary>
+    internal static IReadOnlyDictionary<RoomLevelUse, IReadOnlyList<RoomDoorBlock>> Decode(
+        IReadOnlyDictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>> doorLinks) =>
+        Compile(Document(doorLinks), FileName);
+
+    /// <summary>The document of where every retail room's door blocks lead in each level its states use.</summary>
+    private static RoomDoorBlocksDocument Document(IReadOnlyDictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>> doorLinks)
+    {
         Ensure.NotNull(doorLinks);
         var rooms = new SortedDictionary<string, SortedDictionary<string, SortedDictionary<string, DoorBlockDocument[]>>>(StringComparer.Ordinal);
         foreach (IGrouping<RoomDefinition, RoomLevelUse> room in RetailUses.GroupBy(use => use.Room))
@@ -70,8 +85,7 @@ internal static partial class RoomDoorBlockFiles
                 levels.Add(use.Level.Name, Exits(room.Key, use.Level, doorLinks[use.Level]));
             rooms.Add(room.Key.Name, levels);
         }
-        using var output = new FileStream(Path.Combine(directory, FileName), FileMode.CreateNew, FileAccess.Write);
-        JsonSerializer.Serialize(output, new RoomDoorBlocksDocument(FormatVersion, rooms), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomDoorBlockFiles.RoomDoorBlocksDocument>(JsonOptions));
+        return new RoomDoorBlocksDocument(FormatVersion, rooms);
     }
 
     /// <summary>The blocks leading through each exit of <paramref name="room"/> in one of its levels, by the exit's name.</summary>
@@ -111,6 +125,13 @@ internal static partial class RoomDoorBlockFiles
         RoomDoorBlocksDocument document;
         using (FileStream stream = File.OpenRead(path))
             document = JsonAssetDocument.Read<RoomDoorBlocksDocument>(stream, JsonOptions, $"room door blocks {path}");
+        return Compile(document, path);
+    }
+
+    /// <summary>Each retail room's door blocks in each level <paramref name="document"/> names, which names <paramref name="path"/> in a rejection.</summary>
+    /// <exception cref="InvalidDataException">The document is of another version, or names an unknown room or door, or names a block twice.</exception>
+    private static IReadOnlyDictionary<RoomLevelUse, IReadOnlyList<RoomDoorBlock>> Compile(RoomDoorBlocksDocument document, string path)
+    {
         if (document.Version != FormatVersion)
             throw new InvalidDataException($"Room door blocks {path} have unsupported version {document.Version}.");
         Dictionary<string, RoomDefinition> roomsByName = RetailRooms.All.ToDictionary(room => room.Name, StringComparer.Ordinal);

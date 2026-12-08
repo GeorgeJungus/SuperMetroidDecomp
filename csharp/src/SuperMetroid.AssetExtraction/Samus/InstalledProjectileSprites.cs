@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Spatial;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -26,40 +27,12 @@ public sealed partial class InstalledProjectileSprites
     /// <summary>Whole frames already built, by composition.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ProjectileSpriteId, SpriteFrame> wholeFrames = new();
 
-    /// <summary>Validates and compiles the complete required projectile spritemap set into independently owned visual compositions, including the empty Nothing frame.</summary>
-    /// <param name="json">Readable JSON stream at its current position; it remains open and caller-owned.</param>
-    /// <returns>Installed artwork keyed by the distinct compositions timed records draw, each exactly as installed (#1596, #2295).</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">JSON is malformed or ambiguous, its schema or required identity set is invalid, or a part exceeds the supported OAM fields or count.</exception>
-    public static InstalledProjectileSprites Load(Stream json)
-        => LoadFrames(json, ProjectileSpriteDefinitions.All);
-
-    /// <summary>Validates and compiles the compositions of the burst Samus's hit shows at an enemy it hurts (#1713).</summary>
-    /// <param name="json">Readable JSON stream at its current position; it remains open and caller-owned.</param>
-    /// <returns>The burst's four compositions, each exactly as the import data holds it.</returns>
-    /// <exception cref="InvalidDataException">JSON is malformed or ambiguous, or its version or composition set is invalid.</exception>
-    public static InstalledProjectileSprites LoadHitBursts(Stream json)
-        => LoadFrames(json, HitBurstSpriteDefinitions.All);
-
-    /// <summary>
-    /// Loads the native part format for either timed projectiles or charge flares. Charge
-    /// flares have a separate required composition set.
-    /// </summary>
-    internal static InstalledProjectileSprites LoadFrames(Stream json, IReadOnlyList<ProjectileSpriteId> required)
+    /// <summary>Validates and compiles the <paramref name="required"/> compositions <paramref name="document"/> holds.</summary>
+    /// <exception cref="InvalidDataException">The document's version or composition set is invalid, or a part exceeds the supported OAM fields or count.</exception>
+    internal static InstalledProjectileSprites Compile(ProjectileSpriteDocument document, IReadOnlyList<ProjectileSpriteId> required)
     {
+        Ensure.NotNull(document);
         int requiredCount = required.Count;
-        ProjectileSpriteDocument document;
-        try
-        {
-            using var parsed = JsonDocument.Parse(json);
-            RejectDuplicateProperties(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<ProjectileSpriteDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.ProjectileSpriteDocument>(new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-            })) ?? throw new InvalidDataException("Projectile composition document is null.");
-        }
-        catch (JsonException error) { throw new InvalidDataException("Invalid projectile composition JSON.", error); }
         if (document.Version != ProjectileSpriteDefinitions.Version || document.Frames is null || document.Frames.Count != requiredCount)
             throw new InvalidDataException($"Projectile compositions require version {ProjectileSpriteDefinitions.Version} and every required composition.");
         var frames = new Dictionary<ProjectileSpriteId, SpriteComposition>();

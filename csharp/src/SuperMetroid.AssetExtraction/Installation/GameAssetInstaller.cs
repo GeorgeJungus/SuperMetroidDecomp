@@ -167,9 +167,6 @@ public static partial class GameAssetInstaller
         try
         {
             InstallComponents(rom, staging, components, cancellationToken, progress);
-            // The character and tile pages are the import's own data (#1636): every component that composes from them has
-            // finished, so they are deleted before the receipt is written and nothing published holds them.
-            Directory.Delete(Path.Combine(staging, GameInstallationLayout.ImportDataDirectoryName), recursive: true);
             // The receipt names the format and source the content was extracted for, which decides whether later opens
             // reuse it.
             File.WriteAllText(Path.Combine(staging, GameInstallationLayout.ReceiptFileName),
@@ -342,7 +339,11 @@ public static partial class GameAssetInstaller
     [
         new(GameInstallationLayout.AudioDirectoryName, InstallerComponentKind.Standalone,
             Step("Extracting audio…", (bus, d) => SpcAudioAssetExtractor.Extract(bus, ImportDataDirectory.Of(d))),
-            Step("Rendering audio clips…", (_, d) => AudioClipExporter.Export(ImportDataDirectory.Of(d), d))),
+            Step("Rendering audio clips…", (_, d) =>
+            {
+                AudioClipExporter.Export(ImportDataDirectory.Of(d), d);
+                ImportDataDirectory.Delete(d);
+            })),
         new(GameInstallationLayout.MapDirectoryName,
             new InstallerStep("Extracting map presentation...",
                 (cartridge, d, _, _) => MapGameFiles.Encode(cartridge.MapDocuments).Write(d))),
@@ -361,7 +362,7 @@ public static partial class GameAssetInstaller
         new(GameInstallationLayout.EnemyTileDirectoryName,
             DecodedStep("Installing the enemies' frame displays...", EnemyTileArtworkFiles.Extract)),
         new(GameInstallationLayout.SamusBodyDirectoryName,
-            Step("Extracting Samus body artwork...", (bus, d) => SamusBodyArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+            DecodedStep("Installing Samus's body...", (cartridge, d) => SamusBodyArtworkFiles.Extract(cartridge.SamusBody, d))),
         new(GameInstallationLayout.IntroCinematicDirectoryName,
             DecodedStep("Installing the opening's backdrops and actor placements...", IntroCinematicArtworkFiles.Extract)),
         new(GameInstallationLayout.EndingBackdropDirectoryName,

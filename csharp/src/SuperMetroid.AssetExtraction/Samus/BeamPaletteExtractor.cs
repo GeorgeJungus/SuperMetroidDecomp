@@ -25,8 +25,8 @@ public static partial class BeamPaletteExtractor
     /// read's bank, $90; colour 0 is transparent for sprites, so nothing shows it.
     /// </summary>
     /// <param name="bus">Supported-cartridge address space containing the beam palette pointer table and color words.</param>
-    /// <returns>UTF-8 JSON bytes keyed by the compiled beam-selection identities.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    /// <returns>The palettes keyed by the beam-selection identities.</returns>
+    internal static BeamPaletteDocument Document(ISnesAddressSpace bus)
     {
         var palettes = new Dictionary<string, PaletteRgb5[]>();
         foreach (SamusBeamCombination selection in BeamPaletteFile.Selections)
@@ -45,6 +45,9 @@ public static partial class BeamPaletteExtractor
             }
             palettes.Add(BeamPaletteFile.Key(selection), colors);
         }
-        return BeamPaletteFile.Write(new() { Version = BeamPaletteFile.Version, Palettes = palettes });
+        return new() { Version = BeamPaletteFile.Version, Palettes = palettes };
     }
+
+    /// <summary>Every selection's beam colours, decoded from the cartridge.</summary>
+    internal static InstalledBeamPalettes Decode(ISnesAddressSpace bus) => BeamPaletteFile.Compile(Document(bus));
 }

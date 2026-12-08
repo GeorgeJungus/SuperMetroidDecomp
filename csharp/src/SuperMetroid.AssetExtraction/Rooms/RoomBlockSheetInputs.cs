@@ -31,13 +31,12 @@ internal sealed partial record RoomBlockSheetInputs(RoomCharacterAtlases Charact
     BossSourceArtwork Bosses, HudTileAtlas Hud, RoomBackgroundTilemaps BackgroundTilemaps, RoomSkyTilemaps Skies,
     EscapeTypewriterPresentation EscapeTypewriter, ImportAreaMapPresentation Maps, EnemySheetInputs Objects)
 {
-    /// <summary>Loads the stock artwork from the extracted content <paramref name="content"/> and its import data.</summary>
-    internal static RoomBlockSheetInputs Load(DecodedCartridge cartridge, string content)
+    /// <summary>The stock artwork, from the cartridge's decoded parts.</summary>
+    internal static RoomBlockSheetInputs Load(DecodedCartridge cartridge)
     {
         Ensure.NotNull(cartridge);
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
         ImportAreaMapPresentation maps = cartridge.Maps;
-        EnemySheetInputs objects = EnemySheetInputs.Load(cartridge, content);
+        EnemySheetInputs objects = EnemySheetInputs.Load(cartridge);
         return new(
             cartridge.RoomCharacters,
             cartridge.RoomBlocks,

@@ -35,6 +35,13 @@ public static partial class GrappleSwingFrameFile
                 ?? throw new InvalidDataException("Missing Grapple swing frames.");
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid Grapple swing-frame JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Validates the displayed picture of every swing direction <paramref name="document"/> holds.</summary>
+    /// <exception cref="InvalidDataException">The version or a frame is invalid.</exception>
+    internal static InstalledGrappleSwingFrames Compile(GrappleSwingFrameDocument document)
+    {
         if (document.Version != GrappleSwingFrameFile.Version || document.Frames is null || document.Frames.Length != GrappleSwingDirection.Count ||
             document.Frames.Any(frame => frame is < 0 or >= GrappleSwingDirection.Count))
             throw new InvalidDataException(

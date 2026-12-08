@@ -28,25 +28,10 @@ public sealed partial class InstalledProjectileTrails
     public SpritePart Resolve(SuperMetroid.Core.Samus.Projectiles.ProjectileTrailFrame frame) =>
         attributes.TryGetValue(frame, out SpritePart appearance) ? appearance : throw new InvalidDataException($"Missing trail frame {frame}.");
 
-    /// <summary>Validates every native trail-frame appearance and keeps each one as installed.</summary>
-    /// <param name="json">Case-sensitive UTF-8 JSON read from its current position; the caller retains ownership of the stream.</param>
-    /// <returns>An immutable appearance catalog that does not retain the document's mutable frame dictionary.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">
-    /// JSON is malformed, contains duplicate/unknown properties, lacks the exact 42 native record keys or version 1, has
-    /// invalid tile or palette values, or gives two records of one frame different appearances (#2348).
-    /// </exception>
-    public static InstalledProjectileTrails Load(Stream json)
+    /// <summary>Validates every trail frame's appearance <paramref name="document"/> holds and keeps each one.</summary>
+    /// <exception cref="InvalidDataException">The version, a frame or an appearance is invalid.</exception>
+    internal static InstalledProjectileTrails Compile(ProjectileTrailDocument document)
     {
-        ProjectileTrailDocument document;
-        try
-        {
-            using var parsed = JsonDocument.Parse(json);
-            ValidateUnique(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<ProjectileTrailDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.ProjectileTrailDocument>(Options))
-                ?? throw new InvalidDataException("Trail document is null.");
-        }
-        catch (JsonException error) { throw new InvalidDataException("Invalid trail JSON.", error); }
         SuperMetroid.Core.Samus.Projectiles.ProjectileTrailFrame[] shown = [.. ProjectileTrailSources.Records.Select(record => record.Value).Distinct()];
         if (document.Version != ProjectileTrailVisualDefinitions.Version || document.Frames is null ||
             document.Frames.Count != shown.Length)

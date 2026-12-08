@@ -30,11 +30,8 @@ internal static class SamusBodyArtworkVerification
         // with the sheets they compose (#1532).
         SamusBodyCharacterArtwork stockCharacters = SamusBodySheetFixtures.Inputs.SamusBody;
         SamusBodySources stock = stockCharacters.Body;
-        // Her death colours are import data (#1637); the installation holds only the death steps the game reads.
-        InstalledSamusDeathPalettes stockDeathPalettes = SamusDeathPaletteArtworkFiles.LoadForImport(
-            SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.SamusBodyDirectoryName));
-        AssertTrue(!File.Exists(Path.Combine(RepositoryInstallation.Installation.SamusBodyDirectory, SamusDeathPaletteArtworkFiles.ArtworkFileName)),
-            "the installation holds none of Samus's death colours");
+        // Her death colours are decoded from the cartridge (#1637); the installation holds only the death steps the game reads.
+        InstalledSamusDeathPalettes stockDeathPalettes = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.SamusBody.DeathPalettes;
         SuperMetroid.Core.Samus.Death.SamusDeathSteps installedSteps = SamusDeathPaletteArtworkFiles.LoadSteps(RepositoryInstallation.Installation.SamusBodyDirectory);
         AssertEqual(stockDeathPalettes.Steps.ContentIdentity, installedSteps.ContentIdentity,
             "the installed death steps are the death palettes' explosion steps and whiteout colours");
@@ -379,11 +376,7 @@ internal static class SamusBodyArtworkVerification
     {
         SamusArmCannonSourceArtwork armCannon = body.ArmCannon;
         // The pose records and drawing bytes are the import's document, which the stock cannon is composed from (#2604).
-        SamusArmCannonArtworkDocument cannonDocument = SuperMetroid.Tooling.RequiredJson.Deserialize<SamusArmCannonArtworkDocument>(
-            File.ReadAllBytes(Path.Combine(CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.SamusBodyDirectoryName),
-                SamusArmCannonArtworkFormat.ArtworkFileName)),
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true, Converters = { new SamusPoseIdJsonConverter(),
-                new SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirectionJsonConverter(), new SamusArmCannonCoverOrientationJsonConverter() } });
+        SamusArmCannonArtworkDocument cannonDocument = SamusArmCannonArtworkFiles.Document(bus);
         for (int pose = 0; pose < SamusBodyTableDecoding.PoseCount; pose++)
         {
             if (!SamusPoseNumbering.NamesPose(pose)) continue;

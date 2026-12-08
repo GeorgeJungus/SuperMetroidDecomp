@@ -173,6 +173,24 @@ public static partial class RoomLevelStreamFiles
             RoomDoorBlockFiles.RetailUses);
     }
 
+    /// <summary>Every retail level's typed terrain and where each room's door blocks lead, decoded from the cartridge.</summary>
+    /// <exception cref="InvalidDataException">A compressed level is invalid or malformed.</exception>
+    internal static InstalledRoomLevelStreams Decode(ISnesAddressSpace bus)
+    {
+        Ensure.NotNull(bus);
+        IImportCartridgeSource cartridge = bus;
+        var levels = new Dictionary<RoomLevelId, InstalledRoomLevel>(RoomVisualLayoutFiles.RetailLevels.Count);
+        var doorLinks = new Dictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>>();
+        foreach ((RoomLevelId level, int width) in RoomVisualLayoutFiles.RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
+        {
+            byte[] stream = RomDataReader.Decompress(cartridge, RoomLevelSourceDefinitions.Addresses[level]);
+            levels.Add(level, RoomLevelStreamDecoder.Decode(level, stream, width, RoomVisualLayoutFiles.RetailLevelAreas[level]));
+            doorLinks.Add(level, RoomLevelStreamDecoder.DoorLinks(level, stream, width));
+        }
+        return new InstalledRoomLevelStreams(levels, RoomVisualLayoutSourceDefinitions.All, RoomDoorBlockFiles.Decode(doorLinks),
+            RoomDoorBlockFiles.RetailUses);
+    }
+
     /// <summary>Writes one level as the installed file format.</summary>
     /// <exception cref="InvalidDataException">A block's behaviour is not the one its collision kind's reading rebuilds.</exception>
     private static byte[] Encode(RoomLevelId name, InstalledRoomLevel level)

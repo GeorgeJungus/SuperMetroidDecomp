@@ -25,6 +25,13 @@ public static partial class ProjectileFrameBindingFile
     {
         ProjectileFrameBindingDocument document;
         document = JsonAssetDocument.Read<ProjectileFrameBindingDocument>(json, Options, "projectile frame-binding");
+        return Compile(document);
+    }
+
+    /// <summary>Validates every timed record's visual assignment <paramref name="document"/> holds and binds each record to its composition.</summary>
+    /// <exception cref="InvalidDataException">The version, a record or a composition is invalid.</exception>
+    internal static InstalledProjectileFrameBindings Compile(ProjectileFrameBindingDocument document)
+    {
         if (document.Version != ProjectileFrameBindingFormat.Version || document.Frames is null || document.Unpictured is null ||
             document.Frames.Count + document.Unpictured.Count != ProjectileFrameBindingFormat.FrameCount)
             throw new InvalidDataException($"Projectile frame bindings require version {ProjectileFrameBindingFormat.Version} and all {ProjectileFrameBindingFormat.FrameCount} timed records.");

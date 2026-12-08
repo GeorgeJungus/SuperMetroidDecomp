@@ -45,6 +45,20 @@ internal sealed partial class DecodedCartridge
 
     private readonly Lazy<Frontend.Map.ImportAreaMapPresentation> _maps;
 
+    private readonly Lazy<Samus.ImportProjectileArtwork> _projectiles;
+
+    private readonly Lazy<Samus.SamusBodyDecode> _samusBody;
+
+    private readonly Lazy<SuperMetroid.Core.Rooms.RoomLevelArtworks> _roomLayouts;
+
+    private readonly Lazy<SuperMetroid.Core.Rooms.LevelData.InstalledRoomLevelStreams> _roomTerrain;
+
+    private readonly Lazy<Rooms.RoomObjectVisualCatalogSet> _roomObjectPictures;
+
+    private readonly Lazy<SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals> _xrayReveals;
+
+    private readonly Lazy<Rooms.RoomBlockInventory> _roomBlockInventory;
+
     /// <summary>Decodes the parts of <paramref name="cartridge"/>, each as it is first asked for.</summary>
     internal DecodedCartridge(CartridgeImportAddressSpace cartridge)
     {
@@ -62,6 +76,13 @@ internal sealed partial class DecodedCartridge
         _endingFloors = new(() => Frontend.Ending.EndingArtworkDecoder.Floors(Cartridge));
         _mapDocuments = new(() => Frontend.Map.MapPresentationDocuments.Decode(Cartridge));
         _maps = new(() => Frontend.Map.MapPresentationDecoder.Decode(MapDocuments, Cartridge));
+        _projectiles = new(() => Samus.ProjectilePresentationFiles.Decode(Cartridge));
+        _samusBody = new(() => Samus.SamusBodyArtworkFiles.Decode(Cartridge));
+        _roomLayouts = new(() => Rooms.RoomVisualLayoutFiles.Decode(Cartridge));
+        _roomTerrain = new(() => Rooms.RoomLevelStreamFiles.Decode(Cartridge));
+        _roomObjectPictures = new(() => Rooms.RoomObjectVisualCatalogSet.Decode(Cartridge));
+        _xrayReveals = new(() => Samus.XrayRevealVisualFiles.Decode(Cartridge));
+        _roomBlockInventory = new(() => Rooms.RoomBlockInventory.Decode(this));
     }
 
     /// <summary>The cartridge the parts are decoded from; it is read, never written.</summary>
@@ -102,4 +123,31 @@ internal sealed partial class DecodedCartridge
 
     /// <summary>The map and menu presentation, which the screens', menus' and HUD's sheets are composed from.</summary>
     internal Frontend.Map.ImportAreaMapPresentation Maps => _maps.Value;
+
+    /// <summary>
+    /// The projectile presentation, with the beam, trail and grapple characters, the beam colours and the compositions,
+    /// which the projectile, grapple, Samus and frozen-enemy sheets are composed and pre-coloured from.
+    /// </summary>
+    internal Samus.ImportProjectileArtwork Projectiles => _projectiles.Value;
+
+    /// <summary>
+    /// Samus's body with everything linked to it, which her sheets are composed and pre-coloured from and of which the game
+    /// binds her frames, placements, death steps and arm cannon.
+    /// </summary>
+    internal Samus.SamusBodyDecode SamusBody => _samusBody.Value;
+
+    /// <summary>What each retail level's blocks initially show, which the block inventory reads.</summary>
+    internal SuperMetroid.Core.Rooms.RoomLevelArtworks RoomLayouts => _roomLayouts.Value;
+
+    /// <summary>Each retail level's typed terrain and where its rooms' door blocks lead.</summary>
+    internal SuperMetroid.Core.Rooms.LevelData.InstalledRoomLevelStreams RoomTerrain => _roomTerrain.Value;
+
+    /// <summary>The room objects' pictured frames, from which the import learns the blocks they write (#1636).</summary>
+    internal Rooms.RoomObjectVisualCatalogSet RoomObjectPictures => _roomObjectPictures.Value;
+
+    /// <summary>The X-ray presentation: what it reveals and the special rooms' overlays.</summary>
+    internal SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals XrayReveals => _xrayReveals.Value;
+
+    /// <summary>Every block each tileset's rooms show, which the block sheets are composed for.</summary>
+    internal Rooms.RoomBlockInventory RoomBlockInventory => _roomBlockInventory.Value;
 }

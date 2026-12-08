@@ -39,6 +39,11 @@ public static partial class RoomObjectTourianAccessVisualFiles
     public static RoomObjectTourianAccessVisuals Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
+    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
+    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
+    internal static RoomObjectTourianAccessVisuals Decode(ISnesAddressSpace bus) =>
+        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+
     /// <summary>The draw lists of every Tourian access draw, in the cartridge's order: the empty row, the crumble's stages, the clear.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All =>
         [Compile(TourianAccessDraw.EmptyRow), .. CrumbleStages.Select(CompileCrumble),

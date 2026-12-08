@@ -84,14 +84,11 @@ internal static void VerifySamusPowerBeamProjectiles()
     const int width = 32;
     const int height = 16;
     var nativeProjectileRom = SeedNativeProjectileFixture(bus);
-    var fixtureTrails = InstalledProjectileTrails.Load(
-        new MemoryStream(ProjectileTrailExtractor.Extract(bus)));
+    var fixtureTrails = ProjectileTrailExtractor.Decode(bus);
     var fixtureChargeColors = SamusChargeColorFile.Compile(SamusChargeColorExtractor.Document(bus)).ToColours();
     var fixtureSuitColors = SamusSuitColorFile.Compile(SamusSuitColorExtractor.Document(bus));
-    var fixtureFlarePlacement = ChargeFlarePlacementFile.Load(
-        new MemoryStream(ChargeFlarePlacementExtractor.Extract(bus)));
-    var fixtureFrames = ProjectileFrameBindingFile.Load(
-        new MemoryStream(ProjectileFrameBindingExtractor.Extract(bus)));
+    var fixtureFlarePlacement = ChargeFlarePlacementFile.Compile(ChargeFlarePlacementExtractor.Document(bus));
+    var fixtureFrames = ProjectileFrameBindingFile.Compile(ProjectileFrameBindingExtractor.Document(bus));
     SamusProjectileSystem CreateSyntheticProjectiles() => CreateSyntheticProjectilesShaking(new RoomEarthquake());
     // A Super Missile impact starts the room's earthquake, which the room composes with its shots (#1594).
     SamusProjectileSystem CreateSyntheticProjectilesShaking(RoomEarthquake earthquake)
@@ -107,8 +104,8 @@ internal static void VerifySamusPowerBeamProjectiles()
     // Update_Beam_Tiles_and_Palette writes sprite palette six; the projectile page the power beam
     // binds shows its $100 bytes where the native DMA to VRAM word $6300 placed them.
     var beamColours = new SamusColours();
-    var beamPalettes = BeamPaletteFile.Read(new MemoryStream(BeamPaletteExtractor.Extract(bus)));
-    var beamArtwork = BeamTileCatalog.Load(BeamTileExtractor.Extract(bus), beamPalettes);
+    var beamPalettes = BeamPaletteExtractor.Decode(bus);
+    var beamArtwork = BeamTileCatalog.Load(BeamTileExtractor.Decode(bus), beamPalettes);
     SamusProjectileSystem.ShowBeamShade(beamColours, equippedBeams: 0);
     // Samus's colours name shades (#1512); the import resolves them from the fixture's tables.
     var projSources = InstalledFixtures.SamusShadeSources with { BeamPalettes = beamPalettes, Charge = fixtureChargeColors, Suits = fixtureSuitColors };

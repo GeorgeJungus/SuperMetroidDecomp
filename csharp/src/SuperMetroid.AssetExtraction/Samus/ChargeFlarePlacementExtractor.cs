@@ -13,7 +13,7 @@ public static partial class ChargeFlarePlacementExtractor
     /// <summary>Reads signed native charge-flare X/Y offsets for every named direction of the default and running rows and the default rows' turning placements.</summary>
     /// <param name="bus">Supported-cartridge address space containing both charge-flare placement tables.</param>
     /// <returns>UTF-8 JSON bytes keyed by running state and direction.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static ChargeFlarePlacementDocument Document(ISnesAddressSpace bus)
     {
         var offsets = new Dictionary<string, ChargeFlareOffset>();
         foreach (ChargeFlarePlacement placement in ChargeFlarePlacements.Placements(ChargeFlareSource.Beam))
@@ -27,6 +27,6 @@ public static partial class ChargeFlarePlacementExtractor
                 Y = unchecked((short)RomDataReader.ReadWordFixedBank(bus, y + row * 2)),
             });
         }
-        return ChargeFlarePlacementFile.Write(new() { Version = ChargeFlarePlacementFile.Version, Offsets = offsets });
+        return new() { Version = ChargeFlarePlacementFile.Version, Offsets = offsets };
     }
 }

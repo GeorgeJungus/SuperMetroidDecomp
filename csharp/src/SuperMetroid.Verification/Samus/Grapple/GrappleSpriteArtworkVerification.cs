@@ -15,8 +15,7 @@ internal static class GrappleSpriteArtworkVerification
     /// <summary>Compares native appearances with the composed grapple sheet frames and rejects malformed documents.</summary>
     internal static void VerifyGrappleSpriteArtwork(CartridgeImportAddressSpace bus)
     {
-        byte[] json = GrappleSpriteExtractor.Extract(bus);
-        var catalog = InstalledGrappleSprites.Load(new MemoryStream(json));
+        var catalog = GrappleSpriteExtractor.Decode(bus);
         // The cartridge's attribute words are decoded by the import codec into the pieces they describe; the extracted
         // appearances hold the same character, palette row, priority and flips.
         AssertEqual(new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.GrappleEndpointAttributes.Value)).ToSinglePart(),
@@ -26,7 +25,7 @@ internal static class GrappleSpriteArtworkVerification
                 catalog.Segment(GrappleSheetDefinitions.RopePattern[i]), "Extracted segment attributes match timed native record");
         // The installed grapple sheet composes each frame from the installed appearances, which match the cartridge above:
         // the endpoint as one small OBJ centred on its origin, and each rope segment likewise, with the rope direction's flips ORed into its own.
-        SpriteSheetSources composed = GrappleSheetComposer.Sources(SamusSheetInputs.Load(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Directory));
+        SpriteSheetSources composed = GrappleSheetComposer.Sources(SamusSheetInputs.Load(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded));
         Dictionary<string, SpriteFrame> frames = composed.Frames.ToDictionary(frame => frame.Name, frame => frame.Frame, StringComparer.Ordinal);
         int cases = 0;
         foreach (GrappleEndpointFrame point in GrappleSheetDefinitions.Endpoint)
@@ -47,20 +46,21 @@ internal static class GrappleSpriteArtworkVerification
                 $"Grapple rope {orientation} frame {segment} mirrored {mirror} is the native segment OBJ with the rope's flips");
             cases++;
         }
-        foreach (string bad in new[] { "null", "{}", "{", "{\"version\":1,\"version\":1}", System.Text.Encoding.UTF8.GetString(json).Replace("\"palette\": 5", "\"palette\": 8") })
-            AssertThrows<InvalidDataException>(() => InstalledGrappleSprites.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(bad))), "Invalid Grapple presentation rejected");
-        var missing = RequiredJson.Parse(json); missing.Required("segments").AsObject().Remove(nameof(GrappleRopePicture.Start));
-        AssertThrows<InvalidDataException>(() => InstalledGrappleSprites.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(missing.ToJsonString()))), "Missing segment appearance rejected");
-        var mechanic = RequiredJson.Parse(json); mechanic.Required("segments").Required(nameof(GrappleRopePicture.Start))["duration"] = 1;
-        AssertThrows<InvalidDataException>(() => InstalledGrappleSprites.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(mechanic.ToJsonString()))), "Timing field rejected");
-        foreach (var (field, value) in new VerifyGrappleSpriteArtworkCase[] { new VerifyGrappleSpriteArtworkCase("tileColumn", -1), new VerifyGrappleSpriteArtworkCase("tileColumn", 16), new VerifyGrappleSpriteArtworkCase("tileRow", -1), new VerifyGrappleSpriteArtworkCase("tileRow", 32), new VerifyGrappleSpriteArtworkCase("palette", -1), new VerifyGrappleSpriteArtworkCase("priority", 4) })
+        var missing = GrappleSpriteExtractor.Document(bus);
+        missing.Segments.Remove(nameof(GrappleRopePicture.Start));
+        AssertThrows<InvalidDataException>(() => InstalledGrappleSprites.Compile(missing), "Missing segment appearance rejected");
+        foreach (var (field, invalid) in new (string, Func<GrappleSpriteStyle, GrappleSpriteStyle>)[]
         {
-            var invalid = RequiredJson.Parse(json); invalid.Required("endpoint")[field] = value;
-            AssertThrows<InvalidDataException>(() => InstalledGrappleSprites.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(invalid.ToJsonString()))), "Invalid Grapple style field: " + field);
+            ("tileColumn", style => style with { TileColumn = -1 }), ("tileColumn", style => style with { TileColumn = 16 }),
+            ("tileRow", style => style with { TileRow = -1 }), ("tileRow", style => style with { TileRow = 32 }),
+            ("palette", style => style with { Palette = -1 }), ("palette", style => style with { Palette = 8 }),
+        })
+        {
+            var document = GrappleSpriteExtractor.Document(bus);
+            AssertThrows<InvalidDataException>(() => InstalledGrappleSprites.Compile(document with { Endpoint = invalid(document.Endpoint) }),
+                "Invalid Grapple style field: " + field);
         }
-        var incomplete = RequiredJson.Parse(json); incomplete.Required("endpoint").AsObject().Remove("depth");
-        AssertThrows<InvalidDataException>(() => InstalledGrappleSprites.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(incomplete.ToJsonString()))), "Missing visual field rejected");
-        Console.WriteLine($"Grapple sprite JSON: native appearances extracted and {cases} grapple sheet frames composed from them; invalid documents rejected.");
+        Console.WriteLine($"Grapple sprites: native appearances decoded and {cases} grapple sheet frames composed from them; invalid documents rejected.");
     }
 
     /// <summary>Runs the Grapple sprite-artwork verification command with the retail cartridge.</summary>

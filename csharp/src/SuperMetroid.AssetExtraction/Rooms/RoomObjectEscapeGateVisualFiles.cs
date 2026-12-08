@@ -36,6 +36,11 @@ public static partial class RoomObjectEscapeGateVisualFiles
     public static InstalledRoomObjectPictures Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
+    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
+    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
+    internal static InstalledRoomObjectPictures Decode(ISnesAddressSpace bus) =>
+        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+
     /// <summary>
     /// Every gate frame's geometry as the cartridge writes it: one four-cell column from the origin, each cell colliding
     /// as the game's block shape for the frame says (#1608).

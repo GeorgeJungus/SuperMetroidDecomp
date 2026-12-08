@@ -65,10 +65,8 @@ internal static class GrappleConnectionDefinitionsVerification
         var metadata = NewGrappleFiringReadGuard(rom, () => metadataPose);
         var guard = NewGrappleConnectionReadGuard(metadata);
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
-        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.LoadGrapple(
-            new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Extract(rom)));
-        samus.Artwork.GrappleSwingFrames = SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameFile.Load(
-            new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameExtractor.Extract(rom)));
+        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.CompileGrapple(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Document(rom));
+        samus.Artwork.GrappleSwingFrames = SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameFile.Compile(SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameExtractor.Document(rom));
         for (byte movement = 0; movement < 28; movement++)
         for (byte direction = 0; direction < 10; direction++)
         for (int vertical = 0; vertical < 3; vertical++)
@@ -132,8 +130,7 @@ internal static class GrappleConnectionDefinitionsVerification
         for (int stop = 0; stop < GrappleConnectionDefinitions.AuthoredStops.Length; stop++)
             AssertEqual(native[stop * 2 + 1], GrappleConnections.Reflection(GrappleConnectionDefinitions.AuthoredStops[stop]), $"Native reflection of authored stop {stop}");
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
-        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.LoadGrapple(
-            new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Extract(rom)));
+        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.CompileGrapple(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Document(rom));
         var g = samus.Grapple;
         for (int angle = 0; angle <= ushort.MaxValue; angle++)
         {
@@ -200,8 +197,7 @@ internal static class GrappleConnectionDefinitionsVerification
         var empty = CreateRoom(new(64, 64), new RoomTerrainBlock[4096], new RoomBlockBehavior[4096]);
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(512, 512)) }.InPose(SamusPoseId.FacingRightNormalPose);
         samus.BindBodyFixture(InstalledFixtures.SamusBody);
-        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.LoadGrapple(
-            new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Extract(rom)));
+        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.CompileGrapple(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Document(rom));
         foreach (int movement in SamusMovementTypeNumbers.Named)
         {
             bool banned = GrappleCancellationAndDropRomByte(rom, 0x9bb8b8 + movement) != 0;

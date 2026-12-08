@@ -145,10 +145,9 @@ internal static class RoomBlockInventoryVerification
     /// </summary>
     internal static void VerifyShotBlockFamilyOnlyWhereStarted()
     {
-        string content = SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation.ContentDirectory;
-        RoomObjectVisualCatalogSet catalogs = RoomObjectVisualCatalogSet.Load(content);
-        IReadOnlyList<RoomBlockWriter> writers = RoomBlockWriters.Of(catalogs,
-            XrayRevealVisualFiles.Load(Path.Combine(content, GameInstallationLayout.XrayRevealVisualDirectoryName)));
+        SuperMetroid.AssetExtraction.DecodedCartridge cartridge = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded;
+        RoomObjectVisualCatalogSet catalogs = cartridge.RoomObjectPictures;
+        IReadOnlyList<RoomBlockWriter> writers = RoomBlockWriters.Of(catalogs, cartridge.XrayReveals);
         var family = new HashSet<int>(catalogs.ShotBlock.Images.All.Values.SelectMany(image => image.Cells.Values)
             .Where(shown => shown.Shows == RoomBlockShown.Block).Select(shown => shown.Block))
         {

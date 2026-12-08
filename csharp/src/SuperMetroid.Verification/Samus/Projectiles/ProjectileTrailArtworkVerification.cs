@@ -21,7 +21,6 @@ internal static class ProjectileTrailArtworkVerification
     internal static void VerifyProjectileTrailArtwork(ISnesAddressSpace bus)
     {
         Suite(nameof(VerifyProjectileTrailAtlas), () => VerifyProjectileTrailAtlas(bus));
-        byte[] json = ProjectileTrailExtractor.Extract(bus);
         var encountered = new HashSet<ushort>();
         foreach (ushort start in new[] { ProjectileTrailDefinitions.LeftIce, ProjectileTrailDefinitions.RightIce, ProjectileTrailDefinitions.Wave, ProjectileTrailDefinitions.Missile })
         {
@@ -116,7 +115,6 @@ internal static class ProjectileTrailArtworkVerification
             AssertEqual(pose, side.ShownPose, "Drawing does not change the shown pose");
             draws++;
         }
-        var document = RequiredJson.Parse(json);
         ProjectileTrailFrame first = ProjectileTrailFrame.IceSparkleClustered;
         var animation = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
         var trail = animation.AddTrail(Position16<RoomPixels>.Of(100, 100)).Left;
@@ -129,17 +127,14 @@ internal static class ProjectileTrailArtworkVerification
         // A sparkle that has shown no pose draws nothing, rather than a picture its program never names (#1625).
         AssertEqual(0, frozen.LastFinalizedSpriteCount, "New frozen trail draws nothing before its first pose");
         AssertEqual(1, trail.FrameHold, "New frozen trail keeps its start timer");
-        document.Required("frames").Required(ProjectileTrailNative.Name(first))["duration"] = 0;
-        AssertThrows<InvalidDataException>(() => Load(document), "Trail art cannot change duration");
-        document = JsonNode.Parse(json);
-        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("frames").AsObject().Remove(ProjectileTrailNative.Name(first));
-        AssertThrows<InvalidDataException>(() => Load(document), "Missing trail art rejected");
-        document = JsonNode.Parse(json);
-        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("frames").Required(ProjectileTrailNative.Name(first))["palette"] = 8;
-        AssertThrows<InvalidDataException>(() => Load(document), "Invalid trail palette rejected");
-        Console.WriteLine($"Trail artwork: {draws} native pose comparisons, frozen-start preservation and strict metadata rejection pass.");
-        // Round-trip a malformed frame node through the same JSON catalog validation as installed assets.
-        InstalledProjectileTrails Load(JsonNode document) => InstalledProjectileTrails.Load(new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString())));
+        string firstName = ProjectileTrailNative.Name(first);
+        var document = ProjectileTrailExtractor.Document(bus);
+        document.Frames.Remove(firstName);
+        AssertThrows<InvalidDataException>(() => InstalledProjectileTrails.Compile(document), "Missing trail art rejected");
+        document = ProjectileTrailExtractor.Document(bus);
+        document.Frames[firstName] = document.Frames[firstName] with { Palette = 8 };
+        AssertThrows<InvalidDataException>(() => InstalledProjectileTrails.Compile(document), "Invalid trail palette rejected");
+        Console.WriteLine($"Trail artwork: {draws} native pose comparisons, frozen-start preservation and document validation pass.");
     }
 
     /// <summary>

@@ -27,15 +27,14 @@ internal static class BeamTileArtworkVerification
     {
         Suite(nameof(VerifyProjectileTrailDefinitions), () => VerifyProjectileTrailDefinitions(bus));
         Suite(nameof(VerifyProjectileTrailArtwork), () => VerifyProjectileTrailArtwork(bus));
-        var files = BeamTileExtractor.Extract(bus);
-        var palettes = BeamPaletteFile.Read(new MemoryStream(BeamPaletteExtractor.Extract(bus)));
+        var files = BeamTileExtractor.Decode(bus);
+        var palettes = BeamPaletteExtractor.Decode(bus);
         var catalog = BeamTileCatalog.Load(files, palettes);
         Suite(nameof(VerifyBeamPaletteArtwork), () => VerifyBeamPaletteArtwork(bus));
-        AssertEqual(14, files.Count, "Every legal beam combination and both bounded invalid uploads have installed artwork");
+        AssertEqual(BeamTileAtlasDefinitions.Pictured.Count(), files.Count, "Every pictured beam combination is decoded");
         for (ushort selection = 0; selection < 12; selection++)
         {
-            byte[] png = files[BeamTileAtlasDefinitions.FileName(SamusBeamCombinationTableOrderConstants.FromTableIndex(selection))];
-            var atlas = BeamTileAtlas.Load(new MemoryStream(png), SamusBeamCombinationTableOrderConstants.FromTableIndex(selection));
+            var atlas = files[SamusBeamCombinationTableOrderConstants.FromTableIndex(selection)];
             var native = new SnesVram(); var extracted = new SnesVram();
             LoadNativeBeamFixture(bus, native, new SnesCgram(), null, selection);
             atlas.LoadTo(extracted);
@@ -59,18 +58,8 @@ internal static class BeamTileArtworkVerification
             for (int color = 0; color < 16; color++)
                 AssertEqual(expectedPalette.Colors[0xe0 + color], shownBeams[color], "PNG selection leaves beam palette behavior unchanged");
         }
-        using var wrongSize = new MemoryStream();
-        IndexedPng.Write(wrongSize, new(8, 8), new byte[64], new[] { new RgbaPixel(0, 0, 0, 255) });
-        wrongSize.Position = 0;
-        AssertThrows<InvalidDataException>(() => BeamTileAtlas.Load(wrongSize, 0), "Wrong beam atlas dimensions rejected");
-        using var invalidIndex = new MemoryStream();
-        var colors = Enumerable.Range(0, 17).Select(i => new RgbaPixel((byte)i, 0, 0, 255)).ToArray();
-        var pixels = new byte[512]; pixels[0] = 16;
-        IndexedPng.Write(invalidIndex, new(64, 8), pixels, colors);
-        invalidIndex.Position = 0;
-        AssertThrows<InvalidDataException>(() => BeamTileAtlas.Load(invalidIndex, 0), "Beam index exceeds four bit hardware palette");
-        AssertThrows<InvalidDataException>(() => BeamTileAtlas.Load(new MemoryStream(new byte[8]), 0), "Malformed beam PNG rejected");
-        Console.WriteLine("Beam PNG artwork: twelve native uploads reproduced on the bound page and malformed resource rejection pass.");
+        AssertThrows<InvalidDataException>(() => BeamTileAtlas.Of(new byte[8]), "A beam sheet of the wrong size is rejected");
+        Console.WriteLine("Beam artwork: twelve native uploads reproduced on the bound page and a wrongly sized sheet rejected.");
     }
 
     /// <summary>Reconstructs the cartridge's selected beam tile transfer and palette as a native comparison fixture.</summary>

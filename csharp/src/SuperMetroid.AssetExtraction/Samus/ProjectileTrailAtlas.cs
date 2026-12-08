@@ -54,12 +54,10 @@ public sealed partial class ProjectileTrailAtlas : IInstalledArtworkContent
             InstalledArtworkId.HudTopRowTilemap => throw new InvalidDataException($"Trail atlas cannot resolve {asset}."),
         _ => throw new InvalidDataException($"Trail atlas cannot resolve {asset}."),
     };
-    /// <summary>Loads the 96-by-8 indexed PNG as twelve left-to-right 8-pixel tiles and encodes their palette indices into four-bit SNES planar character bytes.</summary>
-    /// <param name="png">Caller-owned image stream; indices 0..15 are pens rather than final CGRAM colors.</param>
-    /// <returns>Installed character art split into eight ice/wave tiles followed by four missile tiles, excluding the native inter-range gap.</returns>
-    public static ProjectileTrailAtlas Load(Stream png)
-    {
-        var image = IndexedPng.Read(png, new(ProjectileTrailAtlasDefinitions.Width, ProjectileTrailAtlasDefinitions.Height));
-        return new(SnesPlanarTileEncoder.Encode(image.Pixels, image.Size, 4));
-    }
+    /// <summary>The atlas of <paramref name="tiles"/>: the eight ice/wave characters, then the four missile-trail characters, four-bit planar.</summary>
+    /// <exception cref="InvalidDataException">The characters are not the atlas's twelve.</exception>
+    internal static ProjectileTrailAtlas Of(byte[] tiles) =>
+        tiles.Length == ProjectileTrailAtlasDefinitions.IceWaveByteCount + ProjectileTrailAtlasDefinitions.MissileByteCount
+            ? new(tiles)
+            : throw new InvalidDataException($"The trail atlas holds twelve characters, not {tiles.Length} bytes.");
 }

@@ -45,15 +45,22 @@ public static partial class ChargeFlarePlacementFile
     /// <summary>Loads beam-charge flare placements, requiring the supported version and every standing, turning and running key while rejecting duplicate or unknown JSON properties.</summary>
     /// <param name="json">UTF-8 JSON stream containing signed 16-bit X/Y offsets for every direction in both modes.</param>
     /// <returns>The immutable beam-flare placement catalog; use <see cref="LoadGrapple"/> for Grapple's source contract.</returns>
-    public static BeamFlarePlacements Load(Stream json) => new(Load(json, ChargeFlareSource.Beam));
+    public static BeamFlarePlacements Load(Stream json) => new(Compile(Parse(json), ChargeFlareSource.Beam));
+
+    /// <summary>Compiles the beam-charge flare placements <paramref name="document"/> holds.</summary>
+    internal static BeamFlarePlacements Compile(ChargeFlarePlacementDocument document) => new(Compile(document, ChargeFlareSource.Beam));
 
     /// <summary>Imports the Grapple placement resource: the ten named directions of each movement mode.</summary>
     /// <param name="json">UTF-8 JSON stream containing the twenty-key placement schema for Grapple flare origins.</param>
     /// <returns>The immutable placement catalog interpreted with Grapple's origin definitions.</returns>
-    public static ChargeFlarePlacements LoadGrapple(Stream json) => ChargeFlarePlacements.Grapple(Load(json, ChargeFlareSource.Grapple));
+    public static ChargeFlarePlacements LoadGrapple(Stream json) => CompileGrapple(Parse(json));
 
-    /// <summary>Validates every standing and running direction key of the source and reads each placement's offset.</summary>
-    private static Dictionary<ChargeFlarePlacement, Offset16<RoomPixels>> Load(Stream json, ChargeFlareSource source)
+    /// <summary>Compiles the Grapple flare placements <paramref name="document"/> holds.</summary>
+    internal static ChargeFlarePlacements CompileGrapple(ChargeFlarePlacementDocument document) =>
+        ChargeFlarePlacements.Grapple(Compile(document, ChargeFlareSource.Grapple));
+
+    /// <summary>Reads a placement document, rejecting duplicate or unknown properties and offsets outside a signed word.</summary>
+    private static ChargeFlarePlacementDocument Parse(Stream json)
     {
         ChargeFlarePlacementDocument document;
         try
@@ -70,6 +77,12 @@ public static partial class ChargeFlarePlacementFile
         {
             throw new InvalidDataException("A charge-flare placement offset is outside the signed 16-bit range.", error);
         }
+        return document;
+    }
+
+    /// <summary>Validates every standing and running direction key of the source and reads each placement's offset.</summary>
+    private static Dictionary<ChargeFlarePlacement, Offset16<RoomPixels>> Compile(ChargeFlarePlacementDocument document, ChargeFlareSource source)
+    {
         ChargeFlarePlacement[] placements = [.. ChargeFlarePlacements.Placements(source)];
         if (document.Version != ChargeFlarePlacementFile.Version || document.Offsets is null || document.Offsets.Count != placements.Length)
             throw new InvalidDataException($"Charge-flare placement requires version {ChargeFlarePlacementFile.Version} and all standing/running directions.");

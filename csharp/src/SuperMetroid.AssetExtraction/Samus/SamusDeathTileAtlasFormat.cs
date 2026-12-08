@@ -23,9 +23,6 @@ public static partial class SamusDeathTileAtlasFormat
         if ((uint)atlasPage >= SegmentCount) throw new ArgumentOutOfRangeException(nameof(atlasPage));
         return (atlasPage + 1) % SegmentCount;
     }
-
-    /// <summary>Indexed PNG filename for the death-explosion characters.</summary>
-    public const string ArtworkFileName = "samus-death-explosion.png";
     /// <summary>Four planar bits per pixel, allowing sixteen palette-index pens and encoding each 8-by-8 character in 32 bytes.</summary>
     public const int BitsPerPixel = 4;
     /// <summary>Bytes encoding one eight-by-eight character.</summary>

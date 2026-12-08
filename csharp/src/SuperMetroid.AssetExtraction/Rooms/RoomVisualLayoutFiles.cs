@@ -119,25 +119,41 @@ public static partial class RoomVisualLayoutFiles
             using MemoryStream jsonStream = json.OpenRead();
             RoomVisualLayoutDocument document = JsonAssetDocument.Read<RoomVisualLayoutDocument>(
                 jsonStream, JsonOptions, $"room layout {path}");
-            if (document.FormatVersion != FormatVersion ||
-                document.Level != level.Name ||
-                document.Size.X != width || document.Size.Y <= 0 ||
-                document.Foreground is null ||
-                document.Background is null)
-                throw new InvalidDataException($"Room layout {path} has incompatible dimensions or identity.");
-            RoomLevelArtwork layout;
-            try
-            {
-                layout = new RoomLevelArtwork(level, document.Size,
-                    ReadPlane(document.Foreground), ReadPlane(document.Background));
-            }
-            catch (Exception error) when (error is InvalidDataException or ArgumentException)
-            {
-                throw new InvalidDataException($"Invalid room layout {path}: {error.Message}", error);
-            }
-            layouts.Add(level, layout);
+            layouts.Add(level, Compile(level, width, document, path));
         }
         return new RoomLevelArtworks(layouts, RoomVisualLayoutSourceDefinitions.All);
+    }
+
+    /// <summary>Every retail level's initial room visual layout, decoded from the cartridge as the installation holds it.</summary>
+    /// <exception cref="InvalidDataException">A compressed level, its foreground or behaviour layer, row stride, or background is invalid.</exception>
+    internal static RoomLevelArtworks Decode(ISnesAddressSpace bus)
+    {
+        Ensure.NotNull(bus);
+        var layouts = new Dictionary<RoomLevelId, RoomLevelArtwork>();
+        foreach ((RoomLevelId level, int width) in RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
+            layouts.Add(level, Compile(level, width, Decode(bus, level, width), LevelFileName(level)));
+        return new RoomLevelArtworks(layouts, RoomVisualLayoutSourceDefinitions.All);
+    }
+
+    /// <summary>Validates one level's layout <paramref name="document"/>, named <paramref name="source"/> in a rejection.</summary>
+    /// <exception cref="InvalidDataException">The document's level identity, dimensions, block numbers or mirroring codes are invalid.</exception>
+    private static RoomLevelArtwork Compile(RoomLevelId level, int width, RoomVisualLayoutDocument document, string source)
+    {
+        if (document.FormatVersion != FormatVersion ||
+            document.Level != level.Name ||
+            document.Size.X != width || document.Size.Y <= 0 ||
+            document.Foreground is null ||
+            document.Background is null)
+            throw new InvalidDataException($"Room layout {source} has incompatible dimensions or identity.");
+        try
+        {
+            return new RoomLevelArtwork(level, document.Size,
+                ReadPlane(document.Foreground), ReadPlane(document.Background));
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException)
+        {
+            throw new InvalidDataException($"Invalid room layout {source}: {error.Message}", error);
+        }
     }
 
     /// <summary>A plane of appearances as a document writes it.</summary>

@@ -39,6 +39,11 @@ public static partial class RoomObjectBlueDoorVisualFiles
     public static InstalledRoomObjectPictures Load(string directory) =>
         new(WithClosedSolidCaps(RoomObjectFrameImageFiles.Load(directory, Family)));
 
+    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
+    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
+    internal static InstalledRoomObjectPictures Decode(ISnesAddressSpace bus) =>
+        new(WithClosedSolidCaps(RoomObjectFrameImageFiles.Decode(bus, Family)));
+
     /// <summary>
     /// The installed caps' pictures and, under each facing's closed cap drawn solid, the picture of that facing's closed
     /// cap, which it shows (#1627).

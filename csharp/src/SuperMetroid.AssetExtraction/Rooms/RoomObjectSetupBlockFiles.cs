@@ -58,18 +58,29 @@ public static partial class RoomObjectSetupBlockFiles
     /// <exception cref="IOException">The file already exists or cannot be written.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory)
     {
-        Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        BlockDocument document = Document(bus);
+        Directory.CreateDirectory(directory);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectSetupBlockFiles.BlockDocument>(JsonOptions));
+        using var output = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
+        output.Write(json);
+    }
+
+    /// <summary>Every setup block's picture, decoded from the level words its setups write, as the installation holds it.</summary>
+    /// <exception cref="InvalidDataException">A setup's word collides differently, two setups of one block disagree, or a block that keeps the struck block's mirroring is mirrored.</exception>
+    internal static InstalledRoomObjectSetupBlocks Decode(ISnesAddressSpace bus) => Create(Document(bus));
+
+    /// <summary>Pictures every setup block from the level words its setups write into the document the installation holds.</summary>
+    internal static BlockDocument Document(ISnesAddressSpace bus)
+    {
+        Ensure.NotNull(bus);
         var entries = new List<BlockEntry>();
         foreach (RoomObjectSetupBlock block in EntryOrder)
         {
             RoomBlockAppearance shown = Picture(bus, block);
             entries.Add(new BlockEntry(Id(block), shown.Shows == RoomBlockShown.Nothing ? null : shown.Block, shown.Mirroring));
         }
-        Directory.CreateDirectory(directory);
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new BlockDocument(FormatVersion, entries.ToArray()), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectSetupBlockFiles.BlockDocument>(JsonOptions));
-        using var output = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
-        output.Write(json);
+        return new BlockDocument(FormatVersion, entries.ToArray());
     }
 
     /// <summary>Loads the installed setup-block pictures as the player left them, without the cartridge.</summary>

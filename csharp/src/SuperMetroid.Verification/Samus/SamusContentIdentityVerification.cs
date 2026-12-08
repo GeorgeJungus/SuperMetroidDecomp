@@ -88,8 +88,7 @@ internal static class SamusContentIdentityVerification
             CoverOrientations = SamusProjectileDirectionCodec.InAimOrder.ToDictionary(direction => direction,
                 _ => SamusArmCannonCoverOrientation.Vertical),
         };
-        SamusArmCannonSourceArtwork cannon = InstalledSamusArmCannonArtworkTooling.Load(
-            new MemoryStream(SamusArmCannonSourceArtwork.Write(cannonDocument)));
+        SamusArmCannonSourceArtwork cannon = InstalledSamusArmCannonArtworkTooling.Compile(cannonDocument);
         return new SamusBodyArtworkParts
         {
             ArtOrigins = SamusPoseNumbers.RecordedPoses.ToDictionary(pose => pose, _ => artOrigin),

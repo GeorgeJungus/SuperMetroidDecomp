@@ -56,7 +56,7 @@ public static partial class EnemySheetFiles
     /// <param name="directory">The family's directory, created if absent.</param>
     internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory)
     {
-        EnemySheetComposition composition = EnemySheetComposer.Compose(EnemySheetInputs.Load(cartridge, content));
+        EnemySheetComposition composition = EnemySheetComposer.Compose(EnemySheetInputs.Load(cartridge));
         Directory.CreateDirectory(directory);
         File.WriteAllBytes(Path.Combine(directory, ManifestFileName),
             JsonSerializer.SerializeToUtf8Bytes(composition.Manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemySheetManifestDocument>(JsonOptions)));

@@ -86,7 +86,6 @@ internal static partial class ProjectileSheetComposer
     {
         Ensure.NotNull(inputs);
         ImportProjectileArtwork artwork = inputs.Projectiles;
-        InstalledProjectilePresentation projectiles = artwork.Presentation;
         ProjectileSheetContext context = Contexts[sheet];
         SamusBeamCombination beams = context.Beams;
         RgbColor[] colours = context.Colours(inputs);
@@ -94,7 +93,7 @@ internal static partial class ProjectileSheetComposer
 
         var frames = new List<SheetFrameSource>();
         var blank = new List<string>();
-        foreach (ProjectileSpriteId composition in Compositions(beams, projectiles.FrameBindings))
+        foreach (ProjectileSpriteId composition in Compositions(beams, artwork.FrameBindings))
         {
             // A composition inking no pixel over the combination's page shows nothing: it has no picture, and the
             // projectile showing it draws nothing (#1513). The glitched combinations' pages leave their shots' compositions

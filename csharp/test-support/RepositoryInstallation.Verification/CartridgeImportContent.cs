@@ -28,9 +28,6 @@ internal static class CartridgeImportContent
     /// <summary>The extracted directory of the component named <paramref name="name"/>, such as <see cref="GameInstallationLayout.MapDirectoryName"/>.</summary>
     internal static string Component(string name) => Path.Combine(Directory, name);
 
-    /// <summary>The import-data directory of the component named <paramref name="name"/>, holding its pages.</summary>
-    internal static string ImportData(string name) => ImportDataDirectory.Of(Component(name));
-
     /// <summary>
     /// A fresh read of the enemy, boss and area artwork as the import reads it, for a fixture that replaces part of it;
     /// checks that only read it share <see cref="InstalledFixtures.EnemyArtwork"/>.

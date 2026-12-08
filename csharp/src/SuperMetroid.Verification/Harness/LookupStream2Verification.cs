@@ -322,8 +322,7 @@ internal static class LookupStream2Verification
         foreach (ushort pointer in expected)
             AssertEqual(pointer, ProjectileSpriteDefinitions.NativePointers[ordinal++], "Calculated projectile identity equals native sorted selector union");
         AssertTrue(expected.SequenceEqual(ProjectileSpriteDefinitions.NativePointers), "Projectile identity enumeration preserves native order");
-        byte[] json = ProjectileSpriteExtractor.Extract(rom);
-        var selected = InstalledProjectileSprites.Load(new MemoryStream(json));
+        var selected = ProjectileSpriteExtractor.Decode(rom);
         foreach (ushort pointer in expected)
         {
             var native = new OamBuffer();
@@ -332,7 +331,7 @@ internal static class LookupStream2Verification
             selected.Draw(pointer, actual, new(255, 255));
             AssertTrue(native.ImageEquals(actual), "All416 installed identities extract and draw exact native OAM");
         }
-        var flare = ChargeFlareSprites.Load(new MemoryStream(ChargeFlareSpriteExtractor.Extract(rom)));
+        var flare = ChargeFlareSpriteExtractor.Decode(rom);
         for (ushort selector = 0; selector < ChargeFlareSpriteNative.NativeSelectorCount; selector++)
         {
             var native = new OamBuffer();
@@ -942,8 +941,7 @@ internal static class LookupStream2Verification
     /// <summary>Checks projectile trail appearance catalog against the native words.</summary>
     internal static void VerifyLookupStream2TrailAppearance(ISnesAddressSpace rom)
     {
-        byte[] json = ProjectileTrailExtractor.Extract(rom);
-        var stock = InstalledProjectileTrails.Load(new MemoryStream(json));
+        var stock = ProjectileTrailExtractor.Decode(rom);
         foreach (ProjectileTrailFrame frame in Enum.GetValues<ProjectileTrailFrame>())
         {
             // The appearance has no packed word: the native attribute word is decoded by the import pipeline's codec and
@@ -958,8 +956,7 @@ internal static class LookupStream2Verification
     /// <summary>Checks trail instruction words and emitted OAM across the compiled programs.</summary>
     internal static void VerifyLookupStream2TrailPrograms(ISnesAddressSpace bus)
     {
-        byte[] json = ProjectileTrailExtractor.Extract(bus);
-        var catalog = InstalledProjectileTrails.Load(new MemoryStream(json));
+        var catalog = ProjectileTrailExtractor.Decode(bus);
         var encountered = new HashSet<ushort>();
         // The cartridge's retained tile words, which the native interpreter keeps beside the port's sides.
         var nativeWords = new Dictionary<SuperMetroid.Verification.Samus.Projectiles.NativeTrailSide, ushort>();
@@ -1477,8 +1474,7 @@ internal static class LookupStream2Verification
     /// <summary>Checks projectile frame bindings for power and directional combinations.</summary>
     internal static void VerifyLookupStream2PowerDirectionBindings(ISnesAddressSpace rom)
     {
-        byte[] json = ProjectileFrameBindingExtractor.Extract(rom);
-        var stock = ProjectileFrameBindingFile.Load(new MemoryStream(json));
+        var stock = ProjectileFrameBindingFile.Compile(ProjectileFrameBindingExtractor.Document(rom));
         foreach (ushort pointer in SamusProjectileFrameDefinitions.TimedRecordAddresses)
             AssertEqual(global::SuperMetroid.Core.Samus.Artwork.ProjectileSpriteNative.FirstStored(ReadVerificationWord(rom, (0x930000 | pointer) + 2)), stock.Resolve(pointer), "Every installed selector retains its native target's composition");
         for (int direction = 0; direction < 8; direction++)

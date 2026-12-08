@@ -68,7 +68,7 @@ internal static class ProjectilePresentationContractChecks
         SyntaxTree partialFactory = CSharpSyntaxTree.ParseText("""
             using SuperMetroid.AssetExtraction.Samus;
             class ExternalPartialProjectile {
-                object Make() => InstalledProjectileSprites.LoadFrames(null!, []);
+                object Make() => InstalledProjectileSprites.Compile(null!, []);
             }
             """, path: "fixture-external-projectile-factory.cs");
         AuditReport partial = Inspect(Compile(trees.Append(partialFactory)), true);

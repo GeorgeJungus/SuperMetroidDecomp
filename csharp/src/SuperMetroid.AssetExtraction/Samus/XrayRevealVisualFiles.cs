@@ -85,7 +85,20 @@ public static partial class XrayRevealVisualFiles
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory.CreateDirectory(directory);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(Document(bus), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.XrayRevealVisualFiles.XrayRevealVisualDocument>(JsonOptions));
+        using var file = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
+        file.Write(json);
+    }
 
+    /// <summary>The X-ray presentation, decoded from the cartridge as the installation holds it.</summary>
+    /// <exception cref="InvalidDataException">A native rule differs from the compiled commands, or an item draw or room overlay is invalid.</exception>
+    internal static InstalledXrayReveals Decode(ISnesAddressSpace bus) => Compile(Document(bus), VisualFileName);
+
+    /// <summary>Reads the X-ray reveal rules, the tanks' reveals and the special rooms' overlays into the installed document.</summary>
+    /// <exception cref="InvalidDataException">A native rule differs from the compiled commands, or an item draw or room overlay is invalid.</exception>
+    private static XrayRevealVisualDocument Document(ISnesAddressSpace bus)
+    {
+        Ensure.NotNull(bus);
         var groups = new Dictionary<XrayRevealGroupKey, List<BlockReaction?>>();
         var grouped = new Dictionary<XrayRevealVisualKeyDocument, XrayRevealGroupKey?>();
         foreach (RoomCollisionType type in Enum.GetValues<RoomCollisionType>())
@@ -147,9 +160,7 @@ public static partial class XrayRevealVisualFiles
             tanks.Add(TankDrawOrder[place], ItemDrawAppearance(bus, CollectibleBlockPairs.InTurn.Count + place));
         XrayRoomOverlayEntry[] rooms = XrayRoomOverlayDefinitions.All
             .Select(overlay => ReadRoomOverlay(bus, overlay)).ToArray();
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new XrayRevealVisualDocument(FormatVersion, entries, tanks.ToDictionary(tank => tank.Key, tank => AppearanceDocument.Of(tank.Value)), rooms), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.XrayRevealVisualFiles.XrayRevealVisualDocument>(JsonOptions));
-        using var file = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
-        file.Write(json);
+        return new XrayRevealVisualDocument(FormatVersion, entries, tanks.ToDictionary(tank => tank.Key, tank => AppearanceDocument.Of(tank.Value)), rooms);
     }
 
     /// <summary>Validates the installed version-nine X-ray presentation as the player left it, retaining native rule selection, copy geometry, extensions, and area gating.</summary>
@@ -163,7 +174,13 @@ public static partial class XrayRevealVisualFiles
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         string path = Path.Combine(directory, VisualFileName);
-        XrayRevealVisualDocument document = ReadJson<XrayRevealVisualDocument>(path);
+        return Compile(ReadJson<XrayRevealVisualDocument>(path), path);
+    }
+
+    /// <summary>The X-ray presentation <paramref name="document"/> holds, which names <paramref name="path"/> in a rejection.</summary>
+    /// <exception cref="InvalidDataException">The format, rule coverage/shape, a rule's block count, or overlay identities are invalid.</exception>
+    private static InstalledXrayReveals Compile(XrayRevealVisualDocument document, string path)
+    {
         ValidateStructure(document, path);
 
         var mappings = new List<XrayRevealVisualDefinition>();

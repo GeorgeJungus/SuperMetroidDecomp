@@ -301,13 +301,7 @@ internal static class LookupStream3Verification
     {
         byte[] planar = transfers.SelectMany(transfer => Enumerable.Range(0, transfer.ByteCount)
             .Select(index => rom.ReadCartridgeByte(transfer.SourceAddress + index))).ToArray();
-        GrappleTileAtlas Load()
-        {
-            byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, 16, out Extent16<ImagePixels> size);
-            using var png = new MemoryStream();
-            IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-            return GrappleTileAtlas.Load(new MemoryStream(png.ToArray()));
-        }
+        GrappleTileAtlas Load() => GrappleTileAtlas.Of(planar);
         void Check(GrappleTileAtlas atlas)
         {
             foreach (var transfer in transfers)
@@ -850,8 +844,7 @@ internal static class LookupStream3Verification
         Suite(nameof(VerifyStream3PainfulWalking), () => VerifyStream3PainfulWalking(rom));
         Suite(nameof(VerifyStream3DeathSelectors), () => VerifyStream3DeathSelectors(rom));
         Suite(nameof(VerifyMotherBrainContactHitboxes), () => VerifyMotherBrainContactHitboxes());
-        byte[] grappleSpriteJson = SuperMetroid.AssetExtraction.Samus.GrappleSpriteExtractor.Extract(rom);
-        var grappleSprites = InstalledGrappleSprites.Load(new MemoryStream(grappleSpriteJson));
+        var grappleSprites = SuperMetroid.AssetExtraction.Samus.GrappleSpriteExtractor.Decode(rom);
         AssertTrue(Enumerable.Range(0, GrappleSpriteDefinitions.SegmentFrameCount)
                 .Select(SuperMetroid.AssetExtraction.Samus.GrappleSpriteExtractor.SegmentAttributeAddress).SequenceEqual(GrappleSegmentAttributeAddresses),
             "stream 3 segment address enumeration");
@@ -867,8 +860,7 @@ internal static class LookupStream3Verification
         {
             AssertThrows<ArgumentOutOfRangeException>(() => SuperMetroid.AssetExtraction.Samus.GrappleSpriteExtractor.SegmentAttributeAddress(invalid), "stream 3 rope operand address bounds");
         }
-        var swingFrames = GrappleSwingFrameFile.Load(new MemoryStream(
-            SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameExtractor.Extract(rom)));
+        var swingFrames = GrappleSwingFrameFile.Compile(SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameExtractor.Document(rom));
         for (int angle = 0; angle < 256; angle++)
             AssertEqual(SuperMetroid.Core.Samus.Grapple.GrappleSwingDirection.FromNumber(rom.ReadCartridgeByte(0x9bc1c2 + angle)), swingFrames.Resolve(SuperMetroid.Core.Samus.Grapple.GrappleSwingDirection.Nearest(new TrigonometryAngle((byte)angle))).DrawnFor, "stream 3 native calculated swing picture");
         var fileSelect = FileSelectSourcePresentationConstants.Load(SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(rom));

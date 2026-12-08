@@ -11,7 +11,7 @@ public static partial class ProjectileTrailExtractor
     /// <param name="bus">Cartridge-import-capable address space supplying each native frame's visual operand.</param>
     /// <returns>New UTF-8 JSON bytes containing named tile-column and tile-row references, palette indices, priorities, and flips.</returns>
     /// <remarks>Frame duration, position, movement, and trail-spawning mechanics remain compiled rather than becoming editable visual fields.</remarks>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static ProjectileTrailDocument Document(ISnesAddressSpace bus)
     {
         var frames = new Dictionary<string, ProjectileTrailAppearance>();
         for (int index = 0; index < ProjectileTrailVisualDefinitions.RecordCount; index++)
@@ -29,6 +29,9 @@ public static partial class ProjectileTrailExtractor
             if (!frames.TryAdd(name, appearance) && frames[name] != appearance)
                 throw new InvalidDataException($"The trail records of frame {name} show different appearances.");
         }
-        return InstalledProjectileTrails.Write(new() { Version = ProjectileTrailVisualDefinitions.Version, Frames = frames });
+        return new() { Version = ProjectileTrailVisualDefinitions.Version, Frames = frames };
     }
+
+    /// <summary>Every trail frame's appearance, decoded from the cartridge.</summary>
+    internal static InstalledProjectileTrails Decode(ISnesAddressSpace bus) => InstalledProjectileTrails.Compile(Document(bus));
 }

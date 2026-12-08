@@ -71,7 +71,7 @@ public static partial class RoomBlockSheetFiles
     /// <param name="directory">The family's directory, created if absent.</param>
     internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory)
     {
-        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge, content), RoomBlockInventory.Load(content));
+        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge), cartridge.RoomBlockInventory);
         Directory.CreateDirectory(directory);
         foreach ((TilesetDefinition tileset, RoomBlockAppearances appearances) in composition.BlockAppearances)
             RoomBlockAppearanceFiles.Write(directory, tileset, appearances);

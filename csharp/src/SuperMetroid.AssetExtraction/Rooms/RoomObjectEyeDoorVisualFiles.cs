@@ -52,6 +52,11 @@ public static partial class RoomObjectEyeDoorVisualFiles
     public static InstalledRoomObjectPictures Load(string directory) =>
         new(WithMirroredOpeningClear(RoomObjectFrameImageFiles.Load(directory, Family)));
 
+    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
+    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
+    internal static InstalledRoomObjectPictures Decode(ISnesAddressSpace bus) =>
+        new(WithMirroredOpeningClear(RoomObjectFrameImageFiles.Decode(bus, Family)));
+
     /// <summary>The installed frames' pictures and, under the mirrored opening clear, the shared clear's picture mirrored left to right.</summary>
     private static RoomObjectFrameImages<RoomObjectDraw> WithMirroredOpeningClear(RoomObjectFrameImages<RoomObjectDraw> frames)
     {

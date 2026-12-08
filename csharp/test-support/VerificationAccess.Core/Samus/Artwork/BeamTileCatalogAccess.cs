@@ -5,23 +5,13 @@ namespace SuperMetroid.Core.Samus.Artwork;
 /// <summary>Verification access to <see cref="BeamTileCatalog"/> members production does not use.</summary>
 internal static class BeamTileCatalogAccess
 {
-    /// <summary>Builds a focused beam catalog from named PNG bytes and optional palette catalogs.</summary>
+    /// <summary>Builds a focused beam catalog from decoded beam sheets and optional palette catalogs.</summary>
     extension(BeamTileCatalog)
     {
-        /// <summary>Requires every beam artwork file and decodes each under its authored selection.</summary>
-        internal static BeamTileCatalog Load(IReadOnlyDictionary<string, byte[]> files,
-            InstalledBeamPalettes? palettes = null, HyperBeamFxColours? hyperBeamFxColors = null)
-        {
-            var sheets = new Dictionary<global::SuperMetroid.Core.Progression.SamusBeamCombination, BeamTileAtlas>();
-            foreach (global::SuperMetroid.Core.Progression.SamusBeamCombination selection in BeamTileAtlasDefinitions.Pictured)
-            {
-                string name = BeamTileAtlasDefinitions.FileName(selection);
-                if (!files.TryGetValue(name, out var png) || png is null)
-                    throw new InvalidDataException($"Missing beam artwork {name}.");
-                sheets[selection] = BeamTileAtlas.Load(new MemoryStream(png, writable: false), selection);
-            }
-            return new global::SuperMetroid.AssetExtraction.Samus.BeamTileCatalog(sheets, palettes, hyperBeamFxColors);
-        }
+        /// <summary>The catalog of <paramref name="sheets"/>, each beam selection's decoded characters.</summary>
+        internal static BeamTileCatalog Load(IReadOnlyDictionary<global::SuperMetroid.Core.Progression.SamusBeamCombination, BeamTileAtlas> sheets,
+            InstalledBeamPalettes? palettes = null, HyperBeamFxColours? hyperBeamFxColors = null) =>
+            new global::SuperMetroid.AssetExtraction.Samus.BeamTileCatalog(sheets, palettes, hyperBeamFxColors);
     }
     /// <summary>Exposes <see cref="BeamTileCatalog"/> state that only verification reads.</summary>
     extension(BeamTileCatalog self)

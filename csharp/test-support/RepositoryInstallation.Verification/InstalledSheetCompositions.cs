@@ -27,11 +27,11 @@ internal static class InstalledSheetCompositions
 
     /// <summary>The sprite sheets' composer over the installation's stock content.</summary>
     private static readonly Lazy<SpriteSheetSourceCatalog> SpriteSheets = new(() =>
-        new SpriteSheetSourceCatalog(CartridgeImportContent.Decoded, CartridgeImportContent.Directory, EndingPaletteImport.Read(Cartridge.Value)));
+        new SpriteSheetSourceCatalog(CartridgeImportContent.Decoded, EndingPaletteImport.Read(Cartridge.Value)));
 
     /// <summary>Each boss body sheet, composed by its installed name.</summary>
     private static readonly Lazy<Dictionary<string, ComposedSpriteSheet>> BossBodies = new(() => SharedFixtureTiming.Load("Fixture: boss body sheet compositions",
-        () => BossBodySheetComposer.Compose(RoomBlockSheetInputs.Load(CartridgeImportContent.Decoded, CartridgeImportContent.Directory))
+        () => BossBodySheetComposer.Compose(RoomBlockSheetInputs.Load(CartridgeImportContent.Decoded))
             .ToDictionary(sheet => BossBodySheetComposer.SheetNameOf(sheet.Owner), sheet => sheet.Sheet, StringComparer.Ordinal)));
 
     /// <summary>Each room sheet (blocks, backgrounds, written and effect pictures, the HUD's pictures, message boxes, floors), composed by its installed name.</summary>
@@ -40,8 +40,7 @@ internal static class InstalledSheetCompositions
     /// <summary>Every room sheet the installation holds, composed in-process by its installed name.</summary>
     private static Dictionary<string, ComposedSpriteSheet> ComposeRooms()
     {
-        string content = CartridgeImportContent.Directory;
-        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(CartridgeImportContent.Decoded, content), RoomBlockInventory.Load(content));
+        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(CartridgeImportContent.Decoded), CartridgeImportContent.Decoded.RoomBlockInventory);
         var sheets = new Dictionary<string, ComposedSpriteSheet>(StringComparer.Ordinal);
         foreach ((TilesetDefinition tileset, ComposedSpriteSheet sheet) in composition.BlockSheets)
             sheets.Add(RoomBlockSheet.NameOf(tileset), sheet);

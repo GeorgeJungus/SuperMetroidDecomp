@@ -28,8 +28,7 @@ internal static class BeamPaletteArtworkVerification
     /// <summary>Compares every beam selection's CGRAM with native output and rejects malformed palette documents.</summary>
     internal static void VerifyBeamPaletteArtwork(ISnesAddressSpace bus)
     {
-        byte[] bytes = BeamPaletteExtractor.Extract(bus);
-        var catalog = BeamPaletteFile.Read(new MemoryStream(bytes));
+        var catalog = BeamPaletteExtractor.Decode(bus);
         Suite(nameof(VerifyBeamPaletteOwnership), () => VerifyBeamPaletteOwnership(catalog));
         Suite(nameof(VerifyCrystalFlashFinishBeamPalette), () => VerifyCrystalFlashFinishBeamPalette(catalog));
         for (ushort selection = 0; selection < BeamTileAtlasDefinitions.SelectionCount; selection++)
@@ -47,24 +46,20 @@ internal static class BeamPaletteArtworkVerification
             AssertTrue(catalog.Colours(SamusBeamCombinationTableOrderConstants.FromTableIndex(selection)).SequenceEqual(shown),
                 "The shown beams are the extracted selection's palette");
         }
-        string json = Encoding.UTF8.GetString(bytes);
-        AssertThrows<InvalidDataException>(() => BeamPaletteFile.Read(new MemoryStream(Encoding.UTF8.GetBytes(json.Insert(1, "\"version\":1,")))), "Duplicate palette metadata rejected");
-        var invalid = RequiredJson.Parse(bytes);
-        invalid.Required("palettes").Required(BeamPaletteFile.Key(0)).Required(0)["red"] = 32;
+        string first = BeamPaletteFile.Key(0);
+        var invalid = BeamPaletteExtractor.Document(bus);
+        invalid.Palettes[first][0] = invalid.Palettes[first][0] with { Red = 32 };
         Reject(invalid, "Out-of-range RGB rejected");
-        invalid = JsonNode.Parse(bytes);
-        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").AsObject().Remove(BeamPaletteFile.Key(0));
+        invalid = BeamPaletteExtractor.Document(bus);
+        invalid.Palettes.Remove(first);
         Reject(invalid, "Missing beam selection rejected");
-        invalid = JsonNode.Parse(bytes);
-        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").Required(BeamPaletteFile.Key(0)).AsArray().RemoveAt(0);
+        invalid = BeamPaletteExtractor.Document(bus);
+        invalid.Palettes[first] = invalid.Palettes[first][1..];
         Reject(invalid, "Incomplete palette rejected");
-        invalid = JsonNode.Parse(bytes);
-        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").Required(BeamPaletteFile.Key(0)).Required(0)["damage"] = 100;
-        Reject(invalid, "Presentation cannot introduce gameplay properties");
-        Console.WriteLine("Beam palettes: twelve native full-CGRAM matches, ROM-free queue path and strict JSON validation pass.");
+        Console.WriteLine("Beam palettes: twelve native full-CGRAM matches, ROM-free queue path and document validation pass.");
 
-        static void Reject(JsonNode document, string message) => AssertThrows<InvalidDataException>(
-            () => BeamPaletteFile.Read(new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString()))), message);
+        static void Reject(BeamPaletteDocument document, string message) => AssertThrows<InvalidDataException>(
+            () => BeamPaletteFile.Compile(document), message);
     }
 
     /// <summary>

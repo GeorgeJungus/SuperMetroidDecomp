@@ -126,16 +126,14 @@ internal static class InstalledFixtures
 
     /// <summary>Lazy projectile artwork as the import reads it, beam, trail and grapple characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportProjectileArtwork> importProjectiles = Shared<ImportProjectileArtwork>("projectile characters", () =>
-        ProjectilePresentationFiles.LoadForImport(CartridgeImportContent.Component(GameInstallationLayout.ProjectileDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.ProjectileDirectoryName)));
+        CartridgeImportContent.Decoded.Projectiles);
 
     /// <summary>
     /// Lazy Samus body and arm-cannon artwork as the import reads them, from the cartridge-derived extraction: their
     /// compositions, atmosphere and cover appearances are import data (#1638).
     /// </summary>
     private static readonly Lazy<SamusBodySources> samusBody = Shared<SamusBodySources>("Samus body", () =>
-        SamusBodyArtworkFiles.LoadForImport(CartridgeImportContent.Component(GameInstallationLayout.SamusBodyDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName)));
+        CartridgeImportContent.Decoded.SamusBody.Characters.Body);
 
     /// <summary>Lazy intro and Ceres-flight cinematic artwork as the import reads it, characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportIntroCinematicArtwork> introArtwork = Shared<ImportIntroCinematicArtwork>("intro artwork", () =>
