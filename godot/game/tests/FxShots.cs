@@ -178,6 +178,8 @@ public partial class FxShots : Node
 
     private static readonly (string Name, string Scene, string Entry, int X, int Y, Facing Facing, bool Charge, int Frames)[] Rooms =
     [
+        ("optionsmenuhome_page2_row4_t4745", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 21),
+        ("pauseoptsdown_t4745_at150.158.162.166.170.176", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
         ("t4739_aqueduct_speedbreak10_at8.40", "res://game/rooms/maridia/aqueduct.tscn", "-", 1100, 190, Facing.Right, false, 140),
         ("walk_left_t4740_waterway_noenemies_at150.160.170.180.190", "res://game/rooms/brinstar/waterway_energy_tank.tscn", "ToBigPink", -1, -1, Facing.Left, false, 191),
         ("t4741_pants_left", "res://game/rooms/maridia/pants.tscn", "-", 200, 900, Facing.Right, false, 60),

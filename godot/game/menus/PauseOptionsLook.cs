@@ -45,8 +45,7 @@ public sealed class PauseOptionsLook : IOptionsLook
 
     /// <summary>
     /// How far a bullet stands above its cell. The equipment page's bullet is laid out beside its own short
-    /// letters, two pixels down their cell; the menus' letters begin at its top. A pixel up, it stands beside them, and
-    /// under the selector's own bullet, as the selector stands a pixel out about the row.
+    /// letters, two pixels down their cell; the menus' letters begin at its top. A pixel up, it stands beside them.
     /// </summary>
     private const int BulletRise = 1;
 
@@ -463,7 +462,7 @@ public sealed class PauseOptionsLook : IOptionsLook
 
     private Texture2D Picture(string name) => _session.Content.LoadTexture(_pictures.Text(name));
 
-    /// <summary>The bullet of <paramref name="label"/> at the start of a row, as high as the selector's own bullet stands over it.</summary>
+    /// <summary>The bullet of <paramref name="label"/> at the start of a row, a pixel up beside the row's letters.</summary>
     private Sprite2D Bullet(DataNode label) => Placed("Bullet", _session.Content.LoadTexture(label.Text("bullet")), 0, -BulletRise);
 
     /// <summary>A picture with its corner at <paramref name="x"/> across a row, <paramref name="y"/> down from its top.</summary>

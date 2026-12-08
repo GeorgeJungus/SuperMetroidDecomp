@@ -9,8 +9,9 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// The pieces the Godot game's options page over the pause screen is drawn with (#4692), cut from the pause screen's
 /// own pictures: the page's frame and one of the equipment page's boxes as pictures of nine cells with plain edges, the
 /// ends of the frame's name, the field of a box's heading, the bullets of the equipment page's labels lit and dim with
-/// the colours of their fields and letters, the brackets about the reserves' mode, and a slider's knob made of the two
-/// brackets side by side.
+/// the colours of their fields and letters, the brackets about the reserves' mode, a slider's knob made of the two
+/// brackets side by side, and the selector: the equipment page's outline without the lamp it lights in its left cell,
+/// which the options page's rows have bullets and marks of their own in place of (#4745).
 /// </summary>
 public sealed partial class EngineAssetWriter
 {
@@ -28,8 +29,8 @@ public sealed partial class EngineAssetWriter
     /// <summary>
     /// Writes the options page's pieces and gives the data that names them: from the area's <paramref name="backdrop"/>,
     /// the equipment page's <paramref name="equipmentBase"/>, a label <paramref name="lit"/> and <paramref name="dim"/>,
-    /// the reserves' <paramref name="mode"/> line, and the equipment page's <paramref name="selector"/>, which it names as
-    /// it is; with the colour of the reserves' mode's letters, which the page's words and a slider's line are drawn in,
+    /// the reserves' <paramref name="mode"/> line, and the equipment page's <paramref name="selector"/>, its outline alone;
+    /// with the colour of the reserves' mode's letters, which the page's words and a slider's line are drawn in,
     /// and the lit label's field's, which the lines that join a row to those under it are.
     /// </summary>
     /// <exception cref="InvalidDataException">A picture is not laid out as the cartridge's is.</exception>
@@ -87,7 +88,7 @@ public sealed partial class EngineAssetWriter
                 ["close"] = WriteCut(close, $"{folder}/options_bracket_close.png"),
             },
             ["knob"] = WriteCut(knob, $"{folder}/options_knob.png"),
-            ["selector"] = selector,
+            ["selector"] = WriteCut(Outline(CutPicture.Read(_tree, selector), selector), $"{folder}/options_selector.png"),
         };
     }
 
@@ -105,6 +106,18 @@ public sealed partial class EngineAssetWriter
         if (letters.Length != 1)
             throw new InvalidDataException($"The label {file} has {letters.Length} colours of letters on its field, where one was looked for.");
         return (WriteCut(label.Cut(0, 0, Cell, Cell).Cleared(field), path), letters[0], field);
+    }
+
+    /// <summary>
+    /// The outline of the equipment page's <paramref name="selector"/> (read from <paramref name="file"/>), the colour of its
+    /// corner, with everything else in it cleared: the lamp in its left cell.
+    /// </summary>
+    private static CutPicture Outline(CutPicture selector, string file)
+    {
+        RgbaPixel outline = selector.At(0, 0);
+        if (outline.A != byte.MaxValue)
+            throw new InvalidDataException($"The selector {file} has no opaque outline at its corner.");
+        return selector.Kept(outline);
     }
 
     /// <summary>
@@ -209,6 +222,15 @@ public sealed partial class EngineAssetWriter
             for (int index = 0; index < Pixels.Length; index++)
                 cleared.Pixels[index] = Pixels[index] == colour ? default : Pixels[index];
             return cleared;
+        }
+
+        /// <summary>This picture with every pixel not of <paramref name="colour"/> made clear.</summary>
+        public CutPicture Kept(RgbaPixel colour)
+        {
+            var kept = new CutPicture(Width, Height);
+            for (int index = 0; index < Pixels.Length; index++)
+                kept.Pixels[index] = Pixels[index] == colour ? colour : default;
+            return kept;
         }
 
         public IEnumerable<RgbaPixel> Colours(int x, int y, int width, int height, bool distinct = true)
