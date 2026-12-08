@@ -13,6 +13,12 @@ public interface ISoundFlow
     /// <summary>The music playing, by name, as gameplay sees it; empty for silence.</summary>
     string Music { get; }
 
+    /// <summary>
+    /// The sound effects heard in the music playing, a sound by name; empty for none. They are no music: they play with
+    /// the music, started and stopped with it, at the sounds' volume (#4743).
+    /// </summary>
+    string MusicSoundEffects { get; }
+
     /// <summary>Whether a sound that was asked for is still waiting to be handed on to be heard.</summary>
     bool HasWaitingSounds { get; }
 

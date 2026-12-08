@@ -32,20 +32,53 @@ public sealed class MixedSoundOutputChecks
             .WithBytes("music/theme.ogg", LayeredSoundChecks.Fixture("tone-loops-from-40.ogg"));
         var output = new MixedSoundOutput();
         output.Play("player", assets.Library.LoadSound("sounds/hum.ogg"));
-        output.PlayMusic(assets.Library.LoadSound("music/theme.ogg"));
+        output.PlayMusic(assets.Library.LoadSound("music/theme.ogg"), null);
         var both = new short[200];
         output.Mix(100, both);
 
         output.StopChannels();
         var music = new short[200];
         output.Mix(100, music);
-        output.PlayMusic(null);
+        output.PlayMusic(null, null);
         var none = new short[200];
         output.Mix(100, none);
 
         Expect.True(music.Any(sample => sample != 0));
         Expect.True(both.Zip(music).Any(pair => pair.First != pair.Second));
         Expect.True(none.All(sample => sample == 0));
+    }
+
+    [Check]
+    public void TheMusicsSoundEffectsPlayAtTheSoundsVolumeAndOutlastStoppedChannels()
+    {
+        using var assets = new TempAssets()
+            .WithBytes("sounds/blasts.ogg", LayeredSoundChecks.Fixture("tone-loops-from-40.ogg"))
+            .WithBytes("music/theme.ogg", LayeredSoundChecks.Fixture("tone-loops-from-40.ogg"));
+        MixedSoundOutput Playing(float music, float sounds)
+        {
+            var output = new MixedSoundOutput();
+            output.SetVolumes(music, sounds);
+            output.PlayMusic(assets.Library.LoadSound("music/theme.ogg"), assets.Library.LoadSound("sounds/blasts.ogg"));
+            return output;
+        }
+
+        short[] Mixed(MixedSoundOutput output)
+        {
+            var mix = new short[200];
+            output.Mix(100, mix);
+            return mix;
+        }
+
+        // The music and its sound effects are the same fixture: either alone at full mixes the same.
+        short[] soundEffectsAlone = Mixed(Playing(0, 1));
+        short[] musicAlone = Mixed(Playing(1, 0));
+        MixedSoundOutput stopped = Playing(0, 1);
+        stopped.StopChannels();
+
+        Expect.True(soundEffectsAlone.Any(sample => sample != 0));
+        Expect.True(soundEffectsAlone.SequenceEqual(musicAlone));
+        Expect.True(Mixed(Playing(0, 0)).All(sample => sample == 0));
+        Expect.True(Mixed(stopped).SequenceEqual(soundEffectsAlone));
     }
 
     [Check]
@@ -61,7 +94,7 @@ public sealed class MixedSoundOutputChecks
             if (withSound)
                 output.Play("player", assets.Library.LoadSound("sounds/hum.ogg"));
             if (withMusic)
-                output.PlayMusic(assets.Library.LoadSound("music/theme.ogg"));
+                output.PlayMusic(assets.Library.LoadSound("music/theme.ogg"), null);
             var mix = new short[200];
             output.Mix(100, mix);
             return mix;

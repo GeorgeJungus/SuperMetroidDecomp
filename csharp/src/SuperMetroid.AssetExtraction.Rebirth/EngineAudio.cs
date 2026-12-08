@@ -35,6 +35,34 @@ internal sealed partial class EngineAudio
     /// <summary>The data file of the tracks a set of music keeps differently: for each, the sets that have a file of it of their own.</summary>
     private const string MusicVersionsFile = "audio/music_versions.json";
 
+    /// <summary>
+    /// The data file of the songs written as their music and, apart, the sound effects the cartridge plays in them
+    /// (<see cref="SoundEffectSources"/>): its "songs", each a song's name, which is also the name of the sound of its
+    /// sound effects.
+    /// </summary>
+    private const string MusicSoundEffectsFile = "audio/music_sound_effects.json";
+
+    /// <summary>
+    /// The songs the cartridge plays sound effects in, with the sample sources those sound effects play (#4743). Each is
+    /// written as its music, the song rendered without those sources, and as a sound of the song's name, the song
+    /// rendered with them alone; the game plays the two together, the sound effects at the sound effects' volume. Both
+    /// renders run the whole song, so the two keep step sample for sample, and each keeps its own echo. The Ceres set's
+    /// explosion is the station's explosions, every channel of its first phrase, then the music they run into, with one
+    /// more great blast on a channel of its own; the explosion with Samus aboard is the explosions alone. Their
+    /// explosions are the shared sounds' explosion sample (source 8) and the Ceres set's great blast (source 25).
+    /// </summary>
+    private static readonly Dictionary<MusicTrack, int[]> SoundEffectSources = new()
+    {
+        [MusicTrack.CeresExplosion] = [8, 25],
+        [MusicTrack.CeresExplosionWithSamusAboard] = [8, 25],
+    };
+
+    /// <summary>Where a looping song is taken to loop (<see cref="LoopMusicAfterOnePass"/>).</summary>
+    private static MusicLoopPoint LoopPoint => LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState;
+
+    /// <summary>A song the cartridge plays sound effects in, rendered as its music and as its sound effects, and where both loop.</summary>
+    private sealed partial record SongParts(MusicTrack Track, short[] Music, short[] SoundEffects, long? LoopStart);
+
     /// <summary>The rate the Godot game's clips are rendered at: 800 frames an update, 48,000 a second.</summary>
     private static ClipRate Rate { get; } = new(800);
 
@@ -71,12 +99,17 @@ internal sealed partial class EngineAudio
         var encodings = new EngineSoundEncodings(Rate.SampleRate, TaskScheduler.Current);
         try
         {
+            // A song written as its music and its sound effects is not written whole, so its whole render is not encoded.
             AudioClipManifest manifest = AudioClipExporter.Render(
-                catalog, encodings.Keep, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), Rate,
-                LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState,
-                music => encodings.Begin(music.Clip, music.LoopStart),
+                catalog, encodings.Keep, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), Rate, LoopPoint,
+                music =>
+                {
+                    if (!SoundEffectSources.ContainsKey(music.Track))
+                        encodings.Begin(music.Clip, music.LoopStart);
+                },
                 effect => BeginLayers(encodings, effect));
-            new EngineAudio(tree).Write(manifest, encodings);
+            SongParts[] parts = [.. SoundEffectSources.Select(song => Split(catalog, song.Key, song.Value))];
+            new EngineAudio(tree).Write(manifest, encodings, parts);
         }
         catch (Exception failure)
         {
@@ -94,6 +127,24 @@ internal sealed partial class EngineAudio
         }
 
         encodings.Finish();
+    }
+
+    /// <summary>
+    /// <paramref name="song"/> rendered as its music, without <paramref name="sources"/>, and as its sound effects, those
+    /// sources alone (<see cref="SoundEffectSources"/>).
+    /// </summary>
+    /// <exception cref="InvalidDataException">The song is listed by other than one set of music.</exception>
+    private static SongParts Split(ExtractedAudioAssetCatalog catalog, MusicTrack song, int[] sources)
+    {
+        AudioClipExporter.MusicKey[] listings = [.. AudioClipExporter.AllTracks(catalog).Where(key => MusicTrackNumbers.Decode(key.DataSet, key.Track) == song)];
+        if (listings.Length != 1)
+            throw new InvalidDataException($"The song {song}, written as its music and its sound effects, is listed by {listings.Length} sets of music, where one was looked for.");
+        AudioClipExporter.MusicKey key = listings[0];
+        MusicTrackAnalysis analysis = MusicTrackAnalysis.Analyze(catalog, key.Bank, key.Track, LoopPoint);
+        short[] music = MusicTrackRendering.RenderClip(catalog, analysis, Rate, heardSources: source => !sources.Contains(source));
+        short[] soundEffects = MusicTrackRendering.RenderClip(catalog, analysis, Rate, heardSources: source => sources.Contains(source));
+        long? loopStart = analysis.Period is MusicTrackPeriod.Loop loop ? Rate.Frame(loop.FirstArrival) - Rate.Frame(analysis.StartSample) : null;
+        return new SongParts(song, music, soundEffects, loopStart);
     }
 
     /// <summary>
@@ -130,7 +181,7 @@ internal sealed partial class EngineAudio
     /// Writes every sound, every stop of sounds, and every piece of music from the clips <paramref name="manifest"/>
     /// indexes, each file from its clip's encoding in <paramref name="encodings"/>, begun as the clip was rendered.
     /// </summary>
-    private void Write(AudioClipManifest manifest, EngineSoundEncodings encodings)
+    private void Write(AudioClipManifest manifest, EngineSoundEncodings encodings, IReadOnlyList<SongParts> parts)
     {
         void WriteSound(string file, AudioClipFile clip, long? loopStart) => _tree.WriteSound(file, encodings.Of(clip, loopStart));
 
@@ -226,13 +277,24 @@ internal sealed partial class EngineAudio
         // One file for each track, as the first set listed with it keeps it; and, where another set keeps the same
         // track differently, one more for that set, in a folder named for the set. The game is told which tracks have
         // a file for which sets.
+        // A song the cartridge plays sound effects in is written as its music and, apart, a sound of its sound effects.
         var musicVersions = new JsonObject();
+        var withSoundEffects = new JsonArray();
         foreach (MusicTrack track in Enum.GetValues<MusicTrack>())
         {
             MusicClipEntry[] kept = [.. manifest.Music.Where(listed => listed.Track == track)];
             if (kept.Length == 0)
                 throw new InvalidDataException($"The installation keeps no clip for the music {track}.");
             MusicClipEntry entry = kept[0];
+            if (parts.FirstOrDefault(part => part.Track == track) is { } split)
+            {
+                string name = EngineAssetWriter.MusicName(track);
+                _tree.WriteSound($"{MusicFolder}/{name}.ogg", EngineAssetTree.EncodeSound($"the music of {name}", Rate.SampleRate, split.Music, split.LoopStart));
+                _tree.WriteSound($"{SoundFolder}/{name}.ogg", EngineAssetTree.EncodeSound($"the sound effects of {name}", Rate.SampleRate, split.SoundEffects, split.LoopStart));
+                withSoundEffects.Add(name);
+                continue;
+            }
+
             WriteSound($"{MusicFolder}/{EngineAssetWriter.MusicName(track)}.ogg", entry.Clip, entry.LoopStart);
             var sets = new JsonArray();
             foreach (MusicClipEntry other in kept.Skip(1))
@@ -248,6 +310,7 @@ internal sealed partial class EngineAudio
         }
 
         _tree.WriteData(MusicVersionsFile, musicVersions);
+        _tree.WriteData(MusicSoundEffectsFile, new JsonObject { ["songs"] = withSoundEffects });
     }
 
     /// <summary>One layer of a sound: its clip, or none for a moment of nothing, and the frame it loops from, or none for a layer played once.</summary>

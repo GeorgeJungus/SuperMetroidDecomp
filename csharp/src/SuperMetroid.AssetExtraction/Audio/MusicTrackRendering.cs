@@ -16,8 +16,10 @@ internal static partial class MusicTrackRendering
     /// </summary>
     /// <returns>Interleaved stereo PCM at <paramref name="rate"/> whose frame zero is the start tick.</returns>
     /// <param name="footprint">Keeps what the render reads of the state its loads leave; null for none.</param>
-    internal static short[] RenderClip(ExtractedAudioAssetCatalog catalog, MusicTrackAnalysis track, ClipRate rate, RenderFootprint? footprint = null) =>
-        Render(catalog, track, track.StartSample, track.ClipEndSample, rate, footprint);
+    /// <param name="heardSources">The sample sources heard in it (<see cref="ManagedSnesDsp.HeardSources"/>); null for every one.</param>
+    internal static short[] RenderClip(ExtractedAudioAssetCatalog catalog, MusicTrackAnalysis track, ClipRate rate, RenderFootprint? footprint = null,
+        Predicate<int>? heardSources = null) =>
+        Render(catalog, track, track.StartSample, track.ClipEndSample, rate, footprint, heardSources);
 
     /// <summary>
     /// Renders whole frames from frame 0 until stereo frame <paramref name="end"/> exists, keeping
@@ -25,10 +27,12 @@ internal static partial class MusicTrackRendering
     /// </summary>
     /// <returns>Interleaved stereo PCM at <paramref name="rate"/> whose frame zero is native stereo frame <paramref name="start"/>.</returns>
     /// <param name="footprint">Keeps what the render reads of the state its loads leave; null for none.</param>
+    /// <param name="heardSources">The sample sources heard in it (<see cref="ManagedSnesDsp.HeardSources"/>); null for every one.</param>
     internal static short[] Render(ExtractedAudioAssetCatalog catalog, MusicTrackAnalysis track, long start, long end, ClipRate rate,
-        RenderFootprint? footprint = null)
+        RenderFootprint? footprint = null, Predicate<int>? heardSources = null)
     {
         var renderer = new SpcAudioClipRenderer(catalog, rate);
+        renderer.Player.dsp.HeardSources = heardSources;
         if (footprint is not null)
             renderer.KeepFootprint(footprint);
         MusicTrackAnalysis.QueueBanks(renderer, track.Bank);

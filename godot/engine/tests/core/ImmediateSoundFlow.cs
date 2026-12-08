@@ -19,6 +19,10 @@ public sealed class ImmediateSoundFlow : ISoundFlow
     public string Music { get; private set; } = "";
 
     /// <inheritdoc/>
+    /// <remarks>The stand-in game's music carries no sound effects.</remarks>
+    public string MusicSoundEffects => "";
+
+    /// <inheritdoc/>
     public bool HasWaitingSounds => false;
 
     /// <inheritdoc/>

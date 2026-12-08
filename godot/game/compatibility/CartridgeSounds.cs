@@ -61,6 +61,15 @@ public sealed class CartridgeSounds : ISoundFlow
     /// <summary>For each track some set of music keeps differently, the sets that do.</summary>
     private readonly Dictionary<string, HashSet<string>> _musicVersions = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The data file of the songs written as their music and, apart, the sound effects the cartridge plays in them
+    /// (#4743): its "songs", each a song's name, which is also the name of the sound of its sound effects.
+    /// </summary>
+    private const string MusicSoundEffectsFile = "audio/music_sound_effects.json";
+
+    /// <summary>The songs whose sound effects are a sound of their own, of the song's name.</summary>
+    private readonly HashSet<string> _songsWithSoundEffects = new(StringComparer.Ordinal);
+
     /// <summary>The libraries, in the order their turns are taken and the program serves them.</summary>
     internal static readonly string[] Libraries = ["samus", "enemy", "room"];
 
@@ -102,6 +111,8 @@ public sealed class CartridgeSounds : ISoundFlow
             _versions[sound] = [.. setsWithOne.Items().Select(set => set.AsText())];
         foreach ((string track, DataNode setsWithOne) in content.ReadData(MusicVersionsFile).Entries())
             _musicVersions[track] = [.. setsWithOne.Items().Select(set => set.AsText())];
+        foreach (DataNode song in content.ReadData(MusicSoundEffectsFile).Get("songs").Items())
+            _songsWithSoundEffects.Add(song.AsText());
         _heard = new HeardLibraries(content.ReadData(HeardLibraries.DataFile), Libraries);
     }
 
@@ -171,6 +182,14 @@ public sealed class CartridgeSounds : ISoundFlow
     /// </remarks>
     public string Music =>
         _musicVersions.TryGetValue(_music.Playing, out HashSet<string>? sets) && sets.Contains(_music.LoadedSet) ? $"{_music.LoadedSet}/{_music.Playing}" : _music.Playing;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A song the cartridge plays sound effects in, Ceres's explosion among them, is its music and, heard with it, the
+    /// sound of its name: its explosions are sound effects, at the sound effects' volume, and the music it runs into is
+    /// music (#4743).
+    /// </remarks>
+    public string MusicSoundEffects => _songsWithSoundEffects.Contains(_music.Playing) ? _music.Playing : "";
 
     /// <inheritdoc/>
     public bool HasWaitingSounds => _queues.Values.Any(queue => queue.Waiting > 0);

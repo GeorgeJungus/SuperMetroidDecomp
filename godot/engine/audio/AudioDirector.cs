@@ -5,7 +5,8 @@ namespace Engine.Audio;
 
 /// <summary>
 /// Plays what gameplay asked to hear. Once per update, after the game has run, it takes the sounds the session
-/// accepted and plays each on its channel, and changes the music when the music asked for changes. It decides nothing:
+/// accepted and plays each on its channel, and changes the music, with the sound effects heard in it, when either
+/// changes. It decides nothing:
 /// which sound wins a channel was settled when the sound was asked for. Gameplay never waits on it. Where the sounds
 /// are played is its output's: Godot's players to the sound card (<see cref="SoundPlayers"/>), or a recording's own mix
 /// (<see cref="MixedSoundOutput"/>).
@@ -15,7 +16,7 @@ public partial class AudioDirector : Node
     private readonly GameSession _session;
     private readonly ISoundOutput _output;
     private readonly Dictionary<string, AudioStream> _loaded = new(StringComparer.Ordinal);
-    private string _musicPlaying = "";
+    private string _musicPlaying = "", _musicSoundEffectsPlaying = "";
 
     /// <summary>A director playing what <paramref name="session"/> asks to hear through Godot's players, beneath itself.</summary>
     public AudioDirector(GameSession session)
@@ -50,11 +51,13 @@ public partial class AudioDirector : Node
         foreach (AcceptedSound accepted in _session.Sounds.TakeAccepted())
             _output.Play(accepted.Channel, Load($"{_session.Definition.SoundFolder}/{accepted.Sound}.ogg"));
 
-        string music = _session.Sounds.Music;
-        if (music == _musicPlaying)
+        string music = _session.Sounds.Music, soundEffects = _session.Sounds.MusicSoundEffects;
+        if (music == _musicPlaying && soundEffects == _musicSoundEffectsPlaying)
             return;
-        _musicPlaying = music;
-        _output.PlayMusic(music.Length == 0 ? null : Load($"{_session.Definition.MusicFolder}/{music}.ogg"));
+        (_musicPlaying, _musicSoundEffectsPlaying) = (music, soundEffects);
+        _output.PlayMusic(
+            music.Length == 0 ? null : Load($"{_session.Definition.MusicFolder}/{music}.ogg"),
+            soundEffects.Length == 0 ? null : Load($"{_session.Definition.SoundFolder}/{soundEffects}.ogg"));
     }
 
     /// <summary>The sound at a path in the assets tree, loaded once.</summary>

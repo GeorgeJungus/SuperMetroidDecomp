@@ -23,6 +23,9 @@ public sealed class SoundRequests
     /// <summary>The music playing, by name, as gameplay sees it; empty for silence.</summary>
     public string Music => Flow.Music;
 
+    /// <summary>The sound effects heard in the music playing, a sound by name; empty for none.</summary>
+    public string MusicSoundEffects => Flow.MusicSoundEffects;
+
     /// <summary>Whether a sound that was asked for is still waiting to be handed on to be heard.</summary>
     public bool HasQueuedSounds => Flow.HasWaitingSounds;
 

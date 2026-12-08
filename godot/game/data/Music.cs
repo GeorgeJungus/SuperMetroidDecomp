@@ -126,12 +126,12 @@ public static class Music
     /// <summary>
     /// The pieces that are heard as sound effects, at the player's SOUND EFFECTS level rather than MUSIC's
     /// (#4474-#4478): the jingles of an elevator ride and of an item, the opening's introduction and its two spoken
-    /// lines, the sound of Samus's death, and the sound of Ceres Station exploding, with her aboard or not.
+    /// lines, and the sound of Samus's death. Ceres Station's explosions are not among them: the songs of its explosion
+    /// are written as their music and, apart, their explosions, which play as sound effects with it (#4743).
     /// </summary>
     public static IReadOnlySet<string> HeardAsSounds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        Elevator, ItemFanfare, Introduction, LastMetroidInCaptivity, GalaxyAtPeace, SamusDeath, CeresExplosion,
-        CeresExplosionWithSamusAboard,
+        Elevator, ItemFanfare, Introduction, LastMetroidInCaptivity, GalaxyAtPeace, SamusDeath,
     };
 
     /// <summary>Every one of them.</summary>

@@ -15,7 +15,7 @@ public sealed class MixedSoundOutput : ISoundOutput
     public const int SampleRate = 48000;
 
     private readonly Dictionary<string, AudioStreamPlayback> _channels = new(StringComparer.Ordinal);
-    private AudioStreamPlayback? _music;
+    private AudioStreamPlayback? _music, _musicSoundEffects;
     private float _musicVolume = 1, _soundVolume = 1;
 
     /// <summary>
@@ -37,7 +37,8 @@ public sealed class MixedSoundOutput : ISoundOutput
     public void StopChannels() => _channels.Clear();
 
     /// <inheritdoc/>
-    public void PlayMusic(AudioStream? music) => _music = music is null ? null : Started(music);
+    public void PlayMusic(AudioStream? music, AudioStream? soundEffects) =>
+        (_music, _musicSoundEffects) = (music is null ? null : Started(music), soundEffects is null ? null : Started(soundEffects));
 
     /// <inheritdoc/>
     public void SetVolumes(float music, float sounds) => (_musicVolume, _soundVolume) = (music, sounds);
@@ -61,6 +62,8 @@ public sealed class MixedSoundOutput : ISoundOutput
 
         if (_music is not null && !AddInto(_music, frames, sum, _musicVolume))
             _music = null;
+        if (_musicSoundEffects is not null && !AddInto(_musicSoundEffects, frames, sum, _soundVolume))
+            _musicSoundEffects = null;
         for (int sample = 0; sample < sum.Length; sample++)
             into[sample] = (short)Math.Clamp(Math.Round(sum[sample] * 32768f), short.MinValue, short.MaxValue);
     }

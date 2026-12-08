@@ -102,6 +102,22 @@ public sealed partial class ManagedSnesDsp
     internal int OutputVoices { get; set; } = byte.MaxValue;
 
     /// <summary>
+    /// The sample sources a voice is heard with; every source by default. A voice playing a source this refuses reaches
+    /// neither the main mix nor the echo's input, as though it were not sounding, while it still runs, so pitch modulation
+    /// is unchanged. The Godot game's render (#4743) splits a song the cartridge plays sound effects in into its music
+    /// and those sound effects, rendering it once with each.
+    /// </summary>
+    internal Predicate<int>? HeardSources { get; set; }
+
+    /// <summary>Whether voice <paramref name="index"/>, <paramref name="voice"/>, reaches the main mix.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool Heard(int index, Voice voice) => (OutputVoices & (1 << index)) != 0 && SourceHeard(voice);
+
+    /// <summary>Whether <paramref name="voice"/> plays a source that is heard (<see cref="HeardSources"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool SourceHeard(Voice voice) => HeardSources is null || HeardSources(voice.SourceNumber);
+
+    /// <summary>
     /// How a voice reads its sample between source frames: the hardware's four-tap Gaussian filter by default, or a
     /// band-limited windowed sinc, which the installed clips render with so the cartridge's samples sound without the
     /// Gaussian filter's dulling. Every other part of the DSP, and every sample position, stays the same.
@@ -318,9 +334,9 @@ public sealed partial class ManagedSnesDsp
         for (int index = 0; index < VoiceCount; index++)
         {
             CycleVoice(index);
-            if ((OutputVoices & (1 << index)) == 0)
-                continue;
             Voice voice = voices[index];
+            if (!Heard(index, voice))
+                continue;
             totalLeft = Clamp16(totalLeft + ((voice.SampleOutput * voice.VolumeLeft) >> 6));
             totalRight = Clamp16(totalRight + ((voice.SampleOutput * voice.VolumeRight) >> 6));
             if (voice.UseNoise)
@@ -452,7 +468,7 @@ public sealed partial class ManagedSnesDsp
             SnesDspRegisterLayout.Voice.SampleOutput] = unchecked((byte)(sample >> 7));
         voice.SampleOutput = sample;
         Tap?.Cycled(index, voice.Played, PlayedPosition(voice), scaledPitch / 4096.0, voice.Gain, voice.VolumeLeft, voice.VolumeRight,
-            dry: (OutputVoices & (1 << index)) != 0 && !voice.UseNoise && voice.Source is VoiceSource.Keyed);
+            dry: Heard(index, voice) && !voice.UseNoise && voice.Source is VoiceSource.Keyed);
     }
 
     /// <summary>
@@ -692,7 +708,7 @@ public sealed partial class ManagedSnesDsp
         int inputRight = 0;
         foreach (Voice voice in voices)
         {
-            if (!voice.EchoEnable)
+            if (!voice.EchoEnable || !SourceHeard(voice))
                 continue;
             inputLeft = Clamp16(inputLeft + ((voice.SampleOutput * voice.VolumeLeft) >> 6));
             inputRight = Clamp16(inputRight + ((voice.SampleOutput * voice.VolumeRight) >> 6));
