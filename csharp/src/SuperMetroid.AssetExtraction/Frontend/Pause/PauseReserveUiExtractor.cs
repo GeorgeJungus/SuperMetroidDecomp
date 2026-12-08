@@ -8,13 +8,12 @@ using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
-/// <summary>Resolves reserve-screen presentation once without exposing its mode or energy mechanics.</summary>
+/// <summary>Decodes the reserve tank interface's labels, digits and arrow.</summary>
 public static partial class PauseReserveUiExtractor
 {
     /// <summary>Resolves reserve labels, decimal digit cells, arrow positions, palettes, and animation colors into a versioned presentation document.</summary>
     /// <param name="bus">Supported-cartridge address space containing reserve-screen label pointers, tilemaps, and arrow color tables.</param>
-    /// <returns>UTF-8 JSON bytes for reserve-screen visuals without mode or energy behavior.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PauseReserveUiDocument Document(ISnesAddressSpace bus)
     {
         var labels = new Dictionary<string, PauseReserveLabelVisual>
         {
@@ -44,8 +43,7 @@ public static partial class PauseReserveUiExtractor
                 Shade = Rgb(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveArrowFirstColours + frame * 2)),
                 Light = Rgb(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveArrowSecondColours + frame * 2)),
             };
-        using var output = new MemoryStream();
-        PauseReserveUiFile.Write(output, new()
+        return new()
         {
             Version = PauseReserveUiDefinitions.Version,
             Labels = labels,
@@ -59,8 +57,7 @@ public static partial class PauseReserveUiExtractor
                 SolidLight = PauseReserveUiDefinitions.SolidLight,
                 Frames = frames,
             },
-        });
-        return output.ToArray();
+        };
 
         PauseReserveLabelVisual Label(int index, int words)
         {

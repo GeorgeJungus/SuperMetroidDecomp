@@ -227,7 +227,7 @@ internal static class PicturePreview
             string directory = Path.Combine(content, PictureStoreFiles.DirectoryName);
             string path = Path.Combine(directory, PictureStoreFiles.IndexFileName);
             using FileStream stream = File.OpenRead(path);
-            return new Store(directory, JsonAssetDocument.Read<PictureStoreIndex>(stream, PictureStoreIndex.JsonOptions,
+            return new Store(directory, JsonAssetDocument.Read(stream, ClassicJson.Info<PictureStoreIndex>(PictureStoreIndex.JsonOptions),
                 $"picture store index {path}"));
         }
 

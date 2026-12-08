@@ -314,8 +314,8 @@ internal sealed partial class SpriteSheetLayout
     /// <param name="Depth">The depth its gameplay draws sit at; none for a frame showing no pixel.</param>
     private sealed partial record FramePicture(FrameBounds Bounds, ComposedInk[] Inks, ImageColourGroups Groups, ActorDepth? Depth)
     {
-        /// <summary>The picture spelled for telling pictures apart: its size and every pixel's ink.</summary>
-        internal string Key => $"{Bounds.Size.X.ToString(CultureInfo.InvariantCulture)}x{Bounds.Size.Y.ToString(CultureInfo.InvariantCulture)} {string.Join(' ', Inks.Select(ink => $"{ink.Group.ToString(CultureInfo.InvariantCulture)}.{ink.Colour.ToString(CultureInfo.InvariantCulture)}"))}";
+        /// <summary>The picture spelled for telling pictures apart: its size and every pixel's ink; spelled once, as the picture is made.</summary>
+        internal string Key { get; } = $"{Bounds.Size.X.ToString(CultureInfo.InvariantCulture)}x{Bounds.Size.Y.ToString(CultureInfo.InvariantCulture)} {string.Join(' ', Inks.Select(ink => $"{ink.Group.ToString(CultureInfo.InvariantCulture)}.{ink.Colour.ToString(CultureInfo.InvariantCulture)}"))}";
     }
 
     /// <summary>The laid compositions' pictures and where each distinct one is held on the sheet.</summary>

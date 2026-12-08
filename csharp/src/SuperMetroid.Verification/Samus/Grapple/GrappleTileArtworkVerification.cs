@@ -24,8 +24,7 @@ internal static class GrappleTileArtworkVerification
     {
         Suite(nameof(VerifyGrappleSpriteArtwork), () => VerifyGrappleSpriteArtwork(bus));
         Suite(nameof(VerifyGrappleFlarePlacement), () => VerifyGrappleFlarePlacement(bus));
-        byte[] png = GrappleTileExtractor.Extract(bus);
-        var stock = GrappleTileAtlas.Load(new MemoryStream(png));
+        var stock = GrappleTileExtractor.Decode(bus);
         foreach (var transfer in GrappleTileDefinitions.Transfers)
             AssertTrue(stock.Shown(transfer).Span.SequenceEqual(RomDataReader.ReadFixedBank(bus, transfer.SourceAddress, transfer.ByteCount)), "Every extracted Grapple transfer matches pinned native planar bytes");
         for (int angle = 0; angle <= ushort.MaxValue; angle++)
@@ -71,15 +70,8 @@ internal static class GrappleTileArtworkVerification
             }
         }
         Suite(nameof(VerifyGrappleTileBinding), VerifyGrappleTileBinding);
-        using var wrong = new MemoryStream();
-        IndexedPng.Write(wrong, new(8, 8), new byte[64], SnesGraphics.DiagnosticPalette(16)); wrong.Position = 0;
-        AssertThrows<InvalidDataException>(() => GrappleTileAtlas.Load(wrong), "Wrong Grapple PNG dimensions rejected");
-        var invalid = new byte[GrappleTileDefinitions.Width * GrappleTileDefinitions.Height]; invalid[0] = 16;
-        using var invalidPng = new MemoryStream();
-        IndexedPng.Write(invalidPng, new(GrappleTileDefinitions.Width, GrappleTileDefinitions.Height), invalid, SnesGraphics.DiagnosticPalette(32)); invalidPng.Position = 0;
-        AssertThrows<InvalidDataException>(() => GrappleTileAtlas.Load(invalidPng), "Grapple PNG out-of-range palette index rejected");
-        AssertThrows<InvalidDataException>(() => GrappleTileAtlas.Load(new MemoryStream(new byte[8])), "Malformed Grapple PNG rejected");
-        Console.WriteLine($"Grapple PNG: all 65536 angle selections and {cases} production draws preserve native OAM and full state; bindings hold native tiles.");
+        AssertThrows<InvalidDataException>(() => GrappleTileAtlas.Of(new byte[8]), "A grapple atlas of the wrong size is rejected");
+        Console.WriteLine($"Grapple tiles: all 65536 angle selections and {cases} production draws preserve native OAM and full state; bindings hold native tiles.");
     }
 
     /// <summary>Runs the focused Grapple tile extraction, binding, and upload check.</summary>

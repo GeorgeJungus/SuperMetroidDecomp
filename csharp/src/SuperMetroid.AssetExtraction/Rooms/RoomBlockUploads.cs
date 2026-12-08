@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Bosses;
@@ -7,7 +8,6 @@ using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
@@ -43,11 +43,6 @@ internal static partial class RoomBlockUploads
         CrocomireMeltingIllustration.BareSkull,
     ]);
 
-    /// <summary>The tilesets some retail room state loads, each once in room order: those a block sheet is composed for.</summary>
-    internal static IReadOnlyList<TilesetDefinition> Tilesets() =>
-        [.. RetailRooms.All.SelectMany(RoomStateLists.GetStates)
-            .Select(state => RoomTilesets.Get(state.GraphicsSet)).Distinct()];
-
     /// <summary>
     /// The tilesets of the retail room states that show a turning floor (<see cref="RoomStateSettings.TurningFloor"/>), each once in room
     /// order: those a turning floor is composed for, and the only ones a room shows one in (#1536, #1649). A tileset no such
@@ -56,43 +51,6 @@ internal static partial class RoomBlockUploads
     internal static IReadOnlyList<TilesetDefinition> FloorTilesets() =>
         [.. RetailRooms.All.SelectMany(RoomStateLists.GetStates).Where(state => state.TurningFloor != RoomTurningFloor.None)
             .Select(state => RoomTilesets.Get(state.GraphicsSet)).Distinct()];
-
-    /// <summary>The installed name of every background image some retail room state shows, each once (#1536), as <see cref="BackgroundNamesOf"/> names them.</summary>
-    internal static IReadOnlyList<string> BackgroundNames() => BackgroundNamesOf(RetailRooms.All.SelectMany(RoomStateLists.GetStates));
-
-    /// <summary>
-    /// The installed name of every background image one of <paramref name="states"/> shows, each once (#1536): in the
-    /// state's tileset, the ordinary picture of a library background the player sees as its own picture and the picture of
-    /// each door that shows its own (#1649), and its scrolling sky's rows. These are the only images a room selects: it shows
-    /// its background's picture for the door it was entered through when that door is one of the background's picture
-    /// doors, otherwise the ordinary one.
-    /// </summary>
-    /// <exception cref="InvalidDataException">A state's background is seen otherwise where nothing else draws what is seen.</exception>
-    internal static IReadOnlyList<string> BackgroundNamesOf(IEnumerable<RoomStateSettings> states)
-    {
-        var names = new List<string>();
-        foreach (RoomStateSettings state in Ensure.NotNull(states))
-        {
-            TilesetDefinition tileset = RoomTilesets.Get(state.GraphicsSet);
-            if (PicturedLibraryBackgrounds.TryProgramOf(state, out LibraryBackgroundProgram? library))
-            {
-                LibraryBackgroundPicture[] doors = [.. DoorVariants(library)];
-                names.AddRange(doors.Select(door => RoomBackgroundImage.NameOf(library.Background, door, tileset)));
-            }
-            if (RoomBehaviorPictureDefinitions.MainSkies.TryGetValue(state.MainBehavior, out ScrollingSky sky))
-                names.Add(RoomBackgroundImage.SkyNameOf(sky, tileset));
-        }
-        return [.. names.Distinct(StringComparer.Ordinal)];
-    }
-
-    /// <summary>
-    /// The room effects some retail room state of <paramref name="tileset"/> runs that show on the effect overlay, each
-    /// once (#1536): the effects whose liquid or atmosphere the tileset's effect overlay picture sheet pictures, and the only
-    /// ones its rooms show there.
-    /// </summary>
-    internal static IEnumerable<RoomFxType> OverlayEffectsOf(TilesetDefinition tileset) =>
-        RetailRooms.All.SelectMany(RoomStateLists.GetStates).Where(state => RoomTilesets.Get(state.GraphicsSet) == tileset)
-            .SelectMany(EffectsIn).Distinct();
 
     /// <summary>The rooms of each tileset and what they show over their characters, in room order.</summary>
     /// <exception cref="InvalidDataException">A tileset is loaded both inside and outside Ceres.</exception>
@@ -248,7 +206,7 @@ internal static partial class RoomBlockUploads
     }
 
     /// <summary>The background's ordinary picture and the picture of each door that shows its own (#2558).</summary>
-    private static IEnumerable<LibraryBackgroundPicture> DoorVariants(LibraryBackgroundProgram program) =>
+    internal static IEnumerable<LibraryBackgroundPicture> DoorVariants(LibraryBackgroundProgram program) =>
         [LibraryBackgroundPicture.Ordinary, .. program.Background.PictureDoors.Select(LibraryBackgroundPicture.Of)];
 
     /// <summary>
@@ -352,7 +310,7 @@ internal static partial class RoomBlockUploads
         new(BgArtworkIdentity.Asset(InstalledArtworkId.StandardHudTiles), BgCharacterSet.Layer3, 0, Ensure.NotNull(inputs).Hud.Bytes[..HudTileAtlasFormat.CharacterByteCount]);
 
     /// <summary>The room effects <paramref name="state"/>'s rooms show on the effect overlay.</summary>
-    private static IEnumerable<RoomFxType> EffectsIn(RoomStateSettings state) =>
+    internal static IEnumerable<RoomFxType> EffectsIn(RoomStateSettings state) =>
         (state.Fx?.Effects ?? []).Select(record => record.Type)
             .Where(RoomFxOverlayState.ShowsOnOverlay).Distinct();
 

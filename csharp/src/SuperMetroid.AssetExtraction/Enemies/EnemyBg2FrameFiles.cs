@@ -22,7 +22,7 @@ internal static partial class EnemyBg2FrameFiles
     /// Extracts ordered BG2 tile writes from each extended frame, skipping mixed OAM components when allowed; each
     /// cartridge tilemap entry is decoded once into the editable cell of the tile it places.
     /// </summary>
-    internal static byte[] Extract(ISnesAddressSpace bus,
+    internal static EnemyBg2FrameDocument Document(ISnesAddressSpace bus,
         ImmutableArray<EnemyFrameName> definitions, int version,
         int maximumComponents, string family, bool allowMixedOam = false)
     {
@@ -102,11 +102,10 @@ internal static partial class EnemyBg2FrameFiles
             if (writes.Count == 0 || !frames.TryAdd(frame.Name, writes.ToArray()))
                 throw new InvalidDataException($"Duplicate {family} BG2 frame {frame.Name}.");
         }
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new EnemyBg2FrameDocument
+        return new EnemyBg2FrameDocument
         {
             Version = version,
             Frames = frames,
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyBg2FrameDocument>(CamelCaseIndentedJson));
-        return json;
+        };
     }
 }

@@ -70,7 +70,7 @@ internal static class PauseShownColours
 
     /// <summary>The colours <paramref name="pause"/>'s pictures show now, bound to <paramref name="maps"/> by its fixture.</summary>
     /// <exception cref="InvalidOperationException"><paramref name="maps"/> was not read from an installation.</exception>
-    internal static RgbColor[] Of(PauseMenuState pause, InstalledScreenContent maps)
+    internal static RgbColor[] Of(PauseMenuState pause, ScreenContent maps)
     {
         Ensure.NotNull(pause);
         Ensure.NotNull(maps);

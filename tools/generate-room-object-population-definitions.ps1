@@ -22,7 +22,7 @@ public static class RoomObjectPopulationGenerationProcessPolicy {
     $scrollNativeFile = Join-Path $repoRoot 'csharp/test-support/VerificationAccess.Core/Rooms/RoomObjects/RoomScrollProgramNative.cs'
     $doorCatalogFile = Join-Path $repoRoot 'csharp/src/SuperMetroid.Core/Progression/LockedDoorDefinitions.cs'
     $itemCatalogFile = Join-Path $repoRoot 'csharp/src/SuperMetroid.Core/Progression/ItemLocationDefinitions.cs'
-    $placementNumbersFile = Join-Path $repoRoot 'csharp/src/SuperMetroid.AssetExtraction/Progression/RoomPlacementNumbers.Generated.cs'
+    $placementNumbersFile = Join-Path $repoRoot 'csharp/src/SuperMetroid.AssetExtraction.Classic/Progression/RoomPlacementNumbers.Generated.cs'
     $expectedHash = '12b77c4bc9c1832cee8881244659065ee1d84c70c3d29e6eaf92e6798cc2ca72'
     $actualHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($romFile))).ToLowerInvariant()
     if ($actualHash -cne $expectedHash) {

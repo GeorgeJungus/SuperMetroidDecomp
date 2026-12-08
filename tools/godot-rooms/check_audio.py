@@ -17,7 +17,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GODOT = os.path.join(ROOT, 'godot')
-ENGINE = os.path.join(ROOT, 'csharp', 'src', 'SuperMetroid.AssetExtraction', 'Engine')
+ENGINE = os.path.join(ROOT, 'csharp', 'src', 'SuperMetroid.AssetExtraction.Rebirth')
 AUDIO = os.path.join(ROOT, 'csharp', 'src', 'SuperMetroid.Core', 'Audio')
 
 

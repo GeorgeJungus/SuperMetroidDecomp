@@ -19,8 +19,7 @@ internal static class NormalSuitPalettePointersVerification
     internal static void VerifyNormalSuitPalettePointers()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        InstalledSamusSuitColors suitColors = SamusSuitColorFile.Read(
-            new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(rom)));
+        InstalledSamusSuitColors suitColors = SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(rom));
         SamusEquipmentFlags[] equipment =
         [
             0,

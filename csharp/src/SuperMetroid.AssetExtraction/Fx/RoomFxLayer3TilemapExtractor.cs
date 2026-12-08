@@ -8,16 +8,15 @@ using SuperMetroid.AssetExtraction.Rooms;
 
 namespace SuperMetroid.AssetExtraction.Fx;
 
-/// <summary>Exports all six contiguous bank-$8A room-FX BG3 pages as named tile cells.</summary>
+/// <summary>Decodes the room effects' BG3 tilemap pages.</summary>
 public static partial class RoomFxLayer3TilemapExtractor
 {
     /// <summary>Builds the six named room-FX BG3 pages after checking their native tilemap-pointer identities.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying the FX pointer table and bank-$8A tilemap sources.</param>
-    /// <returns>New UTF-8 JSON bytes containing ordered 32x33 pages for lava, acid, water, spores, rain, and fog, with tile references and BG attributes.</returns>
     /// <remarks>Liquid words come from compiled stock definitions; spore attributes and calculated rain/fog fields are combined with imported tilemap data. Scrolling and FX timing are not exported.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A native pointer does not select its compiled source or the assembled tilemap document fails validation.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static RoomFxLayer3TilemapDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var pages = new Dictionary<string, RoomBackgroundTilemapCell[]>();
@@ -46,12 +45,10 @@ public static partial class RoomFxLayer3TilemapExtractor
             }
             pages.Add(RoomFxTypeKeys.Installed.Of(type), cells);
         }
-        using var output = new MemoryStream();
-        RoomFxLayer3Pages.Write(output, new RoomFxLayer3TilemapDocument
+        return new RoomFxLayer3TilemapDocument
         {
             Version = RoomFxLayer3TilemapFormat.Version,
             Pages = pages,
-        });
-        return output.ToArray();
+        };
     }
 }

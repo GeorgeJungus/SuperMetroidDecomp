@@ -37,13 +37,12 @@ internal static void VerifySamusGrappleSwingAndRelease()
     {
         BindSyntheticSamusRendering(bus, state);
         // Capture the fixture's currently authored visual offsets at construction time.
-        state.Artwork.GrappleFlarePlacement = ChargeFlarePlacementFile.LoadGrapple(
-            new MemoryStream(GrappleFlarePlacementExtractor.Extract(bus)));
-        state.Artwork.GrappleSwingFrames = GrappleSwingFrameFile.Load(new MemoryStream(GrappleSwingFrameFile.Write(new()
+        state.Artwork.GrappleFlarePlacement = ChargeFlarePlacementFile.CompileGrapple(GrappleFlarePlacementExtractor.Document(bus));
+        state.Artwork.GrappleSwingFrames = GrappleSwingFrameFile.Compile(new()
         {
             Version = GrappleSwingFrameFile.Version,
             Frames = [.. swingFrames],
-        })));
+        });
     }
     SamusState CreateSamus(SamusPoseId pose, Position16<RoomPixels> position)
     {

@@ -6,12 +6,13 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Extracts only charge-flare sprite parts, not animation or gameplay data.</summary>
 public static partial class ChargeFlareSpriteExtractor
 {
-    /// <summary>Installed JSON resource filename for charge/Hyper/grapple flare and spark sprite compositions, separate from ordinary projectile compositions.</summary>
-    public const string FileName = "charge-flare-compositions.json";
 
-    /// <summary>Extracts the cataloged native charge-flare spritemap parts.</summary>
+    /// <summary>The charge-flare compositions, decoded from the cartridge's spritemaps.</summary>
     /// <param name="bus">Supported-cartridge address space containing the charge-flare spritemaps.</param>
-    /// <returns>UTF-8 JSON bytes containing charge-flare sprite parts only.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus) =>
-        ProjectileSpriteExtractor.ExtractFrames(bus, ChargeFlareSpriteDefinitions.All, ProjectileSpriteLocations.Flares());
+    internal static ChargeFlareSprites Decode(ISnesAddressSpace bus) => ChargeFlareSprites.Compile(Document(bus));
+
+    /// <summary>The cataloged native charge-flare spritemap parts.</summary>
+    /// <param name="bus">Supported-cartridge address space containing the charge-flare spritemaps.</param>
+    internal static ProjectileSpriteDocument Document(ISnesAddressSpace bus) =>
+        ProjectileSpriteExtractor.Frames(bus, ChargeFlareSpriteDefinitions.All, ProjectileSpriteLocations.Flares());
 }

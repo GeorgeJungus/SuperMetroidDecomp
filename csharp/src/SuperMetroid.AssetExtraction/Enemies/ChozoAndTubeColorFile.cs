@@ -9,14 +9,10 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// <summary>Reads and writes the installed Chozo statue and tube colour document.</summary>
 public static partial class ChozoAndTubeColorFile
 {
-    /// <summary>Loads version-1 <c>chozo-and-tube-colors.json</c>, requiring three independent 32-color images and RGB5 channels from 0 through 31.</summary>
-    /// <param name="json">Caller-owned stream consumed from its current position and left open; unknown and duplicate JSON properties are rejected.</param>
-    /// <returns>Compiled selected tube and statue inks; statue variant selection, hand PLMs, and tube behavior remain engine-owned.</returns>
-    public static ChozoAndTubeColorCatalog Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static ChozoAndTubeColorCatalog Compile(ChozoAndTubeColorDocument document)
     {
-        Ensure.NotNull(json);
-        ChozoAndTubeColorDocument document;
-        document = JsonAssetDocument.Read<ChozoAndTubeColorDocument>(json, ArtworkJson.Options, "Chozo/tube color");
         if (document.Version != ChozoAndTubeColorFormat.Version)
             throw new InvalidDataException("Chozo/tube colors require the supported version.");
         return new(
@@ -24,10 +20,6 @@ public static partial class ChozoAndTubeColorFile
             Compile(document.WreckedShip, "Wrecked Ship"),
             Compile(document.LowerNorfair, "Lower Norfair"));
     }
-
-    /// <summary>Serializes the three color images as indented camel-case UTF-8 JSON.</summary>
-    public static byte[] Write(ChozoAndTubeColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.ChozoAndTubeColorDocument>(ArtworkJson.Options));
 
     /// <summary>Validates exactly 32 five-bit RGB triples and converts them to the installed RGB colours.</summary>
     private static RgbColor[] Compile(PaletteRgb5[]? source, string name)

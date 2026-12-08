@@ -12,6 +12,4 @@ public static partial class IntroFinalLineTilemapFormat
     public const int Rows = 2 * 2;
     /// <summary>Required tile-reference count, 128, corresponding to the $0100-byte native map copied into BG3 rows 24-27.</summary>
     public const int CellCount = Columns * Rows;
-    /// <summary>Import-data JSON filename of the final-line map, not a prose or animation-sequence file.</summary>
-    public const string FileName = "intro-final-line.json";
 }

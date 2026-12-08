@@ -18,16 +18,16 @@ public static partial class DachoraColorExtractor
     /// <remarks>Frame selection and animation cadence remain runtime behavior, not editable palette data.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A native color uses bit 15, which the RGB5 document cannot represent.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static DachoraColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return DachoraColorFile.Write(new DachoraColorDocument
+        return new DachoraColorDocument
         {
             Version = DachoraColorFormat.Version,
             Normal = Read(EnemySpeciesSourceDefinitions.Dachora.DefaultColors),
             Speed = ReadFrames(EnemySpeciesSourceDefinitions.Dachora.SpeedColors),
             Shine = ReadFrames(EnemySpeciesSourceDefinitions.Dachora.ShineColors),
-        });
+        };
 
         PaletteRgb5[][] ReadFrames(int source)
         {
@@ -52,4 +52,7 @@ public static partial class DachoraColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static DachoraColorCatalog Decode(ISnesAddressSpace bus) => DachoraColorFile.Compile(Document(bus));
 }

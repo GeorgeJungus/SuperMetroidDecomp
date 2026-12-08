@@ -15,31 +15,39 @@ internal static class CartridgeImportContent
     /// <summary>The extracted content directory, extracted on first use.</summary>
     private static readonly Lazy<string> content = new(() => SharedFixtureTiming.Load("Fixture: cartridge import data", Extract));
 
+    /// <summary>The repository cartridge's parts, decoded as the import decodes them, once per process.</summary>
+    private static readonly Lazy<SuperMetroid.AssetExtraction.DecodedCartridge> decoded = new(() =>
+        new SuperMetroid.AssetExtraction.DecodedCartridge(new CartridgeImportAddressSpace(ReadRom())));
+
+    /// <summary>The repository cartridge's parts, decoded as the import decodes them.</summary>
+    internal static SuperMetroid.AssetExtraction.DecodedCartridge Decoded => decoded.Value;
+
     /// <summary>The content directory holding every extraction component's directory and the import-data directory.</summary>
     internal static string Directory => content.Value;
 
     /// <summary>The extracted directory of the component named <paramref name="name"/>, such as <see cref="GameInstallationLayout.MapDirectoryName"/>.</summary>
     internal static string Component(string name) => Path.Combine(Directory, name);
 
-    /// <summary>The import-data directory of the component named <paramref name="name"/>, holding its pages.</summary>
-    internal static string ImportData(string name) => ImportDataDirectory.Of(Component(name));
-
     /// <summary>
     /// A fresh read of the enemy, boss and area artwork as the import reads it, for a fixture that replaces part of it;
     /// checks that only read it share <see cref="InstalledFixtures.EnemyArtwork"/>.
     /// </summary>
     internal static SuperMetroid.AssetExtraction.Enemies.ImportEnemyArtwork FreshEnemyArtwork() =>
-        SuperMetroid.AssetExtraction.Enemies.EnemyTileArtworkFiles.LoadForImport(ImportData(GameInstallationLayout.EnemyTileDirectoryName));
+        SuperMetroid.AssetExtraction.Enemies.EnemyTileArtworkDecoder.Decode(Decoded.Cartridge);
 
     /// <summary>Extracts every extraction component from the repository cartridge into a new scratch directory.</summary>
     private static string Extract()
     {
         var scratch = new TestScratchDirectory("cartridge-import");
-        byte[] rom;
-        using (Stream source = File.OpenRead(Path.GetFullPath("Super Metroid.smc")))
-            rom = SupportedCartridge.Read(source);
-        GameAssetInstallerConstants.ExtractImportSources(rom, scratch.Root);
+        GameAssetInstallerConstants.ExtractImportSources(Decoded, scratch.Root);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => scratch.Dispose();
         return scratch.Root;
+    }
+
+    /// <summary>The repository cartridge, unheadered.</summary>
+    private static byte[] ReadRom()
+    {
+        using Stream source = File.OpenRead(Path.GetFullPath("Super Metroid.smc"));
+        return SupportedCartridge.Read(source);
     }
 }

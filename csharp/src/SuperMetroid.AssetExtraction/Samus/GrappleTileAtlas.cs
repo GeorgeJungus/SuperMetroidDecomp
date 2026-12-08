@@ -19,14 +19,12 @@ public sealed partial class GrappleTileAtlas
     /// <summary>Keeps every grapple character.</summary>
     private GrappleTileAtlas(byte[] tiles) => this.tiles = tiles;
 
-    /// <summary>Compiles the 128-by-8 indexed Grapple page into sixteen row-major SNES 4-bpp characters.</summary>
-    /// <param name="png">The caller-owned indexed page stream; pixel indices must fit the 4-bpp domain.</param>
-    /// <returns>The immutable tile atlas.</returns>
-    public static GrappleTileAtlas Load(Stream png)
-    {
-        var image = IndexedPng.Read(png, new(GrappleTileDefinitions.Width, GrappleTileDefinitions.Height));
-        return new(SnesPlanarTileEncoder.Encode(image.Pixels, image.Size, 4));
-    }
+    /// <summary>The atlas of <paramref name="tiles"/>: the sixteen grapple characters, four-bit planar, in transfer order.</summary>
+    /// <exception cref="InvalidDataException">The characters are not the atlas's sixteen.</exception>
+    internal static GrappleTileAtlas Of(byte[] tiles) =>
+        tiles.Length == GrappleTileDefinitions.Transfers.Sum(transfer => transfer.ByteCount)
+            ? new(tiles)
+            : throw new InvalidDataException($"The grapple atlas holds sixteen characters, not {tiles.Length} bytes.");
     /// <summary>Resolves one endpoint character or four-character rope-orientation transfer.</summary>
     /// <param name="transfer">One of the seven grapple transfers (<see cref="GrappleTileDefinitions.Transfers"/>).</param>
     /// <returns>The current 32-byte endpoint or 128-byte segment transfer.</returns>

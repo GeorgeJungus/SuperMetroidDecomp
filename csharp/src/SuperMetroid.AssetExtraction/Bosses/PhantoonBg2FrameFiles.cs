@@ -7,9 +7,12 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 internal static partial class PhantoonBg2FrameFiles
 {
     /// <summary>Reads the selected Phantoon BG2 streams from their native bank and validates the expected component and version limits.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) =>
-        EnemyBg2FrameFiles.Extract(bus,
+    internal static EnemyBg2FrameDocument Document(ISnesAddressSpace bus) =>
+        EnemyBg2FrameFiles.Document(bus,
             PhantoonBg2FrameDefinitions.Frames,
             PhantoonBg2FrameDefinitions.Version,
             PhantoonBg2FrameDefinitions.MaximumComponents, "Phantoon");
+
+    /// <summary>The frames, decoded in memory.</summary>
+    internal static PhantoonBg2FrameCatalog Decode(ISnesAddressSpace bus) => PhantoonBg2FrameCatalog.Compile(Document(bus));
 }

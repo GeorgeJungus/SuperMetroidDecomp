@@ -18,7 +18,7 @@ internal static class ProjectileFrameBindingsVerification
     /// <summary>Checks every projectile frame's native sprite reference, both projectile handlers, the installed bindings and malformed binding documents.</summary>
     internal static void VerifyProjectileFrameBindings(ISnesAddressSpace rom)
     {
-        byte[] stockJson = ProjectileFrameBindingExtractor.Extract(rom);
+        byte[] stockJson = ProjectileFrameBindingFile.Write(ProjectileFrameBindingExtractor.Document(rom));
         var stock = ProjectileFrameBindingFile.Load(new MemoryStream(stockJson, writable: false));
         AssertEqual(ProjectileFrameBindingFormat.FrameCount,
             SamusProjectileFrameDefinitions.TimedRecordAddresses.Select(record => ProjectileSpriteNative.Frame(record)).Distinct().Count(),

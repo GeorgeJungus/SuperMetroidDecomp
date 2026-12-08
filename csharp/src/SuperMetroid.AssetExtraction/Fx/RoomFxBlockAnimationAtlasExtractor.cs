@@ -14,7 +14,7 @@ public static partial class RoomFxBlockAnimationAtlasExtractor
     /// <remarks>The shared statue strip is stored once; overlapping transfer windows and all animation timing remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">The imported segments do not total the required planar byte count.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static RoomFxBlockAnimationAtlas Atlas(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         using var planar = new MemoryStream();
@@ -24,12 +24,6 @@ public static partial class RoomFxBlockAnimationAtlasExtractor
         if (planar.Length != RoomFxBlockAnimationAtlasFormat.TotalByteCount)
             throw new InvalidDataException(
                 $"Room-FX animation art has {planar.Length} bytes, expected {RoomFxBlockAnimationAtlasFormat.TotalByteCount}.");
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar.ToArray(),
-            RoomFxBlockAnimationAtlasFile.BitsPerPixel,
-            RoomFxBlockAnimationAtlasFile.TilesPerRow, out Extent16<ImagePixels> size);
-        using var output = new MemoryStream();
-        IndexedPng.Write(output, size, pixels,
-            SnesGraphics.DiagnosticPalette(RoomFxBlockAnimationAtlasFile.ColorCount));
-        return output.ToArray();
+        return new(planar.ToArray());
     }
 }

@@ -37,7 +37,28 @@ internal readonly partial record struct ComposedInk
 
     /// <summary>The colours of each group a sheet composed in <paramref name="palette"/> is painted in.</summary>
     internal static int GroupColoursOf(SpriteImageColours palette) =>
-        Ensure.Listed(SpriteImageColourDefinitions.Colourings, palette).SetColours;
+        (uint)palette < (uint)SetColoursByPalette.Length && SetColoursByPalette[(int)palette] is > 0 and var colours
+            ? colours
+            : throw new ArgumentOutOfRangeException(nameof(palette), palette, "Value is not listed.");
+
+    /// <summary>
+    /// The colours of a set of each colouring the definitions list, by the colouring's value, zero for a value they do
+    /// not list: read for every pixel a sheet places, so looked up by index rather than in the definitions' table.
+    /// </summary>
+    private static readonly int[] SetColoursByPalette = SetColoursOfEachPalette();
+
+    /// <summary>Builds <see cref="SetColoursByPalette"/> from the definitions.</summary>
+    private static int[] SetColoursOfEachPalette()
+    {
+        var colours = new int[SpriteImageColourDefinitions.Colourings.Keys.Max(palette => (int)palette) + 1];
+        foreach ((SpriteImageColours palette, SpriteImageColourDefinition definition) in SpriteImageColourDefinitions.Colourings)
+        {
+            if (definition.SetColours <= 0)
+                throw new InvalidDataException($"A {palette} set is defined with {definition.SetColours} colours.");
+            colours[Ensure.AtLeastZero((int)palette)] = definition.SetColours;
+        }
+        return colours;
+    }
 
     /// <summary>The ink at <paramref name="place"/> of the colour list of a sheet composed in <paramref name="palette"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The place lies before the first colour.</exception>

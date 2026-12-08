@@ -25,13 +25,11 @@ public sealed partial class EndingCloudSpritePresentation : ICinematicSpriteFram
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
 
     /// <summary>Loads and validates the six named atmospheric cloud compositions from JSON.</summary>
-    /// <param name="json">Stream containing an ending-cloud sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled ending-cloud presentation.</returns>
-    public static EndingCloudSpritePresentation Load(Stream json)
+    internal static EndingCloudSpritePresentation Compile(EndingCloudSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        EndingCloudSpriteDocument document;
-        document = JsonAssetDocument.Read<EndingCloudSpriteDocument>(json, ArtworkJson.Options, "ending cloud sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             EndingCloudSpriteDefinitions.Frames;
         if (document.Version != EndingCloudSpriteFormat.Version ||
@@ -46,15 +44,5 @@ public sealed partial class EndingCloudSpritePresentation : ICinematicSpriteFram
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new EndingCloudSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an ending-cloud sprite document as JSON.</summary>
-    /// <param name="json">Destination stream.</param>
-    /// <param name="document">Document to serialize.</param>
-    public static void Write(Stream json, EndingCloudSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingCloudSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

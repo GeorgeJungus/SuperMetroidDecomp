@@ -25,8 +25,7 @@ using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 internal static class EnemyTileArtworkNorfairRidleyColorsVerification
 {
     /// <summary>Compares all initial and reveal colors and guarded production updates, and rejects out-of-range channels.</summary>
-    internal static void VerifyInstalledNorfairRidleyColors(ISnesAddressSpace bus,
-        string stockDirectory, ImportEnemyArtwork stock)
+    internal static void VerifyInstalledNorfairRidleyColors(ISnesAddressSpace bus, ImportEnemyArtwork stock)
     {
         if (stock.Bosses.NorfairRidleyColors is null)
             throw new InvalidDataException("Installed enemy artwork lacks Norfair Ridley colors.");
@@ -82,11 +81,9 @@ internal static class EnemyTileArtworkNorfairRidleyColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Installed Norfair Ridley reveal never rereads color or pointer ROM data");
 
-        byte[] stockBytes = File.ReadAllBytes(Path.Combine(stockDirectory, NorfairRidleyColorFormat.FileName));
-        JsonNode invalid = RequiredJson.Parse(stockBytes);
-        invalid.Required("reveal").Required(0).Required(0)["green"] = 32;
-        AssertThrows<InvalidDataException>(() => NorfairRidleyColorFile.Read(
-            new MemoryStream(Encoding.UTF8.GetBytes(invalid.ToJsonString()))),
+        var invalid = global::SuperMetroid.AssetExtraction.Bosses.Ridley.NorfairRidleyColorExtractor.Document(bus);
+        invalid.Reveal[0][0] = invalid.Reveal[0][0] with { Green = 32 };
+        AssertThrows<InvalidDataException>(() => NorfairRidleyColorFile.Compile(invalid),
             "Out-of-range Norfair Ridley RGB5 component rejected");
         Console.WriteLine("  Norfair Ridley colors: 242 native RGB5 words, initial/reveal full-CGRAM parity, three-call cadence and terminator, ROM guard, and channel rejection pass.");
 

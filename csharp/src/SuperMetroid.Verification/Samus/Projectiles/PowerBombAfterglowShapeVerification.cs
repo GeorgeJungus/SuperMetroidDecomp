@@ -14,7 +14,7 @@ internal static class PowerBombAfterglowShapeVerification
     internal static void VerifyPowerBombAfterglowShape()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        var colors = PowerBombGlowColorFile.Read(new MemoryStream(PowerBombGlowColorExtractor.Extract(rom)));
+        var colors = PowerBombGlowColorFile.Compile(PowerBombGlowColorExtractor.Document(rom));
         // Near the bottom-left, the last oval still leaves visible corners outside it.
         var explosionGlowColors = colors;
         var explosion = new SamusPowerBombExplosionState();

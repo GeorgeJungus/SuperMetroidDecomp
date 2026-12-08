@@ -36,19 +36,17 @@ internal sealed partial class RoomBlockInventory
             : throw new InvalidDataException($"No inventoried room state loads tileset {RoomBlockSheet.NameOf(tileset)}.");
 
     /// <summary>
-    /// The inventory of every retail room state, from the levels' installed layouts and terrain and the installed room-object
-    /// catalogs and X-ray reveal under the content directory <paramref name="content"/>.
+    /// The inventory of every retail room state, from the levels' layouts and terrain and the room-object catalogs and X-ray
+    /// reveal the cartridge decodes to.
     /// </summary>
-    /// <exception cref="InvalidDataException">An installed layout, terrain, catalog or reveal is invalid, or a room state's level is not installed.</exception>
-    internal static RoomBlockInventory Load(string content)
+    /// <exception cref="InvalidDataException">A layout, terrain, catalog or reveal is invalid, or a room state's level is not decoded.</exception>
+    internal static RoomBlockInventory Decode(DecodedCartridge cartridge)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        RoomLevelArtworks levels = RoomVisualLayoutFiles.Load(Path.Combine(content, GameInstallationLayout.RoomVisualLayoutDirectoryName));
-        InstalledRoomLevelStreams terrain = RoomLevelStreamFiles.Load(Path.Combine(content, GameInstallationLayout.RoomLevelStreamDirectoryName));
-        InstalledXrayReveals xray = XrayRevealVisualFiles.Load(Path.Combine(content, GameInstallationLayout.XrayRevealVisualDirectoryName));
+        Ensure.NotNull(cartridge);
         // The import's own decoding of the straddled terrain the game installs, which is not presentation the player edits.
         StraddledTerrain<RoomTerrainBlock> straddled = StraddledTerrainFiles.Read(StraddledTerrainFiles.Decode());
-        return Of(RetailStates(levels, terrain, straddled), RoomBlockWriters.Of(RoomObjectVisualCatalogSet.Load(content), xray));
+        return Of(RetailStates(cartridge.RoomLayouts, cartridge.RoomTerrain, straddled),
+            RoomBlockWriters.Of(cartridge.RoomObjectPictures, cartridge.XrayReveals));
     }
 
     /// <summary>

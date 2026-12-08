@@ -1,4 +1,4 @@
-using System.Text.Json;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 
@@ -20,25 +20,21 @@ public static partial class MapHighlightTimingFile
     /// </summary>
     public const int Version = 3;
 
-    /// <summary>The installed cycle of the extracted cycle document <paramref name="artwork"/>: each frame's hold, in frame order.</summary>
+    /// <summary>The installed cycle: each frame's hold, taken from the cycle's colours.</summary>
     /// <exception cref="InvalidDataException">The extracted document does not decode.</exception>
-    internal static byte[] Extract(byte[] artwork)
+    internal static MapHighlightTimingDocument Document(MapPaletteCycle cycle)
     {
-        MapPaletteCycle cycle = MapPaletteCycleFile.Read(new MemoryStream(artwork, writable: false));
-        return JsonSerializer.SerializeToUtf8Bytes(new MapHighlightTimingDocument
+        return new MapHighlightTimingDocument
         {
             Version = Version,
             DurationTicks = [.. Enumerable.Range(0, cycle.Timing.FrameCount).Select(frame => cycle.Timing.Duration(MapHighlightFrame.At(frame)))],
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapHighlightTimingDocument>(ArtworkJson.Options));
+        };
     }
 
-    /// <summary>Reads and validates the installed cycle: the frame count and each frame's hold the game steps the highlight through.</summary>
-    /// <param name="json">Caller-owned readable JSON stream, consumed from its current position without being disposed.</param>
-    /// <exception cref="InvalidDataException">The JSON, version, frame count or a hold is invalid.</exception>
-    public static MapHighlightCycle Read(Stream json)
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static MapHighlightCycle Compile(MapHighlightTimingDocument document)
     {
-        MapHighlightTimingDocument document = JsonAssetDocument.Read<MapHighlightTimingDocument>(
-            json, ArtworkJson.Options, "map highlight cycle");
+        Ensure.NotNull(document);
         if (document.Version != Version || document.DurationTicks is null ||
             document.DurationTicks.Length < 1)
             throw new InvalidDataException($"Map highlight cycle requires version {Version} and at least one frame.");

@@ -6,6 +6,7 @@ using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Verification.Harness;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Verification.Rooms.Scrolling;
 

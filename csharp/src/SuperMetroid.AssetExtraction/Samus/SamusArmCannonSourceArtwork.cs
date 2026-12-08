@@ -54,11 +54,10 @@ public sealed partial class SamusArmCannonSourceArtwork
     /// </summary>
     internal SamusArmCannonLayout Installed(SuperMetroid.Core.Samus.Drawing.SamusShownFrames shown) => Descriptors.Installed(shown);
 
-    /// <summary>Parses the extracted arm-cannon document and validates descriptor, attribute, and tile-source geometry.</summary>
-    internal static DescriptorTables LoadPlacement(Stream json)
+    /// <summary>Validates <paramref name="document"/>'s descriptor, attribute, and tile-source geometry.</summary>
+    /// <exception cref="InvalidDataException">The version or a table is invalid.</exception>
+    internal static DescriptorTables CompilePlacement(SamusArmCannonArtworkDocument document)
     {
-        SamusArmCannonArtworkDocument document;
-        document = JsonAssetDocument.Read<SamusArmCannonArtworkDocument>(json, Options, "arm-cannon artwork");
         if (document.Version != SamusArmCannonArtworkFormat.Version ||
             document.CoverAppearances is null || document.CoverOrientations is null)
             throw new InvalidDataException("Arm-cannon artwork has an invalid version or table geometry.");
@@ -76,13 +75,6 @@ public sealed partial class SamusArmCannonSourceArtwork
         if (document.CoverAppearances.Count != appearances.Count || document.CoverOrientations.Count != orientations.Count)
             throw new InvalidDataException("Arm-cannon artwork names a cover for an aim that has none.");
         return new DescriptorTables(descriptors, appearances, orientations);
-    }
-
-    /// <summary>Serializes the extracted document as indented camel-case UTF-8 JSON for the import data's <c>samus-arm-cannon-artwork.json</c>; table bounds and selector validation occur when it is loaded, not here.</summary>
-    public static byte[] Write(SamusArmCannonArtworkDocument document)
-    {
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusArmCannonArtworkDocument>(Options));
-        return json;
     }
 
     /// <summary>Gets the installed cover's character, palette, depth, and mirroring for aim <paramref name="direction"/>.</summary>
@@ -105,13 +97,4 @@ public sealed partial class SamusArmCannonSourceArtwork
         value is { OffsetX: 0, OffsetY: 0, Size: 8 }
             ? value.ToSpritePart(SpriteArtwork.CharactersPerRow)
             : throw new InvalidDataException($"Arm-cannon {name} is not one small piece at the origin.");
-
-    /// <summary>Strict camel-case options for loading and writing placement JSON.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-        Converters = { new SamusPoseIdJsonConverter(), new SamusProjectileDirectionJsonConverter(), new SamusArmCannonCoverOrientationJsonConverter() },
-    };
 }

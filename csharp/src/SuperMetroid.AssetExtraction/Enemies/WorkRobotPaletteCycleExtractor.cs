@@ -22,7 +22,7 @@ public static partial class WorkRobotPaletteCycleExtractor
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
     /// <exception cref="InvalidDataException">A source color sets unrepresentable bit 15.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static WorkRobotPaletteCycleDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var frames = new PaletteRgb5[WorkRobotGlowAnimations.Cycle.Count][];
@@ -41,10 +41,13 @@ public static partial class WorkRobotPaletteCycleExtractor
                 frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
         }
-        return WorkRobotPaletteCycleFile.Write(new WorkRobotPaletteCycleDocument
+        return new WorkRobotPaletteCycleDocument
         {
             Version = WorkRobotPaletteCycleFormat.Version,
             Frames = frames,
-        });
+        };
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static WorkRobotPaletteCycle Decode(ISnesAddressSpace bus) => WorkRobotPaletteCycleFile.Compile(Document(bus));
 }

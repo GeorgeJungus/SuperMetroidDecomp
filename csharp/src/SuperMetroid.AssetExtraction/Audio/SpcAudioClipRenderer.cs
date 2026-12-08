@@ -55,6 +55,11 @@ internal sealed partial class SpcAudioClipRenderer
     internal ClipRate Rate { get; }
 
     /// <summary>
+    /// Makes room at once for a render that runs to native sample <paramref name="end"/> (<see cref="RateVoiceRender.Reserve"/>).
+    /// </summary>
+    internal void Reserve(long end) => atRate?.Reserve(end);
+
+    /// <summary>
     /// The clip of native samples [<paramref name="start"/>, <paramref name="end"/>) at <see cref="Rate"/>:
     /// <paramref name="native"/>, the DSP's own output of the span, at the native rate, or the render at the rate.
     /// </summary>

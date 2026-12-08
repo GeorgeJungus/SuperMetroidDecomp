@@ -36,8 +36,7 @@ internal static class SamusVisorColorsVerification
         }
 
         CartridgeImportAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        InstalledSamusVisorColors catalog = SamusVisorColorFile.Read(
-            new MemoryStream(SamusVisorColorExtractor.Extract(rom)));
+        InstalledSamusVisorColors catalog = SamusVisorColorFile.Compile(SamusVisorColorExtractor.Document(rom));
         for (int index = 0; index < SamusVisorColorFormat.ColorCount; index++)
         {
             int address = SamusSourceDefinitions.VisorColors.Value + index * sizeof(ushort);
@@ -48,11 +47,6 @@ internal static class SamusVisorColorsVerification
         Suite(nameof(VerifyInstalledRoomVisorCycle), () => VerifyInstalledRoomVisorCycle(rom, catalog));
         Suite(nameof(VerifyInstalledXrayVisorCycle), () => VerifyInstalledXrayVisorCycle(rom, catalog));
         AssertThrows<ArgumentOutOfRangeException>(() => catalog.Resolve(SamusVisorColorFormat.ColorCount), "shades past the last are outside the installed color domain");
-        AssertThrows<InvalidDataException>(() => SamusVisorColorFile.Read(
-            new MemoryStream([1, 2, 3])), "corrupt visor JSON fails loudly");
-        AssertThrows<InvalidDataException>(() => SamusVisorColorFile.Read(
-            new MemoryStream(Encoding.UTF8.GetBytes("{\"version\":1,\"version\":1}"))),
-            "duplicate visor color property fails loudly");
         Console.WriteLine("  Samus visor: all six native colors and guarded room/X-ray cycles pass.");
     }
 
@@ -71,8 +65,7 @@ internal static class SamusVisorColorsVerification
                 Blue = (word >> 10) & 31,
             };
         }
-        return SamusVisorColorFile.Read(new MemoryStream(SamusVisorColorFile.Write(
-            new SamusVisorColorDocument { Version = SamusVisorColorFile.Version, Widening = colors[..3], Cycle = colors[3..] })));
+        return SamusVisorColorFile.Compile(new SamusVisorColorDocument { Version = SamusVisorColorFile.Version, Widening = colors[..3], Cycle = colors[3..] });
     }
 
     /// <summary>Compares 32 room updates for timer, source offset, and CGRAM slot 196 without installed table reads.</summary>
@@ -178,14 +171,13 @@ internal static class SamusVisorColorsVerification
     }
 
     /// <summary>Checks that the visor colour codec rejects out-of-range colours.</summary>
-    internal static void VerifySamusVisorColorsRejectMalformedDocuments(string stock)
+    internal static void VerifySamusVisorColorsRejectMalformedDocuments()
     {
-        SamusVisorColorDocument document = JsonSerializer.Deserialize<SamusVisorColorDocument>(File.ReadAllBytes(Path.Combine(stock, SamusVisorColorFile.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusVisorColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock Samus visor color document is null.");
-        AssertThrows<InvalidDataException>(() => SamusVisorColorFile.Read(new MemoryStream(SamusVisorColorFile.Write(document with
+        SamusVisorColorDocument document = SuperMetroid.AssetExtraction.Samus.SamusVisorColorExtractor.Document(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
+        AssertThrows<InvalidDataException>(() => SamusVisorColorFile.Compile(document with
         {
             Cycle = [document.Cycle[0] with { Red = 32 }, .. document.Cycle.Skip(1)],
-        }))), "out-of-range visor color fails loudly");
+        }), "out-of-range visor color fails loudly");
     }
 
     /// <summary>Forbids installed room or X-ray palette updates from reading the native six-color source table.</summary>

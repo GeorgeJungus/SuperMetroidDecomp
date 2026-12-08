@@ -23,8 +23,7 @@ internal static class SingleFrameEnemyVisualsVerification
     internal static void VerifySingleFrameEnemyVisuals()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        byte[] stockBytes = EnemySpritemapFiles.Extract(rom);
-        var stock = EnemySpritemapDocuments.Load(new MemoryStream(stockBytes));
+        var stock = EnemySpritemapFiles.Decode(rom);
         foreach (var (definition, spritemap, count) in new[]
         {
             new VerifySingleFrameEnemyVisualsCase(SingleFrameEnemyVisualDefinitions.Kzan, KzanAnimationsConstants.Spritemaps(KzanSegment.Idle).Single(), 4),
@@ -42,8 +41,7 @@ internal static class SingleFrameEnemyVisualsVerification
             CompareOam(expected, actual, definition.Name);
         }
 
-        byte[] projectileBytes = EnemyProjectileSpritemapFiles.Extract(rom);
-        var projectileStock = EnemyProjectileSpritemapDocuments.Load(new MemoryStream(projectileBytes));
+        var projectileStock = EnemyProjectileSpritemapFiles.Decode(rom);
         var rockParts = projectileStock.GetProgramFrame(EnemyProjectileFrameId.PolypRock);
         var rockActual = new OamBuffer();
         rockActual.AddEnemySpritemap(rockParts.Span, new Position16<ScreenPixels>(128, 112), 0x0c00, 0x20);

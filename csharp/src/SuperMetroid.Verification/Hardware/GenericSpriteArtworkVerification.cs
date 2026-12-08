@@ -41,7 +41,7 @@ internal static class GenericSpriteArtworkVerification
         var reference = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
         // The title's and the intro's characters are import data no installation holds: the cartridge-derived extraction's (#1636).
         ImportAreaMapPresentation installedMaps = InstalledFixtures.ImportMaps;
-        InstalledScreenContent maps = installedMaps.Game;
+        ScreenContent maps = installedMaps.Game;
         ImportIntroCinematicArtwork introArtwork = InstalledFixtures.IntroArtwork;
         InstalledProjectilePresentation projectiles = installation.LoadProjectiles();
         InstalledSamusBodyArtwork body = installation.LoadSamusBody().Gameplay;
@@ -50,10 +50,7 @@ internal static class GenericSpriteArtworkVerification
         // receives mutable memory only and the installed sprite composition catalog.
         var title = new TitleSequenceState(AudioQueues.Standalone(), titleGradientPresentation: maps.TitleGradient,
             titleBackdrop: maps.TitleBackdrop, spriteSheets: MenuSheetFixtures.WithTitle(installedMaps.TitleGraphics));
-        var document = RequiredJson.Deserialize<TitleFloorMapDocument>(File.ReadAllBytes(
-            Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
-                SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName), TitleGraphicsFormat.FloorMapFile)),
-            ArtworkJson.Options);
+        TitleFloorMapDocument document = SuperMetroid.AssetExtraction.Frontend.Title.TitleGraphicsExtractor.Map(reference);
         OamBuffer expected;
         int titleCases = 0;
         SuperMetroid.AssetExtraction.Frontend.Title.TitleSpritemaps spritemaps =

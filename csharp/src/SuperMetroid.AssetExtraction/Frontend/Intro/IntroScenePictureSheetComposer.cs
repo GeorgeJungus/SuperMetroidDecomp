@@ -21,7 +21,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 internal static partial class IntroScenePictureSheetComposer
 {
     /// <summary>The scene pages in the sheet's order (#2567), top to bottom.</summary>
-    private static readonly IReadOnlyList<IntroScenePage> Pages = Ensure.EveryMemberOnce<IntroScenePage>(
+    internal static readonly IReadOnlyList<IntroScenePage> Pages = Ensure.EveryMemberOnce<IntroScenePage>(
     [
         IntroScenePage.MotherBrainRoom,
         IntroScenePage.BabyDiscoveryRoom,
@@ -30,17 +30,13 @@ internal static partial class IntroScenePictureSheetComposer
     ]);
 
     /// <summary>The eye frames in the sheet's order (#2567), left to right: open, half open, closed, deadpan.</summary>
-    private static readonly IReadOnlyList<IntroEyeFrame> Eyes = Ensure.EveryMemberOnce<IntroEyeFrame>(
+    internal static readonly IReadOnlyList<IntroEyeFrame> Eyes = Ensure.EveryMemberOnce<IntroEyeFrame>(
     [
         IntroEyeFrame.Open,
         IntroEyeFrame.HalfOpen,
         IntroEyeFrame.Closed,
         IntroEyeFrame.Deadpan,
     ]);
-
-    /// <summary>The name of every picture the sheet holds.</summary>
-    internal static IEnumerable<string> FrameNames =>
-        [.. Pages.Select(IntroScenePictures.Page), IntroScenePictures.Portrait, .. Eyes.Select(IntroScenePictures.Eye)];
 
     /// <summary>Pixels along each side of a character.</summary>
     private const int CharacterPixels = RoomTileCanvas.CharacterPixels;

@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Escape.Artwork;
@@ -30,24 +31,21 @@ internal sealed partial record RoomBlockSheetInputs(RoomCharacterAtlases Charact
     BossSourceArtwork Bosses, HudTileAtlas Hud, RoomBackgroundTilemaps BackgroundTilemaps, RoomSkyTilemaps Skies,
     EscapeTypewriterPresentation EscapeTypewriter, ImportAreaMapPresentation Maps, EnemySheetInputs Objects)
 {
-    /// <summary>Loads the stock artwork from the extracted content <paramref name="content"/> and its import data.</summary>
-    internal static RoomBlockSheetInputs Load(string content)
+    /// <summary>The stock artwork, from the cartridge's decoded parts.</summary>
+    internal static RoomBlockSheetInputs Load(DecodedCartridge cartridge)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        // The block compositions, background tilemaps and sky pages are import data (#1638), as the characters are (#1636).
-        string backgrounds = ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomBackgroundTilemapDirectoryName));
-        ImportAreaMapPresentation maps = MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map));
-        EnemySheetInputs objects = EnemySheetInputs.Load(content);
+        Ensure.NotNull(cartridge);
+        ImportAreaMapPresentation maps = cartridge.Maps;
+        EnemySheetInputs objects = EnemySheetInputs.Load(cartridge);
         return new(
-            RoomCharacterArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomCharacterDirectoryName))),
-            RoomMetatileArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomMetatileDirectoryName))),
-            RoomStaticPaletteArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomPaletteDirectoryName))),
+            cartridge.RoomCharacters,
+            cartridge.RoomBlocks,
+            cartridge.RoomPalettes,
             maps.BlockAnimationAtlas,
             objects.Bosses,
             maps.Characters.Hud,
-            RoomBackgroundTilemapArtworkFiles.LoadForImport(backgrounds),
-            RoomSkyTilemapArtworkFiles.LoadForImport(backgrounds),
+            cartridge.RoomBackgrounds,
+            cartridge.RoomSkies,
             maps.Game.EscapeTypewriter,
             maps,
             objects);

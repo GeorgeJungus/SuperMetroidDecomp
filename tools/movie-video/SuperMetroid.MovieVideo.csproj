@@ -16,6 +16,7 @@
     <ProjectReference Include="../../csharp/src/SuperMetroid.Diagnostics/SuperMetroid.Diagnostics.csproj" />
     <ProjectReference Include="../../csharp/src/SuperMetroid.Tooling/SuperMetroid.Tooling.csproj" />
     <ProjectReference Include="../../csharp/src/SuperMetroid.AssetExtraction/SuperMetroid.AssetExtraction.csproj" />
+    <ProjectReference Include="../../csharp/src/SuperMetroid.AssetExtraction.Classic/SuperMetroid.AssetExtraction.Classic.csproj" />
     <ProjectReference Include="../../csharp/src/SuperMetroid.Rendering.Direct3D11/SuperMetroid.Rendering.Direct3D11.csproj" />
   </ItemGroup>
   <Import Project="../../csharp/test-support/WindowsConsole.projitems" />

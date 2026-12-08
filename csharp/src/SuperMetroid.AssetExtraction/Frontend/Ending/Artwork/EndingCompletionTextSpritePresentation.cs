@@ -36,13 +36,11 @@ public sealed partial class EndingCompletionTextSpritePresentation : ICinematicS
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
 
     /// <summary>Loads version-1 <c>ending-completion-text-sprites.json</c>, requiring all 56 named compositions and validating each ordered part's offsets, tile region, size, palette, and priority.</summary>
-    /// <param name="json">Caller-owned JSON stream consumed from its current position and left open; unknown and duplicate properties are rejected.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Every installed composition, compiled as installed.</returns>
-    public static EndingCompletionTextSpritePresentation Load(Stream json)
+    internal static EndingCompletionTextSpritePresentation Compile(EndingCompletionTextSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        EndingCompletionTextSpriteDocument document;
-        document = JsonAssetDocument.Read<EndingCompletionTextSpriteDocument>(json, ArtworkJson.Options, "ending completion text sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             EndingCompletionTextSpriteDefinitions.Frames;
         IReadOnlyList<EndingTypedStepDefinition> steps = EndingCompletionTextSpriteDefinitions.Typings;
@@ -69,15 +67,5 @@ public sealed partial class EndingCompletionTextSpritePresentation : ICinematicS
             typings.Add(step.Typed, IntroCinematicSpriteCompiler.Compile(visual, step.Name));
         }
         return new EndingCompletionTextSpritePresentation(frames, typings);
-    }
-
-    /// <summary>Serializes completion-text compositions as UTF-8 JSON.</summary>
-    /// <param name="json">Destination written at its current position and left open.</param>
-    /// <param name="document">Versioned phrase-prefix, digit, and colon compositions to serialize.</param>
-    public static void Write(Stream json, EndingCompletionTextSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingCompletionTextSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

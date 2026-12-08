@@ -17,12 +17,10 @@ namespace SuperMetroid.Verification.Bosses.Ridley;
 internal static class CeresRidleyMode7ColorsVerification
 {
     /// <summary>Compares native zoom rows, all getaway frames, and source-read blocking.</summary>
-    internal static void VerifyCeresRidleyMode7Colors(string stockDirectory,
-        InstalledScreenContent original, ISnesAddressSpace rom)
+    internal static void VerifyCeresRidleyMode7Colors(InstalledScreenContent original, ISnesAddressSpace rom)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorExtractor.Extract(rom);
-        CeresRidleyFloorColorCatalog native = CeresRidleyMode7ColorFile.Read(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorExtractor.Document(rom);
+        CeresRidleyFloorColorCatalog native = CeresRidleyMode7ColorFile.Compile(extracted);
         var forbidden = new HashSet<int>();
         for (int row = 0; row < CeresRidleyShadeDefinitions.GetawayZoomStepCount; row++)
         {
@@ -43,8 +41,7 @@ internal static class CeresRidleyMode7ColorsVerification
         }
 
         CeresRidleyMode7ColorDocument document =
-            JsonSerializer.Deserialize<CeresRidleyMode7ColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyFloorColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock Ceres Mode-7 colors are null.");
+            SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorExtractor.Document(rom);
         var enemies = SuperMetroid.Verification.Harness.EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(),
             SuperMetroid.Core.World.RoomEnemyCompatibilityFixtures.ForNewRoom());
 
@@ -78,7 +75,7 @@ internal static class CeresRidleyMode7ColorsVerification
         }
 
         document.ZoomRows[0][0] = document.ZoomRows[0][0] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => CeresRidleyMode7ColorFile.Read(new MemoryStream(CeresRidleyMode7ColorFile.Write(document), writable: false)),
+        AssertThrows<InvalidDataException>(() => CeresRidleyMode7ColorFile.Compile(document),
             "reading Ceres Mode-7 colors rejects invalid RGB5 values");
         Console.WriteLine("Ceres Mode-7 colors: 135 stock words and all 112 getaway frames match, with every source color guarded.");
     }

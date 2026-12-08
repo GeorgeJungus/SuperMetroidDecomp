@@ -70,7 +70,7 @@ internal static class LookupFxBlendSelectorsVerification
             var colors = document.Blends[key];
             document.Blends.Remove(key);
             document.Blends.Add("unknown", colors);
-            AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendFile.Read(new MemoryStream(RoomFxPaletteBlendFile.Write(document), writable: false)), "Reading rejects each missing required name independently");
+            AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendFile.Compile(document), "Reading rejects each missing required name independently");
             document.Blends.Remove("unknown");
             document.Blends.Add(key, colors);
         }

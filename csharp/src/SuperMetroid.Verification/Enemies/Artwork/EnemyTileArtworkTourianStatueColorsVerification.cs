@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Tooling;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -26,8 +27,7 @@ using SuperMetroid.Verification.Harness;namespace SuperMetroid.Verification.Ene
 internal static class EnemyTileArtworkTourianStatueColorsVerification
 {
     /// <summary>Checks entrance, eye, and grey-room palette writes and out-of-range channel rejection.</summary>
-    internal static void VerifyInstalledTourianStatueColors(ISnesAddressSpace bus,
-        string stockDirectory, ImportEnemyArtwork stock)
+    internal static void VerifyInstalledTourianStatueColors(ISnesAddressSpace bus, ImportEnemyArtwork stock)
     {
         TourianStatuePalettes colors = stock.Areas.TourianStatueColors ??
             throw new InvalidDataException("Installed enemy artwork lacks Tourian statue colors.");
@@ -103,8 +103,6 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "installed Tourian entry and eye actors do not read palette ROM ranges");
 
-        byte[] stockBytes = File.ReadAllBytes(Path.Combine(stockDirectory, TourianStatueColorFormat.FileName));
-
         // The $87:837F grey instruction is reached on re-entry after each
         // defeated-boss statue's grey event. Exercise the actual room program,
         // including its four compiled destination operands.
@@ -130,10 +128,10 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Tourian statue installed paths avoid migrated ROM colors");
 
-        JsonNode invalid = RequiredJson.Parse(stockBytes);
-        invalid.Required("eye").Required(0).Required(0)["red"] = 32;
-        AssertThrows<InvalidDataException>(() => TourianStatueColorFile.Read(
-            new MemoryStream(Encoding.UTF8.GetBytes(invalid.ToJsonString()))),
+        var invalid = global::SuperMetroid.AssetExtraction.TourianStatueColorExtractor.Document(bus);
+        PaletteRgb5[] firstEye = invalid.Eye[invalid.Eye.Keys.First()];
+        firstEye[0] = firstEye[0] with { Red = 32 };
+        AssertThrows<InvalidDataException>(() => TourianStatueColorFile.Compile(invalid),
             "Out-of-range Tourian statue RGB5 channel rejected");
         Console.WriteLine("  Tourian statue colors: 56 native RGB5 words, entrance/eye/grey shown colours match native writes, ROM guard and channel rejection pass.");
 

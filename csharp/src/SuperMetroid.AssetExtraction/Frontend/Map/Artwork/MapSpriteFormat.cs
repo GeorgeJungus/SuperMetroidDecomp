@@ -7,10 +7,6 @@ public static partial class MapSpriteFormat
 {
     /// <summary>Supported map sprite schema revision.</summary>
     public const int Version = 1;
-    /// <summary>JSON composition file for map markers and world labels.</summary>
-    public const string JsonFile = "map-sprites.json";
-    /// <summary>Indexed PNG file for shared map object characters.</summary>
-    public const string PngFile = "map-objects.png";
     /// <summary>Sixteen eight-pixel character columns in the map object atlas.</summary>
     public const int TileColumns = 16;
     /// <summary>Sixteen eight-pixel character rows in the map object atlas.</summary>

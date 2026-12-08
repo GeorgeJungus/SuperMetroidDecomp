@@ -15,10 +15,10 @@ public static partial class CeresRidleyColorExtractor
     /// <summary>Reads the bounded Ceres Ridley start, eye/body fade, health, alarm, retreat, and Baby color tables and serializes them as RGB5 rows.</summary>
     /// <param name="bus">Supported-cartridge address space containing the compiled Ceres Ridley palette tables.</param>
     /// <returns>UTF-8 JSON bytes for the versioned Ceres Ridley color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static CeresRidleyColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return CeresRidleyColorFile.Write(new CeresRidleyColorDocument
+        return new CeresRidleyColorDocument
         {
             Version = CeresRidleyColorFormat.Version,
             Start = ReadColors(RidleySourceDefinitions.Ceres.StartColors,
@@ -42,7 +42,7 @@ public static partial class CeresRidleyColorExtractor
             BabyShades = CeresBabyCartridgeShades.FromSteps(ReadRows(RidleySourceDefinitions.Ceres.BabyColors,
                 CeresBabyCartridgeShades.BabyShadeCount,
                 CeresRidleyColorFormat.BabyColorCount)),
-        });
+        };
 
         PaletteRgb5[][] ReadRows(int source, int rows, int colorsPerRow)
         {
@@ -65,4 +65,7 @@ public static partial class CeresRidleyColorExtractor
             return result;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static CeresRidleyColorCatalog Decode(ISnesAddressSpace bus) => CeresRidleyColorFile.Compile(Document(bus));
 }

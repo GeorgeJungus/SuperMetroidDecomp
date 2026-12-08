@@ -4,8 +4,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// <summary>PNG and native transfer geometry for the 160-tile ending font resource.</summary>
 public static partial class EndingFontAtlasFormat
 {
-    /// <summary>Installed indexed-PNG resource, <c>ending-font.png</c>, extracted from the native Font3 source at $97:E7DE.</summary>
-    public const string FileName = "ending-font.png";
     /// <summary>Four SNES bit planes per font tile, giving a 32-byte transfer per eight-by-eight character.</summary>
     public const int BitsPerPixel = 4;
     /// <summary>Sixteen permitted palette-index values, 0..15; these are glyph ink indices rather than supplied RGB palette colors.</summary>

@@ -11,11 +11,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </summary>
 internal static partial class SamusAtmosphereSheetComposer
 {
-    /// <summary>Every frame the sheet holds.</summary>
-    internal static IEnumerable<string> Frames =>
-        SamusAtmosphereSheetDefinitions.FootstepSplash.Concat(SamusAtmosphereSheetDefinitions.LavaAndDust)
-            .Concat(SamusAtmosphereSheetDefinitions.DivingSplash).Concat(SamusAtmosphereSheetDefinitions.Bubbles)
-            .Select(SamusAtmosphereSheetDefinitions.FrameName);
 
     /// <summary>What the atmosphere sheet composes with the body's spritemaps and atmospheric attributes.</summary>
     internal static SpriteSheetSources Sources(SamusSheetInputs inputs) =>

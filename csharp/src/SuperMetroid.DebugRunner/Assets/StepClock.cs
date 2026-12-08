@@ -4,8 +4,8 @@ namespace SuperMetroid.DebugRunner.Assets;
 
 /// <summary>
 /// Prints each step of a long asset command as it starts, with the time since the command began, so whoever runs it sees
-/// what it is doing: the installation (#1530) and the Godot game's assets (<c>engine-assets</c>). Steps can run alongside
-/// one another, so a step's own duration is not the gap to the next report.
+/// what it is doing: the installation (#1530). Steps can run alongside one another, so a step's own duration is not the
+/// gap to the next report.
 /// </summary>
 internal sealed class StepClock : IProgress<string>
 {

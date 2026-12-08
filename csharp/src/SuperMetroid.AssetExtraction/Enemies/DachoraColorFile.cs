@@ -10,28 +10,16 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// <summary>Reads and writes the installed Dachora colour document.</summary>
 public static partial class DachoraColorFile
 {
-    /// <summary>Loads the supported camel-case JSON schema, rejecting duplicate or unknown properties, incorrect palette/frame counts, null colors, and RGB5 channels outside 0..31.</summary>
-    /// <param name="json">Readable JSON stream, left open after loading.</param>
-    /// <returns>Validated default, speed, and shine colors without cartridge reads or ownership of native animation timers.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The JSON, schema version, palette dimensions, or color values are invalid.</exception>
-    public static DachoraColorCatalog Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static DachoraColorCatalog Compile(DachoraColorDocument document)
     {
-        Ensure.NotNull(json);
-        DachoraColorDocument document;
-        document = JsonAssetDocument.Read<DachoraColorDocument>(json, ArtworkJson.Options, "Dachora color");
         if (document.Version != DachoraColorFormat.Version)
             throw new InvalidDataException("Dachora colors require the supported version.");
         return new(Compile(document.Normal, "normal"),
             CompileFrames(document.Speed, "speed"),
             CompileFrames(document.Shine, "shine"));
     }
-
-    /// <summary>Serializes the editable palettes as indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Supported-version default palette and four-frame speed/shine sequences.</param>
-    /// <returns>JSON bytes ready to store as the Dachora color resource.</returns>
-    public static byte[] Write(DachoraColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.DachoraColorDocument>(ArtworkJson.Options));
 
     /// <summary>Requires four animated frames and validates each sixteen-color row.</summary>
     private static RgbColor[][] CompileFrames(PaletteRgb5[][]? source, string name)

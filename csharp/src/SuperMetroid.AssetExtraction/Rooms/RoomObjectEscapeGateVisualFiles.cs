@@ -23,18 +23,9 @@ public static partial class RoomObjectEscapeGateVisualFiles
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         new(VisualFileName, "Escape-gate", Layouts());
 
-    /// <summary>Pictures the three gate frames from the cartridge's draw lists and writes the installed file.</summary>
-    /// <param name="bus">The cartridge, whose draw lists are checked against the gate's four solid cells.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the gate draws by.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory) =>
-        RoomObjectFrameImageFiles.Extract(bus, directory, Family);
-
-    /// <summary>Loads the installed gate pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static InstalledRoomObjectPictures Load(string directory) =>
-        new(RoomObjectFrameImageFiles.Load(directory, Family));
+    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
+        new(RoomObjectFrameImageFiles.Compile(document, Family));
 
     /// <summary>
     /// Every gate frame's geometry as the cartridge writes it: one four-cell column from the origin, each cell colliding

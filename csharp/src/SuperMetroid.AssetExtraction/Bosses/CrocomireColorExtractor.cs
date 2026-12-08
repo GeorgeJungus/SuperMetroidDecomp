@@ -19,10 +19,10 @@ public static partial class CrocomireColorExtractor
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
     /// <exception cref="InvalidDataException">A source color sets bit 15, which the RGB5 document cannot represent.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static CrocomireColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return CrocomireColorFile.Write(new CrocomireColorDocument
+        return new CrocomireColorDocument
         {
             Version = CrocomireColorFormat.Version,
             FightBody = Read(CrocomireSourceDefinitions.FightBodyColors,
@@ -35,7 +35,7 @@ public static partial class CrocomireColorExtractor
                 CrocomireColorDefinitions.SkeletonArmCount),
             WallSpikes = Read(CrocomireSourceDefinitions.WallSpikesColors,
                 CrocomireColorDefinitions.WallSpikesCount),
-        });
+        };
 
         PaletteRgb5[] Read(int source, int count)
         {
@@ -52,4 +52,7 @@ public static partial class CrocomireColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static CrocomireColorCatalog Decode(ISnesAddressSpace bus) => CrocomireColorFile.Compile(Document(bus));
 }

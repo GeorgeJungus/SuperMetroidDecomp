@@ -18,10 +18,10 @@ public static partial class SporeSpawnColorExtractor
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
     /// <exception cref="InvalidDataException">A source color sets unrepresentable bit 15.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static SporeSpawnColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return SporeSpawnColorFile.Write(new SporeSpawnColorDocument
+        return new SporeSpawnColorDocument
         {
             Version = SporeSpawnColorFormat.Version,
             Spores = Read(SporeSpawnSourceDefinitions.SporeColors),
@@ -33,7 +33,7 @@ public static partial class SporeSpawnColorExtractor
                 SporeSpawnColorFormat.DeathSceneFrameCount),
             DeathBackground = ReadFrames(SporeSpawnSourceDefinitions.DeathBackgroundColors,
                 SporeSpawnColorFormat.DeathSceneFrameCount),
-        });
+        };
 
         PaletteRgb5[][] ReadFrames(int source, int count)
         {
@@ -58,4 +58,7 @@ public static partial class SporeSpawnColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static SporeSpawnColorCatalog Decode(ISnesAddressSpace bus) => SporeSpawnColorFile.Compile(Document(bus));
 }

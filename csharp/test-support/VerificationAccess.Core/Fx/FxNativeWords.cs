@@ -1,6 +1,7 @@
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Fx.ColourEffects;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Core.Fx;
 

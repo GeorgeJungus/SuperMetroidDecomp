@@ -46,10 +46,7 @@ internal static class IntroMotherBrainExplosionPartsVerification
         if (definition.Name is null) return;
         var frames = CeresDestructionSpriteFrameDefinitions.Frames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>());
         frames[definition.Name] = visual;
-        using var json = new MemoryStream();
-        CeresDestructionSpritePresentation.Write(json, new() { Version = CeresDestructionSpriteFormat.Version, Frames = frames });
-        json.Position = 0;
-        var presentation = CeresDestructionSpritePresentation.Load(json);
+        var presentation = CeresDestructionSpritePresentation.Compile(new() { Version = CeresDestructionSpriteFormat.Version, Frames = frames });
         var reference = IntroCinematicSpriteCompiler.Compile(visual, "Ceres blast reference");
         foreach (ushort y in new ushort[] { 72, 0xfff8 })
         {

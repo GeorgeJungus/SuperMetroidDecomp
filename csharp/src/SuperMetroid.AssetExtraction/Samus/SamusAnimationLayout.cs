@@ -25,30 +25,30 @@ internal sealed partial class SamusAnimationLayout
     /// <summary>A place of an animation's layout: the animation and how far into the game's layout of it the place lies.</summary>
     /// <param name="Animation">The animation.</param>
     /// <param name="Offset">How far into the layout of the animation the place lies.</param>
-    private readonly partial record struct LayoutPlace(SamusPoseAnimation Animation, int Offset);
+    internal readonly partial record struct LayoutPlace(SamusPoseAnimation Animation, int Offset);
 
     /// <summary>A place of an animation's layout Samus's animation can reach and the step it reads there.</summary>
     /// <param name="At">The place.</param>
     /// <param name="Read">The step read there.</param>
-    private readonly partial record struct ReachedPlace(LayoutPlace At, StepRead Read);
+    internal readonly partial record struct ReachedPlace(LayoutPlace At, StepRead Read);
 
     /// <summary>A program laid out after another: its animation and how many frames later it starts.</summary>
     private readonly partial record struct Successor(SamusPoseAnimation Animation, int Shift);
 
     /// <summary>Every program's animation, in the order of their names: the installation holds each animation's outcomes once, under its name.</summary>
-    private readonly SamusPoseAnimation[] programs;
+    internal readonly SamusPoseAnimation[] programs;
 
     /// <summary>Each animation's program's successor, or none for the last program laid out.</summary>
     private readonly Dictionary<SamusPoseAnimation, Successor?> successors;
 
     /// <summary>Where each animation's program starts in the programs' bank.</summary>
-    private readonly Dictionary<SamusPoseAnimation, int> starts;
+    internal readonly Dictionary<SamusPoseAnimation, int> starts;
 
     /// <summary>The step each cue value's frame of each animation reads, by frame counted from the program's start.</summary>
     private readonly Dictionary<SamusPoseAnimation, IReadOnlyDictionary<int, SamusPoseAnimationStep>> cueValueSteps;
 
     /// <summary>The installed form of each animation's cue-value steps, by the frame's name.</summary>
-    private readonly Dictionary<SamusPoseAnimation, IReadOnlyDictionary<string, SamusOverreadDocument.CueValueStep>> documentCueValueSteps;
+    internal readonly Dictionary<SamusPoseAnimation, IReadOnlyDictionary<string, SamusOverreadDocument.CueValueStep>> documentCueValueSteps;
 
     /// <summary>Keeps the layout read from the cartridge.</summary>
     private SamusAnimationLayout(SamusPoseAnimation[] programs, Dictionary<SamusPoseAnimation, Successor?> successors,
@@ -134,16 +134,12 @@ internal sealed partial class SamusAnimationLayout
         return Offset(animation, new SamusAnimationFrame(last.Name, last.CueFrame)) + 1;
     }
 
-    /// <summary>How many frames <paramref name="animation"/>'s segments span in its layout, the values its last cue carries included.</summary>
-    internal static int Length(SamusPoseAnimation animation) =>
-        Enumerable.Range(0, Ensure.NotNull(animation).Segments.Count).Sum(segment => Span(animation, segment));
-
     /// <summary>
     /// How many frames of the game's layout the segment of <paramref name="animation"/> at <paramref name="index"/> spans
     /// (#2395, #2530): its delays, its end cue, the frames its cue's operands take and the runs no segment names laid out
     /// after it; a lead, which the game lays out in one run with the segment after it, spans its delays alone.
     /// </summary>
-    private static int Span(SamusPoseAnimation animation, int index)
+    internal static int Span(SamusPoseAnimation animation, int index)
     {
         SamusAnimationSegment segment = animation.Segments[index];
         if (segment.End is not { } end)
@@ -164,35 +160,6 @@ internal sealed partial class SamusAnimationLayout
         }
         throw new ArgumentException($"The {animation.Name} animation has no segment {name}.", nameof(name));
     }
-
-    /// <summary>
-    /// The frame every frame on or past the cue ending a segment other than an animation's last goes on to, by the
-    /// animation's name and the frame's name (#2395): the next value the cue carries, an unnamed run's frame, or the next
-    /// segment's first frame once they are behind it. A cue that continues into the next segment goes on without one.
-    /// </summary>
-    /// <exception cref="InvalidDataException">A cue that continues into the next segment has frames laid out after it.</exception>
-    internal Dictionary<string, IReadOnlyDictionary<string, string>> FramesAfterCues() =>
-        programs.ToDictionary(animation => SamusAnimationNameKeys.Installed.Of(animation.Name), animation =>
-        {
-            var after = new Dictionary<string, string>(StringComparer.Ordinal);
-            int start = 0;
-            for (int index = 0; index < animation.Segments.Count - 1; index++)
-            {
-                SamusAnimationSegment segment = animation.Segments[index];
-                int cue = start + segment.CueFrame;
-                int next = start + Span(animation, index);
-                // A lead has no cue: its last frame plays on into the next segment's first.
-                if (segment.End is { } end)
-                {
-                    if (end.ContinuesToNextSegment && next != cue + 1)
-                        throw new InvalidDataException($"The {animation.Name} animation's {segment.Name} cue continues into the next segment past frames laid out after it.");
-                    for (int offset = end.ContinuesToNextSegment ? cue + 1 : cue; offset < next; offset++)
-                        after.Add(animation.NameOf(FrameAt(animation, offset)), animation.NameOf(FrameAt(animation, offset + 1)));
-                }
-                start = next;
-            }
-            return (IReadOnlyDictionary<string, string>)after;
-        }, StringComparer.Ordinal);
 
     /// <summary>The step of <paramref name="animation"/>'s own at <paramref name="offset"/>, or null for a cue's value or a frame past it.</summary>
     internal static SamusPoseAnimationStep? OwnStepAt(SamusPoseAnimation animation, int offset) =>
@@ -241,166 +208,6 @@ internal sealed partial class SamusAnimationLayout
             throw new InvalidDataException(
                 $"Samus animation frame {offset} of the {animation.Name} animation reads no step whose cue could name a frame.");
         return Offset(read.Animation, read.Animation.Require(target)) + read.Shift;
-    }
-
-    /// <summary>Every program's cue-value steps as the installation holds them, by the animation's name and frame name.</summary>
-    internal Dictionary<string, IReadOnlyDictionary<string, SamusOverreadDocument.CueValueStep>> DocumentCueValueSteps() =>
-        programs.ToDictionary(animation => SamusAnimationNameKeys.Installed.Of(animation.Name), animation => documentCueValueSteps[animation], StringComparer.Ordinal);
-
-    /// <summary>
-    /// What every frame past an animation's end that Samus's animation can reach reads, by the animation's name and the
-    /// frame's name: the frames reached from every frame of every animation and from every named place landing in it,
-    /// followed on as the animation plays (#2048).
-    /// </summary>
-    internal Dictionary<string, IReadOnlyDictionary<string, SamusOverreadDocument.ReadPast>> ReadsPast()
-    {
-        var reads = programs.ToDictionary(animation => animation, _ => new SortedDictionary<int, SamusOverreadDocument.ReadPast>());
-        foreach (ReachedPlace reached in Reached())
-        {
-            if (reached.Read.Shift > 0)
-                reads[reached.At.Animation].Add(reached.At.Offset, ReadPast(reached.At.Animation, reached.Read));
-        }
-        return programs.ToDictionary(animation => SamusAnimationNameKeys.Installed.Of(animation.Name), animation =>
-            (IReadOnlyDictionary<string, SamusOverreadDocument.ReadPast>)reads[animation].ToDictionary(
-                pair => animation.NameOf(FrameAt(animation, pair.Key)), pair => pair.Value, StringComparer.Ordinal),
-            StringComparer.Ordinal);
-    }
-
-    /// <summary>
-    /// The byte the game starts the frame timer from on every frame a pose start or a cue can move an animation to that holds
-    /// no delay of the animation's own, by the animation's name and the frame's name (#2553): the game reads the frame's byte
-    /// as the delay whatever it holds. A pose starts its animation on its first frame, the frame after it or a named place
-    /// landing in it; a restart moves it to its first frame, a repeat or the wall-jump selection to the frames they name, and
-    /// the breathing loop and the drained fall's handover to the frame after their cue, each read where Samus's animation can
-    /// reach it (<see cref="ReadsPast"/>).
-    /// </summary>
-    internal Dictionary<string, IReadOnlyDictionary<string, int>> DelaysRead(IImportCartridgeSource cartridge)
-    {
-        Ensure.NotNull(cartridge);
-        var moved = programs.ToDictionary(animation => animation, _ => new SortedSet<int>());
-        foreach (SamusPoseAnimation animation in programs)
-        {
-            moved[animation].Add(0);
-            moved[animation].Add(Offset(animation, animation.AfterStart));
-            foreach (SamusAnimationPlace place in SamusAnimationPlaces.All)
-                moved[animation].Add(Offset(place));
-        }
-        foreach (ReachedPlace reached in Reached())
-            moved[reached.At.Animation].UnionWith(MovedTo(reached.At.Animation, reached.At.Offset, reached.Read.Step));
-        return programs.ToDictionary(animation => SamusAnimationNameKeys.Installed.Of(animation.Name), animation =>
-            (IReadOnlyDictionary<string, int>)moved[animation]
-                .Where(offset => OwnStepAt(animation, offset) is not SamusAnimationDelay)
-                .ToDictionary(offset => animation.NameOf(FrameAt(animation, offset)), offset => (int)cartridge.ReadCartridgeByte(
-                    SnesAddressMath.AddWithinBank(SamusOverreadSourceDefinitions.SamusAnimationProgramBank, starts[animation] + offset)),
-                    StringComparer.Ordinal),
-            StringComparer.Ordinal);
-    }
-
-    /// <summary>
-    /// The places of <paramref name="animation"/>'s layout a cue read at <paramref name="offset"/>, where it reads
-    /// <paramref name="step"/>, moves the animation to and starts the timer on: the start after a restart and the breathing
-    /// loop, the next frame after the breathing loop and the drained fall's handover, and the frames a repeat or the
-    /// wall-jump selection names. A delay, a hold and a transition move nothing.
-    /// </summary>
-    private int[] MovedTo(SamusPoseAnimation animation, int offset, SamusPoseAnimationStep step) => step switch
-    {
-        SamusAnimationInstallDrainedFall => [offset + 1],
-        SamusAnimationLoopUnlessLowEnergy => [offset + 1, 0],
-        SamusAnimationRestart => [0],
-        SamusAnimationRepeat repeat => [TargetOffset(animation, offset, repeat.Target)],
-        SamusAnimationWallJumpSelect select =>
-        [
-            TargetOffset(animation, offset, select.OrdinaryFrame),
-            TargetOffset(animation, offset, select.SpaceJumpFrame),
-            TargetOffset(animation, offset, select.ScrewAttackFrame),
-        ],
-        _ => [],
-    };
-
-    /// <summary>
-    /// Every place of every animation's layout Samus's animation can reach, with the step it reads there: every frame of
-    /// every animation and every named place landing in it, followed on as the animation plays (#2048).
-    /// </summary>
-    private List<ReachedPlace> Reached()
-    {
-        var reached = new List<ReachedPlace>();
-        var visited = new HashSet<LayoutPlace>();
-        var pending = new Queue<LayoutPlace>();
-        void Visit(SamusPoseAnimation animation, int offset)
-        {
-            if (offset >= 0 && visited.Add(new LayoutPlace(animation, offset)))
-                pending.Enqueue(new LayoutPlace(animation, offset));
-        }
-        // A path that writes a frame from outside the animation may write it with a timer that runs out before the
-        // animation reads it, so the animation goes on from the frame after it as well as reading it.
-        foreach (SamusPoseAnimation animation in programs)
-        {
-            for (int offset = 0; offset <= Length(animation); offset++)
-                Visit(animation, offset);
-            foreach (SamusAnimationPlace place in SamusAnimationPlaces.All)
-            {
-                Visit(animation, Offset(place));
-                Visit(animation, Offset(place) + 1);
-            }
-        }
-        while (pending.TryDequeue(out LayoutPlace at))
-        {
-            if (Read(at.Animation, at.Offset) is not { } read)
-                continue;
-            reached.Add(new ReachedPlace(at, read));
-            foreach (int next in Following(at.Animation, at.Offset, read.Step))
-                Visit(at.Animation, next);
-        }
-        return reached;
-    }
-
-    /// <summary>
-    /// The frame each named place lands on in every animation other than the place's own: the frame lying as far into the
-    /// animation's layout as the place lies into its own, by place name and the animation's name (#2048).
-    /// </summary>
-    internal Dictionary<string, IReadOnlyDictionary<string, string>> PlaceLandings() =>
-        SamusAnimationPlaces.All.ToDictionary(place => SamusAnimationPlaceNameKeys.Installed.Of(place.Name), place => (IReadOnlyDictionary<string, string>)programs
-            .Where(animation => !ReferenceEquals(animation, place.Animation))
-            .ToDictionary(animation => SamusAnimationNameKeys.Installed.Of(animation.Name), animation => animation.NameOf(FrameAt(animation, Offset(place))),
-                StringComparer.Ordinal), StringComparer.Ordinal);
-
-    /// <summary>
-    /// The places of <paramref name="animation"/>'s layout it can go on to from <paramref name="offset"/>, where it reads
-    /// <paramref name="step"/>: the next frame after a delay or a hold, and the places a cue moves it to
-    /// (<see cref="MovedTo"/>). A transition ends the animation.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The step has no playback.</exception>
-    private int[] Following(SamusPoseAnimation animation, int offset, SamusPoseAnimationStep step) => step switch
-    {
-        SamusAnimationDelay or SamusAnimationHold => [offset + 1],
-        SamusAnimationInstallDrainedFall or SamusAnimationLoopUnlessLowEnergy or SamusAnimationRestart or SamusAnimationRepeat or
-            SamusAnimationWallJumpSelect => MovedTo(animation, offset, step),
-        SamusAnimationTransition or SamusAnimationTurnTransition or SamusAnimationItemTransition or
-            SamusAnimationItemAirborneTransition or SamusAnimationVerticalSpeedTransition => [],
-        _ => throw new InvalidDataException($"Samus animation step {step} has no playback."),
-    };
-
-    /// <summary>
-    /// What <paramref name="read"/>, a read of <paramref name="animation"/> past its end, reaches as the installation names
-    /// it: the later animation by its name and its frame, and the frame of the animation read each frame the cue there names
-    /// moves to.
-    /// </summary>
-    private static SamusOverreadDocument.ReadPast ReadPast(SamusPoseAnimation animation, StepRead read)
-    {
-        SamusPoseAnimation readAnimation = read.Animation;
-        SamusAnimationFrame[] targets = read.Step switch
-        {
-            SamusAnimationRepeat repeat => [repeat.Target],
-            SamusAnimationWallJumpSelect select => [select.OrdinaryFrame, select.SpaceJumpFrame, select.ScrewAttackFrame],
-            _ => [],
-        };
-        var moves = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (SamusAnimationFrame target in targets)
-        {
-            SamusAnimationFrame named = readAnimation.Require(target);
-            moves[readAnimation.NameOf(named)] = animation.NameOf(FrameAt(animation, Offset(readAnimation, named) + read.Shift));
-        }
-        return new SamusOverreadDocument.ReadPast(SamusAnimationNameKeys.Installed.Of(readAnimation.Name), readAnimation.NameOf(FrameAt(readAnimation, read.Frame)), moves);
     }
 
     /// <summary>The step <paramref name="frame"/> frames into <paramref name="animation"/>'s program names itself: one of its own, or a value one of its cues carries.</summary>

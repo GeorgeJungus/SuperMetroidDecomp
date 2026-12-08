@@ -1,6 +1,6 @@
 namespace SuperMetroid.IntegrationVerification;
 
-/// <summary>The pixel and PCM counts and frame after advancing an Android session.</summary>
+/// <summary>The pixel and PCM counts and frame after advancing a session.</summary>
 /// <param name="Pixels">The pixels.</param>
 /// <param name="Pcm">The pcm.</param>
 /// <param name="Frame">The frame.</param>

@@ -35,13 +35,12 @@ internal static class ProjectileCompositionsVerification
     internal static void VerifyProjectileCompositions(CartridgeImportAddressSpace rom,
         bool compositionOnly = false)
     {
-        byte[] json = ProjectileSpriteExtractor.Extract(rom);
         if (!compositionOnly)
         {
             VerifyBeamTileArtwork(rom);
             VerifyHyperBeamFxColorArtwork(rom);
         }
-        var content = InstalledProjectileSprites.Load(new MemoryStream(json));
+        var content = ProjectileSpriteExtractor.Decode(rom);
         Suite(nameof(VerifyProjectileCompositionOwners), () => VerifyProjectileCompositionOwners());
         int draws = 0;
         foreach (ushort id in ProjectileSpriteDefinitions.NativePointers)
@@ -62,7 +61,7 @@ internal static class ProjectileCompositionsVerification
             draws++;
         }
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-        var document = RequiredJson.Deserialize<ProjectileSpriteDocument>(json, options);
+        var document = ProjectileSpriteExtractor.Document(rom);
         VerifyCompositionsWrittenOnce(rom, document, options);
         ushort drawnId = ProjectileSpriteDefinitions.NativePointers.First(id => document.Frames[ProjectileSpriteDefinitions.Name(id)].Length > 0);
         string name = ProjectileSpriteDefinitions.Name(drawnId);
@@ -73,18 +72,13 @@ internal static class ProjectileCompositionsVerification
         if (!compositionOnly)
             VerifyIntroProjectileArtwork(drawnId);
 
-        void Reject(ProjectileSpriteDocument bad) => AssertThrows<InvalidDataException>(() => InstalledProjectileSprites.Load(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(bad, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.ProjectileSpriteDocument>(options)))), "Malformed composition rejected");
+        void Reject(ProjectileSpriteDocument bad) => AssertThrows<InvalidDataException>(() => InstalledProjectileSprites.Compile(bad, ProjectileSpriteDefinitions.All), "Malformed composition rejected");
         Reject(document with { Version = ProjectileSpriteDefinitions.Version + 1 });
         foreach (var badPart in new[] { original with { Palette = null }, original with { TileColumn = 16 }, original with { TileRow = 32 }, original with { OffsetX = 256 }, original with { OffsetY = -129 }, original with { Size = 32 } })
         {
             document.Frames[name][0] = badPart; Reject(document);
         }
         document.Frames.Remove(name); Reject(document);
-        foreach (string field in new[] { "\"version\":1,", "\"damage\":10," })
-        {
-            byte[] malformed = System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(json).Insert(1, field));
-            AssertThrows<InvalidDataException>(() => InstalledProjectileSprites.Load(new MemoryStream(malformed)), "Duplicate or unknown mechanics fields rejected");
-        }
         AssertThrows<InvalidDataException>(() => content.Draw(0, new OamBuffer(), new(0, 0)), "Unknown sprite is loud");
         Console.WriteLine($"Projectile compositions: {ProjectileSpriteDefinitions.NativePointers.Count} stored records as {ProjectileSpriteDefinitions.All.Count} compositions/{draws} native OAM comparisons and invalid-field rejection pass without a draw-time ROM.");
     }
@@ -111,7 +105,7 @@ internal static class ProjectileCompositionsVerification
         int left = CartridgeImportAddressSpace.ToRomOffset(0x930000 | ProjectileSpriteNative.Address(new(ProjectileSpriteGroup.Power, "Left")));
         int right = CartridgeImportAddressSpace.ToRomOffset(0x930000 | ProjectileSpriteNative.Address(new(ProjectileSpriteGroup.Power, "Right")));
         doubled.AsSpan(left, 7).CopyTo(doubled.AsSpan(right, 7));
-        InvalidDataException twice = AssertThrows<InvalidDataException>(() => ProjectileSpriteExtractor.Extract(new CartridgeImportAddressSpace(doubled)),
+        InvalidDataException twice = AssertThrows<InvalidDataException>(() => ProjectileSpriteExtractor.Document(new CartridgeImportAddressSpace(doubled)),
             "a composition stored twice under two names is refused before it is written twice");
         AssertTrue(twice.Message.Contains("Power.Left", StringComparison.Ordinal) && twice.Message.Contains("Power.Right", StringComparison.Ordinal),
             $"the refusal names both compositions: {twice.Message}");
@@ -119,7 +113,7 @@ internal static class ProjectileCompositionsVerification
         // The Wave beam's centre, held as the leftward Power beam's character, flipped: it no longer stores that composition.
         byte[] diverged = rom.Rom.ToArray();
         diverged[CartridgeImportAddressSpace.ToRomOffset(0x93ae65) + 6] ^= 0x40;
-        InvalidDataException copy = AssertThrows<InvalidDataException>(() => ProjectileSpriteExtractor.Extract(new CartridgeImportAddressSpace(diverged)),
+        InvalidDataException copy = AssertThrows<InvalidDataException>(() => ProjectileSpriteExtractor.Document(new CartridgeImportAddressSpace(diverged)),
             "a record held as another composition's copy must store it byte for byte");
         AssertTrue(copy.Message.Contains("$93:AE65", StringComparison.Ordinal) && copy.Message.Contains("Power.Left", StringComparison.Ordinal),
             $"the refusal names the record and the composition it is held as: {copy.Message}");

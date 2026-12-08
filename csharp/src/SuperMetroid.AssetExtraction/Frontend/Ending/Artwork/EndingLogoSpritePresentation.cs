@@ -25,13 +25,11 @@ public sealed partial class EndingLogoSpritePresentation : ICinematicSpriteFrame
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
 
     /// <summary>Loads and validates the eight named final-logo compositions from JSON.</summary>
-    /// <param name="json">Stream containing an ending-logo sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled ending-logo presentation.</returns>
-    public static EndingLogoSpritePresentation Load(Stream json)
+    internal static EndingLogoSpritePresentation Compile(EndingLogoSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        EndingLogoSpriteDocument document;
-        document = JsonAssetDocument.Read<EndingLogoSpriteDocument>(json, ArtworkJson.Options, "ending logo sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             EndingLogoSpriteDefinitions.Frames;
         if (document.Version != EndingLogoSpriteFormat.Version ||
@@ -49,15 +47,5 @@ public sealed partial class EndingLogoSpritePresentation : ICinematicSpriteFrame
                 IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new EndingLogoSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an ending-logo sprite document as JSON.</summary>
-    /// <param name="json">Destination stream.</param>
-    /// <param name="document">Document to serialize.</param>
-    public static void Write(Stream json, EndingLogoSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingLogoSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

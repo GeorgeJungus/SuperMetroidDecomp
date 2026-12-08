@@ -15,16 +15,10 @@ public static partial class MotherBrainDeathColorFile
     /// <summary>The corpse-head fade images, shown in order while the corpse rots away.</summary>
     public const int CorpseFadeFrameCount = 8;
 
-    /// <summary>Validates the installed death-fade RGB5 document and keeps every frame as installed.</summary>
-    /// <param name="json">UTF-8 JSON source consumed from its current position and left open.</param>
-    /// <returns>Compiled color catalog detached from the deserialized document arrays.</returns>
-    /// <exception cref="ArgumentNullException">The source stream is null.</exception>
-    /// <exception cref="InvalidDataException">The JSON contains duplicate or unknown properties, an unsupported version, incorrect image dimensions, null colors, or channels outside 0..31.</exception>
-    public static MotherBrainDeathColorCatalog Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static MotherBrainDeathColorCatalog Compile(MotherBrainDeathColorDocument document)
     {
-        Ensure.NotNull(json);
-        MotherBrainDeathColorDocument document;
-        document = JsonAssetDocument.Read<MotherBrainDeathColorDocument>(json, ArtworkJson.Options, "Mother Brain death color");
         if (document.Version != MotherBrainDeathColorFormat.Version)
             throw new InvalidDataException(
                 "Mother Brain death colors require the supported version.");
@@ -37,12 +31,6 @@ public static partial class MotherBrainDeathColorFile
                 CorpseFadeFrameCount,
                 MotherBrainDeathColorFormat.CorpseColorCount, "corpse fade"));
     }
-
-    /// <summary>Serializes the editable death-color document to indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Palette-stage colors to serialize; their collections are not retained.</param>
-    /// <returns>JSON bytes ready to install under <see cref="MotherBrainDeathColorFormat.FileName"/>.</returns>
-    public static byte[] Write(MotherBrainDeathColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainDeathColorDocument>(ArtworkJson.Options));
 
     /// <summary>Checks the authored stage count and converts each RGB5 row.</summary>
     private static RgbColor[][] CompileFrames(PaletteRgb5[][]? source,

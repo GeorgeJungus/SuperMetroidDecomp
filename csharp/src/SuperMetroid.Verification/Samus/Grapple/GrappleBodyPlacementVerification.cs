@@ -16,8 +16,7 @@ internal static class GrappleBodyPlacementVerification
     {
         var position = new Action<SamusState, SamusGrappleState>(SamusGrappleSwing.PositionSamusFromPendulum);
         var samus = (new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()));
-        byte[] json = GrappleSwingFrameExtractor.Extract(rom);
-        var stock = GrappleSwingFrameFile.Load(new MemoryStream(json));
+        var stock = GrappleSwingFrameFile.Compile(GrappleSwingFrameExtractor.Document(rom));
         foreach (bool installed in new[] { false, true })
         foreach (bool left in new[] { false, true })
         for (int raw = 0; raw <= ushort.MaxValue; raw++)

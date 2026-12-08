@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
@@ -16,7 +17,6 @@ internal static partial class PauseSheetComposer
 {
     /// <summary>CGRAM's first sprite colour.</summary>
     private const int SpriteColours = 128;
-
 
     /// <summary>What the pause sheet composes.</summary>
     internal static SpriteSheetSources Sources(ImportAreaMapPresentation maps) =>
@@ -46,9 +46,4 @@ internal static partial class PauseSheetComposer
         return new SpriteSheetSources(frames, maps.Palettes.Pause[SpriteColours..].ToArray(), ObjectSelectionCodec.Sizes(PauseSheetDefinitions.ObjectSelection),
             PartsKeepOwnRows: true);
     }
-
-    /// <summary>The frames the pause sheet of <paramref name="maps"/> holds.</summary>
-    internal static IEnumerable<string> FrameNames(InstalledAreaMapPresentation maps) =>
-        PauseSelectorSourcePresentation.FrameNamesOf(Ensure.NotNull(maps).Game.PauseSelectors).Select(PauseSelectorAnchors.SheetFrameName)
-            .Concat(PauseReserveTankParts.Frames().Select(frame => PauseReserveTankParts.SheetFrameName(frame.Name)));
 }

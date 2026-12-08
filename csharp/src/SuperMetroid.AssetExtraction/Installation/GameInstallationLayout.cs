@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Installation;
 
-/// <summary>Shared on-disk layout used by the desktop host, Android host, and installation CLI.</summary>
+/// <summary>Shared on-disk layout used by the desktop host and the installation CLI.</summary>
 public static partial class GameInstallationLayout
 {
     /// <summary>Replaceable stock-content child directory, atomically published and repaired by the installer.</summary>
@@ -16,16 +16,11 @@ public static partial class GameInstallationLayout
     public const string AudioDirectoryName = "audio";
     /// <summary>Content child directory for area-map artwork and stock exploration masks.</summary>
     public const string MapDirectoryName = "maps";
-    /// <summary>Component directory whose import data holds the starting gameplay colours and room-entry sprite colours, which only the import reads (#1637); nothing of it is installed.</summary>
-    public const string GameplayBasePaletteDirectoryName = "gameplay-palettes";
     /// <summary>Component directory whose import data holds the common gameplay sprite characters, which only the import reads (#1636); nothing of it is installed.</summary>
-    public const string StandardObjectDirectoryName = "standard-objects";
     /// <summary>Content child directory for projectile artwork and presentation selectors.</summary>
     public const string ProjectileDirectoryName = "projectiles";
     /// <summary>Content child directory for the enemy documents the game binds: every enemy frame's display and Kraid's eye colours; the characters, colours, layouts, compositions and their manifest are its import data (#1636, #1693).</summary>
     public const string EnemyTileDirectoryName = "enemy-tiles";
-    /// <summary>Component directory whose import data holds the room character pages and their manifest, which only the import reads (#1636, #1693); nothing of it is installed.</summary>
-    public const string RoomCharacterDirectoryName = "room-characters";
     /// <summary>Content child directory for the cartridge bytes Samus's glitch paths read.</summary>
     public const string SamusOverreadDirectoryName = "samus-overreads";
     /// <summary>Content child directory for what enemies read past their authored data, decoded from the cartridge (#1500).</summary>
@@ -44,16 +39,8 @@ public static partial class GameInstallationLayout
     public const string SamusBodyDirectoryName = "samus-body";
     /// <summary>Content child directory for opening-cinematic artwork.</summary>
     public const string IntroCinematicDirectoryName = "intro-cinematic";
-    /// <summary>Component directory whose import data holds the ending's Mode 7 cell maps and character pages, which only the import reads (#1636, #1693); nothing of it is installed.</summary>
-    public const string EndingMode7DirectoryName = "ending-mode7";
-    /// <summary>Component directory whose import data holds the ending's object pages, maps and compositions and their manifest, which only the import reads (#1636, #1638, #1693); nothing of it is installed.</summary>
-    public const string EndingObjectDirectoryName = "ending-objects";
     /// <summary>Content child directory for the ending scenes' backdrops (#1544).</summary>
     public const string EndingBackdropDirectoryName = "ending-backdrops";
-    /// <summary>Component directory whose import data holds the rooms' base colours, which only the import reads (#1637); nothing of it is installed.</summary>
-    public const string RoomPaletteDirectoryName = "room-palettes";
-    /// <summary>Component directory whose import data holds the block compositions, which only the import reads (#1638); nothing of it is installed.</summary>
-    public const string RoomMetatileDirectoryName = "room-blocks";
     /// <summary>Pre-coloured room block sheets, one per tileset (#1392).</summary>
     public const string RoomBlockSheetDirectoryName = "room-block-sheets";
     /// <summary>Pre-assembled boss body sheets, one per boss (#1466).</summary>
@@ -76,8 +63,6 @@ public static partial class GameInstallationLayout
     /// some of its pixels name.
     /// </summary>
     public const string BlendMapDirectoryName = "blend-maps";
-    /// <summary>Component directory whose import data holds the background and sky tilemaps, which only the import reads (#1638); nothing of it is installed.</summary>
-    public const string RoomBackgroundTilemapDirectoryName = "room-backgrounds";
     /// <summary>Content child directory for visual room-block references independent of native collision and BTS.</summary>
     public const string RoomVisualLayoutDirectoryName = "room-layouts";
     /// <summary>Content child directory for the stock-only typed terrain of every room level (terrain blocks, behaviours, background appearances and the terrain beyond each room).</summary>
@@ -143,9 +128,8 @@ public static partial class GameInstallationLayout
     /// <summary>Content child directory for X-ray reveal metatile selections.</summary>
     public const string XrayRevealVisualDirectoryName = "xray-reveals";
     /// <summary>
-    /// Staging child directory holding the import's character and tile pages (#1636), one child per component that
-    /// decodes them (<see cref="ImportDataDirectory.Of"/>): the composition components compose the installed pictures from
-    /// them, and the installer deletes the directory before it publishes, so an installation never holds it.
+    /// Staging child directory holding the audio component's sound streams and samples (<c>ImportDataDirectory.Of</c>),
+    /// which the component renders its clips from and then deletes, so an installation never holds it.
     /// </summary>
     public const string ImportDataDirectoryName = "import-data";
     /// <summary>Receipt filename within stock content, recording the installation format and source cartridge digest.</summary>

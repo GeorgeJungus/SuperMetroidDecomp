@@ -13,8 +13,8 @@ internal static class LookupRomOraclesVerification
     {
         var narrationSources = IntroNarrationScriptSources.Pages.ToArray();
         AssertEqual(6, narrationSources.Length, "narration native registry has six pages");
-        byte[] narrationJson = IntroNarrationExtractor.Extract(rom);
-        var narration = IntroNarrationFile.Read(new MemoryStream(narrationJson, writable: false));
+        var narrationJson = IntroNarrationExtractor.Document(rom);
+        var narration = IntroNarrationFile.Compile(narrationJson);
         IntroNarrationPageId[] storyOrder =
         [
             IntroNarrationPageId.ZebesBattle, IntroNarrationPageId.HatchedLarva, IntroNarrationPageId.DeliveryToCeres,

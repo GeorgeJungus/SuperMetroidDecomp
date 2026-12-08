@@ -1,5 +1,5 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.FileSelect;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.FileSelect.Artwork;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Spatial;
@@ -19,8 +19,6 @@ public static partial class FileSelectPresentationFormat
     public const string FileName = "file-select.json";
     /// <summary>Supported file-select artwork JSON schema version.</summary>
     public const int ArtworkVersion = 1;
-    /// <summary>Import-data JSON filename for the menu pages, field patches, glyphs and sprite compositions (#1638).</summary>
-    public const string ArtworkFileName = "file-select-artwork.json";
     /// <summary>The width in pixels of each menu page the import pictures.</summary>
     public const int PageWidthPixels = 256;
     /// <summary>The height in pixels of each menu page the import pictures.</summary>
@@ -104,8 +102,4 @@ public static partial class FileSelectPresentationFormat
     public static IEnumerable<string> SpriteNames =>
         [.. Borders.Select(FileSelectParts.BorderSpriteName), .. MenuMissileFrames.Names,
             .. FileSelectHelmetAnimation.Turn.Select(FileSelectParts.HelmetSpriteName)];
-
-    /// <summary>Every frame of the file-select sheet: each sprite the document names, then each file-copy arrow.</summary>
-    public static IEnumerable<string> SheetFrames =>
-        SpriteNames.Concat(FileCopyArrowDefinitions.Shapes.Select(FileCopyArrowDefinitions.FrameName));
 }

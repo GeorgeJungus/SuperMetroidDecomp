@@ -3,8 +3,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// <summary>Shared pause/file-select character atlas geometry and fixed installed filename.</summary>
 public static partial class MapTileAtlasFormat
 {
-    /// <summary>Asset filename for the shared pause/file-select map character artwork.</summary>
-    public const string FileName = "map-tiles.png";
     /// <summary>Thirty-two 8-pixel character columns; character indices advance left to right before proceeding to the next row.</summary>
     public const int TileColumns = 32;
     /// <summary>Required PNG width of 256 pixels, covering the thirty-two character columns.</summary>

@@ -103,8 +103,8 @@ internal static class MapPresentationVerification
         var document = new MapPresentationDocument { Version = 2, Area = "Crateria",
             Cells = Enumerable.Repeat(cell, 64 * 32).ToArray() };
         string Json(MapPresentationDocument value) => JsonSerializer.Serialize(value, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationDocument>(CamelCaseJson));
-        AreaMapPresentationAsset Load(string text) => AreaMapPresentationFile.Read(
-            new MemoryStream(Encoding.UTF8.GetBytes(text)), rules);
+        AreaMapPresentationAsset Load(string text) => new(AreaMapPresentationFile.ReadCells(
+            new MemoryStream(Encoding.UTF8.GetBytes(text)), rules.Area), rules);
 
         AssertEqual(new MapCell(MapCellKind.Room, new(MapCellEdge.Wall, MapCellEdge.Open, MapCellEdge.Wall, MapCellEdge.ElevatorShaft)),
             Load(Json(document)).Cell(new(5, 5)), "a document cell reads as the cell it names");
@@ -123,7 +123,7 @@ internal static class MapPresentationVerification
                 using var json = new MemoryStream();
                 AreaMapPresentationFile.Write(json, stock);
                 json.Position = 0;
-                var restored = AreaMapPresentationFile.Read(json, stock);
+                var restored = new AreaMapPresentationAsset(AreaMapPresentationFile.ReadCells(json, stock.Area), stock);
                 for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
                 for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
                 {
@@ -169,7 +169,6 @@ internal static class MapPresentationVerification
         private readonly RoomLevelArtworks visualLayouts;
         /// <summary>Installed room level streams supplying collision and BTS at room entry.</summary>
         private readonly InstalledRoomLevelStreams levelStreams;
-
 
         /// <summary>Installed elevator platform art used by the room PLM owner.</summary>
         private readonly InstalledRoomObjectPictures elevatorPlatform;
@@ -286,7 +285,7 @@ internal static class MapPresentationVerification
         Suite(nameof(VerifyMapStaticPaletteIntegration), () => VerifyMapStaticPaletteIntegration(bus, original));
         Suite(nameof(VerifyWorldMapLabels), () => VerifyWorldMapLabels(bus, original));
         Suite(nameof(VerifyMapSaveMarkers), () => VerifyMapSaveMarkers(bus, original));
-        VerifyStockMapImporterRefusesOverwrite(bus, stock);
+        VerifyStockMapImporterRefusesOverwrite(stock);
         Suite(nameof(VerifyBundledMapMaskValidation), () => VerifyBundledMapMaskValidation(stock));
         string name = AreaMapCatalogFormat.FileName(AreaId.Crateria);
         string mapPath = Path.Combine(stock, name);
@@ -297,77 +296,37 @@ internal static class MapPresentationVerification
             AssertThrows<InvalidDataException>(() => MapPresentationFiles.Load(stock), "a corrupt installed map fails where it is decoded");
         }
         finally { File.WriteAllBytes(mapPath, installedMap); }
-        VerifyInstallationHoldsNoImportColours(stock, original);
         Console.WriteLine("Map catalog: deterministic reload, ROM-free exploration parity, live consumers and corruption errors pass.");
     }
 
-    /// <summary>
-    /// Checks that the installation holds no colour document only the import reads (#1544, #1637): they are import data, the
-    /// installed copy holds none of them, and the game's read of it still reads the same presentation.
-    /// </summary>
-    private static void VerifyInstallationHoldsNoImportColours(string stock, InstalledScreenContent original)
-    {
-        string[] importColours =
-        [
-            SuperMetroid.AssetExtraction.Frontend.Map.Artwork.MapStaticPalettesFormat.FileName,
-            SuperMetroid.AssetExtraction.Frontend.Title.Artwork.TitlePaletteFormat.FileName,
-            MotherBrainHealthPaletteFile.FileName,
-            MotherBrainRoomColorFormat.FileName,
-            SuperMetroid.AssetExtraction.Fx.Artwork.RoomFxPaletteBlendDefinitions.FileName,
-            SuperMetroid.AssetExtraction.Samus.SamusVisorColorFile.FileName,
-            SuperMetroid.AssetExtraction.Samus.SamusHurtColorFile.FileName,
-            SuperMetroid.AssetExtraction.Samus.SamusSuitColorFile.FileName,
-            SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorFormat.FileName,
-            SuperMetroid.AssetExtraction.Samus.CrystalFlashColorFile.FileName,
-            SuperMetroid.AssetExtraction.Samus.SamusChargeColorFormat.FileName,
-            SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork.CeresRidleyColorFormat.FileName,
-            SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork.CeresRidleyFloorColorFormat.FileName,
-            SuperMetroid.AssetExtraction.Samus.SamusHyperBeamColorFormat.FileName,
-            MotherBrainRainbowPaletteFile.FileName,
-            SuperMetroid.AssetExtraction.Fx.Artwork.RoomPaletteFxPresentationFormat.FileName,
-            // The highlight cycle's colours; the installed cycle holds each frame's hold alone (#1693).
-            MapPaletteCycleFile.FileName,
-        ];
-        string importData = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName);
-        foreach (string name in importColours)
-        {
-            AssertTrue(!File.Exists(Path.Combine(stock, name)), $"the installation holds no {name}: it is import data");
-            AssertTrue(File.Exists(Path.Combine(importData, name)), $"the import extracts {name} into its import data");
-        }
-        InstalledAreaMapPresentation game = MapPresentationFiles.Load(stock);
-        AssertEqual(original.ContentIdentity, game.Game.ContentIdentity, "the game's read reads no colour document only the import reads");
-        AssertTrue(game is not ImportAreaMapPresentation, "the game's read holds none of the import's colours");
-    }
-
     /// <summary>Checks that the stock map importer refuses to extract into a directory that already holds a stock catalog.</summary>
-    private static void VerifyStockMapImporterRefusesOverwrite(ISnesAddressSpace bus, string stock) =>
-        AssertThrows<IOException>(() => SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationExtractor.Extract(bus, stock, "test-provenance"), "stock importer refuses overwrite");
+    private static void VerifyStockMapImporterRefusesOverwrite(string stock) =>
+        AssertThrows<IOException>(() => MapGameFiles.Encode(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.MapDocuments).Write(stock),
+            "stock importer refuses overwrite");
 
     /// <summary>Checks the installed title, room FX, Samus, Ceres Ridley and Mother Brain colours against native output.</summary>
     private static void VerifyMapPresentationColors()
     {
         var bus = RetailBus();
         string stock = RepositoryInstallation.Installation.MapDirectory;
-        // The colour documents (#1637) and the room-FX pages (#1638) only the import reads are import data: their checks read them where the import does.
-        string importData = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName);
         InstalledScreenContent original = InstalledFixtures.Maps;
         Suite(nameof(VerifyTitleSpriteSources), () => VerifyTitleSpriteSources(bus));
-        Suite(nameof(VerifyRoomFxLayer3TilemapsRejectMalformedDocuments), () => VerifyRoomFxLayer3TilemapsRejectMalformedDocuments(importData));
-        Suite(nameof(VerifyRoomFxPaletteBlendsRejectMalformedDocuments), () => VerifyRoomFxPaletteBlendsRejectMalformedDocuments(importData));
+        Suite(nameof(VerifyRoomFxLayer3TilemapsRejectMalformedDocuments), () => VerifyRoomFxLayer3TilemapsRejectMalformedDocuments());
+        Suite(nameof(VerifyRoomFxPaletteBlendsRejectMalformedDocuments), () => VerifyRoomFxPaletteBlendsRejectMalformedDocuments());
         Suite(nameof(VerifyPowerBombGlowColorsRejectMalformedDocuments), () => VerifyPowerBombGlowColorsRejectMalformedDocuments(stock));
-        Suite(nameof(VerifySamusVisorColorsRejectMalformedDocuments), () => VerifySamusVisorColorsRejectMalformedDocuments(importData));
-        Suite(nameof(VerifySamusHurtColorsRejectMalformedDocuments), () => VerifySamusHurtColorsRejectMalformedDocuments(importData));
-        Suite(nameof(VerifySamusSuitColors), () => VerifySamusSuitColors(importData, original, bus, MapCatalogFixture.FixtureAssets));
-        Suite(nameof(VerifySamusFullBodyCycleColors), () => VerifySamusFullBodyCycleColors(importData, original, bus));
-        Suite(nameof(VerifyCrystalFlashColors), () => VerifyCrystalFlashColors(importData, original, bus));
-        Suite(nameof(VerifySamusChargeColors), () => VerifySamusChargeColors(importData, original, bus));
-        Suite(nameof(VerifyCeresRidleyColors), () => VerifyCeresRidleyColors(importData, original, bus,
+        Suite(nameof(VerifySamusVisorColorsRejectMalformedDocuments), () => VerifySamusVisorColorsRejectMalformedDocuments());
+        Suite(nameof(VerifySamusHurtColorsRejectMalformedDocuments), () => VerifySamusHurtColorsRejectMalformedDocuments());
+        Suite(nameof(VerifySamusSuitColors), () => VerifySamusSuitColors(original, bus, MapCatalogFixture.FixtureAssets));
+        Suite(nameof(VerifySamusFullBodyCycleColors), () => VerifySamusFullBodyCycleColors(original, bus));
+        Suite(nameof(VerifyCrystalFlashColors), () => VerifyCrystalFlashColors(original, bus));
+        Suite(nameof(VerifySamusChargeColors), () => VerifySamusChargeColors(original, bus));
+        Suite(nameof(VerifyCeresRidleyColors), () => VerifyCeresRidleyColors(original, bus,
             MapCatalogFixture.FixtureAssets));
-        Suite(nameof(VerifyCeresRidleyMode7Colors), () => VerifyCeresRidleyMode7Colors(importData, original, bus));
-        Suite(nameof(VerifySamusHyperBeamColorsRejectMalformedDocuments), () => VerifySamusHyperBeamColorsRejectMalformedDocuments(importData));
-        Suite(nameof(VerifyMotherBrainHealthPalette), () => VerifyMotherBrainHealthPalette(bus, importData, original));
-        Suite(nameof(VerifyMotherBrainRainbowPalette), () => VerifyMotherBrainRainbowPalette(bus, importData, stock, original));
-        Suite(nameof(VerifyMotherBrainRoomColors), () => VerifyMotherBrainRoomColors(bus, importData, original));
+        Suite(nameof(VerifyCeresRidleyMode7Colors), () => VerifyCeresRidleyMode7Colors(original, bus));
+        Suite(nameof(VerifySamusHyperBeamColorsRejectMalformedDocuments), () => VerifySamusHyperBeamColorsRejectMalformedDocuments());
+        Suite(nameof(VerifyMotherBrainHealthPalette), () => VerifyMotherBrainHealthPalette(bus, original));
+        Suite(nameof(VerifyMotherBrainRainbowPalette), () => VerifyMotherBrainRainbowPalette(bus, stock, original));
+        Suite(nameof(VerifyMotherBrainRoomColors), () => VerifyMotherBrainRoomColors(bus, original));
     }
 
     /// <summary>Checks the installed pause backdrops and buttons, in a run of their own.</summary>
@@ -389,8 +348,6 @@ internal static class MapPresentationVerification
         Suite(nameof(VerifyGameOverPresentationAssets), () => VerifyGameOverPresentationAssets(bus, original));
         Suite(nameof(VerifyGameOverMenuNativeIndexes), () => VerifyGameOverMenuNativeIndexes(original));
         Suite(nameof(VerifyGameOptionsPresentationAssets), () => VerifyGameOptionsPresentationAssets(bus, original));
-        Suite(nameof(VerifyEscapeTypewriterAssets), () => VerifyEscapeTypewriterAssets(bus, stock));
-        Suite(nameof(VerifyIntroNarrationAssets), () => VerifyIntroNarrationAssets(bus, stock));
         Suite(nameof(VerifyMapLoadAnchors), () => VerifyMapLoadAnchors(bus, original));
         Suite(nameof(VerifyCompiledMapScrollControls), () => VerifyCompiledMapScrollControls(bus, original));
     }
@@ -405,14 +362,11 @@ internal static class MapPresentationVerification
     /// </summary>
     private static void VerifyMotherBrainRainbowPalette(
         ISnesAddressSpace bus,
-        string importColours,
         string stock,
         InstalledScreenContent original)
     {
-        string source = Path.Combine(importColours, MotherBrainRainbowPaletteFile.FileName);
         MotherBrainRainbowPaletteDocument document =
-            JsonSerializer.Deserialize<MotherBrainRainbowPaletteDocument>(File.ReadAllBytes(source), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Extracted Mother Brain rainbow palette is null.");
+            SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteExtractor.Document(bus);
         InstalledMotherBrainRainbowPalette rainbow = InstalledFixtures.ImportMaps.MotherBrainRainbowColours;
         Suite(nameof(VerifyMotherBrainFakeDeathPalette), () => VerifyMotherBrainFakeDeathPalette(bus, rainbow));
         for (int frame = 0; frame < MotherBrainRainbowColourFormat.RainbowFrameCount; frame++)
@@ -501,52 +455,40 @@ internal static class MapPresentationVerification
                 $"installed beam frame {frame} matches native color and geometry through loop reset");
         }
 
-        AssertThrows<InvalidDataException>(() => MotherBrainRainbowPaletteFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+        AssertThrows<InvalidDataException>(() => MotherBrainRainbowPaletteFile.Compile(document with
             {
                 Rainbow = document.Rainbow.Take(9).ToArray(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteDocument>(ArtworkJson.Options)))), "reject truncated Mother Brain rainbow loop");
-        AssertThrows<InvalidDataException>(() => MotherBrainRainbowPaletteFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+            }), "reject truncated Mother Brain rainbow loop");
+        AssertThrows<InvalidDataException>(() => MotherBrainRainbowPaletteFile.Compile(document with
             {
                 Normal = document.Normal with { Body = document.Normal.Body.Take(14).ToArray() },
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteDocument>(ArtworkJson.Options)))), "reject truncated Mother Brain normal palette");
+            }), "reject truncated Mother Brain normal palette");
         MotherBrainBeamColourDocument beam = JsonSerializer.Deserialize<MotherBrainBeamColourDocument>(File.ReadAllBytes(Path.Combine(stock, MotherBrainBeamColourFile.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options))
             ?? throw new InvalidDataException("Installed Mother Brain beam colours are null.");
-        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(beam with { Cycle = [] }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options)))),
+        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Compile(beam with { Cycle = [] }),
             "reject a Mother Brain beam without a cycle colour");
-        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(beam with { First = "blue" }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options)))),
+        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Compile(beam with { First = "blue" }),
             "reject a Mother Brain beam colour not written as #rrggbb");
-        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(beam with { First = "#010203" }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options)))),
+        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Compile(beam with { First = "#010203" }),
             "reject a Mother Brain beam colour off the game's fade scale");
-        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(beam with { Version = MotherBrainBeamColourFile.Version + 1 }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options)))),
+        AssertThrows<InvalidDataException>(() => MotherBrainBeamColourFile.Compile(beam with { Version = MotherBrainBeamColourFile.Version + 1 }),
             "reject another Mother Brain beam colour version");
-        AssertThrows<InvalidDataException>(() => MotherBrainRainbowPaletteFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+        AssertThrows<InvalidDataException>(() => MotherBrainRainbowPaletteFile.Compile(document with
             {
                 FakeDeathToGrey = (document.FakeDeathToGrey ?? throw new InvalidOperationException("Verification requires document.FakeDeathToGrey.")).Take(7).ToArray(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteDocument>(ArtworkJson.Options)))), "reject truncated Mother Brain fake-death grey fade");
+            }), "reject truncated Mother Brain fake-death grey fade");
         Console.WriteLine("Mother Brain palette: 10 rainbow, 38 HDMA beam, 16 drain/revival and eight fake-death grey frames; native CGRAM parity, ROM-free fades and strict validation pass.");
     }
 
     /// <summary>Checks the installed Mother Brain health-threshold palettes against the native copies, and schema validation.</summary>
     private static void VerifyMotherBrainHealthPalette(
         ISnesAddressSpace bus,
-        string stock,
         InstalledScreenContent original)
     {
-        string source = Path.Combine(stock, MotherBrainHealthPaletteFile.FileName);
         MotherBrainHealthPaletteDocument document =
-            JsonSerializer.Deserialize<MotherBrainHealthPaletteDocument>(File.ReadAllBytes(source), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Extracted Mother Brain health palette is null.");
+            SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteExtractor.Document(bus);
         MotherBrainHealthPalettePresentation extracted =
-            MotherBrainHealthPaletteFile.Read(new MemoryStream(
-                SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteExtractor.Extract(bus),
-                writable: false));
+            MotherBrainHealthPaletteFile.Compile(SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteExtractor.Document(bus));
         foreach (var (health, state) in new VerifyMotherBrainHealthPaletteCase[]
             { new VerifyMotherBrainHealthPaletteCase(36000, 0), new VerifyMotherBrainHealthPaletteCase(9000, 0), new VerifyMotherBrainHealthPaletteCase(8999, 1), new VerifyMotherBrainHealthPaletteCase(5400, 1), new VerifyMotherBrainHealthPaletteCase(5399, 2), new VerifyMotherBrainHealthPaletteCase(1800, 2), new VerifyMotherBrainHealthPaletteCase(1799, 3), new VerifyMotherBrainHealthPaletteCase(0, 3) })
         {
@@ -564,22 +506,19 @@ internal static class MapPresentationVerification
                 "native health thresholds still choose the four damage states");
         }
 
-        AssertThrows<InvalidDataException>(() => MotherBrainHealthPaletteFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+        AssertThrows<InvalidDataException>(() => MotherBrainHealthPaletteFile.Compile(document with
             {
                 Version = MotherBrainHealthPaletteFile.Version + 1,
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteDocument>(ArtworkJson.Options)))), "reject unsupported Mother Brain palette version");
-        AssertThrows<InvalidDataException>(() => MotherBrainHealthPaletteFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+            }), "reject unsupported Mother Brain palette version");
+        AssertThrows<InvalidDataException>(() => MotherBrainHealthPaletteFile.Compile(document with
             {
                 HealthBands = document.HealthBands.Take(3).ToDictionary(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteDocument>(ArtworkJson.Options)))), "reject incomplete Mother Brain damage states");
-        AssertThrows<InvalidDataException>(() => MotherBrainHealthPaletteFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+            }), "reject incomplete Mother Brain damage states");
+        AssertThrows<InvalidDataException>(() => MotherBrainHealthPaletteFile.Compile(document with
             {
                 HealthBands = document.HealthBands.Select((band, index) => index == 0 ?
                     KeyValuePair.Create(band.Key, band.Value with { BackLegs = band.Value.BackLegs.Take(14).ToArray() }) : band).ToDictionary(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteDocument>(ArtworkJson.Options)))), "reject truncated Mother Brain rear-leg palette");
+            }), "reject truncated Mother Brain rear-leg palette");
 
         Console.WriteLine("Mother Brain health palette: 8 threshold boundaries, ROM-free stock copies and schema checks pass.");
     }
@@ -687,5 +626,4 @@ internal static class MapPresentationVerification
         new(nameof(VerifyFrontendPresentationAssets), () => VerifyFrontendPresentationAssets()),
         new(nameof(VerifyFileSelectPresentationAssets), () => VerifyFileSelectPresentationAssets(RetailBus(), InstalledFixtures.Maps)),
     ];
-
 }

@@ -12,7 +12,7 @@ public static partial class GrappleFlarePlacementExtractor
     /// <returns>A new UTF-8 JSON buffer with twenty movement-mode/direction keys and signed pixel X/Y offsets from Samus's drawing origin.</returns>
     /// <remarks>Uses the shared charge-flare placement schema, but reads Grapple's tables rather than beam-charge origins; physical hand/beam origins are not exported.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static ChargeFlarePlacementDocument Document(ISnesAddressSpace bus)
     {
         var offsets = new Dictionary<string, ChargeFlareOffset>();
         foreach (ChargeFlarePlacement placement in ChargeFlarePlacements.Placements(ChargeFlareSource.Grapple))
@@ -26,6 +26,6 @@ public static partial class GrappleFlarePlacementExtractor
                 Y = unchecked((short)RomDataReader.ReadWordFixedBank(bus, y + row * 2)),
             });
         }
-        return ChargeFlarePlacementFile.Write(new() { Version = ChargeFlarePlacementFile.Version, Offsets = offsets });
+        return new() { Version = ChargeFlarePlacementFile.Version, Offsets = offsets };
     }
 }

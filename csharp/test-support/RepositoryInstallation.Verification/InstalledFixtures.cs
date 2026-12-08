@@ -83,63 +83,61 @@ internal static class InstalledFixtures
     /// are read from the cartridge-derived extraction (#1636).
     /// </summary>
     private static readonly Lazy<RoomCharacterAtlases> roomCharacters = Shared<RoomCharacterAtlases>("room characters", () =>
-        RoomCharacterArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomCharacterDirectoryName)));
+        CartridgeImportContent.Decoded.RoomCharacters);
 
     /// <summary>
     /// Lazy stock block compositions, which extraction composes the block sheets from (#1431). They are import data no
     /// installation holds (#1638), so they are read from the cartridge-derived extraction.
     /// </summary>
     private static readonly Lazy<RoomMetatileCatalog> blockCompositions = Shared<RoomMetatileCatalog>("block compositions", () =>
-        RoomMetatileArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomMetatileDirectoryName)));
+        CartridgeImportContent.Decoded.RoomBlocks);
 
     /// <summary>
     /// Lazy stock library background tilemaps, which extraction composes the room backgrounds' pictures from (#1466). They
     /// are import data no installation holds (#1638), so they are read from the cartridge-derived extraction.
     /// </summary>
     private static readonly Lazy<RoomBackgroundTilemaps> backgroundTilemaps = Shared<RoomBackgroundTilemaps>("background tilemaps", () =>
-        RoomBackgroundTilemapArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomBackgroundTilemapDirectoryName)));
+        CartridgeImportContent.Decoded.RoomBackgrounds);
 
     /// <summary>
     /// Lazy stock scrolling-sky pages, which extraction composes the sky's pictures from (#1466). They are import data no
     /// installation holds (#1638), so they are read from the cartridge-derived extraction.
     /// </summary>
     private static readonly Lazy<RoomSkyTilemaps> skyTilemaps = Shared<RoomSkyTilemaps>("sky tilemaps", () =>
-        RoomSkyTilemapArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomBackgroundTilemapDirectoryName)));
+        CartridgeImportContent.Decoded.RoomSkies);
 
     /// <summary>
-    /// Lazy map and shared presentation resources, as the import reads them (#1544, #1636): the game's presentation with the
-    /// characters and colours the fixture sheets are composed from, from the cartridge-derived extraction, whose
-    /// characters no installation holds. Its identity is the game's read's.
+    /// Lazy map and shared presentation resources, as the import decodes them from the cartridge (#1544, #1636): the
+    /// screens' content with the characters and colours the fixture sheets are composed from.
     /// </summary>
     private static readonly Lazy<ImportAreaMapPresentation> maps = Shared<ImportAreaMapPresentation>("maps", () =>
-        SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationFiles.LoadForImport(CartridgeImportContent.Component(GameInstallationLayout.MapDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.MapDirectoryName)));
+        CartridgeImportContent.Decoded.Maps);
+
+    /// <summary>Lazy map and shared presentation resources, as the game reads them from the repository installation.</summary>
+    private static readonly Lazy<InstalledScreenContent> installedMaps = Shared<InstalledScreenContent>("installed maps", () =>
+        RepositoryInstallation.Installation.LoadMaps());
 
     /// <summary>Lazy enemy, boss and area artwork as the import reads it, characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportEnemyArtwork> enemyArtwork = Shared<ImportEnemyArtwork>("enemy artwork", () =>
-        EnemyTileArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.EnemyTileDirectoryName)));
+        CartridgeImportContent.Decoded.EnemyArtwork);
 
     /// <summary>Lazy installed projectile documents and bindings, as the game reads them.</summary>
     private static readonly Lazy<InstalledProjectilePresentation> projectiles = Shared<InstalledProjectilePresentation>("projectiles", () => RepositoryInstallation.Installation.LoadProjectiles());
 
     /// <summary>Lazy projectile artwork as the import reads it, beam, trail and grapple characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportProjectileArtwork> importProjectiles = Shared<ImportProjectileArtwork>("projectile characters", () =>
-        ProjectilePresentationFiles.LoadForImport(CartridgeImportContent.Component(GameInstallationLayout.ProjectileDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.ProjectileDirectoryName)));
+        CartridgeImportContent.Decoded.Projectiles);
 
     /// <summary>
     /// Lazy Samus body and arm-cannon artwork as the import reads them, from the cartridge-derived extraction: their
     /// compositions, atmosphere and cover appearances are import data (#1638).
     /// </summary>
     private static readonly Lazy<SamusBodySources> samusBody = Shared<SamusBodySources>("Samus body", () =>
-        SamusBodyArtworkFiles.LoadForImport(CartridgeImportContent.Component(GameInstallationLayout.SamusBodyDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.SamusBodyDirectoryName)));
+        CartridgeImportContent.Decoded.SamusBody.Characters.Body);
 
     /// <summary>Lazy intro and Ceres-flight cinematic artwork as the import reads it, characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportIntroCinematicArtwork> introArtwork = Shared<ImportIntroCinematicArtwork>("intro artwork", () =>
-        SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(
-            CartridgeImportContent.Component(GameInstallationLayout.IntroCinematicDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.IntroCinematicDirectoryName)));
+        CartridgeImportContent.Decoded.Intro);
 
     /// <summary>
     /// The ending Mode 7 floors as the import reads them, from the cartridge-derived extraction (#1636), loaded once for the
@@ -147,8 +145,7 @@ internal static class InstalledFixtures
     /// </summary>
     private static readonly Lazy<SuperMetroid.AssetExtraction.Frontend.Ending.EndingFloorCharacters> endingFloors =
         Shared<SuperMetroid.AssetExtraction.Frontend.Ending.EndingFloorCharacters>("ending floors", () =>
-            SuperMetroid.AssetExtraction.Frontend.Ending.EndingMode7ArtworkFiles.LoadForImport(
-                CartridgeImportContent.ImportData(GameInstallationLayout.EndingMode7DirectoryName)));
+            CartridgeImportContent.Decoded.EndingFloors);
 
     /// <summary>The ending Mode 7 floors the cartridge's floor loads are compared with.</summary>
     internal static SuperMetroid.AssetExtraction.Frontend.Ending.EndingFloorCharacters EndingFloors => endingFloors.Value;
@@ -156,8 +153,7 @@ internal static class InstalledFixtures
     /// <summary>The ending object artwork as the import reads it, characters included, loaded once for every ending fixture (#1532, #1636).</summary>
     private static readonly Lazy<SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.ImportEndingObjectArtwork> endingObjects =
         Shared<SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.ImportEndingObjectArtwork>("ending objects", () =>
-            SuperMetroid.AssetExtraction.Frontend.Ending.EndingObjectArtworkFiles.LoadForImport(
-                CartridgeImportContent.ImportData(GameInstallationLayout.EndingObjectDirectoryName)));
+            CartridgeImportContent.Decoded.EndingObjects);
 
     /// <summary>The ending object artwork as the import reads it, characters included.</summary>
     internal static SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.ImportEndingObjectArtwork EndingObjects => endingObjects.Value;
@@ -255,7 +251,7 @@ internal static class InstalledFixtures
         Shared<SuperMetroid.Core.Audio.ClipAudioLibrary>("audio clips", () => RepositoryInstallation.Installation.LoadAudioClips().Clips);
 
     /// <summary>The installation's stock map and presentation catalog the game binds, loaded once per process.</summary>
-    internal static InstalledScreenContent Maps => maps.Value.Game;
+    internal static InstalledScreenContent Maps => installedMaps.Value;
 
     /// <summary>
     /// The installation's stock map presentation as the import reads it, loaded once per process: <see cref="Maps"/> beside the
@@ -264,7 +260,7 @@ internal static class InstalledFixtures
     internal static ImportAreaMapPresentation ImportMaps => maps.Value;
 
     /// <summary>Fixture presentations a check built as the import reads them, by the game catalog each holds (#1616).</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstalledScreenContent, ImportAreaMapPresentation> fixtureImports = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ScreenContent, ImportAreaMapPresentation> fixtureImports = new();
 
     /// <summary>
     /// Records a fixture presentation a check built as the import reads it, so checks that hold only the game catalog it
@@ -289,8 +285,8 @@ internal static class InstalledFixtures
     /// <param name="game">The catalog a runtime or screen binds.</param>
     /// <exception cref="InvalidOperationException">The catalog is neither the installation's nor a recorded fixture's.</exception>
     internal static ImportAreaMapPresentation ImportOf(SuperMetroid.Core.Gameplay.IGameplayPresentationContent game) =>
-        ReferenceEquals(SuperMetroid.Core.Ensure.NotNull(game), Maps) || IsRepositoryCatalog(game) ? ImportMaps
-        : game is InstalledScreenContent catalog && fixtureImports.TryGetValue(catalog, out ImportAreaMapPresentation? recorded) ? recorded
+        ReferenceEquals(SuperMetroid.Core.Ensure.NotNull(game), Maps) || ReferenceEquals(game, ImportMaps.Game) || IsRepositoryCatalog(game) ? ImportMaps
+        : game is ScreenContent catalog && fixtureImports.TryGetValue(catalog, out ImportAreaMapPresentation? recorded) ? recorded
         : throw new InvalidOperationException("The map presentation is neither the repository installation's nor a recorded fixture's; record the import's read of it.");
 
     /// <summary>Whether <paramref name="game"/> is the map catalog the repository installation's own artwork binds.</summary>
@@ -400,8 +396,7 @@ internal static class InstalledFixtures
     /// <summary>Backing loader for <see cref="StandardObjects"/>.</summary>
     private static readonly Lazy<SuperMetroid.AssetExtraction.Rooms.Artwork.RoomCharacterAtlas> standardObjects =
         Shared<SuperMetroid.AssetExtraction.Rooms.Artwork.RoomCharacterAtlas>("standard objects", () =>
-            SuperMetroid.AssetExtraction.StandardObjectArtworkFiles.LoadForImport(
-                CartridgeImportContent.ImportData(GameInstallationLayout.StandardObjectDirectoryName)));
+            CartridgeImportContent.Decoded.StandardObjects);
 
     /// <summary>
     /// Binds the sprite sheets a runtime's projectiles draw from; their beam colours are shades pre-coloured on the sheets

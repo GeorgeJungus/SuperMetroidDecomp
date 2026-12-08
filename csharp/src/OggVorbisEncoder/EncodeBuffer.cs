@@ -93,4 +93,17 @@ public class EncodeBuffer
         Array.Resize(ref _buffer, Bytes);
         return _buffer;
     }
+
+    /// <summary>
+    ///     The bytes written, copied out, leaving the buffer empty and cleared to be written again as a new one is: one
+    ///     buffer writes every packet of a stream.
+    /// </summary>
+    public byte[] TakeBytes()
+    {
+        var bytes = _buffer.AsSpan(0, Bytes).ToArray();
+        Array.Clear(_buffer);
+        _endByte = 0;
+        _endBit = 0;
+        return bytes;
+    }
 }

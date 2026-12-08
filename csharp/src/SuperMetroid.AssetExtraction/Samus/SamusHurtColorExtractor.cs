@@ -17,16 +17,19 @@ public static partial class SamusHurtColorExtractor
     /// <remarks>Bit 15 is omitted from channel output. Hurt-counter selection, invulnerability, and cinematic flash cadence remain compiled rather than becoming editable fields.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static SamusHurtColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return SamusHurtColorFile.Write(new SamusHurtColorDocument
+        return new SamusHurtColorDocument
         {
             Version = SamusHurtColorFile.Version,
             Hurt = ReadColors(bus, SamusSourceDefinitions.HurtFlashColors.Value),
             Intro = ReadColors(bus, SamusSourceDefinitions.IntroHurtFlashColors.Value),
-        });
+        };
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledSamusHurtColors Decode(ISnesAddressSpace bus) => SamusHurtColorFile.Compile(Document(bus));
 
     /// <summary>Decodes one complete sixteen-color native OBJ row into five-bit channel values.</summary>
     private static PaletteRgb5[] ReadColors(ISnesAddressSpace bus, int address)

@@ -40,14 +40,12 @@ public sealed partial class PauseReserveTankSourcePresentation
             : throw new InvalidOperationException($"Undefined PauseReserveTankVisual {visual}.");
 
     /// <summary>Loads and validates the reserve-strip palette, six anchors, and ten named sprite frames.</summary>
-    /// <param name="json">The caller-owned stream containing the editable presentation document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The validated reserve-tank presentation.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, palette, anchors, or frames are invalid.</exception>
-    public static PauseReserveTankSourcePresentation Load(Stream json)
+    internal static PauseReserveTankSourcePresentation Compile(PauseReserveTankDocument document)
     {
-        PauseReserveTankDocument document;
-        try { document = JsonAssetDocument.Read<PauseReserveTankDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid reserve tank JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != PauseReserveTankFormat.Version || (uint)document.Palette > 7 ||
             document.Frames is null || document.Frames.Count != PauseReserveTankParts.Frames().Count())
             throw new InvalidDataException("Reserve tanks require version 1, palette 0..7, six anchors and ten named frames.");
@@ -60,14 +58,5 @@ public sealed partial class PauseReserveTankSourcePresentation
             frames.Add(frame.Id, MenuSpriteCompiler.Compile(parts, frame.Name));
         }
         return new(anchors, frames, document.Palette);
-    }
-
-    /// <summary>Writes an editable reserve-tank presentation document as JSON.</summary>
-    /// <param name="output">The caller-owned destination stream.</param>
-    /// <param name="document">The presentation document to serialize.</param>
-    public static void Write(Stream output, PauseReserveTankDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseReserveTankDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 }

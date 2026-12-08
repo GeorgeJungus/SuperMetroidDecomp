@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text.Json;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -42,17 +41,6 @@ internal static partial class AudioClipExporter
         public int Command { get; init; } = Ensure.BetweenInclusive(0, byte.MaxValue, Command);
     }
 
-    /// <summary>
-    /// Renders every track and every effect of the catalog in <paramref name="importDataDirectory"/> into
-    /// <paramref name="audioDirectory"/>.
-    /// </summary>
-    /// <exception cref="InvalidDataException">A track has no period, or an effect does not render as its program structure requires.</exception>
-    internal static void Export(string importDataDirectory, string audioDirectory)
-    {
-        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(importDataDirectory);
-        Export(catalog, audioDirectory, AllTracks(catalog), AllSoundEffects(catalog));
-    }
-
     /// <summary>Every nonzero track-table entry of every music bank.</summary>
     internal static IReadOnlyList<MusicKey> AllTracks(ExtractedAudioAssetCatalog catalog)
     {
@@ -82,36 +70,25 @@ internal static partial class AudioClipExporter
             select new SoundEffectKey(sounds, effect.Command)];
 
     /// <summary>
-    /// Renders the given tracks and effects into <paramref name="audioDirectory"/> at the native rate and writes the
-    /// manifest, for the classic game: its music loops where the cartridge's whole state comes round again.
-    /// </summary>
-    internal static void Export(
-        ExtractedAudioAssetCatalog catalog,
-        string audioDirectory,
-        IReadOnlyList<MusicKey> tracks,
-        IReadOnlyList<SoundEffectKey> effects)
-    {
-        AudioClipManifest manifest = Render(catalog, audioDirectory, tracks, effects, ClipRate.Native, MusicLoopPoint.RepeatedState);
-        File.WriteAllText(
-            Path.Combine(Path.GetFullPath(audioDirectory), InstalledAudioClips.ManifestFileName),
-            JsonSerializer.Serialize(manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Audio.AudioClipManifest>(InstalledAudioClips.ManifestOptions)));
-    }
-
-    /// <summary>
-    /// Renders the given tracks and effects into <paramref name="audioDirectory"/> at <paramref name="rate"/>, every frame
-    /// count and position at that rate, and returns their index without writing it.
+    /// Renders the given tracks and effects at <paramref name="rate"/>, every frame count and position at that rate, and
+    /// returns their index. Each distinct clip is handed to <paramref name="keep"/> once, with the path the index names it
+    /// at, on the thread that rendered it, before any listing names it. Each listing of a track, and each effect, is told
+    /// to <paramref name="musicRendered"/> or <paramref name="effectRendered"/> as it is rendered, on the thread that
+    /// rendered it.
     /// </summary>
     internal static AudioClipManifest Render(
         ExtractedAudioAssetCatalog catalog,
-        string audioDirectory,
+        Action<string, short[]> keep,
         IReadOnlyList<MusicKey> tracks,
         IReadOnlyList<SoundEffectKey> effects,
         ClipRate rate,
-        MusicLoopPoint loopPoint)
+        MusicLoopPoint loopPoint,
+        Action<MusicClipEntry>? musicRendered = null,
+        Action<InstalledSoundEffectClip>? effectRendered = null)
     {
         Ensure.NotNull(catalog);
+        Ensure.NotNull(keep);
         Ensure.NotNull(rate);
-        string root = Path.GetFullPath(audioDirectory);
         var files = new ConcurrentDictionary<string, Lazy<AudioClipFile>>();
         Dictionary<string, SoundEffectProgramScan> scans = catalog.SoundPrograms.ToDictionary(program => program.Id, SoundEffectProgramScan.Scan);
 
@@ -121,15 +98,38 @@ internal static partial class AudioClipExporter
             .GroupBy(index => MusicTrackNumbers.Decode(tracks[index].DataSet, tracks[index].Track))
             .Select(listings => listings.ToArray())];
 
-        // Songs and sounds in one pool, so no core waits on the longest song before the sounds begin.
+        // Each song's first listing is analysed first, which is quick, so the songs are rendered the longest first: the
+        // longest are begun at once rather than whenever their turn comes, and no core is left rendering one at the end.
+        var firstAnalyses = new MusicTrackAnalysis[songs.Length];
+        InstallationWork.For(0, songs.Length, song =>
+        {
+            MusicKey first = tracks[songs[song][0]];
+            firstAnalyses[song] = MusicTrackAnalysis.Analyze(catalog, first.Bank, first.Track, loopPoint);
+        });
+        int[] longestFirst = [.. Enumerable.Range(0, songs.Length)
+            .OrderByDescending(song => firstAnalyses[song].ClipEndSample - firstAnalyses[song].StartSample)];
+
+        // Songs and sounds in one pool, so no core waits on the longest song before the sounds begin. The never-ending
+        // effects come first: each renders its channels again, one set after another, for every set that plays them
+        // differently, and begun last they would be the last thing rendered. Then the songs, longest first, then the
+        // rest of the effects. A piece of work is a song (its index, from 0) or an effect (its index, from the songs' count).
         var music = new MusicClipEntry[tracks.Count];
         var soundEffects = new InstalledSoundEffectClip[effects.Count];
-        InstallationWork.For(0, songs.Length + effects.Count, index =>
+        ILookup<bool, int> effectsLooping = Enumerable.Range(0, effects.Count).ToLookup(effect => Loops(scans, EffectOf(catalog, effects[effect])));
+        int[] work = [.. effectsLooping[true].Select(effect => songs.Length + effect), .. longestFirst, .. effectsLooping[false].Select(effect => songs.Length + effect)];
+        InstallationWork.For(0, work.Length, index =>
         {
-            if (index < songs.Length)
-                ExportSong(catalog, root, files, tracks, songs[index], music, rate, loopPoint);
+            int piece = work[index];
+            if (piece < songs.Length)
+            {
+                ExportSong(catalog, keep, files, tracks, songs[piece], firstAnalyses[piece], music, rate, loopPoint, musicRendered);
+            }
             else
-                soundEffects[index - songs.Length] = ExportSoundEffect(catalog, root, files, scans, effects[index - songs.Length], rate);
+            {
+                InstalledSoundEffectClip effect = ExportSoundEffect(catalog, keep, files, scans, effects[piece - songs.Length], rate);
+                soundEffects[piece - songs.Length] = effect;
+                effectRendered?.Invoke(effect);
+            }
         });
 
         return new AudioClipManifest(
@@ -150,13 +150,15 @@ internal static partial class AudioClipExporter
     /// </summary>
     private static void ExportSong(
         ExtractedAudioAssetCatalog catalog,
-        string root,
+        Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         IReadOnlyList<MusicKey> tracks,
         int[] listings,
+        MusicTrackAnalysis firstAnalysis,
         MusicClipEntry[] music,
         ClipRate rate,
-        MusicLoopPoint loopPoint)
+        MusicLoopPoint loopPoint,
+        Action<MusicClipEntry>? musicRendered)
     {
         var rendered = new List<(RenderFootprint Footprint, int Number, MusicClipEntry Entry)>();
         foreach (int listing in listings)
@@ -179,24 +181,30 @@ internal static partial class AudioClipExporter
             if (same is null)
             {
                 var footprint = new RenderFootprint();
-                same = ExportTrack(catalog, root, files, key, rate, loopPoint, footprint);
+                MusicTrackAnalysis track = listing == listings[0]
+                    ? firstAnalysis
+                    : MusicTrackAnalysis.Analyze(catalog, key.Bank, key.Track, loopPoint);
+                same = ExportTrack(catalog, keep, files, key, track, rate, footprint);
                 rendered.Add((footprint, key.Track, same));
             }
             music[listing] = same;
+            musicRendered?.Invoke(same);
         }
     }
 
-    /// <summary>Analyzes and renders one track and records its loop and tempo timeline, keeping what the render read in <paramref name="footprint"/>.</summary>
+    /// <summary>
+    /// Renders one track, analysed as <paramref name="track"/>, and records its loop and tempo timeline, keeping what the
+    /// render read in <paramref name="footprint"/>.
+    /// </summary>
     private static MusicClipEntry ExportTrack(
         ExtractedAudioAssetCatalog catalog,
-        string root,
+        Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         MusicKey key,
+        MusicTrackAnalysis track,
         ClipRate rate,
-        MusicLoopPoint loopPoint,
         RenderFootprint footprint)
     {
-        MusicTrackAnalysis track = MusicTrackAnalysis.Analyze(catalog, key.Bank, key.Track, loopPoint);
         short[] pcm = MusicTrackRendering.RenderClip(catalog, track, rate, footprint);
         long start = track.StartSample;
         long clipSamples = track.ClipEndSample - start;
@@ -211,7 +219,7 @@ internal static partial class AudioClipExporter
             dataSet,
             // The data set and its track number decode into the song (#1748).
             MusicTrackNumbers.Decode(dataSet, key.Track),
-            Write(root, MusicDirectory, files, pcm, rate),
+            Write(keep, MusicDirectory, files, pcm),
             track.Period is MusicTrackPeriod.Loop loop ? rate.Frame(loop.FirstArrival) - rate.Frame(start) : null,
             segments);
     }
@@ -253,15 +261,13 @@ internal static partial class AudioClipExporter
     /// <exception cref="InvalidDataException">The effect plays an instrument its render context cannot play.</exception>
     private static InstalledSoundEffectClip ExportSoundEffect(
         ExtractedAudioAssetCatalog catalog,
-        string root,
+        Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         Dictionary<string, SoundEffectProgramScan> scans,
         SoundEffectKey key,
         ClipRate rate)
     {
-        AudioSoundEffectMetadata effect = catalog.SoundLibraries
-            .Single(library => library.Library == SoundLibraryNumbers.Number(key.Library))
-            .Effects.Single(candidate => candidate.Command == key.Command);
+        AudioSoundEffectMetadata effect = EffectOf(catalog, key);
         SoundEffectId sound = SoundEffectCommands.Decode(key.Library, key.Command);
         AudioBank? context = RenderContext(sound);
         string[] unplayable = UnplayableInstruments(catalog, scans, effect, context);
@@ -272,25 +278,34 @@ internal static partial class AudioClipExporter
         }
 
         SoundEffectClipPolicy policy = Policy(key.Library, key.Command, effect.Policy);
-        bool loops = effect.ChannelPrograms.Any(program => scans[program].RepeatsForever);
-        if (loops)
+        if (Loops(scans, effect))
         {
             IReadOnlyList<ChannelLoop> channels =
                 SoundEffectRendering.FindChannelLoops(catalog, context, key.Library, key.Command, effect.ChannelPrograms.Count);
-            LayerRender[] layers = [.. channels.Select(loop => RenderLayer(catalog, root, files, key, context, loop, rate))];
+            LayerRender[] layers = [.. channels.Select(loop => RenderLayer(catalog, keep, files, key, context, loop, rate))];
             var looping = new InstalledLoopingSoundEffect([.. layers.Select(layer => layer.Layer)]);
             return new InstalledSoundEffectClip(sound, policy, looping)
             {
-                ByDataSet = DataSetShapes(catalog, scans, effect, context, looping, LayersInSet(catalog, root, files, effect, key, layers, rate)),
+                ByDataSet = DataSetShapes(catalog, scans, effect, context, looping, LayersInSet(catalog, keep, files, effect, key, layers, rate)),
             };
         }
 
-        OneShotRender shot = RenderOneShot(catalog, root, files, key, context, rate);
+        OneShotRender shot = RenderOneShot(catalog, keep, files, key, context, rate);
         return new InstalledSoundEffectClip(sound, policy, shot.Shape)
         {
-            ByDataSet = DataSetShapes(catalog, scans, effect, context, shot.Shape, OneShotInSet(catalog, root, files, key, shot, rate)),
+            ByDataSet = DataSetShapes(catalog, scans, effect, context, shot.Shape, OneShotInSet(catalog, keep, files, key, shot, rate)),
         };
     }
+
+    /// <summary>The effect <paramref name="key"/> names, in its library.</summary>
+    private static AudioSoundEffectMetadata EffectOf(ExtractedAudioAssetCatalog catalog, SoundEffectKey key) =>
+        catalog.SoundLibraries
+            .Single(library => library.Library == SoundLibraryNumbers.Number(key.Library))
+            .Effects.Single(candidate => candidate.Command == key.Command);
+
+    /// <summary>Whether <paramref name="effect"/> never ends: one of its channels' programs repeats forever.</summary>
+    private static bool Loops(Dictionary<string, SoundEffectProgramScan> scans, AudioSoundEffectMetadata effect) =>
+        effect.ChannelPrograms.Any(program => scans[program].RepeatsForever);
 
     /// <summary>A render of one channel of a never-ending effect: its voice, what it read of the state its loads left, and the layer.</summary>
     private sealed partial record LayerRender(int Voice, RenderFootprint Footprint, InstalledLoopingSoundEffectLayer Layer);
@@ -301,7 +316,7 @@ internal static partial class AudioClipExporter
     /// <summary>Renders one channel of a never-ending effect, <paramref name="loop"/>, with <paramref name="context"/>'s bank loaded after the shared sounds, or with them alone.</summary>
     private static LayerRender RenderLayer(
         ExtractedAudioAssetCatalog catalog,
-        string root,
+        Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         SoundEffectKey key,
         AudioBank? context,
@@ -311,13 +326,13 @@ internal static partial class AudioClipExporter
         var footprint = new RenderFootprint();
         SoundEffectRendering.LoopingLayer layer = SoundEffectRendering.RenderLayer(catalog, context, key.Library, key.Command, loop, rate, footprint);
         return new LayerRender(loop.Voice, footprint,
-            new InstalledLoopingSoundEffectLayer(Write(root, SoundEffectDirectory, files, layer.Clip, rate), layer.LoopStart));
+            new InstalledLoopingSoundEffectLayer(Write(keep, SoundEffectDirectory, files, layer.Clip), layer.LoopStart));
     }
 
     /// <summary>Renders a one-shot effect with <paramref name="context"/>'s bank loaded after the shared sounds, or with them alone.</summary>
     private static OneShotRender RenderOneShot(
         ExtractedAudioAssetCatalog catalog,
-        string root,
+        Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         SoundEffectKey key,
         AudioBank? context,
@@ -327,7 +342,7 @@ internal static partial class AudioClipExporter
         SoundEffectRendering.OneShot shot = SoundEffectRendering.RenderOneShot(catalog, context, key.Library, key.Command, rate, footprint);
         // A silent effect still occupies its library until its logical end, so it keeps an entry without layers.
         return new OneShotRender(footprint, new InstalledOneShotSoundEffect(shot.ActiveFrames,
-            shot.Clip.Length == 0 ? null : Write(root, SoundEffectDirectory, files, shot.Clip, rate)));
+            shot.Clip.Length == 0 ? null : Write(keep, SoundEffectDirectory, files, shot.Clip)));
     }
 
     /// <summary>
@@ -338,7 +353,7 @@ internal static partial class AudioClipExporter
     /// </summary>
     private static Func<AudioBank, ManagedSpcPlayer, InstalledSoundEffectShape> LayersInSet(
         ExtractedAudioAssetCatalog catalog,
-        string root,
+        Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         AudioSoundEffectMetadata effect,
         SoundEffectKey key,
@@ -359,7 +374,7 @@ internal static partial class AudioClipExporter
                     ChannelLoop[] loop = [.. channels.Where(each => each.Voice == channel.Voice)];
                     if (loop.Length != 1)
                         throw new InvalidDataException($"{key.Library} ${key.Command:X2} loops no channel on voices {channel.Voice} with {bank} loaded, as it does in its own set.");
-                    same = RenderLayer(catalog, root, files, key, bank, loop[0], rate);
+                    same = RenderLayer(catalog, keep, files, key, bank, loop[0], rate);
                     renders.Add(same);
                 }
 
@@ -379,7 +394,7 @@ internal static partial class AudioClipExporter
     /// </summary>
     private static Func<AudioBank, ManagedSpcPlayer, InstalledSoundEffectShape> OneShotInSet(
         ExtractedAudioAssetCatalog catalog,
-        string root,
+        Action<string, short[]> keep,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         SoundEffectKey key,
         OneShotRender home,
@@ -391,7 +406,7 @@ internal static partial class AudioClipExporter
             OneShotRender? same = renders.FirstOrDefault(render => render.Footprint.Holds(loaded));
             if (same is null)
             {
-                same = RenderOneShot(catalog, root, files, key, bank, rate);
+                same = RenderOneShot(catalog, keep, files, key, bank, rate);
                 renders.Add(same);
             }
 
@@ -516,18 +531,16 @@ internal static partial class AudioClipExporter
     }
 
     /// <summary>
-    /// Writes <paramref name="pcm"/> once, named by its samples' SHA-256 so identical PCM shares one file, and returns its
+    /// Keeps <paramref name="pcm"/> once, named by its samples' SHA-256 so identical PCM shares one clip, and returns its
     /// index record.
     /// </summary>
-    private static AudioClipFile Write(string root, string directory, ConcurrentDictionary<string, Lazy<AudioClipFile>> files, short[] pcm, ClipRate rate)
+    private static AudioClipFile Write(Action<string, short[]> keep, string directory, ConcurrentDictionary<string, Lazy<AudioClipFile>> files, short[] pcm)
     {
         string pcmHash = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pcm.AsSpan())));
         string relative = $"{directory}/{pcmHash}.wav";
         return files.GetOrAdd(relative, _ => new Lazy<AudioClipFile>(() =>
         {
-            string path = Path.Combine(root, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? throw new InvalidOperationException($"Clip path '{path}' has no directory."));
-            PcmWaveFile.WriteStereoPcm16(path, rate.SampleRate, pcm);
+            keep(relative, pcm);
             return new AudioClipFile(relative, pcm.Length / 2);
         })).Value;
     }

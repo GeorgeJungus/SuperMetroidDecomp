@@ -1,6 +1,6 @@
 using SuperMetroid.Core;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Buffers.Binary;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
@@ -20,64 +20,19 @@ public sealed partial class RoomMetatileAtlas
     /// <summary>The blocks' tiles: four per block, ordered top-left, top-right, bottom-left, bottom-right.</summary>
     public ReadOnlyMemory<BackgroundTile> BlockTiles => blockTiles;
 
-    /// <summary>Validates editable metatile JSON and places each block's four tiles with their colour variants, mirroring and priority.</summary>
-    /// <param name="json">Map document stream using the strict, camel-case version-1 schema.</param>
-    /// <param name="expectedByteCount">Required decompressed table length in bytes, comprising 1..1024 complete eight-byte blocks.</param>
-    /// <returns>The compiled block table, preserving the document's block and quadrant order.</returns>
-    /// <exception cref="ArgumentNullException">The JSON stream is null.</exception>
-    /// <exception cref="InvalidDataException">The table length, JSON schema, block count, quadrant, tile coordinate, or palette index is invalid.</exception>
-    public static RoomMetatileAtlas Load(Stream json, int expectedByteCount)
+    /// <summary>Places each block's four tiles of the cartridge's block table with their colour variants, mirroring and priority.</summary>
+    /// <param name="native">The decompressed table: 1..1024 complete eight-byte blocks of four little-endian tile words.</param>
+    /// <exception cref="InvalidDataException">The table length is invalid.</exception>
+    internal static RoomMetatileAtlas Decode(ReadOnlySpan<byte> native)
     {
-        Ensure.NotNull(json);
-        int expectedCount = RoomMetatileFormat.ValidateBlockCount(expectedByteCount);
-        RoomMetatileDocument document = JsonAssetDocument.Read<RoomMetatileDocument>(
-            json, JsonOptions, "room metatile");
-        if (document.Version != RoomMetatileFormat.Version || document.Blocks is null ||
-            document.Blocks.Length != expectedCount)
-            throw new InvalidDataException(
-                $"Room metatiles require version {RoomMetatileFormat.Version} and " +
-                $"{expectedCount} ordered 16x16 blocks.");
-
-        var tiles = new BackgroundTile[expectedCount * RoomMetatileFormat.TilesPerBlock];
-        for (int block = 0; block < document.Blocks.Length; block++)
+        int count = RoomMetatileFormat.ValidateBlockCount(native.Length);
+        var tiles = new BackgroundTile[count * RoomMetatileFormat.TilesPerBlock];
+        for (int index = 0; index < tiles.Length; index++)
         {
-            RoomMetatileDefinition definition = document.Blocks[block];
-            WriteCell(definition.TopLeft, block, "topLeft", 0);
-            WriteCell(definition.TopRight, block, "topRight", 1);
-            WriteCell(definition.BottomLeft, block, "bottomLeft", 2);
-            WriteCell(definition.BottomRight, block, "bottomRight", 3);
+            var word = new SnesBgTilemapWord(BinaryPrimitives.ReadUInt16LittleEndian(native[(index * sizeof(ushort))..]));
+            tiles[index] = new BackgroundTile(word.CharacterIndex, word.PaletteIndex, word.FlipHorizontally, word.FlipVertically,
+                word.HasPriority);
         }
         return new RoomMetatileAtlas(tiles);
-
-        void WriteCell(RoomMetatileCell? cell, int block, string quadrant, int index)
-        {
-            if (cell is null || (uint)cell.TileColumn >= RoomMetatileFormat.TileColumns ||
-                (uint)cell.TileRow >= RoomMetatileFormat.TileRows ||
-                (uint)cell.Palette >= RoomMetatileFormat.PaletteCount)
-                throw new InvalidDataException(
-                    $"Room metatile {block} {quadrant} has an invalid tile or palette index.");
-            tiles[block * RoomMetatileFormat.TilesPerBlock + index] = new BackgroundTile(
-                cell.TileRow * RoomMetatileFormat.TileColumns + cell.TileColumn,
-                cell.Palette, cell.FlipX, cell.FlipY, cell.Priority);
-        }
     }
-
-    /// <summary>Serializes a metatile document to the destination.</summary>
-    /// <param name="json">Destination stream for the indented camel-case document.</param>
-    /// <param name="document">Ordered visual block definitions to encode.</param>
-    /// <exception cref="ArgumentNullException">The destination stream is null.</exception>
-    public static void Write(Stream json, RoomMetatileDocument document)
-    {
-        Ensure.NotNull(json);
-        json.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomMetatileDocument>(JsonOptions)));
-    }
-
-    /// <summary>Strict camel-case JSON settings for editable metatile documents.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

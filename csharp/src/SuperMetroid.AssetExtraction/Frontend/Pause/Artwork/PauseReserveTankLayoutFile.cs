@@ -1,4 +1,4 @@
-using System.Text.Json;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.Core.Spatial;
 
@@ -13,21 +13,17 @@ public static partial class PauseReserveTankLayoutFile
     /// <summary>Supported layout revision.</summary>
     public const int Version = 1;
 
-    /// <summary>The layout of the extracted artwork document <paramref name="artwork"/>, as the installation holds it.</summary>
+    /// <summary>The installed layout: the part of the import's artwork document the game binds.</summary>
     /// <exception cref="InvalidDataException">The artwork document does not decode.</exception>
-    internal static byte[] Extract(byte[] artwork)
+    internal static PauseReserveTankLayoutDocument Document(PauseReserveTankDocument document)
     {
-        PauseReserveTankDocument document = JsonAssetDocument.Read<PauseReserveTankDocument>(artwork, ArtworkJson.Options);
-        return JsonSerializer.SerializeToUtf8Bytes(new PauseReserveTankLayoutDocument { Version = Version, Anchors = document.Anchors }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseReserveTankLayoutDocument>(ArtworkJson.Options));
+        return new PauseReserveTankLayoutDocument { Version = Version, Anchors = document.Anchors };
     }
 
-    /// <summary>Reads and validates the installed layout: the anchors the game binds.</summary>
-    /// <exception cref="InvalidDataException">The JSON, version or anchors are invalid.</exception>
-    public static PauseReserveTankPresentation Read(Stream json)
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static PauseReserveTankPresentation Compile(PauseReserveTankLayoutDocument document)
     {
-        PauseReserveTankLayoutDocument document;
-        try { document = JsonAssetDocument.Read<PauseReserveTankLayoutDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid reserve tank layout JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != Version)
             throw new InvalidDataException($"Reserve tank layout requires version {Version}.");
         return new PauseReserveTankPresentation(Anchors(document.Anchors));

@@ -6,6 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../SuperMetroid.Tooling/SuperMetroid.Tooling.csproj" />
     <ProjectReference Include="../SuperMetroid.AssetExtraction/SuperMetroid.AssetExtraction.csproj" />
+    <ProjectReference Include="../SuperMetroid.AssetExtraction.Classic/SuperMetroid.AssetExtraction.Classic.csproj" />
     <ProjectReference Include="../SuperMetroid.Diagnostics/SuperMetroid.Diagnostics.csproj" />
   </ItemGroup>
   <Import Project="../../test-support/WindowsConsole.projitems" />

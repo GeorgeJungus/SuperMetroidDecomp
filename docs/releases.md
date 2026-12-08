@@ -46,8 +46,7 @@ Keep the keystore backed up privately. The workflow decodes it into a temporary 
 passes passwords using MSBuild's `env:` mechanism, and deletes its temporary copy in
 `finally`. No secret belongs in a workflow file, Git commit, release asset, or log.
 
-The existing Android testing package ID/signature are retained for update compatibility.
-It remains a debuggable sideloading build; this workflow does not submit to an app store.
+This workflow does not submit the APK to an app store.
 Android version codes use the workflow run number plus one (reruns retain the same code).
 Keep using this workflow for monotonically increasing codes; recreating it with a reset
 run counter would require choosing a higher code before shipping another update.

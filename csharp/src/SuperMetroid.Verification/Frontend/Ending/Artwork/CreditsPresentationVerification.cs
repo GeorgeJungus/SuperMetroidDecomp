@@ -19,13 +19,9 @@ internal static class CreditsPresentationVerification
     internal static void VerifyCreditsPresentation(string romPath)
     {
         ISnesAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.Ending.CreditsPresentationExtractor.Extract(bus);
-        byte[] repeated = SuperMetroid.AssetExtraction.Frontend.Ending.CreditsPresentationExtractor.Extract(bus);
-        AssertTrue(extracted.SequenceEqual(repeated),
-            "staff-credit extraction is deterministic");
+        var extracted = SuperMetroid.AssetExtraction.Frontend.Ending.CreditsPresentationExtractor.Document(bus);
 
-        CreditsPresentation presentation = CreditsPresentation.Load(
-            new MemoryStream(extracted, writable: false));
+        CreditsPresentation presentation = CreditsPresentation.Compile(extracted);
         ushort[][] nativeRows =
             SuperMetroid.AssetExtraction.Frontend.Ending.CreditsPresentationExtractor.ReadNativeRows(bus);
         AssertEqual(nativeRows.Length,
@@ -61,37 +57,32 @@ internal static class CreditsPresentationVerification
         AssertEqual(2 * nativeFinish, updates, "credits finish on the native boundary after the final installed row");
         AssertEqual(nativeFinish, runtime.ScrolledPixels, "credits finish having scrolled to the native boundary after the final row");
 
-        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted, document => document["version"] = 2,
+        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted with { Version = 2 },
             "unsupported staff-credit schema rejected"));
-        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted, document =>
-            document.Required("lines").AsArray().RemoveAt(0), "missing staff-credit line rejected"));
-        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted, document =>
-            document.Required("lines").Required(0)["id"] = "wrong", "reordered staff-credit identity rejected"));
-        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted, document =>
-            document.Required("lines").Required(0)["text"] = "BAD?", "unsupported staff-credit glyph rejected"));
-        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted, document =>
-            document.Required("lines").Required(0)["column"] = 31, "overflowing staff-credit line rejected"));
-        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted, document =>
-            document.Required("lines").Required(0)["palette"] = 8, "invalid staff-credit palette rejected"));
-        AssertThrows<InvalidDataException>(() => CreditsPresentation.Load(
-            new MemoryStream("not json"u8.ToArray())), "corrupt staff-credit JSON rejected");
+        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(extracted with { Lines = extracted.Lines[1..] },
+            "missing staff-credit line rejected"));
+        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(FirstLine(extracted, line => line with { Id = "wrong" }),
+            "reordered staff-credit identity rejected"));
+        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(FirstLine(extracted, line => line with { Text = "BAD?" }),
+            "unsupported staff-credit glyph rejected"));
+        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(FirstLine(extracted, line => line with { Column = 31 }),
+            "overflowing staff-credit line rejected"));
+        Suite(nameof(VerifyBadCreditDocument), () => VerifyBadCreditDocument(FirstLine(extracted, line => line with { Palette = 8 }),
+            "invalid staff-credit palette rejected"));
 
         Console.WriteLine(
             $"Credits presentation: {nativeRows.Length} native rows, 67 editable lines, " +
             "runtime cadence and strict validation pass.");
     }
 
-    /// <summary>Mutates a valid credit document and checks that loading rejects the specified invalid case.</summary>
-    private static void VerifyBadCreditDocument(byte[] extracted,
-        Action<JsonObject> mutate, string identity)
-    {
-        JsonObject document = RequiredJson.Parse(extracted).AsObject();
-        mutate(document);
-        byte[] bytes = Encoding.UTF8.GetBytes(
-            document.ToJsonString(ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => CreditsPresentation.Load(
-            new MemoryStream(bytes, writable: false)), identity);
-    }
+    /// <summary>Checks that compiling rejects the specified invalid credit document.</summary>
+    private static void VerifyBadCreditDocument(CreditsPresentationDocument document, string identity) =>
+        AssertThrows<InvalidDataException>(() => CreditsPresentation.Compile(document), identity);
+
+    /// <summary><paramref name="document"/> with its first line edited by <paramref name="edit"/>.</summary>
+    private static CreditsPresentationDocument FirstLine(CreditsPresentationDocument document,
+        Func<CreditsLineDocument, CreditsLineDocument> edit) =>
+        document with { Lines = [edit(document.Lines[0]), .. document.Lines[1..]] };
 
     /// <summary>Dispatches the cartridge-backed credits presentation verification command.</summary>
     [VerificationCommand("--credits-presentation")]

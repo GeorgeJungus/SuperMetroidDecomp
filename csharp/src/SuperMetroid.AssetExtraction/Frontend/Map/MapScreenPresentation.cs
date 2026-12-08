@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -18,11 +19,9 @@ public sealed partial class MapScreenPresentation
     /// <summary>The named page's tiles, row by row.</summary>
     internal ReadOnlySpan<BackgroundTile> Page(MapScreenPageId page) => pages[page];
     /// <summary>Loads and validates the complete set of named map-screen pages from JSON.</summary>
-    public static MapScreenPresentation Load(Stream json)
+    internal static MapScreenPresentation Compile(MapScreenDocument document)
     {
-        MapScreenDocument document;
-        try { document = JsonAssetDocument.Read<MapScreenDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid map-screen JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != MapScreenDefinitions.Version || document.Pages is null || document.Pages.Count != MapScreenDefinitions.PageCount)
             throw new InvalidDataException("Map screens require version 1 and all thirteen named pages.");
         var pages = new Dictionary<MapScreenPageId, BackgroundTile[]>();
@@ -39,11 +38,5 @@ public sealed partial class MapScreenPresentation
             pages.Add(definition.Id, tiles);
         }
         return new(pages);
-    }
-    /// <summary>Writes a map-screen document as camel-case JSON.</summary>
-    public static void Write(Stream output, MapScreenDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapScreenDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 }

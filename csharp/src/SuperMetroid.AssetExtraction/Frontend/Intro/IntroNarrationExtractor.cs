@@ -7,29 +7,26 @@ using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
-/// <summary>Extracts the six safe English narration pages from native bank-$8C scripts.</summary>
+/// <summary>Decodes the opening narration's pages.</summary>
 public static partial class IntroNarrationExtractor
 {
     /// <summary>Decodes all six English opening narration pages from checked bank-$8C character scripts into editable text lines.</summary>
     /// <param name="bus">Cartridge source for the page instruction streams and their single-tile glyph payloads.</param>
-    /// <returns>A new UTF-8 JSON buffer with page-name-keyed line arrays, native tile-row positions, and decoded text in row order.</returns>
     /// <remarks>Verifies begin/end/delete commands, marker records, character delays of <see cref="IntroNarrationDefinitions.CharacterDelayFrames"/>, contiguous columns, and the final-page caret/hold sequence. Those script mechanics remain compiled rather than becoming editable JSON fields.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A script opcode, marker, timing, glyph payload, coordinate sequence, or bounded termination differs from the supported format.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static IntroNarrationDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var pages = new Dictionary<string, IntroNarrationPage>(StringComparer.Ordinal);
         foreach (IntroNarrationScriptPage source in IntroNarrationScriptSources.Pages)
             pages.Add(IntroNarrationPageIdKeys.Installed.Of(source.Id), ExtractPage(bus, source));
 
-        using var output = new MemoryStream();
-        IntroNarrationFile.Write(output, new()
+        return new()
         {
             Version = IntroNarrationFile.Version,
             Pages = pages,
-        });
-        return output.ToArray();
+        };
     }
 
     /// <summary>Walks one bounded bank-$8C page script and groups consecutive single-tile glyphs by row.</summary>

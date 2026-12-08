@@ -20,8 +20,7 @@ internal static class LookupDachoraColorsVerification
         ushort[][] speed = Enumerable.Range(0, 4).Select(frame => Row(EnemySpeciesSourceDefinitions.Dachora.SpeedColors + frame * EnemySpeciesSourceDefinitions.Dachora.ImageBytes)).ToArray();
         ushort[][] shine = Enumerable.Range(0, 4).Select(frame => Row(EnemySpeciesSourceDefinitions.Dachora.ShineColors + frame * EnemySpeciesSourceDefinitions.Dachora.ImageBytes)).ToArray();
 
-        byte[] source = DachoraColorExtractor.Extract(rom);
-        var stock = DachoraColorFile.Read(new MemoryStream(source));
+        var stock = DachoraColorExtractor.Decode(rom);
         Check(stock, normal, speed, shine);
 
         AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(DachoraColourPhase.Speed, 4, 0), "Speed frame bound");

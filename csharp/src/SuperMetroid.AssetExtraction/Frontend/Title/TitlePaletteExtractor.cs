@@ -8,18 +8,17 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.AssetExtraction.Frontend.Title;
 
-/// <summary>Converts the title's complete cartridge CGRAM image to editable RGB5 JSON.</summary>
+/// <summary>Decodes the title screen's colours and its animated colour frames.</summary>
 internal static partial class TitlePaletteExtractor
 {
     /// <summary>Exports the full title CGRAM image, both ambient palette-FX timelines, and copyright skip colors to the versioned presentation catalog.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static TitlePaletteDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var source = new SnesCgram();
         CartridgePaletteImporter.LoadToCgram(source, bus, TitleSourceDefinitions.Palette);
         PaletteRgb5[] colors = new CgramPalettes(source).Image.SelectToArray(PaletteRgb5.From);
-        using var json = new MemoryStream();
-        TitlePaletteFile.Write(json, new TitlePaletteDocument
+        return new TitlePaletteDocument
         {
             Version = TitlePaletteFormat.Version,
             Colors = colors,
@@ -27,7 +26,6 @@ internal static partial class TitlePaletteExtractor
             FlickeringDisplays = PaletteFxColorExtraction.ReadFrames(bus, TitleScreenAmbientPaletteFxColorDefinitions.Displays.ColorFrames),
             SkipCopyrightWhite = PaletteRgb5.From(TitleSkipCopyrightColours.White),
             SkipCopyrightTint = PaletteRgb5.From(TitleSkipCopyrightColours.Tint),
-        });
-        return json.ToArray();
+        };
     }
 }

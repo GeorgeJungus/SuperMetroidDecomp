@@ -10,9 +10,6 @@ internal readonly partial record struct FrameRectangle(Position16<ImagePixels> C
     /// <summary>Whether the rectangle holds no pixel.</summary>
     internal bool IsEmpty => Size.X == 0 || Size.Y == 0;
 
-    /// <summary>Whether the rectangle lies wholly inside an image of <paramref name="image"/>.</summary>
-    internal bool LiesInside(Extent16<ImagePixels> image) => Corner.X + Size.X <= image.X && Corner.Y + Size.Y <= image.Y;
-
     /// <inheritdoc />
     public override string ToString() => $"({Corner.X}, {Corner.Y}) {Size.X}x{Size.Y}";
 }

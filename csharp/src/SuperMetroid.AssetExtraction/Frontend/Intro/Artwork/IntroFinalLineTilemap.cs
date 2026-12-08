@@ -17,14 +17,12 @@ public sealed partial class IntroFinalLineTilemap
     public ReadOnlyMemory<BackgroundTile> Tiles => tiles;
 
     /// <summary>Validates and compiles 128 ordered character references into the four-row BG3 subtitle map corresponding to $8B:A72B-A82A, kept as installed.</summary>
-    /// <param name="json">Caller-owned stream containing the supported editable tile-reference document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The final-line map, including editable margins, palette, priority, and flip attributes.</returns>
     /// <exception cref="InvalidDataException">The document schema, cell count, or character/palette selectors are invalid.</exception>
-    public static IntroFinalLineTilemap Load(Stream json)
+    internal static IntroFinalLineTilemap Compile(IntroFinalLineTilemapDocument document)
     {
-        Ensure.NotNull(json);
-        IntroFinalLineTilemapDocument document = JsonAssetDocument.Read<IntroFinalLineTilemapDocument>(
-            json, ArtworkJson.Options, "final-line map");
+        Ensure.NotNull(document);
         if (document.Version != IntroFinalLineTilemapFormat.Version ||
             document.Cells is not { Length: IntroFinalLineTilemapFormat.CellCount })
             throw new InvalidDataException("Final-line map requires 128 ordered cells.");
@@ -35,15 +33,5 @@ public sealed partial class IntroFinalLineTilemap
             tiles[index] = document.Cells[index].Placement($"Final-line map cell {index}");
         }
         return new IntroFinalLineTilemap(tiles);
-    }
-
-    /// <summary>Serializes the tile-reference document as UTF-8 JSON.</summary>
-    /// <param name="json">Caller-owned destination stream.</param>
-    /// <param name="document">Complete four-row map to serialize.</param>
-    public static void Write(Stream json, IntroFinalLineTilemapDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroFinalLineTilemapDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

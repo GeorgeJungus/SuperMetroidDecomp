@@ -31,7 +31,7 @@ internal static class EnemyTileArtworkDraygonColorsVerification
 
     /// <summary>Compares 105 RGB5 words with ROM and checks production Draygon color writes under a source-read guard.</summary>
     internal static void VerifyInstalledDraygonColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         DraygonColorCatalog native = stock.Bosses.DraygonColors ??
             throw new InvalidDataException("Installed enemy art has no Draygon colors.");
@@ -51,10 +51,7 @@ internal static class EnemyTileArtworkDraygonColorsVerification
                 native.ResolveHealthBand(DraygonHealthBandDefinitions.HighestFirst[band], color),
                 $"installed Draygon health band {band} color {color} preserves native RGB5");
 
-        string file = Path.Combine(stockDirectory, DraygonColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        DraygonColorDocument visual = JsonSerializer.Deserialize<DraygonColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.DraygonColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Draygon color JSON is null.");
+        DraygonColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.DraygonColorExtractor.Document(rom);
         DraygonColorCatalog colors = native;
 
         // Invoke the actual body initializer and hurt program with the visual source
@@ -154,7 +151,7 @@ internal static class EnemyTileArtworkDraygonColorsVerification
             "visual health-band checks leave Draygon AI unchanged");
 
         visual.HealthBands.Values.ElementAt(1)[1] = visual.HealthBands.Values.ElementAt(1)[1] with { Blue = 32 };
-        AssertThrows<InvalidDataException>(() => DraygonColorFile.Read(new MemoryStream(DraygonColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => DraygonColorFile.Compile(visual),
             "reading Draygon colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Draygon colors: 105 native RGB5 words, live intro/hurt/flash/eight health bands, ROM guard, and strict failures pass.");
 

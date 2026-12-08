@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
@@ -67,20 +68,12 @@ public sealed partial class PauseEquipmentLabelPresentation
     }
 
     /// <summary>Validates and compiles pause-equipment-labels.json into every label's placement and tiles.</summary>
-    /// <param name="json">UTF-8 JSON source read from its current position to the end and left open.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Compiled inventory-label artwork independent of the mutable document collections and cartridge memory.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, exact label set, cell references, placement, disabled palette, or permitted label/live-state footprints are invalid.</exception>
-    public static PauseEquipmentLabelPresentation Load(Stream json)
+    internal static PauseEquipmentLabelPresentation Compile(PauseEquipmentLabelDocument document)
     {
-        byte[] source;
-        using (var buffer = new MemoryStream()) { json.CopyTo(buffer); source = buffer.ToArray(); }
-        PauseEquipmentLabelDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<PauseEquipmentLabelDocument>(source, ArtworkJson.Options);
-        }
-        catch (JsonException error) { throw new InvalidDataException("Invalid pause equipment label JSON.", error); }
-
+        Ensure.NotNull(document);
         if (document.Version != PauseEquipmentLabelArtworkDefinitions.Version || document.Labels is null ||
             document.Blank is null || document.Blank.Length != PauseEquipmentLabelArtworkDefinitions.EquipmentWords ||
             (uint)document.DisabledPalette >= 8)
@@ -119,15 +112,6 @@ public sealed partial class PauseEquipmentLabelPresentation
         }
 
         return new(compiled, PauseTileGrid.Compile(document.Blank, "Equipment.Blank"), document.DisabledPalette);
-    }
-
-    /// <summary>Serializes the editable label schema to UTF-8 JSON and writes the bytes.</summary>
-    /// <param name="output">Destination written at its current position and left open; existing trailing bytes are not truncated.</param>
-    /// <param name="document">Label artwork and placement to serialize; the writer does not retain the document.</param>
-    public static void Write(Stream output, PauseEquipmentLabelDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseEquipmentLabelDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 
     /// <summary>

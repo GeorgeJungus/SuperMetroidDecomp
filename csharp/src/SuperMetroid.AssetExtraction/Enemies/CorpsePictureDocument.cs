@@ -14,7 +14,4 @@ internal sealed partial record CorpsePictureDocument
 
     /// <summary><paramref name="placement"/>, as the manifest spells it.</summary>
     internal static CorpsePictureDocument Of(CorpsePicturePlacement placement) => new() { Top = Ensure.NotNull(placement).Top };
-
-    /// <summary>The placement the manifest spells.</summary>
-    internal CorpsePicturePlacement Placement() => new(Top);
 }

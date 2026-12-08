@@ -56,10 +56,7 @@ internal static class IntroDiscoveryActorSpriteArtworkVerification
             }
         }
 
-        IntroDiscoveryActorSpriteDocument document =
-            RequiredJson.Deserialize<IntroDiscoveryActorSpriteDocument>(
-                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroDiscoveryActorSpriteFormat.FileName)),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        IntroDiscoveryActorSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.IntroDiscoveryActorSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
 
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroDiscoveryActors);
         var stockAudio = AudioQueues.Standalone();
@@ -74,11 +71,6 @@ internal static class IntroDiscoveryActorSpriteArtworkVerification
             "production discovery actors never reread nineteen native spritemaps");
 
         document.Frames.Remove("egg-intact");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var malformed = new MemoryStream();
-            IntroDiscoveryActorSpritePresentation.Write(malformed, document);
-            _ = IntroDiscoveryActorSpritePresentation.Load(new MemoryStream(malformed.ToArray(), writable: false));
-        }, "discovery actor artwork rejects a missing named frame on read");
+        AssertThrows<InvalidDataException>(() => IntroDiscoveryActorSpritePresentation.Compile(document), "discovery actor artwork rejects a missing named frame on read");
     }
 }

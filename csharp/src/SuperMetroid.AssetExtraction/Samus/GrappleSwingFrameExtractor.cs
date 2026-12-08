@@ -20,7 +20,7 @@ public static partial class GrappleSwingFrameExtractor
     /// <returns>A new UTF-8 JSON buffer with versioned frame indices 0..31 in swing-direction order.</returns>
     /// <exception cref="InvalidDataException">Two angles of one swing direction select different frames.</exception>
     /// <remarks>This is an orientation-art selection, not a physical body-offset table; extraction does not modify swing geometry or facing.</remarks>
-    public static byte[] Extract(IImportCartridgeSource bus)
+    internal static GrappleSwingFrameDocument Document(IImportCartridgeSource bus)
     {
         var frames = new Dictionary<int, int>();
         for (int angle = 0; angle < CartridgeAngleCount; angle++)
@@ -33,12 +33,12 @@ public static partial class GrappleSwingFrameExtractor
             frames[direction] = frame;
         }
 
-        return GrappleSwingFrameFile.Write(new()
+        return new()
         {
             Version = GrappleSwingFrameFile.Version,
             Frames = [.. Enumerable.Range(0, GrappleSwingDirection.Count).Select(direction => frames.TryGetValue(direction, out int frame) ? frame
                 : throw new InvalidDataException($"Grapple swing direction {direction} holds no angle."))],
-        });
+        };
     }
 
     /// <summary>The cartridge's frame selection holds one entry for each high byte of the swing angle.</summary>

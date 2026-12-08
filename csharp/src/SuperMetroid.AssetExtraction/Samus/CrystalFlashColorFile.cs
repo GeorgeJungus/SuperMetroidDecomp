@@ -12,19 +12,10 @@ public static partial class CrystalFlashColorFile
     /// <summary>Supported JSON schema revision one, checked before palette compilation.</summary>
     public const int Version = 1;
 
-    /// <summary>Installed presentation resource name, <c>crystal-flash-colors.json</c>.</summary>
-    public const string FileName = "crystal-flash-colors.json";
-
-    /// <summary>Loads the supported camel-case JSON schema, rejecting duplicate or unknown properties, incorrect frame dimensions, null colors, and RGB5 channels outside 0..31.</summary>
-    /// <param name="json">Readable JSON stream; ownership remains with the caller.</param>
-    /// <returns>Validated body and bubble colors independent of cartridge reads and gameplay timing.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The JSON, schema version, palette dimensions, or color values are invalid.</exception>
-    public static InstalledCrystalFlashColors Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledCrystalFlashColors Compile(CrystalFlashColorDocument document)
     {
-        Ensure.NotNull(json);
-        CrystalFlashColorDocument document;
-        document = JsonAssetDocument.Read<CrystalFlashColorDocument>(json, ArtworkJson.Options, "Crystal Flash color");
         if (document.Version != Version)
             throw new InvalidDataException("Crystal Flash colors require the supported version.");
         return new InstalledCrystalFlashColors(Compile(document.Body, CrystalFlashColorFormat.BodyFrameCount,
@@ -32,12 +23,6 @@ public static partial class CrystalFlashColorFile
             Compile(document.Bubble, CrystalFlashColorFormat.BubbleFrameCount,
                 CrystalFlashColorFormat.BubbleColorCount, "bubble"));
     }
-
-    /// <summary>Serializes an editable document as indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Body and bubble RGB5 frame arrays with the supported schema version.</param>
-    /// <returns>JSON bytes ready to store as the catalog resource.</returns>
-    public static byte[] Write(CrystalFlashColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.CrystalFlashColorDocument>(ArtworkJson.Options));
 
     /// <summary>Validates an authored palette grid's dimensions and RGB5 channels before packing its colors.</summary>
     private static RgbColor[][] Compile(PaletteRgb5[][]? source, int frameCount,

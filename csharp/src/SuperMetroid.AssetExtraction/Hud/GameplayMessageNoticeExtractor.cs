@@ -6,16 +6,15 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
-/// <summary>Extracts completion and save-confirmation notices as bounded UTF-8 text regions.</summary>
+/// <summary>Decodes the gameplay messages' notices.</summary>
 public static partial class GameplayMessageNoticeExtractor
 {
     /// <summary>Imports completion and save-confirmation notice templates, editable text regions, borders, and save-selection rows.</summary>
     /// <param name="bus">Non-null cartridge address space supplying the native message definitions and tilemap words.</param>
-    /// <returns>New UTF-8 JSON bytes containing tile templates, text-region row and column coordinates, alignment, widths, and palette indices.</returns>
     /// <remarks>Verifies the expected notice setup and draw routines; confirmation input and message behavior remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A message uses unexpected routines, has incompatible glyph or palette data, or fails notice-schema validation.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static GameplayMessageNoticeDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var notices = new Dictionary<string, GameplayMessageNotice>(StringComparer.Ordinal);
@@ -93,14 +92,12 @@ public static partial class GameplayMessageNoticeExtractor
         for (int column = 0; column < border.Length; column++)
             border[column] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((HudSourceDefinitions.Messages.SmallBorder + column * sizeof(ushort))));
 
-        using var output = new MemoryStream();
-        GameplayMessageNoticePresentation.Write(output, new()
+        return new()
         {
             Version = GameplayMessageNoticeDefinitions.Version,
             Border = border,
             Notices = notices,
-        });
-        return output.ToArray();
+        };
     }
 
     /// <summary>Copies one native save-confirmation choice row as tiles so YES and NO selection graphics remain distinct

@@ -64,23 +64,23 @@ public static partial class RoomLevelStreamFiles
     /// (#2090), and 9 writes whether each appearance shows a block or nothing, and a block's number only for a block
     /// (#2100).
     /// </summary>
-    private const int FormatVersion = 9;
+    internal const int FormatVersion = 9;
 
     /// <summary>The collision kinds in the order the level files write them by position.</summary>
-    private static readonly ImmutableArray<RoomCollisionType> CollisionKinds = [.. Ensure.EveryMemberOnce(RoomCollisionTypeKeys.ListedOrder)];
+    internal static readonly ImmutableArray<RoomCollisionType> CollisionKinds = [.. Ensure.EveryMemberOnce(RoomCollisionTypeKeys.ListedOrder)];
 
     /// <summary>Each mirroring in the order the level files write it by position.</summary>
-    private static readonly ImmutableArray<BlockMirroring> MirroringCodes =
+    internal static readonly ImmutableArray<BlockMirroring> MirroringCodes =
         [BlockMirroring.None, BlockMirroring.Horizontal, BlockMirroring.Vertical, BlockMirroring.Horizontal | BlockMirroring.Vertical];
 
     /// <summary>The slope shapes in the order the level files write them by position.</summary>
-    private static readonly IReadOnlyList<SlopeShape> SlopeShapes = SlopeShapeDefinitions.All;
+    internal static readonly IReadOnlyList<SlopeShape> SlopeShapes = SlopeShapeDefinitions.All;
 
     /// <summary>The reaction families the collision-kind document names the reactions of.</summary>
-    private static readonly ImmutableArray<BlockReactionFamily> Families = [.. FamilyOrder];
+    internal static readonly ImmutableArray<BlockReactionFamily> Families = [.. FamilyOrder];
 
     /// <summary>Serializer settings shared by the collision-kind document's writes and reads.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
@@ -89,213 +89,26 @@ public static partial class RoomLevelStreamFiles
         WriteIndented = true,
     };
 
-    /// <summary>Formats the stable per-level filename without validating the level.</summary>
-    /// <param name="level">The level, shared by all room states using it.</param>
-    /// <returns><c>level-</c> followed by the level's name and <c>.bin</c>.</returns>
-    internal static string LevelFileName(RoomLevelId level) => $"level-{level.Name}.bin";
-
-    /// <summary>
-    /// Decompresses and decodes every distinct retail room level and writes each as typed blocks, and where each room's door
-    /// blocks lead (<see cref="RoomDoorBlockFiles"/>).
-    /// </summary>
-    /// <param name="bus">Non-null import-capable cartridge source for the compressed levels identified by <see cref="RoomVisualLayoutFiles.RetailLevels"/>.</param>
-    /// <param name="directory">Family directory, created if absent; receives new per-level files and the collision-kind document.</param>
-    /// <remarks>Create-new writes refuse existing files and do not roll back earlier outputs.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException">The directory is blank or the address space lacks cartridge import access.</exception>
+    /// <summary>Every retail level's typed terrain and where each room's door blocks lead, decoded from the cartridge.</summary>
     /// <exception cref="InvalidDataException">A compressed level is invalid or malformed.</exception>
-    /// <exception cref="IOException">An output exists or filesystem access fails.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory)
+    internal static InstalledRoomLevelStreams Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         IImportCartridgeSource cartridge = bus;
-        Directory.CreateDirectory(directory);
+        var levels = new Dictionary<RoomLevelId, InstalledRoomLevel>(RoomVisualLayoutFiles.RetailLevels.Count);
         var doorLinks = new Dictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>>();
         foreach ((RoomLevelId level, int width) in RoomVisualLayoutFiles.RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
         {
             byte[] stream = RomDataReader.Decompress(cartridge, RoomLevelSourceDefinitions.Addresses[level]);
-            byte[] file = Encode(level, RoomLevelStreamDecoder.Decode(level, stream, width, RoomVisualLayoutFiles.RetailLevelAreas[level]));
+            levels.Add(level, RoomLevelStreamDecoder.Decode(level, stream, width, RoomVisualLayoutFiles.RetailLevelAreas[level]));
             doorLinks.Add(level, RoomLevelStreamDecoder.DoorLinks(level, stream, width));
-            using var output = new FileStream(Path.Combine(directory, LevelFileName(level)), FileMode.CreateNew, FileAccess.Write);
-            output.Write(file);
         }
-        RoomDoorBlockFiles.Extract(directory, doorLinks);
-        using var kinds = new FileStream(Path.Combine(directory, CollisionKindsFileName), FileMode.CreateNew, FileAccess.Write);
-        JsonSerializer.Serialize(kinds, new CollisionKindDocument(FormatVersion, [.. CollisionKinds.Select(RoomCollisionTypeKeys.Installed.Of)],
-            Families.ToDictionary(family => BlockReactionFamilyKeys.Installed.Of(family),
-                family => BlockReactionFamilies.Reactions(family).Select(reaction => reaction.Key).ToArray()),
-            [.. SlopeShapes.Select(shape => shape.Name)]), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomLevelStreamFiles.CollisionKindDocument>(JsonOptions));
-    }
-
-    /// <summary>
-    /// Reads the collision kinds the level files name, then every retail level's file and where each room's door blocks lead,
-    /// and builds the catalog.
-    /// </summary>
-    /// <param name="directory">Family directory containing every retail level's file and the collision-kind document.</param>
-    /// <returns>A ROM-independent catalog of every level's typed terrain.</returns>
-    /// <exception cref="ArgumentException"><paramref name="directory"/> is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidDataException">The version or collision kinds are invalid, or a level's file is missing or its contents are invalid; the message names the file.</exception>
-    /// <exception cref="IOException">The collision-kind document or a level file cannot be read.</exception>
-    public static InstalledRoomLevelStreams Load(string directory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        string kindsPath = Path.Combine(directory, CollisionKindsFileName);
-        if (!File.Exists(kindsPath))
-            throw new InvalidDataException($"Room-level collision kinds {kindsPath} are missing.");
-        CollisionKindDocument document;
-        using (FileStream kindsStream = File.OpenRead(kindsPath))
-            document = JsonAssetDocument.Read<CollisionKindDocument>(
-                kindsStream, JsonOptions, $"room-level collision kinds {kindsPath}");
-        if (document.Version != FormatVersion)
-            throw new InvalidDataException(
-                $"Room-level collision kinds {kindsPath} have unsupported version {document.Version}.");
-        RoomCollisionType[] kinds = ReadKinds(document.CollisionKinds, kindsPath);
-        Dictionary<BlockReactionFamily, BlockReaction[]> reactions = ReadReactions(document.Reactions, kindsPath);
-        SlopeShape[] shapes = ReadSlopeShapes(document.SlopeShapes, kindsPath);
-
-        // The levels are the retail rooms' (#1693): no manifest lists them.
-        var levels = new Dictionary<RoomLevelId, InstalledRoomLevel>(RoomVisualLayoutFiles.RetailLevels.Count);
-        foreach ((RoomLevelId level, int width) in RoomVisualLayoutFiles.RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
-        {
-            string path = Path.Combine(directory, LevelFileName(level));
-            if (!File.Exists(path))
-                throw new InvalidDataException($"Room-level file {path} is missing.");
-            // The level file describes its own size and is read to its end (#1532): an edited room's level may hold more or
-            // fewer blocks than extraction wrote, so the length extraction recorded is not compared.
-            byte[] file = File.ReadAllBytes(path);
-            InstalledRoomLevel installed = Decode(file, kinds, reactions, shapes, path);
-            if (installed.Size.X != width)
-                throw new InvalidDataException($"Room-level file {path} is {installed.Size.X} blocks wide; its rooms are {width}.");
-            levels.Add(level, installed);
-        }
-        return new InstalledRoomLevelStreams(levels, RoomVisualLayoutSourceDefinitions.All, RoomDoorBlockFiles.Load(directory),
+        return new InstalledRoomLevelStreams(levels, RoomVisualLayoutSourceDefinitions.All, RoomDoorBlockFiles.Decode(doorLinks),
             RoomDoorBlockFiles.RetailUses);
     }
 
-    /// <summary>Writes one level as the installed file format.</summary>
-    /// <exception cref="InvalidDataException">A block's behaviour is not the one its collision kind's reading rebuilds.</exception>
-    private static byte[] Encode(RoomLevelId name, InstalledRoomLevel level)
-    {
-        using var memory = new MemoryStream();
-        using (var writer = new BinaryWriter(memory))
-        {
-            writer.Write((int)level.Size.X);
-            writer.Write((int)level.Size.Y);
-            writer.Write(level.PastGrid.Blocks.Length);
-            writer.Write(level.PastGrid.SpaceBlocks);
-            for (int index = 0; index < level.Foreground.Length; index++)
-            {
-                WriteTerrain(writer, level.Foreground[index]);
-                WriteBehavior(writer, level.Foreground[index].Collision, level.Behaviors[index], name, index);
-            }
-            foreach (RoomBlockAppearance appearance in level.Background)
-                WriteAppearance(writer, appearance);
-            foreach (RoomTerrainBlock block in level.PastGrid.Blocks)
-                WriteTerrain(writer, block);
-        }
-        return memory.ToArray();
-    }
-
-    /// <summary>
-    /// Writes a foreground block's behaviour as the reading its collision kind takes, requiring that reading to rebuild the
-    /// whole behaviour, so nothing another kind would read of it is lost.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The reading does not rebuild the behaviour.</exception>
-    private static void WriteBehavior(BinaryWriter writer, RoomCollisionType kind, RoomBlockBehavior behavior,
-        RoomLevelId level, int index)
-    {
-        RoomBlockBehavior rebuilt;
-        switch (RoomCollisionTypes.Of(kind).Behavior)
-        {
-            case RoomCollisionBehaviorKind.Reaction:
-            {
-                BlockReactionFamily family = BlockReactionFamilies.Of(kind) ??
-                    throw new InvalidOperationException($"Collision kind {kind} reads no reaction.");
-                BlockReaction reaction = behavior.ReactionIn(family) ?? throw new InvalidDataException(
-                    $"Room level {level} block {index} is {kind} with behaviour {behavior}, which gives its kind no reaction.");
-                writer.Write(checked((byte)IndexOf(BlockReactionFamilies.Reactions(family), reaction)));
-                rebuilt = reaction.Behavior;
-                break;
-            }
-            case RoomCollisionBehaviorKind.Slope:
-                writer.Write(checked((byte)IndexOf(SlopeShapes, behavior.Slope.Shape)));
-                writer.Write(checked((byte)MirroringCodes.IndexOf(behavior.Slope.Mirroring)));
-                rebuilt = RoomBlockBehavior.Sloping(behavior.Slope);
-                break;
-            case RoomCollisionBehaviorKind.Extension:
-                writer.Write(checked((sbyte)behavior.ExtensionOffset));
-                rebuilt = RoomBlockBehavior.Extending(behavior.ExtensionOffset);
-                break;
-            case RoomCollisionBehaviorKind.None:
-                rebuilt = RoomBlockBehavior.None;
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined behaviour reading for collision kind {kind}.");
-        }
-        if (rebuilt != behavior)
-            throw new InvalidDataException(
-                $"Room level {level} block {index} is {kind} with behaviour {behavior}, which its kind's reading does not hold whole.");
-    }
-
-    /// <summary>Reads a foreground block's behaviour written by <see cref="WriteBehavior"/>, rebuilding every reading.</summary>
-    /// <exception cref="InvalidDataException">The reaction or mirroring code is unknown.</exception>
-    private static RoomBlockBehavior ReadBehavior(BinaryReader reader, RoomCollisionType kind,
-        Dictionary<BlockReactionFamily, BlockReaction[]> reactions, SlopeShape[] shapes)
-    {
-        switch (RoomCollisionTypes.Of(kind).Behavior)
-        {
-            case RoomCollisionBehaviorKind.Reaction:
-            {
-                BlockReaction[] named = reactions[BlockReactionFamilies.Of(kind) ??
-                    throw new InvalidOperationException($"Collision kind {kind} reads no reaction.")];
-                int reaction = reader.ReadByte();
-                if (reaction >= named.Length)
-                    throw new InvalidDataException($"Reaction code {reaction} is not one of the {named.Length} reactions the {kind} family names.");
-                return named[reaction].Behavior;
-            }
-            case RoomCollisionBehaviorKind.Slope:
-            {
-                int shape = reader.ReadByte();
-                if (shape >= shapes.Length)
-                    throw new InvalidDataException($"Slope shape code {shape} is not one of the {shapes.Length} shapes the document names.");
-                int mirroring = reader.ReadByte();
-                if (mirroring >= MirroringCodes.Length)
-                    throw new InvalidDataException($"Mirroring code {mirroring} is not one of the {MirroringCodes.Length} codes.");
-                return RoomBlockBehavior.Sloping(new SlopeGeometry(shapes[shape], MirroringCodes[mirroring]));
-            }
-            case RoomCollisionBehaviorKind.Extension:
-                return RoomBlockBehavior.Extending(reader.ReadSByte());
-            case RoomCollisionBehaviorKind.None:
-                return RoomBlockBehavior.None;
-            default:
-                throw new InvalidOperationException($"Undefined behaviour reading for collision kind {kind}.");
-        }
-    }
-
-    /// <summary>Writes a terrain block: its collision kind's position, then its appearance.</summary>
-    private static void WriteTerrain(BinaryWriter writer, RoomTerrainBlock block)
-    {
-        writer.Write(checked((byte)CollisionKinds.IndexOf(block.Collision)));
-        WriteAppearance(writer, block.Appearance);
-    }
-
-    /// <summary>
-    /// Writes an appearance: what it shows (<see cref="ShownCodes"/>), a block's number, then its mirroring's code.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The appearance is terrain beyond the room, which no installed level holds.</exception>
-    private static void WriteAppearance(BinaryWriter writer, RoomBlockAppearance appearance)
-    {
-        if (appearance.Shows == RoomBlockShown.BeyondRoom)
-            throw new InvalidDataException("An installed level holds no terrain beyond the room: the game fills that space itself.");
-        writer.Write(ShownCodes[appearance.Shows == RoomBlockShown.Nothing ? Shown.Nothing : Shown.Block]);
-        if (appearance.Shows == RoomBlockShown.Block)
-            writer.Write(checked((ushort)appearance.Block));
-        writer.Write(checked((byte)MirroringCodes.IndexOf(appearance.Mirroring)));
-    }
-
     /// <summary>What an appearance shows (#2100).</summary>
-    private enum Shown
+    internal enum Shown
     {
         /// <summary>A block, whose number follows.</summary>
         Block,
@@ -304,158 +117,9 @@ public static partial class RoomLevelStreamFiles
     }
 
     /// <summary>The byte a level file writes before an appearance for what it shows (#2556).</summary>
-    private static readonly Dictionary<Shown, byte> ShownCodes = new()
+    internal static readonly Dictionary<Shown, byte> ShownCodes = new()
     {
         [Shown.Block] = 0,
         [Shown.Nothing] = 1,
     };
-
-    /// <summary>Reads one installed level file.</summary>
-    /// <exception cref="InvalidDataException">The file is truncated, has trailing bytes, or holds an unknown kind, mirroring, block or reaction list, or a reading out of its range.</exception>
-    private static InstalledRoomLevel Decode(byte[] file, RoomCollisionType[] kinds,
-        Dictionary<BlockReactionFamily, BlockReaction[]> reactions, SlopeShape[] shapes, string path)
-    {
-        try
-        {
-            using var reader = new BinaryReader(new MemoryStream(file, writable: false));
-            int width = reader.ReadInt32();
-            int height = reader.ReadInt32();
-            int followingCount = reader.ReadInt32();
-            int beyondCount = reader.ReadInt32();
-            var size = new Extent16<RoomBlocks>(checked((ushort)width), checked((ushort)height));
-            int blocks = size.Area;
-            var foreground = ImmutableArray.CreateBuilder<RoomTerrainBlock>(blocks);
-            var behaviors = ImmutableArray.CreateBuilder<RoomBlockBehavior>(blocks);
-            for (int index = 0; index < blocks; index++)
-            {
-                RoomTerrainBlock block = ReadTerrain(reader, kinds);
-                foreground.Add(block);
-                behaviors.Add(ReadBehavior(reader, block.Collision, reactions, shapes));
-            }
-            var background = ImmutableArray.CreateBuilder<RoomBlockAppearance>(blocks);
-            for (int index = 0; index < blocks; index++)
-                background.Add(ReadAppearance(reader));
-            var following = ImmutableArray.CreateBuilder<RoomTerrainBlock>(followingCount);
-            for (int index = 0; index < followingCount; index++)
-                following.Add(ReadTerrain(reader, kinds));
-            if (reader.BaseStream.Position != file.Length)
-                throw new InvalidDataException($"Room-level file {path} has trailing bytes.");
-            return new InstalledRoomLevel(size, foreground.MoveToImmutable(), behaviors.MoveToImmutable(),
-                background.MoveToImmutable(), new LevelDataPastGrid<RoomTerrainBlock>(following.MoveToImmutable(), beyondCount));
-        }
-        catch (Exception error) when (error is EndOfStreamException or OverflowException or ArgumentException)
-        {
-            throw new InvalidDataException($"Room-level file {path} is malformed: {error.Message}", error);
-        }
-    }
-
-    /// <summary>Reads a terrain block written by <see cref="WriteTerrain"/>.</summary>
-    private static RoomTerrainBlock ReadTerrain(BinaryReader reader, RoomCollisionType[] kinds)
-    {
-        int kind = reader.ReadByte();
-        if (kind >= kinds.Length)
-            throw new InvalidDataException($"Collision kind {kind} is not among the {kinds.Length} kinds the collision-kind document names.");
-        return new RoomTerrainBlock(ReadAppearance(reader), kinds[kind]);
-    }
-
-    /// <summary>Reads an appearance written by <see cref="WriteAppearance"/>.</summary>
-    /// <exception cref="InvalidDataException">The appearance's code or its mirroring's code is unknown.</exception>
-    private static RoomBlockAppearance ReadAppearance(BinaryReader reader)
-    {
-        int code = reader.ReadByte();
-        Shown shown = ShownCodes.Where(entry => entry.Value == code).Select(entry => (Shown?)entry.Key).SingleOrDefault()
-            ?? throw new InvalidDataException($"Appearance code {code} names neither a block nor nothing.");
-        RoomBlockAppearance appearance = shown switch
-        {
-            Shown.Block => RoomBlockAppearance.Of(reader.ReadUInt16()),
-            Shown.Nothing => RoomBlockAppearance.Nothing,
-            _ => throw new InvalidDataException($"Appearance code {code} names neither a block nor nothing."),
-        };
-        int mirroring = reader.ReadByte();
-        if (mirroring >= MirroringCodes.Length)
-            throw new InvalidDataException($"Mirroring code {mirroring} is not one of the {MirroringCodes.Length} codes.");
-        return appearance.WithMirroring(MirroringCodes[mirroring]);
-    }
-
-    /// <summary>Reads the document's collision kinds by name, requiring every kind exactly once.</summary>
-    private static RoomCollisionType[] ReadKinds(string[]? names, string kindsPath)
-    {
-        if (names is null || names.Length != CollisionKinds.Length)
-            throw new InvalidDataException($"Room-level collision kinds {kindsPath} do not name the {CollisionKinds.Length} collision kinds.");
-        var kinds = new RoomCollisionType[names.Length];
-        for (int index = 0; index < names.Length; index++)
-        {
-            if (!RoomCollisionTypeKeys.Installed.TryParse(names[index], out kinds[index]))
-                throw new InvalidDataException($"Room-level collision kinds {kindsPath} name unknown collision kind '{names[index]}'.");
-        }
-        if (kinds.Distinct().Count() != kinds.Length)
-            throw new InvalidDataException($"Room-level collision kinds {kindsPath} repeat a collision kind.");
-        return kinds;
-    }
-
-    /// <summary>
-    /// Reads the document's reactions by name for every family, requiring each family's every reaction exactly once, in
-    /// the order the level files write them by position.
-    /// </summary>
-    private static Dictionary<BlockReactionFamily, BlockReaction[]> ReadReactions(Dictionary<string, string[]>? names, string kindsPath)
-    {
-        if (names is null || names.Count != Families.Length)
-            throw new InvalidDataException($"Room-level collision kinds {kindsPath} do not name the reactions of the {Families.Length} reaction families.");
-        var reactions = new Dictionary<BlockReactionFamily, BlockReaction[]>(Families.Length);
-        foreach (BlockReactionFamily family in Families)
-        {
-            IReadOnlyList<BlockReaction> all = BlockReactionFamilies.Reactions(family);
-            if (!names.TryGetValue(BlockReactionFamilyKeys.Installed.Of(family), out string[]? familyNames) || familyNames is null ||
-                familyNames.Length != all.Count)
-                throw new InvalidDataException($"Room-level collision kinds {kindsPath} do not name the {all.Count} {family} reactions.");
-            var named = new BlockReaction[familyNames.Length];
-            for (int index = 0; index < familyNames.Length; index++)
-            {
-                named[index] = all.FirstOrDefault(reaction => string.Equals(reaction.Key, familyNames[index], StringComparison.Ordinal)) ??
-                    throw new InvalidDataException($"Room-level collision kinds {kindsPath} name unknown {family} reaction '{familyNames[index]}'.");
-            }
-            if (named.Distinct().Count() != named.Length)
-                throw new InvalidDataException($"Room-level collision kinds {kindsPath} repeat a {family} reaction.");
-            reactions.Add(family, named);
-        }
-        return reactions;
-    }
-
-    /// <summary>
-    /// Reads the document's slope shapes by name, requiring every shape exactly once, in the order the level files write
-    /// them by position.
-    /// </summary>
-    private static SlopeShape[] ReadSlopeShapes(string[]? names, string kindsPath)
-    {
-        if (names is null || names.Length != SlopeShapes.Count)
-            throw new InvalidDataException($"Room-level collision kinds {kindsPath} do not name the {SlopeShapes.Count} slope shapes.");
-        var shapes = new SlopeShape[names.Length];
-        for (int index = 0; index < names.Length; index++)
-        {
-            shapes[index] = SlopeShapes.FirstOrDefault(shape => string.Equals(shape.Name, names[index], StringComparison.Ordinal)) ??
-                throw new InvalidDataException($"Room-level collision kinds {kindsPath} name unknown slope shape '{names[index]}'.");
-        }
-        if (shapes.Distinct().Count() != shapes.Length)
-            throw new InvalidDataException($"Room-level collision kinds {kindsPath} repeat a slope shape.");
-        return shapes;
-    }
-
-    /// <summary>The position of <paramref name="item"/> among <paramref name="items"/>, a reaction among its family's or a slope shape among the shapes.</summary>
-    private static int IndexOf<T>(IReadOnlyList<T> items, T item)
-        where T : notnull
-    {
-        for (int index = 0; index < items.Count; index++)
-        {
-            if (items[index].Equals(item))
-                return index;
-        }
-        throw new InvalidOperationException($"{item} is not among the {items.Count} the level files name.");
-    }
-
-    /// <summary>
-    /// The collision kinds, each reaction family's reactions, and the slope shapes, by the position the level files write
-    /// them at, under the document's schema revision.
-    /// </summary>
-    internal sealed partial record CollisionKindDocument(int Version, string[] CollisionKinds, Dictionary<string, string[]> Reactions,
-        string[] SlopeShapes);
 }

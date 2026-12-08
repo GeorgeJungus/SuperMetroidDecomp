@@ -14,7 +14,7 @@ public static partial class GrappleSpriteExtractor
     /// <returns>A new UTF-8 JSON buffer with one endpoint style and four segment styles; tile coordinates use the shared sixteen-column OBJ character grid.</returns>
     /// <remarks>Adjacent duration words, rope layout, connection state, and animation control flow remain compiled and are not serialized.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static GrappleSpriteDocument Document(ISnesAddressSpace bus)
     {
         GrappleSpriteStyle Read(int address)
         {
@@ -27,15 +27,18 @@ public static partial class GrappleSpriteExtractor
                 FlipX = attributes.FlipHorizontally, FlipY = attributes.FlipVertically,
             };
         }
-        return InstalledGrappleSprites.Write(new()
+        return new()
         {
             Version = GrappleSpriteDefinitions.Version,
             Endpoint = Read(SamusSourceDefinitions.GrappleEndpointAttributes.Value),
             // The rope's timed records hold its pictures' appearances in the order its animation shows them.
             Segments = GrappleSheetDefinitions.RopePattern.Select((picture, frame) => KeyValuePair.Create(picture.ToString(),
                 Read(SegmentAttributeAddress(frame)))).ToDictionary(StringComparer.Ordinal),
-        });
+        };
     }
+
+    /// <summary>The grapple's endpoint and rope appearances, decoded from the cartridge.</summary>
+    internal static InstalledGrappleSprites Decode(ISnesAddressSpace bus) => InstalledGrappleSprites.Compile(Document(bus));
 
     /// <summary>
     /// The cartridge address of rope frame <paramref name="frame"/>'s attribute word, past the duration word of its timed

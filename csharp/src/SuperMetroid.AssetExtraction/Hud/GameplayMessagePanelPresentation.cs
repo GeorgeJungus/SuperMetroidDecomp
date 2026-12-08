@@ -20,16 +20,11 @@ public sealed partial class GameplayMessagePanelPresentation
     /// <summary>Retains compiled panel tiles and a digest of the exact source JSON document.</summary>
     private GameplayMessagePanelPresentation(
         Dictionary<GameplayMessageId, CompiledPanel> panels,
-        BackgroundTile[] border,
-        string contentIdentity)
+        BackgroundTile[] border)
     {
         this.panels = panels;
         this.border = border;
-        ContentIdentity = contentIdentity;
     }
-
-    /// <summary>Uppercase SHA-256 of the exact source JSON bytes read during loading, including whitespace and property order rather than only compiled tile content.</summary>
-    public string ContentIdentity { get; }
 
     /// <summary>Reports whether this catalog owns the message's large item-instruction panel; unrelated title and notice IDs return false.</summary>
     /// <param name="messageId">Message identity to query without building a tilemap.</param>
@@ -65,29 +60,12 @@ public sealed partial class GameplayMessagePanelPresentation
     }
 
     /// <summary>Validates all seven large-panel definitions and retains independently owned border/template tiles and title data for later tilemap construction.</summary>
-    /// <param name="json">UTF-8 JSON read from its current position to the end and left open; the exact consumed bytes determine <see cref="ContentIdentity"/>.</param>
+    /// <param name="document">The document.</param>
     /// <returns>An immutable panel presentation that does not retain the document's mutable dictionary or tile-cell arrays.</returns>
     /// <exception cref="InvalidDataException">JSON is invalid or ambiguous, its version, message set or dimensions are wrong, or a title, palette, column or outer title-row tile violates the schema.</exception>
-    public static GameplayMessagePanelPresentation Load(Stream json)
+    internal static GameplayMessagePanelPresentation Compile(GameplayMessagePanelDocument document)
     {
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-
-        GameplayMessagePanelDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameplayMessagePanelDocument>(
-                source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid gameplay-message panel JSON.", error);
-        }
-
+        Ensure.NotNull(document);
         if (document.Version != GameplayMessagePanelDefinitions.Version ||
             document.Border is null ||
             document.Border.Length != GameplayMessageTilemapDefinitions.TilemapWidth ||
@@ -142,17 +120,7 @@ public sealed partial class GameplayMessagePanelPresentation
             compiled.Add(id, new(value.Title, value.Palette, value.Column, [.. value.Template]));
         }
 
-        return new(compiled, [.. document.Border],
-            Convert.ToHexString(SHA256.HashData(source)));
-    }
-
-    /// <summary>Serializes the complete panel document as UTF-8 JSON bytes.</summary>
-    /// <param name="output">Destination stream written at its current position and left open; existing trailing bytes are not truncated.</param>
-    /// <param name="document">Authored titles and tile arrays read for serialization, not retained by the writer.</param>
-    public static void Write(Stream output, GameplayMessagePanelDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Hud.GameplayMessagePanelDocument>(ArtworkJson.Options));
-        output.Write(bytes);
+        return new(compiled, [.. document.Border]);
     }
 
     /// <summary>Immutable title, palette, placement, and owned tiles for one large instruction panel.</summary>

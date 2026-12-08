@@ -12,7 +12,7 @@ namespace SuperMetroid.AssetExtraction.Progression;
 public static partial class LoadStationNumberCodec
 {
     /// <summary>Each load station's number in its area's station list.</summary>
-    private static readonly Dictionary<LoadStation, int> Numbers = new()
+    internal static readonly Dictionary<LoadStation, int> Numbers = new()
     {
         [LoadStationDefinitions.Gunship] = 0,
         [LoadStationDefinitions.CrateriaSave] = 1,
@@ -51,13 +51,6 @@ public static partial class LoadStationNumberCodec
         [LoadStationDefinitions.TourianFirstElevator] = 8,
         [LoadStationDefinitions.CeresElevator] = 0,
     };
-
-    /// <summary>The number <paramref name="station"/>'s area's station list gives it.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="station"/> is not a load station.</exception>
-    public static int Number(LoadStation station) =>
-        Numbers.TryGetValue(Ensure.NotNull(station), out int number)
-            ? number
-            : throw new ArgumentOutOfRangeException(nameof(station), station, "Not a load station.");
 
     /// <summary>The station numbered <paramref name="number"/> in <paramref name="area"/>'s station list, or null when the list numbers none.</summary>
     public static LoadStation? Find(AreaId area, int number) =>

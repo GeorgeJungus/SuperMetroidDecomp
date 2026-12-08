@@ -21,6 +21,10 @@ public class ProcessingState
     private readonly LookupCollection _lookups;
     private readonly float[][] _pcm;
 
+    // The arrays each size of block is analysed in (BlockFor), and the buffer each packet is written in.
+    private readonly BlockArrays[] _blocks = new BlockArrays[2];
+    private readonly EncodeBuffer _packet = new();
+
     private readonly VorbisInfo _vorbisInfo;
     private readonly int[] _window;
 
@@ -318,14 +322,12 @@ public class ProcessingState
         _lookups.PsyGlobalLookup.DecayAmpMax(n, _vorbisInfo.SampleRate);
 
         var pcmEnd = codecSetup.BlockSizes[_currentWindow];
-        var pcm = new float[_pcm.Length][];
+        var block = BlockFor(_currentWindow);
+        var pcm = block.Pcm;
         var beginWindow = _centerWindow - codecSetup.BlockSizes[_currentWindow] / 2;
 
         for (var channel = 0; channel < _pcm.Length; channel++)
-        {
-            pcm[channel] = new float[pcmEnd];
             Array.Copy(_pcm[channel], beginWindow, pcm[channel], 0, pcm[channel].Length);
-        }
 
         // handle eof detection: eof==0 means that we've not yet received EOF eof>0  
         // marks the last 'real' sample in pcm[] eof<0  'no more to do'; doesn't get here 
@@ -341,7 +343,7 @@ public class ProcessingState
             }
         }
 
-        var data = PerformAnalysis(pcm, pcmEnd);
+        var data = PerformAnalysis(block, pcmEnd);
         packet = new OggPacket(data, eofFlag, granulePosition, _sequence++);
 
         if (!eofFlag)
@@ -409,6 +411,60 @@ public class ProcessingState
         return ve.Mark(beginW, endW);
     }
 
+    /// <summary>The arrays blocks of the size <paramref name="window"/> chooses are analysed in, made the first time.</summary>
+    private BlockArrays BlockFor(int window) =>
+        _blocks[window] ??= new BlockArrays(_pcm.Length, _vorbisInfo.CodecSetup.BlockSizes[window]);
+
+    /// <summary>
+    ///     The arrays one size of block is analysed in, made once for the stream rather than for every block: a block's
+    ///     samples are copied into <see cref="Pcm"/> whole, and the rest are cleared before each block's analysis, as the
+    ///     new arrays it was once given started cleared.
+    /// </summary>
+    private sealed class BlockArrays
+    {
+        public BlockArrays(int channels, int blockSize)
+        {
+            Pcm = new float[channels][];
+            Work = new int[channels][];
+            Gmdct = new float[channels][];
+            for (var channel = 0; channel < channels; channel++)
+            {
+                Pcm[channel] = new float[blockSize];
+                Work[channel] = new int[blockSize / 2];
+                Gmdct[channel] = new float[blockSize / 2];
+            }
+
+            Noise = new float[blockSize / 2];
+            Tone = new float[blockSize / 2];
+        }
+
+        /// <summary>Each channel's samples of the block, windowed and transformed in place.</summary>
+        public float[][] Pcm { get; }
+
+        /// <summary>Each channel's quantized residue.</summary>
+        public int[][] Work { get; }
+
+        /// <summary>Each channel's MDCT.</summary>
+        public float[][] Gmdct { get; }
+
+        /// <summary>The noise masking curve, shared by the channels in turn.</summary>
+        public float[] Noise { get; }
+
+        /// <summary>The tone masking curve, shared by the channels in turn.</summary>
+        public float[] Tone { get; }
+
+        /// <summary>Clears every array but <see cref="Pcm"/>, which each block fills whole.</summary>
+        public void ClearAnalysis()
+        {
+            foreach (var channel in Work)
+                Array.Clear(channel);
+            foreach (var channel in Gmdct)
+                Array.Clear(channel);
+            Array.Clear(Noise);
+            Array.Clear(Tone);
+        }
+    }
+
     public static ProcessingState Create(VorbisInfo info)
     {
         if (info == null)
@@ -441,13 +497,16 @@ public class ProcessingState
     }
 
     private byte[] PerformAnalysis(
-        float[][] pcm,
+        BlockArrays block,
         int pcmEnd)
     {
+        var pcm = block.Pcm;
         var channels = pcm.Length;
 
-        var gmdct = new float[channels][];
-        var work = new int[channels][];
+        // The block's working arrays start as the new ones it was once given did: cleared.
+        block.ClearAnalysis();
+        var gmdct = block.Gmdct;
+        var work = block.Work;
         var floorPosts = new int[channels][][];
         var localAmpMax = new float[channels];
 
@@ -466,13 +525,13 @@ public class ProcessingState
         var mapping = _vorbisInfo.CodecSetup.MapParams[_currentWindow];
         var psyLookup = _lookups.PsyLookup[blockType + (_currentWindow != 0 ? 2 : 0)];
 
-        var buffer = new EncodeBuffer();
+        var buffer = _packet;
 
         TransformPcm(pcm, pcmEnd, work, gmdct, localAmpMax);
-        ApplyMasks(pcm, pcmEnd, mapping, floorPosts, gmdct, psyLookup, localAmpMax);
+        ApplyMasks(pcm, pcmEnd, mapping, floorPosts, gmdct, psyLookup, localAmpMax, block.Noise, block.Tone);
         Encode(pcm, pcmEnd, buffer, mapping, work, floorPosts, psyLookup, gmdct);
 
-        return buffer.GetBytes();
+        return buffer.TakeBytes();
     }
 
     private void Encode(
@@ -591,9 +650,6 @@ public class ProcessingState
     {
         for (var channel = 0; channel < inputPcm.Length; channel++)
         {
-            work[channel] = new int[pcmEnd / 2];
-            gmdct[channel] = new float[pcmEnd / 2];
-
             var scale = 4f / pcmEnd;
             var scaleDecibel = scale.ToDecibel() + DecibelOffset;
             var pcm = inputPcm[channel];
@@ -682,11 +738,11 @@ public class ProcessingState
         int[][][] floorPosts,
         float[][] gmdct,
         PsyLookup psyLookup,
-        float[] localAmpMax)
+        float[] localAmpMax,
+        float[] noise,
+        float[] tone)
     {
         var pcmEndOver2 = pcmEnd / 2;
-        var noise = new float[pcmEndOver2];
-        var tone = new float[pcmEndOver2];
 
         for (var channel = 0; channel < inputPcm.Length; channel++)
         {

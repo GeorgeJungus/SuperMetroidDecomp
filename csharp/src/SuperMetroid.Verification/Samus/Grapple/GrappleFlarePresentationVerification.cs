@@ -29,8 +29,7 @@ internal static class GrappleFlarePresentationVerification
         SamusBodySources body, MapPresentationInstalledRoomAssets roomAssets,
         InstalledScreenContent maps, InstalledGrapplePresentation grappleArtwork)
     {
-        var flarePlacement = ChargeFlarePlacementFile.LoadGrapple(new MemoryStream(
-            GrappleFlarePlacementExtractor.Extract(bus)));
+        var flarePlacement = ChargeFlarePlacementFile.CompileGrapple(GrappleFlarePlacementExtractor.Document(bus));
         // The cases bind Samus to this body and flare placement. The body is the shared installed one the fixture content
         // names by path. The extracted placement is no installed content: both graphs of a comparison hold the same one, so
         // each writes the same bytes for it, and no round trip holds it (each clone is taken before Check binds it), so the

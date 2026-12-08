@@ -7,6 +7,8 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("SuperMetroid.IntegrationVerification")]
 [assembly: InternalsVisibleTo("SuperMetroid.DebugRunner")]
 [assembly: InternalsVisibleTo("SuperMetroid.AssetExtraction")]
+[assembly: InternalsVisibleTo("SuperMetroid.AssetExtraction.Classic")]
+[assembly: InternalsVisibleTo("SuperMetroid.AssetExtraction.Rebirth")]
 [assembly: InternalsVisibleTo("SuperMetroid.ResourceAudit")]
 [assembly: InternalsVisibleTo("SuperMetroid.Tooling")]
 

@@ -19,8 +19,7 @@ internal static class CeresExplosionVerification
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var guarded = NewForbiddenPowerBombColorBus(bus);
         ImportIntroCinematicArtwork artwork = InstalledFixtures.IntroArtwork;
-        InstalledPowerBombGlowColors stockColors = colors ?? PowerBombGlowColorFile.Read(
-            new MemoryStream(PowerBombGlowColorExtractor.Extract(bus)));
+        InstalledPowerBombGlowColors stockColors = colors ?? PowerBombGlowColorFile.Compile(PowerBombGlowColorExtractor.Document(bus));
         var audio = AudioQueues.Standalone();
         var scene = new CeresDestructionCinematicState(audio, glowColors: stockColors, artwork: artwork.BoundCatalog,
             spriteSheets: CinematicSheetFixtures.WithIntro(artwork), outcome: SuperMetroid.Core.Frontend.CeresCinematics.CeresDestructionOutcome.SamusEscaped, language: TextLanguage.English);

@@ -21,13 +21,6 @@ public static partial class SamusArmCannonArtworkFormat
     /// <summary>Installed layout JSON filename: each pose's typed cover placement, which the game binds (#1638).</summary>
     public const string JsonFileName = "samus-arm-cannon.json";
     /// <summary>
-    /// Import-data filename of the extracted document (#1638): the layout with the cover appearances and tile selections the
-    /// overlay sheet is composed from.
-    /// </summary>
-    public const string ArtworkFileName = "samus-arm-cannon-artwork.json";
-    /// <summary>Import-data indexed PNG filename holding the twelve 8-by-8 cover characters in the order the cartridge keeps them.</summary>
-    public const string TileFileName = "samus-arm-cannon-tiles.png";
-    /// <summary>
     /// The 656 extracted bytes of the drawing window, $90:C9D9 through $CC68 (#1638): the pose descriptors, then the
     /// special-attack cost table and the first bytes of the routine after it, which the cover's draw reads as displacements
     /// at the later animation frames the up-aiming transitions and landings show. The last byte is the vertical displacement

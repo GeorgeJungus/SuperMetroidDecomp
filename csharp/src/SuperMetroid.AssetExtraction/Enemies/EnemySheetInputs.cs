@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.AssetExtraction.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Installation;
@@ -27,28 +28,24 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     IReadOnlyDictionary<RoomEnemyGraphicsSetDefinition, RoomEnemyGraphicsSetMembers> SetMembers)
     : IInstalledEncounterArtwork
 {
-    /// <summary>Loads the stock artwork from installed content.</summary>
-    internal static EnemySheetInputs Load(string content)
+    /// <summary>The stock artwork, from the cartridge's decoded parts.</summary>
+    internal static EnemySheetInputs Load(DecodedCartridge cartridge)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        string enemyTiles = Path.Combine(content, GameInstallationLayout.EnemyTileDirectoryName);
-        string standardObjects = Path.Combine(content, GameInstallationLayout.StandardObjectDirectoryName);
-        string maps = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        ImportEnemyArtwork installed = EnemyTileArtworkFiles.LoadForImport(ImportDataDirectory.Of(enemyTiles));
+        Ensure.NotNull(cartridge);
+        ImportEnemyArtwork installed = cartridge.EnemyArtwork;
         return new(
             installed.Enemies,
             installed.Bosses,
             installed.Areas,
-            StandardObjectArtworkFiles.LoadForImport(ImportDataDirectory.Of(standardObjects)).Characters,
-            GameplayBasePaletteFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.GameplayBasePaletteDirectoryName))),
-            LoadEscapeTimer(Path.Combine(ImportDataDirectory.Of(maps), EscapeTimerTileAtlasFormat.FileName)),
+            cartridge.StandardObjects.Characters,
+            cartridge.GameplayBasePalettes,
+            cartridge.Maps.EscapeTimerTiles,
             RoomEnemyGraphicsSetLists.Members)
         {
-            BeamPalettes = LoadBeamPalettes(Path.Combine(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.ProjectileDirectoryName)), BeamPaletteFile.FileName)),
-            Maps = MapPresentationFiles.LoadForImport(maps, ImportDataDirectory.Of(maps)),
+            BeamPalettes = cartridge.Projectiles.BeamPalettes,
+            Maps = cartridge.Maps,
         };
     }
-
 
     /// <summary>The beam colours, which a frozen enemy's shade is coloured from (#1512).</summary>
     internal required InstalledBeamPalettes BeamPalettes { get; init; }
@@ -58,20 +55,6 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     /// their sprites (#1512).
     /// </summary>
     internal required ImportAreaMapPresentation Maps { get; init; }
-
-    /// <summary>The beam colours the import extracted at <paramref name="path"/> (#1637).</summary>
-    private static InstalledBeamPalettes LoadBeamPalettes(string path)
-    {
-        using FileStream json = File.OpenRead(path);
-        return BeamPaletteFile.Read(json);
-    }
-
-    /// <summary>The escape timer characters the import extracted at <paramref name="path"/>.</summary>
-    private static EscapeTimerCharacters LoadEscapeTimer(string path)
-    {
-        using FileStream png = File.OpenRead(path);
-        return EscapeTimerCharacters.Read(png);
-    }
 
     /// <inheritdoc/>
     EnemyTileSourceArtwork IInstalledSpriteCharacterArtwork.EnemyTiles => Enemies;

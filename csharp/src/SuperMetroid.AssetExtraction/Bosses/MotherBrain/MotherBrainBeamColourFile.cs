@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
@@ -18,32 +17,22 @@ public static partial class MotherBrainBeamColourFile
     /// <summary>Supported schema revision: 2 writes each colour as <c>#rrggbb</c> (#2564).</summary>
     internal const int Version = 2;
 
-    /// <summary>The document holding <paramref name="colours"/>.</summary>
-    /// <param name="colours">The beam backdrop's first colour and its cycle.</param>
-    /// <returns>UTF-8 JSON bytes for <see cref="FileName"/>.</returns>
-    public static byte[] Write(MotherBrainRainbowBeamColours colours)
+    /// <summary>The document of <paramref name="colours"/>.</summary>
+    internal static MotherBrainBeamColourDocument Document(MotherBrainRainbowBeamColours colours)
     {
         Ensure.NotNull(colours);
-        return JsonSerializer.SerializeToUtf8Bytes(new MotherBrainBeamColourDocument
+        return new MotherBrainBeamColourDocument
         {
             Version = Version,
             First = InstalledColourText.Format(colours.BeamInitialColor),
             Cycle = [.. colours.BeamCycle.Select(InstalledColourText.Format)],
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options));
+        };
     }
 
-    /// <summary>Reads the beam backdrop's colours a document holds, as installed.</summary>
-    /// <param name="json">UTF-8 JSON consumed from its current position and left open.</param>
-    /// <returns>The beam backdrop's first colour and its cycle.</returns>
-    /// <exception cref="InvalidDataException">
-    /// The JSON is malformed, names another version, holds no cycle colour, or a colour is not written as <c>#rrggbb</c> or
-    /// is off the game's fade scale.
-    /// </exception>
-    public static MotherBrainRainbowBeamColours Read(Stream json)
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static MotherBrainRainbowBeamColours Compile(MotherBrainBeamColourDocument document)
     {
-        Ensure.NotNull(json);
-        MotherBrainBeamColourDocument document = JsonAssetDocument.Read<MotherBrainBeamColourDocument>(
-            json, ArtworkJson.Options, "Mother Brain beam colours");
+        Ensure.NotNull(document);
         if (document.Version != Version)
             throw new InvalidDataException($"Mother Brain beam colours require version {Version}.");
         if (document.Cycle is not { Length: > 0 })

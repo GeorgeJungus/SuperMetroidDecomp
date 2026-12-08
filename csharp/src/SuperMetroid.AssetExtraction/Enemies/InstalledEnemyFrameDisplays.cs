@@ -1,7 +1,7 @@
-using SuperMetroid.AssetExtraction.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.World.Artwork;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
@@ -17,17 +17,17 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 internal sealed partial class InstalledEnemyFrameDisplays
 {
     /// <summary>The ordinary frames.</summary>
-    private static readonly Lazy<HashSet<EnemyFrameId>> OrdinaryFrames = new(() => [.. EnemySpritemapDefinitions.Frames.Select(frame => frame.Frame)]);
+    internal static readonly Lazy<HashSet<EnemyFrameId>> OrdinaryFrames = new(() => [.. EnemySpritemapDefinitions.Frames.Select(frame => frame.Frame)]);
 
     /// <summary>The extended frames, by identity.</summary>
-    private static readonly Lazy<Dictionary<EnemyFrameId, EnemyFrameName>> ExtendedFrames = new(() =>
+    internal static readonly Lazy<Dictionary<EnemyFrameId, EnemyFrameName>> ExtendedFrames = new(() =>
         EnemyExtendedFrameDefinitions.Frames.ToDictionary(frame => frame.Frame));
 
     /// <summary>The ordinary frames' bindings.</summary>
-    private readonly Dictionary<EnemyFrameId, EnemyFrameId> ordinary;
+    internal readonly Dictionary<EnemyFrameId, EnemyFrameId> ordinary;
 
     /// <summary>The extended frames' bindings.</summary>
-    private readonly Dictionary<EnemyFrameId, EnemyFrameId> extended;
+    internal readonly Dictionary<EnemyFrameId, EnemyFrameId> extended;
 
     /// <summary>Retains the validated <paramref name="ordinary"/> and <paramref name="extended"/> bindings.</summary>
     internal InstalledEnemyFrameDisplays(Dictionary<EnemyFrameId, EnemyFrameId> ordinary, Dictionary<EnemyFrameId, EnemyFrameId> extended)
@@ -66,28 +66,6 @@ internal sealed partial class InstalledEnemyFrameDisplays
             if (!displayFrames.TryAdd(shown, selected))
                 throw new InvalidDataException($"The enemy display bindings bind enemy frame {shown} twice.");
         return new EnemyFrameDisplays(frames, pictured, displayFrames);
-    }
-
-    /// <summary>
-    /// The names of the frames <paramref name="enemy"/>'s sheets hold, in composition order: each frame it shows that is
-    /// displayed through an ordinary frame, or through an extended frame with a sprite piece.
-    /// </summary>
-    internal IEnumerable<string> FrameNames(EnemyDefinitionId enemy) =>
-        EnemyDefinitionFrameDefinitions.Frames.TryGetValue(enemy, out IReadOnlyList<EnemyFrameId>? shown)
-            ? shown.Where(Composed).Select(EnemySheetDefinitions.FrameName) : [];
-
-    /// <summary>
-    /// Whether the frame an enemy shows is composed on its sheet: its ordinary binding selects an ordinary frame, or the
-    /// extended frame displayed for it, the one its binding selects or else itself, has a sprite piece. The empty frame
-    /// draws nothing to compose.
-    /// </summary>
-    private bool Composed(EnemyFrameId frame)
-    {
-        if (ordinary.TryGetValue(frame, out EnemyFrameId selected) && OrdinaryFrames.Value.Contains(selected))
-            return true;
-        EnemyFrameId? displayed = extended.TryGetValue(frame, out selected) && ExtendedFrames.Value.ContainsKey(selected) ? selected
-            : !CommonEnemyEmptyFrames.IsEmpty(frame) && ExtendedFrames.Value.ContainsKey(frame) ? frame : null;
-        return displayed is { } stored && !EnemyExtendedFrameBounds.IsBg2Only(ExtendedFrames.Value[stored]);
     }
 
     /// <summary>Adds <paramref name="frame"/> to the installed frames.</summary>

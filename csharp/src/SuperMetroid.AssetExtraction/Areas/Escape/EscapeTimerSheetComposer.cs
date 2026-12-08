@@ -21,7 +21,7 @@ internal static partial class EscapeTimerSheetComposer
     internal static ComposedSpriteSheet Compose(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        EscapeTimerCharacters tiles = EscapeTimerCharacters.Read(new MemoryStream(EscapeTimerTileAtlasExtractor.Extract(bus), writable: false));
+        EscapeTimerCharacters tiles = EscapeTimerTileAtlasExtractor.Characters(bus);
         var frames = new List<SheetFrameSource>();
         foreach (EscapeTimerGlyph glyph in EscapeTimerLayoutDefinitions.Glyphs)
         {
@@ -32,7 +32,7 @@ internal static partial class EscapeTimerSheetComposer
                     EscapeTimerLayoutNames.DigitValue(glyph) * EscapeSourceDefinitions.TimerDigitSpritemapStride);
             frames.Add(new(name, new SpriteFrame(name, ReadSpritemap(bus, spritemap)), tiles.Artwork));
         }
-        RgbColor[] colours = GameplayBasePaletteFiles.RoomLoadSpriteColours(bus);
+        RgbColor[] colours = GameplayBasePaletteDecoder.RoomLoadSpriteColours(bus);
         return SpriteSheetComposer.Compose(new SpriteSheetSources(frames, colours, ObjectSelectionCodec.GameplaySizes,
             Shades: EscapeTimerDoorFadeShades.Of(PaletteRow)), PaletteRow, 0);
     }

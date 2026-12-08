@@ -43,7 +43,8 @@ internal static class JsonAssetDocumentDuplicatesVerification
 
     /// <summary>Reads a nested name table through the installed-document reader.</summary>
     private static Dictionary<string, Dictionary<string, int>> Read(JsonSerializerOptions options, string json) =>
-        JsonAssetDocument.Read<Dictionary<string, Dictionary<string, int>>>(Encoding.UTF8.GetBytes(json), options);
+        JsonAssetDocument.Read(Encoding.UTF8.GetBytes(json), VerificationJson.Info<Dictionary<string, Dictionary<string, int>>>(options),
+            "name table");
 
     [VerificationCommand("--json-asset-duplicates")]
     internal static int JsonAssetDocumentDuplicatesCommand()

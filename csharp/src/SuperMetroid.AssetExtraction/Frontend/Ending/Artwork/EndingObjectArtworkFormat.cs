@@ -7,28 +7,6 @@ public static partial class EndingObjectArtworkFormat
 {
     /// <summary>Required ending-artwork manifest schema revision, including all selected character, map, and sprite-composition resources; 14 is import data (#1693).</summary>
     public const int ManifestVersion = 14;
-    /// <summary>Installation manifest containing the supported source identity and stock-resource hashes.</summary>
-    public const string ManifestFileName = "ending-object-artwork.json";
-    /// <summary>Indexed PNG filename for the atmospheric-cloud OBJ characters.</summary>
-    public const string CloudFileName = "ending-cloud-characters.png";
-    /// <summary>Indexed PNG filename for the Zebes-explosion OBJ characters, separate from its four tilemap fragments.</summary>
-    public const string ExplosionFileName = "ending-explosion-objects.png";
-    /// <summary>Indexed PNG filename for the waiting-Samus characters reused by suited reward variants.</summary>
-    public const string WaitingSamusFileName = "credits-waiting-samus.png";
-    /// <summary>Indexed PNG filename for the post-credits shooting OBJ sheet.</summary>
-    public const string ShootingScreenFileName = "post-credits-shooting.png";
-    /// <summary>Indexed PNG filename for the under-three-hour suitless reward OBJ sheet.</summary>
-    public const string SuitlessSamusFileName = "post-credits-suitless-samus.png";
-    /// <summary>JSON filename for the waiting scene's ordered BG2 tile, palette, priority, and flip references.</summary>
-    public const string WaitingTilemapFileName = "credits-waiting-tilemap.json";
-    /// <summary>PNG filename preserving the small BG3 transformation-character transfer.</summary>
-    public const string TransformationCharactersFileName = "post-credits-transformation-characters.png";
-    /// <summary>JSON filename for the BG3 transformation tilemap's ordered tile, palette, priority, and flip references.</summary>
-    public const string TransformationMapFileName = "post-credits-transformation-map.json";
-    /// <summary>Indexed PNG filename for the final-logo characters.</summary>
-    public const string PostShotLogoTileFileName = "post-credits-logo-tiles.png";
-    /// <summary>JSON filename for the final-logo tilemap.</summary>
-    public const string PostShotLogoMapFileName = "post-credits-logo-map.json";
     /// <summary>Exact compiled cloud-sheet length, 16384 bytes or 512 4-bpp 8-by-8 characters.</summary>
     public const int CloudByteCount = 512 * 32;
     /// <summary>Exact compiled explosion-sheet length, 24576 bytes or 768 4-bpp 8-by-8 characters.</summary>

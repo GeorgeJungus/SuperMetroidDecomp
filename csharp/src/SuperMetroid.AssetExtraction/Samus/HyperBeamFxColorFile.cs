@@ -9,30 +9,17 @@ namespace SuperMetroid.AssetExtraction.Samus;
 public static partial class HyperBeamFxColorFile
 {
     /// <summary>Strict camel-case JSON settings for the editable Hyper Beam FX palette.</summary>
-    private static readonly JsonSerializerOptions Options = new()
+    internal static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         WriteIndented = true,
     };
 
-    /// <summary>Loads ten eight-color projectile palette rows, rejecting duplicate or unknown properties, unsupported versions, incorrect dimensions, and RGB5 channels outside 0..31; every installed colour is kept as installed.</summary>
-    /// <param name="json">UTF-8 JSON stream containing the versioned projectile-color document.</param>
-    /// <returns>The validated catalog used by the Hyper Beam palette-FX handler.</returns>
-    public static InstalledHyperBeamFxColors Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledHyperBeamFxColors Compile(HyperBeamFxColorDocument document)
     {
-        HyperBeamFxColorDocument document;
-        try
-        {
-            using var parsed = JsonDocument.Parse(json);
-            RejectDuplicateProperties(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<HyperBeamFxColorDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.HyperBeamFxColorDocument>(Options))
-                ?? throw new InvalidDataException("Hyper Beam FX colors are null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Hyper Beam FX color JSON.", error);
-        }
 
         if (document.Version != HyperBeamFxColorFormat.Version ||
             !HyperBeamFxColorFormat.Shape.HasRows(document.Frames))
@@ -61,9 +48,4 @@ public static partial class HyperBeamFxColorFile
     /// <returns>JSON bytes suitable for the projectile-color asset file.</returns>
     public static byte[] Write(HyperBeamFxColorDocument document) =>
         JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.HyperBeamFxColorDocument>(Options));
-
-    /// <summary>Rejects duplicate palette properties before document deserialization.</summary>
-    private static void RejectDuplicateProperties(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException("Duplicate Hyper Beam FX color property."));
 }

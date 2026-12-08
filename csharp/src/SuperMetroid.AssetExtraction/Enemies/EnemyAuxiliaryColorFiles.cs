@@ -17,7 +17,7 @@ public static partial class EnemyAuxiliaryColorFiles
     /// <param name="source">Cartridge-import-capable address space supplying the four native color tables.</param>
     /// <returns>New UTF-8 JSON bytes containing the fixed row dimensions with red, green, and blue channels masked to 0..31.</returns>
     /// <remarks>Reads each family's native row stride, including the sidehopper's fifteen supplied colors per sixteen-word row. Runtime AI retains frame selection and cadence.</remarks>
-    public static byte[] Extract(ISnesAddressSpace source)
+    internal static EnemyAuxiliaryColorDocument Document(ISnesAddressSpace source)
     {
         var palettes = new Dictionary<EnemyAuxiliaryPalette, PaletteRgb5[][]>();
         IImportCartridgeSource cartridge = source;
@@ -37,27 +37,19 @@ public static partial class EnemyAuxiliaryColorFiles
             }
             palettes.Add(definition.Id, rows);
         }
-        return EnemyAuxiliaryColorFiles.Write(new EnemyAuxiliaryColorDocument
+        return new EnemyAuxiliaryColorDocument
         {
             Version = EnemyAuxiliaryColorFormat.Version, Palettes = palettes,
-        });
+        };
     }
 
-    /// <summary>Loads all four named palette families at the supported version, validating each definition's row/color counts and RGB5 channels 0..31 while rejecting duplicate or unknown properties; compiles owned rows independently of cartridge storage.</summary>
-    /// <param name="source">UTF-8 JSON stream containing enum-named palette families; integer enum identities are not accepted.</param>
-    /// <returns>The immutable auxiliary-color catalog, keeping every installed row as installed.</returns>
-    public static EnemyAuxiliaryColorCatalog Read(Stream source)
+    /// <summary>The colours, decoded in memory.</summary>
+    internal static EnemyAuxiliaryColorCatalog Decode(ISnesAddressSpace cartridge) => Compile(Document(cartridge));
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyAuxiliaryColorCatalog Compile(EnemyAuxiliaryColorDocument document)
     {
-        Ensure.NotNull(source);
-        EnemyAuxiliaryColorDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(source);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<EnemyAuxiliaryColorDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyAuxiliaryColorDocument>(JsonOptions))
-                ?? throw new InvalidDataException("Enemy auxiliary colors are null.");
-        }
-        catch (JsonException error) { throw new InvalidDataException("Invalid enemy auxiliary color JSON.", error); }
         if (document.Version != EnemyAuxiliaryColorFormat.Version || document.Palettes is null ||
             document.Palettes.Count != EnemyAuxiliaryColorDefinitions.All.Length)
             throw new InvalidDataException("Enemy auxiliary colors require version one and all four named palettes.");
@@ -86,17 +78,6 @@ public static partial class EnemyAuxiliaryColorFiles
         }
         return new EnemyAuxiliaryColorCatalog(result);
     }
-
-    /// <summary>Serializes the auxiliary-color document as indented camel-case UTF-8 JSON with named palette identities.</summary>
-    /// <param name="document">Document containing the supported version and every palette family's complete RGB5 rows.</param>
-    /// <returns>Auxiliary-color JSON bytes.</returns>
-    internal static byte[] Write(EnemyAuxiliaryColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyAuxiliaryColorDocument>(JsonOptions));
-
-    /// <summary>Rejects case-insensitive duplicate JSON keys before deserialization can discard an earlier color edit.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.OrdinalIgnoreCase,
-            name => new InvalidDataException($"Duplicate auxiliary palette property {name}."));
 
     /// <summary>Uses strict camel-case JSON with named palette identities and no unmapped properties.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()

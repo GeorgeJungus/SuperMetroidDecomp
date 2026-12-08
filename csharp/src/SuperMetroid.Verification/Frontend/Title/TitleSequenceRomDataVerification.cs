@@ -22,8 +22,7 @@ internal static class TitleSequenceRomDataVerification
     {
         byte[] rom = CreateConstructedTitleRom();
         var bus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
-        TitleGradientPresentation gradient = TitleGradientFile.Read(
-            new MemoryStream(TitleGradientExtractor.Extract(bus), writable: false));
+        TitleGradientPresentation gradient = TitleGradientFile.Compile(TitleGradientExtractor.Document(bus));
         var state = CreateTitleFixture(bus, titleGradientPresentation: gradient);
         TitleSequencePhase[] naturalOrder =
         [

@@ -144,7 +144,7 @@ internal static partial class HudImageSheet
     }
 
     /// <summary>Every installed area map, in area order, whose cells the minimap can show.</summary>
-    internal static IEnumerable<IAreaMapView> Maps(InstalledScreenContent maps) =>
+    internal static IEnumerable<IAreaMapView> Maps(ScreenContent maps) =>
         AreaIds.All.Select(Ensure.NotNull(maps).Get);
 
     /// <summary>
@@ -204,9 +204,6 @@ internal static partial class HudImageSheet
         MaxAmmo,
         VariaMinimap,
     }
-
-    internal static IEnumerable<string> PauseFrameNames(InstalledScreenContent maps) =>
-        [.. Images(Maps(maps), HudPictures.WithRebirth).Select(image => image.FrameName)];
 
     /// <summary>
     /// Composes the pause HUD sheet: every HUD image <paramref name="maps"/>' HUD can place, painted from the HUD's

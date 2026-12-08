@@ -8,13 +8,12 @@ using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
-/// <summary>Composes the native frame and area lettering once, at import, into editable tile grids.</summary>
+/// <summary>Decodes the pause backdrop of each area and its button row.</summary>
 public static partial class PauseBackdropExtractor
 {
     /// <summary>Combines the native pause frame with each area label, converts every tile word to semantic atlas coordinates, and serializes the shared button strip.</summary>
     /// <param name="bus">Supported-cartridge address space containing the pause frame, area-label pointers, and button tilemap.</param>
-    /// <returns>UTF-8 JSON bytes for all area backdrops and pause buttons.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PauseBackdropDocument Document(ISnesAddressSpace bus)
     {
         byte[] frame = RomDataReader.ReadFixedBank(bus, PauseMenuSourceDefinitions.PauseFrameTilemap, PauseBackdropDefinitions.ByteCount);
         var areas = new Dictionary<string, PauseBackdropCell[]>();
@@ -28,9 +27,7 @@ public static partial class PauseBackdropExtractor
         }
         var buttons = Cells(RomDataReader.ReadFixedBank(bus, PauseMenuSourceDefinitions.PauseButtonTilemap,
             PauseBackdropDefinitions.ButtonCells * 2), "Buttons");
-        using var output = new MemoryStream();
-        PauseBackdropPresentation.Write(output, new() { Version = PauseBackdropDefinitions.Version, Areas = areas, Buttons = buttons });
-        return output.ToArray();
+        return new() { Version = PauseBackdropDefinitions.Version, Areas = areas, Buttons = buttons };
 
         static PauseBackdropCell[] Cells(byte[] image, string name)
         {

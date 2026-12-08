@@ -13,15 +13,10 @@ namespace SuperMetroid.AssetExtraction.World.Artwork;
 /// </summary>
 public static partial class EnemySpritemapDocuments
 {
-    /// <summary>Validates authored frames and compiles visual-only fields into OAM parts.</summary>
-    /// <param name="json">Caller-owned JSON stream, left open; duplicate and unknown properties are rejected.</param>
-    /// <returns>Compiled visual parts and display bindings within the enemies showing each frame; collision, AI frame identity, and instruction timing are not imported from the artwork document.</returns>
-    /// <exception cref="InvalidDataException">The schema, complete named-frame set, OAM fields/capacity, or display bindings are invalid.</exception>
-    public static EnemySpritemapCatalog Load(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemySpritemapCatalog Compile(EnemySpritemapDocument document)
     {
-        Ensure.NotNull(json);
-        EnemySpritemapDocument document;
-        document = JsonAssetDocument.Read<EnemySpritemapDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, "enemy composition");
         EnemySpritemapFrameList expected = EnemySpritemapDefinitions.Frames;
         if (document.Version != EnemySpritemapSchema.Revision || document.Frames is null || document.Frames.Count != expected.Count)
             throw new InvalidDataException(

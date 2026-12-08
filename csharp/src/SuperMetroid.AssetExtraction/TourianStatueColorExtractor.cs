@@ -18,13 +18,13 @@ public static partial class TourianStatueColorExtractor
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
     /// <exception cref="InvalidDataException">A source color sets bit 15.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static TourianStatueColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         Dictionary<string, PaletteRgb5[]> eye = Rgb5Rows.KeyedInTableOrder(EnemySourceDefinitions.TourianStatueEyeRowOrder, statue => statue.ToString(),
             row => Read(bus, EnemySourceDefinitions.TourianStatueEyeColors + row * TourianStatueColorDefinitions.EyeColorCount * sizeof(ushort),
                 TourianStatueColorDefinitions.EyeColorCount));
-        return TourianStatueColorFile.Write(new TourianStatueColorDocument
+        return new TourianStatueColorDocument
         {
             Version = TourianStatueColorFormat.Version,
             Base = Read(bus, EnemySourceDefinitions.TourianStatueBaseColors,
@@ -34,8 +34,11 @@ public static partial class TourianStatueColorExtractor
             Eye = eye,
             Grey = Read(bus, EnemySourceDefinitions.TourianStatueGreyColors,
                 TourianStatueColorDefinitions.GreyColorCount),
-        });
+        };
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static TourianStatuePalettes Decode(ISnesAddressSpace bus) => TourianStatueColorFile.Compile(Document(bus));
 
     /// <summary>Reads fixed-bank BGR555 words into RGB5 channels and rejects invalid high bits.</summary>
     private static PaletteRgb5[] Read(ISnesAddressSpace bus, int source, int count)

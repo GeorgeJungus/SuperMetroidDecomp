@@ -29,24 +29,4 @@ public static partial class BeamTileAtlasDefinitions
         SuperMetroid.Core.Samus.Projectiles.ChainsawBeamGraphicsDefinitions.Selection,
         SuperMetroid.Core.Samus.Projectiles.SpacetimeBeamGraphicsDefinitions.Selection,
     ];
-
-    /// <summary>Creates a combination-keyed PNG filename, retaining separately editable combination identities even where native combinations share the same source sheet.</summary>
-    /// <param name="selection">A combination with a tile sheet (<see cref="Pictured"/>).</param>
-    /// <returns><c>beam-{key}-tiles.png</c>, the combination's written-out installed key.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The selection has no tile sheet.</exception>
-    public static string FileName(SamusBeamCombination selection)
-    {
-        RequireArtwork(selection);
-        return $"beam-{SamusBeamCombinationKeys.Installed.Of(selection)}-tiles.png";
-    }
-
-    /// <summary>Requires that <paramref name="selection"/> has a tile sheet: every combination but the two Spazer-Plasma ones.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The combination is undefined or has no artwork.</exception>
-    public static void RequireArtwork(SamusBeamCombination selection)
-    {
-        if (!Enum.IsDefined(selection))
-            throw new ArgumentOutOfRangeException(nameof(selection), selection, "Undefined beam combination.");
-        if (selection is SamusBeamCombination.SpazerPlasma or SamusBeamCombination.SpazerPlasmaIceWave)
-            throw new ArgumentOutOfRangeException(nameof(selection), selection, "Beam combination has no artwork.");
-    }
 }

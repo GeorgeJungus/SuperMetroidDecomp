@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
@@ -98,44 +99,45 @@ public sealed partial record RoomObjectVisualCatalogSet
     public required InstalledRoomObjectSetupBlocks SetupBlocks { get; init; }
 
     /// <summary>
-    /// Every catalog as installed under the content directory <paramref name="content"/>, which the import reads to learn
-    /// the blocks the room objects write (#1636).
+    /// Every catalog, decoded from the cartridge as the installation holds it, from which the import learns the blocks the
+    /// room objects write (#1636).
     /// </summary>
-    /// <exception cref="InvalidDataException">A catalog's installed file is invalid.</exception>
-    internal static RoomObjectVisualCatalogSet Load(string content)
+    /// <exception cref="InvalidDataException">A draw list or a setup's level word differs from what the game draws.</exception>
+    internal static RoomObjectVisualCatalogSet Decode(SuperMetroid.AssetExtraction.Cartridge.ISnesAddressSpace bus, RoomObjectFrameDocuments frames)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
+        Ensure.NotNull(bus);
+        Ensure.NotNull(frames);
         return new RoomObjectVisualCatalogSet
         {
-            ShotBlock = RoomObjectShotBlockVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName)),
-            GrappleBlock = RoomObjectGrappleBlockVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectGrappleBlockVisualDirectoryName)),
-            Station = RoomObjectStationVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectStationVisualDirectoryName)),
-            BlueDoor = RoomObjectBlueDoorVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName)),
-            ColoredDoor = RoomObjectColoredDoorVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectColoredDoorVisualDirectoryName)),
-            GreyDoor = RoomObjectGreyDoorVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName)),
-            EyeDoor = RoomObjectEyeDoorVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectEyeDoorVisualDirectoryName)),
-            MotherBrainGlass = RoomObjectMotherBrainGlassVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectMotherBrainGlassVisualDirectoryName)),
-            NoobTube = RoomObjectNoobTubeVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectNoobTubeVisualDirectoryName)),
-            DownwardGate = RoomObjectDownwardGateVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectDownwardGateVisualDirectoryName)),
-            ElevatorPlatform = RoomObjectElevatorPlatformVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectElevatorPlatformVisualDirectoryName)),
-            EscapeGate = RoomObjectEscapeGateVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectEscapeGateVisualDirectoryName)),
-            BombTorizoHand = RoomObjectBombTorizoHandVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectBombTorizoHandVisualDirectoryName)),
-            DraygonCannon = RoomObjectDraygonCannonVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectDraygonCannonVisualDirectoryName)),
-            PhantoonDoor = RoomObjectPhantoonDoorVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectPhantoonDoorVisualDirectoryName)),
-            ChozoStatue = RoomObjectChozoStatueVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectChozoStatueVisualDirectoryName)),
-            LinkedRestore = RoomObjectLinkedRestoreVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName)),
-            TourianAccess = RoomObjectTourianAccessVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectTourianAccessVisualDirectoryName)),
-            SpeedBooster = RoomObjectSpeedBoosterVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName)),
-            MaridiaElevatube = RoomObjectMaridiaElevatubeVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectMaridiaElevatubeVisualDirectoryName)),
-            SporeSpawnCeiling = RoomObjectSporeSpawnCeilingVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectSporeSpawnCeilingVisualDirectoryName)),
-            SamusEater = RoomObjectSamusEaterVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectSamusEaterVisualDirectoryName)),
-            BotwoonWall = RoomObjectBotwoonWallVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName)),
-            Kraid = RoomObjectKraidVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectKraidVisualDirectoryName)),
-            Crocomire = RoomObjectCrocomireVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectCrocomireVisualDirectoryName)),
-            MotherBrainFakeDeath = RoomObjectMotherBrainFakeDeathVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectMotherBrainFakeDeathVisualDirectoryName)),
-            Collectible = RoomObjectCollectibleVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName)),
-            RevealAndWall = RoomObjectRevealAndWallVisualFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName)),
-            SetupBlocks = RoomObjectSetupBlockFiles.Load(Path.Combine(content, GameInstallationLayout.RoomObjectSetupBlockDirectoryName)),
+            ShotBlock = RoomObjectShotBlockVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName)),
+            GrappleBlock = RoomObjectGrappleBlockVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectGrappleBlockVisualDirectoryName)),
+            Station = RoomObjectStationVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectStationVisualDirectoryName)),
+            BlueDoor = RoomObjectBlueDoorVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName)),
+            ColoredDoor = RoomObjectColoredDoorVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectColoredDoorVisualDirectoryName)),
+            GreyDoor = RoomObjectGreyDoorVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName)),
+            EyeDoor = RoomObjectEyeDoorVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectEyeDoorVisualDirectoryName)),
+            MotherBrainGlass = RoomObjectMotherBrainGlassVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectMotherBrainGlassVisualDirectoryName)),
+            NoobTube = RoomObjectNoobTubeVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectNoobTubeVisualDirectoryName)),
+            DownwardGate = RoomObjectDownwardGateVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectDownwardGateVisualDirectoryName)),
+            ElevatorPlatform = RoomObjectElevatorPlatformVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectElevatorPlatformVisualDirectoryName)),
+            EscapeGate = RoomObjectEscapeGateVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectEscapeGateVisualDirectoryName)),
+            BombTorizoHand = RoomObjectBombTorizoHandVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectBombTorizoHandVisualDirectoryName)),
+            DraygonCannon = RoomObjectDraygonCannonVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectDraygonCannonVisualDirectoryName)),
+            PhantoonDoor = RoomObjectPhantoonDoorVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectPhantoonDoorVisualDirectoryName)),
+            ChozoStatue = RoomObjectChozoStatueVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectChozoStatueVisualDirectoryName)),
+            LinkedRestore = RoomObjectLinkedRestoreVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName)),
+            TourianAccess = RoomObjectTourianAccessVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectTourianAccessVisualDirectoryName)),
+            SpeedBooster = RoomObjectSpeedBoosterVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName)),
+            MaridiaElevatube = RoomObjectMaridiaElevatubeVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectMaridiaElevatubeVisualDirectoryName)),
+            SporeSpawnCeiling = RoomObjectSporeSpawnCeilingVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectSporeSpawnCeilingVisualDirectoryName)),
+            SamusEater = RoomObjectSamusEaterVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectSamusEaterVisualDirectoryName)),
+            BotwoonWall = RoomObjectBotwoonWallVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName)),
+            Kraid = RoomObjectKraidVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectKraidVisualDirectoryName)),
+            Crocomire = RoomObjectCrocomireVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectCrocomireVisualDirectoryName)),
+            MotherBrainFakeDeath = RoomObjectMotherBrainFakeDeathVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectMotherBrainFakeDeathVisualDirectoryName)),
+            Collectible = RoomObjectCollectibleVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName)),
+            RevealAndWall = RoomObjectRevealAndWallVisualFiles.Compile(frames.Of(GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName)),
+            SetupBlocks = RoomObjectSetupBlockFiles.Decode(bus),
         };
     }
 }

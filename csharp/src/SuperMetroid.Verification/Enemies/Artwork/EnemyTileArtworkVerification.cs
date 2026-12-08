@@ -90,8 +90,6 @@ internal static class EnemyTileArtworkVerification
             CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         /// <summary>The installation's enemy-tile directory.</summary>
         private readonly string directory = RepositoryInstallation.Installation.EnemyTileDirectory;
-        /// <summary>The extraction's enemy-tile import data, holding the colour documents only the import reads (#1637).</summary>
-        private readonly string importData = CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EnemyTileDirectoryName);
         /// <summary>The installation's enemy artwork.</summary>
         private readonly ImportEnemyArtwork stock = InstalledFixtures.EnemyArtwork;
 
@@ -103,19 +101,13 @@ internal static class EnemyTileArtworkVerification
             stock = this.stock;
         }
 
-        /// <summary>Supplies the cartridge, stock enemy-tile directory, its colour documents' import data and stock catalog.</summary>
-        internal void Deconstruct(out CartridgeImportAddressSpace bus, out string directory, out string importData, out ImportEnemyArtwork stock)
-        {
-            (bus, directory, stock) = this;
-            importData = this.importData;
-        }
     }
 
     /// <summary>Checks installed Torizo, Ceres escape, Mother Brain, corpse, Ninja Pirate, Zebetite and Norfair Ridley artwork against retail.</summary>
     private static void VerifyBossEnemyArtwork()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
+        var (bus, _, stock) = fixture;
         Suite(nameof(VerifyTorizoSwapArtwork), () => VerifyTorizoSwapArtwork(bus, stock));
         Suite(nameof(VerifyCeresEscapeTileArtwork), () => VerifyCeresEscapeTileArtwork(bus, stock));
         Suite(nameof(VerifyCeresEscapeOverlayTilemaps), () => VerifyCeresEscapeOverlayTilemaps(bus, stock));
@@ -125,30 +117,30 @@ internal static class EnemyTileArtworkVerification
         Suite(nameof(VerifyInstalledDeadTorizoArtwork), () => VerifyInstalledDeadTorizoArtwork(stock));
         Suite(nameof(VerifyInstalledDeadTourianCorpseArtwork), () => VerifyInstalledDeadTourianCorpseArtwork(stock));
         Suite(nameof(VerifyInstalledNinjaSpacePiratePalette), () => VerifyInstalledNinjaSpacePiratePalette(bus, stock));
-        Suite(nameof(VerifyInstalledZebetiteColors), () => VerifyInstalledZebetiteColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledNorfairRidleyColors), () => VerifyInstalledNorfairRidleyColors(bus, colours, stock));
+        Suite(nameof(VerifyInstalledZebetiteColors), () => VerifyInstalledZebetiteColors(bus, stock));
+        Suite(nameof(VerifyInstalledNorfairRidleyColors), () => VerifyInstalledNorfairRidleyColors(bus, stock));
     }
 
     /// <summary>Checks installed enemy and boss color, palette-cycle and Crocomire skeleton artwork against retail.</summary>
     private static void VerifyEnemyColorArtwork()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        Suite(nameof(VerifyInstalledTourianStatueColors), () => VerifyInstalledTourianStatueColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledMagdollitePaletteCycle), () => VerifyInstalledMagdollitePaletteCycle(bus, colours, stock));
-        Suite(nameof(VerifyInstalledWorkRobotPaletteCycle), () => VerifyInstalledWorkRobotPaletteCycle(bus, colours, stock.Enemies));
-        Suite(nameof(VerifyInstalledCrocomireColors), () => VerifyInstalledCrocomireColors(bus, colours, stock));
+        var (bus, _, stock) = fixture;
+        Suite(nameof(VerifyInstalledTourianStatueColors), () => VerifyInstalledTourianStatueColors(bus, stock));
+        Suite(nameof(VerifyInstalledMagdollitePaletteCycle), () => VerifyInstalledMagdollitePaletteCycle(bus, stock));
+        Suite(nameof(VerifyInstalledWorkRobotPaletteCycle), () => VerifyInstalledWorkRobotPaletteCycle(bus, stock.Enemies));
+        Suite(nameof(VerifyInstalledCrocomireColors), () => VerifyInstalledCrocomireColors(bus, stock));
         Suite(nameof(VerifyCrocomireBg2ScrollDefinitions), () => VerifyCrocomireBg2ScrollDefinitions(bus));
         Suite(nameof(VerifyCrocomireSkeletonArtwork), () => VerifyCrocomireSkeletonArtwork(bus, stock));
-        Suite(nameof(VerifyInstalledDraygonColors), () => VerifyInstalledDraygonColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledPhantoonColors), () => VerifyInstalledPhantoonColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledChozoAndTubeColors), () => VerifyInstalledChozoAndTubeColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledSporeSpawnColors), () => VerifyInstalledSporeSpawnColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledDachoraColors), () => VerifyInstalledDachoraColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledBabyMetroidColors), () => VerifyInstalledBabyMetroidColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledBabyMetroidCutsceneColors), () => VerifyInstalledBabyMetroidCutsceneColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledBotwoonColors), () => VerifyInstalledBotwoonColors(bus, colours, stock));
-        Suite(nameof(VerifyInstalledMotherBrainDeathColors), () => VerifyInstalledMotherBrainDeathColors(bus, colours, stock));
+        Suite(nameof(VerifyInstalledDraygonColors), () => VerifyInstalledDraygonColors(bus, stock));
+        Suite(nameof(VerifyInstalledPhantoonColors), () => VerifyInstalledPhantoonColors(bus, stock));
+        Suite(nameof(VerifyInstalledChozoAndTubeColors), () => VerifyInstalledChozoAndTubeColors(bus, stock));
+        Suite(nameof(VerifyInstalledSporeSpawnColors), () => VerifyInstalledSporeSpawnColors(bus, stock));
+        Suite(nameof(VerifyInstalledDachoraColors), () => VerifyInstalledDachoraColors(bus, stock));
+        Suite(nameof(VerifyInstalledBabyMetroidColors), () => VerifyInstalledBabyMetroidColors(bus, stock));
+        Suite(nameof(VerifyInstalledBabyMetroidCutsceneColors), () => VerifyInstalledBabyMetroidCutsceneColors(bus, stock));
+        Suite(nameof(VerifyInstalledBotwoonColors), () => VerifyInstalledBotwoonColors(bus, stock));
+        Suite(nameof(VerifyInstalledMotherBrainDeathColors), () => VerifyInstalledMotherBrainDeathColors(bus, stock));
         Suite(nameof(VerifyInstalledCeresDoorVisuals), () => VerifyInstalledCeresDoorVisuals(bus, stock));
     }
 
@@ -157,16 +149,15 @@ internal static class EnemyTileArtworkVerification
     {
         var (bus, _, stock) = new EnemyTileFixture();
         // The compositions are import data (#1638): their document is the cartridge-derived extraction's.
-        string importData = CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EnemyTileDirectoryName);
-        Suite(nameof(VerifyInstalledEnemyProjectileSpritemaps), () => VerifyInstalledEnemyProjectileSpritemaps(bus, importData, stock));
+        Suite(nameof(VerifyInstalledEnemyProjectileSpritemaps), () => VerifyInstalledEnemyProjectileSpritemaps(bus, stock));
     }
 
     /// <summary>Checks Kraid's installed background and colours against retail.</summary>
     private static void VerifyKraidFrameArtwork()
     {
-        var (bus, _, colours, stock) = new EnemyTileFixture();
+        var (bus, _, stock) = new EnemyTileFixture();
         Suite(nameof(VerifyInstalledKraidBackground), () => VerifyInstalledKraidBackground(bus, stock));
-        Suite(nameof(VerifyInstalledKraidColors), () => VerifyInstalledKraidColors(bus, colours, stock));
+        Suite(nameof(VerifyInstalledKraidColors), () => VerifyInstalledKraidColors(bus, stock));
     }
 
     /// <summary>Checks installed enemy spritemaps and extended frames against retail.</summary>
@@ -190,9 +181,8 @@ internal static class EnemyTileArtworkVerification
         var (bus, _, stock) = new EnemyTileFixture();
         Suite(nameof(VerifyInstalledCrocomireBodyVisuals), () => VerifyInstalledCrocomireBodyVisuals(bus, stock));
         // The BG2 frames are import data (#1638): their documents are the cartridge-derived extraction's.
-        string importData = CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EnemyTileDirectoryName);
-        Suite(nameof(VerifyInstalledPhantoonBg2Frames), () => VerifyInstalledPhantoonBg2Frames(bus, importData, stock));
-        Suite(nameof(VerifyInstalledDraygonBg2Frames), () => VerifyInstalledDraygonBg2Frames(bus, importData, stock));
+        Suite(nameof(VerifyInstalledPhantoonBg2Frames), () => VerifyInstalledPhantoonBg2Frames(bus, stock));
+        Suite(nameof(VerifyInstalledDraygonBg2Frames), () => VerifyInstalledDraygonBg2Frames(bus, stock));
     }
 
     /// <summary>Checks the gunship's installed liftoff artwork against retail.</summary>
@@ -212,14 +202,10 @@ internal static class EnemyTileArtworkVerification
             return;
         }
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        // The enemy characters are import data no installation holds (#1636): the extraction's are read from the
-        // cartridge-derived extraction and compared with the cartridge.
-        string importData = CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EnemyTileDirectoryName);
+        // The enemy characters are decoded for the sheets and no installation holds them (#1636): the decoded ones are
+        // compared with the cartridge.
         {
             ImportEnemyArtwork stock = InstalledFixtures.EnemyArtwork;
-            string[] files = [.. Directory.GetFiles(importData, "enemy-sheet-*-tiles.png"), .. Directory.GetFiles(importData, "enemy-unplaced-*-tiles.png")];
-            AssertEqual(EnemyTileArtworkFormat.RetailEntryCount, files.Length,
-                "one indexed page per distinct retail enemy graphics definition and per artwork a set loads for no enemy");
             _ = VerifyInstalledCrocomireMeltingTilemap(
                 bus, stock, CrocomireMeltingIllustration.Flesh,
                 CrocomireBodyAnimation.MeltingFleshTopRow);
@@ -237,8 +223,6 @@ internal static class EnemyTileArtworkVerification
             foreach (UnplacedEnemyArtwork unplaced in EnemyTileSourceDefinitions.Unplaced)
             {
                 // Artwork a graphics set loads for no enemy (#1686) holds the cartridge tiles its header names.
-                AssertTrue(File.Exists(Path.Combine(importData, EnemyTileArtworkFiles.FileName(EnemyTileArtworkFiles.SheetStem(unplaced)))),
-                    $"unplaced artwork {unplaced}'s page is filed under its key");
                 int header = SuperMetroid.AssetExtraction.CartridgeTables.EnemyHeaderWords.UnplacedArtworkHeaders.WordsByIdentity[unplaced].Single();
                 int unplacedBytes = SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporter.TileSetAt(bus, header).ByteCount;
                 byte[] unplacedNative = RomDataReader.ReadFixedBank(bus,
@@ -248,8 +232,6 @@ internal static class EnemyTileArtworkVerification
             }
             foreach (EnemyDefinitionId pointer in EnemyTileSourceDefinitions.All.Select(source => source.DefinitionId))
             {
-                AssertTrue(File.Exists(Path.Combine(importData, EnemyTileArtworkFiles.FileName(EnemyTileArtworkFiles.SheetStem(pointer)))),
-                    $"enemy {pointer}'s page is filed under its key");
                 int byteCount = SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporterConstants.TileSet(bus, pointer).ByteCount;
                 byte[] native = ReadNativeEnemyTiles(bus, pointer, byteCount);
                 AssertTrue(stock.Enemies.TilesOf(pointer).Span.SequenceEqual(native),
@@ -295,8 +277,8 @@ internal static class EnemyTileArtworkVerification
     internal static int ZebetiteColorsCommand()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        VerifyInstalledZebetiteColors(bus, colours, stock);
+        var (bus, _, stock) = fixture;
+        VerifyInstalledZebetiteColors(bus, stock);
         return 0;
     }
 
@@ -305,8 +287,8 @@ internal static class EnemyTileArtworkVerification
     internal static int SporeSpawnColorsCommand()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        Suite(nameof(VerifyInstalledSporeSpawnColors), () => VerifyInstalledSporeSpawnColors(bus, colours, stock));
+        var (bus, _, stock) = fixture;
+        Suite(nameof(VerifyInstalledSporeSpawnColors), () => VerifyInstalledSporeSpawnColors(bus, stock));
         return 0;
     }
 
@@ -315,8 +297,8 @@ internal static class EnemyTileArtworkVerification
     internal static int PhantoonColorsCommand()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        VerifyInstalledPhantoonColors(bus, colours, stock);
+        var (bus, _, stock) = fixture;
+        VerifyInstalledPhantoonColors(bus, stock);
         return 0;
     }
 
@@ -325,8 +307,8 @@ internal static class EnemyTileArtworkVerification
     internal static int DraygonColorsCommand()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        VerifyInstalledDraygonColors(bus, colours, stock);
+        var (bus, _, stock) = fixture;
+        VerifyInstalledDraygonColors(bus, stock);
         return 0;
     }
 
@@ -335,8 +317,8 @@ internal static class EnemyTileArtworkVerification
     internal static int DachoraColorsCommand()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        VerifyInstalledDachoraColors(bus, colours, stock);
+        var (bus, _, stock) = fixture;
+        VerifyInstalledDachoraColors(bus, stock);
         return 0;
     }
 
@@ -345,8 +327,8 @@ internal static class EnemyTileArtworkVerification
     internal static int MagdolliteColorsCommand()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        VerifyInstalledMagdollitePaletteCycle(bus, colours, stock);
+        var (bus, _, stock) = fixture;
+        VerifyInstalledMagdollitePaletteCycle(bus, stock);
         return 0;
     }
 
@@ -355,8 +337,8 @@ internal static class EnemyTileArtworkVerification
     internal static int BabyMetroidColorsCommand()
     {
         var fixture = new EnemyTileFixture();
-        var (bus, _, colours, stock) = fixture;
-        VerifyInstalledBabyMetroidColors(bus, colours, stock);
+        var (bus, _, stock) = fixture;
+        VerifyInstalledBabyMetroidColors(bus, stock);
         return 0;
     }
 }

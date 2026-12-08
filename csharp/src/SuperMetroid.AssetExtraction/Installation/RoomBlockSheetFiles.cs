@@ -1,12 +1,12 @@
-using System.Collections.Immutable;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Fx.Artwork;
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.AssetExtraction.Rooms.Artwork;
-using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.AssetExtraction.Hud;
 
@@ -35,7 +35,7 @@ public static partial class RoomBlockSheetFiles
     /// place in it (#1717); revision 10 names each library background by what it shows and where, not by the cartridge's
     /// tileset numbers (#1720).
     /// </summary>
-    private const int BackgroundManifestVersion = 10;
+    internal const int BackgroundManifestVersion = 10;
 
     /// <summary>The manifest naming each written picture sheet and the inputs each of its pictures depends on.</summary>
     public const string WrittenManifestFileName = "written-pictures.json";
@@ -50,7 +50,7 @@ public static partial class RoomBlockSheetFiles
     /// a sheet of their own, <c>Hud.</c> (#1731); revision 7 names a block animation's frames by its
     /// block animation, not by the hardware's tiles (#1726).
     /// </summary>
-    private const int WrittenManifestVersion = 7;
+    internal const int WrittenManifestVersion = 7;
 
     /// <summary>The manifest naming each tileset whose turning floor is installed: each whose rooms show one (#1649).</summary>
     public const string FloorManifestFileName = "room-floors.json";
@@ -61,146 +61,33 @@ public static partial class RoomBlockSheetFiles
     /// placed by its origin (#1649); revision 3 pictures each floor whole, as the game takes the floor's extent from its
     /// picture (#2104).
     /// </summary>
-    private const int FloorManifestVersion = 4;
+    internal const int FloorManifestVersion = 4;
 
     /// <summary>
-    /// Composes every tileset's block sheet and background image and writes the manifests of what they picture; the sheets
-    /// are returned for the picture store to write (<see cref="PictureStoreFiles"/>, #1635).
+    /// Every tileset's block sheet and background image composed, with the sheets as the installation holds them: what
+    /// the classic installation writes and the Godot game's pictures are cut from.
     /// </summary>
-    /// <param name="content">Installed stock content holding the characters, definitions, palettes, tilemaps and uploads the sheets compose from.</param>
-    /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Extract(string content, string directory)
+    /// <param name="Composition">The sheets as composed, with what each pictures.</param>
+    /// <param name="Sheets">The sheets as the installation holds them.</param>
+    internal sealed partial record ComposedFamily(RoomSheetComposition Composition, IReadOnlyList<NamedInstalledSheet> Sheets);
+
+    /// <summary>Composes every tileset's block sheet and background image from the cartridge's decoded parts.</summary>
+    internal static ComposedFamily Compose(DecodedCartridge cartridge)
     {
-        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(content), RoomBlockInventory.Load(content));
-        Directory.CreateDirectory(directory);
-        foreach ((TilesetDefinition tileset, RoomBlockAppearances appearances) in composition.BlockAppearances)
-            RoomBlockAppearanceFiles.Write(directory, tileset, appearances);
-        ComposedWrittenPictureSheet[] writtenSheets = [.. composition.Written.Values, .. composition.RoomEffects.Values];
-        File.WriteAllBytes(Path.Combine(directory, FloorManifestFileName), JsonSerializer.SerializeToUtf8Bytes(new FloorManifest(FloorManifestVersion, [.. composition.Floors.Keys.Select(RoomBlockSheet.NameOf).Order(StringComparer.Ordinal)]), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.FloorManifest>(JsonOptions)));
-        var sheets = new WrittenManifest(WrittenManifestVersion, [.. writtenSheets.Select(written => new WrittenSheetDocument(written.Layer,
-            RoomBlockSheet.NameOf(written.Tileset), [.. written.Inputs.OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                .Select(entry => new WrittenPictureDocument(entry.Key, [.. entry.Value.Select(input => input.Token)]))]))]);
-        File.WriteAllBytes(Path.Combine(directory, WrittenManifestFileName), JsonSerializer.SerializeToUtf8Bytes(sheets, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.WrittenManifest>(JsonOptions)));
-        var manifest = new BackgroundManifest(BackgroundManifestVersion,
-            composition.Backgrounds.ToDictionary(entry => entry.Key, entry => entry.Value.Size, StringComparer.Ordinal),
-            composition.Backgrounds.ToDictionary(entry => entry.Key, entry => entry.Value.Cells.Select(cell => new CellDocument(cell.Cell, cell.Picture,
-                [.. cell.Inputs.Select(input => input.Token)])).ToArray(), StringComparer.Ordinal));
-        File.WriteAllBytes(Path.Combine(directory, BackgroundManifestFileName), JsonSerializer.SerializeToUtf8Bytes(manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.BackgroundManifest>(JsonOptions)));
-        return InstalledSheetFamily.Install(directory, [
+        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge), cartridge.RoomBlockInventory);
+        return new ComposedFamily(composition, InstalledSheetFamily.Convert([
             .. composition.BlockSheets.Select(entry => new NamedComposedSheet(RoomBlockSheet.NameOf(entry.Key), entry.Value)),
             .. composition.Backgrounds.Select(entry => new NamedComposedSheet(entry.Key, entry.Value.Sheet)),
-            .. writtenSheets.Select(written => new NamedComposedSheet(WrittenPictureSheet.NameOf(written.Layer, written.Tileset), written.Sheet)),
+            .. WrittenSheets(composition).Select(written => new NamedComposedSheet(WrittenPictureSheet.NameOf(written.Layer, written.Tileset), written.Sheet)),
             .. composition.Hud.Select(entry => new NamedComposedSheet(HudPictureSheet.NameOf(entry.Key), entry.Value)),
             .. composition.MessageBoxes.Select(entry => new NamedComposedSheet(MessageBoxSheet.NameOf(entry.Key), entry.Value)),
             .. composition.Floors.Select(entry => new NamedComposedSheet(RoomFloorSheet.NameOf(entry.Key), entry.Value)),
-        ]);
+        ]));
     }
 
-    /// <summary>
-    /// Loads the installed block sheet of every tileset a retail room loads and every background image the manifest names,
-    /// as the player left each file.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The manifest, an image or a picture manifest is invalid, or a sheet is not of blocks.</exception>
-    public static InstalledRoomArtwork Load(string directory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        string manifestPath = Path.Combine(directory, BackgroundManifestFileName);
-        BackgroundManifest manifest = JsonSerializer.Deserialize<BackgroundManifest>(File.ReadAllBytes(manifestPath), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.BackgroundManifest>(JsonOptions))
-            ?? throw new InvalidDataException($"Room background manifest {manifestPath} is empty.");
-        if (manifest.Version != BackgroundManifestVersion || manifest.Sizes is null || manifest.Cells is null)
-            throw new InvalidDataException($"Room background manifest {manifestPath} is not revision {BackgroundManifestVersion}.");
-        string writtenPath = Path.Combine(directory, WrittenManifestFileName);
-        WrittenManifest written = JsonSerializer.Deserialize<WrittenManifest>(File.ReadAllBytes(writtenPath), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.WrittenManifest>(JsonOptions))
-            ?? throw new InvalidDataException($"Written picture manifest {writtenPath} is empty.");
-        if (written.Version != WrittenManifestVersion || written.Sheets is null)
-            throw new InvalidDataException($"Written picture manifest {writtenPath} is not revision {WrittenManifestVersion}.");
-        string floorPath = Path.Combine(directory, FloorManifestFileName);
-        FloorManifest floors = JsonSerializer.Deserialize<FloorManifest>(File.ReadAllBytes(floorPath), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Installation.RoomBlockSheetFiles.FloorManifest>(JsonOptions))
-            ?? throw new InvalidDataException($"Floor manifest {floorPath} is empty.");
-        if (floors.Version != FloorManifestVersion || floors.Tilesets is null)
-            throw new InvalidDataException($"Floor manifest {floorPath} is not revision {FloorManifestVersion}.");
-        IReadOnlyList<TilesetDefinition> tilesets = RoomBlockUploads.Tilesets();
-        Dictionary<string, TilesetDefinition> byName = tilesets.ToDictionary(RoomBlockSheet.NameOf, StringComparer.Ordinal);
-        RequireRetailSelections(directory, tilesets, manifest, written, floors);
-        SpriteSheetStore store = SpriteSheetStore.Open(directory);
-        // The inputs each block depends on are the extraction's record: an edit repaints a block's pictures, not what they
-        // depend on.
-        return new InstalledRoomArtwork(
-            tilesets.ToDictionary(tileset => tileset, tileset => new RoomBlockSheet(tileset, store.Read(RoomBlockSheet.NameOf(tileset)),
-                RoomBlockAppearanceFiles.Read(directory, tileset))),
-            manifest.Sizes.ToDictionary(entry => entry.Key, entry => new RoomBackgroundImage(entry.Key, store.Read(entry.Key),
-                    entry.Value,
-                    (manifest.Cells.TryGetValue(entry.Key, out CellDocument[]? cells) && cells is not null ? cells
-                        : throw new InvalidDataException($"Room background manifest {manifestPath} records no cells of {entry.Key}."))
-                    .Select(cell => new RoomBackgroundCell(cell.Cell, cell.Picture, Inputs(cell.Inputs)))),
-                StringComparer.Ordinal),
-            Sheets(WrittenPictureLayer.WrittenOverRoom), Sheets(WrittenPictureLayer.FxOverlay),
-            tilesets.ToDictionary(tileset => tileset, tileset => new HudPictureSheet(tileset, store.Read(HudPictureSheet.NameOf(tileset)))),
-            tilesets.ToDictionary(tileset => tileset, tileset => new MessageBoxSheet(tileset, store.Read(MessageBoxSheet.NameOf(tileset)), GameplayMessageArtwork.Forms())),
-            floors.Tilesets.Select(name => byName.TryGetValue(name, out TilesetDefinition tileset)
-                    ? new RoomFloorSheet(tileset, store.Read(RoomFloorSheet.NameOf(tileset)))
-                    : throw new InvalidDataException($"Floor manifest {floorPath} names unknown tileset {name}."))
-                .ToDictionary(floor => floor.Tileset));
-
-        // The installed sheets of one layer's written pictures, each under its tileset. The inputs each picture depends on
-        // are the extraction's record: an edit repaints a sheet's pictures, not what they depend on.
-        Dictionary<TilesetDefinition, WrittenPictureSheet> Sheets(WrittenPictureLayer layer) => written.Sheets.Where(sheet => sheet.Layer == layer)
-            .Select(sheet => Written(sheet, byName.TryGetValue(sheet.Tileset, out TilesetDefinition tileset) ? tileset
-                : throw new InvalidDataException($"Written picture manifest {writtenPath} names unknown tileset {sheet.Tileset}."), store))
-            .ToDictionary(sheet => sheet.Tileset);
-    }
-
-    /// <summary>
-    /// Requires the manifests to install the room artwork every retail room state can select (#1536), so that no lookup a
-    /// room makes by its tileset, background, sky or effect finds nothing: the block sheet and message boxes of every
-    /// tileset are read for each of <paramref name="tilesets"/> itself; this requires an effect overlay picture sheet of each
-    /// of them with the artwork of every effect its rooms show (#1706), the turning floor of every tileset whose rooms show one, and every background
-    /// image a room state shows (<see cref="RoomBlockUploads.BackgroundNames"/>: none of a library background the player sees
-    /// as something else, #1649).
-    /// </summary>
-    /// <exception cref="InvalidDataException">A manifest installs none of one of them.</exception>
-    private static void RequireRetailSelections(string directory, IReadOnlyList<TilesetDefinition> tilesets, BackgroundManifest backgrounds,
-        WrittenManifest written, FloorManifest floors)
-    {
-        string backgroundPath = Path.Combine(directory, BackgroundManifestFileName);
-        string writtenPath = Path.Combine(directory, WrittenManifestFileName);
-        string floorPath = Path.Combine(directory, FloorManifestFileName);
-        foreach (string name in RoomBlockUploads.BackgroundNames())
-        {
-            if (!backgrounds.Sizes.ContainsKey(name))
-                throw new InvalidDataException($"Room background manifest {backgroundPath} names no image {name}, which a retail room state shows.");
-        }
-        foreach (TilesetDefinition tileset in tilesets)
-        {
-            string installed = RoomBlockSheet.NameOf(tileset);
-            WrittenSheetDocument overlay = written.Sheets.FirstOrDefault(sheet => sheet.Layer == WrittenPictureLayer.FxOverlay && sheet.Tileset == installed)
-                ?? throw new InvalidDataException($"Written picture manifest {writtenPath} names no effect overlay picture sheet of {installed}, whose rooms show one.");
-            WrittenPictureDocument[] pictures = overlay.Pictures;
-            foreach (RoomFxType effect in RoomBlockUploads.OverlayEffectsOf(tileset))
-            {
-                foreach (string name in RoomEffectPictures.NamesOf(effect))
-                {
-                    if (!pictures.Any(picture => picture.Picture == name))
-                        throw new InvalidDataException($"Written picture sheet {WrittenPictureSheet.NameOf(overlay.Layer, tileset)} pictures no {name}, which a room of {installed} shows.");
-                }
-            }
-        }
-        string[] floorTilesets = floors.Tilesets;
-        foreach (TilesetDefinition tileset in RoomBlockUploads.FloorTilesets())
-        {
-            if (!floorTilesets.Contains(RoomBlockSheet.NameOf(tileset), StringComparer.Ordinal))
-                throw new InvalidDataException($"Floor manifest {floorPath} names no floor of tileset {RoomBlockSheet.NameOf(tileset)}, whose rooms show one.");
-        }
-    }
-
-    /// <summary>The written picture sheet <paramref name="document"/> describes, read from <paramref name="store"/>.</summary>
-    private static WrittenPictureSheet Written(WrittenSheetDocument document, TilesetDefinition tileset, SpriteSheetStore store) =>
-        new(document.Layer, tileset, store.Read(WrittenPictureSheet.NameOf(document.Layer, tileset)),
-            document.Pictures.ToDictionary(picture => picture.Picture, picture => Inputs(picture.Inputs), StringComparer.Ordinal));
-
-    /// <summary>The inputs <paramref name="tokens"/> spell, as the manifests record them.</summary>
-    /// <exception cref="InvalidDataException">The tokens spell an unknown input.</exception>
-    private static ImmutableArray<AppearanceInput> Inputs(string[] tokens) => [.. tokens.Select(AppearanceInputSpellings.Parse)];
+    /// <summary>The sheets of pictures written over a room's blocks: each tileset's, then each room effect's.</summary>
+    internal static ComposedWrittenPictureSheet[] WrittenSheets(RoomSheetComposition composition) =>
+        [.. composition.Written.Values, .. composition.RoomEffects.Values];
 
     /// <summary>The background manifest: each image's name, its size and its changing cells.</summary>
     /// <param name="Version">The schema revision.</param>
@@ -236,7 +123,7 @@ public static partial class RoomBlockSheetFiles
     internal sealed partial record WrittenPictureDocument(string Picture, string[] Inputs);
 
     /// <summary>Stable camel-case manifest fields; a written picture sheet's layer is named, never numbered (#1731).</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,

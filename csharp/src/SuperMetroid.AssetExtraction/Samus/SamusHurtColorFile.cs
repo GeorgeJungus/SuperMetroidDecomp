@@ -12,29 +12,14 @@ public static partial class SamusHurtColorFile
     /// <summary>Supported schema version, requiring both complete sixteen-color RGB5 arrays.</summary>
     public const int Version = 1;
 
-    /// <summary>Installed resource filename loaded by the area-map presentation catalog for hurt-flash and cinematic restoration artwork.</summary>
-    public const string FileName = "samus-hurt-colors.json";
-
-    /// <summary>Reads the installed hurt and cinematic palettes, keeping every colour as installed.</summary>
-    /// <param name="json">UTF-8 JSON input, consumed from its current position and left open.</param>
-    /// <returns>Both complete colour sets, independent of the input document's arrays.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The JSON is malformed, null, has duplicate or unknown properties, uses an unsupported version, or does not supply two sixteen-color palettes with RGB channels from zero through 31.</exception>
-    public static InstalledSamusHurtColors Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledSamusHurtColors Compile(SamusHurtColorDocument document)
     {
-        Ensure.NotNull(json);
-        SamusHurtColorDocument document;
-        document = JsonAssetDocument.Read<SamusHurtColorDocument>(json, ArtworkJson.Options, "Samus hurt color");
         if (document.Version != Version)
             throw new InvalidDataException("Samus hurt colors require the supported version.");
         return new InstalledSamusHurtColors(Compile(document.Hurt, "hurt"), Compile(document.Intro, "intro"));
     }
-
-    /// <summary>Serializes a palette document as indented, camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Hurt and cinematic RGB5 artwork to serialize; its arrays are not modified.</param>
-    /// <returns>A newly allocated JSON byte array suitable for <see cref="FileName"/>.</returns>
-    public static byte[] Write(SamusHurtColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusHurtColorDocument>(ArtworkJson.Options));
 
     /// <summary>Checks one complete sixteen-color RGB5 document array and converts it to packed colors.</summary>
     private static RgbColor[] Compile(PaletteRgb5[]? source, string name)

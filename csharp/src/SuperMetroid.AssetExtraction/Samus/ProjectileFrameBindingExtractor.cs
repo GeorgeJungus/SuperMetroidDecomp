@@ -14,7 +14,7 @@ public static partial class ProjectileFrameBindingExtractor
     /// <remarks>Exports visual bindings only; record durations, collision radii, and instruction control flow remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A timed record selects a spritemap outside the compiled visual catalog or binding validation fails.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static ProjectileFrameBindingDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         Dictionary<SamusProjectileFrameId, ProjectileSpriteId> recordSprites = ProjectileSpriteLocations.RecordSprites(bus);
@@ -27,11 +27,11 @@ public static partial class ProjectileFrameBindingExtractor
             else
                 unpictured.Add(ProjectileFrameBindingFormat.FrameName(record));
         }
-        return ProjectileFrameBindingFile.Write(new ProjectileFrameBindingDocument
+        return new ProjectileFrameBindingDocument
         {
             Version = ProjectileFrameBindingFormat.Version,
             Frames = frames,
             Unpictured = unpictured,
-        });
+        };
     }
 }

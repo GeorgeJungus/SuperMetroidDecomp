@@ -22,10 +22,9 @@ public static partial class CreditsPresentationExtractor
         [0x99fe] = CreditsInstruction.Delete,
     };
 
-    /// <summary>Interprets the bounded native credits row program, verifies authored blank-row spacing and glyph coverage, and serializes editable UTF-8 line content.</summary>
+    /// <summary>Decodes the staff credits.</summary>
     /// <param name="bus">Supported-cartridge address space containing the compressed credits tilemap and row instruction program.</param>
-    /// <returns>UTF-8 JSON bytes for the versioned credits presentation document.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static CreditsPresentationDocument Document(ISnesAddressSpace bus)
     {
         ushort[][] nativeRows = ReadNativeRows(bus);
         var lines = new CreditsLineDocument[CreditsRoles.Lines.Count];
@@ -44,13 +43,11 @@ public static partial class CreditsPresentationExtractor
         if (row != nativeRows.Length)
             throw new InvalidDataException($"Credits decoding consumed {row} of {nativeRows.Length} rows.");
 
-        using var output = new MemoryStream();
-        CreditsPresentation.Write(output, new()
+        return new()
         {
             Version = CreditsPresentationDefinitions.Version,
             Lines = lines,
-        });
-        return output.ToArray();
+        };
     }
 
     /// <summary>Interprets bank 8C row instructions into bounded 32-word tilemap rows.</summary>

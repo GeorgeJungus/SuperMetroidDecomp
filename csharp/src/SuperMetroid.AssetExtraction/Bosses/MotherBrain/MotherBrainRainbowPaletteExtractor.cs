@@ -10,20 +10,15 @@ using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 
-/// <summary>
-/// Writes Mother Brain's rainbow, drain, revival, fake-death and restoration colours to the import data (#1637), without
-/// copying native control tables; only the import reads them, to pre-colour her pictures. The beam backdrop's colours the
-/// game works with are installed by purpose (<see cref="MotherBrainBeamColourExtractor"/>).
-/// </summary>
+/// <summary>Decodes Mother Brain's rainbow, grey and normal colour frames.</summary>
 internal static partial class MotherBrainRainbowPaletteExtractor
 {
     /// <summary>Imports rainbow, drained, revival, fake-death and restoration colors
     /// into RGB5 sequences while checking native table terminators.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MotherBrainRainbowPaletteDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        using var json = new MemoryStream();
-        MotherBrainRainbowPaletteFile.Write(json, new MotherBrainRainbowPaletteDocument
+        return new MotherBrainRainbowPaletteDocument
         {
             Version = MotherBrainRainbowPaletteFile.Version,
             Rainbow = ReadTable(MotherBrainSourceDefinitions.Palettes.RainbowPointerTable,
@@ -43,8 +38,7 @@ internal static partial class MotherBrainRainbowPaletteExtractor
                 MotherBrainRainbowPaletteGeometry.ColorCount,
                 MotherBrainRainbowPaletteGeometry.ColorCount,
                 legSource: MotherBrainSourceDefinitions.Palettes.NormalRearLegColors),
-        });
-        return json.ToArray();
+        };
 
         MotherBrainRainbowPaletteFrameDocument[] ReadTable(int table, int frames,
             int bodyCount, int legCount)

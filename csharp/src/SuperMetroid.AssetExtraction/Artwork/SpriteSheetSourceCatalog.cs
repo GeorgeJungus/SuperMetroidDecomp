@@ -40,23 +40,18 @@ internal sealed partial class SpriteSheetSourceCatalog
     /// <summary>The ending's Mode 7 artwork.</summary>
     private readonly Lazy<EndingFloorCharacters> endingMode7;
 
-    /// <summary>Reads inputs from installed stock content and the ending's decoded colours.</summary>
-    /// <param name="content">Installed stock content.</param>
+    /// <summary>Reads inputs from the cartridge's decoded parts and the ending's decoded colours.</summary>
+    /// <param name="cartridge">The cartridge's decoded parts.</param>
     /// <param name="endingColours">The ending's colours, which the import decodes from the cartridge (#1544).</param>
-    internal SpriteSheetSourceCatalog(string content, EndingPaletteSet endingColours)
+    internal SpriteSheetSourceCatalog(DecodedCartridge cartridge, EndingPaletteSet endingColours)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
+        Ensure.NotNull(cartridge);
         endingPalettes = Ensure.NotNull(endingColours);
-        samus = new(() => SamusSheetInputs.Load(content));
-        // Each family composes from the documents extracted under content and the pages in their import data (#1636).
-        string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        string introDirectory = Path.Combine(content, GameInstallationLayout.IntroCinematicDirectoryName);
-        string endingImportData = ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.EndingObjectDirectoryName));
-        string endingMode7ImportData = ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.EndingMode7DirectoryName));
-        maps = new(() => MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map)));
-        intro = new(() => IntroCinematicArtworkFiles.LoadForImport(introDirectory, ImportDataDirectory.Of(introDirectory)));
-        ending = new(() => EndingObjectArtworkFiles.LoadForImport(endingImportData));
-        endingMode7 = new(() => EndingMode7ArtworkFiles.LoadForImport(endingMode7ImportData));
+        samus = new(() => SamusSheetInputs.Load(cartridge));
+        maps = new(() => cartridge.Maps);
+        intro = new(() => cartridge.Intro);
+        ending = new(() => cartridge.EndingObjects);
+        endingMode7 = new(() => cartridge.EndingFloors);
         _painted = PaintedSheets();
         _parts = PartSheets();
     }

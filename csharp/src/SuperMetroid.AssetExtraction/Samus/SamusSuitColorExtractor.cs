@@ -17,16 +17,16 @@ public static partial class SamusSuitColorExtractor
     /// <remarks>Only lower-fifteen-bit color channels are represented. Equipped-suit priority, CGRAM installation, and palette timing remain runtime mechanics.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static SamusSuitColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return SamusSuitColorFile.Write(new SamusSuitColorDocument
+        return new SamusSuitColorDocument
         {
             Version = SamusSuitColorFile.Version,
             Power = Read(SamusSourceDefinitions.PowerSuitPalette.Value),
             Varia = Read(SamusSourceDefinitions.VariaSuitPalette.Value),
             Gravity = Read(SamusSourceDefinitions.GravitySuitPalette.Value),
-        });
+        };
 
         PaletteRgb5[] Read(int address)
         {
@@ -41,4 +41,7 @@ public static partial class SamusSuitColorExtractor
             return result;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledSamusSuitColors Decode(ISnesAddressSpace bus) => SamusSuitColorFile.Compile(Document(bus));
 }

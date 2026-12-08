@@ -31,7 +31,7 @@ public sealed partial class FileSelectRoomMapGraphics
     /// <param name="zebes">One of the six Zebes map areas; Ceres has no room map on the saved-game map.</param>
     /// <param name="screenContent">The installed screen content, whose area maps supply the stations and landmarks.</param>
     /// <param name="sheets">The installed sprite sheets: the map sprites and the background pictures.</param>
-    public FileSelectRoomMapGraphics(SharedGameState system, ZebesArea zebes, InstalledScreenContent screenContent,
+    public FileSelectRoomMapGraphics(SharedGameState system, ZebesArea zebes, ScreenContent screenContent,
         InstalledSpriteSheets sheets)
     {
         AreaId area = AreaIds.Area(zebes);
@@ -56,7 +56,7 @@ public sealed partial class FileSelectRoomMapGraphics
     }
 
     /// <summary>Reprojects current host artwork without resetting menu animation or scroll state.</summary>
-    internal void BindScreenContent(InstalledScreenContent catalog)
+    internal void BindScreenContent(ScreenContent catalog)
     {
         Ensure.NotNull(catalog);
         icons.BindStations(catalog.Maps.Stations);

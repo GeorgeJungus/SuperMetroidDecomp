@@ -27,13 +27,11 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 internal static class MotherBrainRoomColorsVerification
 {
     /// <summary>Checks the shades the production paths lay, the import's colours of them against the extracted cartridge rows, and malformed documents.</summary>
-    internal static void VerifyMotherBrainRoomColors(ISnesAddressSpace rom, string stock,
+    internal static void VerifyMotherBrainRoomColors(ISnesAddressSpace rom,
         InstalledScreenContent original)
     {
         ArgumentNullException.ThrowIfNull(original);
-        MotherBrainRoomColorPresentation extracted = MotherBrainRoomColorFile.Read(
-            new MemoryStream(SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom),
-                writable: false));
+        MotherBrainRoomColorPresentation extracted = MotherBrainRoomColorFile.Compile(SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom));
         // The installed colours' shades are the cartridge's.
         AssertSameShades(MotherBrainSheetShades.RoomSprites(extracted), MotherBrainSheetShades.RoomSprites(InstalledFixtures.ImportOf(original).MotherBrainRoomColors),
             "installed Mother Brain room-entry and phase-two sprite colours match the cartridge's");
@@ -59,28 +57,23 @@ internal static class MotherBrainRoomColorsVerification
         Suite(nameof(VerifyMotherBrainRecoveryLights), () => VerifyMotherBrainRecoveryLights(state));
 
         MotherBrainRoomColorDocument document =
-            JsonSerializer.Deserialize<MotherBrainRoomColorDocument>(File.ReadAllBytes(Path.Combine(stock, MotherBrainRoomColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Extracted Mother Brain room colors are null.");
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+            SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom);
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Compile(document with
             {
                 Flash = document.Flash.Take(13).ToArray(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options)))), "reject truncated Mother Brain room-flash list");
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+            }), "reject truncated Mother Brain room-flash list");
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Compile(document with
             {
                 PhaseTwoAttack = document.PhaseTwoAttack.Take(14).ToArray(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options)))), "reject truncated phase-two attack colors");
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+            }), "reject truncated phase-two attack colors");
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Compile(document with
             {
                 InitialGlassShard = (document.InitialGlassShard ?? throw new InvalidOperationException("Verification requires document.InitialGlassShard.")).Take(14).ToArray(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options)))), "reject truncated room-entry glass colors");
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
+            }), "reject truncated room-entry glass colors");
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Compile(document with
             {
                 RecoveryLights = (document.RecoveryLights ?? throw new InvalidOperationException("Verification requires document.RecoveryLights.")).Take(6).ToArray(),
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options)))), "reject truncated room-light recovery sequence");
+            }), "reject truncated room-light recovery sequence");
         Console.WriteLine("Mother Brain room colors: entry, 14 flash frames, final grey, phase-two and seven recovery-light shades match the cartridge's colours and the production paths that lay them; strict validation passes.");
     }
 

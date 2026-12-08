@@ -32,7 +32,7 @@ internal static class EnemyTileArtworkDraygonBg2FramesVerification
 
     /// <summary>Compares 34 installed frames and 102 ordered tilemap writes with ROM, then checks guarded rendering.</summary>
     internal static void VerifyInstalledDraygonBg2Frames(
-        CartridgeImportAddressSpace rom, string extractedDirectory,
+        CartridgeImportAddressSpace rom,
         ImportEnemyArtwork stock)
     {
         AssertTrue(stock.Bosses.DraygonBg2Frames is not null,
@@ -97,8 +97,7 @@ internal static class EnemyTileArtworkDraygonBg2FramesVerification
         Suite(nameof(VerifyCompiledSporeSpawnCollision), () => VerifyCompiledSporeSpawnCollision(rom));
 
         EnemyBg2FrameDocument document =
-            RequiredJson.Deserialize<EnemyBg2FrameDocument>(File.ReadAllBytes(Path.Combine(extractedDirectory, DraygonBg2FrameDefinitions.FileName)),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            DraygonBg2FrameFiles.Document(rom);
         EnemyFrameName firstIdentity = DraygonBg2FrameDefinitions.Frames[0];
         EnemyBg2WriteDocument first = document.Frames[firstIdentity.Name][0];
         // His body shows his current frame on every update it is drawn (#2573), also one whose cue selected no new frame.
@@ -106,9 +105,8 @@ internal static class EnemyTileArtworkDraygonBg2FramesVerification
                 DrawDraygonBg2(stock, firstIdentity.Pointer, false)),
             "Draygon's body shows his current frame on an update that selects no new frame");
         document.Frames[firstIdentity.Name][0] = first with { X = 32 };
-        using var invalid = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyBg2FrameDocument>(CamelCaseJson)));
         AssertThrows<InvalidDataException>(
-            () => DraygonBg2FrameCatalog.Load(invalid),
+            () => DraygonBg2FrameCatalog.Compile(document),
             "Draygon BG2 write outside its tilemap fails loudly");
         Console.WriteLine("  Draygon BG2 frames: 34 selected frames and 102 native writes match installed VRAM; the body's current frame on every update, ROM guard and strict validation pass.");
     }

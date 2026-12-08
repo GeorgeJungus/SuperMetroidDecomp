@@ -101,10 +101,6 @@ public static class GitHubErrorReporterSmokeTest
     /// <summary>Captures before and failed-frame Samus state and checks replay, build, and input details in the report.</summary>
     private static string VerifyFrameFailureSnapshot()
     {
-        var colors = GameplayBasePaletteFiles.Read(new MemoryStream(GameplayBasePaletteFiles.Write(
-            new GameplayBasePaletteDocument(GameplayBasePaletteFormat.Version,
-                Enumerable.Range(0, SnesCgram.ColorCount).Select(_ => new PaletteRgb5 { Red = 0, Green = 0, Blue = 0 }).ToArray(),
-                Enumerable.Range(0, GameplayBasePaletteFormat.SpriteColorCount).Select(_ => new PaletteRgb5 { Red = 0, Green = 0, Blue = 0 }).ToArray()))));
         var random = new SharedRandom();
         var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), hostServices: SuperMetroidGameHostServices.Default, random: random);
         var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay, random: random, audio: game.AudioForVerification);

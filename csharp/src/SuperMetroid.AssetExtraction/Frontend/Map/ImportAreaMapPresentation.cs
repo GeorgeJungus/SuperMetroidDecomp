@@ -27,13 +27,13 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// data, and the colours only the import pre-colours sheets and pictures from. The game reads none of them; its own read of
 /// the map presentation (<see cref="MapPresentationFiles.Load"/>) reads no import data.
 /// </summary>
-public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresentation
+public sealed partial class ImportAreaMapPresentation
 {
     /// <summary>Takes the catalog the game binds and the characters, colours and documents only the import reads.</summary>
-    internal ImportAreaMapPresentation(InstalledScreenContent game, ImportPresentationCharacters characters,
+    internal ImportAreaMapPresentation(ScreenContent game, ImportPresentationCharacters characters,
         ImportPresentationColours colours, ImportPresentationDocuments documents)
-        : base(game)
     {
+        Game = Ensure.NotNull(game);
         Ensure.NotNull(documents);
         StaffCredits = Ensure.NotNull(documents.StaffCredits);
         FileSelect = Ensure.NotNull(documents.FileSelect);
@@ -72,6 +72,9 @@ public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresenta
     }
 
     /// <summary>The staff credits, import data (#1693), which the import pictures into the ending's credits rows (#1467).</summary>
+    /// <summary>The screens' content the game reads, which the sheets are named and placed by.</summary>
+    public ScreenContent Game { get; }
+
     public CreditsPresentation StaffCredits { get; }
 
     /// <summary>
@@ -82,7 +85,7 @@ public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresenta
 
     /// <summary>
     /// The file-select screen's pages, fields and compositions, import data (#1638), which the import composes the file-select
-    /// and menu sheets from, with the installed layout the game binds (<see cref="InstalledScreenContent.FileSelect"/>).
+    /// and menu sheets from, with the installed layout the game binds (<see cref="ScreenContent.FileSelect"/>).
     /// </summary>
     public FileSelectSourcePresentation FileSelect { get; }
 
@@ -100,7 +103,7 @@ public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresenta
 
     /// <summary>
     /// The gameplay HUD's tiles, import data (#1638), which the import pictures every HUD image from, with the installed layout
-    /// the game binds (<see cref="InstalledScreenContent.GameplayHud"/>).
+    /// the game binds (<see cref="ScreenContent.GameplayHud"/>).
     /// </summary>
     public GameplayHudArtwork GameplayHud { get; }
 
@@ -109,13 +112,13 @@ public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresenta
 
     /// <summary>
     /// The equipment selectors' frame compositions, import data (#1638), which the import composes the pause sheet from, with
-    /// the anchors and timing the installed layout holds for the game (<see cref="InstalledScreenContent.PauseSelectors"/>).
+    /// the anchors and timing the installed layout holds for the game (<see cref="ScreenContent.PauseSelectors"/>).
     /// </summary>
     public PauseSelectorSourcePresentation PauseSelectors { get; }
 
     /// <summary>
     /// The reserve strip's frame compositions, import data (#1638), which the import composes the pause sheet from, with the
-    /// anchors the installed layout holds for the game (<see cref="InstalledScreenContent.PauseReserveTanks"/>).
+    /// anchors the installed layout holds for the game (<see cref="ScreenContent.PauseReserveTanks"/>).
     /// </summary>
     public PauseReserveTankSourcePresentation PauseReserveTanks { get; }
 
@@ -124,7 +127,7 @@ public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresenta
 
     /// <summary>
     /// The options screen's pages, labels and compositions, import data (#1638), which the import composes the options and
-    /// menu sheets from, with the anchors the installed layout holds for the game (<see cref="InstalledScreenContent.GameOptions"/>).
+    /// menu sheets from, with the anchors the installed layout holds for the game (<see cref="ScreenContent.GameOptions"/>).
     /// </summary>
     public GameOptionsSourcePresentation GameOptions { get; }
 
@@ -160,7 +163,7 @@ public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresenta
     /// <summary>
     /// Mother Brain's rainbow, drain, revival, fake-death and restoration colours, which the import pre-colours her sheets
     /// and body layer from (#1512). The game works with her beam backdrop's colours alone, installed by purpose
-    /// (<see cref="InstalledScreenContent.MotherBrainRainbowBeamColours"/>, #1637).
+    /// (<see cref="ScreenContent.MotherBrainRainbowBeamColours"/>, #1637).
     /// </summary>
     public InstalledMotherBrainRainbowPalette MotherBrainRainbowColours { get; }
 
@@ -197,5 +200,4 @@ public sealed partial class ImportAreaMapPresentation : InstalledAreaMapPresenta
 
     /// <summary>Samus's selected colour tables, which the import pre-colours her sheets from (#1512).</summary>
     public SamusMapColourTables SamusColours { get; }
-
 }

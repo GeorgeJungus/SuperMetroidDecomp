@@ -12,8 +12,6 @@ internal static partial class DraygonBg2FrameDefinitions
 {
     /// <summary>Schema revision accepted by the installed Draygon BG2 frame document; revision 3 names each frame for its pose (#1465), 4 for the animation that first shows it (#1623), 5 for what its picture shows (#2069), 6 without the shut jaw's second frame (#2268).</summary>
     internal const int Version = 6;
-    /// <summary>Asset document containing the 32 body frames with BG2 tilemap streams.</summary>
-    internal const string FileName = "draygon-bg2-frames.json";
     /// <summary>Each selected Draygon BG2 frame has one zero-offset stream.</summary>
     internal const int MaximumComponents = 1;
 

@@ -1,10 +1,8 @@
-using System.Collections.Immutable;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Rooms.LevelData;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Rooms.Artwork;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.AssetExtraction.Rooms.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
@@ -31,65 +29,7 @@ public static partial class RoomBlockAppearanceFiles
     /// no room shows has no entry rather than a null one (#2558); revision 11 keys each block's inputs by the name its
     /// pictures begin with, not by a bare index (#2565).
     /// </summary>
-    private const int Version = 11;
-
-    /// <summary>The installed file name of <paramref name="tileset"/>'s record.</summary>
-    internal static string FileNameOf(TilesetDefinition tileset) => $"{RoomBlockSheet.NameOf(tileset)}.block-appearances.json";
-
-    /// <summary>Writes <paramref name="tileset"/>'s record of <paramref name="appearances"/> into <paramref name="directory"/>.</summary>
-    /// <exception cref="IOException">The file already exists or cannot be written.</exception>
-    internal static void Write(string directory, TilesetDefinition tileset, RoomBlockAppearances appearances)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        Ensure.NotNull(appearances);
-        var document = new BlockAppearancesDocument(Version, RoomBlockSheet.NameOf(tileset), appearances.Count, Tokens(appearances));
-        using var output = new FileStream(Path.Combine(directory, FileNameOf(tileset)), FileMode.CreateNew, FileAccess.Write);
-        JsonSerializer.Serialize(output, document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomBlockAppearanceFiles.BlockAppearancesDocument>(JsonOptions));
-    }
-
-    /// <summary>Reads <paramref name="tileset"/>'s record from <paramref name="directory"/>.</summary>
-    /// <exception cref="InvalidDataException">
-    /// The record is not this revision's, names another tileset, spells an unknown input or records no blocks.
-    /// </exception>
-    internal static RoomBlockAppearances Read(string directory, TilesetDefinition tileset)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        string path = Path.Combine(directory, FileNameOf(tileset));
-        BlockAppearancesDocument document = JsonSerializer.Deserialize<BlockAppearancesDocument>(File.ReadAllBytes(path), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomBlockAppearanceFiles.BlockAppearancesDocument>(JsonOptions))
-            ?? throw new InvalidDataException($"Block appearance record {path} is empty.");
-        if (document.Version != Version)
-            throw new InvalidDataException($"Block appearance record {path} is not revision {Version}.");
-        if (document.Tileset != RoomBlockSheet.NameOf(tileset))
-            throw new InvalidDataException($"Block appearance record {path} describes {document.Tileset}, not {RoomBlockSheet.NameOf(tileset)}.");
-        try
-        {
-            Dictionary<string, string[]> blocks = document.Blocks;
-            if (document.Count < 0)
-                throw new InvalidDataException($"A block appearance record holds {document.Count} blocks.");
-            Dictionary<string, int> blockNamed = Enumerable.Range(0, document.Count).ToDictionary(RoomBlockPictureNames.OfBlock, StringComparer.Ordinal);
-            // Each block's inputs, as the record spells them; none for a block no room shows, which the record does not list.
-            ImmutableArray<AppearanceInput>[] inputs = [.. Enumerable.Repeat(ImmutableArray<AppearanceInput>.Empty, document.Count)];
-            var shown = new List<int>();
-            // The serializer refuses a null input list or input when it reads the record (InstalledDocumentElements).
-            foreach ((string name, string[] tokens) in blocks.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-            {
-                if (!blockNamed.TryGetValue(name, out int block))
-                    throw new InvalidDataException($"A block appearance record of {document.Count} blocks lists {name}, not among them.");
-                inputs[block] = ImmutableArray.CreateRange(tokens.Select(AppearanceInputSpellings.Parse));
-                shown.Add(block);
-            }
-            return new RoomBlockAppearances(inputs, shown);
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException($"Invalid block appearance record {path}: {error.Message}", error);
-        }
-    }
-
-    /// <summary>The inputs of each block a room shows, as the record spells them, by the name the block's pictures begin with.</summary>
-    private static Dictionary<string, string[]> Tokens(RoomBlockAppearances appearances) =>
-        Enumerable.Range(0, appearances.Count).Where(appearances.Shows)
-            .ToDictionary(RoomBlockPictureNames.OfBlock, block => appearances.Of(block).Select(input => input.Token).ToArray(), StringComparer.Ordinal);
+    internal const int Version = 11;
 
     /// <summary>One tileset's record.</summary>
     /// <param name="Version">The schema revision.</param>
@@ -101,7 +41,7 @@ public static partial class RoomBlockAppearanceFiles
     internal sealed partial record BlockAppearancesDocument(int Version, string Tileset, int Count, Dictionary<string, string[]> Blocks);
 
     /// <summary>Strict camel-case record fields.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,

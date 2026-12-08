@@ -26,7 +26,7 @@ internal static class EnemyTileArtworkChozoAndTubeColorsVerification
 
     /// <summary>Checks three installed color bands, and real initializers while preserving native instructions and PLM requests.</summary>
     internal static void VerifyInstalledChozoAndTubeColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         ChozoAndTubeColorCatalog native = stock.Enemies.ChozoAndTubeColors ??
             throw new InvalidDataException("Installed enemy art has no Chozo/tube colors.");
@@ -37,11 +37,8 @@ internal static class EnemyTileArtworkChozoAndTubeColorsVerification
         Suite(nameof(VerifyBand), () => VerifyBand(EnemySpeciesSourceDefinitions.ChozoAndTube.LowerNorfairColors,
             native.ResolveLowerNorfair, "Lower Norfair Chozo"));
 
-        string file = Path.Combine(stockDirectory, ChozoAndTubeColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
         ChozoAndTubeColorDocument visual =
-            JsonSerializer.Deserialize<ChozoAndTubeColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.ChozoAndTubeColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Chozo/tube color JSON is null.");
+            global::SuperMetroid.AssetExtraction.Enemies.ChozoAndTubeColorExtractor.Document(rom);
         ChozoAndTubeColorCatalog colors = native;
 
         // Every live initializer must use the installed data, while variant selection,
@@ -56,7 +53,7 @@ internal static class EnemyTileArtworkChozoAndTubeColorsVerification
             ChozoStatueSegment.LowerNorfairIdle));
 
         visual.TubeCracks[5] = visual.TubeCracks[5] with { Blue = 32 };
-        AssertThrows<InvalidDataException>(() => ChozoAndTubeColorFile.Read(new MemoryStream(ChozoAndTubeColorFile.Write(visual))),
+        AssertThrows<InvalidDataException>(() => ChozoAndTubeColorFile.Compile(visual),
             "Chozo/tube RGB5 channel outside five-bit precision is rejected");
         Console.WriteLine("  Chozo/tube colors: 96 native RGB5 words, all three live initializers, ROM guard, and strict failures pass.");
 

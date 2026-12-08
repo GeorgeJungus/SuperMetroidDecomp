@@ -33,7 +33,7 @@ internal static partial class RoomDoorBlockFiles
     private const string ElevatorRideName = "ElevatorPseudoDoor";
 
     /// <summary>Serializer settings shared by the document's writes and reads.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
@@ -52,14 +52,15 @@ internal static partial class RoomDoorBlockFiles
         RoomStateLists.GetStates(room).Select(state => state.Level).Distinct().Select(level => new RoomLevelUse(room, level)));
 
     /// <summary>
-    /// Writes where every retail room's door blocks lead in each level its states use, from each level's door blocks and the
-    /// position in the room's door list each leads through.
+    /// Where every retail room's door blocks lead in each level its states use, decoded as the installation holds it, from
+    /// each level's door blocks and the position in the room's door list each leads through.
     /// </summary>
-    /// <param name="directory">The family directory, which receives the new document.</param>
-    /// <param name="doorLinks">Each retail level's door blocks and their door-list positions.</param>
-    /// <exception cref="InvalidDataException">A room with door blocks has no door list.</exception>
-    /// <exception cref="IOException">The document exists or filesystem access fails.</exception>
-    internal static void Extract(string directory, IReadOnlyDictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>> doorLinks)
+    internal static IReadOnlyDictionary<RoomLevelUse, IReadOnlyList<RoomDoorBlock>> Decode(
+        IReadOnlyDictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>> doorLinks) =>
+        Compile(Document(doorLinks), FileName);
+
+    /// <summary>The document of where every retail room's door blocks lead in each level its states use.</summary>
+    internal static RoomDoorBlocksDocument Document(IReadOnlyDictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>> doorLinks)
     {
         Ensure.NotNull(doorLinks);
         var rooms = new SortedDictionary<string, SortedDictionary<string, SortedDictionary<string, DoorBlockDocument[]>>>(StringComparer.Ordinal);
@@ -70,8 +71,7 @@ internal static partial class RoomDoorBlockFiles
                 levels.Add(use.Level.Name, Exits(room.Key, use.Level, doorLinks[use.Level]));
             rooms.Add(room.Key.Name, levels);
         }
-        using var output = new FileStream(Path.Combine(directory, FileName), FileMode.CreateNew, FileAccess.Write);
-        JsonSerializer.Serialize(output, new RoomDoorBlocksDocument(FormatVersion, rooms), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomDoorBlockFiles.RoomDoorBlocksDocument>(JsonOptions));
+        return new RoomDoorBlocksDocument(FormatVersion, rooms);
     }
 
     /// <summary>The blocks leading through each exit of <paramref name="room"/> in one of its levels, by the exit's name.</summary>
@@ -92,25 +92,10 @@ internal static partial class RoomDoorBlockFiles
         return exits;
     }
 
-    /// <summary>
-    /// Reads the document: each retail room's door blocks in each level it names. The catalog it is loaded into requires
-    /// exactly <see cref="RetailUses"/>.
-    /// </summary>
-    /// <param name="directory">The family directory holding the document.</param>
-    /// <returns>Each room's door blocks, keyed by the room and the level.</returns>
-    /// <exception cref="InvalidDataException">
-    /// The document is missing, of another version, or names an unknown room or door, or names a block twice; the message
-    /// names the file.
-    /// </exception>
-    /// <exception cref="IOException">The document cannot be read.</exception>
-    internal static IReadOnlyDictionary<RoomLevelUse, IReadOnlyList<RoomDoorBlock>> Load(string directory)
+    /// <summary>Each retail room's door blocks in each level <paramref name="document"/> names, which names <paramref name="path"/> in a rejection.</summary>
+    /// <exception cref="InvalidDataException">The document is of another version, or names an unknown room or door, or names a block twice.</exception>
+    internal static IReadOnlyDictionary<RoomLevelUse, IReadOnlyList<RoomDoorBlock>> Compile(RoomDoorBlocksDocument document, string path)
     {
-        string path = Path.Combine(directory, FileName);
-        if (!File.Exists(path))
-            throw new InvalidDataException($"Room door blocks {path} are missing.");
-        RoomDoorBlocksDocument document;
-        using (FileStream stream = File.OpenRead(path))
-            document = JsonAssetDocument.Read<RoomDoorBlocksDocument>(stream, JsonOptions, $"room door blocks {path}");
         if (document.Version != FormatVersion)
             throw new InvalidDataException($"Room door blocks {path} have unsupported version {document.Version}.");
         Dictionary<string, RoomDefinition> roomsByName = RetailRooms.All.ToDictionary(room => room.Name, StringComparer.Ordinal);

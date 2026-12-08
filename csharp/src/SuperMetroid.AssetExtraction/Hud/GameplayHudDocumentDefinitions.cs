@@ -13,8 +13,6 @@ public static partial class GameplayHudDocumentDefinitions
     public const string FileName = "gameplay-hud.json";
     /// <summary>Supported gameplay-HUD layout schema revision.</summary>
     public const int LayoutVersion = 2;
-    /// <summary>Import-data JSON filename for the gameplay HUD's artwork (<see cref="GameplayHudPresentationDocument"/>).</summary>
-    public const string ArtworkFileName = "gameplay-hud-artwork.json";
     /// <summary>Cells across each of the HUD's rows.</summary>
     public const int Columns = 32;
     /// <summary>Rows of cells the HUD's values are drawn over, below the static top row.</summary>

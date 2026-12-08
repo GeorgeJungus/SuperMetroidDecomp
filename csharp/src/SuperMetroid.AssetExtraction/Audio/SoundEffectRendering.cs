@@ -223,7 +223,7 @@ internal static partial class SoundEffectRendering
         clip.AsSpan(0, checked((int)loopsFrom * 2)).CopyTo(layer);
         for (int channel = 0; channel < 2; channel++)
         {
-            var source = new ClipChannel(clip, channel);
+            var source = ChannelFrames.Of(clip, channel);
             for (int frame = 0; frame < frames; frame++)
             {
                 double value = BandLimitedRead.At(source, from + frame * step, step);
@@ -232,20 +232,6 @@ internal static partial class SoundEffectRendering
         }
 
         return new LoopingLayer(layer, loopsFrom);
-    }
-
-    /// <summary>One channel of interleaved stereo frames, silent outside them.</summary>
-    private readonly partial struct ClipChannel(short[] clip, int channel) : IFrameSource
-    {
-        /// <inheritdoc />
-        public void Read(int first, Span<double> into)
-        {
-            for (int at = 0; at < into.Length; at++)
-            {
-                int index = first + at;
-                into[at] = index < 0 || index * 2 + channel >= clip.Length ? 0 : clip[index * 2 + channel];
-            }
-        }
     }
 
     /// <summary>

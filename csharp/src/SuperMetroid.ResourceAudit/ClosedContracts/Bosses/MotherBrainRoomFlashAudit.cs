@@ -13,18 +13,17 @@ internal static class MotherBrainRoomFlashAudit
     /// <summary>Loads a constructed room-color document and exports its actual timed flash-entry keys for audit membership.</summary>
     internal static void Install(ResourceIndex exports)
     {
-        // The importer maps each declared pointer operand to a JSON row; the
-        // loader validates every row and exposes its actual timed-entry key.
+        // The importer maps each declared pointer operand to a document row; the
+        // compiler validates every row and exposes its actual timed-entry key.
         // Synthetic pointers/colors exercise only this declaration contract.
-        byte[] document = ExtractDeclarationDocument();
-        MotherBrainRoomColorPresentation installed = MotherBrainRoomColorFile.Read(new MemoryStream(document));
+        MotherBrainRoomColorPresentation installed = MotherBrainRoomColorFile.Compile(ExtractDeclarationDocument());
         foreach (ushort pointer in installed.FlashEntryPointers)
             exports.Add(ResourceDomains.MotherBrainRoomFlash, Key(pointer));
     }
 
     /// <summary>Exercises the palette importer with declared pointer slots and bounded synthetic RGB5 payloads.</summary>
-    internal static byte[] ExtractDeclarationDocument() =>
-        MotherBrainRoomColorExtractor.Extract(ConstructedColorSource());
+    internal static MotherBrainRoomColorDocument ExtractDeclarationDocument() =>
+        MotherBrainRoomColorExtractor.Document(ConstructedColorSource());
 
     /// <summary>Checks all compiled Mother Brain flash presentation operands against the exported entry domain.</summary>
     internal static void Inspect(string source, ResourceIndex exports, AuditReport report) =>

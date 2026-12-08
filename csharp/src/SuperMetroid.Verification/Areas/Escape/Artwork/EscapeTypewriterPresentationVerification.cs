@@ -21,9 +21,8 @@ internal static class EscapeTypewriterPresentationVerification
     internal static void VerifyEscapeTypewriterPresentation(string romPath)
     {
         ISnesAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        byte[] extracted = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Extract(bus);
-        EscapeTypewriterPresentation presentation = EscapeTypewriterPresentationFile.Load(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Document(bus);
+        EscapeTypewriterPresentation presentation = EscapeTypewriterPresentationFile.Compile(extracted);
 
         int comparedFrames = 0;
         foreach (EscapeTypewriterMessageId id in new[]
@@ -57,7 +56,9 @@ internal static class EscapeTypewriterPresentationVerification
         AssertEqual((ushort)(EscapeTypewriterTileDefinitions.ZebesTileBase.PackedWord + 'I' - 'A'),
             savedVram.ReadWord(0x106), "restored escape text resumes at its saved character");
 
-        JsonObject malformedDocument = RequiredJson.Parse(extracted).AsObject();
+        using var installedJson = new MemoryStream();
+        SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Write(installedJson, extracted);
+        JsonObject malformedDocument = RequiredJson.Parse(installedJson.ToArray()).AsObject();
         malformedDocument.Required("messages").Required(EscapeTypewriterMessageId.Zebes.ToString())
             .Required("lines").Required(0)["text"] = "test!";
         byte[] malformed = Encoding.UTF8.GetBytes(malformedDocument.ToJsonString(ArtworkJson.Options));
@@ -67,20 +68,6 @@ internal static class EscapeTypewriterPresentationVerification
 
         Console.WriteLine(
             $"Escape typewriter: Ceres/Zebes extraction and {comparedFrames} stock frames match with installed ROM reads forbidden; debugger restore and strict glyph validation pass.");
-    }
-
-    /// <summary>Checks that the installed escape typewriter is the deterministic cartridge extraction.</summary>
-    internal static void VerifyEscapeTypewriterAssets(
-        ISnesAddressSpace bus,
-        string stockDirectory)
-    {
-        byte[] deterministic = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Extract(bus);
-        AssertTrue(deterministic.SequenceEqual(File.ReadAllBytes(
-            Path.Combine(stockDirectory, EscapeTypewriterDocumentDefinitions.FileName))),
-            "installed escape typewriter is the deterministic cartridge extraction");
-
-        Console.WriteLine(
-            "Escape typewriter catalog: deterministic stock passes.");
     }
 
     /// <summary>Runs the focused escape typewriter comparison against the repository ROM.</summary>

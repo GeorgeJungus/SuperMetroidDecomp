@@ -20,7 +20,6 @@ using SuperMetroid.AssetExtraction.Samus;
 /// <summary>Checks stored shine, launch, flight, crash, and echo phases against native state and palette behavior.</summary>
 internal static class SamusShinesparkVerification
 {
-
 /// <summary>
 /// Seeds the six compiled stored-shine phase targets with distinct sentinel colors, making an
 /// incorrect suit or phase selection immediately observable, plus a distinct first Power Suit color.
@@ -74,10 +73,8 @@ internal static void VerifySamusStoredShineAndShinespark()
     // No sine-table region is installed: echo mechanics use compiled stock samples.
 
     SeedStoredShinePalettes(bus);
-    var suitColors = SamusSuitColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus)));
-    var cycleColors = SamusFullBodyCycleColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(bus)));
+    var suitColors = SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus));
+    var cycleColors = SamusFullBodyCycleColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Document(bus));
 
     var shine = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {

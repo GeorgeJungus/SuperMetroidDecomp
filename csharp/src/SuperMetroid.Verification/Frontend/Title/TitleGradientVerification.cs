@@ -89,13 +89,7 @@ internal static class TitleGradientVerification
     private static void VerifyExtractedTitleGraphics(ISnesAddressSpace bus)
     {
         _ = TitleCardOracle.CompareAll(bus);
-        IReadOnlyDictionary<string, byte[]> files =
-            SuperMetroid.AssetExtraction.Frontend.Title.TitleGraphicsExtractor.Extract(bus);
-        TitleGraphicsCharacters presentation = TitleGraphicsCharacters.Read(
-            new MemoryStream(files[TitleGraphicsFormat.FloorTilesFile]),
-            new MemoryStream(files[TitleGraphicsFormat.FloorMapFile]),
-            new MemoryStream(files[TitleGraphicsFormat.ObjectTilesFile]),
-            new MemoryStream(files[TitleGraphicsFormat.BabyTilesFile]));
+        TitleGraphicsCharacters presentation = SuperMetroid.AssetExtraction.Frontend.Title.TitleGraphicsExtractor.Characters(bus);
         AssertSource(TitleSourceDefinitions.FloorCharacters,
             TitleFloorTileDefinitions.FloorCharacterByteCount, presentation.FloorCharacters,
             "title Mode 7 characters");
@@ -109,8 +103,7 @@ internal static class TitleGradientVerification
             TitleFloorTileDefinitions.BabyCharacterByteCount, presentation.BabyCharacters,
             "title Baby characters");
 
-        TitleFloorMapDocument spriteDocument = JsonSerializer.Deserialize<TitleFloorMapDocument>(files[TitleGraphicsFormat.FloorMapFile], global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.Artwork.TitleFloorMapDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Extracted title map document is null.");
+        TitleFloorMapDocument spriteDocument = SuperMetroid.AssetExtraction.Frontend.Title.TitleGraphicsExtractor.Map(bus);
         AssertEqual(TitleGraphicsFormat.SpriteFrameCount, spriteDocument.Sprites.Length,
             "title extraction covers all cartridge-selected OBJ frames");
         ushort yearPointer = RomDataReader.ReadWordFixedBank(bus,
@@ -162,26 +155,11 @@ internal static class TitleGradientVerification
         TitleCardFrame year = spriteDocument.Cards.Single(frame => frame.Typed == new TitleCardTyping(TitleCard.Year, 1));
         SpriteVisualPart originalPart = year.Parts[0];
         year.Parts[0] = originalPart with { TileRow = TitleGraphicsFormat.ObjectTileRows };
-        byte[] malformedMap = JsonSerializer.SerializeToUtf8Bytes(spriteDocument, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.Artwork.TitleFloorMapDocument>(ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => TitleGraphicsCharacters.Read(
-            new MemoryStream(files[TitleGraphicsFormat.FloorTilesFile]),
-            new MemoryStream(malformedMap),
-            new MemoryStream(files[TitleGraphicsFormat.ObjectTilesFile]),
-            new MemoryStream(files[TitleGraphicsFormat.BabyTilesFile])),
+        AssertThrows<InvalidDataException>(() => TitleGraphicsCharacters.Of(spriteDocument,
+                SuperMetroid.AssetExtraction.Frontend.Title.TitleGraphicsExtractor.FloorCharacters(bus),
+                SuperMetroid.AssetExtraction.Frontend.Title.TitleGraphicsExtractor.ObjectCharacters(bus),
+                SuperMetroid.AssetExtraction.Frontend.Title.TitleGraphicsExtractor.BabyCharacters(bus)),
             "title graphics reject an out-of-range OBJ region");
-
-        IndexedPngImage mode7 = IndexedPng.Read(
-            new MemoryStream(files[TitleGraphicsFormat.FloorTilesFile]),
-            new(TitleGraphicsFormat.FloorWidth, TitleGraphicsFormat.FloorHeight));
-        using var wrong = new MemoryStream();
-        IndexedPng.Write(wrong, new(8, 8), new byte[64], mode7.Colours);
-        wrong.Position = 0;
-        AssertThrows<InvalidDataException>(() => TitleGraphicsCharacters.Read(
-            wrong,
-            new MemoryStream(files[TitleGraphicsFormat.FloorMapFile]),
-            new MemoryStream(files[TitleGraphicsFormat.ObjectTilesFile]),
-            new MemoryStream(files[TitleGraphicsFormat.BabyTilesFile])),
-            "title graphics reject wrong Mode 7 PNG dimensions");
         Console.WriteLine("  Title graphics presentation: four extracted assets match the cartridge and all title OBJ frames match native OAM.");
 
         void AssertSource(int address, int count, ReadOnlySpan<byte> actual, string description)
@@ -195,9 +173,8 @@ internal static class TitleGradientVerification
     /// <summary>Checks extracted title colors, skip colors, ambient loops, overrides, and installed CGRAM reads.</summary>
     private static void VerifyExtractedTitlePalette(ISnesAddressSpace bus)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.Title.TitlePaletteExtractor.Extract(bus);
-        TitlePalettePresentation presentation = TitlePaletteFile.Read(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.Title.TitlePaletteExtractor.Document(bus);
+        TitlePalettePresentation presentation = TitlePaletteFile.Compile(extracted);
         var expected = new SnesCgram();
         SuperMetroid.AssetExtraction.Cartridge.CartridgePaletteImporter.LoadToCgram(expected, bus, TitleSourceDefinitions.Palette);
         if (!presentation.Colours.AsSpan().SequenceEqual(expected.Colors))
@@ -297,14 +274,12 @@ internal static class TitleGradientVerification
             "installed title ambient loops avoid cartridge color reads");
     }
 
-    /// <summary>Mutates title-palette JSON to check version, shape, color bounds, and native-address rejection.</summary>
-    private static void VerifyTitlePaletteValidation(byte[] extracted)
+    /// <summary>Mutates the title-palette document to check version, shape and color bounds.</summary>
+    private static void VerifyTitlePaletteValidation(TitlePaletteDocument extracted)
     {
-        TitlePaletteDocument document = JsonSerializer.Deserialize<TitlePaletteDocument>(extracted, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.TitlePaletteDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Extracted title palette document is null.");
-        byte[] Json() => JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.TitlePaletteDocument>(ArtworkJson.Options));
+        TitlePaletteDocument document = extracted;
         void Reject(string description) => AssertThrows<InvalidDataException>(
-            () => TitlePaletteFile.Read(new MemoryStream(Json(), writable: false)),
+            () => TitlePaletteFile.Compile(document),
             description);
 
         int version = document.Version;
@@ -345,13 +320,6 @@ internal static class TitleGradientVerification
         document = document with { SkipCopyrightTint = skipRed with { Blue = 32 } };
         Reject("title palette rejects out-of-range skip copyright tint");
         document = document with { SkipCopyrightTint = skipRed };
-
-        string unknownField = System.Text.Encoding.UTF8.GetString(extracted)
-            .Replace("\"version\": 3", "\"version\": 3,\n  \"nativeAddress\": 9232873", StringComparison.Ordinal);
-        AssertThrows<InvalidDataException>(
-            () => TitlePaletteFile.Read(new MemoryStream(
-                System.Text.Encoding.UTF8.GetBytes(unknownField), writable: false)),
-            "title palette rejects native-address escape hatch");
     }
 
     /// <summary>Compares installed gradient variants with retail HDMA output and checks a production title frame avoids its source reads.</summary>
@@ -362,9 +330,8 @@ internal static class TitleGradientVerification
         for (ushort variant = 0; variant < TitleGradientFormat.VariantCount; variant++)
             _ = TitleGradientDecoder.Decode(tracingBus, checked((ushort)(variant * TitleGradientFormat.ZoomRangeWidth.TwoHundredFiftySixths)));
 
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.Title.TitleGradientExtractor.Extract(bus);
-        TitleGradientPresentation presentation = TitleGradientFile.Read(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.Title.TitleGradientExtractor.Document(bus);
+        TitleGradientPresentation presentation = TitleGradientFile.Compile(extracted);
         // The gradient the game loads from the installed file, every stop's line, colour and blend, is the import's
         // decoding of the cartridge at every zoom the title shows, from no zoom to the floor's own size (#1709, #1781).
         TitleGradientPresentation installed = InstalledFixtures.Maps.TitleGradient;
@@ -382,14 +349,8 @@ internal static class TitleGradientVerification
         // slices. Forbid only the complete gradient source closure discovered above, then
         // drive the real title owner through Start's skip fade into a gradient frame.
         var guardedBus = NewTitlePresentationReadBus(bus, cartridgeReads, forbidReads: true);
-        TitlePalettePresentation palette = TitlePaletteFile.Read(new MemoryStream(
-            TitlePaletteExtractor.Extract(bus)));
-        IReadOnlyDictionary<string, byte[]> graphicsFiles = TitleGraphicsExtractor.Extract(bus);
-        TitleGraphicsCharacters graphics = TitleGraphicsCharacters.Read(
-            new MemoryStream(graphicsFiles[TitleGraphicsFormat.FloorTilesFile]),
-            new MemoryStream(graphicsFiles[TitleGraphicsFormat.FloorMapFile]),
-            new MemoryStream(graphicsFiles[TitleGraphicsFormat.ObjectTilesFile]),
-            new MemoryStream(graphicsFiles[TitleGraphicsFormat.BabyTilesFile]));
+        TitlePalettePresentation palette = TitlePaletteFile.Compile(TitlePaletteExtractor.Document(bus));
+        TitleGraphicsCharacters graphics = TitleGraphicsExtractor.Characters(bus);
         CaptureInstalledTitleGradientResult capture = CaptureInstalledTitleGradient(presentation, palette.Backdrop, graphics);
         if (!capture.Gradient.Equals(presentation.Resolve(TitleFloorZoom.Starting(capture.Zoom))) ||
             guardedBus.ForbiddenReadAttempts != 0)
@@ -436,8 +397,11 @@ internal static class TitleGradientVerification
     }
 
     /// <summary>Mutates extracted gradient JSON to check schema, stop structure, blend fields, and native-address rejection.</summary>
-    private static void VerifyTitleGradientValidation(byte[] extracted)
+    private static void VerifyTitleGradientValidation(TitleGradientDocument extractedDocument)
     {
+        using var written = new MemoryStream();
+        TitleGradientFile.Write(written, extractedDocument);
+        byte[] extracted = written.ToArray();
         TitleGradientDocument document = JsonSerializer.Deserialize<TitleGradientDocument>(extracted, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.Artwork.TitleGradientDocument>(ArtworkJson.Options))
             ?? throw new InvalidDataException("Extracted title gradient document is null.");
         byte[] Json() => JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.Artwork.TitleGradientDocument>(ArtworkJson.Options));

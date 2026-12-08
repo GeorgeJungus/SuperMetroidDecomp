@@ -23,7 +23,7 @@ internal static class MenuScreenMemory
     /// The character image a menu shows from <paramref name="maps"/>: its world-map characters, which the menu's installed
     /// sheets are composed from (#1583), with the installation's map characters and sprite page; a copy the caller owns.
     /// </summary>
-    internal static byte[] Characters(InstalledScreenContent maps) =>
+    internal static byte[] Characters(ScreenContent maps) =>
         (byte[])composedCharacters.GetValue(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.ImportOf(maps).WorldCharacters, ComposeCharacters).Clone();
 
     /// <summary>
@@ -47,7 +47,7 @@ internal static class MenuScreenMemory
     /// cartridge's four menu screens (BG1, the area map's second screen, BG2, the area background) laid out from what it
     /// shows (#1467).
     /// </summary>
-    internal static byte[] Compose(InstalledScreenContent maps, ReadOnlySpan<BackgroundTile> tilemaps)
+    internal static byte[] Compose(ScreenContent maps, ReadOnlySpan<BackgroundTile> tilemaps)
     {
         byte[] image = Characters(maps);
         ushort[] words = BackgroundTileWordBytes.Words(tilemaps);

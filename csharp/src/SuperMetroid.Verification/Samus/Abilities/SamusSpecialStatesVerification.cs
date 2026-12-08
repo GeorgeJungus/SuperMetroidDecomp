@@ -28,7 +28,6 @@ using SuperMetroid.Core.Compatibility;
 /// <summary>Verifies Samus's Crystal Flash, X-ray, and death state machines with focused cartridge fixtures.</summary>
 internal static class SamusSpecialStatesVerification
 {
-
 /// <summary>The largest component of the stock fixed-color row three at $88:8D85, which bounds the native afterglow.</summary>
 static int ReadRetailCrystalFlashStockFadeSteps()
 {
@@ -104,10 +103,8 @@ internal static void VerifySamusCrystalFlash()
 
     SeedCrystalFlashCartridge(bus);
 
-    var crystalColors = CrystalFlashColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.CrystalFlashColorExtractor.Extract(bus)));
-    var beamPalettes = BeamPaletteFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.BeamPaletteExtractor.Extract(bus)));
+    var crystalColors = CrystalFlashColorFile.Compile(SuperMetroid.AssetExtraction.Samus.CrystalFlashColorExtractor.Document(bus));
+    var beamPalettes = SuperMetroid.AssetExtraction.Samus.BeamPaletteExtractor.Decode(bus);
     const GameplayAction chord = (GameplayAction.Down | GameplayAction.AimDown | GameplayAction.AimUp | GameplayAction.Shoot);
     var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
@@ -198,8 +195,7 @@ internal static void VerifySamusCrystalFlash()
         samus.AudioRequests.SoundRequests.Where(request => request.SoundEffect == RoomSoundStop.Any),
         "the raise's end queues the Crystal Flash activation sound once, at essential priority");
 
-    var crystalWindowGlowColors = PowerBombGlowColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.PowerBombGlowColorExtractor.Extract(bus)));
+    var crystalWindowGlowColors = PowerBombGlowColorFile.Compile(SuperMetroid.AssetExtraction.Samus.PowerBombGlowColorExtractor.Document(bus));
     var crystalWindow = new SamusPowerBombExplosionState();
     crystalWindow.Arm();
     crystalWindow.BeginCrystalFlash(samus.Position.Whole);
@@ -372,7 +368,6 @@ static void SeedXrayCartridge(TestAddressSpace bus)
             XrayScopeDefinitionsConstants.VisorShades.PaletteBank | (0x9400 + index * 2),
             unchecked((ushort)(0x0100 + index)));
     }
-
 }
 
 /// <summary>
@@ -387,10 +382,8 @@ internal static void VerifySamusXray()
     SeedXrayCartridge(bus);
 
     var xrayColours = new SamusColours();
-    var xrayColors = SamusVisorColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusVisorColorExtractor.Extract(bus)));
-    var xraySuitColors = SamusSuitColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus)));
+    var xrayColors = SamusVisorColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusVisorColorExtractor.Document(bus));
+    var xraySuitColors = SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus));
     var standing = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)),

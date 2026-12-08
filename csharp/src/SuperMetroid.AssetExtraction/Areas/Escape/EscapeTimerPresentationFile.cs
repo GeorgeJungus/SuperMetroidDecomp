@@ -1,4 +1,4 @@
-using System.Text.Json;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Escape.Artwork;
 using SuperMetroid.Core.Spatial;
 
@@ -7,24 +7,11 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 /// <summary>Reads the escape timer's installed layout document into the layout the game draws with (#1502).</summary>
 public static partial class EscapeTimerPresentationFile
 {
-    /// <summary>Validates an authored timer layout.</summary>
-    /// <param name="json">UTF-8 JSON read from the current position to the end; the caller retains ownership of the stream.</param>
-    /// <returns>A presentation holding every installed anchor and the installed digit spacing.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">JSON is malformed, of another revision, or has missing or out-of-range anchors or spacing.</exception>
-    public static EscapeTimerPresentation Load(Stream json)
-    {
-        EscapeTimerPresentationDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<EscapeTimerPresentationDocument>(json,
-                ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid escape timer presentation JSON.", error);
-        }
 
+    /// <summary>Compiles a parsed document, as <see cref="Load"/> does after parsing.</summary>
+    internal static EscapeTimerPresentation Compile(EscapeTimerPresentationDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != EscapeTimerLayoutDefinitions.Version || document.Anchors is null ||
             document.DigitSpacing is < -256 or > 255)
             throw new InvalidDataException($"Escape timer presentation requires version {EscapeTimerLayoutDefinitions.Version}, valid anchors and spacing.");

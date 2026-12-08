@@ -28,7 +28,7 @@ internal static class EnemyTileArtworkKraidColorsVerification
 {
     /// <summary>Compares every stock color with ROM, checks guarded production writes, and rejects out-of-range channels.</summary>
     internal static void VerifyInstalledKraidColors(
-        SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom, string directory, ImportEnemyArtwork stock)
+        SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom, ImportEnemyArtwork stock)
     {
         Suite(nameof(VerifyKraidPaletteSourceAddresses), () => VerifyKraidPaletteSourceAddresses(rom));
         Suite(nameof(VerifyKraidPaletteSourceLengths), () => VerifyKraidPaletteSourceLengths());
@@ -91,12 +91,11 @@ internal static class EnemyTileArtworkKraidColorsVerification
                 $"installed Kraid {consumer} preserves full native CGRAM state");
         }
 
-        KraidColorDocument document = RequiredJson.Deserialize<KraidColorDocument>(
-            File.ReadAllBytes(Path.Combine(directory, KraidColorFormat.FileName)), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        KraidColorDocument document = EnemyTileArtworkDecoder.KraidColors(rom);
         PaletteRgb5[] invalidHealth = (PaletteRgb5[])document.Health.Clone();
         invalidHealth[0] = invalidHealth[0] with { Red = 32 };
-        AssertThrows<InvalidDataException>(() => KraidColorFile.Read(new MemoryStream(KraidColorFile.Write(
-                document with { Health = invalidHealth }), writable: false)),
+        AssertThrows<InvalidDataException>(() => KraidColorFile.Compile(
+                document with { Health = invalidHealth }),
             "reading Kraid colors rejects RGB5 channels outside native precision");
     }
 

@@ -40,9 +40,7 @@ internal static class CeresEscapeTileArtworkVerification
                     $"Ceres escape page {page.FileName} byte {offset:X4}");
         }
 
-        using var timerPng = new MemoryStream(EscapeTimerTileAtlasExtractor.Extract(rom),
-            writable: false);
-        EscapeTimerCharacters timer = EscapeTimerCharacters.Read(timerPng);
+        EscapeTimerCharacters timer = EscapeTimerTileAtlasExtractor.Characters(rom);
         var guarded = NewCeresEscapeArtworkReadGuard(rom);
         var installed = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         // The station's escape runs its warning until the escape timer and warning show (#2228, #2469).

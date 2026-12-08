@@ -1,4 +1,4 @@
-using System.Text.Json;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Map.Artwork;
@@ -14,15 +14,10 @@ public static partial class MapSaveMarkerFile
     /// <returns>Lazy marker keys, each a marked station's name, area by area.</returns>
     internal static IEnumerable<string> Ids() => AreaIds.Zebes.SelectMany(MapSaveMarkers.Stations).Select(MapSaveMarkers.Id);
 
-    /// <summary>Loads all 34 supported save/elevator marker anchors, validating the complete identity set and coordinate bounds; the installed anchors are the only source (#1596).</summary>
-    /// <param name="json">Caller-owned stream containing the editable save-marker JSON document.</param>
-    /// <returns>A drawing-only layout with independently editable X/Y coordinates.</returns>
-    /// <exception cref="InvalidDataException">The JSON, schema version, marker identities, or coordinates are invalid.</exception>
-    public static MapSaveMarkerPositions Read(Stream json)
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static MapSaveMarkerPositions Compile(MapSaveMarkerDocument document)
     {
-        MapSaveMarkerDocument document;
-        try { document = JsonAssetDocument.Read<MapSaveMarkerDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid save marker layout JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != MapSaveMarkerFormat.Version || document.Markers is null ||
             document.Markers.Count != Ids().Count())
             throw new InvalidDataException($"Save marker layout requires version {MapSaveMarkerFormat.Version} and every known marker.");
@@ -34,14 +29,5 @@ public static partial class MapSaveMarkerFile
             anchors.Add(id, point);
         }
         return new(anchors);
-    }
-
-    /// <summary>Serializes the complete marker document as UTF-8 JSON to the destination.</summary>
-    /// <param name="json">Caller-owned destination stream.</param>
-    /// <param name="document">Complete editable marker layout to serialize.</param>
-    public static void Write(Stream json, MapSaveMarkerDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.Artwork.MapSaveMarkerDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

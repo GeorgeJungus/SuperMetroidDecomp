@@ -1,6 +1,4 @@
 using SuperMetroid.Core.Audio;
-using System.Text.Json;
-using System.Security.Cryptography;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -37,45 +35,29 @@ public sealed partial class ExtractedAudioAssetCatalog
         SoundPrograms = parts.SoundPrograms;
         SoundLibraries = parts.SoundLibraries;
         SoundEffectImage = parts.SoundEffectImage;
-        ContentIdentity = parts.ContentIdentity;
+    }
+
+    /// <summary>The catalog of import data decoded in memory (<see cref="SpcAudioAssetExtractor.Decode(CartridgeImportAddressSpace)"/>), validated as a loaded one is.</summary>
+    /// <exception cref="InvalidDataException">The required bank identities, sample aliases, or authored definitions are invalid.</exception>
+    internal static ExtractedAudioAssetCatalog Compile(ExtractedAudioAssets assets)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        return Build(assets.Manifest,
+            entry => assets.Streams[entry.StreamFile],
+            definition => (definition.WavFile, InstrumentSampleFormat.StockSampleRate, assets.Samples[definition.WavFile]));
     }
 
     /// <summary>
-    /// Stable SHA-256 identity of the validated selected manifest. The canonical JSON contains
-    /// every upload/WAV hash plus all editable routing, instrument, music, and SFX definitions,
-    /// so formatting-only changes do not alter this value while any audible edit does.
+    /// Validates <paramref name="manifest"/> and every stream and sample it names, read by <paramref name="stream"/> and
+    /// <paramref name="readSample"/>, which gives each sample's rate and PCM with where it was read from.
     /// </summary>
-    public string ContentIdentity { get; }
-
-    /// <summary>Loads and validates every stream named by an extracted manifest.</summary>
-    /// <param name="importDataDirectory">The audio's import-data root containing the manifest and all of its relative upload/WAV files; referenced paths must remain beneath this root.</param>
-    /// <returns>An address-keyed catalog whose upload and PCM bytes are loaded into memory and whose authored definitions have passed compatibility validation.</returns>
-    /// <exception cref="InvalidDataException">The schema, hashes, required bank identities, sample aliases, or authored definitions are invalid.</exception>
-    /// <exception cref="FileNotFoundException">The manifest or a referenced audio file is missing.</exception>
-    public static ExtractedAudioAssetCatalog Load(string importDataDirectory)
+    internal static ExtractedAudioAssetCatalog Build(AudioAssetManifest manifest, Func<AudioUploadManifestEntry, byte[]> stream,
+        Func<AudioCanonicalSampleMetadata, (string Where, int SampleRate, short[] Pcm)> readSample)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(importDataDirectory);
-        string root = Path.GetFullPath(importDataDirectory);
-        string manifestPath = Path.Combine(root, ManifestFileName);
-        if (!File.Exists(manifestPath))
-        {
-            throw new FileNotFoundException(
-                $"Extracted audio manifest was not found at '{manifestPath}'. Run the asset extractor's audio command.",
-                manifestPath);
-        }
-
-        AudioAssetManifest manifest = DeserializeManifest(manifestPath);
-        if (manifest.FormatVersion != AudioAssetManifest.CurrentFormatVersion)
-        {
-            throw new InvalidDataException(
-                $"Audio manifest '{manifestPath}' uses format {manifest.FormatVersion}; expected {AudioAssetManifest.CurrentFormatVersion}.");
-        }
-
         Dictionary<AudioBank, byte[]> loaded = [];
         foreach (AudioUploadManifestEntry entry in manifest.Uploads)
         {
-            string path = ResolveContainedPath(root, entry.StreamFile);
-            byte[] bytes = File.ReadAllBytes(path);
+            byte[] bytes = stream(entry);
             AudioBank uploadBank = AudioAssetCatalogDefinitions.ResolveSnesAddress(entry.SnesAddress).AudioSet;
             if (!loaded.TryAdd(uploadBank, bytes))
                 throw new InvalidDataException($"Audio manifest repeats SNES upload address ${entry.SnesAddress:X6}.");
@@ -91,7 +73,7 @@ public sealed partial class ExtractedAudioAssetCatalog
                 $"Audio manifest omits required upload addresses: {string.Join(", ", missing.Select(address => $"${address:X6}"))}.");
         }
         Dictionary<string, ManagedPcmSample> canonicalSamples =
-            LoadCanonicalSamples(root, manifest.CanonicalSamples);
+            LoadCanonicalSamples(manifest.CanonicalSamples, readSample);
         Dictionary<AudioBank, ManagedPcmSampleBank> banks = [];
         Dictionary<AudioBank, IReadOnlyList<AudioInstrumentMetadata>> instruments = [];
         Dictionary<AudioBank, AudioBankMetadata> musicBanks = [];
@@ -169,43 +151,7 @@ public sealed partial class ExtractedAudioAssetCatalog
             IReadOnlyList<AudioSoundLibraryMetadata> soundLibraries) =
             ValidateSoundDefinitions(manifest);
         var soundEffectImage = new SpcSoundEffectImage(soundPrograms, soundLibraries);
-        return new ExtractedAudioAssetCatalog(new ExtractedAudioAssetParts { Streams = loaded, SampleBanks = banks, InstrumentBanks = instruments, MusicBanks = musicBanks, CompiledMusicBanks = compiledMusicBanks, SoundPrograms = soundPrograms, SoundLibraries = soundLibraries, SoundEffectImage = soundEffectImage, ContentIdentity = ComputeContentIdentity(manifest) });
-    }
-
-    /// <summary>SHA-256 of the canonical serialized manifest, hashed as it streams out.</summary>
-    private static string ComputeContentIdentity(AudioAssetManifest manifest)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using (var hashing = new HashingWriteStream(hash))
-            JsonSerializer.Serialize(hashing, manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Audio.Synthesis.AudioAssetManifest>(AudioAssetJson.Options));
-        return Convert.ToHexString(hash.GetHashAndReset());
-    }
-
-    /// <summary>A write-only stream that appends every byte to an incremental hash.</summary>
-    private sealed partial class HashingWriteStream(IncrementalHash hash) : Stream
-    {
-        /// <summary>Canonical manifest hashing never reads the bytes it receives.</summary>
-        public override bool CanRead => false;
-        /// <summary>The digest consumes JSON in write order without a seekable buffer.</summary>
-        public override bool CanSeek => false;
-        /// <summary>Accepts serialized manifest bytes for the incremental digest.</summary>
-        public override bool CanWrite => true;
-        /// <summary>Length is unavailable because no manifest byte buffer is retained.</summary>
-        public override long Length => throw new NotSupportedException();
-        /// <summary>Seeking is unavailable on the incremental hash sink.</summary>
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        /// <summary>Feeds an array segment directly into the canonical manifest hash.</summary>
-        public override void Write(byte[] buffer, int offset, int count) => hash.AppendData(buffer, offset, count);
-        /// <summary>Feeds a byte span directly into the canonical manifest hash.</summary>
-        public override void Write(ReadOnlySpan<byte> buffer) => hash.AppendData(buffer);
-        /// <summary>Completes a stream flush without changing the incremental hash state.</summary>
-        public override void Flush() { }
-        /// <summary>Rejects attempts to read from the write-only hash sink.</summary>
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        /// <summary>Rejects seeking because the hash reflects serialized write order.</summary>
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        /// <summary>Rejects resizing because serialized bytes are consumed immediately.</summary>
-        public override void SetLength(long value) => throw new NotSupportedException();
+        return new ExtractedAudioAssetCatalog(new ExtractedAudioAssetParts { Streams = loaded, SampleBanks = banks, InstrumentBanks = instruments, MusicBanks = musicBanks, CompiledMusicBanks = compiledMusicBanks, SoundPrograms = soundPrograms, SoundLibraries = soundLibraries, SoundEffectImage = soundEffectImage });
     }
 
     /// <summary>Returns the exact terminated upload stream of one bank.</summary>
@@ -305,17 +251,14 @@ public sealed partial class ExtractedAudioAssetCatalog
 
     /// <summary>Loads hashed mono PCM WAVs, validates rate and length, and rejects duplicate decoded sample/loop pairs.</summary>
     private static Dictionary<string, ManagedPcmSample> LoadCanonicalSamples(
-        string root,
-        IReadOnlyList<AudioCanonicalSampleMetadata> definitions)
+        IReadOnlyList<AudioCanonicalSampleMetadata> definitions,
+        Func<AudioCanonicalSampleMetadata, (string Where, int SampleRate, short[] Pcm)> read)
     {
         Dictionary<string, ManagedPcmSample> samples = new(StringComparer.Ordinal);
         HashSet<string> logicalContent = new(StringComparer.Ordinal);
         foreach (AudioCanonicalSampleMetadata definition in definitions)
         {
-            string path = ResolveContainedPath(root, definition.WavFile);
-            // A sample fails only when it does not decode or has the wrong shape.
-            byte[] bytes = File.ReadAllBytes(path);
-            (int sampleRate, short[] pcm) = PcmWaveFile.ReadMonoPcm16(bytes, path);
+            (string path, int sampleRate, short[] pcm) = read(definition);
             if (sampleRate != definition.SampleRate || pcm.Length != definition.SampleCount)
             {
                 throw new InvalidDataException(
@@ -481,38 +424,6 @@ public sealed partial class ExtractedAudioAssetCatalog
         }
         return new SoundDefinitionMetadata(Array.AsReadOnly(manifest.SoundPrograms.ToArray()),
             Array.AsReadOnly(manifest.SoundLibraries.ToArray()));
-    }
-
-    /// <summary>Resolves an audio manifest resource beneath the import-data root and rejects escapes or missing files.</summary>
-    private static string ResolveContainedPath(string root, string relativePath)
-    {
-        if (Path.IsPathRooted(relativePath))
-            throw new InvalidDataException($"Audio manifest path '{relativePath}' must be relative.");
-        string path = Path.GetFullPath(Path.Combine(root, relativePath));
-        string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"Audio manifest path '{relativePath}' escapes '{root}'.");
-        if (!File.Exists(path))
-            throw new FileNotFoundException($"Extracted audio stream '{path}' is missing.", path);
-        return path;
-    }
-
-    /// <summary>
-    /// Streams the multi-megabyte manifest from its UTF-8 file rather than decoding it into one
-    /// UTF-16 string first; the stream reader accepts the same optional byte-order mark.
-    /// </summary>
-    private static AudioAssetManifest DeserializeManifest(string path)
-    {
-        using var file = File.OpenRead(path);
-        try
-        {
-            return JsonSerializer.Deserialize<AudioAssetManifest>(file, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Audio.Synthesis.AudioAssetManifest>(AudioAssetJson.Options))
-                ?? throw new InvalidDataException($"Audio manifest '{path}' deserialized to null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException($"Audio manifest '{path}' is not a manifest of its format.", error);
-        }
     }
 
 }

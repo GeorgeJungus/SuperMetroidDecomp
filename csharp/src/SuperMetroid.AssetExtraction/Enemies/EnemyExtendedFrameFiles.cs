@@ -17,7 +17,7 @@ internal static partial class EnemyExtendedFrameFiles
     private static readonly JsonSerializerOptions CamelCaseIndentedJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     /// <summary>Exports declared extended OAM roots as editable JSON and reloads the result to validate the produced document.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus)
+    internal static EnemyExtendedFrameDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var frames = new Dictionary<string, EnemyExtendedVisualComponent[]>(
@@ -28,14 +28,16 @@ internal static partial class EnemyExtendedFrameFiles
             if (!frames.TryAdd(definition.Name, ExtractComponents(bus, definition)))
                 throw new InvalidDataException($"Extended enemy frame {definition.Name} repeats an identity.");
         }
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new EnemyExtendedFrameDocument
-            {
+        return new EnemyExtendedFrameDocument
+        {
                 Version = EnemyExtendedFrameSchema.Revision,
                 Frames = frames,
                 DisplayFrames = EnemyFrameBindingRules.Identity(EnemyExtendedFrameDefinitions.Frames),
-            }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyExtendedFrameDocument>(CamelCaseIndentedJson));
-        return json;
+        };
     }
+
+    /// <summary>The compositions, decoded in memory.</summary>
+    internal static EnemyExtendedFrameCatalog Decode(ISnesAddressSpace bus) => EnemyExtendedFrameDocuments.Compile(Document(bus));
 
     /// <summary>Decodes one declared visual root without importing its gameplay-owned hitboxes.</summary>
     internal static EnemyExtendedVisualComponent[] ExtractComponents(

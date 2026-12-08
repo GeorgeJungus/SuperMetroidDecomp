@@ -29,11 +29,12 @@ internal static class PauseMenuFixtureVerification
         CartridgeImportAddressSpace bus)
     {
         ImportAreaMapPresentation stock = RetailImportPresentationFixture();
-        InstalledScreenContent game = stock.Game;
+        ScreenContent game = stock.Game;
         byte[] Read(int address, int count) => RomDataReader.ReadFixedBank(
             bus, address, count);
-        T ImportDocument<T>(string name) => JsonSerializer.Deserialize<T>(File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName), name)), global::SuperMetroid.Verification.VerificationJson.Info<T>(ArtworkJson.Options)) ?? throw new InvalidDataException(name);
-        MemoryStream Json<T>(T document) => new(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<T>(ArtworkJson.Options)));
+        // The decoded documents are shared: the fixture edits copies of them.
+        MapPresentationDocuments documents = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.MapDocuments;
+        T Copy<T>(T document) => JsonSerializer.Deserialize<T>(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<T>(ArtworkJson.Options)), global::SuperMetroid.Verification.VerificationJson.Info<T>(ArtworkJson.Options)) ?? throw new InvalidDataException(typeof(T).Name);
 
         // The pause colours come from the constructed ROM, as the import reads them; the other screens' are stock's.
         var pauseColors = new SnesCgram();
@@ -52,32 +53,24 @@ internal static class PauseMenuFixtureVerification
         var singlePart = new SpriteVisualPart { OffsetX = 0, OffsetY = 0,
             TileColumn = 0, TileRow = 0, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.BehindRoom, Palette = null,
             FlipX = false, FlipY = false };
-        // The map sprites' compositions are import data (#1638): the cartridge-derived extraction's.
-        var sprites = JsonSerializer.Deserialize<MapSpriteDocument>(File.ReadAllBytes(Path.Combine(
-            SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
-                SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName), MapSpriteFormat.JsonFile)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteDocument>(ArtworkJson.Options)) ?? throw new InvalidDataException(MapSpriteFormat.JsonFile);
+        // The map sprites' compositions and page are the cartridge's (#1636, #1638).
+        MapSpriteDocument sprites = Copy(documents.MapSprites);
         foreach (string name in new[] { "Indicator.Small", "Indicator.Middle", "Indicator.Large" })
             sprites.Frames[name] = [singlePart];
-        using var spriteJson = Json(sprites);
-        // The map sprites' page is import data no installation holds: the cartridge-derived extraction's (#1636).
-        using var spritePng = File.OpenRead(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName), MapSpriteFormat.PngFile));
-        // The selectors' and the reserve strip's documents are import data (#1638): the cartridge-derived extraction's.
-        var selectors = ImportDocument<PauseSelectorDocument>(PauseSelectorFormat.ArtworkFileName);
+        // The selectors' and the reserve strip's documents are the cartridge's (#1638).
+        PauseSelectorDocument selectors = Copy(documents.PauseSelectors);
         selectors.Anchors[PauseEquipmentControls.MorphBall.Anchor] = new(0x90, 0x70);
         selectors.Anchors[PauseEquipmentControls.Bombs.Anchor] = new(0xa0, 0x80);
         foreach (string name in selectors.Frames.Keys.ToArray()) selectors.Frames[name] = [singlePart];
-        using var selectorJson = Json(selectors);
-        PauseSelectorSourcePresentation constructedSelectors = PauseSelectorSourcePresentation.Load(selectorJson);
+        PauseSelectorSourcePresentation constructedSelectors = PauseSelectorSourcePresentation.Compile(selectors);
         // The original synthetic ROM supplied zero-part reserve-strip maps. Keep
         // that fixture isolation while reserve state and digits still execute.
-        var reserveTanks = ImportDocument<PauseReserveTankDocument>(PauseReserveTankFormat.ArtworkFileName);
+        PauseReserveTankDocument reserveTanks = Copy(documents.PauseReserveTanks);
         foreach (string name in reserveTanks.Frames.Keys.ToArray()) reserveTanks.Frames[name] = [];
-        using var reserveJson = Json(reserveTanks);
-        PauseReserveTankSourcePresentation constructedTanks = PauseReserveTankSourcePresentation.Load(reserveJson);
+        PauseReserveTankSourcePresentation constructedTanks = PauseReserveTankSourcePresentation.Compile(reserveTanks);
         // Every part comes from the stock catalog's same-named property unless the fixture constructs it above.
-        var parts = new InstalledScreenContent
+        var parts = new ScreenContent
         {
-            ContentIdentity = "constructed-pause-interaction-fixture",
             Maps = new AreaMapPresentation(areas, game.Maps.HighlightCycle, game.Maps.Labels, game.Maps.Stations, game.Maps.Landmarks,
                 game.Maps.SaveMarkers, game.Maps.Arrows),
             Backdrops = palettes.Backdrops(),
@@ -103,7 +96,7 @@ internal static class PauseMenuFixtureVerification
             new ImportPresentationCharacters(new MapCharacterArtwork(
                 new global::SuperMetroid.AssetExtraction.Frontend.Map.MapTileCharacters(Read(MapSourceDefinitions.Artwork.MapCharacters, MapTileAtlasFormat.ByteCount)), new HudTileAtlas(hud),
                 new global::SuperMetroid.AssetExtraction.Frontend.Map.MapTileCharacters(Read(MapSourceDefinitions.Artwork.PauseInterfaceCharacters, PauseTileAtlasFormat.ByteCount))),
-                MapSpriteArtwork.Read(spriteJson, spritePng), stock.EscapeTimerTiles, stock.BlockAnimationAtlas, stock.WorldCharacters,
+                MapSpriteArtwork.Compile(sprites, MapSpriteExtractor.Characters(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge)), stock.EscapeTimerTiles, stock.BlockAnimationAtlas, stock.WorldCharacters,
                 stock.IntroFont, stock.EndingFont, stock.TitleGraphics),
             new ImportPresentationColours(stock.SamusColours, stock.TitlePalette,
                 palettes, stock.CeresRidleyColors, stock.CeresRidleyFloorColors,

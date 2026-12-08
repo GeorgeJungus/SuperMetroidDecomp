@@ -5,10 +5,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 /// <summary>Development-tool loading of <see cref="SamusArmCannonSourceArtwork"/>; never linked by player hosts.</summary>
 internal static class InstalledSamusArmCannonArtworkTooling
 {
-    /// <summary>The cover placement of validated placement JSON.</summary>
-    public static SamusArmCannonSourceArtwork Load(Stream json)
-    {
-        Ensure.NotNull(json);
-        return SamusArmCannonSourceArtwork.FromPlacement(SamusArmCannonSourceArtwork.LoadPlacement(json));
-    }
+    /// <summary>The cover placement of a validated placement document.</summary>
+    public static SamusArmCannonSourceArtwork Compile(SamusArmCannonArtworkDocument document) =>
+        SamusArmCannonSourceArtwork.FromPlacement(SamusArmCannonSourceArtwork.CompilePlacement(Ensure.NotNull(document)));
 }

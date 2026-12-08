@@ -23,12 +23,7 @@ public partial class CeresFlightSourceArtwork
     /// <summary>What the game binds of the approach: its backdrop and the rear-view actors' placements.</summary>
     public CeresFlightArtwork Flight { get; }
 
-    /// <summary>Compiles the installed Ceres approach documents into actor presentation data.</summary>
-    /// <param name="backdrop">The colour the Ceres scenes show behind every layer, read from the opening's backdrop document.</param>
-    /// <param name="actorsJson">Document containing the five required ordered rear-view actor identities and initial coordinates.</param>
-    /// <remarks>Reads from the stream's current position without disposing it.</remarks>
-    /// <exception cref="ArgumentNullException">The document stream is null.</exception>
-    /// <exception cref="InvalidDataException">The document has an invalid schema or actor identity.</exception>
-    public static CeresFlightSourceArtwork Read(RgbColor backdrop, Stream actorsJson) =>
-        new(backdrop, CeresFlightActorLayoutFile.Read(Ensure.NotNull(actorsJson)));
+    /// <summary>The approach's backdrop and its rear-view actors' placements.</summary>
+    internal static CeresFlightSourceArtwork Of(RgbColor backdrop, CeresFlightActorPlacements actors) =>
+        new(backdrop, Ensure.NotNull(actors));
 }

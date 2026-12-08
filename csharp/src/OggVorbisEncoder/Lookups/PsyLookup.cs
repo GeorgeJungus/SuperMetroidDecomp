@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using OggVorbisEncoder.Setup;
@@ -22,6 +21,15 @@ public class PsyLookup
 
     private readonly float[][][] _toneCurves;
     private readonly int _totalOctaveLines;
+
+    // The arrays the analysis's steps work in (Scratch).
+    private float[] _seedScratch;
+    private float[] _noiseWork;
+    private float[] _barkScratch;
+    private float[] _coupleScratch;
+    private bool[] _flagScratch;
+    private int[] _positionStack;
+    private float[] _amplitudeStack;
 
     public PsyLookup(PsyInfo psyInfo, PsyGlobal globalParam, int n, int sampleRate)
     {
@@ -370,10 +378,9 @@ public class PsyLookup
         float globalSpecMax,
         float localSpecMax)
     {
-        float[] seedArr = null;
         Span<float> seed = _totalOctaveLines <= 128
             ? stackalloc float[_totalOctaveLines]
-            : (seedArr = ArrayPool<float>.Shared.Rent(_totalOctaveLines));
+            : Scratch(ref _seedScratch, _totalOctaveLines);
 
         seed = seed.Slice(0, _totalOctaveLines);
 
@@ -392,9 +399,6 @@ public class PsyLookup
         // tone masking 
         SeedLoop(_toneCurves, pcm, logmask, seed, globalSpecMax);
         MaxSeeds(seed, logmask);
-
-        if (seedArr != null)
-            ArrayPool<float>.Shared.Return(seedArr);
     }
 
     public void OffsetAndMix(
@@ -463,7 +467,7 @@ public class PsyLookup
 
     public void NoiseMask(in Span<float> logmdct, float[] logmask)
     {
-        var workArr = ArrayPool<float>.Shared.Rent(_n);
+        var workArr = Scratch(ref _noiseWork, _n);
         Span<float> work = new Span<float>(workArr, 0, _n);
 
         BarkNoiseHybridMp(logmdct, logmask, 140, -1);
@@ -488,8 +492,17 @@ public class PsyLookup
 
             logmask[i] = work[i] + _psyInfo.NoiseCompand[dB];
         }
+    }
 
-        ArrayPool<float>.Shared.Return(workArr);
+    /// <summary>
+    ///     An array of at least <paramref name="length"/> the lookup keeps for one step of the analysis, made the first
+    ///     time the step asks: a lookup analyses its stream's blocks one at a time, and each step writes what it reads.
+    /// </summary>
+    private static T[] Scratch<T>(ref T[] held, int length)
+    {
+        if (held == null || held.Length < length)
+            held = new T[length];
+        return held;
     }
 
     private void BarkNoiseHybridMp(
@@ -498,7 +511,7 @@ public class PsyLookup
         float offset,
         int adjusted)
     {
-        var arr = ArrayPool<float>.Shared.Rent(_n * 5);
+        var arr = Scratch(ref _barkScratch, _n * 5);
         Span<float> arrSpan = arr;
 
         var fp = arrSpan.Slice(0, _n);
@@ -657,8 +670,6 @@ public class PsyLookup
             r = (a + x * b) / d;
             if (r - offset < noise[i]) noise[i] = r - offset;
         }
-
-        ArrayPool<float>.Shared.Return(arr);
     }
 
     public void CoupleQuantizeNormalize(
@@ -689,7 +700,7 @@ public class PsyLookup
         // mdct is our raw mdct output, floor not removed. 
         // inout passes in the ifloor, passes back quantized result 
 
-        var arr = ArrayPool<float>.Shared.Rent(channels * partition * 3);
+        var arr = Scratch(ref _coupleScratch, channels * partition * 3);
 
         // unquantized energy (negative indicates amplitude has negative sign) 
         var raw = arr.AsSpan(0, channels * partition);
@@ -702,7 +713,7 @@ public class PsyLookup
         var floor = arr.AsSpan(channels * partition * 2, channels * partition);
 
         // flags indicating raw/quantized status of elements in raw vector 
-        var flagArr = ArrayPool<bool>.Shared.Rent(channels * partition);
+        var flagArr = Scratch(ref _flagScratch, channels * partition);
         Span<bool> flag = flagArr.AsSpan(0, channels * partition);
 
         for (var i = 0; i < channels + mapping.CouplingSteps; i++)
@@ -857,9 +868,6 @@ public class PsyLookup
                 }
             }
         }
-
-        ArrayPool<float>.Shared.Return(arr);
-        ArrayPool<bool>.Shared.Return(flagArr);
     }
 
     private float NoiseNormalize(
@@ -1015,10 +1023,10 @@ public class PsyLookup
 
     private void SeedChase(in Span<float> seeds)
     {
-        var posStackArr = ArrayPool<int>.Shared.Rent(_totalOctaveLines);
+        var posStackArr = Scratch(ref _positionStack, _totalOctaveLines);
         var posStack = new Span<int>(posStackArr, 0, _totalOctaveLines);
 
-        var ampStackArr = ArrayPool<float>.Shared.Rent(_totalOctaveLines);
+        var ampStackArr = Scratch(ref _amplitudeStack, _totalOctaveLines);
         var ampStack = new Span<float>(ampStackArr, 0, _totalOctaveLines);
 
         var stack = 0;
@@ -1068,9 +1076,6 @@ public class PsyLookup
             for (; pos < endPosition; pos++)
                 seeds[pos] = ampStack[i];
         }
-
-        ArrayPool<int>.Shared.Return(posStackArr);
-        ArrayPool<float>.Shared.Return(ampStackArr);
     }
 
     private void SeedLoop(float[][][] curves, float[] pcm, float[] floor, in Span<float> seeds, float specmax)

@@ -1,6 +1,7 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Core.Frontend.FileSelect;
 

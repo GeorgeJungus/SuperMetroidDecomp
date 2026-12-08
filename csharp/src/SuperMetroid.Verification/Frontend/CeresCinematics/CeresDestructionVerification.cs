@@ -50,37 +50,13 @@ internal static void VerifyCeresDestructionCinematic()
     AssertEqual(new AnimationPlayback<CeresAnimation>(CeresAnimations.Scenes.StartingWith(CeresAnimation.SmallExplosion), new AnimationPlace(0, 1)), delayedExplosion.Playback,
         "third handler call consumes the first delayed explosion frame");
 
-    var fixtureBus = new CartridgeImportAddressSpace(rom);
-
-    // Preserve the distinctive native map slices through the installed-artwork
-    // boundary. Scene programs and all other art retain their retail definitions.
-    WriteRepeatedCompressedChunks(rom, CeresCinematicSourceDefinitions.CeresTilemaps,
+    // Distinctive synthetic map slices replace the Ceres maps in a copy of the retail cartridge; scene programs and all
+    // other art keep their retail definitions. The fixture composes its sheets as the import does, from the opening
+    // decoded from that cartridge.
+    byte[] cartridge = File.ReadAllBytes(RepositoryInputsVerification.RepositoryRomPath)[^CartridgeImportAddressSpace.RetailRomByteCount..];
+    WriteRepeatedCompressedChunks(cartridge, CeresCinematicSourceDefinitions.CeresTilemaps,
         [0x11, 0x22, 0x33, 0x44]);
-    byte[] maps = DecompressSyntheticCeresTilemaps(rom);
-    // The maps are import data (#1693): the synthetic maps are written over a scratch copy of the opening's import data.
-    using var importScratch = new TestScratchDirectory("ceres-timeline");
-    string importData = importScratch.Root;
-    PrivateInstallationCopy.CopyInstallation(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), importData);
-    using (var stream = File.Create(Path.Combine(importData, CeresFlightArtworkFileFormat.MapFileName)))
-        CeresFlightCharacters.WriteMap(stream, new CeresFlightMapDocument
-        {
-            Version = CeresFlightArtworkFileFormat.Version,
-            Width = CeresFlightArtworkFileFormat.MapWidth,
-            Height = CeresFlightArtworkFileFormat.MapHeight,
-            FrontViewTiles = maps.AsSpan(0, 0x300).SelectToArray(value => (int)value),
-            RearViewTiles = maps.AsSpan(0x300, 0x300).SelectToArray(value => (int)value),
-        });
-    using (var stream = File.Create(Path.Combine(importData, CeresDestructionMapFormat.FileName)))
-        CeresDestructionMaps.Write(stream, new CeresDestructionMapDocument
-        {
-            Version = CeresDestructionMapFormat.Version,
-            Width = CeresDestructionMapFormat.MapWidth,
-            Height = CeresDestructionMapFormat.MapHeight,
-            Views = Enumerable.Range(0, 3).Select(index => maps.AsSpan(0x600 + index * 0x300, 0x300)
-                .SelectToArray(value => (int)value)).ToArray(),
-        });
-    // The fixture composes its sheets as the import does, from the import's read, which alone reads the colours (#1544).
-    var artwork = IntroCinematicArtworkFiles.LoadForImport(RepositoryInstallation.Installation.IntroCinematicDirectory, importData);
+    var artwork = IntroArtworkDecoder.Decode(new CartridgeImportAddressSpace(cartridge));
     var presentation = RetailPresentationFixture();
     var audio = AudioQueues.Standalone();
     var state = new CeresDestructionCinematicState(audio, glowColors: presentation.PowerBombGlowColors, artwork: artwork.BoundCatalog,
@@ -213,11 +189,6 @@ static void WriteSequentialRomByte(byte[] rom, ref int snesAddress, byte value)
         ? (int)new SnesAddress(unchecked((byte)(SnesAddressMath.BankNumber(snesAddress) + 1)), 0x8000)
         : snesAddress + 1;
 }
-
-/// <summary>Expands the fixture's Ceres tilemap stream for comparison with installed scene map slices.</summary>
-static byte[] DecompressSyntheticCeresTilemaps(byte[] rom) =>
-    RomDataReader.Decompress(new CartridgeImportAddressSpace(rom),
-        CeresCinematicSourceDefinitions.CeresTilemaps, maximumOutputBytes: 0x1000);
 
     /// <summary>Runs the Ceres destruction cinematic check from the verification host.</summary>
     [VerificationCommand("--ceres-destruction")]

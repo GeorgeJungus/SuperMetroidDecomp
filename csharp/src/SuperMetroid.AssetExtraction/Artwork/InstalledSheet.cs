@@ -14,6 +14,12 @@ internal sealed partial record InstalledSheet(InstalledSheetDocument Manifest, S
     internal InstalledImagePlanes Image => new(Pixels, Manifest.Size);
 
     /// <summary>
+    /// Whether the frame rectangle <paramref name="rectangle"/> shows anything: it has an area, and a pixel of it is not
+    /// clear black. The picture store keeps a picture for each such rectangle and none for any other.
+    /// </summary>
+    internal bool Shows(FrameRectangle rectangle) => !rectangle.IsEmpty && !Image.ShowsNoPixel(rectangle);
+
+    /// <summary>
     /// Whether the game shows every pixel of each frame's rectangle, its clear margin as well, as
     /// <see cref="ComposedSpriteSheet.ShownWhole"/> says of the sheet it was composed as: the picture store then keeps each
     /// frame's whole rectangle as its picture, and otherwise the box of what the frame shows (#1646).

@@ -32,7 +32,7 @@ public sealed class RomAssets : ExtractorAssets
     private sealed class Told(Bar bar) : IProgress<MadeProgress>
     {
         /// <inheritdoc/>
-        public void Report(MadeProgress value) => bar.Report(value.Doing, value.Read, value.ToRead, value.Part, value.Parts, value.Files);
+        public void Report(MadeProgress value) => bar.Report(value.Doing, value.Part, value.Parts, value.Files);
     }
 }
 #endif

@@ -23,20 +23,18 @@ internal static class IntroNarrationPresentationVerification
     internal static void VerifyIntroNarrationPresentation(string romPath)
     {
         ISnesAddressSpace nativeBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.Intro.IntroNarrationExtractor.Extract(nativeBus);
-        IntroNarrationPresentation presentation = IntroNarrationFile.Read(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.Intro.IntroNarrationExtractor.Document(nativeBus);
+        IntroNarrationPresentation presentation = IntroNarrationFile.Compile(extracted);
         ISnesAddressSpace installedBus = NewIntroNarrationGuard(nativeBus);
 
-        byte[] fontPng = SuperMetroid.AssetExtraction.Frontend.Intro.IntroFontAtlasExtractor.Extract(nativeBus);
-        IntroFontCharacters font = IntroFontCharacters.Read(new MemoryStream(fontPng, writable: false));
+        IntroFontCharacters font = SuperMetroid.AssetExtraction.Frontend.Intro.IntroFontAtlasExtractor.Characters(nativeBus);
         byte[] nativeFont = RomDataReader.Decompress(
             nativeBus,
             IntroCinematicSourceDefinitions.FontOne,
             maximumOutputBytes: IntroFontAtlasFormat.ByteCount);
         AssertTrue(font.Characters.Span.SequenceEqual(
             nativeFont.AsSpan(0, IntroFontAtlasFormat.ByteCount)),
-            "installed opening-font PNG compiles to exact native planar bytes");
+            "decoded opening font holds exact native planar bytes");
         var installedIntro = CreateRetailIntroFixture();
         AssertTrue(installedIntro.ShownVram().AsSpan(
             (IntroVramLayout.FontOne.Offset * 2),
@@ -75,7 +73,9 @@ internal static class IntroNarrationPresentationVerification
         AssertEqual((short)16, restored.Caret.X,
             "restored opening narration resumes at its saved character");
 
-        JsonObject malformedDocument = RequiredJson.Parse(extracted).AsObject();
+        using var installedJson = new MemoryStream();
+        IntroNarrationFile.Write(installedJson, extracted);
+        JsonObject malformedDocument = RequiredJson.Parse(installedJson.ToArray()).AsObject();
         malformedDocument.Required("pages").Required(IntroNarrationPageId.CeresUnderAttack.ToString()).Required("lines").Required(0)["text"] =
             "lowercase";
         byte[] malformed = Encoding.UTF8.GetBytes(
@@ -87,7 +87,7 @@ internal static class IntroNarrationPresentationVerification
         Console.WriteLine(
             $"Opening narration: six extracted UTF-8 pages and {comparedFrames} stock frames match with narration ROM reads forbidden; caret timing, page completion, debugger restore and glyph validation pass.");
         Console.WriteLine(
-            "Opening font: 144 PNG tiles compile to exact native 2-bpp bytes; installed upload and ROM-read guard pass.");
+            "Opening font: 144 tiles hold exact native 2-bpp bytes; installed upload and ROM-read guard pass.");
     }
 
     /// <summary>Narration text with every place blank, as the first illustrated page leaves it.</summary>
@@ -114,20 +114,6 @@ internal static class IntroNarrationPresentationVerification
         IntroNarrationPageDefinitions.Pages[page].Closing == IntroNarrationPageClosing.EndsIntro
             ? state.FinalHoldEnded
             : state.AwaitingInputPage == page;
-
-    /// <summary>Checks that the installed opening narration is the deterministic cartridge extraction.</summary>
-    internal static void VerifyIntroNarrationAssets(
-        ISnesAddressSpace bus,
-        string stockDirectory)
-    {
-        byte[] deterministic = SuperMetroid.AssetExtraction.Frontend.Intro.IntroNarrationExtractor.Extract(bus);
-        AssertTrue(deterministic.SequenceEqual(File.ReadAllBytes(
-            Path.Combine(stockDirectory, IntroNarrationFile.FileName))),
-            "installed opening narration is the deterministic cartridge extraction");
-
-        Console.WriteLine(
-            "Opening-narration catalog: deterministic stock passes.");
-    }
 
     /// <summary>Rejects cartridge text reads from the English narration's bank-$8C source ranges.</summary>
     private static CartridgeReadGuard NewIntroNarrationGuard(ISnesAddressSpace source) =>

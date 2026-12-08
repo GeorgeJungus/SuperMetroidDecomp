@@ -16,7 +16,7 @@ public static partial class SamusChargeColorExtractor
     /// <remarks>Suit order is Power, Varia, Gravity. Hyper-shot pointers are read in descending table-offset order $14..$02, not ascending source order. Full palette rows include color zero; bit 15 is not represented. Charge thresholds, phase cadence, and projectile behavior are not exported.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static SamusChargeColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         Dictionary<string, PaletteRgb5[][]> charged = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(
@@ -32,13 +32,13 @@ public static partial class SamusChargeColorExtractor
                 SamusSourceDefinitions.HyperBeamShotPointers.Value + tableOffset);
             hyper[frame] = ReadColors(pointer);
         }
-        return SamusChargeColorFile.Write(new SamusChargeColorDocument
+        return new SamusChargeColorDocument
         {
             Version = SamusChargeColorFormat.Version,
             ChargedBeam = charged,
             PseudoScrew = pseudo,
             HyperShot = hyper,
-        });
+        };
 
         PaletteRgb5[][] ReadSixPhaseList(int topAddress, int suit)
         {
@@ -68,4 +68,7 @@ public static partial class SamusChargeColorExtractor
             return result;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static InstalledSamusChargeColors Decode(ISnesAddressSpace bus) => SamusChargeColorFile.Compile(Document(bus));
 }

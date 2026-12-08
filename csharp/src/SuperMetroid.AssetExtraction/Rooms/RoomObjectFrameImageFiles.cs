@@ -28,7 +28,7 @@ internal static partial class RoomObjectFrameImageFiles
     internal const int FormatVersion = 9;
 
     /// <summary>Camel-case field names, mirroring by name and readable output for the installed document.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
@@ -58,18 +58,18 @@ internal static partial class RoomObjectFrameImageFiles
         return new(fileName, name, layouts);
     }
 
-    /// <summary>Pictures every frame of <paramref name="family"/> from the cartridge and writes the installed document.</summary>
-    /// <param name="bus">The cartridge the frames' draw lists are read from.</param>
-    /// <param name="directory">The family's installed directory, created if absent; its document must not already exist.</param>
-    /// <param name="family">The room object whose frames are pictured.</param>
+    /// <summary>The pictures of every frame of <paramref name="family"/>, compiled from the frames' document.</summary>
+    /// <exception cref="InvalidDataException">A frame is missing, repeated or unknown, or its picture does not cover its cells.</exception>
+    internal static RoomObjectFrameImages<TFrame> Compile<TFrame>(FrameDocument document, RoomObjectFrameFamily<TFrame> family)
+        where TFrame : notnull => Create(document, family);
+
+    /// <summary>Pictures every frame of <paramref name="family"/> from the cartridge into the document the installation holds.</summary>
     /// <exception cref="InvalidDataException">A frame's draw list differs from the geometry or collision the game draws by.</exception>
-    /// <exception cref="IOException">The document already exists or cannot be written.</exception>
-    internal static void Extract<TFrame>(ISnesAddressSpace bus, string directory, RoomObjectFrameFamily<TFrame> family)
+    internal static FrameDocument Document<TFrame>(ISnesAddressSpace bus, RoomObjectFrameFamily<TFrame> family)
         where TFrame : notnull
     {
         Ensure.NotNull(bus);
         Ensure.NotNull(family);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         var frames = new List<FrameEntry>();
         foreach (RoomObjectFamilyFrame<TFrame> frame in family.Frames)
         {
@@ -78,34 +78,7 @@ internal static partial class RoomObjectFrameImageFiles
                 .Select(cell => new FrameCell(cell.Key.X, cell.Key.Y, cell.Value.Shows == RoomBlockShown.Nothing ? null : cell.Value.Block,
                     cell.Value.Mirroring)).ToArray()));
         }
-        Directory.CreateDirectory(directory);
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new FrameDocument(FormatVersion, frames.ToArray()), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectFrameImageFiles.FrameDocument>(JsonOptions));
-        using var output = new FileStream(Path.Combine(directory, family.FileName), FileMode.CreateNew, FileAccess.Write);
-        output.Write(json);
-    }
-
-    /// <summary>Loads the installed pictures of every frame of <paramref name="family"/> as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The family's installed directory.</param>
-    /// <param name="family">The room object whose frames are loaded.</param>
-    /// <exception cref="InvalidDataException">
-    /// The document's format is not this importer's, a frame is missing, repeated or unknown, or a frame's
-    /// picture does not cover exactly the frame's cells.
-    /// </exception>
-    /// <exception cref="IOException">The document cannot be read.</exception>
-    internal static RoomObjectFrameImages<TFrame> Load<TFrame>(string directory, RoomObjectFrameFamily<TFrame> family) where TFrame : notnull
-    {
-        Ensure.NotNull(family);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        string path = Path.Combine(directory, family.FileName);
-        FrameDocument document = Read(path, family.Name);
-        try
-        {
-            return Create(document, family);
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException($"Invalid {family.Name} pictures {path}: {error.Message}", error);
-        }
+        return new FrameDocument(FormatVersion, frames.ToArray());
     }
 
     /// <summary>
@@ -141,7 +114,7 @@ internal static partial class RoomObjectFrameImageFiles
     }
 
     /// <summary>Builds the frames' pictures from an installed document, checking every frame covers exactly its cells.</summary>
-    private static RoomObjectFrameImages<TFrame> Create<TFrame>(FrameDocument document, RoomObjectFrameFamily<TFrame> family) where TFrame : notnull
+    internal static RoomObjectFrameImages<TFrame> Create<TFrame>(FrameDocument document, RoomObjectFrameFamily<TFrame> family) where TFrame : notnull
     {
         if (document.Version != FormatVersion || document.Frames is null)
             throw new InvalidDataException("the document's format is not this importer's.");
@@ -190,21 +163,6 @@ internal static partial class RoomObjectFrameImageFiles
         if (cells.Count != covered.Count)
             throw new InvalidDataException($"frame {entry.Id} pictures {cells.Count} of its {covered.Count} cells.");
         return new RoomObjectFrameImage(cells);
-    }
-
-
-    /// <summary>Reads and parses an installed document, naming its path in a rejection.</summary>
-    private static FrameDocument Read(string path, string family)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<FrameDocument>(File.ReadAllBytes(path), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectFrameImageFiles.FrameDocument>(JsonOptions))
-                ?? throw new InvalidDataException($"{family} pictures {path} are empty.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException($"Invalid {family} pictures {path}.", error);
-        }
     }
 
     /// <summary>Reads a draw-list word from the room objects' bank, rejecting a word that straddles the bank's end.</summary>

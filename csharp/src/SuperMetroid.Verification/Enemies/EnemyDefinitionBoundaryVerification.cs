@@ -210,11 +210,10 @@ internal static class EnemyDefinitionBoundaryVerification
             EnemyFrameId.CrocomireBodySkeletonToppling), "a skeleton frame takes no power-bomb reaction");
     }
 
-    /// <summary>Checks extracted RGB5 colors and invalid color and JSON rejection.</summary>
+    /// <summary>Checks decoded RGB5 colors and invalid color rejection.</summary>
     private static void VerifyEnemyAuxiliaryColors(ISnesAddressSpace source)
     {
-        byte[] json = EnemyAuxiliaryColorFiles.Extract(source);
-        EnemyAuxiliaryColorCatalog catalog = EnemyAuxiliaryColorFiles.Read(new MemoryStream(json, writable: false));
+        EnemyAuxiliaryColorCatalog catalog = EnemyAuxiliaryColorFiles.Decode(source);
         foreach (var definition in EnemyAuxiliaryColorDefinitions.All)
             for (int frame = 0; frame < definition.FrameCount; frame++)
                 for (int color = 0; color < definition.ColorCount; color++)
@@ -222,15 +221,9 @@ internal static class EnemyDefinitionBoundaryVerification
                         EnemySourceDefinitions.AuxiliaryPalettes[definition.Id].FirstRow.Value +
                         (frame * EnemySourceDefinitions.AuxiliaryPalettes[definition.Id].RowStrideColors + color) * 2)) & 0x7fff),
                         catalog.Resolve(definition.Id, frame, color), "installed auxiliary RGB5 color");
-        var document = RequiredJson.Deserialize<EnemyAuxiliaryColorDocument>(json,
-            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<EnemyAuxiliaryPalette>() } });
+        var document = EnemyAuxiliaryColorFiles.Document(source);
         document.Palettes[EnemyAuxiliaryPalette.FaceBlock][0][0] = new PaletteRgb5 { Red = 32, Green = 0, Blue = 0 };
-        AssertThrows<InvalidDataException>(() => EnemyAuxiliaryColorFiles.Read(new MemoryStream(EnemyAuxiliaryColorFiles.Write(document))), "out-of-range RGB5 rejected");
-        string text = Encoding.UTF8.GetString(json);
-        AssertThrows<InvalidDataException>(() => EnemyAuxiliaryColorFiles.Read(new MemoryStream(
-            Encoding.UTF8.GetBytes(text.Replace("\"version\": 1", "\"version\": 1, \"version\": 1", StringComparison.Ordinal)))),
-            "duplicate palette JSON property rejected");
+        AssertThrows<InvalidDataException>(() => EnemyAuxiliaryColorFiles.Compile(document), "out-of-range RGB5 rejected");
         AssertThrows<ArgumentOutOfRangeException>(() => catalog.Resolve(EnemyAuxiliaryPalette.FaceBlock, 8, 0), "palette frame bounded");
     }
 

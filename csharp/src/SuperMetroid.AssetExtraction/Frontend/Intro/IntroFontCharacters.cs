@@ -9,9 +9,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 /// </summary>
 public sealed partial class IntroFontCharacters
 {
-    /// <summary>Canonical opening-font PNG file name.</summary>
-    public const string FileName = "intro-font.png";
-
     /// <summary>Required number of indexed PNG colors.</summary>
     public const int ColorCount = 4;
 
@@ -33,23 +30,4 @@ public sealed partial class IntroFontCharacters
 
     /// <summary>Gets the 2,304-byte SNES two-bit planar characters of all 144 narration glyph tiles.</summary>
     public ReadOnlyMemory<byte> Characters => characters;
-
-    /// <summary>Loads the indexed opening-font PNG and compiles it to native two-bit planar tiles.</summary>
-    /// <param name="png">Caller-owned indexed PNG stream.</param>
-    /// <returns>The compiled opening narration font.</returns>
-    /// <exception cref="InvalidDataException">The PNG is malformed, the wrong size, or compiles to the wrong length.</exception>
-    public static IntroFontCharacters Read(Stream png)
-    {
-        IndexedPngImage image = IndexedPng.Read(
-            png, new(IntroFontCharacters.Width, IntroFontCharacters.Height));
-        byte[] planar = SnesPlanarTileEncoder.Encode(
-            image.Pixels, image.Size, IntroFontAtlasFormat.BitsPerPixel);
-        if (planar.Length != IntroFontAtlasFormat.ByteCount)
-        {
-            throw new InvalidDataException(
-                $"Opening font compiled to {planar.Length} bytes; expected " +
-                $"{IntroFontAtlasFormat.ByteCount}.");
-        }
-        return new(planar);
-    }
 }

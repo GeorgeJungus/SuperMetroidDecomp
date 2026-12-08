@@ -7,16 +7,15 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
-/// <summary>Imports only landmark positions; validates mixed-record identities against compiled definitions.</summary>
+/// <summary>Decodes the map landmarks' positions.</summary>
 public static partial class MapLandmarkExtractor
 {
     /// <summary>Exports named boss, elevator-destination-label, and Crateria gunship drawing positions from native area-map records.</summary>
     /// <param name="bus">Import-capable cartridge source for bank-$82 boss/elevator lists and the Crateria save-point position list.</param>
-    /// <returns>A new UTF-8 JSON buffer mapping compiled landmark identities to area-map pixel anchors before scroll subtraction.</returns>
     /// <remarks>Verifies that each used boss slot shows its named marker's boss, list terminators, and elevator destination spritemaps; discovery, defeated-boss state, and elevator connectivity are not editable output.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
     /// <exception cref="InvalidDataException">Required records, unused slots, destination bindings, or list boundaries differ from compiled definitions.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MapLandmarkDocument Document(ISnesAddressSpace bus)
     {
         var points = new Dictionary<string, Position16<MapPixels>>();
         foreach (AreaId area in AreaIds.All)
@@ -56,9 +55,7 @@ public static partial class MapLandmarkExtractor
         }
         int ship = Pointer(FrontendSourceDefinitions.SavePointMapPointers, AreaId.Crateria);
         points.Add(MapLandmarkDefinitions.Gunship, new(Read(ship), Read(ship + 2)));
-        using var stream = new MemoryStream();
-        MapLandmarkFile.Write(stream, new() { Version = MapLandmarkFormat.Version, Markers = points });
-        return stream.ToArray();
+        return new() { Version = MapLandmarkFormat.Version, Markers = points };
 
         ushort Pointer(SnesAddress table, AreaId area) => RomDataReader.ReadWordFixedBank(bus, table.AddWithinBank(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area) * 2));
         ushort Read(int pointer) => RomDataReader.ReadWordFixedBank(bus, MapSourceDefinitions.Menu.ObjectBank | pointer);

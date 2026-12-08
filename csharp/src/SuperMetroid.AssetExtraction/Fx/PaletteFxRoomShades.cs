@@ -55,7 +55,7 @@ internal static partial class PaletteFxRoomShades
     /// Crateria's, so they follow the setup, not an area), and Mother Brain's body starts the escape's red flashes in her
     /// room as her third phase's death ends. Every other colour object a room shows is named by its FX records.
     /// </summary>
-    private static readonly ImmutableArray<CodeSpawnedColourEffects> CodeSpawned =
+    internal static readonly ImmutableArray<CodeSpawnedColourEffects> CodeSpawned =
     [
         new(RoomSetupBehavior.RunStatueUnlockingAnimations, null,
         [
@@ -68,13 +68,6 @@ internal static partial class PaletteFxRoomShades
             ColourEffectId.TourianGeneralLevelRedFlashing, ColourEffectId.TourianRedFlashingArkanoidBlocksAndRedOrbs,
         ]),
     ];
-
-    /// <summary>
-    /// The colour objects an enemy's code spawns in a room loading <paramref name="state"/>, outside its FX records:
-    /// Mother Brain's escape red flashes in her room (#4341).
-    /// </summary>
-    internal static IEnumerable<ColourEffectId> SpawnedByEnemiesIn(RoomStateSettings state) =>
-        CodeSpawned.Where(spawned => spawned.Enemy is not null && spawned.RunsIn(state)).SelectMany(spawned => spawned.Effects);
 
     /// <summary>
     /// The shades of every record of the room's colour groups that <paramref name="rooms"/>' palette effects show, coloured

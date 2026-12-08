@@ -22,8 +22,6 @@ internal static partial class EnemyExtendedFrameDefinitions
 {
     /// <summary>Additional Torizo identities introduced by the completed-family schema.</summary>
     internal const int CompleteTorizoAdditionalFrameCount = 27;
-    /// <summary>Installed JSON asset name retained for historical pirate-composition compatibility.</summary>
-    internal const string FileName = "enemy-walking-pirate-compositions.json";
     /// <summary>OAM component bound for ordinary extended frames outside Crocomire's skeleton.</summary>
     internal const int MaximumComponents = 8;
     /// <summary>Walking Pirate frames published first in the schema order.</summary>

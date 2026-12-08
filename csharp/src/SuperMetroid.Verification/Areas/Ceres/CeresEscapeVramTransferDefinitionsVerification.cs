@@ -60,8 +60,7 @@ internal static class CeresEscapeVramTransferDefinitionsVerification
 
         RoomCharacterAtlas[] escapePages = ImportCeresEscapeTilePages(rom);
         CeresEscapeOverlays overlay =
-            CeresEscapeOverlays.Load(new MemoryStream(
-                CeresEscapeOverlayTilemapFiles.Extract(rom), writable: false));
+            CeresEscapeOverlayTilemapFiles.Decode(rom);
         var system = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance,
             services: new SuperMetroid.Verification.Enemies.StandaloneRoomEnemyServices(() => throw new InvalidOperationException("The warning fixture generates no random numbers.")));
         // The wait for the warning lasts one update for each ROM-checked record of the timer-sprite list, the warning look
@@ -114,14 +113,11 @@ internal static class CeresEscapeVramTransferDefinitionsVerification
             "both installed timer lists show their pages and the Japanese overlay is written with descriptor reads blocked.");
     }
 
-
     /// <summary>Imports indexed character pages needed to run the installed Ceres escape transfer path.</summary>
     private static RoomCharacterAtlas[] ImportCeresEscapeTilePages(ISnesAddressSpace rom) =>
         CeresEscapeTileArtworkDefinitions.All.Select((page, index) =>
-            RoomCharacterAtlasPng.Read(new MemoryStream(
-                IndexedTilePageExtractor.Extract(rom, CeresEscapeNativeSources.PageSource(index),
-                    page.ByteCount, page.FileName), writable: false),
-                page.ByteCount)).ToArray();
+            new RoomCharacterAtlas(SuperMetroid.AssetExtraction.Cartridge.RomDataReader.ReadFixedBank(rom,
+                CeresEscapeNativeSources.PageSource(index), page.ByteCount))).ToArray();
 
     /// <summary>Runs the focused Ceres escape descriptor check against the retail ROM.</summary>
     [VerificationCommand("--ceres-escape-transfers")]

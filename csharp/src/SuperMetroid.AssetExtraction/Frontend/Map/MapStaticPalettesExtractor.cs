@@ -9,14 +9,14 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
-/// <summary>Resolves native palette-copy programs at import time into named world-selection palettes.</summary>
+/// <summary>Decodes the pause, file-select and world-map screens' colours.</summary>
 internal static partial class MapStaticPalettesExtractor
 {
     /// <summary>
     /// Imports pause and file-select palettes, executes each selected area's bounded native
     /// world-map copy program, and emits validated RGB5 JSON for all six selections.
     /// </summary>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MapStaticPalettesDocument Document(ISnesAddressSpace bus)
     {
         var pause = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(pause, bus, MapSourceDefinitions.Artwork.PauseColors);
         var file = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(file, bus, MapSourceDefinitions.Menu.Colors);
@@ -44,9 +44,7 @@ internal static partial class MapStaticPalettesExtractor
             }
             world.Add(AreaIdKeys.Installed.Of(selected), ToRgb(colors));
         }
-        using var json = new MemoryStream();
-        MapStaticPalettesFile.Write(json, new() { Version = MapStaticPalettesFormat.Version, Pause = ToRgb(pause), FileSelect = ToRgb(file), World = world });
-        return json.ToArray();
+        return new() { Version = MapStaticPalettesFormat.Version, Pause = ToRgb(pause), FileSelect = ToRgb(file), World = world };
     }
     /// <summary>Converts all CGRAM words to RGB5 values for the installed palette document.</summary>
     private static PaletteRgb5[] ToRgb(SnesCgram palette) => new CgramPalettes(palette).Image.SelectToArray(PaletteRgb5.From);

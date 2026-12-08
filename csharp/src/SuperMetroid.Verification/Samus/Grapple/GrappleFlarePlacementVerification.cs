@@ -29,8 +29,7 @@ internal static class GrappleFlarePlacementVerification
     /// <summary>Exercises authored launch poses and live artwork rebinding while comparing extracted and installed Samus state.</summary>
     internal static void VerifyGrappleFlarePlacement(CartridgeImportAddressSpace rom)
     {
-        byte[] json = GrappleFlarePlacementExtractor.Extract(rom);
-        var stock = ChargeFlarePlacementFile.LoadGrapple(new MemoryStream(json));
+        var stock = ChargeFlarePlacementFile.CompileGrapple(GrappleFlarePlacementExtractor.Document(rom));
         foreach (bool running in new[] { false, true })
         foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
         {
@@ -114,7 +113,7 @@ internal static class GrappleFlarePlacementVerification
         SamusGrappleState boundGrapple = runtime.Player.Samus.Grapple;
         var previousPresentation = (boundGrapple.FlarePlacement, boundGrapple.SwingFrames);
         byte[] beforeBinding = GraphDigest(runtime.Player.Samus, InstalledFixtures.BoundContent);
-        var swingFrames = GrappleSwingFrameFile.Load(new MemoryStream(GrappleSwingFrameExtractor.Extract(rom)));
+        var swingFrames = GrappleSwingFrameFile.Compile(GrappleSwingFrameExtractor.Document(rom));
         runtime.Artwork.GrappleFlarePlacement = stock;
         runtime.Artwork.GrappleSwingFrames = swingFrames;
         AssertTrue(ReferenceEquals(stock, runtime.Player.Samus.Grapple.FlarePlacement), "Artwork rebinding reaches current Samus immediately");

@@ -14,13 +14,12 @@ public static partial class MapSaveMarkerExtractor
     /// <summary>The marker records each Zebes area's list holds, one per number its station list can give a station.</summary>
     private const int SlotsPerArea = 16;
 
-    /// <summary>Exports drawing anchors for all usable area/save-index slots while checking the native unused-slot validity pattern.</summary>
+    /// <summary>Decodes the save markers' positions.</summary>
     /// <param name="bus">Import-capable cartridge source for bank-$82 save-point map pointer tables and four-byte X/Y records.</param>
-    /// <returns>A new UTF-8 JSON buffer keyed by marked station names, with area-map pixel positions before scroll subtraction.</returns>
     /// <remarks>The record of a marked station's number must have real coordinates; every other record must retain the $FFFE X sentinel. Output does not alter which stations are marked or any saved-state/load placement.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
     /// <exception cref="InvalidDataException">A usable marker is missing or an unused slot differs from its expected sentinel.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MapSaveMarkerDocument Document(ISnesAddressSpace bus)
     {
         var points = new Dictionary<string, Position16<MapPixels>>();
         foreach (AreaId typedArea in AreaIds.Zebes)
@@ -38,8 +37,6 @@ public static partial class MapSaveMarkerExtractor
                 else if (x != ushort.MaxValue - 1) throw new InvalidDataException($"Expected unused save marker {typedArea}/{index}.");
             }
         }
-        using var stream = new MemoryStream();
-        MapSaveMarkerFile.Write(stream, new() { Version = MapSaveMarkerFormat.Version, Markers = points });
-        return stream.ToArray();
+        return new() { Version = MapSaveMarkerFormat.Version, Markers = points };
     }
 }

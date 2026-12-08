@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Menus;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -30,11 +31,10 @@ public sealed partial class GameOverSourcePresentation
 
     /// <summary>Retains the compiled presentation and its compositions.</summary>
     private GameOverSourcePresentation(GameOverPresentationDocument document, GameOverPresentation presentation, BackgroundTile[] tilemap,
-        GameOverBabyPaint babyPaint, GameOverSprites sprites, string contentIdentity)
+        GameOverBabyPaint babyPaint, GameOverSprites sprites)
     {
         Presentation = presentation;
         BabyPaint = babyPaint;
-        ContentIdentity = contentIdentity;
         BabyPaletteIndex = document.BabyPalette;
         EggPaletteIndex = document.EggPalette;
         CursorPaletteIndex = document.CursorPalette;
@@ -49,8 +49,6 @@ public sealed partial class GameOverSourcePresentation
 
     /// <summary>The Baby's idle and crying colours, which the import pre-colours the Baby's shades in (#1512).</summary>
     internal GameOverBabyPaint BabyPaint { get; }
-    /// <summary>Uppercase SHA-256 digest of the loaded JSON bytes, identifying the selected presentation including its encoding.</summary>
-    public string ContentIdentity { get; }
     /// <summary>Sprite palette selector 0-7 the Baby composition is composed in.</summary>
     public int BabyPaletteIndex { get; }
     /// <summary>OBJ palette selector 0-7 the egg composition is composed in.</summary>
@@ -68,26 +66,9 @@ public sealed partial class GameOverSourcePresentation
     /// <param name="source">Readable stream consumed from its current position to the end and left open.</param>
     /// <returns>A presentation owning parsed and compiled content independently of the source stream.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, required artwork, colors, coordinates, palette selectors, or cursor duration are invalid.</exception>
-    public static GameOverSourcePresentation Load(Stream source)
+    internal static GameOverSourcePresentation Compile(GameOverPresentationDocument document)
     {
-        byte[] bytes;
-        using (var copy = new MemoryStream())
-        {
-            source.CopyTo(copy);
-            bytes = copy.ToArray();
-        }
-
-        GameOverPresentationDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameOverPresentationDocument>(
-                bytes, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid game-over presentation JSON.", error);
-        }
-
+        Ensure.NotNull(document);
         if (document.Version != GameOverPresentationFormat.Version)
             throw new InvalidDataException(
                 $"Game-over presentation version must be {GameOverPresentationFormat.Version}.");
@@ -137,17 +118,7 @@ public sealed partial class GameOverSourcePresentation
             palettes.Add(palette, Array.ConvertAll(colors, RgbColor.FromWord));
         }
 
-        return new(document, presentation, tilemap, new GameOverBabyPaint(palettes), new(babySprites, eggSprite, cursorSprites),
-            Convert.ToHexString(SHA256.HashData(bytes)));
-    }
-
-    /// <summary>Serializes an authored document to the output.</summary>
-    /// <param name="output">Writable stream receiving UTF-8 JSON at its current position; left open.</param>
-    /// <param name="document">Caller-owned artwork and layout; its collections are not modified.</param>
-    public static void Write(Stream output, GameOverPresentationDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork.GameOverPresentationDocument>(ArtworkJson.Options));
-        output.Write(bytes);
+        return new(document, presentation, tilemap, new GameOverBabyPaint(palettes), new(babySprites, eggSprite, cursorSprites));
     }
 
     /// <summary>The menus' picture of the page: every cell of the page, named for the game to place (#1467).</summary>

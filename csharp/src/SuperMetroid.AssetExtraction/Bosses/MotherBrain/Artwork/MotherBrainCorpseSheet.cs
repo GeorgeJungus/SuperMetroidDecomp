@@ -14,9 +14,6 @@ public static partial class MotherBrainCorpseSheet
     /// </summary>
     public const int RowCount = MotherBrainCorpseArtworkDefinitions.PixelRowCount / 8;
 
-    /// <summary>Indexed four-bit tile sheet independent of the ordinary ED7F enemy sheet.</summary>
-    public const string FileName = "mother-brain-corpse-tiles.png";
-
     /// <summary>Each of the six corpse pages shows $1C0 bytes, leaving out its source page's last two tile rows.</summary>
     public const int PageByteCount = 448;
 

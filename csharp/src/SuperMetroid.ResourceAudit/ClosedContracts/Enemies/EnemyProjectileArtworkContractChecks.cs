@@ -22,18 +22,13 @@ internal static class EnemyProjectileArtworkContractChecks
         var programs = EnemyProjectilePresentationFrameSets.All.ToDictionary(frame => frame.Name, _ => Array.Empty<EnemyProjectilePartDocument>());
         var document = new EnemyProjectileSpritemapDocument {
             Version = EnemyProjectileSpritemapDocuments.Version, Frames = direct, ProgramFrames = programs };
-        EnemyProjectileSpritemapCatalog Load(EnemyProjectileSpritemapDocument value) =>
-            EnemyProjectileSpritemapDocuments.Load(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value, global::SuperMetroid.ResourceAudit.ResourceAuditJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument>(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }))));
+        EnemyProjectileSpritemapCatalog Load(EnemyProjectileSpritemapDocument value) => EnemyProjectileSpritemapDocuments.Compile(value);
         EnemyProjectileSpritemapCatalog catalog = Load(document);
         EnemyProjectileFrameId directId = EnemyProjectileFrames.Identity(EnemyProjectileSpritemapDefinitions.FrameNames[0]);
         EnemyProjectilePresentationFrameDefinition program = EnemyProjectilePresentationFrameSets.All[0];
         Require(catalog.Get(directId).IsEmpty && catalog.GetProgramFrame(program.Frame).IsEmpty, "complete authored empty compositions");
         string directName = EnemyProjectileSpritemapDefinitions.FrameNames[0];
-        var camelCase = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-        JsonNode withNullFrame = RequiredJson.Parse(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.ResourceAudit.ResourceAuditJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument>(camelCase)));
-        withNullFrame.Required("frames")[directName] = null;
-        Reject(() => EnemyProjectileSpritemapDocuments.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(withNullFrame.ToJsonString()))),
-            "null direct composition");
+        Reject(() => Load(document with { Frames = new(direct) { [directName] = null! } }), "null direct composition");
         direct.Remove(directName); direct.Add("unowned-direct", []);
         Reject(() => Load(document), "same-count substituted direct composition");
         direct.Remove("unowned-direct"); direct.Add(directName, []);

@@ -13,19 +13,15 @@ using SuperMetroid.AssetExtraction.Frontend.Map;
 
 namespace SuperMetroid.AssetExtraction.Frontend;
 
-/// <summary>
-/// Imports the game-over screen's presentation and verifies the compiled Baby animation
-/// dispatcher against the selected cartridge revision.
-/// </summary>
+/// <summary>Decodes the game-over screen.</summary>
 public static partial class GameOverPresentationExtractor
 {
     /// <summary>Imports game-over text, Baby and egg artwork, cursor frames, and Baby palettes after verifying the compiled native animation sequence.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying game-over text, spritemaps, palettes, and Baby instruction records.</param>
-    /// <returns>New UTF-8 JSON bytes containing the BG tilemap, visual frames, raw palette words, pixel-space anchors, palette selections, and cursor-frame duration.</returns>
     /// <remarks>Checks Baby frame durations, spritemap and palette pointers, sound handoffs, and restart markers; those dispatcher mechanics remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">The native animation differs from its compiled definitions, text escapes the 32x32 page, or presentation validation fails.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static GameOverPresentationDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         VerifyCompiledAnimation(bus);
@@ -60,8 +56,7 @@ public static partial class GameOverPresentationExtractor
             palettes.Add(GameOverBabyPaletteNames.BabyPaletteName(palette), colors);
         }
 
-        using var output = new MemoryStream();
-        GameOverSourcePresentation.Write(output, new()
+        return new()
         {
             Version = GameOverPresentationFormat.Version,
             Tilemap = cells,
@@ -75,8 +70,7 @@ public static partial class GameOverPresentationExtractor
             EggPalette = GameOverSourceDefinitions.EggPalette,
             CursorPalette = MenuRenderDefinitions.ObjectPalette,
             CursorFrameDuration = MenuAnimationTimings.MissileFrameDuration(bus),
-        });
-        return output.ToArray();
+        };
 
         void LoadText(GameOverTextStream stream)
         {

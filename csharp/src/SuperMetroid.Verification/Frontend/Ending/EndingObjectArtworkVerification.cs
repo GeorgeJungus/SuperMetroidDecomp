@@ -212,16 +212,9 @@ internal static class EndingObjectArtworkVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "installed ending OBJ scenes never reread compiled instructions, sprite maps or character sources");
 
-        EndingCloudSpriteDocument cloudDocument =
-            JsonSerializer.Deserialize<EndingCloudSpriteDocument>(File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EndingObjectDirectoryName), EndingCloudSpriteFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingCloudSpriteDocument>(ArtworkJson.Options)) ??
-            throw new InvalidDataException("Stock ending cloud sprite JSON is empty.");
+        EndingCloudSpriteDocument cloudDocument = global::SuperMetroid.AssetExtraction.Frontend.Ending.EndingArtworkDecoder.CloudSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         cloudDocument.Frames.Remove("right-side-cloud");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var invalid = new MemoryStream();
-            EndingCloudSpritePresentation.Write(invalid, cloudDocument);
-            _ = EndingCloudSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
-        }, "ending cloud sprites reject missing named art on read");
+        AssertThrows<InvalidDataException>(() => EndingCloudSpritePresentation.Compile(cloudDocument), "ending cloud sprites reject missing named art on read");
         Suite(nameof(VerifyEndingExplosionSpritesRejectMissingFrame), () => VerifyEndingExplosionSpritesRejectMissingFrame());
         Suite(nameof(VerifyEndingCompletionTextSpritesRejectMissingFrame), () => VerifyEndingCompletionTextSpritesRejectMissingFrame());
         Suite(nameof(VerifyEndingRewardSpritesRejectMissingFrame), () => VerifyEndingRewardSpritesRejectMissingFrame());

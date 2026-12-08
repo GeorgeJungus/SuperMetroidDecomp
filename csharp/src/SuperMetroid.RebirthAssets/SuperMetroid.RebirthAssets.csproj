@@ -5,6 +5,6 @@
     <AssemblyName>SuperMetroidRebirthAssets</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../SuperMetroid.AssetExtraction/SuperMetroid.AssetExtraction.csproj" />
+    <ProjectReference Include="../SuperMetroid.AssetExtraction.Rebirth/SuperMetroid.AssetExtraction.Rebirth.csproj" />
   </ItemGroup>
 </Project>

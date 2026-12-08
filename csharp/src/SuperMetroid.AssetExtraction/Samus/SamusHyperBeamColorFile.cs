@@ -8,16 +8,10 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Reads and writes the installed Samus Hyper Beam colour document.</summary>
 public static partial class SamusHyperBeamColorFile
 {
-    /// <summary>Validates the ten full-body Hyper Beam RGB5 rows and keeps every colour as installed, leaving palette-cycle timing to gameplay.</summary>
-    /// <param name="json">UTF-8 JSON source consumed from its current position and left open.</param>
-    /// <returns>The complete installed cycle, detached from the document arrays.</returns>
-    /// <exception cref="ArgumentNullException">The source stream is null.</exception>
-    /// <exception cref="InvalidDataException">The JSON contains duplicate or unknown properties, an unsupported version, dimensions other than ten rows of sixteen colors, null colors, or channels outside 0..31.</exception>
-    public static InstalledSamusHyperBeamColors Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledSamusHyperBeamColors Compile(SamusHyperBeamColorDocument document)
     {
-        Ensure.NotNull(json);
-        SamusHyperBeamColorDocument document;
-        document = JsonAssetDocument.Read<SamusHyperBeamColorDocument>(json, ArtworkJson.Options, "Samus Hyper Beam color");
         if (document.Version != SamusHyperBeamColorFormat.Version)
             throw new InvalidDataException("Samus Hyper Beam colors require the supported version.");
         return FromFrames(document.Frames);
@@ -46,10 +40,4 @@ public static partial class SamusHyperBeamColorFile
         }
         return new(compiled);
     }
-
-    /// <summary>Serializes the editable full-body palette cycle to indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Ten complete RGB5 palette rows to serialize; the writer does not retain their arrays.</param>
-    /// <returns>JSON bytes for <see cref="SamusHyperBeamColorFormat.FileName"/>.</returns>
-    public static byte[] Write(SamusHyperBeamColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusHyperBeamColorDocument>(ArtworkJson.Options));
 }

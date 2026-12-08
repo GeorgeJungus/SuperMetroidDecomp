@@ -11,14 +11,10 @@ namespace SuperMetroid.AssetExtraction.Bosses.Ridley;
 /// <summary>Reads and writes the installed Ceres Ridley colour document.</summary>
 public static partial class CeresRidleyColorFile
 {
-    /// <summary>Compiles RGB5 JSON into a validated immutable color catalog, rejecting unknown/duplicate properties, unsupported versions, wrong row dimensions, and channels outside 0..31.</summary>
-    /// <param name="json">JSON input read from its current position; the caller retains ownership of the stream.</param>
-    /// <returns>A catalog keeping every installed colour family as installed.</returns>
-    public static CeresRidleyColorCatalog Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CeresRidleyColorCatalog Compile(CeresRidleyColorDocument document)
     {
-        Ensure.NotNull(json);
-        CeresRidleyColorDocument document;
-        document = JsonAssetDocument.Read<CeresRidleyColorDocument>(json, ArtworkJson.Options, "Ceres Ridley color");
         if (document.Version != CeresRidleyColorFormat.Version)
             throw new InvalidDataException("Ceres Ridley colors require the supported version.");
         RgbColor[][] bodyFade = CompileRows(document.BodyFade, RidleyShadeDefinitions.BodyFadeShadeCount,
@@ -39,10 +35,6 @@ public static partial class CeresRidleyColorFile
         CeresBabyShadeColours baby = CompileShades(document.BabyShades);
         return new CeresRidleyColorCatalog(start, eyeFade, bodyFade, health, alarm, retreat, baby);
     }
-
-    /// <summary>Serializes a complete current-version color document as indented camel-case UTF-8 JSON.</summary>
-    public static byte[] Write(CeresRidleyColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorDocument>(ArtworkJson.Options));
 
     /// <summary>Requires the palette family's exact row count and validates every row with its expected color width.</summary>
     private static RgbColor[][] CompileRows(PaletteRgb5[][]? rows, int count,

@@ -8,15 +8,14 @@ using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 
-/// <summary>Reads the four bank-$AD pointer-selected damage palette pairs once at installation.</summary>
+/// <summary>Decodes Mother Brain's colours for each health band.</summary>
 internal static partial class MotherBrainHealthPaletteExtractor
 {
     /// <summary>Follows body and back-leg state pointers, decodes each BGR555 color, and writes the installed JSON document.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MotherBrainHealthPaletteDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        using var json = new MemoryStream();
-        MotherBrainHealthPaletteFile.Write(json, new MotherBrainHealthPaletteDocument
+        return new MotherBrainHealthPaletteDocument
         {
             Version = MotherBrainHealthPaletteFile.Version,
             HealthBands = MotherBrainSourceDefinitions.Palettes.HealthTableOrder.Select((band, state) => KeyValuePair.Create(band.Key,
@@ -25,8 +24,7 @@ internal static partial class MotherBrainHealthPaletteExtractor
                     Body = ReadState(MotherBrainSourceDefinitions.Palettes.HealthBodyPointerTable, state),
                     BackLegs = ReadState(MotherBrainSourceDefinitions.Palettes.HealthRearLegPointerTable, state),
                 })).ToDictionary(StringComparer.Ordinal),
-        });
-        return json.ToArray();
+        };
 
         PaletteRgb5[] ReadState(int table, int state)
         {

@@ -65,10 +65,8 @@ internal static class CrocomireBodyVisualsVerification
                     EnemyFrameLegacyNameDefinitions.CrocomireBg2Frames[CrocomireBg2FrameDefinitions.Frames[i].Frame]),
                 "native BG2 pointer and the name revision-2 documents gave it (#1465)");
 
-        // Confirm the extractor and loader carry every native stream under its published key.
-        byte[] generatedJson = CrocomireBg2FrameFiles.Extract(rom);
-        using var input = new MemoryStream(generatedJson, writable: false);
-        var loaded = CrocomireBg2FrameCatalog.Load(input);
+        // Confirm the decoded catalog carries every native stream under its published key.
+        var loaded = CrocomireBg2FrameFiles.Decode(rom);
         foreach (var frame in expected)
             AssertTrue(loaded.TryGet(frame.Pointer, out var writes) && writes.Length > 0,
                 "generated catalog loads every native BG2 stream by its published key");

@@ -47,7 +47,7 @@ public sealed class ExtractorProgramAssets : ExtractorAssets
         {
             Report report = JsonSerializer.Deserialize<Report>(line)
                 ?? throw new InvalidDataException($"The asset program printed a line that is no report: {line}");
-            bar.Report(report.Doing, report.Read, report.ToRead, report.Part, report.Parts, report.Files);
+            bar.Report(report.Doing, report.Part, report.Parts, report.Files);
         }
 
         program.WaitForExit();
@@ -89,6 +89,6 @@ public sealed class ExtractorProgramAssets : ExtractorAssets
     }
 
     /// <summary>One of the program's reports, as it prints them: one a line.</summary>
-    private sealed record Report(string Doing, int Read, int ToRead, int Part, int Parts, int Files);
+    private sealed record Report(string Doing, int Part, int Parts, int Files);
 }
 #endif

@@ -26,12 +26,9 @@ internal static class InstalledSporesTests
     /// <summary>Loads the installed spores presentation, checks owner state and pixels, then renders each frame on both D3D11 device kinds.</summary>
     internal static void Run(string installationRoot, string romPath, string nativeArtworkDirectory)
     {
-        string installedMaps = Path.Combine(Path.GetFullPath(installationRoot), "game", "maps");
-        // The animated tiles' page is import data no installation holds (#1636): the cartridge-derived extraction's is read.
-        string maps = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
-            SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName);
-        ImportAreaMapPresentation stock = MapPresentationFiles.LoadForImport(installedMaps, maps);
-        CheckArtwork(stock.BlockAnimationAtlas, maps, romPath, nativeArtworkDirectory);
+        // The animated tiles' page is import data no installation holds (#1636): the import decodes it from the cartridge.
+        ImportAreaMapPresentation stock = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Maps;
+        CheckArtwork(stock.BlockAnimationAtlas, romPath, nativeArtworkDirectory);
         var packets = new List<DisplayPacket>();
         CheckOwners(stock, packets);
         CheckPixels(packets);
@@ -137,13 +134,11 @@ internal static class InstalledSporesTests
     }
 
     /// <summary>Compares installed animated-tile atlas segments with the retail ROM.</summary>
-    private static void CheckArtwork(RoomFxBlockAnimationAtlas stock, string maps, string romPath,
+    private static void CheckArtwork(RoomFxBlockAnimationAtlas stock, string romPath,
         string nativeArtworkDirectory)
     {
-        using var currentPng = File.OpenRead(Path.Combine(maps, RoomFxBlockAnimationAtlasFile.FileName));
-        IndexedPngImage image = IndexedPng.Read(currentPng, new(RoomFxBlockAnimationAtlasFile.Width, RoomFxBlockAnimationAtlasFile.Height));
-        byte[] planar = SnesPlanarTileEncoder.Encode(image.Pixels, new(image.Size.X, image.Size.Y), 2)[..RoomFxBlockAnimationAtlasFormat.TotalByteCount];
-        // Appending spores must not shift any earlier strip: every segment of the installed sheet,
+        byte[] planar = stock.characters;
+        // Appending spores must not shift any earlier strip: every segment of the decoded sheet,
         // frames and shared treadmill/statue strips alike, equals its native cartridge bytes.
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         int segmentOffset = 0;
@@ -167,7 +162,7 @@ internal static class InstalledSporesTests
                 $"AnimatedTiles_Spores_{frame}.bin"));
             Require(bytes.Span.SequenceEqual(pinnedArt), "Extracted spores differ from pinned native artwork.");
             Require(bytes.Span.SequenceEqual(planar.AsSpan(sporesOffset + frame * 48, 48)),
-                "Spore transfer does not resolve the appended PNG segment.");
+                "Spore transfer does not resolve the appended segment.");
         }
         Console.WriteLine("Pinned three-frame spores art and unchanged historical atlas prefix pass.");
     }

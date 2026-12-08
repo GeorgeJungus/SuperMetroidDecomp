@@ -16,8 +16,6 @@ public static partial class IntroEyeTilemapFormat
     public const int Rows = 2;
     /// <summary>Number of row-major tilemap cells in each frame.</summary>
     public const int CellsPerFrame = Columns * Rows;
-    /// <summary>JSON filename containing the four editable eye rectangles.</summary>
-    public const string FileName = "intro-samus-eye-frames.json";
 
     /// <summary>The four eye drawings in the order the document lists them.</summary>
     internal static IReadOnlyList<IntroEyeFrame> Eyes { get; } =

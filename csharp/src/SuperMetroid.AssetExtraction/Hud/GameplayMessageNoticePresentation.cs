@@ -23,17 +23,12 @@ public sealed partial class GameplayMessageNoticePresentation
     private GameplayMessageNoticePresentation(
         Dictionary<GameplayMessageId, CompiledNotice> notices,
         Dictionary<GameplayMessageId, SaveSelectionRows> selections,
-        BackgroundTile[] border,
-        string contentIdentity)
+        BackgroundTile[] border)
     {
         this.notices = notices;
         this.selections = selections;
         this.border = border;
-        ContentIdentity = contentIdentity;
     }
-
-    /// <summary>SHA-256 of the exact validated JSON bytes, including formatting differences.</summary>
-    public string ContentIdentity { get; }
 
     /// <summary>Determines whether this catalog contains the specified gameplay message.</summary>
     /// <param name="messageId">The gameplay message to query.</param>
@@ -95,28 +90,11 @@ public sealed partial class GameplayMessageNoticePresentation
     }
 
     /// <summary>Requires the exact supported notice set and dimensions, nonoverlapping bounded text regions, valid glyphs, and selection rows only for save confirmations.</summary>
-    /// <param name="json">The stream containing the JSON document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled notice presentation.</returns>
-    public static GameplayMessageNoticePresentation Load(Stream json)
+    internal static GameplayMessageNoticePresentation Compile(GameplayMessageNoticeDocument document)
     {
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-
-        GameplayMessageNoticeDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameplayMessageNoticeDocument>(
-                source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid gameplay-message notice JSON.", error);
-        }
-
+        Ensure.NotNull(document);
         if (document.Version != GameplayMessageNoticeDefinitions.Version ||
             document.Border is null ||
             document.Border.Length != GameplayMessageTilemapDefinitions.TilemapWidth ||
@@ -188,17 +166,7 @@ public sealed partial class GameplayMessageNoticePresentation
                 selections.Add(id, new([.. yes], [.. no]));
         }
 
-        return new(compiled, selections, [.. document.Border],
-            Convert.ToHexString(SHA256.HashData(source)));
-    }
-
-    /// <summary>Serializes the document to the destination.</summary>
-    /// <param name="output">The destination stream.</param>
-    /// <param name="document">The document to serialize.</param>
-    public static void Write(Stream output, GameplayMessageNoticeDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Hud.GameplayMessageNoticeDocument>(ArtworkJson.Options));
-        output.Write(bytes);
+        return new(compiled, selections, [.. document.Border]);
     }
 
     /// <summary>Returns the owned message or rejects an unsupported ID before modifying its tilemap.</summary>

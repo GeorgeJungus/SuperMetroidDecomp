@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Assets;
@@ -11,12 +12,11 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 public static partial class MapStaticPalettesFile
 {
     /// <summary>Loads and validates the pause, file-select, and six world-map palettes from JSON.</summary>
-    /// <param name="json">Stream containing the map-palette document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled static palettes.</returns>
-    public static MapStaticPalettes Read(Stream json)
+    internal static MapStaticPalettes Compile(MapStaticPalettesDocument document)
     {
-        MapStaticPalettesDocument document = JsonAssetDocument.Read<MapStaticPalettesDocument>(
-            json, ArtworkJson.Options, "map palettes");
+        Ensure.NotNull(document);
         if (document.Version != MapStaticPalettesFormat.Version || document.World is null || document.World.Count != AreaIds.Zebes.Count)
             throw new InvalidDataException("Map palettes require version 1 and the six Zebes world-map selections.");
         var world = new Dictionary<AreaId, RgbColor[]>();
@@ -43,14 +43,5 @@ public static partial class MapStaticPalettesFile
             result[i] = color.ToRgbColor();
         }
         return result;
-    }
-
-    /// <summary>Writes a map-palette document as JSON.</summary>
-    /// <param name="json">Destination stream.</param>
-    /// <param name="document">Document to serialize.</param>
-    public static void Write(Stream json, MapStaticPalettesDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapStaticPalettesDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

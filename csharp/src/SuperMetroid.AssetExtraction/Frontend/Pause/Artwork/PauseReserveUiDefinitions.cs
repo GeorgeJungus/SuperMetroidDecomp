@@ -9,8 +9,6 @@ public static partial class PauseReserveUiDefinitions
 {
     /// <summary>Supported reserve UI document schema revision.</summary>
     public const int Version = 1;
-    /// <summary>JSON filename containing reserve labels, digits, arrow locations, and colors.</summary>
-    public const string FileName = "pause-reserve-ui.json";
     /// <summary>Equipment-page tilemap dimensions in cells.</summary>
     public const int TilemapColumns = 32, TilemapRows = 32;
     /// <summary>Fixed label lengths and digit glyph count.</summary>

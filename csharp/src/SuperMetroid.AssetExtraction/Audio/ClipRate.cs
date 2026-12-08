@@ -6,8 +6,7 @@ namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
 /// The rate clips are rendered at, as a whole number of frames in each 60-Hz update: the S-DSP's native 534, which the
-/// classic game's mixer and sound clock are built on, or the Godot game's 800 (48 kHz), whose own mixer is tied to no
-/// clock. Every position the driver analysis finds is a native sample; a clip at another rate places it at the same
+/// classic game's mixer and sound clock are built on, or another a game's own mixer, tied to no clock, plays them at. Every position the driver analysis finds is a native sample; a clip at another rate places it at the same
 /// moment, so updates' boundaries fall on whole frames in both.
 /// </summary>
 /// <param name="FramesPerUpdate">Frames in one update.</param>
@@ -15,9 +14,6 @@ internal sealed partial record ClipRate(int FramesPerUpdate)
 {
     /// <summary>The S-DSP's own rate: 534 frames an update, 32,040 a second.</summary>
     internal static ClipRate Native { get; } = new(ManagedSnesDsp.NativeStereoFramesPerVideoFrame);
-
-    /// <summary>The Godot game's rate: 800 frames an update, 48,000 a second.</summary>
-    internal static ClipRate Rebirth { get; } = new(800);
 
     /// <summary>Frames a second.</summary>
     internal int SampleRate => FramesPerUpdate * 60;

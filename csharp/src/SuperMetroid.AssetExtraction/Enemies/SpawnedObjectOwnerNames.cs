@@ -10,23 +10,12 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 internal static partial class SpawnedObjectOwnerNames
 {
     /// <summary>The name of the shared sheet's owner.</summary>
-    private const string SharedName = "Shared";
+    internal const string SharedName = "Shared";
 
     /// <summary>The name of the tank glass sheet's owner.</summary>
-    private const string TankGlassName = "MotherBrainTankGlass";
+    internal const string TankGlassName = "MotherBrainTankGlass";
 
     /// <summary>The manifest name of <paramref name="owner"/>.</summary>
     internal static string Name(SpawnedObjectOwner owner) => owner.IsMotherBrainTankGlass ? TankGlassName
         : owner.Spawner is { } spawner ? EnemyDefinitionIdKeys.Installed.Of(spawner) : SharedName;
-
-    /// <summary>The owner manifest name <paramref name="name"/> names.</summary>
-    /// <exception cref="InvalidDataException">The name names no owner.</exception>
-    internal static SpawnedObjectOwner Parse(string name) => name switch
-    {
-        SharedName => SpawnedObjectOwner.Shared,
-        TankGlassName => SpawnedObjectOwner.MotherBrainTankGlass,
-        _ => EnemyDefinitionIdKeys.Installed.TryParse(name, out EnemyDefinitionId spawner)
-            ? SpawnedObjectOwner.Of(spawner)
-            : throw new InvalidDataException($"Enemy sheet manifest names unknown spawned-object owner {name}."),
-    };
 }

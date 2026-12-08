@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -13,9 +14,6 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 /// </summary>
 public static partial class MotherBrainRainbowPaletteFile
 {
-    /// <summary>The import-data JSON filename for rainbow, drain/revival, fake-death and restoration colors.</summary>
-    public const string FileName = "mother-brain-rainbow-palette.json";
-
     /// <summary>
     /// Supported schema version: 4 holds no beam-backdrop colour, which is installed by purpose (#1637); 5 holds no drain or
     /// revival trailing colour, which nothing reads (#2566).
@@ -23,12 +21,11 @@ public static partial class MotherBrainRainbowPaletteFile
     public const int Version = 5;
 
     /// <summary>Loads and compiles bounded RGB5 rainbow, drain, revival and restoration colors; validates frame geometry and channels without importing engine timers.</summary>
-    /// <param name="json">Caller-owned <c>mother-brain-rainbow-palette.json</c> stream, read from its current position and left open.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Every installed phase, kept as installed.</returns>
-    public static InstalledMotherBrainRainbowPalette Read(Stream json)
+    internal static InstalledMotherBrainRainbowPalette Compile(MotherBrainRainbowPaletteDocument document)
     {
-        MotherBrainRainbowPaletteDocument document = JsonAssetDocument.Read<MotherBrainRainbowPaletteDocument>(
-            json, ArtworkJson.Options, "Mother Brain rainbow palette");
+        Ensure.NotNull(document);
         if (document.Version != Version)
             throw new InvalidDataException("Unsupported Mother Brain rainbow palette version.");
         return new InstalledMotherBrainRainbowPalette(
@@ -92,13 +89,5 @@ public static partial class MotherBrainRainbowPaletteFile
         if (color is null || (uint)color.Red > 31 || (uint)color.Green > 31 || (uint)color.Blue > 31)
             throw new InvalidDataException($"Mother Brain {name} requires RGB5 components.");
         return color.ToRgbColor();
-    }
-
-    /// <summary>Serializes UTF-8 palette JSON and writes it to the destination.</summary>
-    /// <param name="json">Destination written at its current position and left open.</param>
-    /// <param name="document">Bounded RGB5 palette sequences to serialize.</param>
-    public static void Write(Stream json, MotherBrainRainbowPaletteDocument document)
-    {
-        json.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteDocument>(ArtworkJson.Options)));
     }
 }

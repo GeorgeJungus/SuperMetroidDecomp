@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Rooms;
 
-
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>Schema, layout and closed identities for editable large gameplay-message panels.</summary>
@@ -8,8 +7,6 @@ public static partial class GameplayMessagePanelDefinitions
 {
     /// <summary>Supported large-panel JSON schema version.</summary>
     public const int Version = 2;
-    /// <summary>Canonical editable large-panel asset file name.</summary>
-    public const string FileName = "gameplay-message-panels.json";
     /// <summary>Number of content rows between the shared top and bottom borders.</summary>
     public const int ContentRows = 4;
     /// <summary>Number of tilemap words in the four-row panel body.</summary>

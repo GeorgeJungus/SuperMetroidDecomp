@@ -34,7 +34,7 @@ internal static class ChargeFlarePlacementVerification
     /// <summary>Compares stock flare placement across pose, direction, coordinate, and Mode 7 cases, then checks state isolation and malformed-document rejection.</summary>
     internal static void VerifyChargeFlarePlacement(CartridgeImportAddressSpace bus)
     {
-        byte[] json = ChargeFlarePlacementExtractor.Extract(bus);
+        byte[] json = ChargeFlarePlacementFile.Write(ChargeFlarePlacementExtractor.Document(bus));
         var stock = ChargeFlarePlacementFile.Load(new MemoryStream(json));
         Suite(nameof(VerifyRuntimeFlarePlacement), () => VerifyRuntimeFlarePlacement(stock));
         var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());

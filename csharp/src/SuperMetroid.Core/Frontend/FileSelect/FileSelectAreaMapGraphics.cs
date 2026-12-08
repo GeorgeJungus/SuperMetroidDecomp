@@ -35,7 +35,7 @@ public sealed partial class FileSelectAreaMapGraphics
     /// <param name="presentation">The installed screen content: the menu backdrops, each area's world-map backdrop included, and the world-map labels' positions.</param>
     /// <param name="sheets">The installed sprite sheets: the map sprites the title and labels draw from, and the background pictures.</param>
     /// <exception cref="ArgumentOutOfRangeException">The selected area is not one of the six Zebes areas.</exception>
-    public FileSelectAreaMapGraphics(AreaId selectedArea, InstalledScreenContent presentation, InstalledSpriteSheets sheets)
+    public FileSelectAreaMapGraphics(AreaId selectedArea, ScreenContent presentation, InstalledSpriteSheets sheets)
     {
         Ensure.NotNull(presentation);
         Ensure.NotNull(sheets);
@@ -65,7 +65,7 @@ public sealed partial class FileSelectAreaMapGraphics
     /// Binds every installed resource the area map draws, when the game is bound to its installed content, without
     /// selecting another area.
     /// </summary>
-    internal void BindScreenContent(InstalledScreenContent catalog)
+    internal void BindScreenContent(ScreenContent catalog)
     {
         Ensure.NotNull(catalog);
         BindLabels(catalog.Maps.Labels);

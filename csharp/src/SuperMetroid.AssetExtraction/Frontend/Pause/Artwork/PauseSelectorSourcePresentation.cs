@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Menus;
@@ -51,11 +52,9 @@ public sealed partial class PauseSelectorSourcePresentation
     internal SpriteFrame Frame(string name, string frameName) => visuals[name].ToFrame(frameName, 0);
 
     /// <summary>Loads and validates equipment-selector anchors, frames, animation, palette, and timing.</summary>
-    public static PauseSelectorSourcePresentation Load(Stream json)
+    internal static PauseSelectorSourcePresentation Compile(PauseSelectorDocument document)
     {
-        PauseSelectorDocument document;
-        try { document = JsonAssetDocument.Read<PauseSelectorDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid pause selector JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != PauseSelectorFormat.Version || (uint)document.Palette > 7 ||
             document.Frames is null || document.Frames.Count < 1)
             throw new InvalidDataException(
@@ -68,12 +67,5 @@ public sealed partial class PauseSelectorSourcePresentation
         }
         return new(PauseSelectorLayoutFile.Presentation(document.InitialDurationTicks, document.Anchors, document.Animation, frames.ContainsKey),
             frames, document.Palette);
-    }
-
-    /// <summary>Writes a pause-selector document as JSON.</summary>
-    public static void Write(Stream output, PauseSelectorDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseSelectorDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 }

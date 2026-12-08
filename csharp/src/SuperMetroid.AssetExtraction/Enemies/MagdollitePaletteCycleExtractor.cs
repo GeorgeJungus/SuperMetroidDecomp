@@ -19,7 +19,7 @@ public static partial class MagdollitePaletteCycleExtractor
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
     /// <exception cref="InvalidDataException">An imported color sets bit 15, which cannot be represented by RGB5 channels.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MagdollitePaletteCycleDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var frames = new PaletteRgb5[MagdolliteGlowAnimations.Cycle.Count][];
@@ -38,10 +38,13 @@ public static partial class MagdollitePaletteCycleExtractor
                 frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
         }
-        return MagdollitePaletteCycleFile.Write(new MagdollitePaletteCycleDocument
+        return new MagdollitePaletteCycleDocument
         {
             Version = MagdollitePaletteCycleFormat.Version,
             Frames = frames,
-        });
+        };
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static MagdollitePaletteCycle Decode(ISnesAddressSpace bus) => MagdollitePaletteCycleFile.Compile(Document(bus));
 }

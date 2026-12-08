@@ -64,7 +64,7 @@ internal static class EscapeTimerDrawChecks
         // upper half with the common sprite colours in its first row (#1512). Only sprites are drawn, over the
         // background half's colour 0.
         var cgram = new SnesCgram();
-        RgbColor[] sprites = GameplayBasePaletteFiles.RoomLoadSpriteColours(bus);
+        RgbColor[] sprites = GameplayBasePaletteDecoder.RoomLoadSpriteColours(bus);
         for (int colour = 0; colour < sprites.Length; colour++)
             cgram.SetColor(SnesCgram.ColorCount - sprites.Length + colour, sprites[colour]);
 

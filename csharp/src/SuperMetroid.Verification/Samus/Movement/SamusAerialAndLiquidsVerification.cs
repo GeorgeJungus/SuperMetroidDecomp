@@ -33,7 +33,6 @@ using SuperMetroid.AssetExtraction.Artwork;
 /// </summary>
 internal static class SamusAerialAndLiquidsVerification
 {
-
 /// <summary>Aerial, Space Jump, Screw Attack, liquid, and atmosphere verification.</summary>
 internal static void VerifySamusAerialMovement()
 {
@@ -666,10 +665,8 @@ new RoomTerrain(empty, SamusRoomObjectFixtures.Uninstalled), screwRepeat, Gamepl
         SeedSamusPaletteWord(bus, pointer, unchecked((ushort)(0x1200 + shade)));
     }
 
-    var suitColors = SamusSuitColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus)));
-    var cycleColors = SamusFullBodyCycleColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(bus)));
+    var suitColors = SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus));
+    var cycleColors = SamusFullBodyCycleColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Document(bus));
     var palettes = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus());
     // Samus names shades (#1512); the import resolves them from the seeded suits and cycles.
     var aerialSources = InstalledFixtures.SamusShadeSources with { Suits = suitColors, FullBodyCycles = cycleColors.ToColours() };

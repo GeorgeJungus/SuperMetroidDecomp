@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
 
@@ -19,26 +20,15 @@ public sealed partial class PauseEquipmentBasePresentation
     public BackgroundTile[] CreateTilemap() => (BackgroundTile[])tilemap.Clone();
 
     /// <summary>Loads and validates all 1024 editable equipment-page base cells.</summary>
-    /// <param name="json">The caller-owned stream containing the tile-reference document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The presentation holding every installed cell.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, cell count, or tile references are invalid.</exception>
-    public static PauseEquipmentBasePresentation Load(Stream json)
+    internal static PauseEquipmentBasePresentation Compile(PauseEquipmentBaseDocument document)
     {
-        PauseEquipmentBaseDocument document;
-        try { document = JsonAssetDocument.Read<PauseEquipmentBaseDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid pause equipment base JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != PauseEquipmentBaseDefinitions.Version || document.Cells is null ||
             document.Cells.Length != PauseEquipmentBaseDefinitions.Cells)
             throw new InvalidDataException("Pause equipment base requires version 1 and 1024 cells in 32-column row order.");
         return new(PauseTileGrid.Compile(document.Cells, "EquipmentBase"));
-    }
-
-    /// <summary>Writes an editable equipment-page base document as JSON.</summary>
-    /// <param name="output">The caller-owned destination stream.</param>
-    /// <param name="document">The complete 32-by-32 tile-reference document to serialize.</param>
-    public static void Write(Stream output, PauseEquipmentBaseDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseEquipmentBaseDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 }

@@ -1,31 +1,20 @@
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
-using SuperMetroid.Core.Spatial;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Extracts native beam sheets per legal selection; shared stock sheets may be edited independently.</summary>
+/// <summary>Reads the native beam sheets, one per pictured selection.</summary>
 public static partial class BeamTileExtractor
 {
-    /// <summary>Decodes each legal native beam tile sheet to indexed PNG.</summary>
+    /// <summary>Reads each pictured beam selection's characters from the cartridge.</summary>
     /// <param name="bus">Supported-cartridge address space containing the beam tile pointer table and four-bit planar graphics.</param>
-    /// <returns>PNG bytes keyed by the editable filename for each compiled beam artwork selection.</returns>
-    public static Dictionary<string, byte[]> Extract(ISnesAddressSpace bus)
-    {
-        var files = new Dictionary<string, byte[]>();
-        foreach (SamusBeamCombination selection in BeamTileAtlasDefinitions.Pictured)
+    /// <returns>Each pictured selection's sheet.</returns>
+    internal static IReadOnlyDictionary<SamusBeamCombination, BeamTileAtlas> Decode(ISnesAddressSpace bus) =>
+        BeamTileAtlasDefinitions.Pictured.ToDictionary(selection => selection, selection =>
         {
             int pointer = RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.TilePointers.Value + selection.TableIndex * 2);
-            byte[] planar = RomDataReader.ReadFixedBank(bus,
-                SamusSourceDefinitions.CharacterDataBank.Value | pointer, BeamTileAtlasDefinitions.ByteCount);
-            byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4,
-                BeamTileAtlasDefinitions.Width / 8, out Extent16<ImagePixels> size);
-            using var stream = new MemoryStream();
-            IndexedPng.Write(stream, size, pixels, SnesGraphics.DiagnosticPalette(16));
-            files.Add(BeamTileAtlasDefinitions.FileName(selection), stream.ToArray());
-        }
-        return files;
-    }
+            return BeamTileAtlas.Of(RomDataReader.ReadFixedBank(bus,
+                SamusSourceDefinitions.CharacterDataBank.Value | pointer, BeamTileAtlasDefinitions.ByteCount));
+        });
 }

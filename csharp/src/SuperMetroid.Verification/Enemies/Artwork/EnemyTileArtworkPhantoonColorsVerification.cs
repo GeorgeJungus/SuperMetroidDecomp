@@ -27,7 +27,7 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
     /// <summary>Checks installed colors through boss fade and hurt handlers,
     /// with native source reads forbidden and malformed documents rejected.</summary>
     internal static void VerifyInstalledPhantoonColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         PhantoonColorCatalog native = stock.Bosses.PhantoonColors ??
             throw new InvalidDataException("Installed enemy art has no Phantoon colors.");
@@ -44,10 +44,7 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
                 native.ResolveHealthAtNative(band, color),
                 $"installed Phantoon health palette {band} color {color} preserves RGB5");
 
-        string file = Path.Combine(stockDirectory, PhantoonColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        PhantoonColorDocument visual = JsonSerializer.Deserialize<PhantoonColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.PhantoonColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Phantoon color JSON is null.");
+        PhantoonColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.PhantoonColorExtractor.Document(rom);
         PhantoonColorCatalog colors = native;
 
         // Drive the actual boss palette handlers. The complete authored color range is
@@ -138,12 +135,9 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
                 powered.InkColours[PhantoonColorDestinations.PowerOnDestination + color],
                 $"Phantoon live ship power-on target {color}");
 
-        AssertThrows<InvalidDataException>(
-            () => PhantoonColorFile.Read(new MemoryStream("{\"version\":1,\"version\":1}"u8.ToArray(), writable: false)),
-            "duplicate Phantoon color property fails loudly");
         string altered = PhantoonHealthBandDefinitions.HighestFirst[2].Key;
         visual.HealthBands[altered][1] = visual.HealthBands[altered][1] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => PhantoonColorFile.Read(new MemoryStream(PhantoonColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => PhantoonColorFile.Compile(visual),
             "reading Phantoon colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Phantoon colors: 256 native RGB5 targets, all health bands and three live transitions, ROM guard, and strict document failures pass.");
 

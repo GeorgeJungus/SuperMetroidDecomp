@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.Core.Rooms.RoomObjects;
 
@@ -23,18 +23,9 @@ public static partial class RoomObjectPhantoonDoorVisualFiles
     internal static RoomObjectFrameFamily<PhantoonDoorDraw> Family { get; } =
         new(VisualFileName, "Phantoon door", Layouts());
 
-    /// <summary>Pictures the door frames from the cartridge's draw lists and writes the installed file.</summary>
-    /// <param name="bus">The cartridge, whose draw lists are checked against the door's geometry and collision.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the door draws by.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory) =>
-        RoomObjectFrameImageFiles.Extract(bus, directory, Family);
-
-    /// <summary>Loads the installed door pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static InstalledPhantoonDoorFrames Load(string directory) =>
-        new(RoomObjectFrameImageFiles.Load(directory, Family));
+    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
+    internal static InstalledPhantoonDoorFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
+        new(RoomObjectFrameImageFiles.Compile(document, Family));
 
     /// <summary>
     /// Every door frame's geometry as the cartridge writes it: one run down each column of the frame's block shape, the

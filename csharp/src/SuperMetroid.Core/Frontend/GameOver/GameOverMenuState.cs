@@ -44,7 +44,7 @@ public sealed partial class GameOverMenuState : IMenuFrontendScreen, IComposedFr
     /// <summary>Routes Yes directly to the Ceres loader for the saved arrival state.</summary>
     private readonly bool continueLoadsCeresArrival;
     /// <summary>Installed artwork rebound whenever the game is bound to its installed content without changing menu timing.</summary>
-    private InstalledScreenContent screenContent;
+    private ScreenContent screenContent;
 
     /// <summary>Creates the game-over scene with installed artwork, leaving music, animation, and fade initialization for the first update.</summary>
     /// <param name="audio">Shared music and sound queue used by menu updates.</param>
@@ -58,7 +58,7 @@ public sealed partial class GameOverMenuState : IMenuFrontendScreen, IComposedFr
     /// </param>
     public GameOverMenuState(
         AudioQueues audio,
-        InstalledScreenContent screenContent,
+        ScreenContent screenContent,
         InstalledSpriteSheets spriteSheets,
         bool continueLoadsCeresArrival)
     {
@@ -94,15 +94,13 @@ public sealed partial class GameOverMenuState : IMenuFrontendScreen, IComposedFr
 
     /// <summary>
     /// Binds the installed map artwork when the game is bound to its installed content and refreshes only
-    /// presentation-owned display state. Animation phase, answer selection and fade remain live.
+    /// presentation-owned display state: the backdrop, which nothing else sets. Animation phase, answer selection and fade
+    /// remain live.
     /// </summary>
-    public void BindScreenContent(InstalledScreenContent catalog)
+    public void BindScreenContent(ScreenContent catalog)
     {
-        string previousIdentity = screenContent.ContentIdentity;
         screenContent = Ensure.NotNull(catalog);
         missile.Rebind(catalog.GameOver.CursorFrameDuration);
-        if (string.Equals(previousIdentity, catalog.ContentIdentity, StringComparison.Ordinal))
-            return;
         screen.Backdrop = catalog.Backdrops.Menus;
     }
 
@@ -248,5 +246,4 @@ public sealed partial class GameOverMenuState : IMenuFrontendScreen, IComposedFr
         [GameOverBabySound.HitchedCry] = GameOverMenuDefinitions.HitchedCry,
         [GameOverBabySound.LowCry] = GameOverMenuDefinitions.LowCry,
     });
-
 }

@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Collections.Immutable;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
@@ -12,15 +13,13 @@ namespace SuperMetroid.AssetExtraction.Frontend.Title;
 public static partial class TitlePaletteFile
 {
     /// <summary>Validates the import's initial, ambient-animation and skip-only RGB5 colours and keeps every one.</summary>
-    /// <param name="json">UTF-8 JSON read from its current position to the end and left open.</param>
+    /// <param name="document">The document.</param>
     /// <returns>An immutable colour source holding every initial and ambient colour the import reads.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
     /// <exception cref="InvalidDataException">JSON is invalid or ambiguous, its version or array dimensions are wrong, or a required color is null or has a channel outside 0..31.</exception>
-    public static TitlePalettePresentation Read(Stream json)
+    internal static TitlePalettePresentation Compile(TitlePaletteDocument document)
     {
-        TitlePaletteDocument document = JsonAssetDocument.Read<TitlePaletteDocument>(
-            json, ArtworkJson.Options, "title palette presentation");
-
+        Ensure.NotNull(document);
         if (document.Version != TitlePaletteFormat.Version ||
             document.Colors is null ||
             document.Colors.Length != ScreenColourImage.ColorCount)
@@ -101,14 +100,5 @@ public static partial class TitlePaletteFile
             (uint)color.Blue > 31)
             throw new InvalidDataException($"Title {name} requires RGB components from 0 to 31.");
         return color.ToRgbColor();
-    }
-
-    /// <summary>Serializes the complete title palette document as UTF-8 JSON bytes.</summary>
-    /// <param name="json">Destination stream written at its current position and left open; trailing bytes are not truncated.</param>
-    /// <param name="document">Editable RGB5 collections read for serialization, not retained by the writer.</param>
-    public static void Write(Stream json, TitlePaletteDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.TitlePaletteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

@@ -49,26 +49,12 @@ internal static class EndingContentIdentityVerification
             AssertEqual($"ending-{native.Fourth}-mode7-characters.png", EndingFloorArtworkFormat.CharacterFileName(native.First), "published character filename");
             AssertEqual($"ending-{native.Fourth}-mode7-map.json", EndingFloorArtworkFormat.MapFileName(native.First), "published map filename");
         }
-        static MemoryStream Map(int height, int seed) => new(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new EndingFloorMapDocument { Version = 1, Width = 128, Height = height,
-                Tiles = Enumerable.Repeat(seed, 128 * height).ToArray() }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingFloorMapDocument>(ArtworkJson.Options)));
-        static MemoryStream Png(int seed)
-        {
-            var png = new MemoryStream();
-            IndexedPng.Write(png, new(128, 128), Enumerable.Repeat((byte)seed, 128 * 128).ToArray(),
-                Enumerable.Range(0, 256).Select(i => new RgbaPixel((byte)i, 0, 0)).ToArray());
-            png.Position = 0;
-            return png;
-        }
         var supplied = new EndingFloorSceneCharacters[3];
         for (int i = 0; i < supplied.Length; i++)
-        {
-            using var map = Map(64, i);
-            using var png = Png(i);
-            supplied[i] = EndingFloorSceneCharacters.Read(map, png);
-        }
-        using var rewardMap = Map(128, 3);
-        using var rewardPng = Png(3);
-        EndingRewardIconCharacters reward = EndingRewardIconCharacters.Read(rewardMap, rewardPng);
+            supplied[i] = EndingFloorSceneCharacters.Of(Enumerable.Repeat((byte)i, EndingFloorArtworkFormat.MapByteCount).ToArray(),
+                Enumerable.Repeat((byte)i, EndingFloorArtworkFormat.CharacterByteCount).ToArray());
+        EndingRewardIconCharacters reward = EndingRewardIconCharacters.Of(Enumerable.Repeat((byte)3, EndingRewardIconArtworkFormat.MapBytes).ToArray(),
+            Enumerable.Repeat((byte)3, EndingRewardIconArtworkFormat.ByteCount).ToArray());
         var catalog = new EndingFloorCharacters(supplied[0], supplied[1], supplied[2], reward);
         EndingFloorSceneId[] originalOrder = [EndingFloorSceneId.SideCloudEscape, EndingFloorSceneId.TopAndBottomCloudEscape, EndingFloorSceneId.PlanetExplosion];
         for (int i = 0; i < originalOrder.Length; i++)
@@ -153,7 +139,6 @@ internal static class EndingContentIdentityVerification
         MemoryStream Json(object document) => new(JsonSerializer.SerializeToUtf8Bytes(document,
             global::SuperMetroid.Verification.VerificationJson.Info(document.GetType(), (edit == "json-indent" ? CamelCaseIndentedJson : CamelCaseJson))));
 
-
         RoomBackgroundTilemapAtlas Map(string name, int seed = 0)
         {
             RoomBackgroundTilemapCell Cell(int index)
@@ -169,7 +154,7 @@ internal static class EndingContentIdentityVerification
                     FlipY = last && name == "waiting-map" && edit == "map-flip-y",
                 };
             }
-            return RoomBackgroundTilemapAtlas.Load(Json(new RoomBackgroundTilemapDocument
+            return RoomBackgroundTilemapAtlas.Compile(new RoomBackgroundTilemapDocument
             {
                 Version = RoomBackgroundTilemapFormat.Version,
                 Pages = [new RoomBackgroundTilemapPage
@@ -177,10 +162,10 @@ internal static class EndingContentIdentityVerification
                     Cells = Enumerable.Range(0, RoomBackgroundTilemapFormat.CellsPerPage)
                         .Select(Cell).ToArray(),
                 }],
-            }), RoomBackgroundTilemapFormat.BytesPerPage);
+            }, RoomBackgroundTilemapFormat.BytesPerPage);
         }
 
-        MemoryStream Sprites(string family, IEnumerable<string> names, int version = 1)
+        Dictionary<string, SpriteVisualPart[]> Sprites(string family, IEnumerable<string> names)
         {
             var first = new SpriteVisualPart
             {
@@ -219,7 +204,7 @@ internal static class EndingContentIdentityVerification
                 }
                 frames.Add(key, parts);
             }
-            return Json(new SuperMetroid.Verification.Frontend.SpriteFramesFixtureDocument(version, frames));
+            return frames;
         }
 
         RoomBackgroundTilemapAtlas[] maps = [.. Enumerable.Range(0, EndingObjectArtworkFormat.FragmentCount)
@@ -228,7 +213,7 @@ internal static class EndingContentIdentityVerification
         // Each explosion picture holds the map installed in its place of the pictures' order.
         Dictionary<EndingExplosionPicture, RoomBackgroundTilemapAtlas> fragments = EndingObjectArtworkFormat.ExplosionPictures
             .Select((picture, place) => KeyValuePair.Create(picture, maps[place])).ToDictionary();
-        var objects = new EndingObjectSourceArtwork(new EndingObjectArtworkParts { Fragments = fragments, WaitingTilemap = Map("waiting-map"), TransformationMap = Map("post-fragment-b"), PostShotLogoMap = Map("logo-map"), CloudSprites = EndingCloudSpritePresentation.Load(Sprites("cloud", EndingCloudSpriteDefinitions.Frames.Select(frame => frame.Name), EndingCloudSpriteFormat.Version)), ExplosionSprites = EndingExplosionSpritePresentation.Load(Sprites("explosion", EndingExplosionSpriteDefinitions.Frames.Select(frame => frame.Name))), CompletionTextSprites = EndingCompletionTextSpritePresentation.Load(Sprites("text", EndingCompletionTextSpriteDefinitions.Typings.Select(step => step.Name).Concat(EndingCompletionTextSpriteDefinitions.Frames.Select(frame => frame.Name)))), RewardSprites = EndingRewardSpritePresentation.Load(Sprites("reward", EndingRewardSpriteDefinitions.Frames.Select(frame => frame.Name))), LogoSprites = EndingLogoSpritePresentation.Load(Sprites("logo", EndingLogoSpriteDefinitions.Frames.Select(frame => frame.Name))) });
+        var objects = new EndingObjectSourceArtwork(new EndingObjectArtworkParts { Fragments = fragments, WaitingTilemap = Map("waiting-map"), TransformationMap = Map("post-fragment-b"), PostShotLogoMap = Map("logo-map"), CloudSprites = EndingCloudSpritePresentation.Compile(new() { Version = EndingCloudSpriteFormat.Version, Frames = Sprites("cloud", EndingCloudSpriteDefinitions.Frames.Select(frame => frame.Name)) }), ExplosionSprites = EndingExplosionSpritePresentation.Compile(new() { Version = 1, Frames = Sprites("explosion", EndingExplosionSpriteDefinitions.Frames.Select(frame => frame.Name)) }), CompletionTextSprites = EndingCompletionTextSpritePresentation.Compile(new() { Version = 1, Frames = Sprites("text", EndingCompletionTextSpriteDefinitions.Typings.Select(step => step.Name).Concat(EndingCompletionTextSpriteDefinitions.Frames.Select(frame => frame.Name))) }), RewardSprites = EndingRewardSpritePresentation.Compile(new() { Version = 1, Frames = Sprites("reward", EndingRewardSpriteDefinitions.Frames.Select(frame => frame.Name)) }), LogoSprites = EndingLogoSpritePresentation.Compile(new() { Version = 1, Frames = Sprites("logo", EndingLogoSpriteDefinitions.Frames.Select(frame => frame.Name)) }) });
 
         RgbColor[] backdrops = [.. BackdropScenes.Select((scene, index) => new FadeLevelColour(index + 1, edit == "backdrop-" + scene ? 1 : 0, 0).ToColour())];
         if (edit == "backdrop-order")

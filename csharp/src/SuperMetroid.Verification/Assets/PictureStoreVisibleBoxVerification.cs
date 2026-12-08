@@ -37,7 +37,7 @@ internal static class PictureStoreVisibleBoxVerification
         string indexPath = Path.Combine(storeDirectory, PictureStoreFiles.IndexFileName);
         PictureStoreIndex index;
         using (FileStream file = File.OpenRead(indexPath))
-            index = JsonAssetDocument.Read<PictureStoreIndex>(file, PictureStoreIndex.JsonOptions, $"picture store index {indexPath}");
+            index = JsonAssetDocument.Read(file, ClassicJson.Info<PictureStoreIndex>(PictureStoreIndex.JsonOptions), $"picture store index {indexPath}");
 
         HashSet<string> wholeSheets = ShownWholeSheets();
         var shownWhole = new HashSet<string>(StringComparer.Ordinal);

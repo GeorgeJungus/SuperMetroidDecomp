@@ -1,9 +1,9 @@
 # Makes the Godot game's assets (godot/assets, which git does not hold) with the extractor as this checkout has it.
 # Usage: pwsh -File godot/assets.ps1 [-IfStale]
 #
-# The extractor reads an installation of the old game. Every checkout reads the same one: the installation the old
-# game's verification keeps under the main checkout (csharp/.cache/verification-installed-content), which this never
-# changes.
+# The extractor makes them from the ROM, as the game makes them on the player's machine. Every checkout reads the same
+# one: the ROM of the installation the old game's verification keeps under the main checkout
+# (csharp/.cache/verification-installed-content), which this never changes.
 #
 # Each time it makes the assets it records, in the checkout's own git folder, what the extractor's sources were
 # (every file under csharp/src, committed or not). With -IfStale it makes them only when the checkout has no assets or
@@ -53,9 +53,9 @@ try {
 
     $shared = (& git -C $root rev-parse --path-format=absolute --git-common-dir)
     if ($LASTEXITCODE -ne 0 -or -not $shared) { throw "No git repository at $root." }
-    $installation = Join-Path (Split-Path -Parent $shared) 'csharp\.cache\verification-installed-content'
-    if (-not (Test-Path $installation)) {
-        throw "No installation at $installation. The old game's verification makes it in the main checkout."
+    $rom = Join-Path (Split-Path -Parent $shared) 'csharp\.cache\verification-installed-content\import\SuperMetroid.smc'
+    if (-not (Test-Path $rom)) {
+        throw "No ROM at $rom. The old game's verification installs it in the main checkout."
     }
 
     $project = Join-Path $root 'csharp\src\SuperMetroid.DebugRunner\SuperMetroid.DebugRunner.csproj'
@@ -66,17 +66,12 @@ try {
     if (-not (Test-Path $runner)) { throw "The build left no extractor at $runner." }
 
     New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
-    # Made whole beside the assets and put in their place, so the folder holds what this extractor writes and nothing
-    # an earlier one wrote that this one does not. The extractor writes the .gdignore that has Godot leave the folder
-    # alone: the game reads it as files, never as imported resources.
-    $making = "$assets.making"
-    if (Test-Path $making) { Remove-Item -Recurse -Force $making }
-    Write-Output "Extracting from $installation into $making..."
-    & $runner assets engine-assets $installation $making 2>&1 | Tee-Object -FilePath $log
+    # The extractor makes them whole beside the assets and puts them in their place, so the folder holds what this
+    # extractor writes and nothing an earlier one wrote that this one does not. It writes the .gdignore that has Godot
+    # leave the folder alone: the game reads it as files, never as imported resources.
+    Write-Output "Extracting from $rom into $assets..."
+    & $runner assets rebirth-assets $rom $assets 2>&1 | Tee-Object -FilePath $log
     if ($LASTEXITCODE -ne 0) { throw "The extractor failed (exit $LASTEXITCODE). Its output is above and in $log." }
-    Write-Output "Putting the assets in place at $assets..."
-    if (Test-Path $assets) { Remove-Item -Recurse -Force $assets }
-    Move-Item $making $assets
 
     Set-Content -Path $record -Value $sources
     Write-Output ("Assets made in {0:0} s." -f $clock.Elapsed.TotalSeconds)

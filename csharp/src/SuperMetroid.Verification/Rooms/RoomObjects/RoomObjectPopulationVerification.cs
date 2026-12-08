@@ -117,7 +117,6 @@ internal static class RoomObjectPopulationVerification
     /// <summary>Checks compiled door-closing definitions and their admission through actual door PLM allocation.</summary>
     internal static void VerifyDoorClosingObjectDefinitions(CartridgeImportAddressSpace rom, bool fallbackOnly = false)
     {
-
         Suite(nameof(VerifyFallbackDoorLists), () => VerifyFallbackDoorLists(rom));
         for (byte direction = 0; direction < DoorClosingTableEntries; direction++)
         {
@@ -1286,8 +1285,7 @@ internal static class RoomObjectPopulationVerification
             // The save room's sprite objects compose with the installed enemy compositions, and their sheet takes the
             // n00b tube's crack shade every spawned-object sheet carries (#1512).
             Spritemaps = InstalledFixtures.EnemyTiles.Spritemaps, ChozoAndTubeColors = InstalledFixtures.EnemyTiles.ChozoAndTubeColors,
-            ProjectileSpritemaps = EnemyProjectileSpritemapDocuments.Load(new MemoryStream(
-                EnemyProjectileSpritemapDocuments.Write(artworkDocument))) });
+            ProjectileSpritemaps = EnemyProjectileSpritemapDocuments.Compile(artworkDocument) });
 
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(tiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: bus, services: new StandaloneRoomEnemyServices(() => 0x4040));
         enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(bus.ReadEnemyPopulation(0x9600), BgArtworkFixtures.For(new SnesVram()), level, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())));
@@ -1380,10 +1378,7 @@ internal static class RoomObjectPopulationVerification
                     NoSelection = GameplayMessageNotices.IsSaveConfirmation(id) ? Cells(32, 0x5200) : null,
                 }),
         };
-        using var noticeJson = new MemoryStream();
-        GameplayMessageNoticePresentation.Write(noticeJson, notices);
-        noticeJson.Position = 0;
-        GameplayMessageNoticePresentation presentation = GameplayMessageNoticePresentation.Load(noticeJson);
+        GameplayMessageNoticePresentation presentation = GameplayMessageNoticePresentation.Compile(notices);
         SeedSaveConfirmationMessageCartridge(bus);
 
         var messages = new GameplayMessageArtwork(null, notices: presentation);

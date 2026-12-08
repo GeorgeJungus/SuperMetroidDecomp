@@ -36,9 +36,7 @@ internal static class WorkRobotPaletteTimingDefinitionsVerification
             rom.ReadCartridgeWord(WorkRobotGlowDefinitions.NativeTerminatorAddress),
             "Work Robot palette native terminator restarts the cycle after the sixth step");
 
-        byte[] extracted = WorkRobotPaletteCycleExtractor.Extract(rom);
-        WorkRobotPaletteCycle stock = WorkRobotPaletteCycleFile.Read(
-            new MemoryStream(extracted, writable: false));
+        WorkRobotPaletteCycle stock = WorkRobotPaletteCycleExtractor.Decode(rom);
         for (int record = 0; record < WorkRobotGlowAnimations.Cycle.Count; record++)
         for (int color = 0; color < WorkRobotPaletteDefinitions.ColorCount; color++)
         {

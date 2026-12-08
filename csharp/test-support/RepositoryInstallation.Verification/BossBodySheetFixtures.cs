@@ -18,7 +18,7 @@ internal static class BossBodySheetFixtures
 {
     /// <summary>The installation's stock inputs the sheets compose over.</summary>
     private static readonly Lazy<RoomBlockSheetInputs> inputs = new(() => SharedFixtureTiming.Load("Fixture: boss body sheet inputs",
-        () => RoomBlockSheetInputs.Load(CartridgeImportContent.Directory)));
+        () => RoomBlockSheetInputs.Load(CartridgeImportContent.Decoded)));
 
     /// <summary>Sheets already composed, by the fixture's boss and then its artwork.</summary>
     private static readonly Dictionary<BossBodyOwner, ConditionalWeakTable<BossSourceArtwork, BossBodyArtworkFixture>> composed =
@@ -68,7 +68,7 @@ internal static class BossBodySheetFixtures
         // pictures in a picture store beside it, which the loader assembles the sheet's image from.
         string content = Path.Combine(Path.GetFullPath("csharp/test-temp"), "boss-bodies-" + Guid.NewGuid().ToString("N"));
         string directory = Path.Combine(content, GameInstallationLayout.BossBodySheetDirectoryName);
-        InstalledSheetFamily family = BossBodySheetFiles.Write([sheet], directory);
+        InstalledSheetFamily family = BossBodySheetFiles.Write(BossBodySheetFiles.Compose([sheet]), directory);
         PictureStoreWriter.Write(content, [family]);
         BossBodySheet own = BossBodySheetFiles.LoadEach(directory).Single();
         return new BossBodyArtworkFixture(frames, new BossBodySheets(Enum.GetValues<BossBodyOwner>()

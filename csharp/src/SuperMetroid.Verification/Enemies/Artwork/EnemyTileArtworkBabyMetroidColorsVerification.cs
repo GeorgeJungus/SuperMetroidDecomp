@@ -28,7 +28,7 @@ internal static class EnemyTileArtworkBabyMetroidColorsVerification
 
     /// <summary>Exercises installed colors through live CGRAM consumers while preserving native timer selection and forbidding source reads.</summary>
     internal static void VerifyInstalledBabyMetroidColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         BabyMetroidColorCatalog native = stock.Bosses.BabyMetroidColors ??
             throw new InvalidDataException("Installed enemy art has no Shitroid colors.");
@@ -44,10 +44,7 @@ internal static class EnemyTileArtworkBabyMetroidColorsVerification
         Suite(nameof(VerifyTarget), () => VerifyTarget(BabyMetroidColorTarget.DeadSidehopper,
             MotherBrainSourceDefinitions.BabyMetroidEnemy.DeadSidehopperTarget));
 
-        string file = Path.Combine(stockDirectory, BabyMetroidColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        BabyMetroidColorDocument visual = JsonSerializer.Deserialize<BabyMetroidColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Shitroid color JSON is null.");
+        BabyMetroidColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidColorExtractor.Document(rom);
         BabyMetroidColorCatalog colors = native;
 
         CartridgeReadGuard guard = new CartridgeReadGuard(rom).Forbid(
@@ -95,7 +92,7 @@ internal static class EnemyTileArtworkBabyMetroidColorsVerification
             "live Shitroid palette consumers avoid migrated RGB5 ROM reads");
 
         visual.Normal[0][2] = visual.Normal[0][2] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => BabyMetroidColorFile.Read(new MemoryStream(BabyMetroidColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => BabyMetroidColorFile.Compile(visual),
             "reading Shitroid colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Shitroid colors: 80 native RGB5 words, native timer selection, three live target fades, ROM guard and strict failures pass.");
 

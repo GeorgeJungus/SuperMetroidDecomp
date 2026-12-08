@@ -1,8 +1,9 @@
+using SuperMetroid.Core.Frontend.Map;
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Rooms;
@@ -28,14 +29,14 @@ internal static partial class MapPictureSheets
     /// The picture of each cell any area map can show, each once in each shade: the empty cell the map screens show where
     /// nothing is revealed, then every area's cells, each pictured from the map character that pictures it (#1513).
     /// </summary>
-    internal static IEnumerable<ScreenPictureSubject> CellSubjects(InstalledAreaMapPresentation maps)
+    internal static IEnumerable<ScreenPictureSubject> CellSubjects(ScreenContent maps)
     {
         Ensure.NotNull(maps);
         var cells = new HashSet<MapCell> { MapCell.Empty };
         var ordered = new List<MapCell> { MapCell.Empty };
         foreach (AreaId area in AreaIds.All)
         {
-            IAreaMapView map = maps.Game.Get(area);
+            IAreaMapView map = maps.Get(area);
             for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
             for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
             {
@@ -87,7 +88,7 @@ internal static partial class MapPictureSheets
     internal static IEnumerable<ScreenPictureSubject> RoomMapSubjects(ImportAreaMapPresentation maps)
     {
         MapScreenPresentation screens = maps.Screens;
-        foreach (ScreenPictureSubject cell in CellSubjects(maps))
+        foreach (ScreenPictureSubject cell in CellSubjects(maps.Game))
             yield return cell;
         foreach (AreaId area in AreaIds.Zebes)
             yield return ScreenPictureSubject.Page(AreaMapPictures.RoomFrameName(area), screens.Page(MapScreenDefinitions.RoomFrame(area)), MapScreenDefinitions.PageColumns);
@@ -110,8 +111,4 @@ internal static partial class MapPictureSheets
                 MapScreenDefinitions.PageColumns)],
             new ScreenCharacters(TileInkDepth.FourColours).Place(0, maps.WorldCharacters.BackgroundCharacters()),
             maps.Palettes.World(area));
-
-    /// <summary>The frames a room-map sheet must hold.</summary>
-    internal static IEnumerable<string> RoomMapFrameNames(InstalledAreaMapPresentation maps) =>
-        CellSubjects(maps).Select(subject => subject.Name).Concat(AreaIds.Zebes.Select(AreaMapPictures.RoomFrameName));
 }

@@ -44,7 +44,7 @@ internal static class SpeedBoosterStageFiveResidueVerification
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(new SharedFadeStepCount(), cadence), definitions: CompiledRoomEnemyDefinitions.Instance,
             services: new StandaloneRoomEnemyServices(() => throw new InvalidOperationException("The getaway draws no random numbers here.")),
             floor: ceresFloor);
-        enemies.BossArtworkBinding.CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Read(new MemoryStream(CeresRidleyGetawayBoostDelayFiles.Extract(bus)));
+        enemies.BossArtworkBinding.CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Compile(CeresRidleyGetawayBoostDelayFiles.Document(bus));
         enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(new SnesVram()));
         // The station's escape flies the getaway (#2228) from its beginning.
         CeresEscape escape = enemies.CeresEscape;

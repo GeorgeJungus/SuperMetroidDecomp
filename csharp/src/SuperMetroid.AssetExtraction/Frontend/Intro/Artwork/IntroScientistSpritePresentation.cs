@@ -23,14 +23,12 @@ public sealed partial class IntroScientistSpritePresentation : ICinematicSpriteF
         this.frames = frames;
 
     /// <summary>Loads and validates all six baby-Metroid visual frames for the scientist scenes.</summary>
-    /// <param name="json">The caller-owned stream containing the editable sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled presentation, its compositions keyed by the poses that show them.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, frame set, or sprite parts are invalid.</exception>
-    public static IntroScientistSpritePresentation Load(Stream json)
+    internal static IntroScientistSpritePresentation Compile(IntroScientistSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroScientistSpriteDocument document;
-        document = JsonAssetDocument.Read<IntroScientistSpriteDocument>(json, ArtworkJson.Options, "intro scientist sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             IntroScientistSpriteDefinitions.Frames;
         if (document.Version != IntroScientistSpriteFormat.Version ||
@@ -46,15 +44,5 @@ public sealed partial class IntroScientistSpritePresentation : ICinematicSpriteF
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroScientistSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an editable scientist-scene baby sprite document as JSON.</summary>
-    /// <param name="json">The caller-owned destination stream.</param>
-    /// <param name="document">The six-frame sprite document to serialize.</param>
-    public static void Write(Stream json, IntroScientistSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroScientistSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

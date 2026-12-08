@@ -15,10 +15,10 @@ public static partial class PhantoonColorExtractor
     /// <summary>Reads all Phantoon health bands, fade-out colors, and ship-power targets, rejects high-bit colors, and serializes their RGB5 components.</summary>
     /// <param name="bus">Supported-cartridge address space containing the complete Phantoon color tables.</param>
     /// <returns>UTF-8 JSON bytes for the versioned Phantoon color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PhantoonColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return PhantoonColorFile.Write(new PhantoonColorDocument
+        return new PhantoonColorDocument
         {
             Version = PhantoonColorFormat.Version,
             HealthBands = PhantoonHealthBandDefinitions.HighestFirst.ToDictionary(band => band.Key,
@@ -31,7 +31,7 @@ public static partial class PhantoonColorExtractor
                 part => Read(PhantoonSourceDefinitions.PowerOnColors +
                     PhantoonSourceDefinitions.PowerOnGroups[part.Key] * PhantoonColorFormat.PoweredPartColourCount * sizeof(ushort),
                     PhantoonColorFormat.PoweredPartColourCount), StringComparer.Ordinal),
-        });
+        };
 
         PaletteRgb5[] Read(int source, int count)
         {
@@ -48,4 +48,7 @@ public static partial class PhantoonColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static PhantoonColorCatalog Decode(ISnesAddressSpace bus) => PhantoonColorFile.Compile(Document(bus));
 }

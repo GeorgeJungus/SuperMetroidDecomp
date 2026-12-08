@@ -11,12 +11,10 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 /// <summary>Reads and writes the installed Draygon colour document.</summary>
 public static partial class DraygonColorFile
 {
-    /// <summary>Loads and validates the editable Draygon RGB5 color document.</summary>
-    public static DraygonColorCatalog Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static DraygonColorCatalog Compile(DraygonColorDocument document)
     {
-        Ensure.NotNull(json);
-        DraygonColorDocument document;
-        document = JsonAssetDocument.Read<DraygonColorDocument>(json, ArtworkJson.Options, "Draygon color");
         if (document.Version != DraygonColorFormat.Version)
             throw new InvalidDataException("Draygon colors require the supported version.");
         return new(
@@ -27,10 +25,6 @@ public static partial class DraygonColorFile
             Rgb5Rows.CompileKeyed(document.HealthBands, DraygonHealthBandDefinitions.HighestFirst, band => band.Key,
                 DraygonColorDefinitions.HealthBandColorCount, "Draygon health band"));
     }
-
-    /// <summary>Serializes a Draygon color document as indented camel-case JSON.</summary>
-    public static byte[] Write(DraygonColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.DraygonColorDocument>(ArtworkJson.Options));
 
     /// <summary>Checks a named RGB5 array's required length and channel bounds before packing its colors.</summary>
     private static RgbColor[] Compile(PaletteRgb5[]? source, int count, string name) =>

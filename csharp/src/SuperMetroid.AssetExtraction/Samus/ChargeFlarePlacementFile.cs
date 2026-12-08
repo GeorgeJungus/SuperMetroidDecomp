@@ -1,9 +1,9 @@
+using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Samus.Projectiles;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Artwork;
-using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Samus;
@@ -35,41 +35,23 @@ public static partial class ChargeFlarePlacementFile
     }
 
     /// <summary>Rejects unknown JSON properties while writing a stable camel-case authoring document.</summary>
-    private static readonly JsonSerializerOptions Options = new()
+    internal static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         WriteIndented = true,
     };
 
-    /// <summary>Loads beam-charge flare placements, requiring the supported version and every standing, turning and running key while rejecting duplicate or unknown JSON properties.</summary>
-    /// <param name="json">UTF-8 JSON stream containing signed 16-bit X/Y offsets for every direction in both modes.</param>
-    /// <returns>The immutable beam-flare placement catalog; use <see cref="LoadGrapple"/> for Grapple's source contract.</returns>
-    public static BeamFlarePlacements Load(Stream json) => new(Load(json, ChargeFlareSource.Beam));
+    /// <summary>Compiles the beam-charge flare placements <paramref name="document"/> holds.</summary>
+    internal static BeamFlarePlacements Compile(ChargeFlarePlacementDocument document) => new(Compile(document, ChargeFlareSource.Beam));
 
-    /// <summary>Imports the Grapple placement resource: the ten named directions of each movement mode.</summary>
-    /// <param name="json">UTF-8 JSON stream containing the twenty-key placement schema for Grapple flare origins.</param>
-    /// <returns>The immutable placement catalog interpreted with Grapple's origin definitions.</returns>
-    public static ChargeFlarePlacements LoadGrapple(Stream json) => ChargeFlarePlacements.Grapple(Load(json, ChargeFlareSource.Grapple));
+    /// <summary>Compiles the Grapple flare placements <paramref name="document"/> holds.</summary>
+    internal static ChargeFlarePlacements CompileGrapple(ChargeFlarePlacementDocument document) =>
+        ChargeFlarePlacements.Grapple(Compile(document, ChargeFlareSource.Grapple));
 
     /// <summary>Validates every standing and running direction key of the source and reads each placement's offset.</summary>
-    private static Dictionary<ChargeFlarePlacement, Offset16<RoomPixels>> Load(Stream json, ChargeFlareSource source)
+    internal static Dictionary<ChargeFlarePlacement, Offset16<RoomPixels>> Compile(ChargeFlarePlacementDocument document, ChargeFlareSource source)
     {
-        ChargeFlarePlacementDocument document;
-        try
-        {
-            using var parsed = JsonDocument.Parse(json);
-            ValidateUnique(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<ChargeFlarePlacementDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementDocument>(Options))
-                ?? throw new InvalidDataException("Missing charge-flare placement document.");
-        }
-        catch (JsonException error) { throw new InvalidDataException("Invalid charge-flare placement JSON.", error); }
-        // Deserialization runs each offset's signed-word range check in its setter, so a document
-        // holding an offset outside that range surfaces here as the setter's rejection.
-        catch (ArgumentOutOfRangeException error)
-        {
-            throw new InvalidDataException("A charge-flare placement offset is outside the signed 16-bit range.", error);
-        }
         ChargeFlarePlacement[] placements = [.. ChargeFlarePlacements.Placements(source)];
         if (document.Version != ChargeFlarePlacementFile.Version || document.Offsets is null || document.Offsets.Count != placements.Length)
             throw new InvalidDataException($"Charge-flare placement requires version {ChargeFlarePlacementFile.Version} and all standing/running directions.");
@@ -83,14 +65,4 @@ public static partial class ChargeFlarePlacementFile
         }
         return offsets;
     }
-
-    /// <summary>Serializes a beam or Grapple placement document as indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Document containing every placement its flare is drawn at.</param>
-    /// <returns>Placement JSON bytes.</returns>
-    public static byte[] Write(ChargeFlarePlacementDocument document) => JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementDocument>(Options));
-
-    /// <summary>Rejects duplicate top-level or nested object keys before deserialization can overwrite them.</summary>
-    private static void ValidateUnique(JsonElement element) =>
-        JsonAssetDocument.RejectDuplicateProperties(element, StringComparer.Ordinal,
-            name => new InvalidDataException("Duplicate charge-flare placement property."), DuplicatePropertyScope.OutsideArrays);
 }

@@ -23,11 +23,8 @@ internal static class KraidInstalledPresentationTailVerification
                 Cells = Enumerable.Range(0, RoomBackgroundTilemapFormat.CellsPerPage)
                     .Select(cell => TilemapContractCell(unchecked((ushort)(seed + page * 1024 + cell)))).ToArray(),
             }).ToArray();
-            using var json = new MemoryStream();
-            RoomBackgroundTilemapAtlas.Write(json, new RoomBackgroundTilemapDocument
-            { Version = RoomBackgroundTilemapFormat.Version, Pages = pages });
-            json.Position = 0;
-            return RoomBackgroundTilemapAtlas.Load(json, KraidWorkingMapDefinitions.SourceTilemapBytes);
+            return RoomBackgroundTilemapAtlas.Compile(new RoomBackgroundTilemapDocument
+            { Version = RoomBackgroundTilemapFormat.Version, Pages = pages }, KraidWorkingMapDefinitions.SourceTilemapBytes);
         }
         RoomBackgroundTilemapAtlas upper = Map(0), lower = Map(SnesBgTilemapWord.PriorityMask);
         var art = new KraidBackgroundArtwork(upper, lower, new Dictionary<KraidHeadFrame, KraidHeadTilemapAtlas>(),

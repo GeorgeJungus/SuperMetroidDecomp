@@ -10,9 +10,6 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 /// <summary>Reads and writes the installed Zebetite colour document.</summary>
 public static partial class ZebetiteColorFile
 {
-    /// <summary>Asset filename for the editable Zebetite barrier pulse colors.</summary>
-    public const string FileName = "zebetite-colors.json";
-
     /// <summary>Supported revision of the eight-row, two-color RGB5 JSON schema.</summary>
     public const int Version = 1;
 
@@ -27,23 +24,10 @@ public static partial class ZebetiteColorFile
         WriteIndented = true,
     };
 
-    /// <summary>Loads all eight two-color pulse rows, rejecting duplicate or unknown properties, unsupported versions, incorrect dimensions, and RGB5 channels outside 0..31; keeps every colour as installed.</summary>
-    /// <param name="json">UTF-8 JSON stream containing the versioned Zebetite color document.</param>
-    /// <returns>The validated immutable barrier-color catalog.</returns>
-    public static ZebetiteColorCatalog Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static ZebetiteColorCatalog Compile(ZebetiteColorDocument document)
     {
-        ZebetiteColorDocument document;
-        try
-        {
-            using var parsed = JsonDocument.Parse(json);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<ZebetiteColorDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorDocument>(Options))
-                ?? throw new InvalidDataException("Zebetite colors are null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Zebetite color JSON.", error);
-        }
         if (document.Version != Version ||
             !Shape.HasRows(document.Frames))
             throw new InvalidDataException("Zebetite colors require all eight frames at the supported version.");
@@ -65,15 +49,4 @@ public static partial class ZebetiteColorFile
         }
         return new(frames);
     }
-
-    /// <summary>Serializes a Zebetite color document as indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Document containing the supported version and all eight two-color RGB5 rows.</param>
-    /// <returns>JSON bytes suitable for the barrier-color asset file.</returns>
-    public static byte[] Write(ZebetiteColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorDocument>(Options));
-
-    /// <summary>Rejects repeated property names before deserialization can overwrite an earlier value.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException("Duplicate Zebetite color property."));
 }

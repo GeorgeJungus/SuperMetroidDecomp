@@ -1,4 +1,4 @@
-using System.Text.Json;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.Core.Spatial;
@@ -15,24 +15,20 @@ public static partial class PauseSelectorLayoutFile
     /// <summary>Supported layout revision.</summary>
     public const int Version = 1;
 
-    /// <summary>The layout of the extracted artwork document <paramref name="artwork"/>, as the installation holds it.</summary>
+    /// <summary>The installed layout: the part of the import's artwork document the game binds.</summary>
     /// <exception cref="InvalidDataException">The artwork document does not decode.</exception>
-    internal static byte[] Extract(byte[] artwork)
+    internal static PauseSelectorLayoutDocument Document(PauseSelectorDocument document)
     {
-        PauseSelectorDocument document = JsonAssetDocument.Read<PauseSelectorDocument>(artwork, ArtworkJson.Options);
-        return JsonSerializer.SerializeToUtf8Bytes(new PauseSelectorLayoutDocument
+        return new PauseSelectorLayoutDocument
         {
             Version = Version, InitialDurationTicks = document.InitialDurationTicks, Anchors = document.Anchors, Animation = document.Animation,
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseSelectorLayoutDocument>(ArtworkJson.Options));
+        };
     }
 
-    /// <summary>Reads and validates the installed layout: the anchors, frame sequences and timing the game binds.</summary>
-    /// <exception cref="InvalidDataException">The JSON, version, anchors, phases or timing are invalid.</exception>
-    public static PauseSelectorPresentation Read(Stream json)
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static PauseSelectorPresentation Compile(PauseSelectorLayoutDocument document)
     {
-        PauseSelectorLayoutDocument document;
-        try { document = JsonAssetDocument.Read<PauseSelectorLayoutDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid pause selector layout JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != Version)
             throw new InvalidDataException($"Pause selector layout requires version {Version}.");
         // The frames each phase names are the pause sheet's; the sheet's own check finds a frame it does not hold.

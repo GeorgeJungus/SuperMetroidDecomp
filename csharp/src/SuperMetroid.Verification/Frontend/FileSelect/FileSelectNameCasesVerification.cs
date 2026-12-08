@@ -1,5 +1,6 @@
 using SuperMetroid.Tooling;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Frontend.FileSelect.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
@@ -47,7 +48,7 @@ internal static class FileSelectNameCasesVerification
 
         // The pages, patches and sprites are the import-data artwork's; the anchors are the installed layout's (#1638).
         bool artwork = field is "Pages" or "Patches" or "Sprites";
-        var root = RequiredJson.Parse(artwork ? source.Artwork : source.Layout).AsObject();
+        var root = (artwork ? Node(source.Artwork) : Node(source.Layout)).AsObject();
         var values = (root.Single(pair => pair.Key.Equals(field, StringComparison.OrdinalIgnoreCase)).Value ?? throw new InvalidOperationException("Verification requires the field's value.")).AsObject();
         AssertTrue(values.Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal).SetEquals(expected),
             $"{field} independent extractor supplies precisely the required identities");
@@ -71,8 +72,18 @@ internal static class FileSelectNameCasesVerification
         void Reject(string reason)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(root.ToJsonString());
-            AssertThrows<InvalidDataException>(() => FileSelectSourcePresentationConstants.Load(artwork ? source with { Artwork = bytes } : source with { Layout = bytes }),
+            AssertThrows<InvalidDataException>(() => FileSelectSourcePresentationConstants.Load(artwork
+                    ? source with { Artwork = Document<FileSelectArtworkDocument>(bytes) }
+                    : source with { Layout = Document<FileSelectLayoutDocument>(bytes) }),
                 $"{field} rejects {reason}");
         }
+
+        static T Document<T>(byte[] json) => JsonSerializer.Deserialize(json,
+            global::SuperMetroid.Verification.VerificationJson.Info<T>(SuperMetroid.AssetExtraction.ArtworkJson.Options))
+            ?? throw new InvalidOperationException("Verification requires the edited document.");
+
+        static JsonNode Node<T>(T document) => JsonSerializer.SerializeToNode(document,
+            global::SuperMetroid.Verification.VerificationJson.Info<T>(SuperMetroid.AssetExtraction.ArtworkJson.Options))
+            ?? throw new InvalidOperationException("Verification requires the document's JSON.");
     }
 }

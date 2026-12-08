@@ -90,9 +90,7 @@ internal static class MotherBrainGeneratedVisualCatalogsVerification
             AssertEqual(pointers.Contains((ushort)pointer),
                 RoomEnemyPlaceFrameAccess.TryFrameAt(0xa9, (ushort)pointer) is { } frame && MotherBrainBodyVisualDefinitions.AnimationFrames.Contains(frame),
                 "Mother Brain exact BG2 domain, without her brain's blank frame");
-        byte[] generatedJson = MotherBrainBodyBg2FrameFiles.Extract(rom);
-        using var stream = new MemoryStream(generatedJson, writable: false);
-        var loaded = MotherBrainBodyBg2FrameCatalog.Load(stream);
+        var loaded = MotherBrainBodyBg2FrameFiles.Decode(rom);
         foreach (var frame in expected)
             AssertTrue(loaded.TryGet(frame.Pointer, out var writes) && writes.Length > 0, "Mother Brain generated catalog loads all frames");
         AssertTrue(!loaded.TryGet(0xa320, out _), "her brain's blank frame has no BG2 catalog entry");

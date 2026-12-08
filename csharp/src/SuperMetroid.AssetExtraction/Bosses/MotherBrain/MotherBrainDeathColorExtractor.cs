@@ -14,7 +14,7 @@ public static partial class MotherBrainDeathColorExtractor
     /// <summary>Reads every Mother Brain body, leg, and corpse death-fade row, rejects high-bit colors, and serializes RGB5 data.</summary>
     /// <param name="bus">Supported-cartridge address space containing the death-fade tables.</param>
     /// <returns>UTF-8 JSON bytes for the complete versioned Mother Brain death-color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MotherBrainDeathColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var body = new MotherBrainBodyColoursDocument[MotherBrainDeathColorFile.BodyFadeFrameCount];
@@ -31,12 +31,12 @@ public static partial class MotherBrainDeathColorExtractor
         for (int frame = 0; frame < corpse.Length; frame++)
             corpse[frame] = Read(MotherBrainSourceDefinitions.Death.CorpseFadeColors(frame),
                 MotherBrainDeathColorFormat.CorpseColorCount);
-        return MotherBrainDeathColorFile.Write(new MotherBrainDeathColorDocument
+        return new MotherBrainDeathColorDocument
         {
             Version = MotherBrainDeathColorFormat.Version,
             BodyFade = body,
             CorpseFade = corpse,
-        });
+        };
 
         PaletteRgb5[] Read(int source, int count)
         {
@@ -53,4 +53,7 @@ public static partial class MotherBrainDeathColorExtractor
             return colors;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static MotherBrainDeathColorCatalog Decode(ISnesAddressSpace bus) => MotherBrainDeathColorFile.Compile(Document(bus));
 }

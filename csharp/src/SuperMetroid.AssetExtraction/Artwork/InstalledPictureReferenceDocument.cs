@@ -62,40 +62,4 @@ public sealed partial record InstalledPictureReferenceDocument
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Repeats { get; init; }
-
-    /// <summary>
-    /// The rectangles the picture fills on the sheet image of a frame whose rectangle is <paramref name="frame"/>: the one
-    /// place it lies (<see cref="PlacedIn"/>), or each period of the rectangle where it <see cref="Repeats"/>.
-    /// </summary>
-    internal IEnumerable<FrameRectangle> PlacesIn(FrameRectangle frame)
-    {
-        if (!Repeats)
-        {
-            yield return PlacedIn(frame.Corner);
-            yield break;
-        }
-        for (int y = 0; y < frame.Size.Y; y += Size.Y)
-        {
-            for (int x = 0; x < frame.Size.X; x += Size.X)
-                yield return new FrameRectangle(Position16<ImagePixels>.Of(frame.Corner.X + x, frame.Corner.Y + y), Size);
-        }
-    }
-
-    /// <summary>Whether a repeating picture tiles a frame rectangle of <paramref name="frameSize"/>: it starts at its corner and its size divides it.</summary>
-    internal bool TilesExactly(Extent16<ImagePixels> frameSize) =>
-        Offset == default && Size.X > 0 && Size.Y > 0 && frameSize.X % Size.X == 0 && frameSize.Y % Size.Y == 0;
-
-    /// <summary>The picture's rectangle on its page.</summary>
-    internal FrameRectangle OnPage() => new(Corner, Size);
-
-    /// <summary>
-    /// The rectangle the picture fills on the sheet image of a frame whose rectangle's top-left pixel is
-    /// <paramref name="frameCorner"/>.
-    /// </summary>
-    internal FrameRectangle PlacedIn(Position16<ImagePixels> frameCorner) =>
-        new(Position16<ImagePixels>.Of(frameCorner.X + Offset.X, frameCorner.Y + Offset.Y), Size);
-
-    /// <summary>Whether the picture lies wholly inside a frame rectangle of <paramref name="frameSize"/>.</summary>
-    internal bool LiesInside(Extent16<ImagePixels> frameSize) =>
-        Offset.X >= 0 && Offset.Y >= 0 && new FrameRectangle(Position16<ImagePixels>.Of(Offset.X, Offset.Y), Size).LiesInside(frameSize);
 }

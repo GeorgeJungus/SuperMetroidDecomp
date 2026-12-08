@@ -3,8 +3,6 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 /// <summary>Indexed-PNG and OBJ transfer geometry for editable escape-timer characters.</summary>
 public static partial class EscapeTimerTileAtlasFormat
 {
-    /// <summary>Indexed-PNG resource filename for the shared Ceres and Zebes escape-timer digit, separator, and TIME-label characters.</summary>
-    public const string FileName = "escape-timer-tiles.png";
     /// <summary>Four planar bits per OBJ pixel; each eight-by-eight character occupies 32 encoded bytes.</summary>
     public const int BitsPerPixel = 4;
     /// <summary>Sixteen possible pixel indices in the four-bit artwork; runtime OBJ palettes supply display colors rather than the PNG palette.</summary>

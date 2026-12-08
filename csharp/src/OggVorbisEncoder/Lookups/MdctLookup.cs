@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Buffers;
 
 namespace OggVorbisEncoder.Lookups;
 
@@ -14,6 +13,9 @@ public class MdctLookup
 
     private readonly float _scale;
     private readonly float[] _trig;
+
+    // The array each transform works in: a lookup transforms one block at a time.
+    private float[] _work;
 
     public MdctLookup(int n)
     {
@@ -61,7 +63,7 @@ public class MdctLookup
         var n2 = n >> 1;
         var n4 = n >> 2;
         var n8 = n >> 3;
-        var workArr = ArrayPool<float>.Shared.Rent(n);
+        var workArr = _work ??= new float[n];
         var work = new Span<float>(workArr, 0, n);
         var w2 = work.Slice(n2);
 
@@ -128,8 +130,6 @@ public class MdctLookup
             offset += 2;
             t += 2;
         }
-
-        ArrayPool<float>.Shared.Return(workArr);
     }
 
     private void Butterflies(in Span<float> data, int points)

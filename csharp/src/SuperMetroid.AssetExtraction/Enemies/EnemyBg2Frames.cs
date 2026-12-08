@@ -13,14 +13,11 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyBg2Frames
 {
-
-    /// <summary>Validates a complete named frame document and compiles its horizontal tile runs to BG2 destinations.</summary>
-    internal static EnemyBg2FrameCatalog Load(Stream json,
+    /// <summary>Checks <paramref name="document"/> holds every named frame and compiles its writes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyBg2FrameCatalog Compile(EnemyBg2FrameDocument document,
         ImmutableArray<EnemyFrameName> definitions, int version, string family)
     {
-        Ensure.NotNull(json);
-        EnemyBg2FrameDocument document;
-        document = JsonAssetDocument.Read<EnemyBg2FrameDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, $"{family} BG2 frame");
         if (document.Version != version || document.Frames is null ||
             document.Frames.Count != definitions.Length)
             throw new InvalidDataException(

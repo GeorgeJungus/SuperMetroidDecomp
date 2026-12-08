@@ -18,7 +18,7 @@ internal static partial class EnemySpritemapFiles
 
     /// <summary>Exports each named enemy spritemap and validates the resulting JSON
     /// against the runtime catalog before returning the asset bytes.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus)
+    internal static EnemySpritemapDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
@@ -30,14 +30,17 @@ internal static partial class EnemySpritemapFiles
                 throw new InvalidDataException(
                     $"Duplicate extracted enemy composition {definition.Name}.");
         }
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new EnemySpritemapDocument
+        return new EnemySpritemapDocument
         {
             Version = EnemySpritemapSchema.Revision,
             Frames = frames,
             DisplayFrames = EnemyFrameBindingRules.Identity(EnemySpritemapDefinitions.Frames),
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(CamelCaseIndentedJson));
-        return json;
+        };
     }
+
+    /// <summary>The compositions, decoded in memory, bound to the bank each frame's displays are in.</summary>
+    internal static EnemySpritemapCatalog Decode(ISnesAddressSpace bus) =>
+        EnemyFrameCartridgeLookup.RequireSameBankDisplayBindings(EnemySpritemapDocuments.Compile(Document(bus)));
 
     /// <summary>Decodes one ordinary OAM frame, including components of extended frames, into the import data's sprite parts.</summary>
     internal static SpriteVisualPart[] ExtractParts(

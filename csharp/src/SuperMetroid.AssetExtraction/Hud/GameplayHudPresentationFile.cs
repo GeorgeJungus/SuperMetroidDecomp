@@ -20,42 +20,17 @@ public static partial class GameplayHudPresentationFile
     private const int PictureColumns = 32;
 
     /// <summary>Loads and validates a gameplay-HUD presentation document.</summary>
-    /// <param name="json">The UTF-8 JSON document stream.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The decoded gameplay-HUD artwork.</returns>
     /// <exception cref="InvalidDataException">The document is malformed, incomplete, or places elements outside the HUD or over each other.</exception>
-    public static GameplayHudArtwork Read(Stream json)
+    internal static GameplayHudArtwork Compile(GameplayHudPresentationDocument document)
     {
-        Ensure.NotNull(json);
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-        GameplayHudPresentationDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameplayHudPresentationDocument>(source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid gameplay HUD presentation JSON.", error);
-        }
+        Ensure.NotNull(document);
         if (document.Version != GameplayHudStockDefinitions.Version || document.Template is null ||
             document.Blank is null || document.EnergyTanks is null || document.Digits is null ||
             document.AutoReserve is null)
             throw new InvalidDataException("Gameplay HUD presentation requires version 2 and every named visual owner.");
         return new GameplayHudArtwork(Decode(document));
-    }
-
-    /// <summary>Writes a gameplay-HUD presentation document as UTF-8 JSON.</summary>
-    /// <param name="output">The destination stream.</param>
-    /// <param name="document">The editable presentation document to serialize.</param>
-    public static void Write(Stream output, GameplayHudPresentationDocument document)
-    {
-        Ensure.NotNull(output);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 
     /// <summary>Decodes every cell and anchor and rejects any element outside the HUD or over another.</summary>

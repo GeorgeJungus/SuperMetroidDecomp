@@ -125,19 +125,11 @@ internal static void VerifyFileSelectFreshSaveTilemap()
     progress.SetAreaMap(AreaId.Crateria, acquired: true);
 
     var addressSpace = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
-    // The synthetic cartridge's file-select presentation is written over scratch copies of the installed map presentation,
-    // its layout, and of the extraction's import data, its artwork (#1638).
-    using var mapScratch = new TestScratchDirectory("file-select-label-fixture");
-    string mapDirectory = mapScratch.Root;
-    PrivateInstallationCopy.CopyInstallation(RepositoryInstallation.Installation.MapDirectory, mapDirectory);
-    using var importScratch = new TestScratchDirectory("file-select-label-fixture-import-data");
-    PrivateInstallationCopy.CopyInstallation(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
-        SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName), importScratch.Root);
-    SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectExtraction fixtureFileSelect =
-        SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(addressSpace);
-    File.WriteAllBytes(Path.Combine(mapDirectory, FileSelectPresentationFormat.FileName), fixtureFileSelect.Layout);
-    File.WriteAllBytes(Path.Combine(importScratch.Root, FileSelectPresentationFormat.ArtworkFileName), fixtureFileSelect.Artwork);
-    var fixturePresentation = MapPresentationFiles.LoadForImport(mapDirectory, importScratch.Root);
+    // The synthetic cartridge's file-select presentation, layout and artwork, over the retail cartridge's other documents
+    // and characters (#1638).
+    var retail = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded;
+    var fixturePresentation = MapPresentationDecoder.Decode(retail.MapDocuments with
+        { FileSelect = SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(addressSpace) }, retail.Cartridge);
     var saveRam = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
     var menu = new FileSelectMenuState(saveRam, AudioQueues.Standalone(), screenContent: fixturePresentation.Game, spriteSheets: MenuSheetFixtures.For(fixturePresentation));
     ReadOnlySpan<ushort> tilemap = menu.BackgroundTilemap(fixturePresentation);
@@ -534,7 +526,6 @@ internal static void WriteRomWord(byte[] rom, int snesAddress, ushort value)
     rom[offset] = unchecked((byte)value);
     rom[offset + 1] = LittleEndianBytes.HighByte(value);
 }
-
 
     /// <summary>Runs the constructed demo-input object and control-opcode fixture.</summary>
     [VerificationCommand("--demo-input-fixture")]

@@ -1,6 +1,4 @@
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
-using SuperMetroid.Core.Spatial;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Samus;
@@ -11,15 +9,7 @@ public static partial class ProjectileTrailAtlasExtractor
     /// <summary>Imports eight ice/wave trail characters followed by four missile-family characters, excluding the unrelated native tile gap.</summary>
     /// <param name="bus">Cartridge-import-capable address space supplying the two four-bit planar trail-character spans.</param>
     /// <returns>New 96x8 indexed PNG bytes preserving the twelve characters' pixel indices 0..15; diagnostic PNG colors do not select runtime palettes.</returns>
-    /// <remarks>No filesystem output is written.</remarks>
-    public static byte[] Extract(ISnesAddressSpace bus)
-    {
-        byte[] first = RomDataReader.ReadFixedBank(bus, SamusSourceDefinitions.ProjectileTrailIceWaveTiles.Value, ProjectileTrailAtlasDefinitions.IceWaveByteCount);
-        byte[] second = RomDataReader.ReadFixedBank(bus, SamusSourceDefinitions.ProjectileTrailMissileTiles.Value, ProjectileTrailAtlasDefinitions.MissileByteCount);
-        byte[] planar = first.Concat(second).ToArray();
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, ProjectileTrailAtlasDefinitions.Width / 8, out Extent16<ImagePixels> size);
-        using var png = new MemoryStream();
-        IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-        return png.ToArray();
-    }
+    internal static ProjectileTrailAtlas Decode(ISnesAddressSpace bus) => ProjectileTrailAtlas.Of([
+        .. RomDataReader.ReadFixedBank(bus, SamusSourceDefinitions.ProjectileTrailIceWaveTiles.Value, ProjectileTrailAtlasDefinitions.IceWaveByteCount),
+        .. RomDataReader.ReadFixedBank(bus, SamusSourceDefinitions.ProjectileTrailMissileTiles.Value, ProjectileTrailAtlasDefinitions.MissileByteCount)]);
 }

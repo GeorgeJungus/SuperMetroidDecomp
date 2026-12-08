@@ -127,8 +127,7 @@ public static partial class FileSelectPresentationExtractor
             sprites.Add(FileSelectParts.HelmetSpriteName(frame),
                 MenuSpriteExtractor.Read(bus, FileSelectHelmetSpritemaps.SpritemapId(frame)));
 
-        using var artwork = new MemoryStream();
-        FileSelectSourcePresentation.WriteArtwork(artwork, new()
+        var artwork = new FileSelectArtworkDocument
         {
             Version = FileSelectPresentationFormat.ArtworkVersion,
             Pages = pages,
@@ -137,9 +136,8 @@ public static partial class FileSelectPresentationExtractor
             SlotLetters = letters,
             Sprites = sprites,
             ObjectPalette = MenuRenderDefinitions.ObjectPalette,
-        });
-        using var output = new MemoryStream();
-        FileSelectSourcePresentation.Write(output, new()
+        };
+        var layout = new FileSelectLayoutDocument
         {
             Version = FileSelectPresentationFormat.Version,
             // The native layout places the slots' fields one under another, in the slots' order.
@@ -179,8 +177,8 @@ public static partial class FileSelectPresentationExtractor
             },
             CursorFrameDuration = MenuAnimationTimings.MissileFrameDuration(bus),
             HelmetFrameDuration = MenuAnimationTimings.HelmetFrameDuration(bus),
-        });
-        return new FileSelectExtraction(output.ToArray(), artwork.ToArray());
+        };
+        return new FileSelectExtraction(layout, artwork);
 
         // Overlay the title, three slot labels/time fields, Exit, and copy/clear commands only for occupied menus.
         void AddMainStatic(ushort[] page, bool includeDataCommands)

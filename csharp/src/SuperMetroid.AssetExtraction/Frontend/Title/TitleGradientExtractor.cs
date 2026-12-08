@@ -6,12 +6,12 @@ using SuperMetroid.Core.Rendering;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Title;
 
-/// <summary>Turns the title HDMA streams into the editable gradient stops (#1468).</summary>
+/// <summary>Decodes the title screen's gradient.</summary>
 internal static partial class TitleGradientExtractor
 {
     /// <summary>Decodes the title HDMA gradient for every zoom range and
     /// writes each gradient's stops as presentation data.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static TitleGradientDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var variants = new TitleGradientVariant[TitleGradientFormat.VariantCount];
@@ -25,12 +25,10 @@ internal static partial class TitleGradientExtractor
             };
         }
 
-        using var json = new MemoryStream();
-        TitleGradientFile.Write(json, new TitleGradientDocument
+        return new TitleGradientDocument
         {
             Version = TitleGradientFile.Version,
             Variants = variants,
-        });
-        return json.ToArray();
+        };
     }
 }

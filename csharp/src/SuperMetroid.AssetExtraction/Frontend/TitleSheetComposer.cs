@@ -102,9 +102,4 @@ internal static partial class TitleSheetComposer
             Shades = shades,
         };
     }
-
-    /// <summary>The frames the title sheet holds: each card's letters, and the logo and copyright whole (#1513, #1979).</summary>
-    internal static IEnumerable<string> FrameNames() =>
-        TitleGraphicsFormat.Sprites.Select(TitleSpriteDefinitions.FrameName)
-            .Concat(TitleGraphicsFormat.Typings.Select(TitleSpriteDefinitions.LetterFrameName));
 }

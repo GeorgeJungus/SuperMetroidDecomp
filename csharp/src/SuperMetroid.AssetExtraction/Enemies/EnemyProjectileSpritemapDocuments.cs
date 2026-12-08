@@ -36,15 +36,10 @@ public static partial class EnemyProjectileSpritemapDocuments
         TypeInfoResolver = InstalledDocumentElements.Resolver,
     };
 
-    /// <summary>Loads named projectile compositions and timed-program visual frames, validating names/counts and part bounds without importing timing, motion, collision, or callbacks.</summary>
-    /// <param name="json">Caller-owned <c>enemy-projectile-compositions.json</c> stream, read from its current position and left open; unknown and duplicate properties are rejected.</param>
-    /// <returns>The compositions' sprite parts, preserving supplied part order.</returns>
-    /// <exception cref="InvalidDataException">The document has another version, the wrong frames, or invalid parts.</exception>
-    public static EnemyProjectileSpritemapCatalog Load(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyProjectileSpritemapCatalog Compile(EnemyProjectileSpritemapDocument document)
     {
-        Ensure.NotNull(json);
-        EnemyProjectileSpritemapDocument document =
-            JsonAssetDocument.Read<EnemyProjectileSpritemapDocument>(json, Options, "enemy-projectile compositions");
         if (document.Version != Version || document.Frames is null ||
             document.Frames.Count != EnemyProjectileSpritemapDefinitions.DocumentFrameNames.Count)
             throw new InvalidDataException(
@@ -81,10 +76,6 @@ public static partial class EnemyProjectileSpritemapDocuments
         }
         return new EnemyProjectileSpritemapCatalog(compiled, compiledPrograms, arrival);
     }
-
-    /// <summary>Writes the document as camel-case JSON.</summary>
-    internal static byte[] Write(EnemyProjectileSpritemapDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument>(Options));
 
     /// <summary>
     /// Validates the import data's ordered sprite parts against the sheet's bounds and decodes them into the parts the import

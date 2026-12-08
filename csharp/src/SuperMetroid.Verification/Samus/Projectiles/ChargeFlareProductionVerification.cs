@@ -27,7 +27,7 @@ internal static class ChargeFlareProductionVerification
         SamusBodySources body, MapPresentationInstalledRoomAssets roomAssets,
         InstalledScreenContent maps)
     {
-        var placement = ChargeFlarePlacementFile.Load(new MemoryStream(ChargeFlarePlacementExtractor.Extract(bus)));
+        var placement = ChargeFlarePlacementFile.Compile(ChargeFlarePlacementExtractor.Document(bus));
         int ticks = 0;
         foreach (SamusPoseId pose in new[]
         {

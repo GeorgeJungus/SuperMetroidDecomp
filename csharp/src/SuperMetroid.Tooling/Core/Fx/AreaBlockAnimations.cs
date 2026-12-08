@@ -1,5 +1,6 @@
 using SuperMetroid.Core.Progression;
 using static SuperMetroid.Core.Fx.AreaBlockAnimationDefinitions;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Core.Fx;
 

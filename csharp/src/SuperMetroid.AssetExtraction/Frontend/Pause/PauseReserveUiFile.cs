@@ -11,16 +11,14 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 public static partial class PauseReserveUiFile
 {
     /// <summary>Compiles editable reserve labels, digit words, arrow placements, and RGB5 pulse colors into a selected presentation.</summary>
-    /// <param name="json">Caller-owned readable JSON stream, consumed from its current position without being disposed.</param>
+    /// <param name="document">The document.</param>
     /// <returns>A presentation retaining compiled visual data; reserve capacity, mode selection, transfer, and animation cadence remain in the pause owner.</returns>
     /// <remarks>Requires four exact label keys, seven-word Mode/ReserveTank labels, four-word Manual/Auto labels, ten digit glyphs, ten distinct arrow locations, and 32 color frames. Anchors must be within the 32-by-32 equipment page; application separately checks the actual target ranges.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
     /// <exception cref="InvalidDataException">The JSON, schema, resource counts, labels, atlas references, coordinates, palettes, or RGB5 colors are invalid.</exception>
-    public static PauseReserveUiPresentation Read(Stream json)
+    internal static PauseReserveUiPresentation Compile(PauseReserveUiDocument document)
     {
-        PauseReserveUiDocument document;
-        try { document = JsonAssetDocument.Read<PauseReserveUiDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid pause reserve UI JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != PauseReserveUiDefinitions.Version || document.Labels is null || document.Labels.Count != PauseReserveUiDefinitions.Labels.Count ||
             document.Digits is null || document.Digits.Cells is null || document.Digits.Cells.Length != PauseReserveUiDefinitions.DigitCount ||
             document.Arrow is null || document.Arrow.Cells is null || document.Arrow.Cells.Length != PauseReserveUiDefinitions.ArrowCellCount ||
@@ -69,14 +67,5 @@ public static partial class PauseReserveUiFile
                 throw new InvalidDataException($"Pause reserve UI {name} requires RGB components from zero through 31.");
             return color.ToRgbColor();
         }
-    }
-
-    /// <summary>Serializes the complete reserve UI document as UTF-8 bytes to the destination.</summary>
-    /// <param name="output">Caller-owned writable destination stream, written at its current position without being disposed.</param>
-    /// <param name="document">Selected editable visuals satisfying the same schema and field limits as <see cref="Read"/>.</param>
-    public static void Write(Stream output, PauseReserveUiDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.PauseReserveUiDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 }

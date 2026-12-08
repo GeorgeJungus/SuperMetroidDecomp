@@ -45,7 +45,7 @@ public static partial class RoomVisualLayoutFiles
         MirroringCodes.ToDictionary(code => code.Value, code => code.Key);
 
     /// <summary>Strict camel-case JSON encoding for the layout documents.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
@@ -77,67 +77,36 @@ public static partial class RoomVisualLayoutFiles
     /// <returns><c>level-</c> followed by the level's name and <c>.json</c>.</returns>
     internal static string LevelFileName(RoomLevelId level) => $"level-{level.Name}.json";
 
-    /// <summary>Decompresses every distinct retail room level and exports what its foreground and background blocks show, without terrain or behaviours.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for the compressed level streams identified by <see cref="RetailLevels"/>.</param>
-    /// <param name="directory">Family directory, created if absent; receives new per-level JSON files and no manifest (#1693).</param>
-    /// <remarks>Widths and heights use 16-pixel blocks. The foreground grid determines height. Create-new writes refuse existing files and do not roll back earlier outputs.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException">The directory is blank or the address space lacks cartridge import access.</exception>
+    /// <summary>Every retail level's initial room visual layout, decoded from the cartridge as the installation holds it.</summary>
     /// <exception cref="InvalidDataException">A compressed level, its foreground or behaviour layer, row stride, or background is invalid.</exception>
-    /// <exception cref="IOException">An output exists or filesystem access fails.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory)
+    internal static RoomLevelArtworks Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        Directory.CreateDirectory(directory);
-        foreach ((RoomLevelId level, int widthInBlocks) in RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
-        {
-            byte[] json = JsonSerializer.SerializeToUtf8Bytes(Decode(bus, level, widthInBlocks), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomVisualLayoutFiles.RoomVisualLayoutDocument>(JsonOptions));
-            using var file = new FileStream(Path.Combine(directory, LevelFileName(level)), FileMode.CreateNew, FileAccess.Write);
-            file.Write(json);
-        }
+        var layouts = new Dictionary<RoomLevelId, RoomLevelArtwork>();
+        foreach ((RoomLevelId level, int width) in RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
+            layouts.Add(level, Compile(level, width, Decode(bus, level, width), LevelFileName(level)));
+        return new RoomLevelArtworks(layouts, RoomVisualLayoutSourceDefinitions.All);
     }
 
-    /// <summary>Loads every retail level's installed initial room visual layout as the player left it.</summary>
-    /// <param name="directory">Family directory containing every retail level's JSON file.</param>
-    /// <returns>A ROM-independent catalog of the installed initial foreground and background appearances, leaving terrain, behaviours and later room-object writes alone.</returns>
-    /// <remarks>Strict JSON must retain the level, its rooms' block width, a positive height, array extents, valid block numbers and mirroring codes; the documents are not compared with cartridge bytes.</remarks>
-    /// <exception cref="ArgumentException"><paramref name="directory"/> is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidDataException">A level file is missing, or its strict JSON, level identity, dimensions, block numbers or mirroring codes are invalid.</exception>
-    /// <exception cref="IOException">A level file cannot be read.</exception>
-    public static RoomLevelArtworks Load(string directory)
+    /// <summary>Validates one level's layout <paramref name="document"/>, named <paramref name="source"/> in a rejection.</summary>
+    /// <exception cref="InvalidDataException">The document's level identity, dimensions, block numbers or mirroring codes are invalid.</exception>
+    internal static RoomLevelArtwork Compile(RoomLevelId level, int width, RoomVisualLayoutDocument document, string source)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        var layouts = new Dictionary<RoomLevelId, RoomLevelArtwork>();
-        // The levels are the retail rooms' (#1693): no manifest lists them.
-        foreach ((RoomLevelId level, int width) in RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
+        if (document.FormatVersion != FormatVersion ||
+            document.Level != level.Name ||
+            document.Size.X != width || document.Size.Y <= 0 ||
+            document.Foreground is null ||
+            document.Background is null)
+            throw new InvalidDataException($"Room layout {source} has incompatible dimensions or identity.");
+        try
         {
-            string path = Path.Combine(directory, LevelFileName(level));
-            if (!File.Exists(path))
-                throw new InvalidDataException($"Room layout {path} is missing.");
-            using PooledFileBytes json = PooledFileBytes.Read(path);
-            using MemoryStream jsonStream = json.OpenRead();
-            RoomVisualLayoutDocument document = JsonAssetDocument.Read<RoomVisualLayoutDocument>(
-                jsonStream, JsonOptions, $"room layout {path}");
-            if (document.FormatVersion != FormatVersion ||
-                document.Level != level.Name ||
-                document.Size.X != width || document.Size.Y <= 0 ||
-                document.Foreground is null ||
-                document.Background is null)
-                throw new InvalidDataException($"Room layout {path} has incompatible dimensions or identity.");
-            RoomLevelArtwork layout;
-            try
-            {
-                layout = new RoomLevelArtwork(level, document.Size,
-                    ReadPlane(document.Foreground), ReadPlane(document.Background));
-            }
-            catch (Exception error) when (error is InvalidDataException or ArgumentException)
-            {
-                throw new InvalidDataException($"Invalid room layout {path}: {error.Message}", error);
-            }
-            layouts.Add(level, layout);
+            return new RoomLevelArtwork(level, document.Size,
+                ReadPlane(document.Foreground), ReadPlane(document.Background));
         }
-        return new RoomLevelArtworks(layouts, RoomVisualLayoutSourceDefinitions.All);
+        catch (Exception error) when (error is InvalidDataException or ArgumentException)
+        {
+            throw new InvalidDataException($"Invalid room layout {source}: {error.Message}", error);
+        }
     }
 
     /// <summary>A plane of appearances as a document writes it.</summary>
@@ -182,7 +151,7 @@ public static partial class RoomVisualLayoutFiles
     }
 
     /// <summary>Decompresses and decodes one room level and keeps what its blocks show.</summary>
-    private static RoomVisualLayoutDocument Decode(ISnesAddressSpace bus,
+    internal static RoomVisualLayoutDocument Decode(ISnesAddressSpace bus,
         RoomLevelId level, int widthInBlocks)
     {
         byte[] stream = RomDataReader.Decompress(bus, RoomLevelSourceDefinitions.Addresses[level]);

@@ -8,8 +8,6 @@ public static partial class CreditsPresentationDefinitions
 {
     /// <summary>Required schema revision of the editable ordered staff-credit line document.</summary>
     public const int Version = 1;
-    /// <summary>JSON presentation filename containing selected wording, starting columns, and palettes for the fixed credit roles.</summary>
-    public const string FileName = "ending-credits.json";
     /// <summary>Number of BG tile cells in each compiled credit row; text placement must fit within columns zero through 31.</summary>
     public const int TilemapWidth = 32;
     /// <summary>The pixels of the roll one row of the cartridge's credits row stream covers.</summary>

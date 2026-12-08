@@ -31,20 +31,12 @@ internal static class RoomCharacterInstallationVerification
     /// <summary>Stock import contract for room art in the shared installation, with a private copy of its background directory whose manifest is altered.</summary>
     internal static void VerifyRoomArtworkInstallation(GameInstallation installed, CartridgeImportAddressSpace bus, SelectedRoom landing)
     {
-        // The room characters' and the enemies' manifests pin the import data's pages and name the enemies by the
-        // cartridge's headers: only the import reads them (#1693), so the installation holds neither, and the game opens no
-        // manifest to read the enemy documents it binds.
-        AssertTrue(!Directory.Exists(Path.Combine(installed.ContentDirectory, GameInstallationLayout.RoomCharacterDirectoryName)),
-            "the installation holds no room character directory");
+        // The game opens no enemy manifest to read the enemy documents it binds (#1693).
         AssertTrue(!File.Exists(Path.Combine(installed.EnemyTileDirectory, EnemyTileArtworkFormat.ManifestFileName)),
             "the installation holds no enemy manifest");
         // The enemies' palettes only pre-colour their sheets: they are import data (#1637), which the installation never holds.
         AssertEqual(0, Directory.GetFiles(installed.EnemyTileDirectory, "*-colors.json").Length,
             "the installation holds no enemy, boss or area colour document");
-        AssertEqual(EnemyTileArtworkFormat.RetailEntryCount,
-            Directory.GetFiles(CartridgeImportContent.ImportData(GameInstallationLayout.EnemyTileDirectoryName), "enemy-sheet-*-colors.json").Length +
-                Directory.GetFiles(CartridgeImportContent.ImportData(GameInstallationLayout.EnemyTileDirectoryName), "enemy-unplaced-*-colors.json").Length,
-            "the import extracts every retail enemy palette, and every palette a set loads for no enemy, into its import data");
         _ = installed.LoadEnemyTiles();
         // Room characters are the import's input (#1466) and import data no installation holds (#1636): they are read
         // from the cartridge-derived extraction, and rooms show pre-composed pictures, which a player edits in the
@@ -78,18 +70,10 @@ internal static class RoomCharacterInstallationVerification
         AssertTrue(nativeGhostVram.ImageEquals(installedGhostVram),
             "installed statue-ghost library upload matches the native one apart from the characters only the ghost would draw");
 
-        // The room palettes are import data (#1637): the installation holds none, and the import reads them where it extracted them.
-        AssertTrue(!Directory.Exists(Path.Combine(installed.ContentDirectory, GameInstallationLayout.RoomPaletteDirectoryName)),
-            "the installation holds no room palette");
-        _ = RoomStaticPaletteArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomPaletteDirectoryName));
-
         // The stock block compositions are extraction input (#1431): the block sheets are composed from them and each
         // tileset records the appearance inputs its blocks depend on beside its sheets (#1466). Rooms load no composition,
-        // so the compositions are import data (#1638): the installation holds none, and the import reads them where it
-        // extracted them.
-        AssertTrue(!Directory.Exists(Path.Combine(installed.ContentDirectory, GameInstallationLayout.RoomMetatileDirectoryName)),
-            "the installation holds no block composition");
-        RoomMetatileCatalog stockBlocks = RoomMetatileArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomMetatileDirectoryName));
+        // so they are decoded for the sheets and never filed (#1638).
+        RoomMetatileCatalog stockBlocks = CartridgeImportContent.Decoded.RoomBlocks;
         InstalledRoomArtwork installedSheets = installed.LoadRoomBlockSheets();
         AssertTrue(File.Exists(Path.Combine(installed.RoomBlockSheetDirectory, RoomBlockAppearanceFiles.FileNameOf(native.Tileset))),
             "the Landing Site tileset's block appearance record is installed beside its block sheets");
@@ -97,52 +81,11 @@ internal static class RoomCharacterInstallationVerification
             installedSheets.Get(native.Tileset).Inputs.Count,
             "the installed appearance record covers every block a Landing Site room loads");
 
-        // The background tilemaps and sky pages only the import reads, to picture the backgrounds and the sky, are import
-        // data (#1638): the installation holds none, and the import reads them where it extracted them.
-        AssertTrue(!Directory.Exists(Path.Combine(installed.ContentDirectory, GameInstallationLayout.RoomBackgroundTilemapDirectoryName)),
-            "the installation holds no background tilemap or sky page");
-        string backgroundImportData = CartridgeImportContent.ImportData(GameInstallationLayout.RoomBackgroundTilemapDirectoryName);
+        // The background tilemaps and sky pages only picture the backgrounds and the sky, so they are decoded for the
+        // pictures and never filed (#1638).
         RoomBackgroundTilemaps stockBackgrounds = InstalledFixtures.BackgroundTilemaps;
-        // A manifest entry that names no background tilemap (#1414) is rejected. The extraction is shared and never
-        // changes, so the altered manifest is written over a private copy of the extracted background directory.
-        using var backgroundScratch = new TestScratchDirectory("room-background-manifest-rejection");
-        Directory.CreateDirectory(backgroundScratch.Root);
-        foreach (string file in Directory.GetFiles(backgroundImportData))
-            File.Copy(file, Path.Combine(backgroundScratch.Root, Path.GetFileName(file)));
-        string backgroundManifestPath = Path.Combine(backgroundScratch.Root, RoomBackgroundTilemapArtworkFiles.ManifestFileName);
-        byte[] originalBackgroundManifest = File.ReadAllBytes(backgroundManifestPath);
-        const string substitutedTilemap = "NotABackgroundTilemap";
-        AssertTrue(!Enum.TryParse(substitutedTilemap, out RoomBackgroundTilemap _),
-            "manifest substitution fixture names no background tilemap");
-        JsonNode alteredManifest = JsonNode.Parse(originalBackgroundManifest)
-            ?? throw new InvalidDataException("Extracted background manifest is empty.");
-        JsonObject manifestEntries = alteredManifest.Required("entries").AsObject();
-        string stockName = RoomBackgroundTilemapArtworkFiles.FileName(Enum.GetValues<RoomBackgroundTilemap>()[0]);
-        string substitutedName = "room-background-not-a-background-tilemap.json";
-        JsonNode alteredEntry = manifestEntries.Required(stockName).DeepClone();
-        alteredEntry["tilemap"] = substitutedTilemap;
-        manifestEntries.Remove(stockName);
-        manifestEntries[substitutedName] = alteredEntry;
-        File.WriteAllText(backgroundManifestPath, alteredManifest.ToJsonString());
-        try
-        {
-            _ = RoomBackgroundTilemapArtworkFiles.LoadForImport(backgroundScratch.Root);
-            throw new InvalidOperationException(
-                "Substituted background tilemap was accepted by the import's loader.");
-        }
-        catch (InvalidDataException error)
-        {
-            AssertTrue(error.Message.Contains("invalid tilemap entry",
-                    StringComparison.Ordinal),
-                "substituted background tilemap fails the named identity check");
-        }
         SelectedRoom ceres = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, 0xdf8d);
         ushort ceresBackgroundList = CartridgeRoomStateImporter.LibraryBackgroundPointer(bus, ceres.State.Pointer);
-        int backgroundSource = libraryTransfers
-            .Single(source => source.ListPointer == ceresBackgroundList &&
-                source.Command == LibraryBackgroundCommand.Decompress).SourceAddress;
-        string backgroundName = RoomBackgroundTilemapArtworkFiles.FileName(
-            LibraryBackgroundOperandDecoding.DecompressedSource(backgroundSource).Tilemap);
         var nativeBackgroundVram = new SnesVram();
         var stockBackgroundVram = new SnesVram();
         SuperMetroid.TestSupport.VerificationImporters.LibraryBackgroundProgramImporter.ExecuteReference(bus, nativeBackgroundVram,
@@ -158,9 +101,6 @@ internal static class RoomCharacterInstallationVerification
             LandingSiteRomData.LandingCutsceneDoorPointer);
         int skyPage = landingSky.Source is LibraryBackgroundSource.SkyPage sky ? sky.Page
             : throw new InvalidOperationException($"The landing-cutscene door transfer reads {landingSky.Source}, not a sky page.");
-        string skyName = RoomSkyTilemapFormat.FileName(skyPage);
-        string skyStockPath = Path.Combine(backgroundImportData, skyName);
-        AssertTrue(File.Exists(skyStockPath), "selected scrolling-sky page is extracted into the import data");
         byte[] nativeSky = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.ReadFixedBank(bus,
             LibraryBackgroundOperands.SkyPageAddress(skyPage), landingSky.ByteCount);
         AssertTrue(BackgroundTileWordBytes.Of(stockSky.Page(skyPage, landingSky.ByteCount / sizeof(ushort)).Span).AsSpan().SequenceEqual(nativeSky),

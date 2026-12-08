@@ -1,12 +1,9 @@
-using System.Text.Json.Serialization;
-
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
 /// One operation of the resident SPC sound-effect language (#2548): decoded once from a channel program's bytes and
-/// written into the installed audio manifest by its key in <see cref="AudioSoundOperationKeys"/>.
+/// written into the classic game's installed audio manifest by its key (<c>AudioSoundOperationKeys</c>).
 /// </summary>
-[JsonConverter(typeof(AudioSoundOperationJsonConverter))]
 public enum AudioSoundOperation
 {
     /// <summary>Native $F9: four byte arguments hold ADSR1, ADSR2 and two preserved reserved bytes; the envelope override is applied when the next note is programmed.</summary>

@@ -7,10 +7,13 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 internal static partial class CrocomireBg2FrameFiles
 {
     /// <summary>Reads Crocomire's mixed bank-$A4 frame set as BG2 tilemap data while allowing its separately authored OAM components.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) =>
-        EnemyBg2FrameFiles.Extract(bus,
+    internal static EnemyBg2FrameDocument Document(ISnesAddressSpace bus) =>
+        EnemyBg2FrameFiles.Document(bus,
             CrocomireBg2FrameDefinitions.Frames,
             CrocomireBg2FrameDefinitions.Version,
             EnemyBg2FrameLayout.MaximumComponents, "Crocomire",
             allowMixedOam: true);
+
+    /// <summary>The frames, decoded in memory.</summary>
+    internal static CrocomireBg2FrameCatalog Decode(ISnesAddressSpace bus) => CrocomireBg2FrameCatalog.Compile(Document(bus));
 }

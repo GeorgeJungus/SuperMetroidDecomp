@@ -9,13 +9,10 @@ namespace SuperMetroid.AssetExtraction.Progression;
 public static partial class AreaNumberCodec
 {
     /// <summary>Each area at the position of its number.</summary>
-    private static readonly AreaId[] Numbered =
+    internal static readonly AreaId[] Numbered =
     [
         AreaId.Crateria, AreaId.Brinstar, AreaId.Norfair, AreaId.WreckedShip, AreaId.Maridia, AreaId.Tourian, AreaId.Ceres,
     ];
-
-    /// <summary>The number of areas the cartridge numbers.</summary>
-    public static int Count => Numbered.Length;
 
     /// <summary>The area numbered <paramref name="number"/> in cartridge data.</summary>
     /// <param name="number">The area number read from cartridge or save data.</param>

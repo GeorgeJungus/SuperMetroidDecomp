@@ -17,8 +17,8 @@ internal static class GameOverPresentationVerification
         ISnesAddressSpace bus,
         InstalledScreenContent original)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Extract(bus);
-        _ = GameOverSourcePresentation.Load(new MemoryStream(extracted));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Document(bus);
+        _ = GameOverSourcePresentation.Compile(extracted);
         AssertEqual(60, GameOverBabyAnimationDefinitions.InstructionCount,
             "compiled game-over Baby instruction count");
 

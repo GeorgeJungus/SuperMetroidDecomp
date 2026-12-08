@@ -21,9 +21,9 @@ internal static class InstalledDocumentNullElementsVerification
     {
         // The Power Bomb glow's colours, as the import writes them and as a player who blanks one of them leaves them.
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        byte[] glow = PowerBombGlowColorExtractor.Extract(rom);
-        _ = PowerBombGlowColorFile.Read(new MemoryStream(glow));
-        AssertRejected(() => PowerBombGlowColorFile.Read(new MemoryStream(Edited(glow, document => document["preExplosion"]!.AsArray()[1] = null))),
+        var glow = PowerBombGlowColorExtractor.Document(rom);
+        _ = PowerBombGlowColorFile.Compile(glow);
+        AssertRejected(() => PowerBombGlowColorFile.Read(new MemoryStream(Edited(PowerBombGlowColorFile.Write(glow), document => document["preExplosion"]!.AsArray()[1] = null))),
             "PowerBombGlowColorDocument.preExplosion", "a null element of a list of references");
 
         // Dissolve maps of a two-by-two picture no pixel of which dissolves: each row is one run of two kept pixels.

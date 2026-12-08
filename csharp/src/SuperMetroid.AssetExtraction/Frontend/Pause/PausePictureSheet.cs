@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Map;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
@@ -33,7 +34,7 @@ internal static partial class PausePictureSheet
     internal static IEnumerable<ScreenPictureSubject> Subjects(ImportAreaMapPresentation maps)
     {
         Ensure.NotNull(maps);
-        foreach (ScreenPictureSubject cell in MapPictureSheets.CellSubjects(maps))
+        foreach (ScreenPictureSubject cell in MapPictureSheets.CellSubjects(maps.Game))
             yield return cell;
         foreach (NamedScreenPicture<ImportAreaMapPresentation> picture in FramePictures())
             yield return picture.Picture(maps);
@@ -121,11 +122,11 @@ internal static partial class PausePictureSheet
     {
         MapPictureSheets.RequireCellsPicturedOnce(maps, maps.Palettes.Pause);
         ScreenPictureSubject[] subjects = [.. Subjects(maps)];
-        if (!subjects.Select(subject => subject.Name).SequenceEqual(FrameNames(maps)))
+        if (!subjects.Select(subject => subject.Name).SequenceEqual(FrameNames(maps.Game)))
             throw new InvalidDataException("The pause sheet's pictures are not the frames the game names it by.");
         ComposedSpriteSheet sheet = ScreenPictureSheetComposer.ComposeHoldingBlanks(subjects, Characters(maps), maps.Palettes.Pause);
         PauseReserveArrowColours arrow = maps.Pause.ReserveUi.ArrowColours;
-        var cells = new HashSet<string>(MapPictureSheets.CellSubjects(maps).Select(cell => cell.Name), StringComparer.Ordinal);
+        var cells = new HashSet<string>(MapPictureSheets.CellSubjects(maps.Game).Select(cell => cell.Name), StringComparer.Ordinal);
         var frames = new Dictionary<string, SpriteSheetFrameDocument>(StringComparer.Ordinal);
         foreach ((string name, SpriteSheetFrameDocument frame) in sheet.Manifest.Frames)
             frames.Add(name, cells.Contains(name) ? frame : frame with { Origin = frame.Origin + PageLead });
@@ -136,7 +137,7 @@ internal static partial class PausePictureSheet
     /// The frames the sheet must hold, in <see cref="Subjects"/> order: the map cells' names from the installed maps, and the
     /// frame's and the equipment page's own names, as their artwork is import data the installation never holds (#1638).
     /// </summary>
-    internal static IEnumerable<string> FrameNames(InstalledAreaMapPresentation maps)
+    internal static IEnumerable<string> FrameNames(ScreenContent maps)
     {
         Ensure.NotNull(maps);
         foreach (ScreenPictureSubject cell in MapPictureSheets.CellSubjects(maps))

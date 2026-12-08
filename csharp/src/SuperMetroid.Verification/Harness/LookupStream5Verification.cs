@@ -318,11 +318,7 @@ internal static class LookupStream5Verification
         };
         byte[] planar = Enumerable.Range(0,CeresDoorVisualFormat.CharacterBytes)
             .Select(index => rom.ReadCartridgeByte(CeresSourceDefinitions.Door.Characters+index)).ToArray();
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar,4,RoomCharacterAtlasFormat.TileColumns,out Extent16<ImagePixels> size);
-        using var png = new MemoryStream();
-        IndexedPng.Write(png,size,pixels,SnesGraphics.DiagnosticPalette(16));
-        byte[] pngBytes = png.ToArray();
-        var stock = CeresDoorVisualFiles.Read(new MemoryStream(pngBytes),new MemoryStream(CeresDoorVisualFiles.Write(document)));
+        var stock = CeresDoorVisualFiles.Compile(new RoomCharacterAtlas(planar), document);
         CeresFloorActorPicture[] strips = [CeresFloorActorPicture.ElevatorLight, CeresFloorActorPicture.ElevatorDark];
         for (int frame = 0; frame < strips.Length; frame++)
         {
@@ -419,8 +415,7 @@ internal static class LookupStream5Verification
     /// <summary>Compares Ceres overlay tile words and their installed draw order with retail data.</summary>
     internal static void VerifyLookupStream5CeresOverlayWords(CartridgeImportAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Areas.Ceres.CeresEscapeOverlayTilemapFiles.Extract(rom);
-        var document = RequiredJson.Deserialize<CeresEscapeOverlayTilemapDocument>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var document = SuperMetroid.AssetExtraction.Areas.Ceres.CeresEscapeOverlayTilemapFiles.Document(rom);
         CeresEscapeOverlays stock = Check(document);
         int words = 0;
         foreach (var page in CeresEscapeOverlayPages.All)
@@ -440,7 +435,7 @@ internal static class LookupStream5Verification
 
         CeresEscapeOverlays Check(CeresEscapeOverlayTilemapDocument source)
         {
-            var result = CeresEscapeOverlays.Load(new MemoryStream(CeresEscapeOverlays.Write(source)));
+            var result = CeresEscapeOverlays.Compile(source);
             var system = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new SuperMetroid.Verification.Enemies.StandaloneRoomEnemyServices(() => throw new InvalidOperationException("The warning fixture generates no random numbers.")));
             system.CeresEscape.ShowTitle();
             int first = ReadVerificationWord(rom, 0xa6c162) - GameplayVramLayout.Bg1TilemapWord;
@@ -497,7 +492,7 @@ internal static class LookupStream5Verification
         CrocomireColorCatalog Check()
         {
             var document = new CrocomireColorDocument { Version = 1, FightBody = bands[0], InitialWall = bands[1], InitialProjectile = bands[2], SkeletonArm = bands[3], WallSpikes = bands[4] };
-            var result = CrocomireColorFile.Read(new MemoryStream(CrocomireColorFile.Write(document)));
+            var result = CrocomireColorFile.Compile(document);
             Func<int, RgbColor>[] resolve = [result.ResolveFightBody, result.ResolveInitialWall, result.ResolveInitialProjectile, result.ResolveSkeletonArm, result.ResolveWallSpikes];
             // The encounter's first load shows the wall's colours on the spawned objects' sheets (#1512): the import's wall
             // shade holds the initial wall's first sixteen colours in the wall's row.
@@ -577,10 +572,10 @@ internal static class LookupStream5Verification
     /// <summary>Checks authored area-map landmark tiles and their native reveal cases.</summary>
     internal static void VerifyLookupStream5MapLandmarkCases(CartridgeImportAddressSpace rom)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.Map.MapLandmarkExtractor.Extract(rom);
-        MapLandmarkPositions layout = MapLandmarkFile.Read(new MemoryStream(extracted));
-        var artwork = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Extract(rom);
-        MapSpriteCompositions sprites = MapSpriteArtwork.Read(new MemoryStream(artwork[MapSpriteFormat.JsonFile]), new MemoryStream(artwork[MapSpriteFormat.PngFile]));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.Map.MapLandmarkExtractor.Document(rom);
+        MapLandmarkPositions layout = MapLandmarkFile.Compile(extracted);
+        MapSpriteCompositions sprites = MapSpriteArtwork.Compile(SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Document(rom),
+            SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Characters(rom));
         int Read(int pointer) => ReadVerificationWord(rom, MapSourceDefinitions.Menu.ObjectBank | pointer);
         int Root(int table, AreaId area) => ReadVerificationWord(rom, table + SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area) * 2);
         string[] expectedIds = ["Crateria.Elevator.ToBrinstarWest", "Crateria.Elevator.ToBrinstarCentral", "Crateria.Elevator.ToBrinstarEast",
@@ -755,9 +750,7 @@ internal static class LookupStream5Verification
     /// <summary>Compares Phantoon fade color rows and transition timing with cartridge palettes.</summary>
     internal static void VerifyLookupStream5PhantoonFade(CartridgeImportAddressSpace rom)
     {
-        byte[] bytes = SuperMetroid.AssetExtraction.Bosses.PhantoonColorExtractor.Extract(rom);
-        PhantoonColorDocument document = RequiredJson.Deserialize<PhantoonColorDocument>(bytes,
-            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+        PhantoonColorDocument document = SuperMetroid.AssetExtraction.Bosses.PhantoonColorExtractor.Document(rom);
         PhantoonColorCatalog stock = Check(document);
         for (int color = 0; color < PhantoonColorFormat.FadeOutCount; color++)
         {
@@ -782,7 +775,7 @@ internal static class LookupStream5Verification
 
         static PhantoonColorCatalog Check(PhantoonColorDocument source)
         {
-            PhantoonColorCatalog result = PhantoonColorFile.Read(new MemoryStream(PhantoonColorFile.Write(source), writable: false));
+            PhantoonColorCatalog result = PhantoonColorFile.Compile(source);
             ushort[] Pack(PaletteRgb5[] colors) => colors.Select(c => (ushort)(c.Red | c.Green << 5 | c.Blue << 10)).ToArray();
             ushort[] fade = Pack(source.FadeOut);
             for (int color = 0; color < fade.Length; color++) AssertEqual(fade[color], result.ResolveFadeOut(color), "Fade input");
@@ -891,10 +884,7 @@ internal static class LookupStream5Verification
         Console.WriteLine("Zebes stars:29 native parts, actual ordered OAM and full content identity pass.");
         static CeresDestructionSpritePresentation Load(CeresDestructionSpriteDocument value)
         {
-            using var json = new MemoryStream();
-            CeresDestructionSpritePresentation.Write(json, value);
-            json.Position = 0;
-            var result = CeresDestructionSpritePresentation.Load(json);
+            var result = CeresDestructionSpritePresentation.Compile(value);
             var expected = value.Frames.ToDictionary(pair => CeresDestructionSpriteFrameDefinitions.Frames
                 .Single(definition => definition.Name == pair.Key).Pose,
                 pair => IntroCinematicSpriteCompiler.Compile(pair.Value, pair.Key));
@@ -920,9 +910,7 @@ internal static class LookupStream5Verification
     /// <summary>Checks Tourian statue palette ramps and their CGRAM destinations against native colors.</summary>
     internal static void VerifyLookupStream5StatueRamps(CartridgeImportAddressSpace rom)
     {
-        byte[] nativeJson = SuperMetroid.AssetExtraction.TourianStatueColorExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<TourianStatueColorDocument>(nativeJson,
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var document = SuperMetroid.AssetExtraction.TourianStatueColorExtractor.Document(rom);
         var stock = Check(document);
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveEye(SuperMetroid.Core.Areas.Tourian.TourianStatue.Phantoon, 4), "Eye color cannot cross into next row");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveStatue(16), "Statue upper bound");        AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveBase(-1), "Base ramp lower bound");
@@ -935,7 +923,7 @@ internal static class LookupStream5Verification
 
         static TourianStatuePalettes Check(TourianStatueColorDocument expected)
         {
-            var actual = TourianStatueColorFile.Read(new MemoryStream(TourianStatueColorFile.Write(expected), writable: false));
+            var actual = TourianStatueColorFile.Compile(expected);
             // The installed colours the import pre-colours the statue scene's shades from (#1512).
             for (int color = 0; color < expected.Base.Length; color++)
             {
@@ -997,9 +985,7 @@ internal static class LookupStream5Verification
     /// <summary>Checks Magdollite's palette pulse frames and the eight-frame update cadence.</summary>
     internal static void VerifyLookupStream5MagdollitePulse(CartridgeImportAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Enemies.MagdollitePaletteCycleExtractor.Extract(rom);
-        var native = RequiredJson.Deserialize<MagdollitePaletteCycleDocument>(json,
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var native = SuperMetroid.AssetExtraction.Enemies.MagdollitePaletteCycleExtractor.Document(rom);
         MagdollitePaletteCycle stock = Check(native);
         AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(-1, 0),
             "Magdollite pulse lower frame bound");
@@ -1009,7 +995,7 @@ internal static class LookupStream5Verification
 
         static MagdollitePaletteCycle Check(MagdollitePaletteCycleDocument expected)
         {
-            var actual = MagdollitePaletteCycleFile.Read(new MemoryStream(MagdollitePaletteCycleFile.Write(expected), writable: false));
+            var actual = MagdollitePaletteCycleFile.Compile(expected);
             ushort[][] packed = expected.Frames.Select(row => row.Select(rgb =>
                 (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10)).ToArray()).ToArray();
             for (int frame = 0; frame < expected.Frames.Length; frame++)
@@ -1027,9 +1013,7 @@ internal static class LookupStream5Verification
     /// <summary>Checks Zebetite color pulses against the installed frame sequence and CGRAM positions.</summary>
     internal static void VerifyLookupStream5ZebetitePulse(CartridgeImportAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorExtractor.Extract(rom);
-        var native = RequiredJson.Deserialize<ZebetiteColorDocument>(json,
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var native = SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorExtractor.Document(rom);
         ZebetiteColorCatalog stock = Check(native);
         AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(-1, 0),
             "Zebetite pulse lower frame bound");
@@ -1039,7 +1023,7 @@ internal static class LookupStream5Verification
 
         static ZebetiteColorCatalog Check(ZebetiteColorDocument expected)
         {
-            var actual = ZebetiteColorFile.Read(new MemoryStream(ZebetiteColorFile.Write(expected), writable: false));
+            var actual = ZebetiteColorFile.Compile(expected);
             ushort[][] packed = expected.Frames.Select(row => row.Select(rgb =>
                 (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10)).ToArray()).ToArray();
             for (int frame = 0; frame < packed.Length; frame++)
@@ -1164,8 +1148,7 @@ internal static class LookupStream5Verification
         }).ToArray();
         var original = new MapPaletteCycleDocument { Version = MapPaletteCycleFile.Version, Frames = frames };
         // The extraction states each frame's look as the colour its highlight shows: both of the frame's highlight colours.
-        MapPaletteCycleDocument extracted = System.Text.Json.JsonSerializer.Deserialize<MapPaletteCycleDocument>(SuperMetroid.AssetExtraction.Frontend.Map.MapPaletteCycleExtractor.Extract(rom), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapPaletteCycleDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("The extracted map highlight cycle is null.");
+        MapPaletteCycleDocument extracted = SuperMetroid.AssetExtraction.Frontend.Map.MapPaletteCycleExtractor.Document(rom);
         AssertTrue(extracted.Frames.SequenceEqual(frames), "the extracted highlight cycle holds each frame's hold and highlight colour");
         for (int frame = 0; frame < 14; frame++)
             AssertEqual(Highlight(frame), Colour(frame, 11), "both of a frame's highlight colours are the same colour");
@@ -1188,8 +1171,7 @@ internal static class LookupStream5Verification
 
         static MapPaletteCycle Check(MapPaletteCycleDocument document)
         {
-            byte[] json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapPaletteCycleDocument>(ArtworkJson.Options));
-            var cycle = MapPaletteCycleFile.Read(new MemoryStream(json, writable: false));
+            var cycle = MapPaletteCycleFile.Compile(document);
             AssertEqual(document.Frames.Length, cycle.FrameCount, "Highlight frame count");
             AssertEqual(document.Frames.Length, cycle.Timing.FrameCount, "Highlight timing frame count");
             for (int frame = 0; frame < cycle.FrameCount; frame++)
@@ -1251,19 +1233,14 @@ internal static class LookupStream5Verification
     {
         byte[] planar = Enumerable.Range(0,CorpseSheets.DeadMonsterSheetByteCount)
             .Select(index => rom.ReadCartridgeByte(SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporterConstants.TileDataSource(rom, CorpseSheets.DeadMonsterSheet)+index)).ToArray();
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar,4,RoomCharacterAtlasFormat.TileColumns,out Extent16<ImagePixels> size);
-        using var png = new MemoryStream();
-        IndexedPng.Write(png,size,pixels,SnesGraphics.DiagnosticPalette(16));
-        png.Position=0;
-        RoomCharacterAtlas atlas = RoomCharacterAtlasPng.Read(png,planar.Length);
+        RoomCharacterAtlas atlas = new(planar);
         return EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas> { [EnemyDefinitionId.CorpseSidehopper] = atlas }, Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>
             {
-                [EnemyDefinitionId.CorpseSidehopper] = EnemyPaletteSheetFile.Read(new MemoryStream(
-                    EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument
+                [EnemyDefinitionId.CorpseSidehopper] = EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument
                     {
                         Version=1,
                         Colors=Enumerable.Range(0,16).Select(_ => new PaletteRgb5 { Red=0,Green=0,Blue=0 }).ToArray(),
-                    }))),
+                    }),
             } });
     }
 
@@ -1343,12 +1320,8 @@ internal static class LookupStream5Verification
         };
         byte[] planar = Enumerable.Range(0,CeresDoorVisualFormat.CharacterBytes)
             .Select(index => rom.ReadCartridgeByte(CeresSourceDefinitions.Door.Characters+index)).ToArray();
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar,4,RoomCharacterAtlasFormat.TileColumns,out Extent16<ImagePixels> size);
-        using var png = new MemoryStream();
-        IndexedPng.Write(png,size,pixels,SnesGraphics.DiagnosticPalette(16));
-        byte[] pngBytes = png.ToArray();
-        CeresDoorSourceArtwork Load(CeresDoorVisualDocument value) => CeresDoorVisualFiles.Read(
-            new MemoryStream(pngBytes),new MemoryStream(CeresDoorVisualFiles.Write(value)));
+        CeresDoorSourceArtwork Load(CeresDoorVisualDocument value) => CeresDoorVisualFiles.Compile(
+            new RoomCharacterAtlas(planar), value);
         var stock = Load(document);
         Check(stock,document);
         AssertThrows<ArgumentOutOfRangeException>(() => stock.Visuals.AnimationColor(-1, 0),"Ceres animation lower bound");
@@ -1606,8 +1579,7 @@ internal static class LookupStream5Verification
     internal static void VerifyLookupStream5DoorQuakeDecoding(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyCeresDoorQuakeDefinitions), () => VerifyCeresDoorQuakeDefinitions(rom));
-        byte[] stockJson = SuperMetroid.AssetExtraction.Enemies.EnemySpritemapFiles.Extract(rom);
-        var installed = EnemySpritemapDocuments.Load(new MemoryStream(stockJson, writable: false));
+        var installed = SuperMetroid.AssetExtraction.Enemies.EnemySpritemapFiles.Decode(rom);
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(SpawnedObjectFixtures.InstalledTilesWith(installed)), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         enemies.RidleyEncounter.CeresStatus = CeresEscapeStatus.RidleyEscaped;
         // The door of Ceres Ridley's room is set up as its room's population sets it up (#2554), which attaches it as the
@@ -1660,21 +1632,14 @@ internal static class LookupStream5Verification
         AssertEqual(stock.Colours[0], stock.Backdrop, "Ceres palette's backdrop is its first background colour");
         AssertEqual(CgramPalettes.ByteCount, ScreenColourWords.Words(stock.BackgroundColours.AsSpan(), stock.SpriteColours.AsSpan()).Length,
             "Ceres palette serializes every colour of both owners");
-        IReadOnlyDictionary<string, byte[]> files = SuperMetroid.AssetExtraction.Areas.Ceres.CeresFlightArtworkExtractor.Extract(rom);
-        var catalog = CeresFlightCharacters.Read(Open(CeresFlightArtworkFileFormat.FloorFileName),
-            Open(CeresFlightArtworkFileFormat.ObjectFileName), Open(CeresFlightArtworkFileFormat.MapFileName),
-            Open(CeresFlightSpriteFormat.FileName),
-            CeresFlightSourceArtwork.Read(stock.Backdrop, Open(CeresFlightActorLayoutFormat.FileName)));
+        var catalog = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.Decode(rom).FlightCharacters;
         // The flight the game binds keeps the palette's backdrop; its colours are the import's alone (#1544).
         AssertEqual(stock.Backdrop, catalog.Flight.Backdrop, "the Ceres flight shows the palette's backdrop");
         Console.WriteLine("Ceres flight palette:256 native colors,actual CGRAM,byte serialization and the bound backdrop pass.");
 
-        MemoryStream Open(string name) => new(files[name], writable: false);
         CeresFlightPalette Check()
         {
-            var document = new CeresFlightPaletteDocument { Version = 1, Colors = colors };
-            using var json = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Areas.Ceres.CeresFlightPaletteDocument>(ArtworkJson.Options)));
-            CeresFlightPalette actual = CeresFlightPaletteFile.Read(json);
+            CeresFlightPalette actual = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.FlightPalette(rom);
             RgbColor[] selected = [.. actual.Colours];
             RgbColor[] loaded = [.. actual.BackgroundColours, .. actual.SpriteColours];
             ReadOnlySpan<byte> bytes = ScreenColourWords.Words(actual.BackgroundColours.AsSpan(), actual.SpriteColours.AsSpan());
@@ -1704,8 +1669,6 @@ internal static class LookupStream5Verification
             Animation = Enumerable.Range(0, 8).Select(row => Colors(CeresSourceDefinitions.Door.AnimationColors + 16 * row, 6)).ToArray(),
         };
         byte[] planar = Enumerable.Range(0, CeresDoorVisualFormat.CharacterBytes).Select(i => rom.ReadCartridgeByte(CeresSourceDefinitions.Door.Characters + i)).ToArray();
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> size);
-        using var png = new MemoryStream(); IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
         CeresDoorVisuals stock = Check();
         AssertThrows<ArgumentOutOfRangeException>(() => stock.NormalColor(-1), "Normal lower bound");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.NormalColor(15), "Normal upper bound");
@@ -1714,7 +1677,7 @@ internal static class LookupStream5Verification
         CeresDoorVisuals Check()
         {
             ushort Pack(PaletteRgb5 c) => (ushort)(c.Red | c.Green << 5 | c.Blue << 10);
-            var visual = CeresDoorVisualFiles.Read(new MemoryStream(png.ToArray()), new MemoryStream(CeresDoorVisualFiles.Write(document)));
+            var visual = CeresDoorVisualFiles.Compile(new RoomCharacterAtlas(planar), document);
             for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Normal[color]), visual.Visuals.NormalColor(color), "Every installed normal channel");
             foreach (ushort variant in new ushort[] { 0, 3 })
             {
@@ -1749,8 +1712,6 @@ internal static class LookupStream5Verification
             Animation = Enumerable.Range(0, 8).Select(row => Colors(CeresSourceDefinitions.Door.AnimationColors + 16 * row, 6)).ToArray(),
         };
         byte[] planar = Enumerable.Range(0, CeresDoorVisualFormat.CharacterBytes).Select(i => rom.ReadCartridgeByte(CeresSourceDefinitions.Door.Characters + i)).ToArray();
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> size);
-        using var png = new MemoryStream(); IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
         CeresDoorVisuals stock = Check();
         AssertThrows<ArgumentOutOfRangeException>(() => stock.EscapeColor(-1), "Escape lower bound");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.EscapeColor(15), "Escape upper bound");
@@ -1759,7 +1720,7 @@ internal static class LookupStream5Verification
         CeresDoorVisuals Check()
         {
             ushort Pack(PaletteRgb5 c) => (ushort)(c.Red | c.Green << 5 | c.Blue << 10);
-            var visual = CeresDoorVisualFiles.Read(new MemoryStream(png.ToArray()), new MemoryStream(CeresDoorVisualFiles.Write(document)));
+            var visual = CeresDoorVisualFiles.Compile(new RoomCharacterAtlas(planar), document);
             for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Escape[color]), visual.Visuals.EscapeColor(color), "Every installed escape channel");
             foreach (ushort variant in new ushort[] { 0, 3 })
             {
@@ -1795,8 +1756,6 @@ internal static class LookupStream5Verification
             Animation = Enumerable.Range(0, 8).Select(row => Colors(CeresSourceDefinitions.Door.AnimationColors + 16 * row, 6)).ToArray(),
         };
         byte[] planar = Enumerable.Range(0, CeresDoorVisualFormat.CharacterBytes).Select(i => rom.ReadCartridgeByte(CeresSourceDefinitions.Door.Characters + i)).ToArray();
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> size);
-        using var png = new MemoryStream(); IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
         CeresDoorVisuals stock = Check();
         AssertThrows<ArgumentOutOfRangeException>(() => stock.AnimationColor(-1, 0), "Beacon row lower bound");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.AnimationColor(8, 0), "Beacon row upper bound");
@@ -1807,7 +1766,7 @@ internal static class LookupStream5Verification
         CeresDoorVisuals Check()
         {
             ushort Pack(PaletteRgb5 c) => (ushort)(c.Red | c.Green << 5 | c.Blue << 10);
-            var visual = CeresDoorVisualFiles.Read(new MemoryStream(png.ToArray()), new MemoryStream(CeresDoorVisualFiles.Write(document)));
+            var visual = CeresDoorVisualFiles.Compile(new RoomCharacterAtlas(planar), document);
             for (int row = 0; row < 8; row++) for (int color = 0; color < 6; color++)
                 AssertEqual(Pack(document.Animation[row][color]), visual.Visuals.AnimationColor(row, color), "Every installed beacon channel");
             var system = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new StandaloneRoomEnemyServices(() => 0), floor: RoomBackgroundsFixtures.CeresFloor());

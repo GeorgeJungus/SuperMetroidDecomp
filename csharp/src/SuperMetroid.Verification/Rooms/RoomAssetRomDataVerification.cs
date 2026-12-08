@@ -155,7 +155,7 @@ internal static class RoomAssetRomDataVerification
         }
 
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        IReadOnlyDictionary<string, byte[]> files = RoomCharacterAtlasExtractor.Extract(bus);
+        RoomCharacterAtlases catalog = RoomArtworkDecoder.Characters(bus);
         var sources = new Dictionary<string, int>
         {
             [RoomCharacterSheetFiles.CreFileName] = (int)RoomTilesetSourceDefinitions.CreCharacters,
@@ -167,20 +167,14 @@ internal static class RoomAssetRomDataVerification
         }
         int ghostSource = RoomBackgroundSourceDefinitions.TourianStatueGhostCharacters;
         sources[RoomCharacterSheetFiles.SourceFileName(ghostSource)] = ghostSource;
-        AssertEqual(sources.Count, files.Count, "one PNG per distinct retail room-character source");
-
-        var compiledBySource = new Dictionary<int, RoomCharacterAtlas>();
-        RoomCharacterAtlas? compiledCre = null;
         foreach ((string name, int sourceAddress) in sources)
         {
             byte[] native = sourceAddress == ghostSource
                 ? RomDataReader.ReadFixedBank(bus, sourceAddress,
                     LibraryBackgroundStagingDefinitions.TourianStatueGhostByteCount)
                 : RomDataReader.Decompress(bus, sourceAddress);
-            byte[] png = files[name];
-            RoomCharacterAtlas atlas = RoomCharacterAtlasPng.Read(new MemoryStream(png), native.Length);
-            if (name == RoomCharacterSheetFiles.CreFileName) compiledCre = atlas;
-            else compiledBySource.Add(sourceAddress, atlas);
+            RoomCharacterAtlas atlas = name == RoomCharacterSheetFiles.CreFileName ? catalog.Cre
+                : catalog.Get(SuperMetroid.Core.Rooms.RoomTilesetNative.CharacterSetAt(sourceAddress));
             AssertTrue(atlas.Characters.Span.SequenceEqual(native),
                 $"room atlas {name} preserves every native character byte");
             var vram = new SnesVram();
@@ -188,7 +182,6 @@ internal static class RoomAssetRomDataVerification
             AssertTrue(vram.Bytes[..native.Length].SequenceEqual(native),
                 $"room atlas {name} uploads exactly the native character range");
         }
-        var catalog = new RoomCharacterAtlases((compiledCre ?? throw new InvalidOperationException("Verification requires compiledCre.")), compiledBySource.ToDictionary(pair => SuperMetroid.Core.Rooms.RoomTilesetNative.CharacterSetAt(pair.Key), pair => pair.Value));
         foreach (ushort roomPointer in new ushort[] { 0x91f8, 0xdf8d })
         {
             SelectedRoom room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, roomPointer);
@@ -229,8 +222,8 @@ internal static class RoomAssetRomDataVerification
                 new MemoryStream(invalidPng.ToArray()), partialNative.Length),
             "room atlas rejects artwork in unused final-row cells");
 
-        Console.WriteLine($"  Room character atlases: {files.Count} distinct CRE/graphics-set PNGs " +
-            "roundtrip exactly; Ceres/Landing Site load without source reads, " +
+        Console.WriteLine($"  Room character atlases: {sources.Count} distinct CRE/graphics-set sources " +
+            "decode exactly; Ceres/Landing Site load without source reads, " +
             "and padding artwork is rejected.");
     }
 

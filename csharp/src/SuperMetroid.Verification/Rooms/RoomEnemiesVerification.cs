@@ -153,8 +153,7 @@ internal static void VerifyRoomEnemyLoading()
                 Blue = word >> 10 & 31,
             };
         }
-        stockColors.Add(pointer, EnemyPaletteSheetFile.Read(new MemoryStream(
-            EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = palette }))));
+        stockColors.Add(pointer, EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument { Version = 1, Colors = palette }));
     }
     var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = stockSheets, Palettes = stockColors })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: bus, services: new StandaloneRoomEnemyServices(() => 0x9999));
     enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(bus.ReadEnemyPopulation(populationPointer, tilesetPointer), BgArtworkFixtures.For(vram), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), RoomEnemyFrameFixtures.StandaloneSamus()));
@@ -784,7 +783,6 @@ internal static void VerifyCeresRidleyRoomEntry()
         Frames = fixtureSpriteFrames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>()),
         DisplayFrames = fixtureSpriteFrames.ToDictionary(frame => frame.Name, frame => frame.Name),
     };
-    using var fixtureSpriteJson = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(fixtureSprites, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(CamelCaseJson)));
     bool ceresBossDefeated = false;
     ushort generatedRandom = 0x1234;
     ushort currentRandom = 0x1234;
@@ -807,17 +805,15 @@ internal static void VerifyCeresRidleyRoomEntry()
                     InstalledFixtures.EnemyTiles.UnplacedPaletteOf(SuperMetroid.AssetExtraction.Enemies.UnplacedEnemyArtwork.CeresDoors),
             }, Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>
             {
-                [definitionPointer] = EnemyPaletteSheetFile.Read(new MemoryStream(
-                    EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = fixturePalette }))),
-            }, Spritemaps = EnemySpritemapDocuments.Load(fixtureSpriteJson), ExtendedFrames = InstalledFixtures.EnemyTiles.ExtendedFrames,
+                [definitionPointer] = EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument { Version = 1, Colors = fixturePalette }),
+            }, Spritemaps = EnemySpritemapDocuments.Compile(fixtureSprites), ExtendedFrames = InstalledFixtures.EnemyTiles.ExtendedFrames,
             ProjectileSpritemaps = InstalledFixtures.EnemyTiles.ProjectileSpritemaps,
             // Every character-zero spawned-object sheet takes the n00b tube's crack shade (#1512).
             ChozoAndTubeColors = InstalledFixtures.EnemyTiles.ChozoAndTubeColors })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => { generatedRandomCalls++; return generatedRandom; }) { ReadRandom = () => currentRandom, Bosses = new FixtureAreaBossFlags { IsBossDefeated = () => ceresBossDefeated, SetBossDefeated = () => ceresBossDefeated = true } }, floor: ceresFloor, warnings: RoomWarningFixtures.CeresRoom());
     // The synthetic cartridge seeds no floor update lists; the getaway's boost delays are the installed ones (#1492).
     enemies.BossArtworkBinding.CeresRidleyGetawayBoostDelays = InstalledFixtures.Maps.CeresRidleyGetawayBoostDelays;
-    using (var escapeText = new MemoryStream(
-        SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Extract(bus), writable: false))
-        enemies.BossArtworkBinding.EscapeTypewriterPresentation = EscapeTypewriterPresentationFile.Load(escapeText);
+    enemies.BossArtworkBinding.EscapeTypewriterPresentation = EscapeTypewriterPresentationFile.Compile(
+        SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Document(bus));
     ClearCeresEscapeTypewriterSource(bus);
     enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(bus.ReadEnemyPopulation(populationPointer, tilesetPointer), BgArtworkFixtures.For(vram), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), RoomEnemyFrameFixtures.StandaloneSamus()));
 
@@ -825,11 +821,10 @@ internal static void VerifyCeresRidleyRoomEntry()
     CeresRidleyState state = enemies.CeresRidley()
         ?? throw new InvalidOperationException("Ceres Ridley did not allocate its extended state.");
     // The colours the encounter shows are the import's shades of its installed colours, laid as its AI laid them (#1512).
-    SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork.CeresRidleyColorCatalog ceresColours = CeresRidleyColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorExtractor.Extract(bus)));
+    SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork.CeresRidleyColorCatalog ceresColours = CeresRidleyColorFile.Compile(SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorExtractor.Document(bus));
     var ridleySprites = SuperMetroid.AssetExtraction.Bosses.RidleySheetShades.CeresSprites(ceresColours);
     SuperMetroid.AssetExtraction.Artwork.SheetShade[] ridleyRoom = [.. SuperMetroid.AssetExtraction.Bosses.RidleySheetShades.CeresRoom(ceresColours,
-        CeresRidleyMode7ColorFile.Read(new MemoryStream(SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorExtractor.Extract(bus)))),
+        CeresRidleyMode7ColorFile.Compile(SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorExtractor.Document(bus))),
         .. SuperMetroid.AssetExtraction.Bosses.RidleySheetShades.CeresWarning(ceresColours)];
     ushort[] Shown() => SuperMetroid.Verification.Bosses.Ridley.RidleyLaidColours.Of(state, ridleySprites, ridleyRoom, 0);
     AssertEqual(0x00ba, ridley.Position.X.Whole, "Ceres Ridley init X");

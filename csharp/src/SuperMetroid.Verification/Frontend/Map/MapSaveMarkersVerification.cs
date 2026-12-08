@@ -7,6 +7,7 @@ using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Verification.Frontend.Map;
 

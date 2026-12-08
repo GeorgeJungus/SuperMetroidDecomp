@@ -86,9 +86,9 @@ internal static class MotherBrainBodyPresentationVerification
         ImportEnemyArtwork Build(EnemyExtendedFrameDocument oam, EnemyBg2FrameDocument bg2)
         {
             EnemyTileSourceArtwork stock = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.FreshEnemyArtwork().Enemies;
-            EnemyTileSourceArtwork tiles = stock.WithFrames(stock.Spritemaps, EnemyExtendedFrameDocuments.Load(author.Json(oam)));
+            EnemyTileSourceArtwork tiles = stock.WithFrames(stock.Spritemaps, EnemyExtendedFrameDocuments.Compile(oam));
             return new(tiles,
-                SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { MotherBrainBodyBg2Frames = MotherBrainBodyBg2FrameCatalog.Load(author.Json(bg2)) },
+                SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { MotherBrainBodyBg2Frames = MotherBrainBodyBg2FrameCatalog.Compile(bg2) },
                 SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.AreaArtwork);
         }
 
@@ -196,10 +196,8 @@ internal static class MotherBrainBodyPresentationVerification
     internal static void VerifyMotherBrainBodyStockPresentation()
     {
         var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        MotherBrainBodyBg2FrameCatalog bg2 = MotherBrainBodyBg2FrameCatalog.Load(new MemoryStream(
-            MotherBrainBodyBg2FrameFiles.Extract(source), writable: false));
-        EnemyExtendedFrameCatalog oam = EnemyExtendedFrameDocuments.Load(new MemoryStream(
-            EnemyExtendedFrameFiles.Extract(source), writable: false));
+        MotherBrainBodyBg2FrameCatalog bg2 = MotherBrainBodyBg2FrameFiles.Decode(source);
+        EnemyExtendedFrameCatalog oam = EnemyExtendedFrameFiles.Decode(source);
         int limbs = 0, sprites = 0, runs = 0, tiles = 0;
         foreach (NativeEnemySpritemapDefinition frame in MotherBrainBodyVisualDefinitions.Frames)
         {

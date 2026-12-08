@@ -32,10 +32,10 @@ internal static class MenuSheetFixtures
     /// the artwork they are pictured from (#1616).
     /// </summary>
     /// <exception cref="InvalidOperationException"><paramref name="maps"/> is not the installation's presentation.</exception>
-    internal static InstalledSpriteSheets For(InstalledScreenContent maps)
+    internal static InstalledSpriteSheets For(ScreenContent maps)
     {
         ArgumentNullException.ThrowIfNull(maps);
-        return maps.ContentIdentity == InstalledFixtures.Maps.ContentIdentity ? InstalledFixtures.SpriteSheets
+        return ReferenceEquals(maps, InstalledFixtures.Maps) || ReferenceEquals(maps, InstalledFixtures.ImportMaps.Game) ? InstalledFixtures.SpriteSheets
             : throw new InvalidOperationException("A fixture presentation's menu sheets are composed from the import's read of it; pass that read.");
     }
 
@@ -43,7 +43,7 @@ internal static class MenuSheetFixtures
     internal static InstalledSpriteSheets For(ImportAreaMapPresentation maps)
     {
         ArgumentNullException.ThrowIfNull(maps);
-        return maps.Game.ContentIdentity == InstalledFixtures.Maps.ContentIdentity ? InstalledFixtures.SpriteSheets : composed.GetValue(maps, Compose);
+        return ReferenceEquals(maps, InstalledFixtures.ImportMaps) ? InstalledFixtures.SpriteSheets : composed.GetValue(maps, Compose);
     }
 
     /// <summary>File-select sheets already composed, by presentation.</summary>
@@ -53,7 +53,7 @@ internal static class MenuSheetFixtures
     internal static SpriteSheet FileSelect(FileSelectSourcePresentation fileSelect)
     {
         ArgumentNullException.ThrowIfNull(fileSelect);
-        return fileSelect.ContentIdentity == InstalledFixtures.ImportMaps.FileSelect.ContentIdentity
+        return ReferenceEquals(fileSelect, InstalledFixtures.ImportMaps.FileSelect)
             ? InstalledFixtures.SpriteSheets.Get(SpriteSheetId.FileSelect)
             : fileSelects.GetValue(fileSelect, key => Load(SpriteSheetId.FileSelect, FileSelectSheetComposer.Sources(key, InstalledFixtures.ImportMaps),
                 $"presentation-{RuntimeHelpers.GetHashCode(key):X8}"));
@@ -66,7 +66,7 @@ internal static class MenuSheetFixtures
     internal static SpriteSheet GameOptions(GameOptionsSourcePresentation presentation)
     {
         ArgumentNullException.ThrowIfNull(presentation);
-        return presentation.ContentIdentity == InstalledFixtures.ImportMaps.GameOptions.ContentIdentity
+        return ReferenceEquals(presentation, InstalledFixtures.ImportMaps.GameOptions)
             ? InstalledFixtures.SpriteSheets.Get(SpriteSheetId.GameOptions)
             : options.GetValue(presentation, key => Load(SpriteSheetId.GameOptions, GameOptionsSheetComposer.Sources(key, InstalledFixtures.ImportMaps),
                 $"presentation-{RuntimeHelpers.GetHashCode(key):X8}"));
@@ -238,7 +238,7 @@ internal static class MenuSheetFixtures
     internal static InstalledSpriteSheets ForFileSelectMap(ImportAreaMapPresentation maps)
     {
         ArgumentNullException.ThrowIfNull(maps);
-        return maps.Game.ContentIdentity == InstalledFixtures.Maps.ContentIdentity ? InstalledFixtures.SpriteSheets
+        return ReferenceEquals(maps, InstalledFixtures.ImportMaps) ? InstalledFixtures.SpriteSheets
             : fileSelectMaps.GetValue(maps, key =>
             {
                 var sheets = new Dictionary<SpriteSheetId, SpriteSheet>();

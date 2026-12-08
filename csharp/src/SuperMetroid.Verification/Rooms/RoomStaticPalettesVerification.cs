@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Text.Json.Nodes;
 using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -13,10 +12,10 @@ namespace SuperMetroid.Verification.Rooms;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World.RoomStates;
 
-/// <summary>Checks extracted room graphics-set palettes and their installation into room CGRAM.</summary>
+/// <summary>Checks the decoded room graphics-set palettes and their installation into room CGRAM.</summary>
 internal static class RoomStaticPalettesVerification
 {
-    /// <summary>Compares all distinct native palettes and checks room loading and RGB5 component rejection.</summary>
+    /// <summary>Compares all distinct native palettes and checks room loading.</summary>
     internal static void VerifyRoomStaticPaletteExtraction()
     {
         string romPath = Path.GetFullPath("Super Metroid.smc");
@@ -26,27 +25,22 @@ internal static class RoomStaticPalettesVerification
             return;
         }
 
-        SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        IReadOnlyDictionary<string, byte[]> files = RoomStaticPaletteExtractor.Extract(bus);
-        var compiled = new Dictionary<int, RoomStaticPalette>();
+        CartridgeImportAddressSpace bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        RoomStaticPalettes decoded = RoomArtworkDecoder.Palettes(bus);
+        var compared = new HashSet<int>();
         for (byte graphicsSet = 0; graphicsSet < RoomGraphicsSetCodec.Count; graphicsSet++)
         {
-            int source = RoomTilesets.Get(RoomGraphicsSetCodec.Decode(graphicsSet)).PaletteAddress;
-            string name = RoomStaticPaletteFormat.SourceFileName(source);
-            if (compiled.ContainsKey(source)) continue;
-            RoomStaticPalette palette = RoomStaticPaletteFile.Read(
-                new MemoryStream(files[name], writable: false));
+            TilesetDefinition tileset = RoomTilesets.Get(RoomGraphicsSetCodec.Decode(graphicsSet));
+            int source = tileset.PaletteAddress;
+            if (!compared.Add(source)) continue;
             byte[] native = RomDataReader.Decompress(bus, source);
             var expected = new SnesCgram();
             var actual = new SnesCgram();
             expected.LoadBytes(native.AsSpan(0, RoomStaticPaletteFormat.ByteCount));
-            new CgramPalettes(actual).Background.LoadPortBytes(Packed(RoomStaticPaletteImage.Colours(palette)));
+            new CgramPalettes(actual).Background.LoadPortBytes(Packed(RoomStaticPaletteImage.Colours(decoded.Get(tileset.Palette))));
             AssertTrue(new CgramPalettes(expected).ImageEquals(new CgramPalettes(actual)),
                 $"graphics-set palette ${source:X6} keeps all 128 native CGRAM colors");
-            compiled.Add(source, palette);
         }
-        AssertEqual(compiled.Count, files.Count,
-            "one extracted room palette per distinct graphics-set color source");
 
         // `colours` packed as little-endian colour words, two bytes each, as the cartridge's room load transfers them.
         static byte[] Packed(RgbColor[] colours)
@@ -65,20 +59,8 @@ internal static class RoomStaticPalettesVerification
             AssertEqual(RoomTilesets.Get(header.State.GraphicsSet), installed.Tileset,
                 $"room $8F:{roomPointer:X4} loads installed palette without source reads");
         }
-
-        SelectedRoom landing = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, 0x91f8);
-        int selectedSource = RoomTilesets.Get(landing.State.GraphicsSet).PaletteAddress;
-        string selectedName = RoomStaticPaletteFormat.SourceFileName(selectedSource);
-        JsonNode malformed = JsonNode.Parse(files[selectedName])
-            ?? throw new InvalidDataException("Extracted room palette JSON is empty.");
-        malformed.Required("colors").Required(0)["red"] = 32;
-        byte[] invalid = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(malformed, global::SuperMetroid.Verification.VerificationJson.Info<global::System.Text.Json.Nodes.JsonNode>());
-        AssertThrows<InvalidDataException>(() => RoomStaticPaletteFile.Read(
-                new MemoryStream(invalid, writable: false)),
-            "room palette rejects out-of-range RGB5 components");
-        Console.WriteLine($"  Room static palettes: {files.Count} distinct palettes cover all " +
-            $"{RoomGraphicsSetCodec.Count} graphics sets; Landing Site/Ceres load without source reads, " +
-            "and out-of-range RGB5 components are rejected.");
+        Console.WriteLine($"  Room static palettes: {compared.Count} distinct palettes cover all " +
+            $"{RoomGraphicsSetCodec.Count} graphics sets; Landing Site/Ceres load without source reads.");
     }
 
     /// <summary>Runs the room static palette extraction and installation check.</summary>

@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>Defines one bounded text field in a gameplay-message notice.</summary>
@@ -12,7 +10,6 @@ public sealed partial record GameplayMessageTextRegion
     /// <summary>Gets the field width in tilemap cells.</summary>
     public required int Width { get; init; }
     /// <summary>Gets where the text sits within the field.</summary>
-    [JsonConverter(typeof(GameplayMessageTextAlignmentJsonConverter))]
     public required GameplayMessageTextAlignment Alignment { get; init; }
     /// <summary>Gets the text rendered in this field.</summary>
     public required string Text { get; init; }

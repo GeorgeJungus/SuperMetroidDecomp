@@ -8,7 +8,4 @@ public static partial class IntroScientistSpriteFormat
     /// without the caret's block or the next-page arrow (#1654).
     /// </summary>
     public const int Version = 2;
-
-    /// <summary>The embedded editable scientist-scene sprite asset file name.</summary>
-    public const string FileName = "intro-scientist-baby-sprites.json";
 }

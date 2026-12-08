@@ -21,9 +21,8 @@ internal static class GameplayMessageTitlesVerification
     internal static void VerifyGameplayMessageTitles(string romPath)
     {
         ISnesAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        byte[] extracted = SuperMetroid.AssetExtraction.Hud.GameplayMessageTitleExtractor.Extract(bus);
-        GameplayMessageTitlePresentation stock = GameplayMessageTitlePresentation.Load(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Hud.GameplayMessageTitleExtractor.Document(bus);
+        GameplayMessageTitlePresentation stock = GameplayMessageTitlePresentation.Compile(extracted);
 
         var stockMessages = new GameplayMessageArtwork(stock);
         int comparedWords = 0;
@@ -45,13 +44,12 @@ internal static class GameplayMessageTitlesVerification
             comparedWords += width;
         }
 
-        JsonObject document = RequiredJson.Parse(extracted).AsObject();
-        JsonObject energy = document.Required("titles").Required(GameplayMessageId.EnergyTank.ToString()).AsObject();
-        energy["text"] = "energy test";
-        byte[] malformed = System.Text.Encoding.UTF8.GetBytes(document.ToJsonString(
-            ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => GameplayMessageTitlePresentation.Load(
-            new MemoryStream(malformed, writable: false)),
+        string energyId = GameplayMessageId.EnergyTank.ToString();
+        var malformed = extracted with { Titles = new(extracted.Titles)
+        {
+            [energyId] = extracted.Titles[energyId] with { Text = "energy test" },
+        } };
+        AssertThrows<InvalidDataException>(() => GameplayMessageTitlePresentation.Compile(malformed),
             "gameplay-message title rejects glyphs absent from its documented font mapping");
 
         Console.WriteLine(

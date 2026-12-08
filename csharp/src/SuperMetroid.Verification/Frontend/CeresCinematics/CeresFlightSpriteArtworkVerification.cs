@@ -46,16 +46,9 @@ internal static class CeresFlightSpriteArtworkVerification
             }
         }
 
-        string stockPath = Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), CeresFlightSpriteFormat.FileName);
-        CeresFlightSpriteDocument document = JsonSerializer.Deserialize<CeresFlightSpriteDocument>(File.ReadAllBytes(stockPath), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork.CeresFlightSpriteDocument>(ArtworkJson.Options)) ??
-            throw new InvalidDataException("Stock Ceres flight sprites are empty.");
+        CeresFlightSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.CeresFlightSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         document.Frames.Remove("stars");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var invalid = new MemoryStream();
-            CeresFlightSpritePresentation.Write(invalid, document);
-            _ = CeresFlightSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
-        }, "Ceres flight sprites reject a missing named frame on read");
+        AssertThrows<InvalidDataException>(() => CeresFlightSpritePresentation.Compile(document), "Ceres flight sprites reject a missing named frame on read");
 
         Console.WriteLine("  Ceres flight sprites: six native OAM frames and strict validation pass.");
     }

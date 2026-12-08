@@ -15,9 +15,9 @@ internal static class PauseReserveAnchorsVerification
     /// <summary>Checks stock positions, invalid coordinates, and anchor bounds.</summary>
     internal static void VerifyPauseReserveAnchors(ISnesAddressSpace rom)
     {
-        byte[] bytes = PauseReserveTankExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseReserveTankDocument>(bytes, ArtworkJson.Options);
-        PauseReserveTankPresentation stock = PauseReserveTankSourcePresentation.Load(new MemoryStream(bytes)).Presentation;
+        var bytes = PauseReserveTankExtractor.Document(rom);
+        var document = bytes;
+        PauseReserveTankPresentation stock = PauseReserveTankSourcePresentation.Compile(bytes).Presentation;
         Suite(nameof(VerifyPauseReserveAnchorField), () => VerifyPauseReserveAnchorField(rom, document, stock, true));
         Suite(nameof(VerifyPauseReserveAnchorField), () => VerifyPauseReserveAnchorField(rom, document, stock, false));
         foreach (int invalid in new[] { int.MinValue, -1, 6, 256, int.MaxValue })
@@ -40,9 +40,7 @@ internal static class PauseReserveAnchorsVerification
             anchors[0] = horizontal ? new(invalid, anchors[0].Y) : new(anchors[0].X, invalid);
             AssertThrows<InvalidDataException>(() =>
             {
-                using var written = new MemoryStream();
-                PauseReserveTankSourcePresentation.Write(written, document with { Anchors = anchors });
-                _ = PauseReserveTankSourcePresentation.Load(new MemoryStream(written.ToArray(), writable: false));
+                _ = PauseReserveTankSourcePresentation.Compile(document with { Anchors = anchors });
             }, "invalid authored reserve coordinate on read");
         }
     }

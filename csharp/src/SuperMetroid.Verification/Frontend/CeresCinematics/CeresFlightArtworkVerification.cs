@@ -27,7 +27,7 @@ internal static class CeresFlightArtworkVerification
     internal static void VerifyCeresFlightArtwork(GameInstallation installation,
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
-        ImportIntroCinematicArtwork intro = IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName));
+        ImportIntroCinematicArtwork intro = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.Decode(bus);
         CeresFlightCharacters stock = intro.FlightCharacters;
         AssertTrue(stock.FloorCharacters.Span.SequenceEqual(RomDataReader.Decompress(bus,
                 CeresCinematicSourceDefinitions.FlightFloorCharacters,
@@ -53,15 +53,7 @@ internal static class CeresFlightArtworkVerification
                 "installed Ceres palette preserves every native color");
 
         var guard = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.CeresFlightSprites);
-        var referenceFiles = CeresFlightArtworkExtractor.Extract(bus);
-        using var referenceCharacters = new MemoryStream(referenceFiles[CeresFlightArtworkFileFormat.FloorFileName]);
-        using var referenceMaps = new MemoryStream(referenceFiles[CeresFlightArtworkFileFormat.MapFileName]);
-        using var referenceObjects = new MemoryStream(referenceFiles[CeresFlightArtworkFileFormat.ObjectFileName]);
-        using var referencePalette = new MemoryStream(referenceFiles[CeresFlightPaletteFormat.FileName]);
-        using var referenceSprites = new MemoryStream(referenceFiles[CeresFlightSpriteFormat.FileName]);
-        using var referenceActors = new MemoryStream(referenceFiles[CeresFlightActorLayoutFormat.FileName]);
-        CeresFlightCharacters reference = CeresFlightCharacters.Read(referenceCharacters, referenceObjects, referenceMaps, referenceSprites,
-            CeresFlightSourceArtwork.Read(CeresFlightPaletteFile.Read(referencePalette).Backdrop, referenceActors));
+        CeresFlightCharacters reference = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.Decode(bus).FlightCharacters;
         var native = new IntroCeresFlightState(AudioQueues.Standalone(), reference.BoundCatalog, sheets: CinematicSheetFixtures.WithFlight(reference), language: TextLanguage.English);
         var installed = new IntroCeresFlightState(AudioQueues.Standalone(), stock.BoundCatalog, sheets: CinematicSheetFixtures.WithFlight(stock), language: TextLanguage.English);
         var phases = new HashSet<IntroCeresFlightPhase>();

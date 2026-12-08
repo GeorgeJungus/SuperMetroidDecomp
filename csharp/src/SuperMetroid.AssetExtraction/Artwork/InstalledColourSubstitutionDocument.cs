@@ -26,11 +26,4 @@ public sealed partial record InstalledColourSubstitutionDocument
         Region = substitution.Replaced.Region,
         Shows = InstalledColourText.Format(substitution.Shown),
     };
-
-    /// <summary>The substitution the entry names.</summary>
-    /// <param name="context">Names the manifest entry in a failure.</param>
-    /// <exception cref="InvalidDataException">A colour is not written as <c>#rrggbb</c> or the region is negative.</exception>
-    internal KeyedSubstitution ToSubstitution(string context) => Region >= 0
-        ? new KeyedSubstitution(new ColourKey(InstalledColourText.Parse(Colour, context), Region), InstalledColourText.Parse(Shows, context))
-        : throw new InvalidDataException($"{context} names recolour region {Region}, below zero.");
 }

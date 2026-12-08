@@ -10,15 +10,10 @@ namespace SuperMetroid.AssetExtraction.Fx;
 /// <summary>Reads and writes the import's room-FX blend colour document.</summary>
 public static partial class RoomFxPaletteBlendFile
 {
-    /// <summary>Loads all eight three-color room-FX blends, rejecting duplicate or unknown JSON properties, incomplete selections, and RGB components outside 0..31.</summary>
-    /// <param name="json">Caller-owned stream containing the supported blend-palette JSON document.</param>
-    /// <returns>The import's BG3 inks, which only the import reads; native selectors, CGRAM destinations, and fade timing remain compiled mechanics.</returns>
-    /// <exception cref="InvalidDataException">The JSON, schema version, blend identities, color count, or RGB5 values are invalid.</exception>
-    public static RoomFxBlendInks Read(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static RoomFxBlendInks Compile(RoomFxPaletteBlendDocument document)
     {
-        Ensure.NotNull(json);
-        RoomFxPaletteBlendDocument document;
-        document = JsonAssetDocument.Read<RoomFxPaletteBlendDocument>(json, ArtworkJson.Options, "room-FX blend palette");
         if (document.Version != RoomFxPaletteBlendDefinitions.Version ||
             document.Blends is null || document.Blends.Count != RoomFxPaletteBlendDocumentRules.Ids.Count())
             throw new InvalidDataException("Room-FX blend palettes require the supported version and all eight selections.");
@@ -42,10 +37,4 @@ public static partial class RoomFxPaletteBlendFile
             return words;
         }
     }
-
-    /// <summary>Serializes a complete blend-palette document as UTF-8 JSON.</summary>
-    /// <param name="document">Eight named blend selections.</param>
-    /// <returns>The UTF-8 JSON payload; this method does not write an external resource.</returns>
-    public static byte[] Write(RoomFxPaletteBlendDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomFxPaletteBlendDocument>(ArtworkJson.Options));
 }

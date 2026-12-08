@@ -28,8 +28,7 @@ internal static class RoomFxLayer3TilemapsVerification
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "FX tilemap oracle revision");
         Suite(nameof(VerifyFxTilemapTypeEnumeration), () => VerifyFxTilemapTypeEnumeration());
         Suite(nameof(VerifyFxTilemapSourceAddresses), () => VerifyFxTilemapSourceAddresses(rom));
-        byte[] json = RoomFxLayer3TilemapExtractor.Extract(NewLiquidTilemapSourceGuard(rom));
-        RoomFxLayer3Pages catalog = RoomFxLayer3Pages.Load(new MemoryStream(json));
+        RoomFxLayer3Pages catalog = RoomFxLayer3Pages.Compile(RoomFxLayer3TilemapExtractor.Document(NewLiquidTilemapSourceGuard(rom)));
         Suite(nameof(VerifyLiquidTilemaps), () => VerifyLiquidTilemaps(rom, catalog));
         Suite(nameof(VerifySporeTilemapAttributes), () => VerifySporeTilemapAttributes(rom, catalog));
         Suite(nameof(VerifyAtmosphereTilemapFields), () => VerifyAtmosphereTilemapFields(rom, catalog));
@@ -48,21 +47,17 @@ internal static class RoomFxLayer3TilemapsVerification
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"room-FX {type} installed load reads no tilemap ROM or pointer table");
         }
-        AssertThrows<InvalidDataException>(() => RoomFxLayer3Pages.Load(
-            new MemoryStream([1, 2, 3])), "corrupt room-FX BG3 tilemap JSON fails loudly");
         Console.WriteLine("  Room-FX BG3 tilemaps: six complete native pages and five guarded installed loads pass.");
     }
 
     /// <summary>Checks that the room-FX BG3 tilemap codec rejects malformed documents.</summary>
-    internal static void VerifyRoomFxLayer3TilemapsRejectMalformedDocuments(string extracted)
+    internal static void VerifyRoomFxLayer3TilemapsRejectMalformedDocuments()
     {
-        RoomFxLayer3TilemapDocument document = JsonSerializer.Deserialize<RoomFxLayer3TilemapDocument>(File.ReadAllBytes(Path.Combine(extracted, RoomFxLayer3TilemapFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomFxLayer3TilemapDocument>(CamelCaseCaseInsensitiveJson)) ?? throw new InvalidDataException("Stock room-FX BG3 document is null.");
+        RoomFxLayer3TilemapDocument document = SuperMetroid.AssetExtraction.Fx.RoomFxLayer3TilemapExtractor.Document(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         AssertThrows<InvalidDataException>(() =>
         {
             document.Pages[nameof(RoomFxType.Lava)][0] = document.Pages[nameof(RoomFxType.Lava)][0] with { TileColumn = 32 };
-            using var invalid = new MemoryStream();
-            RoomFxLayer3Pages.Write(invalid, document);
-            _ = RoomFxLayer3Pages.Load(new MemoryStream(invalid.ToArray(), writable: false));
+            _ = RoomFxLayer3Pages.Compile(document);
         }, "invalid room-FX BG3 tile index fails loudly on read");
     }
 

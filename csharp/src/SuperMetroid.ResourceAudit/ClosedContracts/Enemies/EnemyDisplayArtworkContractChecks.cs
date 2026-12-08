@@ -22,13 +22,12 @@ internal static class EnemyDisplayArtworkContractChecks
         var simpleBindings = simpleFrames.Keys.ToDictionary(name => name, name => name);
         var simpleDocument = new EnemySpritemapDocument {
             Version = EnemySpritemapSchema.Revision, Frames = simpleFrames, DisplayFrames = simpleBindings };
-        Stream Json<T>(T document) => new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.ResourceAudit.ResourceAuditJson.Info<T>(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })));
-        EnemySpritemapCatalog simple = EnemySpritemapDocuments.Load(Json(simpleDocument));
+        EnemySpritemapCatalog simple = EnemySpritemapDocuments.Compile(simpleDocument);
         EnemyFrameName simpleId = EnemySpritemapDefinitions.Frames.First();
         Require(simple.TryGetDisplay(simpleId.Frame, out var parts) && parts.IsEmpty,
             "installed simple binding resolves authored parts");
         simpleBindings[simpleId.Name] = "unowned-target";
-        Reject(() => EnemySpritemapDocuments.Load(Json(simpleDocument)), "unowned simple display target");
+        Reject(() => EnemySpritemapDocuments.Compile(simpleDocument), "unowned simple display target");
         simpleBindings[simpleId.Name] = simpleId.Name;
 
         // A frame drawn only on BG2 holds no sprite piece and every other extended frame holds one (#1638).
@@ -38,13 +37,13 @@ internal static class EnemyDisplayArtworkContractChecks
         var extendedBindings = extendedFrames.Keys.ToDictionary(name => name, name => name);
         var extendedDocument = new EnemyExtendedFrameDocument {
             Version = EnemyExtendedFrameSchema.Revision, Frames = extendedFrames, DisplayFrames = extendedBindings };
-        EnemyExtendedFrameCatalog extended = EnemyExtendedFrameDocuments.Load(Json(extendedDocument));
+        EnemyExtendedFrameCatalog extended = EnemyExtendedFrameDocuments.Compile(extendedDocument);
         EnemyFrameName extendedId = EnemyExtendedFrameDefinitions.Frames.First(frame => !EnemyExtendedFrameBounds.IsBg2Only(frame));
         Require(extended.TryGetDisplay(extendedId.Frame, out var components) && components.Length == 1 &&
             extended.TryGetDisplay(EnemyFrameId.PointAtOrigin, out components) && components.IsEmpty,
             "installed extended binding and compiled empty fallback");
         extendedBindings[extendedId.Name] = "unowned-target";
-        Reject(() => EnemyExtendedFrameDocuments.Load(Json(extendedDocument)), "unowned extended display target");
+        Reject(() => EnemyExtendedFrameDocuments.Compile(extendedDocument), "unowned extended display target");
         ConfirmStaticCalls(simpleId, extendedId);
     }
 

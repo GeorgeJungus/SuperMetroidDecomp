@@ -25,7 +25,7 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
 
     /// <summary>Compares 128 stock colors with the ROM and checks installed colors flow through live health-band updates.</summary>
     internal static void VerifyInstalledBotwoonColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         BotwoonColorCatalog native = stock.Bosses.BotwoonColors ??
             throw new InvalidDataException("Installed enemy art has no Botwoon colors.");
@@ -37,10 +37,7 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
                 native.HealthColor(BotwoonHealthBandDefinitions.InOrderShown[band], color),
                 $"installed Botwoon health band {band} color {color}");
 
-        string file = Path.Combine(stockDirectory, BotwoonColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        BotwoonColorDocument visual = JsonSerializer.Deserialize<BotwoonColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.BotwoonColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Botwoon color JSON is null.");
+        BotwoonColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.BotwoonColorExtractor.Document(rom);
         BotwoonColorCatalog colors = native;
 
         var guard = NewBotwoonColorReadGuard(rom);
@@ -76,7 +73,7 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
             "live Botwoon health palette avoids migrated RGB5 ROM reads");
 
         visual.Health.Values.First()[5] = visual.Health.Values.First()[5] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => BotwoonColorFile.Read(new MemoryStream(BotwoonColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => BotwoonColorFile.Compile(visual),
             "reading Botwoon colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Botwoon colors: 128 native RGB5 words, eight live health bands, preserved threshold progression, ROM guard and strict failures pass.");
     }

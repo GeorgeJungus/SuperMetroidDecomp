@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
@@ -30,20 +31,15 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
     SamusDeathTileAtlas DeathTiles, SamusArmCannonCoverCharacters ArmCannonCover, SamusShadeSources ShadeSources,
     SuperMetroid.Core.Samus.Drawing.SamusShownFrames ShownFrames)
 {
-    /// <summary>Loads the stock artwork and colour tables from installed content.</summary>
-    internal static SamusSheetInputs Load(string content)
+    /// <summary>The stock artwork and colour tables, from the cartridge's decoded parts.</summary>
+    internal static SamusSheetInputs Load(DecodedCartridge cartridge)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        string samusBody = Path.Combine(content, GameInstallationLayout.SamusBodyDirectoryName);
-        string samusBodyImportData = ImportDataDirectory.Of(samusBody);
-        string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        string projectileDirectory = Path.Combine(content, GameInstallationLayout.ProjectileDirectoryName);
-        ImportProjectileArtwork projectiles = ProjectilePresentationFiles.LoadForImport(projectileDirectory, ImportDataDirectory.Of(projectileDirectory));
-        GameplayBasePalette palettes = GameplayBasePaletteFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.GameplayBasePaletteDirectoryName)));
-        string introDirectory = Path.Combine(content, GameInstallationLayout.IntroCinematicDirectoryName);
-        ImportIntroCinematicArtwork intro = IntroCinematicArtworkFiles.LoadForImport(introDirectory, ImportDataDirectory.Of(introDirectory));
-        // Her colour tables are the ones the map presentation was read with, edits included.
-        ImportAreaMapPresentation maps = MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map));
+        Ensure.NotNull(cartridge);
+        SamusBodyDecode samusBody = cartridge.SamusBody;
+        ImportProjectileArtwork projectiles = cartridge.Projectiles;
+        GameplayBasePalette palettes = cartridge.GameplayBasePalettes;
+        ImportIntroCinematicArtwork intro = cartridge.Intro;
+        ImportAreaMapPresentation maps = cartridge.Maps;
         SamusMapColourTables tables = maps.SamusColours;
         var sources = new SamusShadeSources(
             palettes.Starting,
@@ -57,28 +53,23 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
             projectiles.BeamPalettes,
             tables.CrystalFlash,
             projectiles.HyperBeamFxColors,
-            SamusDeathPaletteArtworkFiles.LoadForImport(samusBodyImportData),
+            samusBody.DeathPalettes,
             maps.RoomPaletteFx);
-        SamusBodyCharacterArtwork body = SamusBodyArtworkFiles.LoadCharacters(samusBody, samusBodyImportData);
         return new(
             projectiles,
-            LoadStandardObjects(content),
+            LoadStandardObjects(cartridge),
             palettes,
             intro,
-            body,
-            SamusDeathTileArtworkFiles.LoadForImport(samusBodyImportData),
-            SamusArmCannonArtworkFiles.LoadCoverCharacters(body.Body.ArmCannon, samusBodyImportData),
+            samusBody.Characters,
+            samusBody.DeathTiles,
+            samusBody.ArmCannonCover,
             sources,
-            SamusBodyArtworkFiles.Load(samusBody).ShownFrames);
+            samusBody.Installed.ShownFrames);
     }
 
     /// <summary>The standard OBJ sheet extracted under <paramref name="content"/>, as a page, from its import data (#1636).</summary>
-    internal static SpriteArtwork LoadStandardObjects(string content)
-    {
-        string standardObjects = Path.Combine(content, GameInstallationLayout.StandardObjectDirectoryName);
-        return ObjCharacterPage.Create(new SpriteArtworkId(SpriteArtworkKind.StandardObjects),
-            StandardObjectArtworkFiles.LoadForImport(ImportDataDirectory.Of(standardObjects)).Characters.Span);
-    }
+    internal static SpriteArtwork LoadStandardObjects(DecodedCartridge cartridge) =>
+        ObjCharacterPage.Create(new SpriteArtworkId(SpriteArtworkKind.StandardObjects), Ensure.NotNull(cartridge).StandardObjects.Characters.Span);
 
     /// <summary>The shades every one of Samus's sheets is pre-coloured in (#1512), computed once.</summary>
     internal IReadOnlyList<SheetShade> Shades => field ??= ShadeSources.Shades();

@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Hud;
@@ -16,7 +15,7 @@ public static partial class GameplayHudLayoutFile
 {
     /// <summary>The layout document of <paramref name="artwork"/>, as UTF-8 JSON.</summary>
     /// <param name="artwork">The HUD's decoded, validated artwork, whose layout is written.</param>
-    public static byte[] Encode(GameplayHudArtwork artwork)
+    internal static GameplayHudLayoutDocument Document(GameplayHudArtwork artwork)
     {
         GameplayHudPresentationParts parts = Ensure.NotNull(artwork).LayoutParts;
         var anchors = new Dictionary<string, Position16<ScreenPixels>>(StringComparer.Ordinal);
@@ -26,7 +25,7 @@ public static partial class GameplayHudLayoutFile
             anchors.Add(HudIconKeys.Installed.Of(icon), parts.Icons[icon].Anchor);
             showsOverTemplate.Add(HudIconKeys.Installed.Of(icon), parts.Icons[icon].ShowsOverTemplate);
         }
-        return JsonSerializer.SerializeToUtf8Bytes(new GameplayHudLayoutDocument
+        return new GameplayHudLayoutDocument
         {
             Version = GameplayHudDocumentDefinitions.LayoutVersion,
             EnergyTankCorners = [.. parts.EnergyTankCorners],
@@ -38,31 +37,13 @@ public static partial class GameplayHudLayoutFile
             IconAnchors = anchors,
             IconsShowOverTemplate = showsOverTemplate,
             MinimapAnchor = parts.MinimapAnchor,
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Hud.GameplayHudLayoutDocument>(ArtworkJson.Options));
+        };
     }
 
-    /// <summary>Reads and validates an installed gameplay-HUD layout.</summary>
-    /// <param name="json">The UTF-8 JSON document stream.</param>
-    /// <returns>The layout the game places the HUD's images by.</returns>
-    /// <exception cref="InvalidDataException">The document is malformed, incomplete, or places an element outside the HUD's band.</exception>
-    public static GameplayHudPresentation Read(Stream json)
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static GameplayHudPresentation Compile(GameplayHudLayoutDocument document)
     {
-        Ensure.NotNull(json);
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-        GameplayHudLayoutDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameplayHudLayoutDocument>(source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid gameplay HUD layout JSON.", error);
-        }
+        Ensure.NotNull(document);
         if (document.Version != GameplayHudDocumentDefinitions.LayoutVersion)
             throw new InvalidDataException($"Gameplay HUD layout requires version {GameplayHudDocumentDefinitions.LayoutVersion}.");
         if (document.EnergyTankCorners is null || document.EnergyTankCorners.Length != GameplayHudDefinitions.EnergyTankCount)

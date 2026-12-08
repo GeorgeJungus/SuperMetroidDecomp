@@ -8,12 +8,6 @@ public static partial class CeresFlightArtworkFileFormat
     /// (#1634).
     /// </summary>
     public const int Version = 2;
-    /// <summary>Indexed PNG filename for the shared gunship/Ceres chunky Mode-7 characters.</summary>
-    public const string FloorFileName = "ceres-flight-mode7-characters.png";
-    /// <summary>Import-data JSON filename for the two ordered approach map slices, distinct from the later destruction map slice (#1693).</summary>
-    public const string MapFileName = "ceres-flight-mode7-maps.json";
-    /// <summary>Indexed PNG filename for the space/Ceres planar OBJ characters and reused SPACE COLONY background characters.</summary>
-    public const string ObjectFileName = "ceres-flight-object-characters.png";
     /// <summary>Mode-7 PNG width in pixels: sixteen 8-pixel character columns.</summary>
     public const int FloorWidth = 128;
     /// <summary>Mode-7 PNG height in pixels: sixteen 8-pixel character rows.</summary>

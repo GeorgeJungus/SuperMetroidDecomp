@@ -1,6 +1,4 @@
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
-using SuperMetroid.Core.Spatial;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Samus;
@@ -13,14 +11,11 @@ public static partial class GrappleTileExtractor
     /// <returns>A new 128-by-8 indexed PNG buffer containing sixteen 8-by-8 four-bit characters with a sixteen-color diagnostic palette.</returns>
     /// <remarks>Unused native sheet padding is omitted; runtime palette colors and animation/angle selection are separate.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static GrappleTileAtlas Decode(ISnesAddressSpace bus)
     {
         using var planar = new MemoryStream();
         foreach (var transfer in GrappleTileDefinitions.Transfers)
             planar.Write(RomDataReader.ReadFixedBank(bus, transfer.SourceAddress, transfer.ByteCount));
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar.ToArray(), 4, GrappleTileDefinitions.Width / 8, out Extent16<ImagePixels> size);
-        using var png = new MemoryStream();
-        IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-        return png.ToArray();
+        return GrappleTileAtlas.Of(planar.ToArray());
     }
 }

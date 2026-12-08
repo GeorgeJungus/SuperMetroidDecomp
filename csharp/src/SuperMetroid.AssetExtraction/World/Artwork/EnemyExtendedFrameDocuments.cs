@@ -14,13 +14,10 @@ namespace SuperMetroid.AssetExtraction.World.Artwork;
 /// </summary>
 public static partial class EnemyExtendedFrameDocuments
 {
-    /// <summary>Validates named frames and compiles visual-only OAM pieces.</summary>
-    /// <exception cref="InvalidDataException">The schema, complete named-frame set, components, or display bindings are invalid.</exception>
-    public static EnemyExtendedFrameCatalog Load(Stream json)
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyExtendedFrameCatalog Compile(EnemyExtendedFrameDocument document)
     {
-        Ensure.NotNull(json);
-        EnemyExtendedFrameDocument document;
-        document = JsonAssetDocument.Read<EnemyExtendedFrameDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, "extended enemy composition");
         if (document.Version != EnemyExtendedFrameSchema.Revision || document.Frames is null ||
             document.Frames.Count != EnemyExtendedFrameDefinitions.ExpectedFrameCount)
             throw new InvalidDataException(

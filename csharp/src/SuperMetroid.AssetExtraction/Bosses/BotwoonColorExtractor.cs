@@ -14,14 +14,14 @@ public static partial class BotwoonColorExtractor
     /// <summary>Reads all complete native Botwoon health-band palettes, rejects colors with the high bit set, and serializes their RGB5 components.</summary>
     /// <param name="bus">Supported-cartridge address space containing Botwoon's contiguous health palette table.</param>
     /// <returns>UTF-8 JSON bytes for the versioned Botwoon color catalog.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static BotwoonColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return BotwoonColorFile.Write(new BotwoonColorDocument
+        return new BotwoonColorDocument
         {
             Version = BotwoonColorFormat.Version,
             Health = Rgb5Rows.KeyedInTableOrder(BotwoonSourceDefinitions.HealthTableOrder, band => band.Key, Row),
-        });
+        };
 
         PaletteRgb5[] Row(int row)
         {
@@ -40,4 +40,7 @@ public static partial class BotwoonColorExtractor
             return colours;
         }
     }
+
+    /// <summary>The cartridge's catalog, decoded in memory.</summary>
+    internal static BotwoonColorCatalog Decode(ISnesAddressSpace bus) => BotwoonColorFile.Compile(Document(bus));
 }

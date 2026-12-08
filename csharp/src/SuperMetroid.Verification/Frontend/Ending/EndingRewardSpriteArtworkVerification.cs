@@ -51,17 +51,10 @@ internal static class EndingRewardSpriteArtworkVerification
     /// <summary>Checks that a reward sprite document missing named frames is rejected on read.</summary>
     internal static void VerifyEndingRewardSpritesRejectMissingFrame()
     {
-        EndingRewardSpriteDocument document =
-            JsonSerializer.Deserialize<EndingRewardSpriteDocument>(File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EndingObjectDirectoryName), EndingRewardSpriteFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingRewardSpriteDocument>(ArtworkJson.Options)) ??
-            throw new InvalidDataException("Stock ending reward sprite JSON is empty.");
+        EndingRewardSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Ending.EndingArtworkDecoder.RewardSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         document.Frames.Remove("suitless-idle-upper");
         document.Frames.Remove("suitless-hair-1");
         document.Frames.Remove("suitless-jumping");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var invalid = new MemoryStream();
-            EndingRewardSpritePresentation.Write(invalid, document);
-            _ = EndingRewardSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
-        }, "ending reward sprites reject missing named art on read");
+        AssertThrows<InvalidDataException>(() => EndingRewardSpritePresentation.Compile(document), "ending reward sprites reject missing named art on read");
     }
 }

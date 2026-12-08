@@ -23,27 +23,15 @@ public static partial class RoomObjectBlueDoorVisualFiles
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Blue-door", Editable, VisualId);
 
-    /// <summary>Pictures every blue-door cap frame from the cartridge's draw lists and writes the installed file (#1557).</summary>
-    /// <param name="bus">The cartridge, whose draw lists are checked against the frames' geometry and collision.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory) =>
-        RoomObjectFrameImageFiles.Extract(bus, directory, Family);
-
-    /// <summary>
-    /// Loads the installed blue-door cap pictures as the player left them, without the cartridge, with each facing's closed
-    /// cap drawn solid showing that facing's closed cap.
-    /// </summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static InstalledRoomObjectPictures Load(string directory) =>
-        new(WithClosedSolidCaps(RoomObjectFrameImageFiles.Load(directory, Family)));
+    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
+        new(WithClosedSolidCaps(RoomObjectFrameImageFiles.Compile(document, Family)));
 
     /// <summary>
     /// The installed caps' pictures and, under each facing's closed cap drawn solid, the picture of that facing's closed
     /// cap, which it shows (#1627).
     /// </summary>
-    private static RoomObjectFrameImages<RoomObjectDraw> WithClosedSolidCaps(RoomObjectFrameImages<RoomObjectDraw> caps)
+    internal static RoomObjectFrameImages<RoomObjectDraw> WithClosedSolidCaps(RoomObjectFrameImages<RoomObjectDraw> caps)
     {
         var pictures = new Dictionary<RoomObjectDraw, RoomObjectFrameImage>(caps.All);
         foreach (ColoredDoorOrientation orientation in Enum.GetValues<ColoredDoorOrientation>())

@@ -1,5 +1,4 @@
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Spatial;
 
@@ -22,10 +21,10 @@ internal static partial class VariaMap
     private const int EmptyTile = 0x1F;
 
     /// <summary>How many tiles across and down one of an area map's two pages is, the left then the right.</summary>
-    private const int PageTiles = 32;
+    internal const int PageTiles = 32;
 
     /// <summary>How many bytes one tile is, in the pause screen's sixteen colours and the HUD's four.</summary>
-    private const int PauseTileBytes = 32, MinimapTileBytes = 16;
+    internal const int PauseTileBytes = 32, MinimapTileBytes = 16;
 
     /// <summary>
     /// The most pixels an update VARIA's smooth map controls move the pause map each way (<c>!MapScrollSpeedCap</c>
@@ -38,7 +37,7 @@ internal static partial class VariaMap
     internal const int TilePixels = 8;
 
     /// <summary>The index of the colour VARIA draws its item marks in, in the pause screen's tiles and in the HUD's.</summary>
-    private const int PauseMarkColour = 3, MinimapMarkColour = 2;
+    internal const int PauseMarkColour = 3, MinimapMarkColour = 2;
 
     /// <summary>
     /// VARIA's Item Tilechange List (<c>patches/common/src/map/config/ItembitTilechangeList.asm</c>), by item: the
@@ -66,10 +65,10 @@ internal static partial class VariaMap
     /// <c>$B6:F040</c>): an explored tile's, and a tile the map station revealed that has not been explored, VARIA's
     /// lighter grey. VARIA draws parts of an area in colours of its randomizer's areas; here every tile is in these.
     /// </summary>
-    private static readonly ushort[] ExploredColours =
+    internal static readonly ushort[] ExploredColours =
         [0x0000, 0x48FB, 0x7FFF, 0x7392, 0x0000, 0x4A52, 0x318C, 0x5EF7, 0x1CE7, 0x2870, 0x1CE7, 0x4A52, 0x4408, 0x7FFF, 0x5EF7, 0x318C];
 
-    private static readonly ushort[] UnexploredColours =
+    internal static readonly ushort[] UnexploredColours =
         [0x2003, 0x318C, 0x6B5A, 0x4E73, 0x0000, 0x7FFF, 0x0156, 0x001F, 0x2413, 0x559D, 0x0000, 0x02DF, 0x4408, 0x7FFF, 0x5EF7, 0x318C];
 
     /// <summary>VARIA's circle, which marks a major item: here, the mark of items still to be taken.</summary>
@@ -78,8 +77,8 @@ internal static partial class VariaMap
     /// <summary>VARIA's dot, which marks a minor item: here, the mark of items all taken.</summary>
     private static readonly string[] FoundMark = ["........", "........", "........", "...##...", "...##...", "........", "........", "........"];
 
-    private static readonly Lazy<byte[]> PauseCharacters = new(() => Resource("pause.gfx"));
-    private static readonly Lazy<byte[]> MinimapCharacters = new(() => Resource("minimap.gfx"));
+    internal static readonly Lazy<byte[]> PauseCharacters = new(() => Resource("pause.gfx"));
+    internal static readonly Lazy<byte[]> MinimapCharacters = new(() => Resource("minimap.gfx"));
 
     /// <summary>The HUD's map tiles, VARIA's, with the two marks after them as tiles of their own, <see cref="MarkTile"/>.</summary>
     internal static byte[] MinimapCharactersWithMarks()
@@ -157,149 +156,6 @@ internal static partial class VariaMap
         return cells;
     }
 
-    /// <summary>Whether <paramref name="area"/>'s map station reveals the cell at <paramref name="place"/>.</summary>
-    internal static bool IsRevealed(AreaId area, Position16<MapTiles> place)
-    {
-        byte[] bits = Resource(FileOf(area) + "_data.bin");
-        (int page, int column) = Math.DivRem((int)place.X, PageTiles);
-        return (bits[page * PageTiles * 4 + place.Y * 4 + column / 8] >> (7 - column % 8) & 1) != 0;
-    }
-
-    /// <summary>A tile as the pause screen draws it: explored or not yet, as VARIA colours it; nothing shows clear.</summary>
-    internal static RgbaPixel[] PausePixels(VariaMapTile tile, bool explored)
-    {
-        ushort[] colours = explored ? ExploredColours : UnexploredColours;
-        int[] indices = PauseIndices(tile);
-        var pixels = new RgbaPixel[TilePixels * TilePixels];
-        for (int at = 0; at < pixels.Length; at++)
-        {
-            if (indices[at] != 0)
-                pixels[at] = RgbColor.FromWord(colours[indices[at]]).ToRgbaPixel();
-        }
-
-        return pixels;
-    }
-
-    /// <summary>
-    /// Where a tile as the pause screen draws it shows its fill, its first colour: opaque white there, clear elsewhere.
-    /// The map colours a cell's fill alone with it, as it draws a heated room red and a secret green (#4524, #4525).
-    /// </summary>
-    internal static RgbaPixel[] PauseFillPixels(VariaMapTile tile) => FillOf(PauseIndices(tile));
-
-    /// <summary>Where a tile as the HUD's map draws it shows its fill, its first colour, as <see cref="PauseFillPixels"/>.</summary>
-    internal static RgbaPixel[] MinimapFillPixels(VariaMapTile tile) => FillOf(MinimapIndices(tile));
-
-    /// <summary>Opaque white where <paramref name="indices"/> name the fill, colour 1; clear elsewhere.</summary>
-    private static RgbaPixel[] FillOf(int[] indices)
-    {
-        var pixels = new RgbaPixel[TilePixels * TilePixels];
-        for (int at = 0; at < pixels.Length; at++)
-        {
-            if (indices[at] == 1)
-                pixels[at] = new RgbaPixel(255, 255, 255);
-        }
-
-        return pixels;
-    }
-
-    /// <summary>The colour index of each pixel of a tile of VARIA's pause tiles, as shown, flipped as the tile is, row by row.</summary>
-    private static int[] PauseIndices(VariaMapTile tile)
-    {
-        byte[] characters = PauseCharacters.Value;
-        int start = tile.Number * PauseTileBytes;
-        if (start + PauseTileBytes > characters.Length)
-            throw new InvalidDataException($"VARIA's pause tiles hold no tile {tile.Number:X2}.");
-        var indices = new int[TilePixels * TilePixels];
-        for (int y = 0; y < TilePixels; y++)
-        for (int x = 0; x < TilePixels; x++)
-        {
-            int index = 0;
-            for (int plane = 0; plane < 4; plane++)
-                index |= (characters[start + (plane >> 1) * 16 + y * 2 + (plane & 1)] >> (7 - x) & 1) << plane;
-            int shownX = tile.FlipHorizontally ? TilePixels - 1 - x : x, shownY = tile.FlipVertically ? TilePixels - 1 - y : y;
-            indices[shownY * TilePixels + shownX] = index;
-        }
-
-        return indices;
-    }
-
-    /// <summary>The colour index of each pixel of a tile of VARIA's HUD map tiles, as shown, flipped as the tile is, row by row.</summary>
-    private static int[] MinimapIndices(VariaMapTile tile)
-    {
-        byte[] characters = MinimapCharacters.Value;
-        int start = tile.Number * MinimapTileBytes;
-        if (start + MinimapTileBytes > characters.Length)
-            throw new InvalidDataException($"VARIA's HUD map tiles hold no tile {tile.Number:X2}.");
-        var indices = new int[TilePixels * TilePixels];
-        for (int y = 0; y < TilePixels; y++)
-        for (int x = 0; x < TilePixels; x++)
-        {
-            int shownX = tile.FlipHorizontally ? TilePixels - 1 - x : x, shownY = tile.FlipVertically ? TilePixels - 1 - y : y;
-            indices[shownY * TilePixels + shownX] = (characters[start + y * 2] >> (7 - x) & 1) | (characters[start + y * 2 + 1] >> (7 - x) & 1) << 1;
-        }
-
-        return indices;
-    }
-
-    /// <summary>
-    /// A tile as the HUD's map draws a cell revealed but not yet explored, from <paramref name="drawn"/>, the tile in the
-    /// HUD's colours for such a cell: VARIA fills it with its grey (<c>!unexplored_gray</c>, which <c>Minimap.asm</c>
-    /// sets as the HUD's colour for it), where the tile is drawn in its fill, its first colour.
-    /// </summary>
-    internal static RgbaPixel[] MinimapUnexplored(VariaMapTile tile, RgbaPixel[] drawn)
-    {
-        if (drawn.Length != TilePixels * TilePixels)
-            throw new InvalidDataException($"The HUD's picture of the map tile {tile.Number:X2} has {drawn.Length} pixels.");
-        RgbaPixel grey = RgbColor.FromWord(UnexploredColours[1]).ToRgbaPixel();
-        int[] indices = MinimapIndices(tile);
-        var pixels = (RgbaPixel[])drawn.Clone();
-        for (int at = 0; at < pixels.Length; at++)
-        {
-            if (indices[at] == 1)
-                pixels[at] = grey;
-        }
-
-        return pixels;
-    }
-
-    /// <summary>A mark as the pause screen draws it, over a tile: in the colour VARIA marks an explored tile's items in.</summary>
-    internal static RgbaPixel[] PauseMarkPixels(VariaMapMark mark)
-    {
-        bool[,] shape = MarkPixels(mark);
-        var pixels = new RgbaPixel[TilePixels * TilePixels];
-        for (int y = 0; y < TilePixels; y++)
-        for (int x = 0; x < TilePixels; x++)
-        {
-            if (shape[x, y])
-                pixels[y * TilePixels + x] = RgbColor.FromWord(ExploredColours[PauseMarkColour]).ToRgbaPixel();
-        }
-
-        return pixels;
-    }
-
-    /// <summary>
-    /// One cell's half of a door on the maps, as Metroid: Zero Mission draws a door (the owner's picture of its map,
-    /// #4522). Across the wall between two cells, where the wall leaves its gap for the way through, the door is a bar
-    /// of its colour as long as the gap and as deep as the wall and a pixel into each room, closed off at each end by a
-    /// pixel of the wall's white as deep. Each cell's wall is a pixel deep, so each cell holds a half
-    /// <see cref="DoorHalfDeep"/> pixels deep and <see cref="DoorHalfLong"/> long, its corner <see cref="DoorHalfStart"/>
-    /// pixels along the wall: upright in a side wall, lying in a floor or a ceiling.
-    /// </summary>
-    internal static RgbaPixel[] DoorHalf(RgbaPixel colour, bool inSideWall)
-    {
-        var white = new RgbaPixel(255, 255, 255);
-        int width = inSideWall ? DoorHalfDeep : DoorHalfLong;
-        var pixels = new RgbaPixel[DoorHalfDeep * DoorHalfLong];
-        for (int along = 0; along < DoorHalfLong; along++)
-        for (int across = 0; across < DoorHalfDeep; across++)
-        {
-            int x = inSideWall ? across : along, y = inSideWall ? along : across;
-            pixels[y * width + x] = along == 0 || along == DoorHalfLong - 1 ? white : colour;
-        }
-
-        return pixels;
-    }
-
     /// <summary>How deep into its cell a half of a door on the maps lies: the cell's pixel of wall and one of its room.</summary>
     internal const int DoorHalfDeep = 2;
 
@@ -313,7 +169,7 @@ internal static partial class VariaMap
     private const int GapStart = 3, GapLength = 2;
 
     /// <summary>The pixels of <paramref name="mark"/>, where VARIA draws it within a tile.</summary>
-    private static bool[,] MarkPixels(VariaMapMark mark)
+    internal static bool[,] MarkPixels(VariaMapMark mark)
     {
         string[] rows = mark == VariaMapMark.Remaining ? RemainingMark : FoundMark;
         var pixels = new bool[TilePixels, TilePixels];
@@ -339,7 +195,7 @@ internal static partial class VariaMap
     }
 
     /// <summary>The name VARIA's files give <paramref name="area"/>.</summary>
-    private static string FileOf(AreaId area) => area switch
+    internal static string FileOf(AreaId area) => area switch
     {
         AreaId.Crateria => "crateria",
         AreaId.Brinstar => "brinstar",
@@ -352,7 +208,7 @@ internal static partial class VariaMap
     };
 
     /// <summary>One of VARIA's files, which the extractor carries in itself.</summary>
-    private static byte[] Resource(string name)
+    internal static byte[] Resource(string name)
     {
         using Stream stream = typeof(VariaMap).Assembly.GetManifestResourceStream("Varia." + name)
             ?? throw new InvalidDataException($"The extractor carries no VARIA file {name}.");

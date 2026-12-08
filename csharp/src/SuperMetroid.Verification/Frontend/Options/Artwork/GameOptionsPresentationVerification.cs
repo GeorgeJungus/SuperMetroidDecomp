@@ -20,8 +20,8 @@ internal static class GameOptionsPresentationVerification
         ISnesAddressSpace bus,
         InstalledScreenContent original)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Extract(bus);
-        _ = GameOptionsSourcePresentation.Load(new MemoryStream(extracted));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Document(bus);
+        _ = GameOptionsSourcePresentation.Compile(extracted);
 
         var nativeAudio = AudioQueues.Standalone();
         var installedAudio = AudioQueues.Standalone();
