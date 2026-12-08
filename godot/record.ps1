@@ -110,7 +110,13 @@ try {
     if ($No3D) { $arguments += @('--effects-3d', 'false') }
     if ($PSBoundParameters.ContainsKey('Darkness')) { $arguments += @('--darkness', "$Darkness") }
     if (-not $Clean) { $arguments += @('--timeline', "`"$timeline`"") }
-    $process = Start-Process -FilePath $godot -ArgumentList $arguments -Wait -PassThru `
+    # A recording plays a movie or the game's own play, never a controller: Godot is started with the SDL hints of
+    # tools/no-controllers.json, and reads none. A controller dropping off USB froze every Godot run that read
+    # controllers (#4754); a recording that reads none goes on.
+    $noControllers = @{}
+    (Get-Content -Raw (Join-Path $PSScriptRoot '..\tools\no-controllers.json') | ConvertFrom-Json).PSObject.Properties |
+        ForEach-Object { $noControllers[$_.Name] = $_.Value }
+    $process = Start-Process -FilePath $godot -ArgumentList $arguments -Wait -PassThru -Environment $noControllers `
         -RedirectStandardOutput $log -RedirectStandardError $errors
     # The recording is whole once the game has said what it recorded, which it says only after the encoder has taken
     # every frame and the sound's header is written, and has written the index after it. Godot can still fail after
