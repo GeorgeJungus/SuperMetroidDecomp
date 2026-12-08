@@ -4,18 +4,15 @@ A Godot capture run started through it draws there, without taking the focus or 
 
     python tools/on-hidden-desktop.py <godot> --path godot res://game/tests/fx_shots.tscn --windowed --resolution 1920x1080 -- --out=<dir>
 
-The desktop is a Windows desktop object in the caller's window station, made for this run alone and named for it
-("HiddenShots-<this script's process>"), and gone once the run ends: a window another run opens never shares it. Two
-recordings of the 100% movie on one shared desktop both froze within seconds of another session's capture opening its
-window there (#4749). The program's output goes where this script's goes; its exit code is this script's.
+The desktop is a Windows desktop object named "HiddenShots" in the caller's window station, made the first time and
+kept for the session. The program's output goes where this script's goes; its exit code is this script's.
 """
 import ctypes
-import os
 import subprocess
 import sys
 from ctypes import wintypes
 
-DESKTOP = f"HiddenShots-{os.getpid()}"
+DESKTOP = "HiddenShots"
 DESKTOP_ALL_ACCESS = 0x01FF
 STARTF_USESTDHANDLES = 0x00000100
 INFINITE = 0xFFFFFFFF
