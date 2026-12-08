@@ -6,16 +6,12 @@ namespace Engine.World.Objects;
 /// <summary>
 /// Parts of a room kept hidden on a display larger than the camera's view until the player has been in one of the
 /// places that reveal it, and shown for good from then on: for a secret the cartridge hides only by the edges of its
-/// screen, which a larger display would show. One with places that hide it again (<see cref="Conceals"/>) is shown
-/// only from one side: revealed in a place that reveals it, hidden again in a place that hides it, and never
-/// remembered (the Pants room's screen past its double door, seen from its right leg and not from its left, #4741). It
-/// covers what it hides with black, or, where black would stand out against what is about it, with a picture of the
-/// room's own repeated (<see cref="Cover"/>, #4532), whatever the camera shows: what it hides is to lie where the
-/// cartridge's camera never goes before a place that reveals it is reached. Revealed while the room is played it fades
-/// away; found revealed as the room is entered, by progress, by where the player arrives or by what reveals it then
-/// (<see cref="RevealedWhen"/>), it is not there at all. Its revealing is remembered in progress by its name, so it
-/// stays shown however the room is left and come back to, but for one that hides again. Presentation alone: nothing of
-/// play reads it.
+/// screen, which a larger display would show. It covers what it hides with black, or, where black would stand out
+/// against what is about it, with a picture of the room's own repeated (<see cref="Cover"/>, #4532), whatever the camera
+/// shows: what it hides is to lie where the cartridge's camera never goes before a place that reveals it is reached. Revealed while
+/// the room is played it fades away; found revealed as the room is entered, by progress, by where the player arrives or
+/// by what reveals it then (<see cref="RevealedWhen"/>), it is not there at all. Its revealing is remembered in progress by its name, so it stays shown however the
+/// room is left and come back to. Presentation alone: nothing of play reads it.
 /// </summary>
 /// <remarks>
 /// What it hides (<see cref="Hides"/>) and the places that reveal it (<see cref="Reveals"/>) are given in the room's own
@@ -36,14 +32,6 @@ public partial class HiddenArea : RoomObject
     /// <summary>The places that reveal it when the player's middle is within one, each a rectangle in the room's own pixels.</summary>
     [Export]
     public Godot.Collections.Array<Rect2I> Reveals { get; set; } = [];
-
-    /// <summary>
-    /// The places that hide it again when the player's middle is within one, each a rectangle in the room's own pixels,
-    /// out of sight of what it hides, so that it is covered again at once. One that has any is not remembered: each time
-    /// the room is entered it is covered, unless the player arrives in a place that reveals it.
-    /// </summary>
-    [Export]
-    public Godot.Collections.Array<Rect2I> Conceals { get; set; } = [];
 
     /// <summary>
     /// What reveals it, if true as the room is entered, wherever the player arrives: the Climb's escape route, revealed
@@ -74,10 +62,7 @@ public partial class HiddenArea : RoomObject
     public Rect2I CoverFrom { get; set; }
 
     /// <inheritdoc/>
-    public override bool MustBeRemembered => Conceals.Count == 0;
-
-    /// <summary>Whether it is revealed: its cover fading away, or gone.</summary>
-    private bool _revealed;
+    public override bool MustBeRemembered => true;
 
     /// <summary>The picture it covers with; null for black.</summary>
     private Texture2D? _coverPicture;
@@ -95,50 +80,32 @@ public partial class HiddenArea : RoomObject
         // room, which lie over that dark too, with no edge between them.
         ZIndex = _coverPicture is not null ? RoomDepth.HiddenUnderRock : RoomDepth.NotThere;
         LightMask = 0;
-        _revealed = IsRemembered || PlayerIsIn(Reveals) || RevealedWhen?.IsTrue(Room) == true;
-        if (_revealed)
+        if (!IsRemembered && (PlayerIsInAReveal() || RevealedWhen?.IsTrue(Room) == true))
             Remember();
-        _cover = _revealed ? 0 : 1;
+        _cover = IsRemembered ? 0 : 1;
         QueueRedraw();
     }
 
     /// <inheritdoc/>
     protected override void OnStep()
     {
-        if (!_revealed)
-        {
-            if (PlayerIsIn(Reveals))
-            {
-                _revealed = true;
-                Remember();
-            }
-
-            return;
-        }
-
-        if (PlayerIsIn(Conceals))
-        {
-            // Covered again at once, out of sight of what it covers.
-            _revealed = false;
-            _cover = 1;
-            QueueRedraw();
-            return;
-        }
-
         if (_cover <= 0)
             return;
-        _cover = Math.Max(0, _cover - 1f / FadeUpdates);
+        if (IsRemembered)
+            _cover = Math.Max(0, _cover - 1f / FadeUpdates);
+        else if (PlayerIsInAReveal())
+            Remember();
         QueueRedraw();
     }
 
-    /// <summary>Whether the player's middle is within one of <paramref name="places"/>.</summary>
-    private bool PlayerIsIn(Godot.Collections.Array<Rect2I> places)
+    /// <summary>Whether the player's middle is within one of the places that reveal it.</summary>
+    private bool PlayerIsInAReveal()
     {
         PixelPosition player = Room.Player.Position;
         var at = new Vector2I(player.X.Whole, player.Y.Whole);
-        foreach (Rect2I place in places)
+        foreach (Rect2I reveal in Reveals)
         {
-            if (place.HasPoint(at))
+            if (reveal.HasPoint(at))
                 return true;
         }
 

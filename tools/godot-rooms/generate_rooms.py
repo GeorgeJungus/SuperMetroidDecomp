@@ -366,13 +366,6 @@ HIDDEN_AREAS = {
         # floor: revealed where the cartridge opens that screen, in the tunnel's mouth, or further along it (#4534).
         ('HiddenLeftTunnel', [(768, 1280, 256, 256)], [(992, 1392, 16, 16), (0, 1280, 1008, 256)]),
     ],
-    'Pants': [
-        # The screen past the double door, East Pants's part of the level, seen from the right leg and never from the left
-        # (#4741): covered, down through what the display shows below the room, until Samus comes down the right leg from
-        # where the legs join, or arrives in it or in that screen; covered again as she goes down the left leg from there
-        # (HIDDEN_AREA_CONCEALS). The legs' tops lie far out of sight of that screen.
-        ('PastDoubleDoor', [(256, 768, 256, 280)], [(256, 256, 256, 512), (256, 768, 256, 256)]),
-    ],
     'RedFish': [
         # The morph ball tube from the top left chamber to the shaft, through the false wall at the shaft's top left, the
         # screen left of the shaft's top that the wide display shows from the shaft: revealed in the false wall, or in
@@ -401,13 +394,6 @@ HIDDEN_AREAS = {
         # bombed blocks, or in the shaft and the chamber (#4554).
         ('HiddenChamber', [(0, 224, 176, 288)], [(64, 160, 48, 64), (0, 224, 176, 288)]),
     ],
-}
-
-# The places that hide a hidden area again, by the node's name (HIDDEN_AREAS), for one shown only from one side and
-# never remembered: the Pants room's screen past its double door, hidden again in its left leg below where the legs
-# join (#4741).
-HIDDEN_AREA_CONCEALS = {
-    'PastDoubleDoor': [(0, 256, 256, 512)],
 }
 
 # The covers of the hidden areas that cover with a picture of the room's own, by the node's name (HIDDEN_AREAS): the
@@ -1352,8 +1338,7 @@ class Generator:
                        script='res://engine/world/ScreenShownToDisplay.cs')
         for name, hides, reveals in HIDDEN_AREAS.get(room.name, []):
             scene.node(name, '.', {
-                **({'Conceals': rects(HIDDEN_AREA_CONCEALS[name])} if name in HIDDEN_AREA_CONCEALS
-                   else {'RememberedAs': quoted(f'{snake(room.name)}_{snake(name)}')}),
+                'RememberedAs': quoted(f'{snake(room.name)}_{snake(name)}'),
                 'Hides': rects(hides),
                 'Reveals': rects(reveals),
                 **hidden_area_cover(name),
