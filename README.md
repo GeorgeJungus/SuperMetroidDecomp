@@ -55,7 +55,7 @@ All optional, except the map tiles.
 - Widescreen
 - Dynamic lighting and shadows
 - 3D effects
-- RetroArch shader filters
+- [RetroArch shader filters](docs/retroarch-shaders.md)
 - Hard mode (VARIA)
 - Fast doors (VARIA)
 - Fast elevators (VARIA)
