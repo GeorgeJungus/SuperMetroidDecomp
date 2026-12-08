@@ -94,6 +94,9 @@ public sealed class LayoutCapture
     /// <summary>The control asked for now; null once every one has been.</summary>
     public Control? Current => _at < Controls.Count ? Controls[_at] : null;
 
+    /// <summary>How many updates are left before the control asked for now is left out.</summary>
+    public int UpdatesLeft => Wait - _waited;
+
     /// <summary>Whether every control has been asked for.</summary>
     public bool IsDone => _at >= Controls.Count;
 

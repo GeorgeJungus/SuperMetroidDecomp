@@ -47,8 +47,13 @@ public sealed class ControllerSetup
             _held[controller] = [.. Enumerable.Range(0, Buttons).Where(button => Pressed(controller, button))];
     }
 
-    /// <summary>What the page says now: to pick the controller, or the control asked for.</summary>
-    public string Saying => _capture?.Current is { } control ? Asking[control.Name] : Picking;
+    /// <summary>The updates in a second, by which the seconds left for a control are counted down.</summary>
+    private const int UpdatesPerSecond = 60;
+
+    /// <summary>What the page says now: to pick the controller, or the control asked for and the seconds left for it, counting down.</summary>
+    public string Saying => _capture is { Current: { } control } capture
+        ? $"{Asking[control.Name]} {(capture.UpdatesLeft + UpdatesPerSecond - 1) / UpdatesPerSecond}"
+        : Picking;
 
     /// <summary>Whether the layout is made, kept and given.</summary>
     public bool IsDone => _capture is { IsDone: true };
@@ -58,8 +63,9 @@ public sealed class ControllerSetup
     {
         if (_capture is not { } capture)
             return Pick();
+        string before = Saying;
         if (!capture.Step())
-            return false;
+            return Saying != before;
         if (capture.IsDone)
         {
             string id = _id ?? throw new InvalidOperationException("A controller is picked before its controls are asked for.");
