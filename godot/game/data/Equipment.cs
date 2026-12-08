@@ -60,12 +60,6 @@ public static class Equipment
     /// </summary>
     public const string HyperBeam = "hyper_beam";
 
-    /// <summary>
-    /// The equipment the pause screen has no switch for: on from its pickup, and selected from the HUD, which takes only
-    /// what is on.
-    /// </summary>
-    public static IReadOnlyList<string> Unswitched { get; } = [GrappleBeam, XrayScope];
-
     /// <summary>Every one of them.</summary>
     public static IReadOnlyList<string> All { get; } = [VariaSuit, GravitySuit, MorphBall, Bombs, SpringBall, ScrewAttack, HiJumpBoots, SpaceJump, SpeedBooster, GrappleBeam, XrayScope, ChargeBeam, IceBeam, WaveBeam, Spazer, PlasmaBeam, ReserveTank, HyperBeam];
 }

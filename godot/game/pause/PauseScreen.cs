@@ -75,7 +75,17 @@ namespace Game;
 public partial class PauseScreen : GameMode, Menus.IPageRing
 {
     /// <summary>The data file of what it shows.</summary>
-    public string DataFile { get; set; } = "pause/pause.json";
+    private const string DataFile = "pause/pause.json";
+
+    /// <summary>
+    /// The equipment the equipment page switches: each of its controls' and the reserve tanks, whose mode it sets. What
+    /// it has no switch for (the Grapple Beam, the X-ray Scope) is on from its pickup, to be selected from the HUD.
+    /// </summary>
+    public static IReadOnlyList<string> SwitchedEquipment(ContentLibrary content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return [.. content.ReadData(DataFile).Get("equipment").List("controls").Select(control => control.Text("equipment")), Equipment.ReserveTank];
+    }
 
     /// <summary>What the pause is doing.</summary>
     internal enum Phase

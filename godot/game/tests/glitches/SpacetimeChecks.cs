@@ -107,8 +107,14 @@ public sealed class SpacetimeChecks
         Samus samus = play.Samus;
         samus.Inventory.SetCapacity(Amounts.Missiles, 35);
         samus.Inventory.Restore(Amounts.Missiles, 23);
-        foreach (string equipment in new[] { Equipment.MorphBall, Equipment.GrappleBeam, Equipment.XrayScope })
+        foreach (string equipment in new[] { Equipment.MorphBall, Equipment.Bombs, Equipment.GrappleBeam, Equipment.XrayScope })
             samus.Inventory.Collect(equipment);
+
+        // Some of it already off: the Bombs, switched off on the equipment page, and the X-ray Scope, as a reset on 1.2.3
+        // or 1.2.4 left it (#4702).
+        samus.Inventory.Switch(Equipment.Bombs, false);
+        samus.Inventory.Switch(Equipment.XrayScope, false);
+        string[] onBefore = [.. samus.Inventory.SwitchedOn];
         play.Session.Progress.Record("spacetime_check_fact");
 
         // The glitch game begins in the check's room as its first; the reset goes to the game's own, Ceres's elevator.
@@ -128,8 +134,9 @@ public sealed class SpacetimeChecks
         Engine.Actors.Inventory kept = play.Samus.Inventory;
         Expect.True(kept.Owns(Equipment.ChargeBeam) && kept.Owns(Equipment.IceBeam) && kept.Owns(Equipment.Spazer) && kept.Owns(Equipment.PlasmaBeam),
             "she keeps her equipment");
-        Expect.Equal(string.Join(",", Equipment.Unswitched.Order()), string.Join(",", kept.SwitchedOn.Order()),
-            "all of it is switched off (#4689) but what the pause screen has no switch for");
+        Expect.Equal(string.Join(",", onBefore.Except(PauseScreen.SwitchedEquipment(play.Session.Content)).Order()), string.Join(",", kept.SwitchedOn.Order()),
+            "what the equipment page switches is switched off (#4689, #4719), and the rest is as it was");
+        Expect.True(kept.IsOn(Equipment.GrappleBeam) && !kept.IsOn(Equipment.XrayScope), "the Grapple Beam stays on and the X-ray Scope off, as before the reset");
         Expect.True(kept.Owns(Equipment.MorphBall) && !kept.Collected(Equipment.MorphBall), "she has the Morph Ball, which the world has not given her");
         Expect.True(kept.Owns(Equipment.GrappleBeam) && !kept.Collected(Equipment.GrappleBeam), "she has the Grapple Beam, which the world has not given her");
         Expect.Equal(35, kept.Capacity(Amounts.Missiles), "she keeps her Missiles' capacity");
@@ -153,6 +160,51 @@ public sealed class SpacetimeChecks
                 play.Step();
             Expect.True(play.Session.Mode == playing, $"the attack held through the reset, and let go, fires nothing (update {update}, {play.Session.Mode.GetType().Name})");
         }
+    }
+
+    /// <summary>
+    /// A game saved with the Grapple Beam and X-ray Scope owned and switched off, as a reset on 1.2.3 or 1.2.4 left them,
+    /// is loaded with them on, so that the HUD selects them; what the equipment page switches stays as it was saved
+    /// (#4702). It is loaded as the game over's continue loads it.
+    /// </summary>
+    [Check]
+    public void ASavedGameLoadsWithWhatTheEquipmentPageCannotSwitchOn()
+    {
+        using GlitchPlay play = ArmedPlay(charge: false);
+        Engine.Actors.Inventory inventory = play.Samus.Inventory;
+        foreach (string equipment in new[] { Equipment.GrappleBeam, Equipment.XrayScope })
+        {
+            inventory.Collect(equipment);
+            inventory.Switch(equipment, false);
+        }
+
+        inventory.Switch(Equipment.Spazer, false);
+        play.Session.Definition.FirstRoom = ProjectDefinition.Loaded.FirstRoom;
+        play.Session.Definition.FirstEntryPoint = ProjectDefinition.Loaded.FirstEntryPoint;
+        play.Session.Saves.Write(play.Session.Slot, SaveData.Capture(play.Session, play.Session.Definition.FirstRoom, play.Session.Definition.FirstEntryPoint));
+
+        // She dies, and the game over's continue loads the save: confirmed now and then until play has control again.
+        inventory.Restore(Amounts.Energy, 0);
+        int update = 0;
+        for (; play.Session.Mode is PlayingMode; update++)
+        {
+            Expect.True(update < 10, "she dies once her energy is gone");
+            play.Step();
+        }
+
+        for (update = 0; play.Session.Mode is not PlayingMode; update++)
+        {
+            Expect.True(update < 3000, $"the game over's continue loads the save (still in {play.Session.Mode.GetType().Name})");
+            if (update % 20 == 0)
+                play.Step(GameAction.Confirm);
+            else
+                play.Step();
+        }
+
+        Engine.Actors.Inventory loaded = play.Samus.Inventory;
+        Expect.True(loaded.IsOn(Equipment.GrappleBeam) && loaded.IsOn(Equipment.XrayScope), "the Grapple Beam and X-ray Scope are on");
+        Expect.True(loaded.Owns(Equipment.Spazer) && !loaded.IsOn(Equipment.Spazer), "the Spazer stays off, as it was saved");
+        Expect.True(loaded.IsOn(Equipment.IceBeam) && loaded.IsOn(Equipment.PlasmaBeam), "the beams switched on stay on");
     }
 
     /// <summary>

@@ -41,6 +41,7 @@ public partial class GameLoad : GameMode
     {
         if (session.LoadSlot() is not { } save)
             return session.Definition.CreateModeForNewGame(session);
+        SwitchOnUnswitchable(session);
         foreach ((string name, string value) in chosen)
             session.GameLayer[name] = value;
 
@@ -55,6 +56,18 @@ public partial class GameLoad : GameMode
             return new Cinematics.CeresDestruction { LandingRoom = save.Room, LandingEntry = save.EntryPoint };
         CartridgeSounds.Of(session).SavedGameAppears = appears;
         return new Arrival(new PlayingMode(save.Room, save.EntryPoint), Arrival.OrdinaryWaits, samusAppears: appears);
+    }
+
+    /// <summary>
+    /// What Samus owns that the equipment page has no switch for is on, as its pickup left it: a reset on 1.2.3 or 1.2.4
+    /// switched the Grapple Beam and X-ray Scope off with no way back on, and a game saved after it is mended as it is
+    /// loaded (#4702).
+    /// </summary>
+    private static void SwitchOnUnswitchable(GameSession session)
+    {
+        Engine.Actors.Inventory inventory = session.Player.Inventory;
+        foreach (string equipment in inventory.Owned.Except(PauseScreen.SwitchedEquipment(session.Content)).ToList())
+            inventory.Switch(equipment, true);
     }
 
     /// <summary>
@@ -152,10 +165,10 @@ public partial class GameLoad : GameMode
         session.BeginAgain();
         Engine.Actors.Inventory inventory = session.Player.Inventory;
         inventory.CarryOver(carried);
-        // She keeps all she carries with all of it switched off (#4689): she fires the plain beam and wears nothing, and
-        // the Spacetime Beam, whose beams are switched off with the rest, is off on the debug page. What the pause screen
-        // cannot switch on again stays on, to be selected from the HUD.
-        foreach (string equipment in inventory.SwitchedOn.Where(inventory.Owns).Except(Data.Equipment.Unswitched).ToList())
+        // She keeps all she carries with what the equipment page switches switched off (#4689, #4719): she fires the
+        // plain beam and wears nothing, and the Spacetime Beam, whose beams are switched off with the rest, is off on the
+        // debug page. Everything else stays as it was.
+        foreach (string equipment in PauseScreen.SwitchedEquipment(session.Content).Where(inventory.Owns))
             inventory.Switch(equipment, false);
         return new Arrival(new PlayingMode(), Arrival.OrdinaryWaits);
     });
