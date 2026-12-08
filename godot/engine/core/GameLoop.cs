@@ -152,7 +152,7 @@ public partial class GameLoop : Node
             Options options = Options.Load(PlayerFiles.PathOf("options.json"), definition.StandardBindings);
             options.AddMissingControls(definition.StandardControls);
             options.ApplyBindings(actions);
-            IInputSource source = _playback is not null ? _playback : Devices(actions);
+            IInputSource source = _playback is not null ? _playback : Devices(actions, options);
             var saves = new SaveFile(PlayerFiles.PathOf(InputRecording.SavesFolder), definition.SaveSlots);
             Start(definition, source, ContentLibrary.ForProject(), saves, options);
             AddChild(new Engine.Audio.AudioDirector(Session));
@@ -265,12 +265,12 @@ public partial class GameLoop : Node
         FitScreen();
     }
 
-    /// <summary>The player's devices, watched for <paramref name="actions"/>.</summary>
-    private DeviceInputSource Devices(IReadOnlyList<GameAction> actions)
+    /// <summary>The player's devices, watched for <paramref name="actions"/> as <paramref name="options"/> bind them.</summary>
+    private DeviceInputSource Devices(IReadOnlyList<GameAction> actions, Options options)
     {
         var devices = new DeviceInputSource();
         AddChild(devices);
-        devices.Watch(actions);
+        devices.Watch(actions, options);
         return devices;
     }
 

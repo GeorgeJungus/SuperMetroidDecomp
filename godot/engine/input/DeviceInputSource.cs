@@ -1,10 +1,12 @@
+using Engine.Core;
 using Godot;
 
 namespace Engine.Input;
 
 /// <summary>
 /// The player's devices as an input source. It reads Godot's input map, where each action's name is bound to the
-/// player's buttons, and remembers every press between two updates so that a quick tap is not lost.
+/// player's buttons, and the controllers' sticks, each as one push read as the options say (<see cref="Options.Stick"/>),
+/// for an action bound to a stick's axis; and it remembers every press between two updates so that a quick tap is not lost.
 /// </summary>
 public partial class DeviceInputSource : Node, IInputSource
 {
@@ -17,10 +19,18 @@ public partial class DeviceInputSource : Node, IInputSource
     /// <summary>The buttons that went down since they were last taken, in order.</summary>
     private readonly List<string> _buttonsSinceTaken = [];
 
-    /// <summary>Sets the actions to watch. Each must be an action in Godot's input map.</summary>
+    /// <summary>The options whose bindings and reading of the sticks are read; none until <see cref="Watch"/>.</summary>
+    private Options? _options;
+
+    /// <summary>
+    /// Sets the actions to watch, each of which must be an action in Godot's input map, and the options whose bindings
+    /// say which of them a stick gives.
+    /// </summary>
     /// <exception cref="InvalidOperationException">An action is not in the input map.</exception>
-    public void Watch(IEnumerable<GameAction> actions)
+    public void Watch(IEnumerable<GameAction> actions, Options options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        _options = options;
         _actions.Clear();
         foreach (GameAction action in actions)
         {
@@ -40,6 +50,9 @@ public partial class DeviceInputSource : Node, IInputSource
             if (@event.IsActionPressed(action.Name))
                 _pressedSinceTaken.Add(action);
         }
+
+        if (@event is InputEventJoypadMotion motion && StickReading.IsStickAxis((int)motion.Axis))
+            _pressedSinceTaken.UnionWith(OnSticks([motion.Device]));
     }
 
     /// <inheritdoc/>
@@ -52,6 +65,7 @@ public partial class DeviceInputSource : Node, IInputSource
                 down.Add(action);
         }
 
+        down.UnionWith(OnSticks(Godot.Input.GetConnectedJoypads()));
         _pressedSinceTaken.Clear();
         return down;
     }
@@ -62,5 +76,19 @@ public partial class DeviceInputSource : Node, IInputSource
         List<string> taken = [.. _buttonsSinceTaken];
         _buttonsSinceTaken.Clear();
         return taken;
+    }
+
+    /// <summary>The actions the sticks of <paramref name="controllers"/> give as they are pushed now.</summary>
+    private IEnumerable<GameAction> OnSticks(IEnumerable<int> controllers)
+    {
+        Options options = _options ?? throw new InvalidOperationException("The devices are read before they are told what to watch.");
+        var ways = new HashSet<string>();
+        foreach (int controller in controllers)
+        {
+            foreach ((JoyAxis across, JoyAxis down) in StickReading.Sticks)
+                ways.UnionWith(options.Stick.Ways(across, down, Godot.Input.GetJoyAxis(controller, across), Godot.Input.GetJoyAxis(controller, down)));
+        }
+
+        return ways.Count == 0 ? [] : _actions.Where(action => options.ButtonsOf(action.Name).Any(ways.Contains));
     }
 }

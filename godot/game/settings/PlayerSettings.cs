@@ -132,7 +132,19 @@ public static class PlayerSettings
     /// DEADZONE (#4747): how far, of its whole reach, a controller's stick or trigger is pushed before what it is bound to
     /// is held, in hundredths. Godot's own for an action by default, 0.2 (<c>InputMap.AddAction</c>'s), as the owner asked.
     /// </summary>
-    public static readonly LevelSetting Deadzone = new("deadzone", 20, FullLevel, LevelStep / 2);
+    public static readonly LevelSetting Deadzone =
+        new("deadzone", (int)MathF.Round(Engine.Input.StickReading.Standard.Deadzone * FullLevel), FullLevel, LevelStep / 2);
+
+    /// <summary>
+    /// DIAGONAL (#4747): how wide each of a stick's diagonals is, in degrees, from none to 90; by default as wide as each
+    /// direction, an eighth of the round, so a stick pushed mostly one way reads as that way (the owner's, 2026-12-08:
+    /// "full Y with only a tiny bit of X goes diag").
+    /// </summary>
+    public static readonly LevelSetting Diagonal = new("diagonal", (int)Engine.Input.StickReading.Standard.Diagonal, 90, LevelStep / 2);
+
+    /// <summary>How the sticks are read, as <see cref="Deadzone"/> and <see cref="Diagonal"/> have it.</summary>
+    public static Engine.Input.StickReading StickReading(LayeredSettings settings) =>
+        new(Deadzone.In(settings) / (float)FullLevel, Diagonal.In(settings));
 
     /// <summary>The control STYLE (#4295): CLASSIC, the default, GBA or MODERN (<see cref="Settings.ControlStyle"/>).</summary>
     public static readonly ChoiceSetting ControlStyle = new("control_style", ["CLASSIC", "GBA", "MODERN"]);

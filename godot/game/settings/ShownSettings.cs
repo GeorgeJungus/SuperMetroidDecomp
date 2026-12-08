@@ -66,7 +66,8 @@ public sealed class ShownSettings : ISessionService
     /// <summary>
     /// Shows the session's looks as the settings have them, the lighting and the effects in depth each on or off and the
     /// darkness at its share, reads the controller while the window is not in focus only as BACKGROUND INPUT has it
-    /// (#4720), and puts the DEADZONE on every action the input map has of the game's (#4747).
+    /// (#4720), and reads the sticks and triggers by the DEADZONE and the DIAGONAL (#4747): the sticks as the options
+    /// say, each trigger by the deadzone put on every action the input map has of the game's.
     /// </summary>
     public static void Apply(GameSession session)
     {
@@ -76,7 +77,8 @@ public sealed class ShownSettings : ISessionService
         session.Light.Switch(Look.InDepth, PlayerSettings.InDepth(settings));
         session.Light.Darkness = PlayerSettings.DarknessShare(settings);
         Input.IgnoreJoypadOnUnfocusedApplication = !PlayerSettings.BackgroundInput.In(settings);
-        float deadzone = PlayerSettings.Deadzone.In(settings) / (float)PlayerSettings.FullLevel;
+        Engine.Input.StickReading sticks = session.Options.Stick = PlayerSettings.StickReading(settings);
+        float deadzone = sticks.Deadzone;
         foreach (Engine.Input.GameAction action in session.Definition.AllActions)
         {
             // An action is put in the input map as its buttons are bound (Options.ApplyBindings).

@@ -270,6 +270,7 @@ public partial class OptionsMenuMode : GameMode
                 new("MAPPING", () => "", Opens: "MAPPING", Sub: true),
                 Flag("AUTO RUN", PlayerSettings.AutoRun),
                 Level("DEADZONE", PlayerSettings.Deadzone),
+                Level("DIAGONAL", PlayerSettings.Diagonal),
                 Flag("BACKGROUND INPUT", PlayerSettings.BackgroundInput),
             ], Values: ControlsValueX),
             new("GAMEPLAY",

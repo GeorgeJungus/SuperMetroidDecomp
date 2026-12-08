@@ -84,6 +84,13 @@ public sealed class Options
     /// <summary>The version of the file's layout this game writes (<see cref="Version"/>).</summary>
     private const int CurrentVersion = 1;
 
+    /// <summary>
+    /// How the controllers' sticks are read as directions, as the game's settings put it while it is played (#4747);
+    /// not kept in the file. A binding of a stick's axis is held as the stick reads, not by the axis alone.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StickReading Stick { get; set; } = StickReading.Standard;
+
     /// <summary>The control an action is on: the one the game put it on, or its own, of the action's name.</summary>
     public string ControlOf(string action) => Controls.GetValueOrDefault(action, action);
 
@@ -158,7 +165,8 @@ public sealed class Options
 
     /// <summary>
     /// Puts into Godot's input map, for each action in <paramref name="actions"/>, the buttons bound to the control
-    /// it is on, in place of what the map held for it. An action whose control has no button is in the map with
+    /// it is on, in place of what the map held for it, but for a stick's axes, which are read by the stick
+    /// (<see cref="Stick"/>, <see cref="DeviceInputSource"/>). An action whose control has no button is in the map with
     /// nothing bound.
     /// </summary>
     /// <exception cref="InvalidDataException">A binding is not written in a way that can be read.</exception>
@@ -171,7 +179,11 @@ public sealed class Options
                 InputMap.AddAction(action.Name);
             InputMap.ActionEraseEvents(action.Name);
             foreach (string button in ButtonsOf(action.Name))
-                InputMap.ActionAddEvent(action.Name, ReadButton(action.Name, button));
+            {
+                InputEvent read = ReadButton(action.Name, button);
+                if (read is not InputEventJoypadMotion motion || !StickReading.IsStickAxis((int)motion.Axis))
+                    InputMap.ActionAddEvent(action.Name, read);
+            }
         }
     }
 
