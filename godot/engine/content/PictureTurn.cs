@@ -16,14 +16,14 @@ public enum PictureTurn
     /// <summary>As it is.</summary>
     None = 0,
 
-    /// <summary>Its rows made its columns: flipped over the diagonal from its top left corner.</summary>
-    SwapAxes = 1,
+    /// <summary>Flipped left for right.</summary>
+    FlipX = 1,
 
     /// <summary>Flipped top for bottom.</summary>
     FlipY = 2,
 
-    /// <summary>Flipped left for right.</summary>
-    FlipX = 4,
+    /// <summary>Its rows made its columns: flipped over the diagonal from its top left corner.</summary>
+    SwapAxes = 4,
 }
 
 /// <summary>Turning by a <see cref="PictureTurn"/>.</summary>

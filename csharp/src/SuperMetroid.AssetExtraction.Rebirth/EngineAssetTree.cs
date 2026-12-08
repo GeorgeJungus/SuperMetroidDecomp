@@ -25,12 +25,13 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// (<see cref="ReadPicture"/>), and a map of regions as its greys (<see cref="ReadRegionMap"/>): nothing written is
 /// decoded again.
 /// A picture is given by its name, the path the game asks for it by, and stored once by what it shows (#4749), with
-/// every flip and rotation of it: each picture is written turned the one of the eight ways whose content hashes least
-/// (<see cref="PictureTurn"/>), in a file named by its id, the first digits of that SHA-256 (<see cref="PictureFile"/>),
-/// and every name showing it is listed with that id, and the turn that makes what it shows from the file, in one data
-/// file at the tree's root (<see cref="PictureNamesPath"/>, written by <see cref="WritePictureNames"/>), which the
-/// game reads whole as it starts. Names that show the same pixels, or a flip or rotation of them, name one file, so no
-/// picture is on the disk twice, the right way round or turned.
+/// every flip and rotation of it (<see cref="StoredPicture"/>): in a file named by its id, the first digits of the
+/// least SHA-256 of its eight turns (<see cref="PictureTurn"/>, <see cref="PictureFile"/>), the way round most of its
+/// names show it, so that a picture no other flips or rotates is on the disk as it is drawn; and every name showing it
+/// is listed with that id, and the turn that makes what it shows from the file, in one data file at the tree's root
+/// (<see cref="PictureNamesPath"/>, written by <see cref="WritePictureNames"/>), which the game reads whole as it
+/// starts. Names that show the same pixels, or a flip or rotation of them, name one file, so no picture is on the disk
+/// twice, the right way round or turned.
 /// The first file that fails to be written fails the next thing given to the tree or read from it, and
 /// <see cref="Finish"/> waits for every file and fails with every failure. Disposing the tree ends its threads.
 /// </remarks>
@@ -75,8 +76,8 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// </summary>
     private readonly Dictionary<string, Task<(string Id, PictureTurn Turn)>> _pictureNames = new(StringComparer.Ordinal);
 
-    /// <summary>Each picture stored, by its id, with the SHA-256 of what it shows in whole, turned as stored, which tells two that share an id apart.</summary>
-    private readonly ConcurrentDictionary<string, string> _stored = new(StringComparer.Ordinal);
+    /// <summary>Each picture stored, with every flip and rotation of it, by its id (<see cref="StoredPicture"/>).</summary>
+    private readonly ConcurrentDictionary<string, StoredPicture> _stored = new(StringComparer.Ordinal);
 
     /// <summary>How many files have been given to be put on the disk.</summary>
     private int _files;
@@ -345,11 +346,13 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// <summary>
     /// Takes the picture named <paramref name="path"/>, of <paramref name="width"/> by <paramref name="height"/>, whose
     /// first <paramref name="count"/> <paramref name="pixels"/> are its colours or greys row by row, and on another
-    /// thread stores it (#4749): turned each of the eight ways (<see cref="PictureTurn"/>), it is stored as the turn
-    /// whose content hashes least, so that a picture and every flip and rotation of it are stored once, as one file,
-    /// whatever order they come in, and its name is given the id of that file and the turn that makes the picture from
-    /// it. The first time a file is named it is written (<paramref name="encode"/>, given the turned size and pixels).
-    /// A name given again must show the same. <paramref name="done"/> is called once it is dealt with, whatever happened.
+    /// thread stores it (#4749). A picture and every flip and rotation of it are one stored picture
+    /// (<see cref="StoredPicture"/>), whose id is the first digits of the least SHA-256 of its eight turns
+    /// (<see cref="PictureTurn"/>), whatever order they come in; it is kept the way round most of its names show it,
+    /// encoded (<paramref name="encode"/>) from the pixels of whichever name makes that way round the most shown, and
+    /// written once every name is given (<see cref="WritePictureNames"/>). A picture no other flips or rotates is kept as
+    /// it is drawn. A name given again must show the same. <paramref name="done"/> is called once it is dealt with,
+    /// whatever happened.
     /// </summary>
     private void GiveStored<TPixel>(
         string path, int width, int height, bool grey, TPixel[] pixels, int count, Func<Extent16<ImagePixels>, ReadOnlySpan<TPixel>, byte[]> encode,
@@ -401,19 +404,19 @@ internal sealed partial class EngineAssetTree : IDisposable
                     return;
                 }
 
-                if (_stored.TryAdd(id, whole))
-                {
-                    var onDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    lock (_writtenGate)
-                        _writings.Add(onDisk.Task);
-                    (int across, int down) = PictureTurns.Turn(given, width, height, stored, turned);
-                    Put(PictureFile(id), encode(new Extent16<ImagePixels>(across, down), turned.AsSpan(0, count)), onDisk);
-                }
-                else if (_stored[id] != whole)
+                StoredPicture picture = _stored.GetOrAdd(id, _ => new StoredPicture(whole));
+                if (picture.Whole != whole)
                 {
                     throw new InvalidDataException(
                         $"The picture {path} shows other pixels than a picture stored before it, but has its id {id}: an id of " +
                         $"{IdDigits} digits no longer tells the pictures apart.");
+                }
+
+                lock (picture)
+                {
+                    // Only the way round this name shows can have become the most shown: it alone has gained a name.
+                    if (picture.Show(shown.Turn, path))
+                        picture.Keep(shown.Turn, encode(new Extent16<ImagePixels>(width, height), given));
                 }
 
                 named.SetResult(shown);
@@ -453,11 +456,24 @@ internal sealed partial class EngineAssetTree : IDisposable
 
             names = [.. _pictureNames.Select(each => (each.Key, each.Value))];
         }
-        var pictures = new JsonObject();
-        foreach ((string name, Task<(string Id, PictureTurn Turn)> shown) in names.OrderBy(each => each.Name, StringComparer.Ordinal))
+
+        // Every name is stored once its making is done: each stored picture is now kept the way round it is written.
+        (string Name, string Id, PictureTurn Turn)[] shown =
+            [.. names.Select(each => (each.Name, each.Shown.GetAwaiter().GetResult())).Select(each => (each.Name, each.Item2.Id, each.Item2.Turn))];
+        foreach ((string id, StoredPicture picture) in _stored)
         {
-            (string id, PictureTurn turn) = shown.GetAwaiter().GetResult();
-            pictures[name] = new JsonObject { ["id"] = id, ["turn"] = (int)turn };
+            var onDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_writtenGate)
+                _writings.Add(onDisk.Task);
+            Put(PictureFile(id), picture.Encoded, onDisk);
+        }
+
+        var pictures = new JsonObject();
+        foreach ((string name, string id, PictureTurn turn) in shown.OrderBy(each => each.Name, StringComparer.Ordinal))
+        {
+            // The name shows its picture turned from the least turn; the file holds it turned another way: undone, then turned.
+            PictureTurn fromFile = PictureTurns.After(turn, PictureTurns.Undoing(_stored[id].Kept));
+            pictures[name] = new JsonObject { ["id"] = id, ["turn"] = (int)fromFile };
         }
 
         using var stream = new MemoryStream();
@@ -637,6 +653,58 @@ internal sealed partial class EngineAssetTree : IDisposable
         FolderWrites folder = _folders.GetOrAdd(Path.GetDirectoryName(full)!, made => new FolderWrites(this, made));
         if (folder.Give(new FileWrite(full, bytes, onDisk, Interlocked.Increment(ref _files))))
             _foldersWaiting.Add(folder);
+    }
+
+    /// <summary>
+    /// A picture stored with every flip and rotation of it: how many names show it each way round, from the turn of it
+    /// that hashes least, and the first of them by name; and the way round it is kept, with its encoding. It is kept the
+    /// way round most of its names show it, and of two shown by as many, the one whose first name is first by name; so
+    /// what is kept is the same whatever order the names come in. Taken around by itself.
+    /// </summary>
+    /// <param name="whole">The whole SHA-256 of its turn that hashes least, which tells two that share an id apart.</param>
+    private sealed partial class StoredPicture(string whole)
+    {
+        private readonly int[] _shown = new int[PictureTurns.All.Length];
+        private readonly string?[] _firstNames = new string?[PictureTurns.All.Length];
+        private byte[]? _encoded;
+
+        /// <summary>The whole SHA-256 of its turn that hashes least.</summary>
+        internal string Whole { get; } = whole;
+
+        /// <summary>The way round it is kept, from the turn that hashes least.</summary>
+        internal PictureTurn Kept { get; private set; }
+
+        /// <summary>Its file's bytes, the way round it is kept.</summary>
+        internal byte[] Encoded => _encoded ?? throw new InvalidOperationException("A stored picture is kept no way round before a name shows it.");
+
+        /// <summary>
+        /// Counts the name <paramref name="name"/>, which shows it turned by <paramref name="turn"/>; true where that way
+        /// round is now the most shown and was not kept, and must be kept (<see cref="Keep"/>) from that name's pixels.
+        /// </summary>
+        internal bool Show(PictureTurn turn, string name)
+        {
+            int way = (int)turn;
+            _shown[way]++;
+            if (_firstNames[way] is null || string.CompareOrdinal(name, _firstNames[way]) < 0)
+                _firstNames[way] = name;
+            return (_encoded is null || Kept != turn) && Leads(way);
+        }
+
+        /// <summary>Whether the way round <paramref name="way"/> is shown by more names than any other, or by as many with the first name.</summary>
+        private bool Leads(int way)
+        {
+            for (int other = 0; other < _shown.Length; other++)
+            {
+                if (other != way && _shown[other] > 0
+                    && (_shown[other] > _shown[way] || (_shown[other] == _shown[way] && string.CompareOrdinal(_firstNames[other], _firstNames[way]) < 0)))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>Keeps it the way round <paramref name="turn"/>, its file's bytes <paramref name="encoded"/>.</summary>
+        internal void Keep(PictureTurn turn, byte[] encoded) => (Kept, _encoded) = (turn, encoded);
     }
 
     /// <summary>A file made and waiting to be put on the disk.</summary>

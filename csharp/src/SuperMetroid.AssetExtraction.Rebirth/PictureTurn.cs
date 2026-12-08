@@ -6,8 +6,9 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// quarter clockwise is <see cref="SwapAxes"/> and <see cref="FlipX"/>, a quarter anticlockwise <see cref="SwapAxes"/>
 /// and <see cref="FlipY"/>, half round both flips. A picture is stored once for all its turns, and each name is listed
 /// with the turn that makes what it shows from what is stored, as its number (<see cref="EngineAssetTree.PictureNamesPath"/>);
-/// the game turns it so as it reads it (<c>Engine.Content.PictureTurn</c>). The flag the names of the extraction use
-/// most is the lowest.
+/// the game turns it so as it reads it (<c>Engine.Content.PictureTurn</c>). The flags are numbered by how many names
+/// use each, the most used the lowest: of the extraction's 17,302 names that show their file turned, 12,485 flip it
+/// left for right, 5,306 top for bottom, 2,631 swap its rows and columns.
 /// </summary>
 [Flags]
 internal enum PictureTurn
@@ -15,14 +16,14 @@ internal enum PictureTurn
     /// <summary>As it is.</summary>
     None = 0,
 
-    /// <summary>Its rows made its columns: flipped over the diagonal from its top left corner.</summary>
-    SwapAxes = 1,
+    /// <summary>Flipped left for right.</summary>
+    FlipX = 1,
 
     /// <summary>Flipped top for bottom.</summary>
     FlipY = 2,
 
-    /// <summary>Flipped left for right.</summary>
-    FlipX = 4,
+    /// <summary>Its rows made its columns: flipped over the diagonal from its top left corner.</summary>
+    SwapAxes = 4,
 }
 
 /// <summary>Turning pictures (<see cref="PictureTurn"/>).</summary>
@@ -38,6 +39,32 @@ internal static partial class PictureTurns
     internal static PictureTurn Undoing(PictureTurn turn) => !turn.HasFlag(PictureTurn.SwapAxes)
         ? turn
         : PictureTurn.SwapAxes | (turn.HasFlag(PictureTurn.FlipX) ? PictureTurn.FlipY : 0) | (turn.HasFlag(PictureTurn.FlipY) ? PictureTurn.FlipX : 0);
+
+    /// <summary>
+    /// What turning by <paramref name="first"/> and then by <paramref name="then"/> comes to: the turn that does both.
+    /// </summary>
+    internal static PictureTurn After(PictureTurn then, PictureTurn first) => Combined.Value[(int)first, (int)then];
+
+    /// <summary>Every two turns done one after the other, by the first and then the second, and the turn that does both.</summary>
+    private static readonly Lazy<PictureTurn[,]> Combined = new(() =>
+    {
+        // Three by two pixels, no two alike, tell every turn apart.
+        int[] grid = [0, 1, 2, 3, 4, 5];
+        int[] once = new int[grid.Length], twice = new int[grid.Length], each = new int[grid.Length];
+        var combined = new PictureTurn[All.Length, All.Length];
+        foreach (PictureTurn first in All)
+        {
+            (int width, int height) = Turn<int>(grid, 3, 2, first, once);
+            foreach (PictureTurn then in All)
+            {
+                (int across, int down) = Turn<int>(once, width, height, then, twice);
+                combined[(int)first, (int)then] = All.Single(both =>
+                    Turn<int>(grid, 3, 2, both, each) == (across, down) && each.AsSpan().SequenceEqual(twice));
+            }
+        }
+
+        return combined;
+    });
 
     /// <summary>
     /// Writes into <paramref name="turned"/> the picture of <paramref name="width"/> by <paramref name="height"/>
