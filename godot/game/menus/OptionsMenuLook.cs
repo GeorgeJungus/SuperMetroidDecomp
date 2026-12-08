@@ -46,6 +46,25 @@ public static class OptionsMenuLook
     private static readonly LabelSettings LargeLettering = GD.Load<LabelSettings>("res://game/menus/lettering_large.tres");
     private static readonly LabelSettings SmallLettering = GD.Load<LabelSettings>("res://game/menus/lettering_small.tres");
 
+    /// <summary>
+    /// <paramref name="words"/> broken into lines of no more than <paramref name="most"/> characters, between words; a
+    /// word longer than a line has a line to itself.
+    /// </summary>
+    public static IReadOnlyList<string> Wrapped(string words, int most)
+    {
+        ArgumentNullException.ThrowIfNull(words);
+        var lines = new List<string>();
+        foreach (string word in words.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (lines.Count > 0 && lines[^1].Length + 1 + word.Length <= most)
+                lines[^1] += " " + word;
+            else
+                lines.Add(word);
+        }
+
+        return lines;
+    }
+
     /// <summary>How tall a character of <paramref name="lettering"/> is.</summary>
     public static int CellHeight(Lettering lettering) => lettering == Lettering.Large ? 16 : 8;
 

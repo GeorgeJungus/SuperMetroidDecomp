@@ -215,10 +215,16 @@ public sealed class PauseOptionsLook : IOptionsLook
 
         // The boxes stand within the frame's edges, above the bar, which lies over the frame's last row.
         Node2D bar = Add(_ring.OptionsBar());
+
+        // The page's words stand at the top of the frame, a line above its boxes.
+        IReadOnlyList<string> notice = page.Notice is { } words ? OptionsMenuLook.Wrapped(words, (width - 2 * Cell - 2 * Gap) / Cell) : [];
+        for (int line = 0; line < notice.Count; line++)
+            Add(Words($"Notice{line}", notice[line], Middle - WordsWidth(notice[line]) / 2, (line + 2) * Cell));
+        int noticeHeight = notice.Count > 0 ? (notice.Count + 2) * Cell : 0;
         var view = new Control
         {
             Name = "View", ClipContents = true, MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = new Vector2(left + Cell, Cell), Size = new Vector2(width - 2 * Cell, (int)bar.Position.Y - 2 * Cell),
+            Position = new Vector2(left + Cell, Cell + noticeHeight), Size = new Vector2(width - 2 * Cell, (int)bar.Position.Y - 2 * Cell - noticeHeight),
         };
         _layer.MoveChild(Add(view), bar.GetIndex());
         _viewHeight = (int)view.Size.Y;

@@ -22,6 +22,9 @@ public sealed class ListedOptionsLook : IOptionsLook
     /// <summary>Where the line at a page's foot stands down, beneath the rows.</summary>
     private const int FootnoteY = 200;
 
+    /// <summary>How far apart the lines of a page's words above its rows stand, and how many characters a line holds.</summary>
+    private const int NoticeStep = 10, NoticeWidth = OptionsMenuLook.ScreenWidth / OptionsMenuLook.CellWidth - 4;
+
     /// <summary>Where the settings of a page's rows stand across, where the page gives no place of its own.</summary>
     private const int ValueX = 184;
 
@@ -77,8 +80,14 @@ public sealed class ListedOptionsLook : IOptionsLook
         if (page.Footnote is { } footnote)
             Add(Centred("Footnote", footnote, FootnoteY));
 
+        // The page's words stand where its rows would begin, the rows a line under them.
+        IReadOnlyList<string> notice = page.Notice is { } words ? OptionsMenuLook.Wrapped(words, NoticeWidth) : [];
+        for (int line = 0; line < notice.Count; line++)
+            Add(Centred($"Notice{line}", notice[line], MenuRows.PageFirstRowY + line * NoticeStep));
+        int firstRowY = MenuRows.PageFirstRowY + (notice.Count > 0 ? (notice.Count + 1) * NoticeStep : 0);
+
         int values = _previews ? PreviewValueX : page.Values ?? ValueX;
-        _rows = Add(new MenuRows([.. rows.Select(each => new MenuRows.Row(each.Name, each.Sub))], _previews ? PreviewNameX : OptionsMenuLook.NameX, values));
+        _rows = Add(new MenuRows([.. rows.Select(each => new MenuRows.Row(each.Name, each.Sub))], _previews ? PreviewNameX : OptionsMenuLook.NameX, values, firstRowY));
         ShowValues();
         Choose(row);
     }

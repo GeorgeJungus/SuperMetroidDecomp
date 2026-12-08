@@ -29,7 +29,8 @@ public partial class DeviceInputSource : Node, IInputSource
 
     /// <summary>
     /// Sets the actions to watch, each of which must be an action in Godot's input map, and the options whose bindings
-    /// say which of them a stick gives.
+    /// say which of them a stick gives; and gives Godot the layouts the player made for controllers it reads wrongly
+    /// (<see cref="Options.GiveLayouts"/>), before the controllers are read.
     /// </summary>
     /// <exception cref="InvalidOperationException">An action is not in the input map.</exception>
     public void Watch(IEnumerable<GameAction> actions, Options options)
@@ -44,6 +45,7 @@ public partial class DeviceInputSource : Node, IInputSource
             _actions.Add(action);
         }
 
+        options.GiveLayouts();
         _controllers = [.. Controllers.Read()];
     }
 

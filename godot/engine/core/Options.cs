@@ -44,6 +44,21 @@ public sealed class Options
     public Dictionary<string, List<string>> Bindings { get; set; } = [];
 
     /// <summary>
+    /// The layouts the player made for controllers Godot reads wrongly, each by the id of the controller's kind
+    /// (<see cref="ControllerLayouts"/>, #4753), given to Godot as the game starts (<see cref="GiveLayouts"/>).
+    /// </summary>
+    public Dictionary<string, string> Layouts { get; set; } = [];
+
+    /// <summary>Gives Godot the layouts the player made (<see cref="Layouts"/>), where they are made: on Windows.</summary>
+    public void GiveLayouts()
+    {
+        if (!ControllerLayouts.Supported)
+            return;
+        foreach ((string id, string layout) in Layouts)
+            ControllerLayouts.Give(id, layout);
+    }
+
+    /// <summary>
     /// The engine's bindings for the controls of its own actions, which a game or a player may replace: a game by
     /// naming other standard buttons for a control (<see cref="Load"/>), a player by choosing.
     /// </summary>

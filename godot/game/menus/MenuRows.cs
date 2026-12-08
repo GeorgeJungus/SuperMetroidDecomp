@@ -15,8 +15,11 @@ public partial class MenuRows : Control
     /// <summary>One row: its name, and whether it is a sub-item of the row above it.</summary>
     public readonly record struct Row(string Name, bool Sub = false);
 
-    /// <summary>Where a page's first row's slot stands down, how far apart the slots stand, and the line a page's slots stay above.</summary>
-    private const int PageFirstRowY = 40, RowStep = 20, PageBottom = 216;
+    /// <summary>Where a page's first row's slot stands down, under its heading.</summary>
+    public const int PageFirstRowY = 40;
+
+    /// <summary>How far apart the slots stand, and the line a page's slots stay above.</summary>
+    private const int RowStep = 20, PageBottom = 216;
 
     /// <summary>How tall a slot is: a large character's height, a small one standing in its middle.</summary>
     private const int SlotHeight = 16;

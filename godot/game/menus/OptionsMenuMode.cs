@@ -93,6 +93,12 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>The action of the Mapping row confirmed, whose button is the next pressed; null while no row waits for one.</summary>
     private GameAction? _binding;
 
+    /// <summary>What the Advanced page says until CONTINUE is chosen, the owner's (#4753).</summary>
+    private const string AdvancedNotice = "CONTINUING WILL CREATE A CUSTOM CONTROLLER MAPPING FOR CONTROLLERS THAT REPORT INCORRECTLY.";
+
+    /// <summary>The layout being made for a controller from the Advanced page; null while none is.</summary>
+    private ControllerSetup? _setup;
+
     /// <summary>The folder of presets the Filter page shows, "" for the filters folder itself; null until it is first shown.</summary>
     private string? _filterFolder;
     private bool _grantedAtEntry;
@@ -272,6 +278,9 @@ public partial class OptionsMenuMode : GameMode
                 Level("DEADZONE", PlayerSettings.Deadzone),
                 Level("DIAGONAL", PlayerSettings.Diagonal),
                 Flag("BACKGROUND INPUT", PlayerSettings.BackgroundInput),
+
+                // A layout of the player's own for a controller Godot reads wrongly, made on Windows alone (#4753).
+                .. (OptionsRow[])(ControllerLayouts.Supported ? [new("ADVANCED", () => "", Opens: "ADVANCED")] : []),
             ], Values: ControlsValueX),
             new("GAMEPLAY",
             [
@@ -325,6 +334,10 @@ public partial class OptionsMenuMode : GameMode
                     .Select(row => new OptionsRow(row.Name, () => _binding == row.Action ? Waiting : Mapping().ButtonOf(row.Action), Binds: row.Action)),
                 new("RESET TO DEFAULT", () => "", OnConfirm: () => Mapping().Reset()),
             ], Within: "CONTROLS", Values: MappingValueX),
+            new("ADVANCED",
+            [
+                new("CONTINUE", () => "", OnConfirm: BeginSetup),
+            ], Within: "CONTROLS", Notice: _setup?.Saying ?? AdvancedNotice, LeftBy: "EXIT"),
             new("FILTER",
             [
                 new("FOLDER", () => FolderShown(presets.Value), by => StepFilterFolder(presets.Value, by)),
@@ -438,6 +451,13 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>A row for one of the settings that is on or off: any step changes it to the other, in the layer this menu sets.</summary>
     private OptionsRow Flag(string name, FlagSetting setting) => Toggle(name, () => setting.In(Session.Settings), on => setting.Set(_writes, on));
 
+    /// <summary>Begins making a layout for a controller, the Advanced page saying what it asks for.</summary>
+    private void BeginSetup()
+    {
+        _setup = new ControllerSetup(Session.Options);
+        ShowPage(_page, _row);
+    }
+
     /// <summary>A row for one of the settings that is a level: each step moves it a step up or down, in the layer this menu sets.</summary>
     private OptionsRow Level(string name, LevelSetting setting) =>
         new(name, () => $"{setting.In(Session.Settings)}", by => setting.Set(_writes, setting.In(Session.Settings) + by * setting.Step),
@@ -468,7 +488,7 @@ public partial class OptionsMenuMode : GameMode
             OptionsRow[] rows = _pages[_page].Rows;
             if (!AtHomeScreen && _page == 0 && !_debugOnly)
                 return rows;
-            string leave = _page == 0 && !_debugOnly ? "EXIT" : "BACK";
+            string leave = _pages[_page].LeftBy ?? (_page == 0 && !_debugOnly ? "EXIT" : "BACK");
             return [.. rows, new OptionsRow(leave, () => "", Group: rows.Length > 0 ? rows[^1].Group : null, Leaves: true)];
         }
     }
@@ -500,6 +520,20 @@ public partial class OptionsMenuMode : GameMode
                 return this;
             _afterFade = null;
             return then() ?? this;
+        }
+
+        // A layout being made for a controller takes every update until it is made, and every press is the controller's
+        // (#4753); the page says what it asks for as it goes on.
+        if (_setup is { } setup)
+        {
+            if (setup.Step())
+            {
+                if (setup.IsDone)
+                    _setup = null;
+                ShowPage(_page, _row);
+            }
+
+            return this;
         }
 
         // A Mapping row confirmed takes the next button pressed, the menus' directions too, which can be given to

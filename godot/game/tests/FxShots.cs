@@ -178,6 +178,8 @@ public partial class FxShots : Node
 
     private static readonly (string Name, string Scene, string Entry, int X, int Y, Facing Facing, bool Charge, int Frames)[] Rooms =
     [
+        ("optionsmenuhome_page7_t4753_at40", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 41),
+        ("pauseopts_page2_t4753_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
         ("optionsmenuhome_page2_row4_t4745", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 21),
         ("pausemap_t4746_at120", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 120),
         ("pauseequip_t4746_at200", "res://game/rooms/crateria/landing_site.tscn", "-", -1, -1, Facing.Right, false, 200),
@@ -1909,12 +1911,14 @@ public partial class FxShots : Node
                 _loop.Session.RequestMessage(asked.Groups[1].Value);
 
             // A row "optionsmenu..._page<N>" opens the options menu's page N (from 1, after the first page, which lists them) on
-            // its first update, its row "_row<M>" (from 1).
-            if (System.Text.RegularExpressions.Regex.Match(name, "^optionsmenu[a-z]*_page([0-9]+)(?:_row([0-9]+))?") is { Success: true } page && _frames == 1)
+            // its first update, its row "_row<M>" (from 1); a row "pauseopts..._page<N>" on its 180th, the options laid over
+            // the pause screen by then.
+            if (System.Text.RegularExpressions.Regex.Match(name, "^(optionsmenu|pauseopts)[a-z]*_page([0-9]+)(?:_row([0-9]+))?") is { Success: true } page
+                && _frames == (page.Groups[1].Value == "pauseopts" ? 180 : 1))
             {
                 Game.Menus.OptionsMenuMode menu = Everything(_loop).OfType<Game.Menus.OptionsMenuMode>().First();
-                int row = page.Groups[2].Success ? int.Parse(page.Groups[2].Value) - 1 : 0;
-                typeof(Game.Menus.OptionsMenuMode).GetMethod("ShowPage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(menu, [int.Parse(page.Groups[1].Value), row]);
+                int row = page.Groups[3].Success ? int.Parse(page.Groups[3].Value) - 1 : 0;
+                typeof(Game.Menus.OptionsMenuMode).GetMethod("ShowPage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(menu, [int.Parse(page.Groups[2].Value), row]);
             }
 
             // A row "_opengate" works every gate in the room on its twentieth update, as its switch would.

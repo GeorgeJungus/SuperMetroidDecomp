@@ -18,11 +18,12 @@ public sealed record OptionsRow(
 /// <summary>
 /// One page of the options menu: its heading, its rows, the page it is opened from (none for the first), where a list of
 /// its rows stands its settings across (the look's own place where none is given), whether it shows the picture of the
-/// game beneath its rows where there is one, and a line shown under its heading and one at its foot, where it has them.
+/// game beneath its rows where there is one, and a line shown under its heading and one at its foot, where it has them;
+/// words shown above its rows, as many lines as they take, and the name of the row it is left by, where it has them.
 /// </summary>
 public sealed record OptionsPage(
     string Heading, OptionsRow[] Rows, string? Within = null, int? Values = null, bool Previews = false, string? Subheading = null,
-    string? Footnote = null);
+    string? Footnote = null, string? Notice = null, string? LeftBy = null);
 
 /// <summary>
 /// The look a page of the options menu is drawn in: the menu decides what is on a page and what the player's presses do,
