@@ -23,10 +23,9 @@ internal static class MapSpriteCasesVerification
     /// <summary>Compares the installed compositions with the cartridge's while requiring every named map role.</summary>
     internal static void VerifyMapSpriteCompositionCases(ISnesAddressSpace rom)
     {
-        var files = MapSpriteExtractor.Extract(rom);
-        byte[] png = files[MapSpriteFormat.PngFile];
-        var document = RequiredJson.Deserialize<MapSpriteDocument>(files[MapSpriteFormat.JsonFile], ArtworkJson.Options);
-        var stock = MapSpriteArtwork.Read(new MemoryStream(files[MapSpriteFormat.JsonFile]), new MemoryStream(png));
+        byte[] characters = MapSpriteExtractor.Characters(rom);
+        var document = MapSpriteExtractor.Document(rom);
+        var stock = MapSpriteArtwork.Compile(document, characters);
         Suite(nameof(VerifyMapSpriteNativeCompositions), () => VerifyMapSpriteNativeCompositions(rom, stock));
         foreach (var changed in MapSpriteRoleOracle())
         {
@@ -34,11 +33,8 @@ internal static class MapSpriteCasesVerification
             frames.Remove(changed.Name);
             AssertThrows<InvalidDataException>(() => Load(frames), "each map sprite role remains required");
         }
-        MapSpriteCompositions Load(Dictionary<string, SpriteVisualPart[]> frames)
-        {
-            byte[] json = JsonSerializer.SerializeToUtf8Bytes(document with { Frames = frames }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteDocument>(ArtworkJson.Options));
-            return MapSpriteArtwork.Read(new MemoryStream(json), new MemoryStream(png));
-        }
+        MapSpriteCompositions Load(Dictionary<string, SpriteVisualPart[]> frames) =>
+            MapSpriteArtwork.Compile(document with { Frames = frames }, characters);
     }
 
     /// <summary>

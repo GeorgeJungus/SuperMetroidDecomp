@@ -9,8 +9,6 @@ namespace SuperMetroid.AssetExtraction.Fx;
 /// </summary>
 public static partial class RoomFxBlockAnimationAtlasFile
 {
-    /// <summary>Import-data indexed PNG filename of the import's room-FX atlas: the strip of room-FX and related animated characters.</summary>
-    public const string FileName = "room-fx-block-animations.png";
     /// <summary>Two planar bitplanes per pixel, producing sixteen bytes for each 8-by-8 character.</summary>
     public const int BitsPerPixel = 2;
     /// <summary>Four palette-index values representable by the two-bit artwork; visible palette colors remain separately owned.</summary>

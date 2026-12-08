@@ -8,13 +8,12 @@ using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
-/// <summary>Resolves reserve visual data once, validating the compiled native fill-to-shape mapping.</summary>
+/// <summary>Decodes the reserve tanks' sprites and anchors.</summary>
 public static partial class PauseReserveTankExtractor
 {
     /// <summary>Validates the native reserve fill-to-shape bindings, resolves tank anchors and palette, and serializes every referenced sprite frame.</summary>
     /// <param name="bus">Supported-cartridge address space containing reserve mappings, positions, palette attributes, and spritemaps.</param>
-    /// <returns>UTF-8 JSON bytes for reserve-tank presentation data without energy mechanics.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PauseReserveTankDocument Document(ISnesAddressSpace bus)
     {
         for (int index = 0; index < PauseMenuSourceDefinitions.ReserveTankPartialFillCount; index++)
             if (RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveTankPartialFills + index * 2) != PauseReserveTankVisualWords.Ordinals.Word(PartialMap(index)))
@@ -25,10 +24,8 @@ public static partial class PauseReserveTankExtractor
             anchors[index] = new(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveTankXPositions + index * 2), checked((ushort)y));
         var frames = new Dictionary<string, SpriteVisualPart[]>();
         foreach (var definition in PauseReserveTankParts.Frames()) frames.Add(definition.Name, MenuSpriteExtractor.Read(bus, PauseReserveTankVisualWords.Ordinals.Word(definition.Id)));
-        using var output = new MemoryStream();
-        PauseReserveTankSourcePresentation.Write(output, new() { Version = PauseReserveTankFormat.Version,
-            Palette = PauseReserveTankFormat.Palette, Anchors = anchors, Frames = frames });
-        return output.ToArray();
+        return new() { Version = PauseReserveTankFormat.Version,
+            Palette = PauseReserveTankFormat.Palette, Anchors = anchors, Frames = frames };
     }
 
     /// <summary>Maps each of eight fill-step indices to $20..$27; both tables agree.</summary>

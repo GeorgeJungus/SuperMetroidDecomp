@@ -13,19 +13,15 @@ using SuperMetroid.AssetExtraction.Frontend.Map;
 
 namespace SuperMetroid.AssetExtraction.Frontend;
 
-/// <summary>
-/// Imports the five options pages, shared background, dynamic labels and menu actors.
-/// Input handling, binding swaps, page transitions and option semantics remain compiled.
-/// </summary>
+/// <summary>Decodes the options menu.</summary>
 public static partial class GameOptionsPresentationExtractor
 {
     /// <summary>Imports the five options pages, shared background, controller labels, highlight regions, headings, and animated menu cursor.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying compressed options tilemaps and menu artwork.</param>
-    /// <returns>New UTF-8 JSON bytes containing BG cells and tile-cell regions, pixel-space actor anchors, palette choices, and cursor-frame duration.</returns>
     /// <remarks>Visual language and toggle regions are exported; input handling, binding swaps, and option semantics remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A page does not decompress to the required tilemap size or the imported presentation is invalid.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static GameOptionsPresentationDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
 
@@ -83,8 +79,7 @@ public static partial class GameOptionsPresentationExtractor
             cursors.Add(GameOptionsPresentationFormat.MenuName(page), Cursor(page));
         }
 
-        using var output = new MemoryStream();
-        GameOptionsSourcePresentation.Write(output, new()
+        return new()
         {
             Version = GameOptionsPresentationFormat.Version,
             Pages = pages,
@@ -99,8 +94,7 @@ public static partial class GameOptionsPresentationExtractor
             UnselectedPalette = GameOptionsPageDefinitions.TilePalettes.Unselected,
             CursorPalette = MenuRenderDefinitions.ObjectPalette,
             CursorFrameDuration = MenuAnimationTimings.MissileFrameDuration(bus),
-        });
-        return output.ToArray();
+        };
 
         MapPresentationCell[] Page(GameOptionsPageResource resource)
         {

@@ -18,22 +18,10 @@ public static partial class NorfairRidleyColorFile
         WriteIndented = true,
     };
 
-    /// <summary>Reads the versioned color document, rejecting duplicate or unknown properties, missing palette entries, and RGB channels outside 0..31, then compiles the colors to SNES RGB5 words.</summary>
-    /// <param name="json">UTF-8 JSON stream containing the initial palette and all reveal rows.</param>
-    /// <returns>The validated editable color catalog.</returns>
-    public static NorfairRidleyColorCatalog Read(Stream json)
-    {
-        NorfairRidleyColorDocument document;
-        document = JsonAssetDocument.Read<NorfairRidleyColorDocument>(json, Options, "Norfair Ridley color");
-
-        return Compile(document);
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static NorfairRidleyColorCatalog Compile(NorfairRidleyColorDocument document)
     {
-
         if (document.Version != NorfairRidleyColorFormat.Version ||
             document.Initial is null ||
             document.Initial.Length != NorfairRidleyColorFormat.InitialColorCount ||
@@ -52,12 +40,6 @@ public static partial class NorfairRidleyColorFile
         }
         return new(initial, reveal);
     }
-
-    /// <summary>Serializes a color document as indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Palette document to serialize; it must satisfy the loader's version, dimensions, and RGB5 constraints.</param>
-    /// <returns>JSON bytes suitable for the catalog asset file.</returns>
-    public static byte[] Write(NorfairRidleyColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.Ridley.NorfairRidleyColorDocument>(Options));
 
     /// <summary>Validates each RGB5 channel and packs one authored row into SNES color words.</summary>
     private static RgbColor[] Compile(PaletteRgb5[] colors, string label)

@@ -23,14 +23,13 @@ public static partial class CeresRidleyGetawayBoostDelayFiles
     /// <summary>The value a list's control byte holds after its last descriptor.</summary>
     private const int ListEnd = 0;
 
-    /// <summary>Decodes each wing frame's delays and serializes the validated document.</summary>
+    /// <summary>Decodes each wing frame's delays into the validated document.</summary>
     /// <param name="bus">Supported-cartridge address space holding the getaway's floor update lists and Samus's running cadences.</param>
-    /// <returns>UTF-8 JSON bytes for the versioned delay document.</returns>
     /// <exception cref="InvalidDataException">
     /// The unauthored cadence does not read the floor update queue, a list does not hold the descriptors the getaway
     /// queues, or the cadence reads bytes the wing's descriptors do not write.
     /// </exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static CeresRidleyGetawayBoostDelayDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         IImportCartridgeSource cartridge = bus;
@@ -42,7 +41,7 @@ public static partial class CeresRidleyGetawayBoostDelayFiles
         // within the wing's descriptors.
         if (wingStart <= 0 || wingStart + UnauthoredBoostCadence.FrameCount > WingRunCount * DescriptorBytes)
             throw new InvalidDataException("The unauthored Speed Booster cadence does not read the getaway wing's descriptors alone.");
-        return Write(new CeresRidleyGetawayBoostDelayDocument
+        return new CeresRidleyGetawayBoostDelayDocument
         {
             Version = CeresRidleyGetawayBoostDelayFormat.Version,
             WingFrames = WingFrames.ToDictionary(wing => CeresFloorActorPictureKeys.Installed.Of(wing.Key), wing =>
@@ -51,7 +50,7 @@ public static partial class CeresRidleyGetawayBoostDelayFiles
                 return Enumerable.Range(0, UnauthoredBoostCadence.FrameCount)
                     .Select(frame => (int)cartridge.ReadCartridgeByte((int)wing.Value.AddWithinBank(wingStart + frame))).ToArray();
             }, StringComparer.Ordinal),
-        });
+        };
     }
 
     /// <summary>Loads the installed delays, rejecting unknown properties, another version or a misshapen frame.</summary>
@@ -63,6 +62,13 @@ public static partial class CeresRidleyGetawayBoostDelayFiles
         Ensure.NotNull(json);
         CeresRidleyGetawayBoostDelayDocument document =
             JsonAssetDocument.Read<CeresRidleyGetawayBoostDelayDocument>(json, ArtworkJson.Options, "Ceres Ridley getaway boost delay");
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static CeresRidleyGetawayBoostDelays Compile(CeresRidleyGetawayBoostDelayDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != CeresRidleyGetawayBoostDelayFormat.Version)
             throw new InvalidDataException($"Ceres Ridley getaway boost delays require version {CeresRidleyGetawayBoostDelayFormat.Version}.");
         Dictionary<CeresFloorActorPicture, IReadOnlyList<int>> wings = Validated(document.WingFrames);

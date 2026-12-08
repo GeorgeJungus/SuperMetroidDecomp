@@ -54,9 +54,6 @@ public static partial class BabyMetroidColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => BabyMetroidColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static BabyMetroidColorCatalog Decode(ISnesAddressSpace bus) => BabyMetroidColorFile.Compile(Document(bus));
 }

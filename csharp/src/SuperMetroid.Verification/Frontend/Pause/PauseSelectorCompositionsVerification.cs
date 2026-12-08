@@ -17,8 +17,8 @@ internal static class PauseSelectorCompositionsVerification
     /// <summary>Checks the installed compositions against the cartridge's and the phase bound.</summary>
     internal static void VerifyPauseSelectorCompositions(ISnesAddressSpace rom)
     {
-        byte[] bytes = PauseSelectorExtractor.Extract(rom);
-        var stock = PauseSelectorSourcePresentation.Load(new MemoryStream(bytes));
+        var bytes = PauseSelectorExtractor.Document(rom);
+        var stock = PauseSelectorSourcePresentation.Compile(bytes);
         for (int group = 0; group < 3; group++) VerifyPauseSelectorNativeCompositions(rom, stock, group);
     }
 

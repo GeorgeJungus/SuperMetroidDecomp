@@ -7,8 +7,6 @@ public static partial class MapScreenDefinitions
 {
     /// <summary>Required schema revision for the named map-screen tilemap document.</summary>
     public const int Version = 1;
-    /// <summary>JSON filename containing the world-map and per-area room-frame pages.</summary>
-    public const string FileName = "map-screens.json";
     /// <summary>The shared world-map foreground page.</summary>
     public static MapScreenPageId WorldForeground => MapScreenPageId.WorldForeground.Instance;
     /// <summary>Number of columns and rows in each complete tilemap page.</summary>

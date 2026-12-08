@@ -88,7 +88,7 @@ public static partial class SpriteSheetFiles
             ?? throw new ArgumentException($"Directory {directory} has no installation above it.", nameof(directory));
         var body = new Lazy<IReadOnlyList<string>>(() => SamusBodySheetComposer.FrameNames(content));
         // The pause sheet is named from the stock selector presentation installed beside it.
-        var maps = new Lazy<InstalledAreaMapPresentation>(() => MapPresentationFiles.Load(
+        var maps = new Lazy<InstalledScreenContent>(() => MapPresentationFiles.Load(
             Path.Combine(content, GameInstallationLayout.MapDirectoryName)));
         // The projectile sheets are named from the frame bindings installed beside them.
         var projectiles = new Lazy<InstalledProjectileFrameBindings>(() => ProjectileFrameBindingFile.LoadInstalled(
@@ -117,14 +117,13 @@ public static partial class SpriteSheetFiles
         return installed;
     }
 
-
     /// <summary>The frames a sheet must hold: the ones its family draws.</summary>
     /// <param name="sheet">The sheet.</param>
     /// <param name="body">The body sheet's frames, the bodies Samus can show with the installed body.</param>
     /// <param name="maps">The menus' presentation, whose selector frames name the pause sheet's.</param>
     /// <param name="projectiles">The projectile frame bindings, whose compositions name the projectile sheets' frames.</param>
     internal static IEnumerable<string> FrameNames(SpriteSheetId sheet, Lazy<IReadOnlyList<string>> body,
-        Lazy<InstalledAreaMapPresentation> maps,
+        Lazy<InstalledScreenContent> maps,
         Lazy<InstalledProjectileFrameBindings> projectiles) => sheet switch
     {
         SpriteSheetId.IntroScenePictures => IntroScenePictureSheetComposer.FrameNames,
@@ -150,7 +149,7 @@ public static partial class SpriteSheetFiles
         SpriteSheetId.GameOptions => GameOptionsPresentationFormat.SheetFrames,
         SpriteSheetId.MapSprites => MapSpriteArtwork.SheetFrames,
         SpriteSheetId.PauseSprites => PauseSheetComposer.FrameNames(maps.Value),
-        SpriteSheetId.PauseHud => HudImageSheet.PauseFrameNames(maps.Value.Game),
+        SpriteSheetId.PauseHud => HudImageSheet.PauseFrameNames(maps.Value),
         SpriteSheetId.MenuPictures => MenuPictureSheet.FrameNames(),
         SpriteSheetId.RoomMapPictures => MapPictureSheets.RoomMapFrameNames(maps.Value),
         SpriteSheetId.PausePictures => PausePictureSheet.FrameNames(maps.Value),

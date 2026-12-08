@@ -24,7 +24,7 @@ internal sealed partial class PauseScreen
     ]);
 
     /// <summary>Installs the map, pause interface, HUD and menu sprite artwork, and the sheets its backgrounds draw from.</summary>
-    public PauseScreen(InstalledScreenContent artwork, InstalledSpriteSheets sheets)
+    public PauseScreen(ScreenContent artwork, InstalledSpriteSheets sheets)
     {
         Backdrop = Ensure.NotNull(artwork).Backdrops.Pause;
         Sprites = new ScreenSprites();
@@ -138,7 +138,7 @@ internal sealed partial class PauseScreen
     public ScreenSprites Sprites { get; }
 
     /// <summary>Rebinds the backdrop the installed artwork names, keeping the sprites.</summary>
-    public void BindArtwork(InstalledScreenContent artwork) => Backdrop = Ensure.NotNull(artwork).Backdrops.Pause;
+    public void BindArtwork(ScreenContent artwork) => Backdrop = Ensure.NotNull(artwork).Backdrops.Pause;
 
     /// <summary>What the screen paints with: its backdrop (#1512); its sprites are drawn by its sprite layer (#1514).</summary>
     internal FramePaint Paint() => new(Backdrop);

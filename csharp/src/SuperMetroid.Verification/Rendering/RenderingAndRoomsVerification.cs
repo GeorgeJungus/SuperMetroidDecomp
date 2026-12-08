@@ -36,7 +36,6 @@ using SuperMetroid.AssetExtraction.Progression;
 /// <summary>Verifies room loading, camera/scroll state and PPU output with focused cartridge and synthetic fixtures.</summary>
 internal static class RenderingAndRoomsVerification
 {
-
 /// <summary>
 /// Copies a synthetic explicit scroll table into the compiled scroll-buffer entry point.
 /// The native loader copies a fixed 50 bytes, so a shorter <paramref name="source"/> is
@@ -119,8 +118,7 @@ internal static void VerifyHudState()
     // The synthetic digit table uses conspicuous character names $100-$109.
     SeedBlankHudTemplateAndDigitTables(bus);
 
-    SuperMetroid.AssetExtraction.Hud.GameplayHudArtwork hudArtwork = SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationFile.Read(
-        new MemoryStream(SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationExtractor.Extract(bus)));
+    SuperMetroid.AssetExtraction.Hud.GameplayHudArtwork hudArtwork = SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationFile.Compile(SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationExtractor.Document(bus));
     var hud = new HudState(hudArtwork.Presentation);
     hud.Initialize(HudSnapshot.NewGame);
     AssertEqual(0x2d09, hud.TileWords(hudArtwork)[0x8c / 2], "HUD health tens digit from ROM table");
@@ -1024,7 +1022,7 @@ internal static void VerifyPowerBombColorMathWindow()
 
     const ushort centerX = 100;
     const ushort centerY = 100;
-    var explosionGlowColors = PowerBombGlowColorFile.Read(new MemoryStream(SuperMetroid.AssetExtraction.Samus.PowerBombGlowColorExtractor.Extract(bus)));
+    var explosionGlowColors = PowerBombGlowColorFile.Compile(SuperMetroid.AssetExtraction.Samus.PowerBombGlowColorExtractor.Document(bus));
     var explosion = new SamusPowerBombExplosionState();
     explosion.Arm();
     explosion.Spawn(new(centerX, centerY));

@@ -15,7 +15,7 @@ public static partial class EndingFontAtlasExtractor
     /// <returns>New indexed PNG bytes preserving character order and pixel indices 0..15, with a diagnostic palette rather than runtime colors.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">The compressed data is invalid or expands to fewer than the required character bytes.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static EndingFontCharacters Characters(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         byte[] decoded = RomDataReader.Decompress(
@@ -25,14 +25,6 @@ public static partial class EndingFontAtlasExtractor
         if (decoded.Length < EndingFontAtlasFormat.ByteCount)
             throw new InvalidDataException(
                 $"Ending font expanded to {decoded.Length} bytes; expected at least {EndingFontAtlasFormat.ByteCount}.");
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(
-            decoded.AsSpan(0, EndingFontAtlasFormat.ByteCount),
-            EndingFontAtlasFormat.BitsPerPixel,
-            EndingFontAtlasFormat.TilesPerRow,
-            out Extent16<ImagePixels> size);
-        using var output = new MemoryStream();
-        IndexedPng.Write(output, size, pixels,
-            SnesGraphics.DiagnosticPalette(EndingFontAtlasFormat.ColorCount));
-        return output.ToArray();
+        return new(decoded[..EndingFontAtlasFormat.ByteCount]);
     }
 }

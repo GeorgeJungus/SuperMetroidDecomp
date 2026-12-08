@@ -42,9 +42,6 @@ public static partial class EnemyProjectileSpritemapFiles
         };
     }
 
-    /// <summary>The compositions' document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => EnemyProjectileSpritemapDocuments.Write(Document(bus));
-
     /// <summary>The compositions, decoded in memory.</summary>
     internal static EnemyProjectileSpritemapCatalog Decode(ISnesAddressSpace bus) => EnemyProjectileSpritemapDocuments.Compile(Document(bus));
 }

@@ -16,20 +16,6 @@ public sealed partial class RoomBackgroundTilemapAtlas
     /// <summary>The placed tiles in page order, row-major inside each 32-by-32 page.</summary>
     public ReadOnlyMemory<BackgroundTile> Tiles => tiles;
 
-    /// <summary>Compiles an editable tile-reference document into one or two native BG tilemap pages.</summary>
-    /// <param name="json">Caller-owned readable JSON stream, consumed from its current position without being disposed.</param>
-    /// <param name="expectedByteCount">Required compiled byte length: $0800 for one page or $1000 for two.</param>
-    /// <returns>An atlas owning the placed tiles, with each cell's tile, colour variant, priority, and mirroring preserved.</returns>
-    /// <remarks>Page order is retained without inferring horizontal or vertical placement; the consuming background/PPU configuration determines that layout. Parsing accepts property-name casing differences but rejects unknown and duplicate properties.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The requested size, JSON schema, page/cell counts, or character/palette selectors are invalid.</exception>
-    public static RoomBackgroundTilemapAtlas Load(Stream json, int expectedByteCount)
-    {
-        Ensure.NotNull(json);
-        return Compile(JsonAssetDocument.Read<RoomBackgroundTilemapDocument>(
-            json, JsonOptions, "room background tilemap"), expectedByteCount);
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static RoomBackgroundTilemapAtlas Compile(RoomBackgroundTilemapDocument document, int expectedByteCount)
@@ -55,16 +41,6 @@ public sealed partial class RoomBackgroundTilemapAtlas
             }
         }
         return new RoomBackgroundTilemapAtlas(tiles);
-    }
-
-    /// <summary>Serializes a tilemap document to the destination.</summary>
-    /// <param name="json">Caller-owned writable destination stream, written at its current position without being disposed.</param>
-    /// <param name="document">The ordered one- or two-page editable map definition.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    public static void Write(Stream json, RoomBackgroundTilemapDocument document)
-    {
-        Ensure.NotNull(json);
-        json.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapDocument>(JsonOptions)));
     }
 
     /// <summary>Accepts casing variations but rejects unknown or duplicate tilemap properties.</summary>

@@ -29,13 +29,11 @@ public sealed partial class PauseWireframePresentation
     }
 
     /// <summary>Loads all four named wireframe variants at the supported version, requiring 136 row-major cells per variant and validating each cell's atlas, tile coordinates, and palette before compiling native tilemap words.</summary>
-    /// <param name="json">Caller-owned UTF-8 JSON stream containing the complete wireframe document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The immutable wireframe presentation holding every cell the import reads.</returns>
-    public static PauseWireframePresentation Load(Stream json)
+    internal static PauseWireframePresentation Compile(PauseWireframeDocument document)
     {
-        PauseWireframeDocument document;
-        try { document = JsonAssetDocument.Read<PauseWireframeDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid pause wireframe JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != PauseWireframeDefinitions.Version || document.Frames is null || document.Frames.Count != PauseWireframeDefinitions.Count)
             throw new InvalidDataException("Pause wireframes require version 1 and all four named frames.");
         var frames = new Dictionary<PauseWireframe, BackgroundTile[]>();
@@ -47,14 +45,5 @@ public sealed partial class PauseWireframePresentation
             frames.Add(wireframe, PauseTileGrid.Compile(cells, key));
         }
         return new(frames);
-    }
-
-    /// <summary>Serializes a wireframe document using the map-presentation JSON options and writes it to the destination.</summary>
-    /// <param name="output">Caller-owned destination stream for the UTF-8 JSON.</param>
-    /// <param name="document">Document containing all four complete wireframe variants.</param>
-    public static void Write(Stream output, PauseWireframeDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseWireframeDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 }

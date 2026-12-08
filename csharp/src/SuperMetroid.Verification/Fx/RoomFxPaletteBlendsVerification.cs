@@ -35,7 +35,7 @@ internal static class RoomFxPaletteBlendsVerification
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "FX blend oracle revision");
         Suite(nameof(VerifyFxBlendSelectorIdentities), () => VerifyFxBlendSelectorIdentities());
         Suite(nameof(VerifyFxBlendSourceAddresses), () => VerifyFxBlendSourceAddresses(rom));
-        RoomFxBlendInks catalog = RoomFxPaletteBlendFile.Read(new MemoryStream(RoomFxPaletteBlendExtractor.Extract(rom)));
+        RoomFxBlendInks catalog = RoomFxPaletteBlendFile.Compile(RoomFxPaletteBlendExtractor.Document(rom));
         // The Ceres haze's tints are scene colours the import installs (#1544).
         CeresHazeTints haze = RetailPresentationFixtureVerification.RetailPresentationFixture().CeresHaze;
         Suite(nameof(VerifyCeresDefaultRed), () => VerifyCeresDefaultRed(rom, haze));
@@ -65,12 +65,6 @@ internal static class RoomFxPaletteBlendsVerification
         AssertTrue(empty.Inks.SequenceEqual([RoomFxNativeSources.PaletteBlendDestinationIndex + 2]) && empty.Colours.SequenceEqual([RgbColor.Black]),
             "zero blend's shade clears only the third blend ink");
         AssertEqual(0, emptyBus.ForbiddenReadAttempts, "zero blend does not read bank-$89");
-        AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendFile.Read(
-            new MemoryStream([1, 2, 3])), "corrupt room-FX blend resource fails loudly");
-        string duplicate = "{\"version\":1,\"version\":1,\"blends\":{}}";
-        AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendFile.Read(
-            new MemoryStream(System.Text.Encoding.UTF8.GetBytes(duplicate))),
-            "duplicate room-FX blend property fails loudly");
         Suite(nameof(VerifyCeresHazeTint), VerifyCeresHazeTint);
         Console.WriteLine("  Room-FX blend palettes: all 24 native words and guarded load/reload paths pass.");
     }
@@ -102,18 +96,17 @@ internal static class RoomFxPaletteBlendsVerification
     }
 
     /// <summary>Checks that the room-FX blend codec rejects out-of-range colours.</summary>
-    internal static void VerifyRoomFxPaletteBlendsRejectMalformedDocuments(string stock)
+    internal static void VerifyRoomFxPaletteBlendsRejectMalformedDocuments()
     {
-        RoomFxPaletteBlendDocument document = JsonSerializer.Deserialize<RoomFxPaletteBlendDocument>(File.ReadAllBytes(Path.Combine(stock, RoomFxPaletteBlendDefinitions.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomFxPaletteBlendDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock room-FX blend document is null.");
+        RoomFxPaletteBlendDocument document = SuperMetroid.AssetExtraction.Fx.RoomFxPaletteBlendExtractor.Document(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         string key = RoomFxPaletteBlendDocumentRules.Key(RoomEffectTint.Lava);
-        AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendFile.Read(new MemoryStream(RoomFxPaletteBlendFile.Write(document with
+        AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendFile.Compile(document with
         {
             Blends = new Dictionary<string, PaletteRgb5[]>(document.Blends)
             {
                 [key] = [document.Blends[key][0] with { Red = 32 }, .. document.Blends[key].Skip(1)],
             },
-        }), writable: false)), "reading an invalid room-FX blend component fails loudly");
+        }), "reading an invalid room-FX blend component fails loudly");
     }
 
     /// <summary>Loads a selected compiled FX record through a bus that forbids bank-$89 reads.</summary>

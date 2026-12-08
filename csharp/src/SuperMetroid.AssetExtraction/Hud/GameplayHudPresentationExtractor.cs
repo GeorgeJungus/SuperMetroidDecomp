@@ -8,15 +8,14 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
-/// <summary>Imports gameplay-HUD artwork references and positions while excluding counter mechanics.</summary>
+/// <summary>Decodes the gameplay HUD's cells.</summary>
 public static partial class GameplayHudPresentationExtractor
 {
     /// <summary>Imports HUD tilemap templates, item icons, digit cells, energy-tank artwork, and automatic-reserve indicators.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying native HUD BG-cell tables.</param>
-    /// <returns>New UTF-8 JSON bytes containing tile references, palette and flip attributes, and anchors measured in HUD tile cells.</returns>
     /// <remarks>Includes selected and deselected visual palettes and the minimap anchor, but not counters, inventory state, or minimap-generation mechanics.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static GameplayHudPresentationDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var icons = new Dictionary<string, GameplayHudIconDocument>(StringComparer.Ordinal);
@@ -33,8 +32,7 @@ public static partial class GameplayHudPresentationExtractor
             sourceWord += count;
         }
 
-        using var output = new MemoryStream();
-        GameplayHudPresentationFile.Write(output, new()
+        return new()
         {
             Version = GameplayHudStockDefinitions.Version,
             TopRow = ReadCells(bus, HudSourceDefinitions.TopRow,
@@ -68,8 +66,7 @@ public static partial class GameplayHudPresentationExtractor
                 Empty = ReadCells(bus, HudSourceDefinitions.AutoReserve + HudSourceDefinitions.AutoReserveEmptyOffset, GameplayHudDocumentDefinitions.AutoReserveCellCount),
             },
             Icons = icons,
-        });
-        return output.ToArray();
+        };
     }
 
     /// <summary>Reads consecutive fixed-bank HUD tilemap words and decodes their presentation attributes.</summary>

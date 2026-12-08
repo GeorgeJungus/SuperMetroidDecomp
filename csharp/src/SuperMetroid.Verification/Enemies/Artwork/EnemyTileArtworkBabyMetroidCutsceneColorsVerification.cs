@@ -85,7 +85,7 @@ internal static class EnemyTileArtworkBabyMetroidCutsceneColorsVerification
 
         visual.Fade[0][5] = visual.Fade[0][5] with { Blue = 32 };
         AssertThrows<InvalidDataException>(
-            () => BabyMetroidCutsceneColorFile.Read(new MemoryStream(BabyMetroidCutsceneColorFile.Write(visual), writable: false)),
+            () => BabyMetroidCutsceneColorFile.Compile(visual),
             "reading cutscene Baby colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Cutscene Baby colors: 99 native RGB5 words, six selectors, live initial/fade CGRAM, ROM guard and strict failures pass.");
     }

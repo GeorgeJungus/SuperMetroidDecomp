@@ -29,7 +29,7 @@ internal static class OptionsGeometryLookupsVerification
     /// <summary>Compares the extracted cursor anchors of <paramref name="page"/> with a native table of four-byte rows.</summary>
     private static void VerifyOptionsCursorRows(ISnesAddressSpace rom, int address, int count, GameOptionsPage page, string name)
     {
-        var document = RequiredJson.Deserialize<GameOptionsPresentationDocument>(GameOptionsPresentationExtractor.Extract(rom), ArtworkJson.Options);
+        var document = GameOptionsPresentationExtractor.Document(rom);
         Dictionary<string, Offset16<ScreenPixels>> anchors = document.CursorAnchors[GameOptionsPresentationFormat.MenuName(page)];
         IReadOnlyList<GameOptionsCursorRow> rows = GameOptionsLayoutFile.CursorRowsOn(page);
         AssertEqual(count, anchors.Count, $"{name} row count");

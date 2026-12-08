@@ -92,7 +92,7 @@ internal static class EnemyTileArtworkBabyMetroidColorsVerification
             "live Shitroid palette consumers avoid migrated RGB5 ROM reads");
 
         visual.Normal[0][2] = visual.Normal[0][2] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => BabyMetroidColorFile.Read(new MemoryStream(BabyMetroidColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => BabyMetroidColorFile.Compile(visual),
             "reading Shitroid colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Shitroid colors: 80 native RGB5 words, native timer selection, three live target fades, ROM guard and strict failures pass.");
 

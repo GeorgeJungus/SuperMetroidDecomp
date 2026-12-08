@@ -22,18 +22,15 @@ internal static class EscapeTimerPresentationVerification
     internal static void VerifyEscapeTimerPresentationAssets(ISnesAddressSpace bus)
     {
         Suite(nameof(VerifyEscapeTimerPointerDefinitions), () => VerifyEscapeTimerPointerDefinitions(bus));
-        byte[] extracted = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTimerPresentationExtractor.Extract();
-        byte[] extractedTiles = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTimerTileAtlasExtractor.Extract(bus);
-
-        var tileAtlas = EscapeTimerCharacters.Read(new MemoryStream(extractedTiles));
+        var tileAtlas = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTimerTileAtlasExtractor.Characters(bus);
         byte[] nativeFirstTiles = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.ReadFixedBank(bus,
             EscapeTimerTileSourceConstants.FirstSourceAddress, EscapeTimerTileAtlasFormat.FirstByteCount);
         byte[] nativeSecondTiles = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.ReadFixedBank(bus,
             EscapeTimerTileSourceConstants.SecondSourceAddress, EscapeTimerTileAtlasFormat.SecondByteCount);
         AssertTrue(nativeFirstTiles.SequenceEqual(EscapeTimerTilePageTransfers.Resolve(tileAtlas, EscapeTimerTilePage.First).Span),
-            "first timer PNG page compiles to exact native characters");
+            "first timer page holds exact native characters");
         AssertTrue(nativeSecondTiles.SequenceEqual(EscapeTimerTilePageTransfers.Resolve(tileAtlas, EscapeTimerTilePage.Second).Span),
-            "second timer PNG page compiles to exact native characters");
+            "second timer page holds exact native characters");
 
         var synchronous = new SpriteArtworkPlacements();
         AssertTrue(tileAtlas.TryRecordNativeTransfer(synchronous,
@@ -58,7 +55,7 @@ internal static class EscapeTimerPresentationVerification
                 nativeSecondTiles.SequenceEqual(EscapeTimerTilePageTransfers.Resolve(tileAtlas, EscapeTimerTilePage.Second).ToArray()),
             "Mother Brain synchronous timer pages hold the installed artwork");
 
-        var presentation = EscapeTimerPresentationFile.Load(new MemoryStream(extracted));
+        var presentation = EscapeTimerPresentationFile.Compile(SuperMetroid.AssetExtraction.Areas.Escape.EscapeTimerPresentationExtractor.Document());
         SpriteSheet sheet = EscapeTimerDrawChecks.Sheet(bus);
         var timer = new EscapeTimer();
         timer.Clear();
@@ -75,7 +72,7 @@ internal static class EscapeTimerPresentationVerification
             AssertEqual(sheet.Frame(frames[index]), ((ImageSpriteDraw)installed[index]).Image,
                 $"01:23:45 draw {index} shows sheet frame {frames[index]}");
 
-        Console.WriteLine("Escape timer presentation: native-equivalent draws, exact PNG transfers and ROM-free drawing/uploads pass.");
+        Console.WriteLine("Escape timer presentation: native-equivalent draws, exact page transfers and ROM-free drawing/uploads pass.");
     }
 
     /// <summary>Checks the compiled digit pointer table and confirms the timer sheet is composed without rereading it.</summary>

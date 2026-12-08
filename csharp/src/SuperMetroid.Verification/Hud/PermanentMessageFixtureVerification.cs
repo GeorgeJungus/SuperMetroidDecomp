@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Hud;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.AssetExtraction;
@@ -13,50 +14,49 @@ namespace SuperMetroid.Verification.Hud;
 internal static class PermanentMessageFixtureVerification
 {
     /// <summary>
-    /// Loads the extracted message documents, import data (#1638), changes their border and sample content, and compiles all
-    /// three presentations.
+    /// Decodes the cartridge's message documents, import data (#1638), changes their border and sample content, and compiles
+    /// all three presentations.
     /// </summary>
     internal static GameplayMessageArtwork CreatePermanentMessageFixture()
     {
-        string directory = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
-            SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName);
-        JsonNode Read(string name) => RequiredJson.Parse(File.ReadAllText(Path.Combine(directory, name)));
+        var bus = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge;
         // Documents store tiles; each cell here is the tile the cartridge word it names places.
-        static JsonNode Cell(int word) => JsonSerializer.SerializeToNode(BackgroundTileWordBytes.Tile(word), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Artwork.BackgroundTile>(ArtworkJson.Options))
-            ?? throw new InvalidOperationException("A message tile serialized to null.");
-        static void SetBorder(JsonNode document)
+        static BackgroundTile Cell(int word) => BackgroundTileWordBytes.Tile(word);
+        static BackgroundTile[] Border() => Enumerable.Repeat(Cell(0x3801), 32).ToArray();
+
+        var titles = SuperMetroid.AssetExtraction.Hud.GameplayMessageTitleExtractor.Document(bus);
+        string energyId = GameplayMessageId.EnergyTank.ToString();
+        titles = titles with
         {
-            var border = new JsonArray();
-            for (int cell = 0; cell < 32; cell++) border.Add(Cell(0x3801));
-            document["border"] = border;
-        }
-        static MemoryStream Stream(JsonNode document) => new(Encoding.UTF8.GetBytes(document.ToJsonString()));
+            Border = Border(),
+            Titles = new(titles.Titles) { [energyId] = titles.Titles[energyId] with { Text = "TEST", Palette = 6 } },
+        };
 
-        var titles = Read(GameplayMessageTitleDefinitions.FileName);
-        SetBorder(titles);
-        var energy = titles.Required("titles").Required(GameplayMessageId.EnergyTank.ToString());
-        energy["text"] = "TEST";
-        energy["palette"] = 6;
-
-        var panels = Read(GameplayMessagePanelDefinitions.FileName);
-        SetBorder(panels);
-        var template = new JsonArray();
-        for (int cell = 0; cell < 128; cell++)
+        var panels = SuperMetroid.AssetExtraction.Hud.GameplayMessagePanelExtractor.Document(bus);
+        BackgroundTile[] template = Enumerable.Range(0, 128).Select(cell =>
         {
             bool transparent = cell is < 32 and (< GameplayMessagePanelDefinitions.OuterLeftColumns or
                 >= (32 - GameplayMessagePanelDefinitions.OuterRightColumns));
-            template.Add(Cell(transparent ? GameplayMessageTitleDefinitions.TransparentTile.PackedWord : 0x3801));
-        }
-        panels.Required("panels").Required(GameplayMessageId.MissileTank.ToString())["template"] = template;
+            return Cell(transparent ? GameplayMessageTitleDefinitions.TransparentTile.PackedWord : 0x3801);
+        }).ToArray();
+        string missileId = GameplayMessageId.MissileTank.ToString();
+        panels = panels with
+        {
+            Border = Border(),
+            Panels = new(panels.Panels) { [missileId] = panels.Panels[missileId] with { Template = template } },
+        };
 
-        var notices = Read(GameplayMessageNoticeDefinitions.FileName);
-        SetBorder(notices);
-        var noticeTemplate = new JsonArray();
-        for (int cell = 0; cell < 96; cell++) noticeTemplate.Add(Cell(0x3820 + cell / 32));
-        notices.Required("notices").Required(GameplayMessageId.MapDataAccessCompleted.ToString())["template"] = noticeTemplate;
+        var notices = SuperMetroid.AssetExtraction.Hud.GameplayMessageNoticeExtractor.Document(bus);
+        BackgroundTile[] noticeTemplate = Enumerable.Range(0, 96).Select(cell => Cell(0x3820 + cell / 32)).ToArray();
+        string mapId = GameplayMessageId.MapDataAccessCompleted.ToString();
+        notices = notices with
+        {
+            Border = Border(),
+            Notices = new(notices.Notices) { [mapId] = notices.Notices[mapId] with { Template = noticeTemplate } },
+        };
 
-        return new GameplayMessageArtwork(GameplayMessageTitlePresentation.Load(Stream(titles)),
-            GameplayMessagePanelPresentation.Load(Stream(panels)),
-            GameplayMessageNoticePresentation.Load(Stream(notices)));
+        return new GameplayMessageArtwork(GameplayMessageTitlePresentation.Compile(titles),
+            GameplayMessagePanelPresentation.Compile(panels),
+            GameplayMessageNoticePresentation.Compile(notices));
     }
 }

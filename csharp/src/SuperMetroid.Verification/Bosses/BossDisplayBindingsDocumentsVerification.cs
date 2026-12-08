@@ -55,9 +55,9 @@ internal static class BossDisplayBindingsDocumentsVerification
             // Bosses draw from sheets composed over the installed enemy artwork, so the fixture starts from it and
             // replaces only the extended frames it authors (#1446).
             EnemyTileSourceArtwork stock = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.FreshEnemyArtwork().Enemies;
-            EnemyTileSourceArtwork tiles = stock.WithFrames(stock.Spritemaps, EnemyExtendedFrameDocuments.Load(json.Json(Oam)));
+            EnemyTileSourceArtwork tiles = stock.WithFrames(stock.Spritemaps, EnemyExtendedFrameDocuments.Compile(Oam));
             return new(tiles,
-                SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { CrocomireBg2Frames = CrocomireBg2FrameCatalog.Load(json.Json(Crocomire)), PhantoonBg2Frames = PhantoonBg2FrameCatalog.Load(json.Json(Phantoon)), DraygonBg2Frames = DraygonBg2FrameCatalog.Load(json.Json(Draygon)) },
+                SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { CrocomireBg2Frames = CrocomireBg2FrameCatalog.Compile(Crocomire), PhantoonBg2Frames = PhantoonBg2FrameCatalog.Compile(Phantoon), DraygonBg2Frames = DraygonBg2FrameCatalog.Compile(Draygon) },
                 SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.AreaArtwork);
         }
 

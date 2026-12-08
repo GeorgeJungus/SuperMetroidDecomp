@@ -59,9 +59,6 @@ public static partial class CrystalFlashColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => CrystalFlashColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static InstalledCrystalFlashColors Decode(ISnesAddressSpace bus) => CrystalFlashColorFile.Compile(Document(bus));
 }

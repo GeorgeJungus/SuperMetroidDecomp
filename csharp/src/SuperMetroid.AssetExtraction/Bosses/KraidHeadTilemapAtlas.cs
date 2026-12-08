@@ -16,18 +16,6 @@ public sealed partial class KraidHeadTilemapAtlas
     /// <summary>Read-only view of all 352 placed BG2 tiles in 32-column row-major order, with each tile's colour variant, priority and mirroring, for the head-copy operation at $A7:AF3D.</summary>
     public ReadOnlyMemory<BackgroundTile> Tiles => tiles;
 
-    /// <summary>Compiles one supported 32x11 JSON head frame into placed tiles, rejecting ambiguous or unknown properties and invalid artwork references.</summary>
-    /// <param name="json">JSON stream read from its current position to the end and left open.</param>
-    /// <returns>An installed head frame independent of the boss's animation timing, attack instructions, and hitboxes.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The JSON, version, dimensions, cell count, atlas coordinates, or palette selector is invalid.</exception>
-    public static KraidHeadTilemapAtlas Load(Stream json)
-    {
-        Ensure.NotNull(json);
-        return Compile(JsonAssetDocument.Read<KraidHeadTilemapDocument>(
-            json, JsonOptions, "Kraid head tilemap"));
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static KraidHeadTilemapAtlas Compile(KraidHeadTilemapDocument document)

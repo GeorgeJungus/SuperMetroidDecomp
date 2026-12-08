@@ -13,7 +13,6 @@ using SuperMetroid.AssetExtraction.Artwork;
 using System.Collections.Immutable;
 using SuperMetroid.AssetExtraction.World.Artwork;
 using SuperMetroid.AssetExtraction.Enemies;
-using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Bosses.Ridley;
@@ -43,428 +42,342 @@ using SuperMetroid.Core.Bosses.MotherBrain;
 
 namespace SuperMetroid.Verification.Enemies;
 
-/// <summary>Creates controlled installed-enemy artwork variants for content identity checks.</summary>
+/// <summary>Builds small authored installed-enemy artwork for the checks that need every presentation domain present.</summary>
 internal static class EnemyContentIdentityFixtureVerification
 {
-    /// <summary>JSON options: Camel-case property names, indented output.</summary>
-    private static readonly JsonSerializerOptions CamelCaseIndentedJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-    /// <summary>JSON options: Camel-case property names.</summary>
-    private static readonly JsonSerializerOptions CamelCaseJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-
-    /// <summary>Edits that change how every document is encoded, and so every component that reads one.</summary>
-    private static readonly string[] EncodingEdits = ["json-indent", "png-colors"];
-
-    /// <summary>The edit names each shared component registers, learned the first time it is built.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> ComponentEdits = new(StringComparer.Ordinal);
-
-    /// <summary>Each shared component's variants; installed artwork is immutable, so fixtures share them.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Component, string? Edit, bool Reverse), object> SharedComponents = new();
-
-    /// <summary>
-    /// Each fixture atlas decoded once, by name, size, seed, whether its first pixel is edited and whether its PNG colours
-    /// are; decoded atlases are immutable, so fixtures share them.
-    /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Name, int Bytes, int Seed, bool PixelEdited, bool ColoursEdited),
-        RoomCharacterAtlas> DecodedAtlases = new();
-
-    /// <summary>Small authored presentation data loaded through production PNG/JSON compilers.</summary>
-    internal sealed class EnemyIdentityFixture(string? edit = null, bool reverse = false)
+    /// <summary>Small authored presentation documents compiled by the production compilers.</summary>
+    internal sealed class EnemyIdentityFixture
     {
-        /// <summary>Names every artwork component for which this fixture can produce a distinct edit.</summary>
-        public List<string> Edits { get; } = [];
-        /// <summary>Records a supported edit once while retaining fixture construction order.</summary>
-        private void Register(string name)
-        {
-            if (!Edits.Contains(name, StringComparer.Ordinal)) Edits.Add(name);
-            foreach (List<string> component in recording)
-                component.Add(name);
-        }
-
-        /// <summary>The edit names each component being built registers, innermost last.</summary>
-        private readonly Stack<List<string>> recording = new();
-
         /// <summary>
-        /// One component, built once per variant it can differ by (#1430). A component depends only on the edit names it
-        /// registers, the key order and the edits that change every document's encoding; every fixture whose edit is
-        /// none of those shares the stock instance, and still registers the component's names.
+        /// Planar characters whose first pixel holds <paramref name="seed"/>, so atlases of one size still differ.
         /// </summary>
-        private T Shared<T>(string component, Func<T> build) where T : class
+        private static RoomCharacterAtlas Characters(int bytes, int seed = 0)
         {
-            if (!ComponentEdits.TryGetValue(component, out string[]? names))
-            {
-                var registered = new List<string>();
-                recording.Push(registered);
-                T built;
-                try { built = build(); }
-                finally { recording.Pop(); }
-                names = [.. registered.Distinct(StringComparer.Ordinal)];
-                ComponentEdits.TryAdd(component, names);
-                SharedComponents.TryAdd(VariantOf(component, names), built);
-                return built;
-            }
-            foreach (string name in names)
-                Register(name);
-            return (T)SharedComponents.GetOrAdd(VariantOf(component, names), _ => build());
+            if ((uint)seed > 15) throw new ArgumentOutOfRangeException(nameof(seed), seed, "A 4bpp pixel holds 0..15.");
+            var planar = new byte[bytes];
+            // A 4bpp character's first row is planes 0 and 1 at bytes 0 and 1, planes 2 and 3 at bytes 16 and 17; the
+            // first pixel is the top bit of each.
+            for (int plane = 0; plane < 4; plane++)
+                if ((seed >> plane & 1) != 0)
+                    planar[plane / 2 * 16 + plane % 2] |= 0x80;
+            return new RoomCharacterAtlas(planar);
         }
 
-        /// <summary>The variant of a component this fixture builds: its edit only when the edit can change the component.</summary>
-        private (string Component, string? Edit, bool Reverse) VariantOf(string component, string[] names) =>
-            (component, edit is not null && (names.Contains(edit, StringComparer.Ordinal) || EncodingEdits.Contains(edit)) ? edit : null, reverse);
+        /// <summary>Blank tilemap cells.</summary>
+        private static RoomBackgroundTilemapCell[] Cells(int count) =>
+            [.. Enumerable.Range(0, count).Select(_ => new RoomBackgroundTilemapCell
+                { TileColumn = 0, TileRow = 0, Palette = 0, Priority = false, FlipX = false, FlipY = false })];
 
-        /// <summary>Serializes fixture documents through the same camel-case JSON shape as installed artwork.</summary>
-        public MemoryStream Json(object document) => new(JsonSerializer.SerializeToUtf8Bytes(document,
-            global::SuperMetroid.Verification.VerificationJson.Info(document.GetType(), (edit == "json-indent" ? CamelCaseIndentedJson : CamelCaseJson))));
-
-        /// <summary>Writes indexed tile pixels with an optional first-pixel edit or cosmetic palette change.</summary>
-        private MemoryStream Png(string name, int bytes, int seed = 0)
-        {
-            Register(name);
-            int tiles = bytes / RoomCharacterAtlasFormat.BytesPerTile;
-            int columns = Math.Min(RoomCharacterAtlasFormat.TileColumns, tiles);
-            int width = columns * 8, height = ((tiles + columns - 1) / columns) * 8;
-            var pixels = new byte[width * height];
-            pixels[0] = (byte)(seed ^ (edit == name ? 1 : 0));
-            var png = new MemoryStream();
-            IndexedPng.Write(png, new(checked((ushort)width), checked((ushort)height)), pixels, Enumerable.Range(0, 16).Select(index =>
-                new RgbaPixel((byte)(edit == "png-colors" ? 255 - index : index), 0, 0)).ToArray());
-            png.Position = 0;
-            return png;
-        }
-
-        /// <summary>
-        /// Compiles fixture PNG pixels into a production room-character atlas. An atlas depends only on its name, size and
-        /// seed and on whether this fixture's edit changes its first pixel or the PNG colours, so every fixture shares the
-        /// one decoded for that combination instead of encoding and decoding it again (#1430).
-        /// </summary>
-        private RoomCharacterAtlas Characters(string name, int bytes, int seed = 0)
-        {
-            Register(name);
-            return DecodedAtlases.GetOrAdd((name, bytes, seed, edit == name, edit == "png-colors"),
-                _ => RoomCharacterAtlasPng.Read(Png(name, bytes, seed), bytes));
-        }
-
-        /// <summary>Changes the final tilemap cell only when its named edit is selected.</summary>
-        private RoomBackgroundTilemapCell[] Cells(string name, int count)
-        {
-            Register(name);
-            return Enumerable.Range(0, count).Select(index => new RoomBackgroundTilemapCell
-            {
-                TileColumn = index == count - 1 && edit == name ? 1 : 0,
-                TileRow = 0, Palette = 0, Priority = false, FlipX = false, FlipY = false,
-            }).ToArray();
-        }
-
-        /// <summary>Builds the requested number of production background pages from editable cells.</summary>
-        private RoomBackgroundTilemapAtlas Map(string name, int bytes) => Shared("map " + name, () => RoomBackgroundTilemapAtlas.Load(Json(
+        /// <summary>The requested number of production background pages of blank cells.</summary>
+        private static RoomBackgroundTilemapAtlas Map(int bytes) => RoomBackgroundTilemapAtlas.Compile(
             new RoomBackgroundTilemapDocument
             {
                 Version = RoomBackgroundTilemapFormat.Version,
-                Pages = Enumerable.Range(0, bytes / RoomBackgroundTilemapFormat.BytesPerPage).Select(page =>
-                    new RoomBackgroundTilemapPage { Cells = Cells(name + "-page-" + page, RoomBackgroundTilemapFormat.CellsPerPage) }).ToArray(),
-            }), bytes));
+                Pages = [.. Enumerable.Range(0, bytes / RoomBackgroundTilemapFormat.BytesPerPage).Select(_ =>
+                    new RoomBackgroundTilemapPage { Cells = Cells(RoomBackgroundTilemapFormat.CellsPerPage) })],
+            }, bytes);
 
-        /// <summary>Builds a word sequence whose final element can carry a controlled edit.</summary>
-        private ushort[] Words(string name, int count)
-        {
-            Register(name);
-            var words = Enumerable.Range(0, count).Select(index => (ushort)index).ToArray();
-            if (edit == name) words[^1] ^= 1;
-            return words;
-        }
+        /// <summary>A word sequence counting up from zero.</summary>
+        private static ushort[] Words(int count) => [.. Enumerable.Range(0, count).Select(index => (ushort)index)];
 
-        /// <summary>Builds five-bit palette colors with an optional final red-channel mutation.</summary>
-        private PaletteRgb5[] Colors(string name, int count, int seed = 0)
-        {
-            Register(name);
-            return Enumerable.Range(0, count).Select(index => new PaletteRgb5
-            {
-                Red = ((seed + index) % 32) ^ (edit == name && index == count - 1 ? 1 : 0),
-                Green = 0, Blue = 0,
-            }).ToArray();
-        }
+        /// <summary>Five-bit palette colors whose red channel counts up from <paramref name="seed"/>.</summary>
+        private static PaletteRgb5[] Colors(int count, int seed = 0) =>
+            [.. Enumerable.Range(0, count).Select(index => new PaletteRgb5 { Red = (seed + index) % 32, Green = 0, Blue = 0 })];
 
-        /// <summary>Builds distinguishable palette rows and can reverse their authored order.</summary>
-        private PaletteRgb5[][] ColorRows(string name, int count, int colors)
-        {
-            Register(name + "-order");
-            var rows = Enumerable.Range(0, count).Select(index => Colors(name + "-row-" + index, colors, index)).ToArray();
-            if (edit == name + "-order") Array.Reverse(rows);
-            return rows;
-        }
+        /// <summary>Palette rows, each seeded by its place.</summary>
+        private static PaletteRgb5[][] ColorRows(int count, int colors) =>
+            [.. Enumerable.Range(0, count).Select(row => Colors(colors, row))];
 
-        /// <summary>Loads a production color catalog from one or more scalar or animated palette fields.</summary>
-        private T ColorCatalog<T>(int version, Func<Stream, T> load, params EnemyContentIdentityFixtureField[] fields)
-        {
-            var document = new Dictionary<string, object> { ["version"] = version };
-            foreach (var field in fields)
-            {
-                string name = typeof(T).Name + "." + field.Name;
-                int colors = field.Colors;
-                document.Add(field.Name, field.Rows == 0 ? Colors(name, colors)
-                    : field.Keys is { } keys ? keys.Zip(ColorRows(name, field.Rows, colors)).ToDictionary(row => row.First, row => row.Second)
-                    : field.Members is { } members ? Enumerable.Range(0, field.Rows).Select(row =>
-                        members.ToDictionary(member => member, member => Colors(name + "-row-" + row + "-" + member, colors, row))).ToArray()
-                    : ColorRows(name, field.Rows, colors));
-            }
-            return load(Json(document));
-        }
+        /// <summary>Palette rows by key, each seeded by its place.</summary>
+        private static Dictionary<string, PaletteRgb5[]> KeyedRows(IEnumerable<string> keys, int colors) =>
+            keys.Select((key, row) => KeyValuePair.Create(key, Colors(colors, row))).ToDictionary();
 
-        /// <summary>Reverses dictionary insertion order to verify identity hashing uses canonical keys.</summary>
-        private Dictionary<TKey, TValue> Ordered<TKey, TValue>(IEnumerable<KeyValuePair<TKey, TValue>> source) where TKey : notnull =>
-            (reverse ? source.Reverse() : source).ToDictionary();
-
-        /// <summary>Assembles every installed enemy presentation domain with one optional controlled edit.</summary>
+        /// <summary>Assembles every installed enemy presentation domain.</summary>
         public ImportEnemyArtwork Build(EnemySpritemapCatalog? spritemaps = null,
             EnemyExtendedFrameCatalog? extendedFrames = null,
             EnemyProjectileSpritemapCatalog? projectileSpritemaps = null,
             MotherBrainBodyBg2FrameCatalog? motherBrainBodyBg2Frames = null)
         {
-            Register("sheet-id");
-            EnemyDefinitionId firstId = (EnemyDefinitionId)(edit == "sheet-id" ? 3 : 1);
-            var sheets = Ordered(new[]
+            var sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>
             {
-                KeyValuePair.Create(firstId, Characters("sheet-first", RoomCharacterAtlasFormat.BytesPerTile)),
-                KeyValuePair.Create((EnemyDefinitionId)2, Characters("sheet-second", RoomCharacterAtlasFormat.BytesPerTile, 1)),
+                [(EnemyDefinitionId)1] = Characters(RoomCharacterAtlasFormat.BytesPerTile),
+                [(EnemyDefinitionId)2] = Characters(RoomCharacterAtlasFormat.BytesPerTile, 1),
+            };
+            var palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>
+            {
+                [(EnemyDefinitionId)1] = EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument
+                    { Version = 1, Colors = Colors(EnemyPaletteSheetFile.ColorCount) }),
+                [(EnemyDefinitionId)2] = EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument
+                    { Version = 1, Colors = Colors(EnemyPaletteSheetFile.ColorCount) }),
+            };
+            KraidHeadTilemapAtlas Head() => KraidHeadTilemapAtlas.Compile(new KraidHeadTilemapDocument
+            {
+                Version = KraidHeadTilemapFormat.Version, Width = KraidHeadTilemapFormat.Width,
+                Height = KraidHeadTilemapFormat.Height, Cells = Cells(KraidWorkingMapDefinitions.HeadImageCells),
             });
-            var palettes = Ordered(new[]
+            var heads = new Dictionary<KraidHeadFrame, KraidHeadTilemapAtlas>
             {
-                KeyValuePair.Create(firstId, EnemyPaletteSheetFile.Read(Json(new EnemyPaletteSheetDocument
-                    { Version = 1, Colors = Colors("palette-first", EnemyPaletteSheetFile.ColorCount) }))),
-                KeyValuePair.Create((EnemyDefinitionId)2, EnemyPaletteSheetFile.Read(Json(new EnemyPaletteSheetDocument
-                    { Version = 1, Colors = Colors("palette-second", EnemyPaletteSheetFile.ColorCount) }))),
+                [KraidHeadFrame.Closed] = Head(),
+                [KraidHeadFrame.Opening] = Head(),
+            };
+            var gunship = new GunshipLiftoffArtworkCatalog(GunshipLiftoffTransferDefinitions.Frames.Select((definition, index) =>
+                KeyValuePair.Create(definition.Asset, Characters(GunshipLiftoffCharacterDefinitions.ByteCount, index))).ToDictionary());
+            var door = CeresDoorVisualFiles.Compile(Characters(CeresDoorVisualFormat.CharacterBytes), new CeresDoorVisualDocument
+            {
+                Version = 1, Normal = Colors(CeresDoorVisualDefinitions.SetupColorCount),
+                Escape = Colors(CeresDoorVisualDefinitions.SetupColorCount),
+                Animation = ColorRows(CeresDoorVisualDefinitions.AnimationStepCount, CeresDoorVisualDefinitions.AnimationColorCount),
             });
-            var heads = Ordered(new[]
-            {
-                KeyValuePair.Create(SuperMetroid.Core.Bosses.Kraid.KraidHeadFrame.Closed, KraidHeadTilemapAtlas.Load(Json(new KraidHeadTilemapDocument
-                {
-                    Version = KraidHeadTilemapFormat.Version, Width = KraidHeadTilemapFormat.Width,
-                    Height = KraidHeadTilemapFormat.Height, Cells = Cells("kraid-head-first", KraidWorkingMapDefinitions.HeadImageCells),
-                }))),
-                KeyValuePair.Create(SuperMetroid.Core.Bosses.Kraid.KraidHeadFrame.Opening, KraidHeadTilemapAtlas.Load(Json(new KraidHeadTilemapDocument
-                {
-                    Version = KraidHeadTilemapFormat.Version, Width = KraidHeadTilemapFormat.Width,
-                    Height = KraidHeadTilemapFormat.Height, Cells = Cells("kraid-head-second", KraidWorkingMapDefinitions.HeadImageCells),
-                }))),
-            });
-            var meltFirstMap = MeltMap("melt-first-map");
-            var meltSecondMap = MeltMap("melt-second-map");
-            var gunship = GunshipLiftoffTransferDefinitions.Frames.Select((definition, index) =>
-                Characters("gunship-" + index, GunshipLiftoffCharacterDefinitions.ByteCount, index)).ToArray();
-            Register("gunship-order");
-            if (edit == "gunship-order") Array.Reverse(gunship);
-            var door = CeresDoorVisualFiles.Read(Png("ceres-door-tiles", CeresDoorVisualFormat.CharacterBytes), Json(new CeresDoorVisualDocument
-            {
-                Version = 1, Normal = Colors("ceres-door-normal", CeresDoorVisualDefinitions.SetupColorCount),
-                Escape = Colors("ceres-door-escape", CeresDoorVisualDefinitions.SetupColorCount),
-                Animation = ColorRows("ceres-door-animation", CeresDoorVisualDefinitions.AnimationStepCount, CeresDoorVisualDefinitions.AnimationColorCount),
-            }));
-            var special = new MotherBrainSpecialSpriteArtworkCatalog(Ordered(MotherBrainSpecialSpriteSheetDefinitions.All.Select(definition =>
-                KeyValuePair.Create(definition.Sheet, Characters(definition.FileName, definition.ByteCount)))));
+            var special = new MotherBrainSpecialSpriteArtworkCatalog(MotherBrainSpecialSpriteSheetDefinitions.All.ToDictionary(
+                definition => definition.Sheet, definition => Characters(definition.ByteCount)));
             var torizo = new TorizoSwapArtwork(TorizoSwapArtworkDefinitions.All.ToDictionary(definition => definition.Page, definition =>
-                Characters(definition.FileName, definition.ByteCount)));
+                Characters(definition.ByteCount)));
             var ceresTiles = new CeresEscapeTileArtwork(CeresEscapeTileArtworkDefinitions.All.ToDictionary(definition => definition, definition =>
-                Characters(definition.FileName, definition.ByteCount)));
-            var overlay = CeresEscapeOverlays.Load(Json(new CeresEscapeOverlayTilemapDocument
+                Characters(definition.ByteCount)));
+            var overlay = CeresEscapeOverlays.Compile(new CeresEscapeOverlayTilemapDocument
             {
                 Version = CeresWarningGlyphDefinitions.Version,
-                Pages = Ordered(CeresEscapeOverlayPages.All.Select(page =>
-                    KeyValuePair.Create(page.Name, BackgroundTileWordBytes.Tiles(Words("ceres-overlay-" + page.Name, page.WordCount))))),
-            }));
-            var auxiliary = EnemyAuxiliaryColorFiles.Read(Json(new EnemyAuxiliaryColorDocument
+                Pages = CeresEscapeOverlayPages.All.ToDictionary(page => page.Name, page => BackgroundTileWordBytes.Tiles(Words(page.WordCount))),
+            });
+            var auxiliary = EnemyAuxiliaryColorFiles.Compile(new EnemyAuxiliaryColorDocument
             {
                 Version = EnemyAuxiliaryColorFormat.Version,
-                Palettes = Ordered(EnemyAuxiliaryColorDefinitions.All.Select(definition =>
-                    KeyValuePair.Create(definition.Id, ColorRows("auxiliary-" + definition.Id, definition.FrameCount, definition.ColorCount)))),
-            }));
+                Palettes = EnemyAuxiliaryColorDefinitions.All.ToDictionary(definition => definition.Id,
+                    definition => ColorRows(definition.FrameCount, definition.ColorCount)),
+            });
 
-            return new ImportEnemyArtwork(
-                EnemyTileSourceArtwork.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = sheets, Palettes = palettes, Spritemaps = spritemaps ?? Oam(), ExtendedFrames = extendedFrames ?? Extended(), GunshipLiftoff = new GunshipLiftoffArtworkCatalog(GunshipLiftoffTransferDefinitions.Frames.Zip(gunship).ToDictionary(pair => pair.First.Asset, pair => pair.Second)), ProjectileSpritemaps = projectileSpritemaps ?? Projectiles(), MagdollitePaletteCycle = ColorCatalog(MagdollitePaletteCycleFormat.Version, MagdollitePaletteCycleFile.Read, new EnemyContentIdentityFixtureField("frames", MagdolliteGlowAnimations.Cycle.Count, MagdollitePaletteCycle.AnimatedColorCount)), WorkRobotPaletteCycle = ColorCatalog(WorkRobotPaletteCycleFormat.Version, WorkRobotPaletteCycleFile.Read, new EnemyContentIdentityFixtureField("frames", WorkRobotGlowAnimations.Cycle.Count, WorkRobotPaletteDefinitions.ColorCount)), ChozoAndTubeColors = ColorCatalog(ChozoAndTubeColorFormat.Version, ChozoAndTubeColorFile.Read,
-                    new EnemyContentIdentityFixtureField("tubeCracks", 0, ChozoAndTubeColorDefinitions.ColorCount), new EnemyContentIdentityFixtureField("wreckedShip", 0, ChozoAndTubeColorDefinitions.ColorCount),
-                    new EnemyContentIdentityFixtureField("lowerNorfair", 0, ChozoAndTubeColorDefinitions.ColorCount)), DachoraColors = ColorCatalog(DachoraColorFormat.Version, DachoraColorFile.Read, new EnemyContentIdentityFixtureField("normal", 0, DachoraColorFormat.ColorsPerFrame),
-                    new EnemyContentIdentityFixtureField("speed", DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame),
-                    new EnemyContentIdentityFixtureField("shine", DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame)), AuxiliaryColors = auxiliary }),
-                new BossSourceArtwork { CrocomireMelting = CrocomireMeltingArtwork.Load(Characters("melt-first", CrocomireMeltingArtworkFormat.FleshByteCount),
-                    Characters("melt-second", CrocomireMeltingArtworkFormat.BareSkullByteCount), Json(meltFirstMap), Json(meltSecondMap)), KraidBackground = new KraidBackgroundArtwork(Map("kraid-upper", KraidWorkingMapDefinitions.SourceTilemapBytes),
-                    Map("kraid-lower", KraidWorkingMapDefinitions.SourceTilemapBytes), heads,
-                    Characters("kraid-background", KraidSourceDefinitions.RoomBackgroundTileBytes)), KraidColors = ColorCatalog(KraidColorFormat.Version, KraidColorFile.Read,
-                    new EnemyContentIdentityFixtureField("roomBackdrop", 0, KraidPalettes.ColorCount(KraidPaletteSource.RoomBackdrop)),
-                    new EnemyContentIdentityFixtureField("initialTarget", 0, KraidPalettes.ColorCount(KraidPaletteSource.InitialTarget)),
-                    new EnemyContentIdentityFixtureField("health", 0, KraidPalettes.ColorCount(KraidPaletteSource.Health)),
-                    new EnemyContentIdentityFixtureField("secondary", 0, KraidPalettes.ColorCount(KraidPaletteSource.Secondary)),
-                    new EnemyContentIdentityFixtureField("deathArm", 0, KraidPalettes.ColorCount(KraidPaletteSource.DeathArm))), CrocomireColors = ColorCatalog(CrocomireColorFormat.Version, CrocomireColorFile.Read,
-                    new EnemyContentIdentityFixtureField("fightBody", 0, CrocomireColorDefinitions.FightBodyCount), new EnemyContentIdentityFixtureField("initialWall", 0, CrocomireColorDefinitions.InitialWallCount),
-                    new EnemyContentIdentityFixtureField("initialProjectile", 0, CrocomireColorDefinitions.InitialProjectileCount), new EnemyContentIdentityFixtureField("skeletonArm", 0, CrocomireColorDefinitions.SkeletonArmCount),
-                    new EnemyContentIdentityFixtureField("wallSpikes", 0, CrocomireColorDefinitions.WallSpikesCount)), DraygonColors = ColorCatalog(DraygonColorFormat.Version, DraygonColorFile.Read,
-                    new EnemyContentIdentityFixtureField("intro", 0, DraygonColorDefinitions.IntroCount), new EnemyContentIdentityFixtureField("background", 0, DraygonColorDefinitions.BackgroundCount),
-                    new EnemyContentIdentityFixtureField("sprite", 0, DraygonColorDefinitions.SpriteCount), new EnemyContentIdentityFixtureField("whiteFlash", 0, DraygonColorDefinitions.WhiteFlashCount),
-                    new EnemyContentIdentityFixtureField("healthBands", SuperMetroid.Core.Bosses.Draygon.DraygonHealthBandDefinitions.HighestFirst.Count, DraygonColorDefinitions.HealthBandColorCount,
-                        [.. SuperMetroid.Core.Bosses.Draygon.DraygonHealthBandDefinitions.HighestFirst.Select(band => band.Key)])), PhantoonColors = ColorCatalog(PhantoonColorFormat.Version, PhantoonColorFile.Read,
-                    new EnemyContentIdentityFixtureField("healthBands", PhantoonColorDefinitions.HealthBandCount, PhantoonColorFormat.HealthBandColorCount,
-                        [.. SuperMetroid.Core.Bosses.Phantoon.PhantoonHealthBandDefinitions.HighestFirst.Select(band => band.Key)]),
-                    new EnemyContentIdentityFixtureField("fadeOut", 0, PhantoonColorFormat.FadeOutCount), new EnemyContentIdentityFixtureField("powerOn", PhantoonColorFormat.PoweredPartKeys.Count, PhantoonColorFormat.PoweredPartColourCount,
-                        [.. PhantoonColorFormat.PoweredPartKeys.Values])), SporeSpawnColors = ColorCatalog(SporeSpawnColorFormat.Version, SporeSpawnColorFile.Read,
-                    new EnemyContentIdentityFixtureField("spores", 0, SporeSpawnColorFormat.ColorsPerFrame), new EnemyContentIdentityFixtureField("health", SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnHealthBandDefinitions.HighestFirst.Count, SporeSpawnColorFormat.ColorsPerFrame,
-                        [.. SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnHealthBandDefinitions.HighestFirst.Select(band => band.Key)]),
-                    new EnemyContentIdentityFixtureField("deathSprite", SporeSpawnColorFormat.DeathSpriteFrameCount, SporeSpawnColorFormat.ColorsPerFrame),
-                    new EnemyContentIdentityFixtureField("deathLevel", SporeSpawnColorFormat.DeathSceneFrameCount, SporeSpawnColorFormat.ColorsPerFrame),
-                    new EnemyContentIdentityFixtureField("deathBackground", SporeSpawnColorFormat.DeathSceneFrameCount, SporeSpawnColorFormat.ColorsPerFrame)), BabyMetroidColors = ColorCatalog(BabyMetroidColorFormat.Version, BabyMetroidColorFile.Read,
-                    new EnemyContentIdentityFixtureField("normal", BabyMetroidColorDefinitions.NormalFrameCount, BabyMetroidColorDefinitions.NormalColorsPerFrame),
-                    new EnemyContentIdentityFixtureField("sidehopper", 0, BabyMetroidColorDefinitions.TargetColorCount), new EnemyContentIdentityFixtureField("babyMetroid", 0, BabyMetroidColorDefinitions.TargetColorCount),
-                    new EnemyContentIdentityFixtureField("deadSidehopper", 0, BabyMetroidColorDefinitions.TargetColorCount)), BabyMetroidCutsceneColors = ColorCatalog(BabyMetroidCutsceneColorFormat.Version, BabyMetroidCutsceneColorFile.Read,
-                    new EnemyContentIdentityFixtureField("initial", 0, BabyMetroidCutsceneColorFormat.InitialColorCount),
-                    new EnemyContentIdentityFixtureField("fade", BabyMetroidCutsceneColorDefinitions.FadeFrameCount, BabyMetroidCutsceneColorFormat.FadeColorCount)), BotwoonColors = ColorCatalog(BotwoonColorFormat.Version, BotwoonColorFile.Read,
-                    new EnemyContentIdentityFixtureField("health", SuperMetroid.Core.Bosses.Botwoon.BotwoonHealthBandDefinitions.InOrderShown.Count, BotwoonColorFormat.ColorsPerPalette,
-                        [.. SuperMetroid.Core.Bosses.Botwoon.BotwoonHealthBandDefinitions.InOrderShown.Select(band => band.Key)])), MotherBrainDeathColors = ColorCatalog(MotherBrainDeathColorFormat.Version, MotherBrainDeathColorFile.Read,
-                    new EnemyContentIdentityFixtureField("bodyFade", MotherBrainDeathColorFile.BodyFadeFrameCount, MotherBrainDeathColorFormat.BodyColorCount,
-                        Members: ["body", "backLegs"]),
-                    new EnemyContentIdentityFixtureField("corpseFade", MotherBrainDeathColorFile.CorpseFadeFrameCount, MotherBrainDeathColorFormat.CorpseColorCount)), ZebetiteColors = ColorCatalog(ZebetiteColorFile.Version, ZebetiteColorFile.Read, new EnemyContentIdentityFixtureField("frames", ZebetiteColorFormat.FrameCount, ZebetiteColorFormat.ColorsPerFrame)), NorfairRidleyColors = ColorCatalog(NorfairRidleyColorFormat.Version, NorfairRidleyColorFile.Read,
-                    new EnemyContentIdentityFixtureField("initial", 0, NorfairRidleyColorFormat.InitialColorCount),
-                    new EnemyContentIdentityFixtureField("reveal", NorfairRidleyRevealDefinitions.RevealStepCount, NorfairRidleyColorFormat.RevealColorCount)), PhantoonBg2Frames = Shared("phantoon-bg2", () => PhantoonBg2FrameCatalog.Load(Bg2("phantoon-bg2", PhantoonBg2FrameDefinitions.Frames, PhantoonBg2FrameDefinitions.Version))), DraygonBg2Frames = Shared("draygon-bg2", () => DraygonBg2FrameCatalog.Load(Bg2("draygon-bg2", DraygonBg2FrameDefinitions.Frames, DraygonBg2FrameDefinitions.Version))), CrocomireBg2Frames = Shared("crocomire-bg2", () => CrocomireBg2FrameCatalog.Load(Bg2("crocomire-bg2", CrocomireBg2FrameDefinitions.Frames, CrocomireBg2FrameDefinitions.Version))), MotherBrainBodyBg2Frames = motherBrainBodyBg2Frames ?? MotherBrainBodyBg2FrameCatalog.Load(
-                    Bg2("mother-brain-body-bg2", MotherBrainBodyBg2FrameDefinitions.Frames, MotherBrainBodyBg2FrameDefinitions.Version)), MotherBrainCorpse = Characters("mother-brain-corpse", RoomCharacterAtlasFormat.BytesPerTile), MotherBrainEscapeText = Characters("mother-brain-text", RoomCharacterAtlasFormat.BytesPerTile), MotherBrainSpecialSprites = special, CrocomireSkeleton = CrocomireSkeletonArtwork.Load(RoomCharacterAtlasPng.Read(Png("crocomire-skeleton", CrocomireSkeletonCharacterDefinitions.TotalByteCount), CrocomireSkeletonCharacterDefinitions.TotalByteCount)), TorizoSwaps = torizo },
-                new AreaSourceArtwork { CeresDoor = door, TourianStatueColors = ColorCatalog(TourianStatueColorFormat.Version, TourianStatueColorFile.Read,
-                    new EnemyContentIdentityFixtureField("base", 0, TourianStatueColorFormat.BaseColorCount), new EnemyContentIdentityFixtureField("statue", 0, TourianStatueColorFormat.StatueColorCount),
-                    new EnemyContentIdentityFixtureField("eye", TourianStatueColorDefinitions.EyeGlows.Count, TourianStatueColorDefinitions.EyeColorCount,
-                        [.. SuperMetroid.AssetExtraction.CartridgeTables.EnemySourceDefinitions.TourianStatueEyeRowOrder.Select(statue => statue.ToString())]), new EnemyContentIdentityFixtureField("grey", 0, TourianStatueColorDefinitions.GreyColorCount)), CeresEscapeTiles = ceresTiles, CeresEscapeOverlayTilemaps = overlay });
-        }
-
-        /// <summary>Changes the final Crocomire melt tile only for the selected map edit.</summary>
-        private CrocomireMeltingTilemapDocument MeltMap(string name)
-        {
-            Register(name);
-            return new CrocomireMeltingTilemapDocument
+            var enemies = EnemyTileSourceArtwork.FromArtworkForVerification(new EnemyTileArtworkParts
             {
-                Version = CrocomireMeltingArtworkFormat.TilemapVersion,
-                Width = CrocomireMeltingArtworkFormat.TilemapWidth, Height = CrocomireMeltingArtworkFormat.TilemapHeight,
-                Cells = Enumerable.Range(0, CrocomireMeltingArtworkFormat.TilemapCellCount).Select(index => new CrocomireMeltingTilemapCell
+                Sheets = sheets, Palettes = palettes, Spritemaps = spritemaps ?? Oam(), ExtendedFrames = extendedFrames ?? Extended(),
+                GunshipLiftoff = gunship, ProjectileSpritemaps = projectileSpritemaps ?? Projectiles(),
+                MagdollitePaletteCycle = MagdollitePaletteCycleFile.Compile(new MagdollitePaletteCycleDocument
                 {
-                    TileIndex = index == CrocomireMeltingArtworkFormat.TilemapCellCount - 1 && edit == name ? 1 : 0,
-                    Palette = 0, Priority = false, FlipX = false, FlipY = false,
-                }).ToArray(),
+                    Version = MagdollitePaletteCycleFormat.Version,
+                    Frames = ColorRows(MagdolliteGlowAnimations.Cycle.Count, MagdollitePaletteCycle.AnimatedColorCount),
+                }),
+                WorkRobotPaletteCycle = WorkRobotPaletteCycleFile.Compile(new WorkRobotPaletteCycleDocument
+                {
+                    Version = WorkRobotPaletteCycleFormat.Version,
+                    Frames = ColorRows(WorkRobotGlowAnimations.Cycle.Count, WorkRobotPaletteDefinitions.ColorCount),
+                }),
+                ChozoAndTubeColors = ChozoAndTubeColorFile.Compile(new ChozoAndTubeColorDocument
+                {
+                    Version = ChozoAndTubeColorFormat.Version,
+                    TubeCracks = Colors(ChozoAndTubeColorDefinitions.ColorCount),
+                    WreckedShip = Colors(ChozoAndTubeColorDefinitions.ColorCount),
+                    LowerNorfair = Colors(ChozoAndTubeColorDefinitions.ColorCount),
+                }),
+                DachoraColors = DachoraColorFile.Compile(new DachoraColorDocument
+                {
+                    Version = DachoraColorFormat.Version,
+                    Normal = Colors(DachoraColorFormat.ColorsPerFrame),
+                    Speed = ColorRows(DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame),
+                    Shine = ColorRows(DachoraColorDefinitions.AnimatedFrameCount, DachoraColorFormat.ColorsPerFrame),
+                }),
+                AuxiliaryColors = auxiliary,
+            });
+
+            var bosses = new BossSourceArtwork
+            {
+                CrocomireMelting = CrocomireMeltingArtwork.Compile(Characters(CrocomireMeltingArtworkFormat.FleshByteCount),
+                    Characters(CrocomireMeltingArtworkFormat.BareSkullByteCount), MeltMap(), MeltMap()),
+                KraidBackground = new KraidBackgroundArtwork(Map(KraidWorkingMapDefinitions.SourceTilemapBytes),
+                    Map(KraidWorkingMapDefinitions.SourceTilemapBytes), heads, Characters(KraidSourceDefinitions.RoomBackgroundTileBytes)),
+                KraidColors = KraidColorFile.Compile(new KraidColorDocument
+                {
+                    Version = KraidColorFormat.Version,
+                    RoomBackdrop = Colors(KraidPalettes.ColorCount(KraidPaletteSource.RoomBackdrop)),
+                    InitialTarget = Colors(KraidPalettes.ColorCount(KraidPaletteSource.InitialTarget)),
+                    Health = Colors(KraidPalettes.ColorCount(KraidPaletteSource.Health)),
+                    Secondary = Colors(KraidPalettes.ColorCount(KraidPaletteSource.Secondary)),
+                    DeathArm = Colors(KraidPalettes.ColorCount(KraidPaletteSource.DeathArm)),
+                }),
+                CrocomireColors = CrocomireColorFile.Compile(new CrocomireColorDocument
+                {
+                    Version = CrocomireColorFormat.Version,
+                    FightBody = Colors(CrocomireColorDefinitions.FightBodyCount),
+                    InitialWall = Colors(CrocomireColorDefinitions.InitialWallCount),
+                    InitialProjectile = Colors(CrocomireColorDefinitions.InitialProjectileCount),
+                    SkeletonArm = Colors(CrocomireColorDefinitions.SkeletonArmCount),
+                    WallSpikes = Colors(CrocomireColorDefinitions.WallSpikesCount),
+                }),
+                DraygonColors = DraygonColorFile.Compile(new DraygonColorDocument
+                {
+                    Version = DraygonColorFormat.Version,
+                    Intro = Colors(DraygonColorDefinitions.IntroCount),
+                    Background = Colors(DraygonColorDefinitions.BackgroundCount),
+                    Sprite = Colors(DraygonColorDefinitions.SpriteCount),
+                    WhiteFlash = Colors(DraygonColorDefinitions.WhiteFlashCount),
+                    HealthBands = KeyedRows(SuperMetroid.Core.Bosses.Draygon.DraygonHealthBandDefinitions.HighestFirst.Select(band => band.Key),
+                        DraygonColorDefinitions.HealthBandColorCount),
+                }),
+                PhantoonColors = PhantoonColorFile.Compile(new PhantoonColorDocument
+                {
+                    Version = PhantoonColorFormat.Version,
+                    HealthBands = KeyedRows(PhantoonHealthBandDefinitions.HighestFirst.Select(band => band.Key), PhantoonColorFormat.HealthBandColorCount),
+                    FadeOut = Colors(PhantoonColorFormat.FadeOutCount),
+                    PowerOn = KeyedRows(PhantoonColorFormat.PoweredPartKeys.Values, PhantoonColorFormat.PoweredPartColourCount),
+                }),
+                SporeSpawnColors = SporeSpawnColorFile.Compile(new SporeSpawnColorDocument
+                {
+                    Version = SporeSpawnColorFormat.Version,
+                    Spores = Colors(SporeSpawnColorFormat.ColorsPerFrame),
+                    Health = KeyedRows(SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnHealthBandDefinitions.HighestFirst.Select(band => band.Key),
+                        SporeSpawnColorFormat.ColorsPerFrame),
+                    DeathSprite = ColorRows(SporeSpawnColorFormat.DeathSpriteFrameCount, SporeSpawnColorFormat.ColorsPerFrame),
+                    DeathLevel = ColorRows(SporeSpawnColorFormat.DeathSceneFrameCount, SporeSpawnColorFormat.ColorsPerFrame),
+                    DeathBackground = ColorRows(SporeSpawnColorFormat.DeathSceneFrameCount, SporeSpawnColorFormat.ColorsPerFrame),
+                }),
+                BabyMetroidColors = BabyMetroidColorFile.Compile(new BabyMetroidColorDocument
+                {
+                    Version = BabyMetroidColorFormat.Version,
+                    Normal = ColorRows(BabyMetroidColorDefinitions.NormalFrameCount, BabyMetroidColorDefinitions.NormalColorsPerFrame),
+                    Sidehopper = Colors(BabyMetroidColorDefinitions.TargetColorCount),
+                    BabyMetroid = Colors(BabyMetroidColorDefinitions.TargetColorCount),
+                    DeadSidehopper = Colors(BabyMetroidColorDefinitions.TargetColorCount),
+                }),
+                BabyMetroidCutsceneColors = BabyMetroidCutsceneColorFile.Compile(new BabyMetroidCutsceneColorDocument
+                {
+                    Version = BabyMetroidCutsceneColorFormat.Version,
+                    Initial = Colors(BabyMetroidCutsceneColorFormat.InitialColorCount),
+                    Fade = ColorRows(BabyMetroidCutsceneColorDefinitions.FadeFrameCount, BabyMetroidCutsceneColorFormat.FadeColorCount),
+                }),
+                BotwoonColors = BotwoonColorFile.Compile(new BotwoonColorDocument
+                {
+                    Version = BotwoonColorFormat.Version,
+                    Health = KeyedRows(SuperMetroid.Core.Bosses.Botwoon.BotwoonHealthBandDefinitions.InOrderShown.Select(band => band.Key),
+                        BotwoonColorFormat.ColorsPerPalette),
+                }),
+                MotherBrainDeathColors = MotherBrainDeathColorFile.Compile(new MotherBrainDeathColorDocument
+                {
+                    Version = MotherBrainDeathColorFormat.Version,
+                    BodyFade = [.. Enumerable.Range(0, MotherBrainDeathColorFile.BodyFadeFrameCount).Select(row => new MotherBrainBodyColoursDocument
+                    {
+                        Body = Colors(MotherBrainDeathColorFormat.BodyColorCount, row),
+                        BackLegs = Colors(MotherBrainDeathColorFormat.BodyColorCount, row),
+                    })],
+                    CorpseFade = ColorRows(MotherBrainDeathColorFile.CorpseFadeFrameCount, MotherBrainDeathColorFormat.CorpseColorCount),
+                }),
+                ZebetiteColors = ZebetiteColorFile.Compile(new ZebetiteColorDocument
+                {
+                    Version = ZebetiteColorFile.Version,
+                    Frames = ColorRows(ZebetiteColorFormat.FrameCount, ZebetiteColorFormat.ColorsPerFrame),
+                }),
+                NorfairRidleyColors = NorfairRidleyColorFile.Compile(new NorfairRidleyColorDocument
+                {
+                    Version = NorfairRidleyColorFormat.Version,
+                    Initial = Colors(NorfairRidleyColorFormat.InitialColorCount),
+                    Reveal = ColorRows(NorfairRidleyRevealDefinitions.RevealStepCount, NorfairRidleyColorFormat.RevealColorCount),
+                }),
+                PhantoonBg2Frames = PhantoonBg2FrameCatalog.Compile(Bg2(PhantoonBg2FrameDefinitions.Frames, PhantoonBg2FrameDefinitions.Version)),
+                DraygonBg2Frames = DraygonBg2FrameCatalog.Compile(Bg2(DraygonBg2FrameDefinitions.Frames, DraygonBg2FrameDefinitions.Version)),
+                CrocomireBg2Frames = CrocomireBg2FrameCatalog.Compile(Bg2(CrocomireBg2FrameDefinitions.Frames, CrocomireBg2FrameDefinitions.Version)),
+                MotherBrainBodyBg2Frames = motherBrainBodyBg2Frames ?? MotherBrainBodyBg2FrameCatalog.Compile(
+                    Bg2(MotherBrainBodyBg2FrameDefinitions.Frames, MotherBrainBodyBg2FrameDefinitions.Version)),
+                MotherBrainCorpse = Characters(RoomCharacterAtlasFormat.BytesPerTile),
+                MotherBrainEscapeText = Characters(RoomCharacterAtlasFormat.BytesPerTile),
+                MotherBrainSpecialSprites = special,
+                CrocomireSkeleton = CrocomireSkeletonArtwork.Load(Characters(CrocomireSkeletonCharacterDefinitions.TotalByteCount)),
+                TorizoSwaps = torizo,
             };
+
+            var areas = new AreaSourceArtwork
+            {
+                CeresDoor = door,
+                TourianStatueColors = TourianStatueColorFile.Compile(new TourianStatueColorDocument
+                {
+                    Version = TourianStatueColorFormat.Version,
+                    Base = Colors(TourianStatueColorFormat.BaseColorCount),
+                    Statue = Colors(TourianStatueColorFormat.StatueColorCount),
+                    Eye = KeyedRows(EnemySourceDefinitions.TourianStatueEyeRowOrder.Select(statue => statue.ToString()),
+                        TourianStatueColorDefinitions.EyeColorCount),
+                    Grey = Colors(TourianStatueColorDefinitions.GreyColorCount),
+                }),
+                CeresEscapeTiles = ceresTiles,
+                CeresEscapeOverlayTilemaps = overlay,
+            };
+            return new ImportEnemyArtwork(enemies, bosses, areas);
         }
 
-        /// <summary>Builds two OAM parts while varying geometry, attributes, ordering, or count.</summary>
-        /// <summary>The parts of <see cref="Parts"/> as the projectile compositions name them, each character by its place (#2563).</summary>
-        private EnemyProjectilePartDocument[] ProjectileParts(string family, bool mutate) =>
-            [.. Parts(family, mutate).Select(part => new EnemyProjectilePartDocument
-            {
-                OffsetX = part.OffsetX, OffsetY = part.OffsetY, Character = part.TileRow * SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapCompiler.TileColumns + part.TileColumn,
-                Size = part.Size, Depth = part.Depth, Palette = part.Palette, FlipX = part.FlipX, FlipY = part.FlipY,
-            })];
-
-        private SpriteVisualPart[] Parts(string family, bool mutate)
+        /// <summary>A blank Crocomire melt tilemap.</summary>
+        private static CrocomireMeltingTilemapDocument MeltMap() => new()
         {
-            if (mutate)
-                foreach (string component in new[] { "x", "y", "size", "tile-column", "tile-row", "palette", "depth", "flip-x", "flip-y", "order", "count" })
-                    Register(family + "-" + component);
+            Version = CrocomireMeltingArtworkFormat.TilemapVersion,
+            Width = CrocomireMeltingArtworkFormat.TilemapWidth, Height = CrocomireMeltingArtworkFormat.TilemapHeight,
+            Cells = [.. Enumerable.Range(0, CrocomireMeltingArtworkFormat.TilemapCellCount).Select(_ => new CrocomireMeltingTilemapCell
+                { TileIndex = 0, Palette = 0, Priority = false, FlipX = false, FlipY = false })],
+        };
+
+        /// <summary>Two OAM parts that differ in place, character and palette.</summary>
+        private static SpriteVisualPart[] Parts()
+        {
             var first = new SpriteVisualPart
             {
                 OffsetX = 0, OffsetY = 0, Size = 8, TileColumn = 0, TileRow = 0,
-                Palette = 1, Depth = SuperMetroid.Core.Assets.ActorDepth.BehindRoomInFrontOfFloor, FlipX = false, FlipY = false,
+                Palette = 1, Depth = ActorDepth.BehindRoomInFrontOfFloor, FlipX = false, FlipY = false,
             };
-            var second = first with { OffsetX = 1, TileColumn = 1, Palette = 2 };
-            string? change = mutate && edit?.StartsWith(family + "-", StringComparison.Ordinal) == true
-                ? edit[(family.Length + 1)..] : null;
-            second = change switch
-            {
-                "x" => second with { OffsetX = 2 }, "y" => second with { OffsetY = 1 },
-                "size" => second with { Size = 16 }, "tile-column" => second with { TileColumn = 2 },
-                "tile-row" => second with { TileRow = 1 }, "palette" => second with { Palette = 3 },
-                "depth" => second with { Depth = SuperMetroid.Core.Assets.ActorDepth.BehindFrontParts }, "flip-x" => second with { FlipX = true },
-                "flip-y" => second with { FlipY = true }, _ => second,
-            };
-            return change switch { "order" => [second, first], "count" => [first], _ => [first, second] };
+            return [first, first with { OffsetX = 1, TileColumn = 1, Palette = 2 }];
         }
 
-        /// <summary>Builds spritemap frames and physical-to-display bindings in optional reverse key order.</summary>
+        /// <summary>The parts of <see cref="Parts"/> as the projectile compositions name them, each character by its place (#2563).</summary>
+        private static EnemyProjectilePartDocument[] ProjectileParts() =>
+            [.. Parts().Select(part => new EnemyProjectilePartDocument
+            {
+                OffsetX = part.OffsetX, OffsetY = part.OffsetY, Character = part.TileRow * EnemySpritemapCompiler.TileColumns + part.TileColumn,
+                Size = part.Size, Depth = part.Depth, Palette = part.Palette, FlipX = part.FlipX, FlipY = part.FlipY,
+            })];
+
+        /// <summary>Spritemap frames, each displayed as itself.</summary>
         public EnemySpritemapDocument OamDocument()
         {
-            var definitions = EnemySpritemapDefinitions.Frames.ToArray();
-            Register("oam-binding");
+            var definitions = EnemySpritemapDefinitions.Frames;
             return new EnemySpritemapDocument
             {
                 Version = EnemySpritemapSchema.Revision,
-                Frames = Ordered(definitions.Select((frame, index) =>
-                    KeyValuePair.Create(frame.Name, Parts("oam", index == definitions.Length - 1)))),
-                DisplayFrames = Ordered(definitions.Select((frame, index) => KeyValuePair.Create(frame.Name,
-                    index == 0 && edit == "oam-binding"
-                        ? definitions.First(other => other.Bank == frame.Bank && other.Name != frame.Name).Name : frame.Name))),
+                Frames = definitions.ToDictionary(frame => frame.Name, _ => Parts()),
+                DisplayFrames = definitions.ToDictionary(frame => frame.Name, frame => frame.Name),
             };
         }
-        /// <summary>Compiles fixture OAM data through the installed spritemap loader.</summary>
-        public EnemySpritemapCatalog Oam() => Shared("oam", () => EnemySpritemapDocuments.Load(Json(OamDocument())));
+        /// <summary>Compiles the fixture OAM data.</summary>
+        public EnemySpritemapCatalog Oam() => EnemySpritemapDocuments.Compile(OamDocument());
 
-        /// <summary>Builds extended sprite components with independently editable offsets and frame bindings.</summary>
+        /// <summary>Extended sprite components, two to a frame, each frame displayed as itself.</summary>
         public EnemyExtendedFrameDocument ExtendedDocument()
         {
-            var definitions = EnemyExtendedFrameDefinitions.Frames.ToArray();
-            foreach (string component in new[] { "x", "y", "order", "count", "binding" }) Register("extended-" + component);
-            var frames = definitions.Select((frame, index) =>
-            {
-                bool last = index == definitions.Length - 1;
-                var first = new EnemyExtendedVisualComponent { OffsetX = 0, OffsetY = 0, Parts = Parts("extended-parts", false) };
-                var second = new EnemyExtendedVisualComponent
-                {
-                    OffsetX = last && edit == "extended-x" ? 2 : 1,
-                    OffsetY = last && edit == "extended-y" ? 1 : 0,
-                    Parts = Parts("extended-parts", last),
-                };
-                // A frame drawn only on BG2 has no sprite piece, as the loader requires (#1638); the edits change the last
-                // frame, a Kraid foot pose, which has sprite pieces.
-                EnemyExtendedVisualComponent[] components = EnemyExtendedFrameBounds.IsBg2Only(frame) ? []
-                    : last && edit == "extended-order" ? [second, first]
-                    : last && edit == "extended-count" ? [first] : [first, second];
-                return KeyValuePair.Create(frame.Name, components);
-            });
+            var definitions = EnemyExtendedFrameDefinitions.Frames;
             return new EnemyExtendedFrameDocument
             {
-                Version = EnemyExtendedFrameSchema.Revision, Frames = Ordered(frames),
-                DisplayFrames = Ordered(definitions.Select((frame, index) =>
-                    KeyValuePair.Create(frame.Name, index == 0 && edit == "extended-binding" ? definitions[1].Name : frame.Name))),
+                Version = EnemyExtendedFrameSchema.Revision,
+                // A frame drawn only on BG2 has no sprite piece, as the loader requires (#1638).
+                Frames = definitions.ToDictionary(frame => frame.Name, frame => EnemyExtendedFrameBounds.IsBg2Only(frame)
+                    ? Array.Empty<EnemyExtendedVisualComponent>()
+                    : [new EnemyExtendedVisualComponent { OffsetX = 0, OffsetY = 0, Parts = Parts() },
+                        new EnemyExtendedVisualComponent { OffsetX = 1, OffsetY = 0, Parts = Parts() }]),
+                DisplayFrames = definitions.ToDictionary(frame => frame.Name, frame => frame.Name),
             };
         }
-        /// <summary>Compiles extended frame fixtures through the installed catalog loader.</summary>
-        public EnemyExtendedFrameCatalog Extended() => Shared("extended", () => EnemyExtendedFrameDocuments.Load(Json(ExtendedDocument())));
+        /// <summary>Compiles the fixture extended frames.</summary>
+        public EnemyExtendedFrameCatalog Extended() => EnemyExtendedFrameDocuments.Compile(ExtendedDocument());
 
-        /// <summary>Builds ordinary and instruction-program projectile OAM frames.</summary>
-        public EnemyProjectileSpritemapDocument ProjectileDocument()
+        /// <summary>Ordinary and instruction-program projectile OAM frames.</summary>
+        public EnemyProjectileSpritemapDocument ProjectileDocument() => new()
         {
-            var frames = EnemyProjectileSpritemapDefinitions.Frames.ToArray();
-            var programs = EnemyProjectilePresentationFrameSets.All.ToArray();
-            return new EnemyProjectileSpritemapDocument
-            {
-                Version = EnemyProjectileSpritemapDocuments.Version,
-                Frames = Ordered(frames.Select((frame, index) =>
-                    KeyValuePair.Create(frame.Name, ProjectileParts("projectile", index == frames.Length - 1)))),
-                ProgramFrames = Ordered(programs.Select((frame, index) =>
-                    KeyValuePair.Create(frame.Name, ProjectileParts("projectile-program", index == programs.Length - 1)))),
-            };
-        }
+            Version = EnemyProjectileSpritemapDocuments.Version,
+            Frames = EnemyProjectileSpritemapDefinitions.Frames.ToDictionary(frame => frame.Name, _ => ProjectileParts()),
+            ProgramFrames = EnemyProjectilePresentationFrameSets.All.ToArray().ToDictionary(frame => frame.Name, _ => ProjectileParts()),
+        };
         /// <summary>Compiles both projectile frame namespaces into one installed catalog.</summary>
-        public EnemyProjectileSpritemapCatalog Projectiles() => Shared("projectiles", () => EnemyProjectileSpritemapDocuments.Load(Json(ProjectileDocument())));
+        public EnemyProjectileSpritemapCatalog Projectiles() => EnemyProjectileSpritemapDocuments.Compile(ProjectileDocument());
 
-        /// <summary>Builds BG2 frame writes whose tiles, placement, order, count, or run boundaries can vary, at the family's document revision.</summary>
-        private MemoryStream Bg2(string family, ImmutableArray<EnemyFrameName> definitions, int version)
+        /// <summary>Two BG2 writes to every frame, at the family's document revision.</summary>
+        private static EnemyBg2FrameDocument Bg2(ImmutableArray<EnemyFrameName> definitions, int version) => new()
         {
-            foreach (string component in new[] { "tiles", "x", "y", "order", "count", "run-boundary" }) Register(family + "-" + component);
-            var frames = definitions.SelectToArray((frame, index) =>
+            Version = version,
+            Frames = definitions.ToDictionary(frame => frame.Name, _ => new[]
             {
-                bool first = index == 0;
-                var a = new EnemyBg2WriteDocument { X = 0, Y = 0, Tiles = RoomBackgroundTilemapCellWords.Cells(1, 2) };
-                var b = new EnemyBg2WriteDocument
-                {
-                    X = first && edit == family + "-x" ? 2 : 1,
-                    Y = first && edit == family + "-y" ? 2 : 1,
-                    Tiles = first && edit == family + "-tiles" ? RoomBackgroundTilemapCellWords.Cells(3, 5) : RoomBackgroundTilemapCellWords.Cells(3, 4),
-                };
-                EnemyBg2WriteDocument[] writes = first && edit == family + "-order" ? [b, a]
-                    : first && edit == family + "-count" ? [a]
-                    // Same ordered tile payload, different command boundaries and destinations.
-                    : first && edit == family + "-run-boundary" ? [a with { Tiles = RoomBackgroundTilemapCellWords.Cells(1) }, a with { X = 1, Tiles = RoomBackgroundTilemapCellWords.Cells(2) }, b]
-                    : [a, b];
-                return KeyValuePair.Create(frame.Name, writes);
-            });
-            return Json(new EnemyBg2FrameDocument { Version = version, Frames = Ordered(frames) });
-        }
+                new EnemyBg2WriteDocument { X = 0, Y = 0, Tiles = RoomBackgroundTilemapCellWords.Cells(1, 2) },
+                new EnemyBg2WriteDocument { X = 1, Y = 1, Tiles = RoomBackgroundTilemapCellWords.Cells(3, 4) },
+            }),
+        };
     }
 }

@@ -25,7 +25,7 @@ internal static class InstalledPowerBombIsolationTests
     internal static void Run(string installationRoot)
     {
         string stockDirectory = Path.Combine(Path.GetFullPath(installationRoot), "game", "maps");
-        InstalledScreenContent stock = MapPresentationFiles.Load(stockDirectory).Game;
+        InstalledScreenContent stock = MapPresentationFiles.Load(stockDirectory);
         CheckCompiledLifetimeOperands(stock.PowerBombGlowColors);
         CheckStateRestoration(stock.PowerBombGlowColors);
         var framesToRender = new List<ContextFrame>();
@@ -188,5 +188,4 @@ internal static class InstalledPowerBombIsolationTests
         }
         finally { Console.SetError(previous); warning = errors.ToString(); }
     }
-
 }

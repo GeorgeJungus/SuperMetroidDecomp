@@ -20,8 +20,8 @@ internal static partial class MotherBrainRoomColorExtractor
                 MotherBrainRoomFlashSourceDefinitions.FlashPaletteOperandOffset))
             : throw new ArgumentOutOfRangeException(nameof(index));
 
-    /// <summary>Imports room-flash rows and selected encounter palettes into an editable RGB5 document.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    /// <summary>Decodes Mother Brain's room colours.</summary>
+    internal static MotherBrainRoomColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var flash = new PaletteRgb5[MotherBrainRoomFlashDefinitions.FlashFrameCount][];
@@ -35,8 +35,7 @@ internal static partial class MotherBrainRoomColorExtractor
             flash[index] = ReadColors(MotherBrainSourceDefinitions.RoomColors.FlashBank | pointer,
                 MotherBrainRoomColorGeometry.SliceColors * 2);
         }
-        using var json = new MemoryStream();
-        MotherBrainRoomColorFile.Write(json, new MotherBrainRoomColorDocument
+        return new MotherBrainRoomColorDocument
         {
             Version = MotherBrainRoomColorFormat.Version,
             Flash = flash,
@@ -55,8 +54,7 @@ internal static partial class MotherBrainRoomColorExtractor
                 .Select(frame => ReadColors(MotherBrainSourceDefinitions.RoomColors.RecoveryLightsColors(frame),
                     MotherBrainRoomColorGeometry.RecoveryLightsSliceColors * 2))
                 .ToArray(),
-        });
-        return json.ToArray();
+        };
 
         PaletteRgb5[] ReadColors(int source, int count)
         {

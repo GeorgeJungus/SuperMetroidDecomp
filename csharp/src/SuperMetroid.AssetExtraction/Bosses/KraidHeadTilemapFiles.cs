@@ -26,10 +26,6 @@ internal static partial class KraidHeadTilemapFiles
         };
     }
 
-    /// <summary>The head's document, as the installation files it.</summary>
-    internal static byte[] Encode(ReadOnlySpan<byte> tilemap) =>
-        JsonSerializer.SerializeToUtf8Bytes(Document(tilemap), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.KraidHeadTilemapDocument>(JsonOptions));
-
     /// <summary>The head's tilemap, decoded in memory.</summary>
     internal static KraidHeadTilemapAtlas Decode(ReadOnlySpan<byte> tilemap) => KraidHeadTilemapAtlas.Compile(Document(tilemap));
 

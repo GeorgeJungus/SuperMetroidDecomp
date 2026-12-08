@@ -16,8 +16,6 @@ internal static partial class PhantoonBg2FrameDefinitions
     /// twice each, are one frame each, and 5 holds his body once (#2574): the cartridge stores it once for each hit area.
     /// </summary>
     internal const int Version = 5;
-    /// <summary>Installed filename for Phantoon's BG2 frame artwork.</summary>
-    internal const string FileName = "phantoon-bg2-frames.json";
     /// <summary>Phantoon's tentacle frames have at most two BG2 components.</summary>
     internal const int MaximumComponents = 2;
 

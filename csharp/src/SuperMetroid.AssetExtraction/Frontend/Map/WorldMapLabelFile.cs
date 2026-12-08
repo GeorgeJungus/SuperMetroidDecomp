@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
@@ -18,6 +19,13 @@ public static partial class WorldMapLabelFile
         WorldMapLabelDocument document;
         try { document = JsonAssetDocument.Read<WorldMapLabelDocument>(json, ArtworkJson.Options); }
         catch (JsonException error) { throw new InvalidDataException("Invalid world-map label layout JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static WorldMapLabelPositions Compile(WorldMapLabelDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != WorldMapLabelFormat.Version || document.Areas is null || document.Areas.Count != 6)
             throw new InvalidDataException("World-map labels require version 1 and exactly the six Zebes areas.");
         Offset16<ScreenPixels> RequireArea(AreaId area)

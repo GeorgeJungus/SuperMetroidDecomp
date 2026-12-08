@@ -59,9 +59,6 @@ public static partial class SporeSpawnColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => SporeSpawnColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static SporeSpawnColorCatalog Decode(ISnesAddressSpace bus) => SporeSpawnColorFile.Compile(Document(bus));
 }

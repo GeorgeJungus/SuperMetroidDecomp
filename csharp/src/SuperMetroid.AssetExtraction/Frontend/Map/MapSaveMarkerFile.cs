@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map;
@@ -23,6 +24,13 @@ public static partial class MapSaveMarkerFile
         MapSaveMarkerDocument document;
         try { document = JsonAssetDocument.Read<MapSaveMarkerDocument>(json, ArtworkJson.Options); }
         catch (JsonException error) { throw new InvalidDataException("Invalid save marker layout JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static MapSaveMarkerPositions Compile(MapSaveMarkerDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != MapSaveMarkerFormat.Version || document.Markers is null ||
             document.Markers.Count != Ids().Count())
             throw new InvalidDataException($"Save marker layout requires version {MapSaveMarkerFormat.Version} and every known marker.");

@@ -107,13 +107,15 @@ internal static class InstalledFixtures
         CartridgeImportContent.Decoded.RoomSkies);
 
     /// <summary>
-    /// Lazy map and shared presentation resources, as the import reads them (#1544, #1636): the game's presentation with the
-    /// characters and colours the fixture sheets are composed from, from the cartridge-derived extraction, whose
-    /// characters no installation holds. Its identity is the game's read's.
+    /// Lazy map and shared presentation resources, as the import decodes them from the cartridge (#1544, #1636): the
+    /// screens' content with the characters and colours the fixture sheets are composed from.
     /// </summary>
     private static readonly Lazy<ImportAreaMapPresentation> maps = Shared<ImportAreaMapPresentation>("maps", () =>
-        SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationFiles.LoadForImport(CartridgeImportContent.Component(GameInstallationLayout.MapDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.MapDirectoryName)));
+        CartridgeImportContent.Decoded.Maps);
+
+    /// <summary>Lazy map and shared presentation resources, as the game reads them from the repository installation.</summary>
+    private static readonly Lazy<InstalledScreenContent> installedMaps = Shared<InstalledScreenContent>("installed maps", () =>
+        RepositoryInstallation.Installation.LoadMaps());
 
     /// <summary>Lazy enemy, boss and area artwork as the import reads it, characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportEnemyArtwork> enemyArtwork = Shared<ImportEnemyArtwork>("enemy artwork", () =>
@@ -251,7 +253,7 @@ internal static class InstalledFixtures
         Shared<SuperMetroid.Core.Audio.ClipAudioLibrary>("audio clips", () => RepositoryInstallation.Installation.LoadAudioClips().Clips);
 
     /// <summary>The installation's stock map and presentation catalog the game binds, loaded once per process.</summary>
-    internal static InstalledScreenContent Maps => maps.Value.Game;
+    internal static InstalledScreenContent Maps => installedMaps.Value;
 
     /// <summary>
     /// The installation's stock map presentation as the import reads it, loaded once per process: <see cref="Maps"/> beside the
@@ -260,7 +262,7 @@ internal static class InstalledFixtures
     internal static ImportAreaMapPresentation ImportMaps => maps.Value;
 
     /// <summary>Fixture presentations a check built as the import reads them, by the game catalog each holds (#1616).</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<InstalledScreenContent, ImportAreaMapPresentation> fixtureImports = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ScreenContent, ImportAreaMapPresentation> fixtureImports = new();
 
     /// <summary>
     /// Records a fixture presentation a check built as the import reads it, so checks that hold only the game catalog it
@@ -285,8 +287,8 @@ internal static class InstalledFixtures
     /// <param name="game">The catalog a runtime or screen binds.</param>
     /// <exception cref="InvalidOperationException">The catalog is neither the installation's nor a recorded fixture's.</exception>
     internal static ImportAreaMapPresentation ImportOf(SuperMetroid.Core.Gameplay.IGameplayPresentationContent game) =>
-        ReferenceEquals(SuperMetroid.Core.Ensure.NotNull(game), Maps) || IsRepositoryCatalog(game) ? ImportMaps
-        : game is InstalledScreenContent catalog && fixtureImports.TryGetValue(catalog, out ImportAreaMapPresentation? recorded) ? recorded
+        ReferenceEquals(SuperMetroid.Core.Ensure.NotNull(game), Maps) || ReferenceEquals(game, ImportMaps.Game) || IsRepositoryCatalog(game) ? ImportMaps
+        : game is ScreenContent catalog && fixtureImports.TryGetValue(catalog, out ImportAreaMapPresentation? recorded) ? recorded
         : throw new InvalidOperationException("The map presentation is neither the repository installation's nor a recorded fixture's; record the import's read of it.");
 
     /// <summary>Whether <paramref name="game"/> is the map catalog the repository installation's own artwork binds.</summary>

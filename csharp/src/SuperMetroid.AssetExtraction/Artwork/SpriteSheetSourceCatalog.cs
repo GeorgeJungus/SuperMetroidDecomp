@@ -50,9 +50,7 @@ internal sealed partial class SpriteSheetSourceCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         endingPalettes = Ensure.NotNull(endingColours);
         samus = new(() => SamusSheetInputs.Load(cartridge, content));
-        // Each family composes from the documents extracted under content and the pages in their import data (#1636).
-        string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        maps = new(() => MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map)));
+        maps = new(() => cartridge.Maps);
         intro = new(() => cartridge.Intro);
         ending = new(() => cartridge.EndingObjects);
         endingMode7 = new(() => cartridge.EndingFloors);

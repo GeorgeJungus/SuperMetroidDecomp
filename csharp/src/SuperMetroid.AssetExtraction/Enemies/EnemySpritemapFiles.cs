@@ -38,10 +38,6 @@ internal static partial class EnemySpritemapFiles
         };
     }
 
-    /// <summary>The compositions' document, as the installation files it.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) =>
-        JsonSerializer.SerializeToUtf8Bytes(Document(bus), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(CamelCaseIndentedJson));
-
     /// <summary>The compositions, decoded in memory, bound to the bank each frame's displays are in.</summary>
     internal static EnemySpritemapCatalog Decode(ISnesAddressSpace bus) =>
         EnemyFrameCartridgeLookup.RequireSameBankDisplayBindings(EnemySpritemapDocuments.Compile(Document(bus)));

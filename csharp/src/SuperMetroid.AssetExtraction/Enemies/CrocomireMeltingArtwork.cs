@@ -14,7 +14,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 public sealed partial class CrocomireMeltingArtwork
 {
-
     /// <summary>The import data's planar character data for the flesh's overlapping melt pass.</summary>
     internal readonly RoomCharacterAtlas flesh;
     /// <summary>The import data's planar character data for the bare skull's eroded melt pass.</summary>
@@ -32,27 +31,6 @@ public sealed partial class CrocomireMeltingArtwork
         this.bareSkull = bareSkull;
         this.fleshTilemap = fleshTilemap;
         this.bareSkullTilemap = bareSkullTilemap;
-    }
-
-    /// <summary>Combines both of the import data's character sheets and tile layouts into the melt's import snapshot (#1638).</summary>
-    /// <param name="flesh">The flesh illustration's installed characters.</param>
-    /// <param name="bareSkull">The bare skull illustration's installed characters.</param>
-    /// <param name="fleshTilemapJson">The flesh illustration's tile layout.</param>
-    /// <param name="bareSkullTilemapJson">The bare skull illustration's tile layout.</param>
-    /// <exception cref="InvalidDataException">A sheet is not its illustration's length or holds pixels outside it, or a layout is invalid.</exception>
-    public static CrocomireMeltingArtwork Load(RoomCharacterAtlas flesh, RoomCharacterAtlas bareSkull,
-        Stream fleshTilemapJson, Stream bareSkullTilemapJson)
-    {
-        Ensure.NotNull(flesh);
-        Ensure.NotNull(bareSkull);
-        Ensure.NotNull(fleshTilemapJson);
-        Ensure.NotNull(bareSkullTilemapJson);
-        RequireLength(flesh, CrocomireMeltingArtworkFormat.FleshByteCount, CrocomireMeltingIllustration.Flesh);
-        RequireLength(bareSkull, CrocomireMeltingArtworkFormat.BareSkullByteCount, CrocomireMeltingIllustration.BareSkull);
-        ValidatePadding(flesh, CrocomireMeltingIllustration.Flesh);
-        ValidatePadding(bareSkull, CrocomireMeltingIllustration.BareSkull);
-        return new(flesh, bareSkull, ReadTilemap(fleshTilemapJson),
-            ReadTilemap(bareSkullTilemapJson));
     }
 
     /// <summary>The melt's artwork from its two character pages and the documents of its two tilemaps.</summary>
@@ -87,37 +65,6 @@ public sealed partial class CrocomireMeltingArtwork
             $"Crocomire melt tilemap {illustration} is not a melt image."),
     };
 
-    /// <summary>Writes a human-editable tile-layout document.</summary>
-    public static void WriteTilemap(Stream json, CrocomireMeltingTilemapDocument document)
-    {
-        Ensure.NotNull(json);
-        json.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.CrocomireMeltingTilemapDocument>(TilemapJsonOptions)));
-    }
-
-    /// <summary>
-    /// Validates a 32-by-8 tile-layout document of the import data and decodes each cell's tile placement, which only the
-    /// import reads to compose the melt pictures (#1638).
-    /// </summary>
-    private static BackgroundTile[] ReadTilemap(Stream json)
-    {
-        CrocomireMeltingTilemapDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            // Preserve the schema's existing case-insensitive spelling, but reject aliases
-            // of the same property before deserialization can silently overwrite them.
-            JsonAssetDocument.RejectDuplicateProperties(parsed.RootElement, StringComparer.OrdinalIgnoreCase,
-                name => new InvalidDataException($"Duplicate enemy composition property {name}."));
-            document = parsed.RootElement.Deserialize<CrocomireMeltingTilemapDocument>(global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.CrocomireMeltingTilemapDocument>(TilemapJsonOptions))
-                ?? throw new InvalidDataException("Crocomire melt tilemap JSON is null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Crocomire melt tilemap JSON.", error);
-        }
-        return CompileTilemap(document);
-    }
-
     /// <summary>Checks a melt tilemap's document and compiles its cells.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     private static BackgroundTile[] CompileTilemap(CrocomireMeltingTilemapDocument document)
@@ -141,15 +88,6 @@ public sealed partial class CrocomireMeltingArtwork
         }
         return tiles;
     }
-
-    /// <summary>Uses the published camel-case schema while rejecting unknown and duplicate properties.</summary>
-    private static readonly JsonSerializerOptions TilemapJsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 
     /// <summary>Bytes of one row of a melt image's characters: sixteen four-bit characters.</summary>
     private const int RowByteCount = CrocomireMeltDissolve.BandRowCharacters * RoomCharacterAtlasFormat.BytesPerTile;

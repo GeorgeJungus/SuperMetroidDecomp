@@ -48,7 +48,6 @@ using SuperMetroid.Core.Audio;
 /// <summary>Projectile fixtures covering native shot production, flight, impact, artwork, and camera edges.</summary>
 internal static class SamusProjectilesVerification
 {
-
 /// <summary>
 /// Byte <paramref name="offset"/> of the bank-$93 power-beam projectile record that the native
 /// direction table at $93:8433 selects for <paramref name="direction"/>.
@@ -87,10 +86,8 @@ internal static void VerifySamusPowerBeamProjectiles()
     var nativeProjectileRom = SeedNativeProjectileFixture(bus);
     var fixtureTrails = InstalledProjectileTrails.Load(
         new MemoryStream(ProjectileTrailExtractor.Extract(bus)));
-    var fixtureChargeColors = SamusChargeColorFile.Read(
-        new MemoryStream(SamusChargeColorExtractor.Extract(bus))).ToColours();
-    var fixtureSuitColors = SamusSuitColorFile.Read(
-        new MemoryStream(SamusSuitColorExtractor.Extract(bus)));
+    var fixtureChargeColors = SamusChargeColorFile.Compile(SamusChargeColorExtractor.Document(bus)).ToColours();
+    var fixtureSuitColors = SamusSuitColorFile.Compile(SamusSuitColorExtractor.Document(bus));
     var fixtureFlarePlacement = ChargeFlarePlacementFile.Load(
         new MemoryStream(ChargeFlarePlacementExtractor.Extract(bus)));
     var fixtureFrames = ProjectileFrameBindingFile.Load(

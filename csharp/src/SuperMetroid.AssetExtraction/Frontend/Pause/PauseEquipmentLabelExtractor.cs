@@ -6,13 +6,12 @@ using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
-/// <summary>Extracts pause inventory label artwork and its visual destinations.</summary>
+/// <summary>Decodes the equipment page's labels.</summary>
 public static partial class PauseEquipmentLabelExtractor
 {
     /// <summary>Resolves native equipment-label destinations and tilemap pointers, verifies the Hyper Beam pointer layout, and serializes editable label cells.</summary>
     /// <param name="bus">Supported-cartridge address space containing equipment label offsets, pointer tables, and tilemap words.</param>
-    /// <returns>UTF-8 JSON bytes for normal, blank, disabled, and Hyper Beam equipment labels.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PauseEquipmentLabelDocument Document(ISnesAddressSpace bus)
     {
         var labels = new Dictionary<string, PauseEquipmentLabel>(StringComparer.Ordinal);
         // The cartridge's label tables list each column's labels in the column's cursor order.
@@ -56,16 +55,14 @@ public static partial class PauseEquipmentLabelExtractor
                 PauseEquipmentLabelArtworkDefinitions.HyperKey),
         });
 
-        using var output = new MemoryStream();
-        PauseEquipmentLabelPresentation.Write(output, new()
+        return new()
         {
             Version = PauseEquipmentLabelArtworkDefinitions.Version,
             DisabledPalette = PauseEquipmentLabelArtworkDefinitions.DisabledPalette,
             Blank = ReadCells(bus, PauseMenuSourceDefinitions.BlankEquipmentLabel,
                 PauseEquipmentLabelArtworkDefinitions.EquipmentWords, "Equipment.Blank"),
             Labels = labels,
-        });
-        return output.ToArray();
+        };
     }
 
     /// <summary>Decodes a bank-$82 label tilemap into editable atlas coordinates, palette, priority, and flips.</summary>

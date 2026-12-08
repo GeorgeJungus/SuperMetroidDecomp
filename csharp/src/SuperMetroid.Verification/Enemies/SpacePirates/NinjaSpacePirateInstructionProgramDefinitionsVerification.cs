@@ -52,8 +52,7 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
                 [EnemyDefinitionId.PirateGoldWall] = RoomCharacterAtlasPng.Read(tilePng, RoomCharacterAtlasFormat.BytesPerTile),
             }, Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>
             {
-                [EnemyDefinitionId.PirateGoldWall] = EnemyPaletteSheetFile.Read(new MemoryStream(
-                    EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = colors }))),
+                [EnemyDefinitionId.PirateGoldWall] = EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument { Version = 1, Colors = colors }),
             } });
         NinjaSpacePirateSegment[] programs =
         [

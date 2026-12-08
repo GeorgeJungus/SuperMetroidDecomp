@@ -44,7 +44,6 @@ internal sealed partial class PauseMenuState : IMenuFrontendScreen, IComposedFro
     /// <summary>The pause sheet the equipment selectors and reserve-tank strip draw from.</summary>
     private SpriteSheet PauseSheet => spriteSheets.Get(SpriteSheetId.PauseSprites);
 
-
     /// <summary>Queues menu navigation and animation sounds.</summary>
     private readonly AudioQueues audio;
     /// <summary>The map's highlight cycle, advanced once per accepted stable menu update.</summary>
@@ -60,7 +59,7 @@ internal sealed partial class PauseMenuState : IMenuFrontendScreen, IComposedFro
     /// <summary>Visibility rule for the installed map and its scroll bounds.</summary>
     private readonly MapRevealMode mapRevealMode;
     /// <summary>Installed map artwork, bound when the game is bound to its installed content.</summary>
-    private InstalledScreenContent screenContent;
+    private ScreenContent screenContent;
     /// <summary>The pause screen: its artwork, pictures (including the retained gameplay HUD rows), colours and sprites (#1358).</summary>
     internal readonly PauseScreen screen;
     /// <summary>
@@ -102,7 +101,6 @@ internal sealed partial class PauseMenuState : IMenuFrontendScreen, IComposedFro
     /// <summary>Creates the pause screen and its map and equipment state from live gameplay.</summary>
     public PauseMenuState(PauseMenuEntry entry)
     {
-
         Ensure.NotNull(entry);
         screenContent = Ensure.NotNull(entry.ScreenContent);
 
@@ -124,7 +122,6 @@ internal sealed partial class PauseMenuState : IMenuFrontendScreen, IComposedFro
         // Pause shows the HUD gameplay displayed (#1351, #1466) and draws it in its colours, so the energy and ammo HUD
         // stays over the area it covers instead of the map showing there.
         screen.ShowHud(entry.GameplayHud);
-
 
         // The pause screen's base page shows the button page's two label rows over the backdrop's bottom rows, its labels
         // lit or dimmed by the highlight; the frame is the area's backdrop picture, the button rows' picture and each
@@ -348,7 +345,7 @@ internal sealed partial class PauseMenuState : IMenuFrontendScreen, IComposedFro
     [MemberNotNull(nameof(ShownMap))]
     private void LoadMapPage()
     {
-        InstalledScreenContent maps = screenContent;
+        ScreenContent maps = screenContent;
         ShownMap = AreaMapProjection.Project(maps.Get(area), system, mapRevealMode);
 
         // Installed backdrops already contain their authored area lettering.
@@ -654,7 +651,7 @@ internal sealed partial class PauseMenuState : IMenuFrontendScreen, IComposedFro
     public void SynchronizeAcceptedHud(ShownHud gameplayHud) => screen.ShowHud(gameplayHud);
 
     /// <summary>Rebinds edited map and pause artwork while retaining live scroll, highlight, and label state.</summary>
-    public void BindScreenContent(InstalledScreenContent catalog)
+    public void BindScreenContent(ScreenContent catalog)
     {
         screenContent = Ensure.NotNull(catalog);
         MapArrows.BindPresentation(catalog.Maps.Arrows);

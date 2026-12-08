@@ -23,8 +23,7 @@ internal static class FileSelectGeometryLookupsVerification
             "file select geometry oracle revision");
         FileSelectExtraction extraction = FileSelectPresentationExtractor.Extract(rom);
         FileSelectPresentation presentation = FileSelectSourcePresentationConstants.Load(extraction).Presentation;
-        FileSelectLayoutDocument document = RequiredJson.Deserialize<FileSelectLayoutDocument>(
-            extraction.Layout, ArtworkJson.Options);
+        FileSelectLayoutDocument document = extraction.Layout;
         Suite(nameof(VerifyFileSelectMainCursorY), () => VerifyFileSelectMainCursorY(rom, presentation));
         Suite(nameof(VerifyFileSelectDataCursorY), () => VerifyFileSelectDataCursorY(rom, presentation));
         Suite(nameof(VerifyFileSelectHelmetY), () => VerifyFileSelectHelmetY(rom, document));

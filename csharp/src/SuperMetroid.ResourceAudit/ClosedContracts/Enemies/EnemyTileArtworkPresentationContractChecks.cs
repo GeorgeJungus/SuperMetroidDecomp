@@ -84,16 +84,14 @@ internal static class EnemyTileArtworkPresentationContractChecks
     {
         var sheets = EnemyTileSourceDefinitions.All.ToDictionary(definition => definition.DefinitionId,
             definition => Sheet(definition.ByteCount));
-        using var paletteJson = new MemoryStream(EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument {
+        EnemyPaletteSheet palette = EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument {
             Version = 1, Colors = Enumerable.Range(0, EnemyPaletteSheetFile.ColorCount)
-                .Select(_ => new PaletteRgb5 { Red = 1, Green = 0, Blue = 0 }).ToArray() }));
-        EnemyPaletteSheet palette = EnemyPaletteSheetFile.Read(paletteJson);
+                .Select(_ => new PaletteRgb5 { Red = 1, Green = 0, Blue = 0 }).ToArray() });
         var palettes = EnemyTileSourceDefinitions.All.ToDictionary(definition => definition.DefinitionId, _ => palette);
         var ceres = new CeresEscapeTileArtwork(CeresEscapeTileArtworkDefinitions.All.ToDictionary(page => page, page => Sheet(page.ByteCount)));
-        using var overlayJson = new MemoryStream(CeresEscapeOverlays.Write(new CeresEscapeOverlayTilemapDocument {
+        CeresEscapeOverlays overlays = CeresEscapeOverlays.Compile(new CeresEscapeOverlayTilemapDocument {
             Version = CeresWarningGlyphDefinitions.Version,
-            Pages = CeresEscapeOverlayPages.All.ToDictionary(page => page.Name, page => new BackgroundTile[page.WordCount]) }));
-        CeresEscapeOverlays overlays = CeresEscapeOverlays.Load(overlayJson);
+            Pages = CeresEscapeOverlayPages.All.ToDictionary(page => page.Name, page => new BackgroundTile[page.WordCount]) });
         var torizo = new TorizoSwapArtwork(TorizoSwapArtworkDefinitions.All
             .ToDictionary(page => page.Page, page => Sheet(page.ByteCount)));
         EnemyTileSourceArtwork Install() => EnemyTileSourceArtwork.FromInstalledArtwork(PartsWith(sheets, palettes, Sheet));

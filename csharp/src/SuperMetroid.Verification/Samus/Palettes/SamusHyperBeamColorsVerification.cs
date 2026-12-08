@@ -30,8 +30,7 @@ internal static class SamusHyperBeamColorsVerification
 
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Hyper Beam color oracle revision");
-        InstalledSamusHyperBeamColors catalog = SamusHyperBeamColorFile.Read(
-            new MemoryStream(SamusHyperBeamColorExtractor.Extract(rom)));
+        InstalledSamusHyperBeamColors catalog = SamusHyperBeamColorFile.Compile(SamusHyperBeamColorExtractor.Document(rom));
         for (int frame = 0; frame < SamusHyperBeamColorFormat.FrameCount; frame++)
         {
             int pointerAddress = SamusShadeDefinitions.FullBodyCycles.HyperBeamPointers + frame * 2;
@@ -54,8 +53,8 @@ internal static class SamusHyperBeamColorsVerification
             AssertThrows<ArgumentOutOfRangeException>(() => catalog.Resolve(invalid, 0), "Hyper Beam frame bounds");
         foreach (int invalid in new[] { -1, 16, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => catalog.Resolve(0, invalid), "Hyper Beam color bounds");
-        byte[] chargeJson = SamusChargeColorExtractor.Extract(rom);
-        var shot = SamusChargeColorFile.Read(new MemoryStream(chargeJson)).ToColours();
+        var chargeJson = SamusChargeColorExtractor.Document(rom);
+        var shot = SamusChargeColorFile.Compile(chargeJson).ToColours();
         var shotColours = new SamusColours();
         // The Hyper shot names shades (#1512); the import resolves them from these charge colours.
         var shotSources = InstalledFixtures.SamusShadeSources with { Charge = shot };
@@ -114,25 +113,19 @@ internal static class SamusHyperBeamColorsVerification
         }
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "installed Hyper Beam cycle does not read pointer or palette ROM tables");
-        AssertThrows<InvalidDataException>(() => SamusHyperBeamColorFile.Read(
-            new MemoryStream(Encoding.UTF8.GetBytes("{\"version\":1,\"version\":1}"))),
-            "duplicate Hyper Beam JSON property fails loudly");
-        AssertThrows<InvalidDataException>(() => SamusHyperBeamColorFile.Read(
-            new MemoryStream([1, 2, 3])), "corrupt Hyper Beam JSON fails loudly");
         Console.WriteLine("  Hyper Beam: both native palette views and guarded runtime cycles pass.");
     }
 
     /// <summary>Checks that the Hyper Beam colour codec rejects out-of-range colours.</summary>
-    internal static void VerifySamusHyperBeamColorsRejectMalformedDocuments(string stock)
+    internal static void VerifySamusHyperBeamColorsRejectMalformedDocuments()
     {
-        SamusHyperBeamColorDocument document = JsonSerializer.Deserialize<SamusHyperBeamColorDocument>(File.ReadAllBytes(Path.Combine(stock, SamusHyperBeamColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusHyperBeamColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock Hyper Beam color document is null.");
-        AssertThrows<InvalidDataException>(() => SamusHyperBeamColorFile.Read(new MemoryStream(SamusHyperBeamColorFile.Write(document with
+        SamusHyperBeamColorDocument document = SuperMetroid.AssetExtraction.Samus.SamusHyperBeamColorExtractor.Document(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
+        AssertThrows<InvalidDataException>(() => SamusHyperBeamColorFile.Compile(document with
         {
             Frames = [.. document.Frames.Take(4),
                 [.. document.Frames[4].Take(7), document.Frames[4][7] with { Red = 32 },
                  .. document.Frames[4].Skip(8)], .. document.Frames.Skip(5)],
-        }))), "out-of-range Hyper Beam RGB5 fails loudly");
+        }), "out-of-range Hyper Beam RGB5 fails loudly");
     }
 
     /// <summary>Blocks native Hyper Beam pointer and palette tables while installed colors update Samus.</summary>

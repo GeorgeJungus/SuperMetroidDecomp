@@ -6,9 +6,6 @@ public static partial class EscapeTextSheetFormat
     /// <summary>2,304 contiguous bytes, ending after the half-size fifth source page.</summary>
     public const int ByteCount = 2304;
 
-    /// <summary>Indexed four-bit sheet kept separate from the preceding corpse source range.</summary>
-    public const string FileName = "mother-brain-escape-text-tiles.png";
-
     /// <summary>The text's characters load as five pages: four full pages, then a half page.</summary>
     public const int PageCount = 5;
 

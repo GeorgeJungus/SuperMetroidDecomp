@@ -73,7 +73,7 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
             "live Botwoon health palette avoids migrated RGB5 ROM reads");
 
         visual.Health.Values.First()[5] = visual.Health.Values.First()[5] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => BotwoonColorFile.Read(new MemoryStream(BotwoonColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => BotwoonColorFile.Compile(visual),
             "reading Botwoon colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Botwoon colors: 128 native RGB5 words, eight live health bands, preserved threshold progression, ROM guard and strict failures pass.");
     }

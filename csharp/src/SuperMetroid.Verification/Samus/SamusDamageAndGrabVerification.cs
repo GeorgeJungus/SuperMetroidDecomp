@@ -26,7 +26,6 @@ using SuperMetroid.AssetExtraction.Samus;
 /// <summary>Constructed cartridge checks for Samus draining, solid-enemy probes, and Draygon grab control.</summary>
 internal static class SamusDamageAndGrabVerification
 {
-
 /// <summary>Checks drained-pose animation, control recovery, and palette progression against native pose streams.</summary>
 internal static void VerifySamusDrainedController()
 {
@@ -88,10 +87,8 @@ internal static void VerifySamusDrainedController()
 
     InstallHyperBeamSuitPaletteFixture(bus);
     InstallHyperBeamProjectilePaletteProgramFixture(bus);
-    var suitColors = SamusSuitColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus)));
-    var rainbowColors = SamusHyperBeamColorFile.Read(new MemoryStream(
-        SuperMetroid.AssetExtraction.Samus.SamusHyperBeamColorExtractor.Extract(bus)));
+    var suitColors = SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus));
+    var rainbowColors = SamusHyperBeamColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusHyperBeamColorExtractor.Document(bus));
     var projectileColors = HyperBeamFxColorFile.Read(new MemoryStream(
         SuperMetroid.AssetExtraction.Samus.HyperBeamFxColorExtractor.Extract(bus))).ToColours();
     var drainedColours = new SamusColours();
@@ -606,7 +603,6 @@ new RoomTerrain(airRoom, SamusRoomObjectFixtures.Uninstalled), integrated, probe
         "wall probe detects touching enemy before blocks");
     AssertEqual(100, integrated.Position.X.Whole, "wall probe does not commit X motion");
     AssertEqual(0, integrated.Position.Y.Fraction, "wall probe commits only native touching side effect");
-
 
     Console.WriteLine("  Solid enemies: eligibility, native rounding, overlap, gaps, order, and touching quirk agree.");
 }

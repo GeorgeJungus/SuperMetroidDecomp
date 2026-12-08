@@ -48,9 +48,6 @@ public static partial class WorkRobotPaletteCycleExtractor
         };
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => WorkRobotPaletteCycleFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static WorkRobotPaletteCycle Decode(ISnesAddressSpace bus) => WorkRobotPaletteCycleFile.Compile(Document(bus));
 }

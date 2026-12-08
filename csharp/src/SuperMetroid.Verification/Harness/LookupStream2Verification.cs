@@ -125,8 +125,7 @@ internal static class LookupStream2Verification
                 };
             }).ToArray();
         }
-        EnemySpritemapCatalog Load() => EnemySpritemapDocuments.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(ArtworkJson.Options))));
+        EnemySpritemapCatalog Load() => EnemySpritemapDocuments.Compile(document);
         void Check(EnemySpritemapCatalog catalog)
         {
             foreach (var frame in selected)
@@ -378,8 +377,8 @@ internal static class LookupStream2Verification
     /// <summary>Checks extracted pause backdrop geometry and VRAM tile output.</summary>
     internal static void VerifyLookupStream2BackdropGeometry(CartridgeImportAddressSpace rom)
     {
-        byte[] json = PauseBackdropExtractor.Extract(rom);
-        var stock = PauseBackdropPresentation.Load(new MemoryStream(json));
+        var json = PauseBackdropExtractor.Document(rom);
+        var stock = PauseBackdropPresentation.Compile(json);
         // The backdrops hold placed tiles, not tilemap words: each native word is decoded to the tile it places and the
         // tiles are compared by tile, colour variant, mirroring and priority.
         foreach (AreaId area in AreaIds.All)
@@ -418,8 +417,8 @@ internal static class LookupStream2Verification
     /// <summary>Checks pause equipment base cells and layout geometry.</summary>
     internal static void VerifyLookupStream2EquipmentBaseGeometry(CartridgeImportAddressSpace rom)
     {
-        byte[] json = PauseEquipmentBaseExtractor.Extract(rom);
-        var stock = PauseEquipmentBasePresentation.Load(new MemoryStream(json));
+        var json = PauseEquipmentBaseExtractor.Document(rom);
+        var stock = PauseEquipmentBasePresentation.Compile(json);
         // The template holds placed tiles; each native word is decoded to the tile it places and compared by tile, colour
         // variant, mirroring and priority.
         var native = new BackgroundTile[1024];
@@ -435,8 +434,8 @@ internal static class LookupStream2Verification
     /// <summary>Checks pause wireframe mirror relationships against the native cells.</summary>
     internal static void VerifyLookupStream2WireframeMirrors(CartridgeImportAddressSpace rom)
     {
-        byte[] json = PauseWireframeExtractor.Extract(rom);
-        var stock = PauseWireframePresentation.Load(new MemoryStream(json));
+        var json = PauseWireframeExtractor.Document(rom);
+        var stock = PauseWireframePresentation.Compile(json);
         for (int place = 0; place < PauseWireframe.All.Count; place++)
         {
             PauseWireframe kind = PauseWireframe.All[place];
@@ -464,10 +463,9 @@ internal static class LookupStream2Verification
     /// <summary>Checks extracted reserve UI labels and placement.</summary>
     internal static void VerifyLookupStream2ReserveLabels(CartridgeImportAddressSpace rom)
     {
-        byte[] json = PauseReserveUiExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseReserveUiDocument>(json,
-            ArtworkJson.Options);
-        var stock = PauseReserveUiFile.Read(new MemoryStream(json));
+        var json = PauseReserveUiExtractor.Document(rom);
+        var document = json;
+        var stock = PauseReserveUiFile.Compile(json);
         int words = 0;
         foreach (PauseReserveLabel id in PauseReserveUiDefinitions.Labels)
         {
@@ -496,10 +494,9 @@ internal static class LookupStream2Verification
     /// <summary>Checks equipment label text geometry and native cells.</summary>
     internal static void VerifyLookupStream2EquipmentLabels(CartridgeImportAddressSpace rom)
     {
-        byte[] json = PauseEquipmentLabelExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseEquipmentLabelDocument>(json,
-            ArtworkJson.Options);
-        var stock = PauseEquipmentLabelPresentation.Load(new MemoryStream(json));
+        var json = PauseEquipmentLabelExtractor.Document(rom);
+        var document = json;
+        var stock = PauseEquipmentLabelPresentation.Compile(json);
         int words = 0;
         foreach (PauseEquipmentLabelId id in Enum.GetValues<PauseEquipmentLabelId>())
         {
@@ -541,16 +538,15 @@ internal static class LookupStream2Verification
     /// <summary>Checks pause equipment blank cells against native art and the stock label boundaries.</summary>
     internal static void VerifyLookupStream2EquipmentBlank(CartridgeImportAddressSpace rom)
     {
-        byte[] nativeJson = PauseEquipmentLabelExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseEquipmentLabelDocument>(
-            nativeJson, ArtworkJson.Options);
+        var nativeJson = PauseEquipmentLabelExtractor.Document(rom);
+        var document = nativeJson;
         for (int cell = 0; cell < PauseEquipmentLabelArtworkDefinitions.EquipmentWords; cell++)
         {
             int address = 0x820000 | (PauseMenuSourceDefinitions.BlankEquipmentLabel + cell * 2);
             AssertEqual((byte)0, rom.ReadCartridgeByte(address), "Native blank low byte");
             AssertEqual((byte)0, rom.ReadCartridgeByte(address + 1), "Native blank high byte");
         }
-        var presentation = PauseEquipmentLabelPresentation.Load(new MemoryStream(nativeJson));
+        var presentation = PauseEquipmentLabelPresentation.Compile(nativeJson);
         foreach (bool hyper in new[] { false, true })
         {
             var sentinel = new BackgroundTile(0x155, 5, highPriority: false, PictureFlip.Horizontal);
@@ -639,12 +635,11 @@ internal static class LookupStream2Verification
         var display = new EnemySpritemapCatalog(displayParts, displayBindings);
         var artwork = EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas> { [EnemyDefinitionId.CorpseTorizo] = RoomCharacterAtlasPng.Read(png, planar.Length) }, Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>
             {
-                [EnemyDefinitionId.CorpseTorizo] = EnemyPaletteSheetFile.Read(new MemoryStream(
-                    EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument
+                [EnemyDefinitionId.CorpseTorizo] = EnemyPaletteSheetFile.Compile(new EnemyPaletteSheetDocument
                     {
                         Version = 1,
                         Colors = Enumerable.Range(0,16).Select(_ => new PaletteRgb5 { Red=0, Green=0, Blue=0 }).ToArray(),
-                    }))),
+                    }),
             }, Spritemaps = display });
         ReadOnlyMemory<byte> atlas = artwork.TilesOf(CorpseSheets.DeadTorizoSheet);
         AssertEqual(CorpseSheets.DeadTorizoSheetByteCount, atlas.Length, "Dead Torizo installed art resolves its corpse sheet");
@@ -1063,7 +1058,6 @@ internal static class LookupStream2Verification
     /// <summary>Checks the left and right trail programs every trailing projectile spawns against the selector words read for it.</summary>
     internal static void VerifyLookupStream2TrailSelectors(ISnesAddressSpace bus)
     {
-
         int start = SamusProjectileRomDataTrailsConstants.LeftInstructionPointers;
         // Every projectile that trails: each beam combination uncharged and charged, the Spazer special attack's trailing
         // pair, and both missiles. The Shinespark crash's echo runs its own update, which spawns no trail (#1500).
@@ -1108,7 +1102,7 @@ internal static class LookupStream2Verification
             WreckedShip = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.WreckedShipColors),
             LowerNorfair = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.LowerNorfairColors) };
         ChozoAndTubeColorCatalog Load(ChozoAndTubeColorDocument document) =>
-            ChozoAndTubeColorFile.Read(new MemoryStream(ChozoAndTubeColorFile.Write(document), writable: false));
+            ChozoAndTubeColorFile.Compile(document);
         var stock = Load(original);
         Check(stock, original);
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveTubeCracks(-1), "tube negative color");
@@ -1225,9 +1219,9 @@ internal static class LookupStream2Verification
     /// <summary>Checks reserve arrow RGB5 colors and the shades the import pre-colours the arrow in (#1512).</summary>
     internal static void VerifyLookupStream2ReserveArrowColors(ISnesAddressSpace rom)
     {
-        byte[] source = PauseReserveUiExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseReserveUiDocument>(source, ArtworkJson.Options);
-        var stock = PauseReserveUiFile.Read(new MemoryStream(source));
+        var source = PauseReserveUiExtractor.Document(rom);
+        var document = source;
+        var stock = PauseReserveUiFile.Compile(source);
         SuperMetroid.AssetExtraction.Artwork.SheetShade[] shades = [.. stock.ArrowColours.Shades()];
         for (int frame = 0; frame < 32; frame++)
         {
@@ -1257,9 +1251,9 @@ internal static class LookupStream2Verification
     /// <summary>Checks reserve bar and arrow positions against extracted pause UI geometry.</summary>
     internal static void VerifyLookupStream2ReserveGeometry(ISnesAddressSpace rom)
     {
-        byte[] source = PauseReserveUiExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseReserveUiDocument>(source, ArtworkJson.Options);
-        var stock = PauseReserveUiFile.Read(new MemoryStream(source));
+        var source = PauseReserveUiExtractor.Document(rom);
+        var document = source;
+        var stock = PauseReserveUiFile.Compile(source);
         Check(stock, document);
         Console.WriteLine("Reserve geometry: all 10 digits/10 arrow cells, actual tilemap writes, supplied anchors/palettes and unrelated tile fields pass.");
 
@@ -1389,8 +1383,8 @@ internal static class LookupStream2Verification
     /// <summary>Checks Crystal Flash body colors and emitted CGRAM against extracted native phases.</summary>
     internal static void VerifyLookupStream2CrystalBody(ISnesAddressSpace rom)
     {
-        byte[] source = CrystalFlashColorExtractor.Extract(rom);
-        var stock = CrystalFlashColorFile.Read(new MemoryStream(source));
+        var source = CrystalFlashColorExtractor.Document(rom);
+        var stock = CrystalFlashColorFile.Compile(source);
         var samus = new SamusColours();
         for (int frame = 0; frame < CrystalFlashColorFormat.BodyFrameCount; frame++)
         {
@@ -1441,7 +1435,7 @@ internal static class LookupStream2Verification
             Secondary = ReadSource(KraidPaletteSource.Secondary),
             DeathArm = ReadSource(KraidPaletteSource.DeathArm),
         };
-        var stock = KraidColorFile.Read(new MemoryStream(KraidColorFile.Write(document)));
+        var stock = KraidColorFile.Compile(document);
         foreach (KraidPaletteSource source in Enum.GetValues<KraidPaletteSource>())
         for (int index = 0; index < KraidPalettes.ColorCount(source); index++)
             AssertEqual(ReadVerificationWord(rom, KraidPaletteSources.SourceAddress(source) + 2 * index),
@@ -1582,8 +1576,7 @@ internal static class LookupStream2Verification
             document.Frames[frame.Name] = components;
         }
         AssertEqual(220, nativeBodyParts, "Golden Torizo ten native body-composition extents");
-        EnemyExtendedFrameCatalog Load() => EnemyExtendedFrameDocuments.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyExtendedFrameDocument>(ArtworkJson.Options))));
+        EnemyExtendedFrameCatalog Load() => EnemyExtendedFrameDocuments.Compile(document);
         void Check(EnemyExtendedFrameCatalog catalog)
         {
             foreach (var frame in selected)

@@ -89,7 +89,7 @@ internal static class EnemyTileArtworkMagdollitePaletteVerification
             "the Magdollite glow cycle does not change enemy position");
 
         document.Frames[1][0] = original with { Red = 32 };
-        AssertThrows<InvalidDataException>(() => MagdollitePaletteCycleFile.Read(new MemoryStream(MagdollitePaletteCycleFile.Write(document))),
+        AssertThrows<InvalidDataException>(() => MagdollitePaletteCycleFile.Compile(document),
             "Magdollite RGB5 channel outside five-bit precision is rejected");
         Console.WriteLine("  Magdollite colors: sixteen native RGB5 words, 32 glow ticks, channel rejection and no runtime ROM reads pass.");
 

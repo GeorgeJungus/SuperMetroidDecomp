@@ -21,8 +21,8 @@ internal static class GameplayHudPresentationVerification
     internal static void VerifyGameplayHudPresentationAssets(ISnesAddressSpace bus,
         InstalledScreenContent original)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationExtractor.Extract(bus);
-        GameplayHudArtwork presentation = GameplayHudPresentationFile.Read(new MemoryStream(extracted));
+        var extracted = SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationExtractor.Document(bus);
+        GameplayHudArtwork presentation = GameplayHudPresentationFile.Compile(extracted);
         ushort[] stockTopRow = BackgroundTileWordBytes.Words(presentation.TopRowTiles());
         for (int column = 0; column < GameplayHudDocumentDefinitions.TopRowCellCount; column++)
             AssertEqual((ushort)(GameplayHudPresentationAssetsRomByte(bus, HudSourceDefinitions.TopRow + column * 2)

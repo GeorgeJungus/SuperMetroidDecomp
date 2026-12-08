@@ -21,10 +21,7 @@ using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 /// <summary>Constructs cartridge-free enemy-effect artwork and Crocomire state fixtures.</summary>
 internal static class EnemyEffectsFixtureVerification
 {
-    /// <summary>JSON options: Camel-case property names.</summary>
-    private static readonly JsonSerializerOptions CamelCaseJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-
-    /// <summary>Known melt phases, pure RAM and authored PNG/JSON; no cartridge capability.</summary>
+    /// <summary>Known melt phases, pure RAM and authored documents; no cartridge capability.</summary>
     internal sealed class CrocomireEffectFixture
     {
         /// <summary>Destination graphics memory checked after melt operations.</summary>
@@ -99,27 +96,20 @@ internal static class EnemyEffectsFixtureVerification
         AssertTrue(expected.Enemies.LastEnemyFrame.Events.SequenceEqual(actual.Enemies.LastEnemyFrame.Events), context + " enemy pass events");
     }
 
-    /// <summary>Encodes patterned planar tiles as a real indexed PNG for the production asset compiler.</summary>
-    internal static MemoryStream EffectPng(int byteCount, int usedBytes, byte pattern)
+    /// <summary>Patterned planar characters: the first <paramref name="usedBytes"/> bytes of the sheet hold the pattern.</summary>
+    internal static RoomCharacterAtlas EffectCharacters(int byteCount, int usedBytes, byte pattern)
     {
         var bytes = new byte[byteCount];
         bytes.AsSpan(0, usedBytes).Fill(pattern);
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(bytes, 4, RoomCharacterAtlasFormat.TileColumns,
-            out Extent16<ImagePixels> size);
-        var output = new MemoryStream();
-        IndexedPng.Write(output, size, pixels,
-            Enumerable.Range(0, 16).Select(index => new RgbaPixel((byte)(index * 16), 0, 0)).ToArray());
-        output.Position = 0;
-        return output;
+        return new RoomCharacterAtlas(bytes);
     }
 
-    /// <summary>Compiles a patterned full-size Mother Brain corpse sheet through the PNG loader.</summary>
-    internal static RoomCharacterAtlas CorpseEffectArtwork(byte pattern) => RoomCharacterAtlasPng.Read(
-        EffectPng(MotherBrainCorpseSheet.ByteCount, MotherBrainCorpseSheet.ByteCount, pattern),
-        MotherBrainCorpseSheet.ByteCount);
+    /// <summary>A patterned full-size Mother Brain corpse sheet.</summary>
+    internal static RoomCharacterAtlas CorpseEffectArtwork(byte pattern) =>
+        EffectCharacters(MotherBrainCorpseSheet.ByteCount, MotherBrainCorpseSheet.ByteCount, pattern);
 
-    /// <summary>Creates a valid Crocomire tilemap document with seed-dependent cell attributes.</summary>
-    internal static string MeltEffectJson(int seed = 0) => JsonSerializer.Serialize(new CrocomireMeltingTilemapDocument
+    /// <summary>A valid Crocomire tilemap document with seed-dependent cell attributes.</summary>
+    internal static CrocomireMeltingTilemapDocument MeltEffectTilemap(int seed = 0) => new()
     {
         Version = CrocomireMeltingArtworkFormat.TilemapVersion,
         Width = CrocomireMeltingArtworkFormat.TilemapWidth,
@@ -130,19 +120,14 @@ internal static class EnemyEffectsFixtureVerification
                 TileIndex = (index + seed) % 512, Palette = seed % 8,
                 Priority = seed != 0, FlipX = seed != 0, FlipY = seed != 0,
             }).ToArray(),
-    }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.CrocomireMeltingTilemapDocument>(CamelCaseJson));
+    };
 
-    /// <summary>Compiles both Crocomire PNG passes and tilemap documents through the production loader.</summary>
-    internal static CrocomireMeltingArtwork MeltEffectArtwork(byte pattern = 0x55,
-        int seed = 0, string? firstJson = null)
-    {
-        using var first = EffectPng(CrocomireMeltingArtworkFormat.FleshByteCount,
-            CrocomireMeltingArtwork.UsedByteCount(CrocomireMeltingIllustration.Flesh), pattern);
-        using var second = EffectPng(CrocomireMeltingArtworkFormat.BareSkullByteCount,
-            CrocomireMeltingArtwork.UsedByteCount(CrocomireMeltingIllustration.BareSkull), pattern);
-        using var firstMap = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(firstJson ?? MeltEffectJson(seed)));
-        using var secondMap = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(MeltEffectJson(seed)));
-        return CrocomireMeltingArtwork.Load(RoomCharacterAtlasPng.Read(first, CrocomireMeltingArtworkFormat.FleshByteCount),
-            RoomCharacterAtlasPng.Read(second, CrocomireMeltingArtworkFormat.BareSkullByteCount), firstMap, secondMap);
-    }
+    /// <summary>Compiles both patterned Crocomire passes and tilemap documents through the production compiler.</summary>
+    internal static CrocomireMeltingArtwork MeltEffectArtwork(byte pattern = 0x55, int seed = 0) =>
+        CrocomireMeltingArtwork.Compile(
+            EffectCharacters(CrocomireMeltingArtworkFormat.FleshByteCount,
+                CrocomireMeltingArtwork.UsedByteCount(CrocomireMeltingIllustration.Flesh), pattern),
+            EffectCharacters(CrocomireMeltingArtworkFormat.BareSkullByteCount,
+                CrocomireMeltingArtwork.UsedByteCount(CrocomireMeltingIllustration.BareSkull), pattern),
+            MeltEffectTilemap(seed), MeltEffectTilemap(seed));
 }

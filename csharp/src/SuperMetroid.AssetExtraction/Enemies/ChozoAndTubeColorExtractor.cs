@@ -41,9 +41,6 @@ public static partial class ChozoAndTubeColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => ChozoAndTubeColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static ChozoAndTubeColorCatalog Decode(ISnesAddressSpace bus) => ChozoAndTubeColorFile.Compile(Document(bus));
 }

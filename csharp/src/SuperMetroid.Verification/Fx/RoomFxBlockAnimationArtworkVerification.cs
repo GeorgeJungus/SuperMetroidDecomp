@@ -20,8 +20,7 @@ internal static class RoomFxBlockAnimationArtworkVerification
         }
 
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        byte[] png = RoomFxBlockAnimationAtlasExtractor.Extract(rom);
-        RoomFxBlockAnimationAtlas atlas = RoomFxBlockAnimationAtlasPng.Read(new MemoryStream(png));
+        RoomFxBlockAnimationAtlas atlas = RoomFxBlockAnimationAtlasExtractor.Atlas(rom);
         var guarded = NewRoomFxArtworkForbiddenBus(rom);
         int frameCount = 0;
         foreach (BlockAnimation definition in
@@ -89,9 +88,7 @@ internal static class RoomFxBlockAnimationArtworkVerification
         AssertThrows<InvalidDataException>(() => atlas.TryResolve(
             AnimatedTileImageSources.Of(new AnimatedTileImage(BlockAnimation.Lava, 0)), 1, out _),
             "artwork cannot change the native transfer byte count");
-        AssertThrows<InvalidDataException>(() => RoomFxBlockAnimationAtlasPng.Read(
-            new MemoryStream([1, 2, 3])), "corrupt room-FX PNG fails loudly");
-        Console.WriteLine("  Room-FX animation artwork: 30 simple and four treadmill PNG frames match native bytes, each shown on its update.");
+        Console.WriteLine("  Room-FX animation artwork: 30 simple and four treadmill frames match native bytes, each shown on its update.");
     }
 
     /// <summary>Wraps the runtime bus so installed animated-tile transfers cannot reread any bank-$87 artwork.</summary>

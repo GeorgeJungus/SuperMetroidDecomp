@@ -22,10 +22,8 @@ internal static class FileSelectSlotDestinationsVerification
         Suite(nameof(VerifyFileSelectSlotLabelSources), () => VerifyFileSelectSlotLabelSources(rom));
         FileSelectExtraction extraction = FileSelectPresentationExtractor.Extract(rom);
         _ = FileSelectSourcePresentationConstants.Load(extraction);
-        FileSelectLayoutDocument document = RequiredJson.Deserialize<FileSelectLayoutDocument>(
-            extraction.Layout, ArtworkJson.Options);
-        FileSelectArtworkDocument artwork = RequiredJson.Deserialize<FileSelectArtworkDocument>(
-            extraction.Artwork, ArtworkJson.Options);
+        FileSelectLayoutDocument document = extraction.Layout;
+        FileSelectArtworkDocument artwork = extraction.Artwork;
         // Each independently indexed field uses its own original LDX operands.
         Suite(nameof(VerifyField), () => VerifyField(false, FileSelectSlotField.Label, [0x819f16, 0x819f49, 0x819f7f]));
         Suite(nameof(VerifyField), () => VerifyField(false, FileSelectSlotField.Energy, [0x819f25, 0x819f5b, 0x819f91]));

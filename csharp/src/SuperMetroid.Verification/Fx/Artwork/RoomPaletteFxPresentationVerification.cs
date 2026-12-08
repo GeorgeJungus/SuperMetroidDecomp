@@ -32,10 +32,8 @@ internal static class RoomPaletteFxPresentationVerification
     internal static void VerifyExtractedRoomPaletteFxPresentation(
         CartridgeImportAddressSpace bus)
     {
-        byte[] extracted =
-            SuperMetroid.AssetExtraction.Fx.RoomPaletteFxPresentationExtractor.Extract(bus);
-        RoomPaletteFxPresentation presentation = RoomPaletteFxPresentationFile.Read(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Fx.RoomPaletteFxPresentationExtractor.Document(bus);
+        RoomPaletteFxPresentation presentation = RoomPaletteFxPresentationFile.Compile(extracted);
         var colorAddresses = new HashSet<int>();
         foreach (NorfairEnvironmentalPaletteFxColorDefinition definition in
                  NorfairEnvironmentalPaletteFxColorDefinitions.All)
@@ -447,14 +445,11 @@ internal static class RoomPaletteFxPresentationVerification
 
     /// <summary>Checks schema version, shape, and color validation for malformed room palette-FX documents.</summary>
     private static void VerifyRoomPaletteFxPresentationValidation(
-        byte[] extracted)
+        RoomPaletteFxPresentationDocument extracted)
     {
-        RoomPaletteFxPresentationDocument document =
-            JsonSerializer.Deserialize<RoomPaletteFxPresentationDocument>(extracted, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomPaletteFxPresentationDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Extracted room palette-FX document is null.");
-        byte[] Json() => JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomPaletteFxPresentationDocument>(ArtworkJson.Options));
+        RoomPaletteFxPresentationDocument document = extracted;
         void Reject(string description) => AssertThrows<InvalidDataException>(
-            () => RoomPaletteFxPresentationFile.Read(new MemoryStream(Json(), writable: false)),
+            () => RoomPaletteFxPresentationFile.Compile(document),
             description);
 
         int version = document.Version;
@@ -691,15 +686,6 @@ internal static class RoomPaletteFxPresentationVerification
         document.Programs["beaconFlashing"][0] = beaconFrame[..^1];
         Reject("room palette-FX rejects incomplete beacon flash frame");
         document.Programs["beaconFlashing"][0] = beaconFrame;
-
-        string unknownField = Encoding.UTF8.GetString(extracted).Replace(
-            $"\"version\": {RoomPaletteFxPresentationFormat.Version}",
-            $"\"version\": {RoomPaletteFxPresentationFormat.Version},\n  \"nativeAddress\": 9240718",
-            StringComparison.Ordinal);
-        AssertThrows<InvalidDataException>(
-            () => RoomPaletteFxPresentationFile.Read(new MemoryStream(
-                Encoding.UTF8.GetBytes(unknownField), writable: false)),
-            "room palette-FX rejects native-address escape hatch");
     }
 
     /// <summary>

@@ -19,9 +19,8 @@ internal static class GameplayMessageNoticesVerification
     internal static void VerifyGameplayMessageNotices(string romPath)
     {
         ISnesAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        byte[] extracted = SuperMetroid.AssetExtraction.Hud.GameplayMessageNoticeExtractor.Extract(bus);
-        GameplayMessageNoticePresentation stock = GameplayMessageNoticePresentation.Load(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Hud.GameplayMessageNoticeExtractor.Document(bus);
+        GameplayMessageNoticePresentation stock = GameplayMessageNoticePresentation.Compile(extracted);
 
         var stockMessages = new GameplayMessageArtwork(null, null, stock);
         int comparedWords = 0;
@@ -46,19 +45,18 @@ internal static class GameplayMessageNoticesVerification
             comparedWords += noSelected.Length;
         }
 
-        JsonObject document = RequiredJson.Parse(extracted).AsObject();
-        JsonObject mapNotice = document.Required("notices").Required(            GameplayMessageId.MapDataAccessCompleted.ToString()).AsObject();
-        mapNotice.Required("text").Required(0)["text"] = "map test";
-        byte[] malformed = System.Text.Encoding.UTF8.GetBytes(document.ToJsonString(
-            ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => GameplayMessageNoticePresentation.Load(
-            new MemoryStream(malformed, writable: false)),
+        string mapId = GameplayMessageId.MapDataAccessCompleted.ToString();
+        GameplayMessageNotice mapNotice = extracted.Notices[mapId];
+        var malformed = extracted with { Notices = new(extracted.Notices)
+        {
+            [mapId] = mapNotice with { Text = [mapNotice.Text[0] with { Text = "map test" }, .. mapNotice.Text[1..]] },
+        } };
+        AssertThrows<InvalidDataException>(() => GameplayMessageNoticePresentation.Compile(malformed),
             "gameplay-message notice rejects glyphs absent from its documented font mapping");
 
         Console.WriteLine(
             $"Gameplay-message notices: {GameplayMessageNoticeDefinitions.MessageIds.Length} UTF-8 layouts and {comparedWords} installed words match the cartridge with message ROM reads forbidden; YES/NO selection and invalid glyph rejection pass.");
     }
-
 
     /// <summary>Runs message-notice extraction and rendering checks against the repository ROM.</summary>
     [VerificationCommand("--gameplay-message-notices")]

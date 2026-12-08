@@ -35,9 +35,6 @@ public static partial class ZebetiteColorExtractor
             Frames = frames };
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => ZebetiteColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static ZebetiteColorCatalog Decode(ISnesAddressSpace bus) => ZebetiteColorFile.Compile(Document(bus));
 }

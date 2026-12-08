@@ -112,10 +112,8 @@ internal static class EnemyTileArtworkPhantoonBg2FramesVerification
         Suite(nameof(VerifyPhantoonCollisionDefinitions), () => VerifyPhantoonCollisionDefinitions(rom, stock));
 
         document.Frames[frameName][0] = first with { X = 32 };
-        using var invalid = new MemoryStream(
-            JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyBg2FrameDocument>(CamelCaseJson)));
         AssertThrows<InvalidDataException>(
-            () => PhantoonBg2FrameCatalog.Load(invalid),
+            () => PhantoonBg2FrameCatalog.Compile(document),
             "Phantoon BG2 frame outside tilemap fails loudly");
         Console.WriteLine($"  Phantoon BG2 frames: all {PhantoonBg2FrameDefinitions.Frames.Length} frames preserve native writes and engine-owned hitboxes; collision ROM guard and invalid-data checks passed.");
     }

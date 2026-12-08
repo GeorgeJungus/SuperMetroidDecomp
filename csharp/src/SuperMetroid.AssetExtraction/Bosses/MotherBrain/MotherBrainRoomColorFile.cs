@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -10,14 +11,13 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 public static partial class MotherBrainRoomColorFile
 {
     /// <summary>Validates and compiles fake-death flash, room-entry, phase-two and recovery color artwork without retaining the document's mutable RGB5 arrays.</summary>
-    /// <param name="json">UTF-8 JSON read from its current position to the end and left open.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Every installed colour set, kept as installed.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
     /// <exception cref="InvalidDataException">JSON is invalid or ambiguous, the version is unsupported, array sizes are wrong, or a required color is null or outside RGB5 range.</exception>
-    public static MotherBrainRoomColorPresentation Read(Stream json)
+    internal static MotherBrainRoomColorPresentation Compile(MotherBrainRoomColorDocument document)
     {
-        MotherBrainRoomColorDocument document = JsonAssetDocument.Read<MotherBrainRoomColorDocument>(
-            json, ArtworkJson.Options, "Mother Brain room colors");
+        Ensure.NotNull(document);
         if (document.Version != MotherBrainRoomColorFormat.Version ||
             document.Flash is null ||
             document.Flash.Length != MotherBrainRoomFlashDefinitions.FlashFrameCount)
@@ -71,13 +71,5 @@ public static partial class MotherBrainRoomColorFile
             compiled[index] = color.ToRgbColor();
         }
         return compiled;
-    }
-
-    /// <summary>Serializes a room-color document and writes its UTF-8 JSON bytes.</summary>
-    /// <param name="json">Destination stream written at its current position and left open; existing trailing bytes are not truncated.</param>
-    /// <param name="document">Authored RGB5 arrays read for serialization, not retained by the writer.</param>
-    public static void Write(Stream json, MotherBrainRoomColorDocument document)
-    {
-        json.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options)));
     }
 }

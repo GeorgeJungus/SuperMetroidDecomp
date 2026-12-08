@@ -17,7 +17,7 @@ public static partial class IntroFontAtlasExtractor
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
     /// <exception cref="InvalidDataException">The compressed resource is invalid or expands to fewer than the required glyph bytes.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static IntroFontCharacters Characters(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         byte[] decoded = RomDataReader.Decompress(
@@ -30,14 +30,6 @@ public static partial class IntroFontAtlasExtractor
                 $"Opening font expanded to {decoded.Length} bytes; expected at least " +
                 $"{IntroFontAtlasFormat.ByteCount}.");
         }
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(
-            decoded.AsSpan(0, IntroFontAtlasFormat.ByteCount),
-            IntroFontAtlasFormat.BitsPerPixel,
-            IntroFontCharacters.TilesPerRow,
-            out Extent16<ImagePixels> size);
-        using var output = new MemoryStream();
-        IndexedPng.Write(output, size, pixels,
-            SnesGraphics.DiagnosticPalette(IntroFontCharacters.ColorCount));
-        return output.ToArray();
+        return new(decoded[..IntroFontAtlasFormat.ByteCount]);
     }
 }

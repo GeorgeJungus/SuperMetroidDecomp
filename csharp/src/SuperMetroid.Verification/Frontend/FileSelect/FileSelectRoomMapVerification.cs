@@ -101,7 +101,6 @@ internal static class FileSelectRoomMapVerification
             retailOam.FinalizeFrame();
             AssertTrue(retailOam.LastFinalizedSpriteCount < OamBuffer.SpriteCount,
                 $"area {area} retail map-icon lists fit OAM");
-
         }
     }
 
@@ -156,7 +155,6 @@ internal static class FileSelectRoomMapVerification
     internal static void VerifyFileSelectMapAnimations()
     {
         var bus = new TestAddressSpace();
-        var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
         var arrows = new Dictionary<string, MapArrowEntry>();
         // The fixture's arrows stand 24 pixels apart from the left one at 32, in the order their directions are listed.
         MapScrollDirection[] arrowOrder = [MapScrollDirection.Left, MapScrollDirection.Right, MapScrollDirection.Up, MapScrollDirection.Down];
@@ -170,13 +168,10 @@ internal static class FileSelectRoomMapVerification
             DurationTicks = frame == 0 ? 3 : 2,
             Highlight = new PaletteRgb5 { Red = (100 + frame * 16) & 31, Green = ((100 + frame * 16) >> 5) & 31, Blue = 0 },
         }).ToArray();
-        using var paletteJson = new MemoryStream();
-        MapPaletteCycleFile.Write(paletteJson, new() { Version = MapPaletteCycleFile.Version, Frames = paletteFrames });
-        paletteJson.Position = 0;
-        var animations = new FileSelectMapAnimations(MapArrowFile.Read(arrowJson), MapPaletteCycleFile.Read(paletteJson).Timing);
+        var animations = new FileSelectMapAnimations(MapArrowFile.Read(arrowJson),
+            MapPaletteCycleFile.Compile(new() { Version = MapPaletteCycleFile.Version, Frames = paletteFrames }).Timing);
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var artwork = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Extract(retail);
-        var spriteDocument = RequiredJson.Deserialize<MapSpriteDocument>(artwork[MapSpriteFormat.JsonFile], options);
+        var spriteDocument = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Document(retail);
         foreach (MapScrollDirection direction in new[] { MapScrollDirection.Left, MapScrollDirection.Right, MapScrollDirection.Up, MapScrollDirection.Down })
         {
             MapSpriteId id = MapArrowDefinitions.ArrowPictures[direction];
@@ -184,8 +179,7 @@ internal static class FileSelectRoomMapVerification
             spriteDocument.Frames[name] = [new SpriteVisualPart { OffsetX = 0, OffsetY = 0,
                 TileColumn = 0, TileRow = 1, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.InFront, Palette = null, FlipX = false, FlipY = false }];
         }
-        var sprites = MapSpriteArtwork.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(spriteDocument, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteDocument>(options))),
-            new MemoryStream(artwork[MapSpriteFormat.PngFile]));
+        var sprites = MapSpriteArtwork.Compile(spriteDocument, SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Characters(retail));
         // The highlighted sprites name the shade of the cycle's current frame, which the import pre-colours from the cycle's
         // colours (#1512, #1597).
         AssertEqual(PictureShading.Shaded(MapSpriteShades.Highlight(MapHighlightFrameConstants.First)),
@@ -227,7 +221,6 @@ internal static class FileSelectRoomMapVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var system = new SharedGameState(new SharedRandom());
-        var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
         var landmarks = MapLandmarkFile.Ids().ToDictionary(id => id, _ => new Position16<MapPixels>(511, 255));
         landmarks[MapLandmarks.BossMarkers(AreaId.Brinstar).First().Id] = new(32, 40);
         var destination = MapLandmarks.Elevators(ZebesArea.Brinstar).First(label =>
@@ -242,8 +235,7 @@ internal static class FileSelectRoomMapVerification
         using var stationJson = new MemoryStream();
         MapStationLayoutFile.Write(stationJson, new() { Version = 1, Markers = stations });
         stationJson.Position = 0;
-        var artwork = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Extract(bus);
-        var document = RequiredJson.Deserialize<MapSpriteDocument>(artwork[MapSpriteFormat.JsonFile], options);
+        var document = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Document(bus);
         foreach (ushort id in new ushort[] { 9, 0x62, 0x0b, 0x59, 0x5b, 0x5d })
         {
             string name = MapSpriteArtwork.FrameNames.Single(frame => frame.Id == MapSpriteOrdinals.Spritemaps.Decode(id, "map spritemap ordinal")).Name;
@@ -251,8 +243,7 @@ internal static class FileSelectRoomMapVerification
                 TileColumn = (id == 0x59 ? 0x50 : id) % 16, TileRow = (id == 0x59 ? 0x50 : id) / 16, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.InFront,
                 Palette = null, FlipX = false, FlipY = false }];
         }
-        var sprites = MapSpriteArtwork.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteDocument>(options))),
-            new MemoryStream(artwork[MapSpriteFormat.PngFile]));
+        var sprites = MapSpriteArtwork.Compile(document, SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Characters(bus));
         var icons = new FileSelectMapIcons(system, AreaId.Brinstar, MapStationLayoutFile.Read(stationJson), MapLandmarkFile.Read(landmarkJson),
             MenuSheetFixtures.MapSprites(sprites));
         ScreenSprites Draw()
@@ -374,7 +365,6 @@ internal static class FileSelectRoomMapVerification
             }
             AssertTrue(predicate(), $"saved map frontend reached requested boundary; current {frame.GameState}/{frame.Phase}");
         }
-
     }
 
     /// <summary>Checks area and room confirmation edges, cancel precedence, and the animated return boundary.</summary>
@@ -472,16 +462,13 @@ internal static class FileSelectRoomMapVerification
     internal static void VerifyFileSelectStationMarker()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
-        var positions = RequiredJson.Deserialize<MapSaveMarkerDocument>(
-            SuperMetroid.AssetExtraction.Frontend.Map.MapSaveMarkerExtractor.Extract(bus), options);
+        var positions = SuperMetroid.AssetExtraction.Frontend.Map.MapSaveMarkerExtractor.Document(bus);
         positions.Markers[MapSaveMarkers.Id(LoadStationDefinitions.Gunship)] = new(100, 80);
         using var positionJson = new MemoryStream();
         MapSaveMarkerFile.Write(positionJson, positions);
         positionJson.Position = 0;
         var layout = MapSaveMarkerFile.Read(positionJson);
-        var artwork = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Extract(bus);
-        var document = RequiredJson.Deserialize<MapSpriteDocument>(artwork[MapSpriteFormat.JsonFile], options);
+        var document = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Document(bus);
         // Preserve the original fixture's one-part (-2,-3) sprite and priority three.
         foreach (ushort id in new ushort[] { 0x12, 0x5f, 0x60, 0x61 })
         {
@@ -490,8 +477,7 @@ internal static class FileSelectRoomMapVerification
                 TileColumn = 1, TileRow = 0, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.InFront, Palette = null,
                 FlipX = false, FlipY = false }];
         }
-        var sprites = MapSpriteArtwork.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteDocument>(options))),
-            new MemoryStream(artwork[MapSpriteFormat.PngFile]));
+        var sprites = MapSpriteArtwork.Compile(document, SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Characters(bus));
         var marker = new FileSelectStationMarker(LoadStationDefinitions.Gunship, layout);
         int[] expectedFrames = [0x60, 0x61, 0x60, 0x5f, 0x60, 0x61, 0x60, 0x5f];
         int[] durations = [4, 8, 4, 8, 4, 8, 4, 8];

@@ -36,9 +36,8 @@ internal static class MapIndicatorAnimationVerification
             AssertEqual(ReadVerificationWord(rom, 0x82ba25 + step * 2),
                 Pulse[step].Duration, "original marker phase delay");
 
-        using var json = new MemoryStream(MapSaveMarkerExtractor.Extract(rom), writable: false);
         var marker = new FileSelectStationMarker(LoadStationDefinitions.Gunship,
-            MapSaveMarkerFile.Read(json));
+            MapSaveMarkerFile.Compile(MapSaveMarkerExtractor.Document(rom)));
         int nativeOffset = 0, nativeTimer = 0, loops = 0;
         AssertEqual(ReadVerificationWord(rom, 0x82ba2d), MapSpriteOrdinals.Spritemaps.Word(marker.SpriteId), "marker initial phase before first tick");
         for (int tick = 0; tick < 49; tick++)

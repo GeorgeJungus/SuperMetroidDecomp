@@ -9,7 +9,6 @@ namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 /// <summary>Editable tiles for Ceres's three fixed warning overlays: the title and the Japanese subtitle's two lines.</summary>
 public sealed partial class CeresEscapeOverlays
 {
-
     /// <summary>Every page's installed tiles in tilemap order, keyed by the page's installed name.</summary>
     private readonly Dictionary<string, BackgroundTile[]> pages;
     /// <summary>Retains the three complete installed warning pages.</summary>
@@ -17,26 +16,12 @@ public sealed partial class CeresEscapeOverlays
 
     /// <summary>One page's installed tiles, in tilemap order.</summary>
     internal BackgroundTile[] PageTiles(CeresEscapeWarningPicture page) => pages[page.Name];
-    /// <summary>Validates the three-page JSON document and keeps every page's tiles.</summary>
-    internal static CeresEscapeOverlays Load(Stream json)
-    {
-        Ensure.NotNull(json);
-        return Compile(JsonAssetDocument.Read<CeresEscapeOverlayTilemapDocument>(
-            json, Options, "Ceres escape overlay tilemap"));
-    }
 
     /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static CeresEscapeOverlays Compile(CeresEscapeOverlayTilemapDocument document)
     {
         return new(CompilePages(document));
-    }
-
-    /// <summary>Validates and serializes an editable Ceres warning document as camel-case UTF-8 JSON.</summary>
-    internal static byte[] Write(CeresEscapeOverlayTilemapDocument document)
-    {
-        _ = CompilePages(document);
-        return JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Areas.Ceres.CeresEscapeOverlayTilemapDocument>(Options));
     }
 
     /// <summary>Provides a page's tiles only when <paramref name="page"/> is one of the three overlays.</summary>

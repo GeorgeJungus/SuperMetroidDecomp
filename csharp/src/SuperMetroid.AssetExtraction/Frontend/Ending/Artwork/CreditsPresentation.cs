@@ -13,16 +13,11 @@ public sealed partial class CreditsPresentation
     /// <summary>Each roll line with its validated editable text, in roll order, rendered on demand at the fixed cartridge cadence.</summary>
     private readonly RollLineText[] lines;
 
-    /// <summary>Retains the lines and the identity of their original JSON bytes.</summary>
-    private CreditsPresentation(RollLineText[] lines, string contentIdentity)
+    /// <summary>Retains the lines.</summary>
+    private CreditsPresentation(RollLineText[] lines)
     {
         this.lines = lines;
-        ContentIdentity = contentIdentity;
     }
-
-    /// <summary>Gets the uppercase SHA-256 identity of the exact loaded JSON bytes.</summary>
-    public string ContentIdentity { get; }
-
 
     /// <summary>Compiles one staff-roll tilemap row, including authored blank-row cadence.</summary>
     /// <param name="index">Zero-based compiled row index.</param>
@@ -48,29 +43,11 @@ public sealed partial class CreditsPresentation
         ? pixels / CreditsPresentationDefinitions.RowHeight
         : throw new InvalidDataException($"The credits roll's {pixels}-pixel distance is not whole rows of the cartridge's credits row stream.");
     /// <summary>Loads and validates the ordered editable staff-credit lines from JSON.</summary>
-    /// <param name="json">Caller-owned stream containing a credits document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled credits presentation.</returns>
-    public static CreditsPresentation Load(Stream json)
+    internal static CreditsPresentation Compile(CreditsPresentationDocument document)
     {
-        Ensure.NotNull(json);
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-
-        CreditsPresentationDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<CreditsPresentationDocument>(
-                source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid credits JSON.", error);
-        }
-
+        Ensure.NotNull(document);
         ImmutableArray<CreditsRollLine> roll = CreditsRollLines.Lines;
         if (document.Version != CreditsPresentationDefinitions.Version ||
             document.Lines is null || document.Lines.Length != roll.Length)
@@ -113,17 +90,7 @@ public sealed partial class CreditsPresentation
                 $"Credits compiled to {compiledRows} rows; expected " +
                 $"{CreditsPresentationDefinitions.RowCount}.");
         }
-        return new([.. lines], Convert.ToHexString(SHA256.HashData(source)));
-    }
-
-    /// <summary>Writes a credits document as JSON.</summary>
-    /// <param name="output">Destination stream.</param>
-    /// <param name="document">Document to serialize.</param>
-    public static void Write(Stream output, CreditsPresentationDocument document)
-    {
-        Ensure.NotNull(output);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.CreditsPresentationDocument>(ArtworkJson.Options));
-        output.Write(bytes);
+        return new([.. lines]);
     }
 
     /// <summary>Rejects characters unsupported by the line's small or two-row large font.</summary>

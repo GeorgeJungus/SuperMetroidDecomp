@@ -24,13 +24,13 @@ internal static class BossDisplayBindingsResourcesVerification
         var bad = new Dictionary<string, EnemyExtendedVisualComponent[]>(stock.Oam.Frames, StringComparer.Ordinal);
         string ordinary = EnemyExtendedFrameDefinitions.Frames.First(frame => !EnemyExtendedFrameBounds.IsBg2Only(frame)).Name;
         bad[ordinary] = [];
-        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameDocuments.Load(json.Json(stock.Oam with { Frames = bad })),
+        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameDocuments.Compile(stock.Oam with { Frames = bad }),
             "empty components are permitted only on declared BG2-only physical roots");
         var cross = new Dictionary<string, string>((stock.Oam.DisplayFrames ?? throw new InvalidOperationException("Verification requires stock.Oam.DisplayFrames.")), StringComparer.Ordinal);
         string phantoon = EnemyExtendedFrameDefinitions.Frames.First(frame => PhantoonBodyLayerFrameDefinitions.Frames.Contains(frame.Frame)).Name;
         string draygon = EnemyExtendedFrameDefinitions.Frames.First(frame => DraygonBodyLayerFrameDefinitions.Frames.Contains(frame.Frame)).Name;
         cross[phantoon] = draygon;
-        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameDocuments.Load(json.Json(stock.Oam with { DisplayFrames = cross })),
+        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameDocuments.Compile(stock.Oam with { DisplayFrames = cross }),
             "BG2 bindings cannot select another boss's visuals");
         Console.WriteLine("PASS boss display resources: missing BG2 fails before anything draws, bounded empty-frame rules and cross-family rejection.");
     }

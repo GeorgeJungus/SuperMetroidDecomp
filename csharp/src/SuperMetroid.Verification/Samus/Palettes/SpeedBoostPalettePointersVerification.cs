@@ -18,8 +18,7 @@ internal static class SpeedBoostPalettePointersVerification
     internal static void VerifySpeedBoostPalettePointers()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        SamusFullBodyCycleColours cycleColors = SamusFullBodyCycleColorFile.Read(
-            new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(rom))).ToColours();
+        SamusFullBodyCycleColours cycleColors = SamusFullBodyCycleColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Document(rom)).ToColours();
         SamusEquipmentFlags[] equipment =
         [
             0,

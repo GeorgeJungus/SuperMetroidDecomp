@@ -24,8 +24,7 @@ internal static class TitleSnapshotTestsVerification
         static void Verify(byte[] rom, string source)
         {
             var sourceBus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
-            TitleGradientPresentation gradient = TitleGradientFile.Read(
-                new MemoryStream(TitleGradientExtractor.Extract(sourceBus), writable: false));
+            TitleGradientPresentation gradient = TitleGradientFile.Compile(TitleGradientExtractor.Document(sourceBus));
             // The scene and its control are two states of one installation of the source, as a host's are, so equal states
             // publish equal descriptions over the same pictures (#1532).
             TitleFixtureContent content = ReadTitleFixtureContent(sourceBus, gradient);

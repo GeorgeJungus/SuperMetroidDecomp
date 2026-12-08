@@ -15,16 +15,12 @@ public static partial class MapArrowExtractor
     /// <summary>The most phases an arrow's $FF-terminated animation program may hold before it is rejected as unterminated.</summary>
     private const int MaximumPhases = 255;
 
-    /// <summary>
-    /// Exports the four map-scroll arrows' drawing anchors while verifying their fixed native spritemap bindings and that each
-    /// arrow is a still picture: its animation program's phases change no picture, so their timing is not exported (#2359).
-    /// </summary>
+    /// <summary>Decodes the map's scroll arrows.</summary>
     /// <param name="bus">Import-capable cartridge source for mixed arrow records, sprite-program tables, and byte-timed animation streams.</param>
-    /// <returns>A new UTF-8 JSON buffer keyed by direction, with screen-pixel X/Y anchors.</returns>
     /// <remarks>Y is normalized to native record Y minus one. Controller masks and animation shape operands are not exported; the shape must remain fixed through a bounded, $FF-terminated program.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
     /// <exception cref="InvalidDataException">An animation ID, spritemap binding, phase shape, termination or anchor is invalid.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MapArrowDocument Document(ISnesAddressSpace bus)
     {
         var arrows = new Dictionary<string, MapArrowEntry>();
         for (int index = 0; index < ArrowDirections.Length; index++)
@@ -48,9 +44,7 @@ public static partial class MapArrowExtractor
             }
             arrows.Add(MapScrollDirectionKeys.Installed.Of(direction), new() { X = Read(record), Y = Read(record + 2) - 1 });
         }
-        using var stream = new MemoryStream();
-        MapArrowFile.Write(stream, new() { Version = MapArrowFormat.Version, Arrows = arrows });
-        return stream.ToArray();
+        return new() { Version = MapArrowFormat.Version, Arrows = arrows };
         ushort Read(int address) => RomDataReader.ReadWordFixedBank(bus, address);
     }
 }

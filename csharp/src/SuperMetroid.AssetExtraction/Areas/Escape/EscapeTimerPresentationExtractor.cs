@@ -8,10 +8,7 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 public static partial class EscapeTimerPresentationExtractor
 {
     /// <summary>Writes the stock timer layout as JSON: the cartridge renderer's anchor immediates and eight-pixel digit spacing.</summary>
-    public static byte[] Extract()
-    {
-        using var output = new MemoryStream();
-        Write(output, new()
+    internal static EscapeTimerPresentationDocument Document() => new()
         {
             Version = EscapeTimerLayoutDefinitions.Version,
             DigitSpacing = 8,
@@ -22,9 +19,7 @@ public static partial class EscapeTimerPresentationExtractor
                 [EscapeTimerLayoutNames.AnchorName(EscapeTimerAnchor.Seconds)] = new(-4, 0),
                 [EscapeTimerLayoutNames.AnchorName(EscapeTimerAnchor.Centiseconds)] = new(20, 0),
             },
-        });
-        return output.ToArray();
-    }
+        };
 
     /// <summary>Serializes a timer document and writes its UTF-8 JSON bytes.</summary>
     /// <param name="output">Destination stream written at its current position and left open; existing trailing bytes are not truncated.</param>

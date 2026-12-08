@@ -54,9 +54,6 @@ public static partial class MotherBrainDeathColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => MotherBrainDeathColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static MotherBrainDeathColorCatalog Decode(ISnesAddressSpace bus) => MotherBrainDeathColorFile.Compile(Document(bus));
 }

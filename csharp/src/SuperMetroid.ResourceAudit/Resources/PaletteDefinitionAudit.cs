@@ -51,10 +51,10 @@ internal static class PaletteDefinitionAudit
     internal static void InstallColorIdentities(ResourceIndex exports)
     {
         SyntheticCartridge recorder = ColorAddressRecorder();
-        byte[] roomDocument = RoomPaletteFxPresentationExtractor.Extract(recorder);
-        RoomPaletteFxPresentation room = RoomPaletteFxPresentationFile.Read(new MemoryStream(roomDocument));
-        byte[] titleDocument = TitlePaletteExtractor.Extract(recorder);
-        TitlePaletteFile.Read(new MemoryStream(titleDocument));
+        var roomDocument = RoomPaletteFxPresentationExtractor.Document(recorder);
+        RoomPaletteFxPresentation room = RoomPaletteFxPresentationFile.Compile(roomDocument);
+        var titleDocument = TitlePaletteExtractor.Document(recorder);
+        TitlePaletteFile.Compile(titleDocument);
         // Import once / install at multiple identities is legitimate. Use the
         // loaders' actual key sets, including aliases and the separate title provider.
         for (int index = 0; index < recorder.Reads.Count; index += 2)

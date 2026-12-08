@@ -19,9 +19,8 @@ internal static class GameplayMessagePanelsVerification
     internal static void VerifyGameplayMessagePanels(string romPath)
     {
         ISnesAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        byte[] extracted = SuperMetroid.AssetExtraction.Hud.GameplayMessagePanelExtractor.Extract(bus);
-        GameplayMessagePanelPresentation stock = GameplayMessagePanelPresentation.Load(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Hud.GameplayMessagePanelExtractor.Document(bus);
+        GameplayMessagePanelPresentation stock = GameplayMessagePanelPresentation.Compile(extracted);
 
         var stockMessages = new GameplayMessageArtwork(null, stock);
         int comparedWords = 0;
@@ -36,19 +35,17 @@ internal static class GameplayMessagePanelsVerification
             comparedWords += words.Length;
         }
 
-        JsonObject document = RequiredJson.Parse(extracted).AsObject();
-        JsonObject missile = document.Required("panels").Required(GameplayMessageId.MissileTank.ToString()).AsObject();
-        missile["title"] = "missile test";
-        byte[] malformed = System.Text.Encoding.UTF8.GetBytes(document.ToJsonString(
-            ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => GameplayMessagePanelPresentation.Load(
-            new MemoryStream(malformed, writable: false)),
+        string missileId = GameplayMessageId.MissileTank.ToString();
+        var malformed = extracted with { Panels = new(extracted.Panels)
+        {
+            [missileId] = extracted.Panels[missileId] with { Title = "missile test" },
+        } };
+        AssertThrows<InvalidDataException>(() => GameplayMessagePanelPresentation.Compile(malformed),
             "gameplay-message panel rejects glyphs absent from its documented font mapping");
 
         Console.WriteLine(
             $"Gameplay-message panels: {GameplayMessagePanelDefinitions.MessageIds.Length} UTF-8 titles and {comparedWords} installed words match the cartridge with message ROM reads forbidden; diagrams, remapped controls and invalid glyph rejection pass.");
     }
-
 
     /// <summary>Runs the gameplay message panel comparison with the retail cartridge.</summary>
     [VerificationCommand("--gameplay-message-panels")]

@@ -45,7 +45,7 @@ public sealed partial class FileSelectMenuState : IMenuFrontendScreen, IComposed
     /// <summary>Tracks button edges used by menu navigation and confirmation.</summary>
     private readonly ControllerInputState controller = new();
     /// <summary>Installed file-select artwork, bound when the game is bound to its installed content.</summary>
-    private InstalledScreenContent screenContent;
+    private ScreenContent screenContent;
     /// <summary>Each slot's save; a null entry is an empty or invalid slot.</summary>
     private readonly Dictionary<SaveSlot, SuperMetroidSaveSlot?> saveSlots = [];
     /// <summary>The selection missile's roll.</summary>
@@ -66,7 +66,7 @@ public sealed partial class FileSelectMenuState : IMenuFrontendScreen, IComposed
 
     /// <summary>Reads the saves and readies the menu to open from black.</summary>
     public FileSelectMenuState(SaveSlotStore saves, AudioQueues audio,
-        InstalledScreenContent screenContent, InstalledSpriteSheets spriteSheets)
+        ScreenContent screenContent, InstalledSpriteSheets spriteSheets)
     {
         this.audio = Ensure.NotNull(audio);
         this.screenContent = Ensure.NotNull(screenContent);
@@ -108,7 +108,6 @@ public sealed partial class FileSelectMenuState : IMenuFrontendScreen, IComposed
     /// <summary>Whether the selected A-C slot holds a valid save.</summary>
     public bool SelectedSlotContainsSave =>
         FileSelectItemRows.TryGetSaveSlot(SelectedItem, out SaveSlot slot) && saveSlots[slot] is not null;
-
 
     /// <summary>
     /// True while the menu's current step waits out a frame of the display: the next update finishes that step instead
@@ -621,7 +620,7 @@ public sealed partial class FileSelectMenuState : IMenuFrontendScreen, IComposed
         audio.QueueSound(SamusSound.MenuCursor, priority: SoundRequestPriority.Normal);
 
     /// <summary>Binds the installed file-select artwork when the game is bound to its installed content.</summary>
-    public void BindScreenContent(InstalledScreenContent catalog)
+    public void BindScreenContent(ScreenContent catalog)
     {
         screenContent = Ensure.NotNull(catalog);
         missile.Rebind(catalog.FileSelect.CursorFrameDuration);

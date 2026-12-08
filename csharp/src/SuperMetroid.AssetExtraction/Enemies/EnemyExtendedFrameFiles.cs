@@ -36,10 +36,6 @@ internal static partial class EnemyExtendedFrameFiles
         };
     }
 
-    /// <summary>The compositions' document, as the installation files it.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) =>
-        JsonSerializer.SerializeToUtf8Bytes(Document(bus), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyExtendedFrameDocument>(CamelCaseIndentedJson));
-
     /// <summary>The compositions, decoded in memory.</summary>
     internal static EnemyExtendedFrameCatalog Decode(ISnesAddressSpace bus) => EnemyExtendedFrameDocuments.Compile(Document(bus));
 

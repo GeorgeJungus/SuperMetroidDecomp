@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map;
@@ -17,6 +18,13 @@ public static partial class MapArrowFile
         MapArrowDocument document;
         try { document = JsonAssetDocument.Read<MapArrowDocument>(json, ArtworkJson.Options); }
         catch (JsonException error) { throw new InvalidDataException("Invalid map arrow JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static MapArrowPresentation Compile(MapArrowDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != MapArrowFormat.Version || document.Arrows is null || document.Arrows.Count != MapScrollControls.Directions.Length)
             throw new InvalidDataException($"Map arrows require version {MapArrowFormat.Version} and Left/Right/Up/Down definitions.");
         return new(Require(MapScrollDirection.Left), Require(MapScrollDirection.Right), Require(MapScrollDirection.Up),

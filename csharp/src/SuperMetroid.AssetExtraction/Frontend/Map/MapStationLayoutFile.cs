@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map;
@@ -25,6 +26,13 @@ public static partial class MapStationLayoutFile
         MapStationLayoutDocument document;
         try { document = JsonAssetDocument.Read<MapStationLayoutDocument>(json, ArtworkJson.Options); }
         catch (JsonException error) { throw new InvalidDataException("Invalid map station layout JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static MapStationPositions Compile(MapStationLayoutDocument document)
+    {
+        Ensure.NotNull(document);
         var rules = Markers.ToArray();
         if (document.Version != MapStationLayoutFormat.Version || document.Markers is null || document.Markers.Count != rules.Length)
             throw new InvalidDataException("Map station layout requires version 1 and every known marker exactly once.");

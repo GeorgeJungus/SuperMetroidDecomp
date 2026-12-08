@@ -5,7 +5,4 @@ public static partial class IntroNextPageArrowSpriteFormat
 {
     /// <summary>The supported next-page arrow sprite JSON schema version.</summary>
     public const int Version = 1;
-
-    /// <summary>The editable next-page arrow sprite asset file name.</summary>
-    public const string FileName = "intro-next-page-arrow-sprites.json";
 }

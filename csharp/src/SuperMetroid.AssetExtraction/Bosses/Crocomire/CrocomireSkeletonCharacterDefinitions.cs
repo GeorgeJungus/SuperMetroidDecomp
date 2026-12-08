@@ -14,7 +14,4 @@ internal static partial class CrocomireSkeletonCharacterDefinitions
 
     /// <summary>The bytes of all the skeleton's character chunks.</summary>
     internal const int TotalByteCount = ChunkByteCount * ChunkCount;
-
-    /// <summary>Editable source image containing the extracted skeleton character tiles.</summary>
-    internal const string FileName = "crocomire-skeleton-tiles.png";
 }

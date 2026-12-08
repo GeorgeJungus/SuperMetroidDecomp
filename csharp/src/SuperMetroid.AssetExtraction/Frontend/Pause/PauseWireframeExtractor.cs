@@ -7,13 +7,12 @@ using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
-/// <summary>Resolves wireframe pointers at import, exposing only visual atlas cells to authors.</summary>
+/// <summary>Decodes the pause screen's four wireframes.</summary>
 public static partial class PauseWireframeExtractor
 {
     /// <summary>Resolves every native suit wireframe pointer and converts its tile words to bounded semantic atlas cells.</summary>
     /// <param name="bus">Supported-cartridge address space containing wireframe pointers and fixed-size tilemaps.</param>
-    /// <returns>UTF-8 JSON bytes keyed by wireframe kind.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PauseWireframeDocument Document(ISnesAddressSpace bus)
     {
         static int TablePlace(PauseWireframe wireframe) => wireframe switch
         {
@@ -47,8 +46,6 @@ public static partial class PauseWireframeExtractor
             }
             frames.Add(PauseWireframeKeys.Of(kind), cells);
         }
-        using var output = new MemoryStream();
-        PauseWireframePresentation.Write(output, new() { Version = PauseWireframeDefinitions.Version, Frames = frames });
-        return output.ToArray();
+        return new() { Version = PauseWireframeDefinitions.Version, Frames = frames };
     }
 }

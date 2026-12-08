@@ -9,17 +9,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Reads and writes the installed Samus charge colour document.</summary>
 public static partial class SamusChargeColorFile
 {
-    /// <summary>Loads version-1 <c>samus-charge-colors.json</c>, validating three suits with six phases each, ten Hyper-shot frames, sixteen colors per row, and RGB5 channels from 0 through 31.</summary>
-    /// <param name="json">Caller-owned JSON stream consumed from its current position and left open; unknown and duplicate properties are rejected.</param>
-    /// <returns>Every installed charge, pseudo-Screw and Hyper-shot colour, kept as installed.</returns>
-    public static InstalledSamusChargeColors Read(Stream json)
-    {
-        Ensure.NotNull(json);
-        SamusChargeColorDocument document;
-        document = JsonAssetDocument.Read<SamusChargeColorDocument>(json, ArtworkJson.Options, "Samus charge color");
-        return Compile(document);
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static InstalledSamusChargeColors Compile(SamusChargeColorDocument document)
@@ -30,10 +19,6 @@ public static partial class SamusChargeColorFile
             CompileCharge(document.PseudoScrew, "pseudo-Screw"),
             CompileHyper(document.HyperShot));
     }
-
-    /// <summary>Serializes the charge/pseudo-Screw/Hyper-shot colors as indented camel-case UTF-8 JSON.</summary>
-    public static byte[] Write(SamusChargeColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusChargeColorDocument>(ArtworkJson.Options));
 
     /// <summary>Requires every suit, each keyed by its name, and six complete RGB5 rows per suit before building the charge or pseudo-Screw view.</summary>
     private static Dictionary<SamusSuit, RgbColor[][]> CompileCharge(Dictionary<string, PaletteRgb5[][]>? source, string name)

@@ -30,7 +30,6 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 /// <summary>Verifies Samus body, arm cannon, visor, and hurt palette rendering with cartridge-shaped fixtures.</summary>
 internal static class SamusRenderingVerification
 {
-
 /// <summary>Samus rendering, arm cannon, visor, hurt palette, and pose fixture verification.</summary>
 internal static void VerifySamusRenderingSlice()
 {
@@ -46,8 +45,7 @@ internal static void VerifySamusRenderingSlice()
     var oamFrame = new SpriteFrameBuffer();
     var oam = new OamBuffer();
 
-    InstalledSamusSuitColors suitColors = SamusSuitColorFile.Read(
-        new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus)));
+    InstalledSamusSuitColors suitColors = SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus));
     SamusSuitShade.ShowPower(samusColours);
     // Samus's suit shows the Power Suit's shade; the import's shade holds the installed colours (#1512).
     RgbColor[] powerSuit = samusColours.ShownSuit(InstalledFixtures.SamusShadeSources with { Suits = suitColors });
@@ -610,7 +608,7 @@ internal static void VerifySamusVisorPalette()
     ushort[] colors = [0x1000, 0x1001, 0x1002, 0x2000, 0x2001, 0x2002];
     WriteVisorColors(bus, colors);
 
-    var visorColors = SamusVisorColorFile.Read(new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusVisorColorExtractor.Extract(bus)));
+    var visorColors = SamusVisorColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusVisorColorExtractor.Document(bus));
     // The visor cycle names shades (#1512); the import resolves them from the diagnostic visor colours.
     var sources = InstalledFixtures.SamusShadeSources with { Visor = visorColors };
     var state = new SamusVisorShadeState();
@@ -699,7 +697,7 @@ internal static void VerifySamusHurtFlashPalette()
 
     SeedHurtFlashPalettes(bus);
 
-    var hurtColors = SamusHurtColorFile.Read(new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusHurtColorExtractor.Extract(bus)));
+    var hurtColors = SamusHurtColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusHurtColorExtractor.Document(bus));
     var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         EquippedItems = (SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit), // Both suit bits prove Gravity's native precedence.
@@ -708,7 +706,7 @@ internal static void VerifySamusHurtFlashPalette()
     var hurtSources = InstalledFixtures.SamusShadeSources with
     {
         Hurt = hurtColors,
-        Suits = SamusSuitColorFile.Read(new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus))),
+        Suits = SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus)),
     };
 
     int hurtPaletteCalls = 0;

@@ -14,9 +14,6 @@ internal static partial class CrocomireBg2FrameFiles
             EnemyBg2FrameLayout.MaximumComponents, "Crocomire",
             allowMixedOam: true);
 
-    /// <summary>The frames' document, as the installation files it.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) => EnemyBg2FrameFiles.Write(Document(bus));
-
     /// <summary>The frames, decoded in memory.</summary>
     internal static CrocomireBg2FrameCatalog Decode(ISnesAddressSpace bus) => CrocomireBg2FrameCatalog.Compile(Document(bus));
 }

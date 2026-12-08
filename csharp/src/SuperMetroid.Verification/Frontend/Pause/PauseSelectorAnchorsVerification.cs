@@ -31,9 +31,9 @@ internal static class PauseSelectorAnchorsVerification
         AssertTrue(upgradeNames.SequenceEqual(PauseEquipmentControls.Upgrades.Select(control => PauseEquipmentLabelKeys.Name(control.Label))),
             "label identity view contains exactly the fourteen ordinary controls in order");
         Suite(nameof(VerifyPauseLabelIdentityAdmission), () => VerifyPauseLabelIdentityAdmission(rom, [.. upgradeNames, "Beam.Hyper"]));
-        byte[] bytes = PauseSelectorExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseSelectorDocument>(bytes, ArtworkJson.Options);
-        PauseSelectorPresentation stock = PauseSelectorSourcePresentation.Load(new MemoryStream(bytes)).Presentation;
+        var bytes = PauseSelectorExtractor.Document(rom);
+        var document = bytes;
+        PauseSelectorPresentation stock = PauseSelectorSourcePresentation.Compile(bytes).Presentation;
         Suite(nameof(VerifyPauseSelectorAnchorField), () => VerifyPauseSelectorAnchorField(rom, document, stock, horizontal: true));
         Suite(nameof(VerifyPauseSelectorAnchorField), () => VerifyPauseSelectorAnchorField(rom, document, stock, horizontal: false));
     }
@@ -41,10 +41,10 @@ internal static class PauseSelectorAnchorsVerification
     /// <summary>Rejects omitted, substituted, case-changed, and extra pause label keys.</summary>
     private static void VerifyPauseLabelIdentityAdmission(ISnesAddressSpace rom, string[] names)
     {
-        byte[] source = PauseEquipmentLabelExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseEquipmentLabelDocument>(source, ArtworkJson.Options);
+        var source = PauseEquipmentLabelExtractor.Document(rom);
+        var document = source;
         AssertTrue(document.Labels.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(names), "native extractor supplies exact label identities");
-        _ = PauseEquipmentLabelPresentation.Load(new MemoryStream(source));
+        _ = PauseEquipmentLabelPresentation.Compile(source);
         foreach (string name in names)
         {
             var labels = new Dictionary<string, PauseEquipmentLabel>(document.Labels);
@@ -62,9 +62,7 @@ internal static class PauseSelectorAnchorsVerification
         void Reject(Dictionary<string, PauseEquipmentLabel> labels) =>
             AssertThrows<InvalidDataException>(() =>
             {
-                using var written = new MemoryStream();
-                PauseEquipmentLabelPresentation.Write(written, document with { Labels = labels });
-                _ = PauseEquipmentLabelPresentation.Load(new MemoryStream(written.ToArray(), writable: false));
+                _ = PauseEquipmentLabelPresentation.Compile(document with { Labels = labels });
             }, "label loader rejects missing, substituted, case-changed or extra identities on read");
     }
 
@@ -88,9 +86,7 @@ internal static class PauseSelectorAnchorsVerification
             anchors["Reserve.Mode"] = horizontal ? new(invalid, first.Y) : new(first.X, invalid);
             AssertThrows<InvalidDataException>(() =>
             {
-                using var written = new MemoryStream();
-                PauseSelectorSourcePresentation.Write(written, document with { Anchors = anchors });
-                _ = PauseSelectorSourcePresentation.Load(new MemoryStream(written.ToArray(), writable: false));
+                _ = PauseSelectorSourcePresentation.Compile(document with { Anchors = anchors });
             }, "invalid authored coordinate on read");
         }
     }

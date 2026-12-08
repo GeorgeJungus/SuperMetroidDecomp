@@ -57,9 +57,6 @@ public static partial class SamusFullBodyCycleColorExtractor
             });
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => SamusFullBodyCycleColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static InstalledSamusFullBodyCycleColors Decode(ISnesAddressSpace bus) => SamusFullBodyCycleColorFile.Compile(Document(bus));
 }

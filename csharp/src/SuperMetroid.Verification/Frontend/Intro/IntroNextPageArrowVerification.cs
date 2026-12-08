@@ -44,8 +44,7 @@ internal static class IntroNextPageArrowVerification
     /// <summary>Runs pages one and two with Japanese and English text and checks the arrow at their input waits.</summary>
     internal static void VerifyIntroNextPageArrow(ISnesAddressSpace rom)
     {
-        IntroNarrationPresentation narration = IntroNarrationFile.Read(
-            new MemoryStream(IntroNarrationExtractor.Extract(rom), writable: false));
+        IntroNarrationPresentation narration = IntroNarrationFile.Compile(IntroNarrationExtractor.Document(rom));
         VerifyPageOne(narration);
         VerifyPageTwo(narration);
         Console.WriteLine("Intro next-page arrow: with Japanese text pages one and two show it at their input waits on the cartridge's cadence, page two hides it while its second subtitle holds the wait, the page turn deletes it, and English text never shows it.");

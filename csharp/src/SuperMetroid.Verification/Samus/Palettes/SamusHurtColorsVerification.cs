@@ -28,8 +28,7 @@ internal static class SamusHurtColorsVerification
         }
 
         CartridgeImportAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        InstalledSamusHurtColors catalog = SamusHurtColorFile.Read(
-            new MemoryStream(SamusHurtColorExtractor.Extract(rom)));
+        InstalledSamusHurtColors catalog = SamusHurtColorFile.Compile(SamusHurtColorExtractor.Document(rom));
         foreach (SamusHurtColorVariant variant in Enum.GetValues<SamusHurtColorVariant>())
         {
             int address = variant == SamusHurtColorVariant.Hurt
@@ -46,11 +45,6 @@ internal static class SamusHurtColorsVerification
 
         CompareHurtCycle(rom, catalog, cinematic: false);
         CompareHurtCycle(rom, catalog, cinematic: true);
-        AssertThrows<InvalidDataException>(() => SamusHurtColorFile.Read(
-            new MemoryStream(Encoding.UTF8.GetBytes("{\"version\":1,\"version\":1}"))),
-            "duplicate Samus hurt JSON property fails loudly");
-        AssertThrows<InvalidDataException>(() => SamusHurtColorFile.Read(
-            new MemoryStream([1, 2, 3])), "corrupt Samus hurt JSON fails loudly");
         Console.WriteLine("  Samus hurt colors: both native palettes and guarded ordinary/cinematic cycles pass.");
     }
 
@@ -63,7 +57,7 @@ internal static class SamusHurtColorsVerification
         var sources = InstalledFixtures.SamusShadeSources with
         {
             Hurt = catalog,
-            Suits = SamusSuitColorFile.Read(new MemoryStream(SamusSuitColorExtractor.Extract(rom))),
+            Suits = SamusSuitColorFile.Compile(SamusSuitColorExtractor.Document(rom)),
         };
         if (cinematic)
             samus.Presentation.PresentInCinematic();
@@ -100,14 +94,13 @@ internal static class SamusHurtColorsVerification
     }
 
     /// <summary>Checks that the hurt colour codec rejects out-of-range colours.</summary>
-    internal static void VerifySamusHurtColorsRejectMalformedDocuments(string stock)
+    internal static void VerifySamusHurtColorsRejectMalformedDocuments()
     {
-        SamusHurtColorDocument document = JsonSerializer.Deserialize<SamusHurtColorDocument>(File.ReadAllBytes(Path.Combine(stock, SamusHurtColorFile.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusHurtColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock Samus hurt color document is null.");
-        AssertThrows<InvalidDataException>(() => SamusHurtColorFile.Read(new MemoryStream(SamusHurtColorFile.Write(document with
+        SamusHurtColorDocument document = SuperMetroid.AssetExtraction.Samus.SamusHurtColorExtractor.Document(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
+        AssertThrows<InvalidDataException>(() => SamusHurtColorFile.Compile(document with
         {
             Hurt = [.. document.Hurt.Take(5), document.Hurt[5] with { Red = 32 }, .. document.Hurt.Skip(6)],
-        }))), "out-of-range Samus hurt RGB5 fails loudly");
+        }), "out-of-range Samus hurt RGB5 fails loudly");
     }
 
     /// <summary>Rejects reads of native hurt and intro color tables after installed artwork binding.</summary>

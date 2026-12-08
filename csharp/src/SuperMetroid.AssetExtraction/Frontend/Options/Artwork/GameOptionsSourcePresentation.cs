@@ -42,18 +42,14 @@ public sealed partial class GameOptionsSourcePresentation
     /// <summary>The heading and cursor anchors and the cursor's timing the game binds.</summary>
     public GameOptionsPresentation Presentation { get; }
 
-    /// <summary>Uppercase SHA-256 digest of the loaded JSON bytes, identifying selected artwork and layout including their encoding.</summary>
-    public string ContentIdentity { get; }
-
     /// <summary>OBJ palette index 0-7 the missile cursor and menu-heading compositions are composed in.</summary>
     public int CursorPalette { get; }
 
     /// <summary>Retains the compiled presentation, its complete installed geometry, and its compositions.</summary>
     private GameOptionsSourcePresentation(GameOptionsPresentationDocument document, GameOptionsPresentation presentation, GameOptionsPages pages,
-        GameOptionsSprites sprites, string contentIdentity)
+        GameOptionsSprites sprites)
     {
         Presentation = presentation;
-        ContentIdentity = contentIdentity;
         CursorPalette = document.CursorPalette;
         this.pages = pages.Pages;
         background = pages.Background;
@@ -200,26 +196,9 @@ public sealed partial class GameOptionsSourcePresentation
     /// <param name="source">Readable stream consumed from its current position to the end and left open.</param>
     /// <returns>A presentation owning its complete installed layout and compiled artwork.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, required identities, cells, anchors, palette selectors, or cursor duration are invalid.</exception>
-    public static GameOptionsSourcePresentation Load(Stream source)
+    internal static GameOptionsSourcePresentation Compile(GameOptionsPresentationDocument document)
     {
-        byte[] bytes;
-        using (var copy = new MemoryStream())
-        {
-            source.CopyTo(copy);
-            bytes = copy.ToArray();
-        }
-
-        GameOptionsPresentationDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameOptionsPresentationDocument>(
-                bytes, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid options presentation JSON.", error);
-        }
-
+        Ensure.NotNull(document);
         if (document.Version != GameOptionsPresentationFormat.Version)
             throw new InvalidDataException(
                 $"Options presentation version must be {GameOptionsPresentationFormat.Version}.");
@@ -289,17 +268,7 @@ public sealed partial class GameOptionsSourcePresentation
             page => CompileSprite(document, GameOptionsNames.HeadingSpriteName(page)));
         Dictionary<MenuMissileFrame, SpriteComposition> cursorSprites = MenuMissileAnimationDefinitions.Roll.ToDictionary(frame => frame,
             frame => CompileSprite(document, MenuMissileFrames.Name(frame)));
-        return new(document, presentation, new(pages, background, labels), new(headingSprites, cursorSprites),
-            Convert.ToHexString(SHA256.HashData(bytes)));
-    }
-
-    /// <summary>Serializes an authored document to the output.</summary>
-    /// <param name="output">Writable stream receiving UTF-8 JSON at its current position; left open.</param>
-    /// <param name="document">Authored artwork and layout, whose collections are not modified by serialization.</param>
-    public static void Write(Stream output, GameOptionsPresentationDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPresentationDocument>(ArtworkJson.Options));
-        output.Write(bytes);
+        return new(document, presentation, new(pages, background, labels), new(headingSprites, cursorSprites));
     }
 
     /// <summary>Compiles the 1024-cell page the document names <paramref name="name"/>.</summary>

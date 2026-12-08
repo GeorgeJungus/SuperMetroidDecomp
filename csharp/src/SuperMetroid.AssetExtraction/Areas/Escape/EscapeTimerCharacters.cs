@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
@@ -22,17 +23,10 @@ public sealed partial class EscapeTimerCharacters
     /// <summary>The 25 timer characters as owned sprite artwork, in transfer order: character 0 is OBJ character $1E0.</summary>
     public SpriteArtwork Artwork { get; }
 
-    /// <summary>Loads the indexed PNG and compiles its pixels to the cartridge's two native DMA pages.</summary>
-    /// <exception cref="InvalidDataException">The PNG is malformed, the wrong size, or compiles to the wrong length.</exception>
-    public static EscapeTimerCharacters Read(Stream png)
-    {
-        IndexedPngImage image = IndexedPng.Read(
-            png,
-            new(EscapeTimerTileAtlasFormat.Width, EscapeTimerTileAtlasFormat.Height));
-        byte[] planar = SnesPlanarTileEncoder.Encode(image.Pixels, image.Size, 4);
-        if (planar.Length != EscapeTimerTileAtlasFormat.TotalByteCount)
-            throw new InvalidDataException(
-                $"Escape timer artwork compiled to {planar.Length} bytes; expected {EscapeTimerTileAtlasFormat.TotalByteCount}.");
-        return new(planar);
-    }
+    /// <summary>The timer's characters, SNES 4-bpp planar.</summary>
+    /// <exception cref="InvalidDataException">They are not the timer's whole character run.</exception>
+    internal static EscapeTimerCharacters Of(byte[] characters) =>
+        Ensure.NotNull(characters).Length == EscapeTimerTileAtlasFormat.TotalByteCount ? new(characters)
+            : throw new InvalidDataException(
+                $"Escape timer artwork has {characters.Length} bytes; expected {EscapeTimerTileAtlasFormat.TotalByteCount}.");
 }

@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Collections.Immutable;
 using System.Text.Json;
 using SuperMetroid.Core.Escape.Artwork;
@@ -24,7 +25,13 @@ public static partial class EscapeTypewriterPresentationFile
         {
             throw new InvalidDataException("Invalid escape typewriter JSON.", error);
         }
+        return Compile(document);
+    }
 
+    /// <summary>Compiles a parsed document, as <see cref="Load"/> does after parsing.</summary>
+    internal static EscapeTypewriterPresentation Compile(EscapeTypewriterDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != EscapeTypewriterDocumentDefinitions.Version || document.Messages is null)
             throw new InvalidDataException($"Escape typewriter content requires schema version {EscapeTypewriterDocumentDefinitions.Version}.");
 

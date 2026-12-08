@@ -18,7 +18,7 @@ internal static partial class MotherBrainBeamColourExtractor
     /// <param name="bus">Cartridge import source for the beam's colours.</param>
     /// <returns>The installed document's bytes.</returns>
     /// <exception cref="InvalidDataException">The cycle ends early or lacks its terminator.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MotherBrainRainbowBeamColours Colours(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         IImportCartridgeSource cartridge = bus;
@@ -34,6 +34,6 @@ internal static partial class MotherBrainBeamColourExtractor
         if (cartridge.ReadCartridgeWord(MotherBrainSourceDefinitions.Beam.ColorTable +
             cycle.Length * MotherBrainSourceDefinitions.Beam.ColorEntryBytes) != ushort.MaxValue)
             throw new InvalidDataException("Mother Brain beam cycle lacks its native signed terminator.");
-        return MotherBrainBeamColourFile.Write(new MotherBrainRainbowBeamColours(MotherBrainSourceDefinitions.Beam.InitialColor, cycle));
+        return new MotherBrainRainbowBeamColours(MotherBrainSourceDefinitions.Beam.InitialColor, cycle);
     }
 }

@@ -53,9 +53,6 @@ public static partial class CrocomireColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => CrocomireColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static CrocomireColorCatalog Decode(ISnesAddressSpace bus) => CrocomireColorFile.Compile(Document(bus));
 }

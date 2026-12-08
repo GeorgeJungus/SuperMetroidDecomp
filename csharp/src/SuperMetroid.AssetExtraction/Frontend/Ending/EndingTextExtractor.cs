@@ -7,16 +7,15 @@ using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
-/// <summary>Extracts bounded post-credit labels while validating native stream mechanics.</summary>
+/// <summary>Decodes the ending's text.</summary>
 public static partial class EndingTextExtractor
 {
     /// <summary>Imports post-credit labels, item-percentage wording, Japanese subtitle cells, and the final message while checking native text-stream mechanics.</summary>
     /// <param name="bus">Non-null cartridge import address space containing ending tilemap panels, glyphs, and instruction streams.</param>
-    /// <returns>New UTF-8 JSON bytes containing editable text and its native tilemap templates and character placements.</returns>
     /// <remarks>Instruction opcodes, delays, and panel geometry are validated against compiled definitions rather than exported as editable behavior.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A stream command, delay, placement, glyph, character count, or termination differs from the supported layout.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static EndingTextDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         BackgroundTile[] result = ReadCells(bus, EndingSourceDefinitions.EndingResultPanel,
@@ -34,8 +33,7 @@ public static partial class EndingTextExtractor
         string final = ReadStream(bus, EndingSourceDefinitions.EndingFinalMessage,
             EndingTextSequence.FinalMessage, out _);
 
-        using var output = new MemoryStream();
-        EndingTextPresentation.Write(output, new()
+        return new()
         {
             Version = EndingTextDefinitions.Version,
             ResultPanel = new() { Template = result, Text = producedBy },
@@ -46,8 +44,7 @@ public static partial class EndingTextExtractor
             JapaneseSubtitle = ReadCells(bus, EndingSourceDefinitions.EndingJapaneseSubtitle,
                 EndingTextDefinitions.JapaneseSubtitleRows * EndingTextDefinitions.TilemapWidth),
             FinalMessage = final,
-        });
-        return output.ToArray();
+        };
     }
 
     /// <summary>Decodes a bounded timed glyph stream while validating command order, positions, and glyph dimensions.</summary>

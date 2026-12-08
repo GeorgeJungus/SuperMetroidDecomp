@@ -26,17 +26,20 @@ public static partial class GameOptionsLayoutFile
     /// <summary>The installed name of the controller page's Reset row, written out so renaming the row's type never changes it.</summary>
     private const string ControllerResetRowKey = "Reset";
 
-    /// <summary>The layout of the extracted artwork document <paramref name="artwork"/>, as the installation holds it.</summary>
+    /// <summary>The installed layout: the part of the import's artwork document the game binds.</summary>
     /// <exception cref="InvalidDataException">The artwork document does not decode.</exception>
-    internal static byte[] Extract(byte[] artwork)
+    internal static GameOptionsPlacementDocument Document(GameOptionsPresentationDocument document)
     {
-        GameOptionsPresentationDocument document = JsonAssetDocument.Read<GameOptionsPresentationDocument>(artwork, ArtworkJson.Options);
-        return JsonSerializer.SerializeToUtf8Bytes(new GameOptionsPlacementDocument
+        return new GameOptionsPlacementDocument
         {
             Version = Version, HeadingAnchors = document.HeadingAnchors, CursorAnchors = document.CursorAnchors,
             CursorFrameDuration = document.CursorFrameDuration,
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPlacementDocument>(ArtworkJson.Options));
+        };
     }
+
+    /// <summary>Serialises the document as the installed UTF-8 JSON.</summary>
+    internal static byte[] Write(GameOptionsPlacementDocument document) =>
+        JsonSerializer.SerializeToUtf8Bytes(Ensure.NotNull(document), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPlacementDocument>(ArtworkJson.Options));
 
     /// <summary>Reads and validates the installed layout the game binds.</summary>
     /// <exception cref="InvalidDataException">The JSON, version, anchors or duration are invalid.</exception>
@@ -45,6 +48,13 @@ public static partial class GameOptionsLayoutFile
         GameOptionsPlacementDocument document;
         try { document = JsonAssetDocument.Read<GameOptionsPlacementDocument>(json, ArtworkJson.Options); }
         catch (JsonException error) { throw new InvalidDataException("Invalid options layout JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static GameOptionsPresentation Compile(GameOptionsPlacementDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != Version)
             throw new InvalidDataException($"Options layout version must be {Version}.");
         return Presentation(document.HeadingAnchors, document.CursorAnchors, document.CursorFrameDuration);

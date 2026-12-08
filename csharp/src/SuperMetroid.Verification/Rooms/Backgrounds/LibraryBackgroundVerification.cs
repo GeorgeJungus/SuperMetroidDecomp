@@ -88,30 +88,21 @@ static void VerifyKraidLibraryHudArtwork(
 
     byte[] planar = RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Artwork.HudCharacters,
         HudTileAtlasFormat.CharacterByteCount);
-    byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 2, MapTileAtlasFormat.TileColumns,
-        out Extent16<ImagePixels> size);
-    AssertEqual(MapTileAtlasFormat.Width, size.X, "Kraid HUD atlas width");
-    AssertEqual(MapTileAtlasFormat.Height, size.Y, "Kraid HUD atlas height");
 
-    HudTileAtlas Compile(ReadOnlySpan<byte> selectedPixels)
-    {
-        using var png = new MemoryStream();
-        IndexedPng.Write(png, size, selectedPixels, SnesGraphics.DiagnosticPalette(4));
-        png.Position = 0;
-        return HudTileAtlasPng.Read(png);
-    }
+    var hud = new byte[HudTileAtlasFormat.ByteCount];
+    planar.CopyTo(hud, 0);
 
     var stockVram = new SnesVram();
     SuperMetroid.TestSupport.VerificationImporters.LibraryBackgroundProgramImporter.ExecuteReference(bus, stockVram,
         transfer.ListPointer, activeDoorPointer: 0);
     SnesVram installedVram = Replay(LibraryBackgroundProgramDefinitions.Get(transfer.ListPointer),
-        SuperMetroid.TestSupport.RepositoryInstallation.Verification.BossBodySheetFixtures.LibraryArtwork with { TilemapArt = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BackgroundTilemaps, HudArt = Compile(pixels) });
+        SuperMetroid.TestSupport.RepositoryInstallation.Verification.BossBodySheetFixtures.LibraryArtwork with { TilemapArt = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BackgroundTilemaps, HudArt = new HudTileAtlas(hud) });
     int destinationByte = (transfer.VramDestination ?? throw new InvalidOperationException("Verification requires transfer.VramDestination.")) * 2;
     for (int index = 0; index < planar.Length; index++)
         AssertEqual(stockVram.ReadByte(destinationByte + index),
             installedVram.ReadByte(destinationByte + index),
             $"Kraid installed HUD VRAM byte {index}");
-    Console.WriteLine("  Kraid BG list: installed HUD PNG matches stock VRAM.");
+    Console.WriteLine("  Kraid BG list: decoded HUD characters match stock VRAM.");
 }
 
 /// <summary>Exercises Ceres BG2 transfers, typed ROM/WRAM reads, command wrapping, and native clearing.</summary>

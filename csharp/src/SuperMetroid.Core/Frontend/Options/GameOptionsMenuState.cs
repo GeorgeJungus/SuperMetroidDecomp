@@ -30,7 +30,7 @@ public sealed partial class GameOptionsMenuState : IMenuFrontendScreen, ICompose
     /// <summary>Derives newly pressed buttons from the held controller buttons.</summary>
     private readonly ControllerInputState controller = new();
     /// <summary>The installed menu art, bound when the game is bound to its installed content.</summary>
-    private InstalledScreenContent screenContent;
+    private ScreenContent screenContent;
     /// <summary>The page last loaded and the state its labels, language rows and toggle choices were drawn from (#1467).</summary>
     internal ShownOptionsPage ShownPage { get; set; }
 
@@ -61,7 +61,7 @@ public sealed partial class GameOptionsMenuState : IMenuFrontendScreen, ICompose
     /// <param name="language">The text language initially chosen, whose page variants the menu shows.</param>
     public GameOptionsMenuState(
         AudioQueues audio,
-        InstalledScreenContent screenContent,
+        ScreenContent screenContent,
         InstalledSpriteSheets spriteSheets,
         ControllerBindings controllerBindings,
         bool iconCancelEnabled,
@@ -83,7 +83,7 @@ public sealed partial class GameOptionsMenuState : IMenuFrontendScreen, ICompose
     }
 
     /// <summary>Binds the installed menu art when the game is bound to its installed content.</summary>
-    public void BindScreenContent(InstalledScreenContent catalog)
+    public void BindScreenContent(ScreenContent catalog)
     {
         screenContent = Ensure.NotNull(catalog);
         missile.Rebind(catalog.GameOptions.CursorFrameDuration);

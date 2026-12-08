@@ -33,7 +33,6 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     {
         Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        string maps = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
         ImportEnemyArtwork installed = cartridge.EnemyArtwork;
         return new(
             installed.Enemies,
@@ -41,14 +40,13 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
             installed.Areas,
             cartridge.StandardObjects.Characters,
             cartridge.GameplayBasePalettes,
-            LoadEscapeTimer(Path.Combine(ImportDataDirectory.Of(maps), EscapeTimerTileAtlasFormat.FileName)),
+            cartridge.Maps.EscapeTimerTiles,
             RoomEnemyGraphicsSetLists.Members)
         {
             BeamPalettes = LoadBeamPalettes(Path.Combine(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.ProjectileDirectoryName)), BeamPaletteFile.FileName)),
-            Maps = MapPresentationFiles.LoadForImport(maps, ImportDataDirectory.Of(maps)),
+            Maps = cartridge.Maps,
         };
     }
-
 
     /// <summary>The beam colours, which a frozen enemy's shade is coloured from (#1512).</summary>
     internal required InstalledBeamPalettes BeamPalettes { get; init; }
@@ -64,13 +62,6 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     {
         using FileStream json = File.OpenRead(path);
         return BeamPaletteFile.Read(json);
-    }
-
-    /// <summary>The escape timer characters the import extracted at <paramref name="path"/>.</summary>
-    private static EscapeTimerCharacters LoadEscapeTimer(string path)
-    {
-        using FileStream png = File.OpenRead(path);
-        return EscapeTimerCharacters.Read(png);
     }
 
     /// <inheritdoc/>

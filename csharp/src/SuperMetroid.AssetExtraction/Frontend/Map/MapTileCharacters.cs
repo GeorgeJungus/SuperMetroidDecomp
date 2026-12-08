@@ -18,14 +18,4 @@ public sealed partial class MapTileCharacters
 
     /// <summary>The planar 4-bpp characters.</summary>
     public ReadOnlySpan<byte> Characters => planar;
-
-    /// <summary>Compiles a 256-by-64 noninterlaced indexed PNG into 256 row-major 8-by-8 SNES 4-bpp characters, requiring pixel indices 0..15; PNG palette RGB values do not determine the runtime display palette.</summary>
-    /// <param name="png">Caller-owned stream containing shared map artwork or the same-sized additional pause-menu atlas.</param>
-    /// <returns>The immutable 8192-byte planar character atlas.</returns>
-    /// <exception cref="InvalidDataException">The PNG is malformed, the wrong size or uses an index outside 4 bits.</exception>
-    public static MapTileCharacters Read(Stream png)
-    {
-        var image = IndexedPng.Read(png, new(MapTileAtlasFormat.Width, MapTileAtlasFormat.Height));
-        return new(SnesPlanarTileEncoder.Encode(image.Pixels, image.Size, 4));
-    }
 }

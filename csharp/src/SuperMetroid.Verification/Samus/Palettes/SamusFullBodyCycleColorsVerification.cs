@@ -23,9 +23,9 @@ namespace SuperMetroid.Verification.Samus.Palettes;
 internal static class SamusFullBodyCycleColorsVerification
 {
     /// <summary>Compares extracted Speed Booster, Screw Attack, and shinespark colours with their native words and the shade each row reaches.</summary>
-    internal static void VerifyFullBodyPaletteColorData(ISnesAddressSpace rom, byte[] extracted)
+    internal static void VerifyFullBodyPaletteColorData(ISnesAddressSpace rom, SamusFullBodyCycleColorDocument extracted)
     {
-        var native = SamusFullBodyCycleColorFile.Read(new MemoryStream(extracted));
+        var native = SamusFullBodyCycleColorFile.Compile(extracted);
         SamusFullBodyCycleColours nativeColours = native.ToColours();
         // Samus names cycle shades (#1512); the import resolves them from the decoded cycles.
         var nativeSources = InstalledFixtures.SamusShadeSources with { FullBodyCycles = nativeColours };
@@ -57,14 +57,12 @@ internal static class SamusFullBodyCycleColorsVerification
     }
     /// <summary>Drives the four installed cycle families' production owners for each suit and checks CGRAM without source rereads.</summary>
     internal static void VerifySamusFullBodyCycleColors(
-        string stockDirectory,
         InstalledScreenContent original, ISnesAddressSpace rom)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(rom);
+        var extracted = SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Document(rom);
         Suite(nameof(VerifyFullBodyPaletteColorData), () => VerifyFullBodyPaletteColorData(rom, extracted));
 
-        SamusFullBodyCycleColorDocument document = JsonSerializer.Deserialize<SamusFullBodyCycleColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, SamusFullBodyCycleColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock full-body cycle color JSON is null.");
+        SamusFullBodyCycleColorDocument document = SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Document(rom);
         var installedSources = InstalledFixtures.SamusShadeSources with { FullBodyCycles = InstalledFixtures.ImportOf(original).SamusColours.FullBodyCycles };
         var guard = NewFullBodyColorReadGuard(rom);
         SamusEquipmentFlags[] equipment = [0, SamusEquipmentFlags.VariaSuit,
@@ -136,9 +134,7 @@ internal static class SamusFullBodyCycleColorsVerification
 
         PaletteRgb5 originalColor = document.SpeedBooster["Power"][0][1];
         document.SpeedBooster["Power"][0][1] = originalColor with { Blue = 32 };
-        byte[] malformed = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorDocument>(ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => SamusFullBodyCycleColorFile.Read(
-            new MemoryStream(malformed, writable: false)),
+        AssertThrows<InvalidDataException>(() => SamusFullBodyCycleColorFile.Compile(document),
             "full-body cycle colors reject out-of-range RGB5 values");
 
         Console.WriteLine("Samus full-body cycles: 768 native colors, four live families/three suits, attachment flash, ROM guard and strict values pass.");

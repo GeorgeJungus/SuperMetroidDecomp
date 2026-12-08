@@ -12,20 +12,6 @@ public static partial class SamusSuitColorFile
     /// <summary>Supported normal-suit color schema version.</summary>
     public const int Version = 1;
 
-    /// <summary>Canonical normal-suit color asset file name.</summary>
-    public const string FileName = "samus-suit-colors.json";
-
-    /// <summary>Loads and validates the three complete normal-suit palettes from JSON.</summary>
-    /// <param name="json">Caller-owned stream containing the suit-color document.</param>
-    /// <returns>The compiled suit-color catalog.</returns>
-    public static InstalledSamusSuitColors Read(Stream json)
-    {
-        Ensure.NotNull(json);
-        SamusSuitColorDocument document;
-        document = JsonAssetDocument.Read<SamusSuitColorDocument>(json, ArtworkJson.Options, "Samus suit color");
-        return Compile(document);
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static InstalledSamusSuitColors Compile(SamusSuitColorDocument document)
@@ -34,12 +20,6 @@ public static partial class SamusSuitColorFile
             throw new InvalidDataException("Samus suit colors require the supported version.");
         return new(Compile(document.Power, "Power"), Compile(document.Varia, "Varia"), Compile(document.Gravity, "Gravity"));
     }
-
-    /// <summary>Serializes a suit-color document as UTF-8 JSON.</summary>
-    /// <param name="document">Document containing all three 16-color palettes.</param>
-    /// <returns>A new caller-owned JSON byte array.</returns>
-    public static byte[] Write(SamusSuitColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusSuitColorDocument>(ArtworkJson.Options));
 
     /// <summary>Validates all sixteen RGB5 slots, including color zero, and packs them into native words.</summary>
     private static RgbColor[] Compile(PaletteRgb5[]? source, string name)

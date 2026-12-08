@@ -5,8 +5,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Defines the document identity and fixed native full-body palette geometry.</summary>
 public static partial class SamusFullBodyCycleColorFormat
 {
-    /// <summary>JSON filename containing all Samus full-body cycle colors.</summary>
-    public const string FileName = "samus-full-body-cycle-colors.json";
     /// <summary>Supported full-body cycle color schema revision.</summary>
     public const int Version = 2;
     /// <summary>Number of supported suit variants: Power, Varia, and Gravity.</summary>
@@ -17,6 +15,4 @@ public static partial class SamusFullBodyCycleColorFormat
     public const int ColorsPerPalette = SamusColourSets.ColoursPerSet;
     /// <summary>Four distinct shade palettes in each of four families for three suits.</summary>
     public const int PaletteCount = SuitCount * ShadesPerSuit * 4;
-
-
 }

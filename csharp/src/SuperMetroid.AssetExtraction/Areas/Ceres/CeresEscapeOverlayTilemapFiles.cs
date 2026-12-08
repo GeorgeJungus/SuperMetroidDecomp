@@ -30,9 +30,6 @@ internal static partial class CeresEscapeOverlayTilemapFiles
         };
     }
 
-    /// <summary>The overlays' document, as the installation files it.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) => CeresEscapeOverlays.Write(Document(bus));
-
     /// <summary>The overlays, decoded in memory.</summary>
     internal static CeresEscapeOverlays Decode(ISnesAddressSpace bus) => CeresEscapeOverlays.Compile(Document(bus));
 

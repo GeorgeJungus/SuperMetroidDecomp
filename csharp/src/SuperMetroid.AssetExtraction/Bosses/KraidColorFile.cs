@@ -11,17 +11,6 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 /// <summary>Reads and writes the installed Kraid colour document.</summary>
 public static partial class KraidColorFile
 {
-    /// <summary>Validates all five Kraid RGB5 sources and keeps them as installed, leaving health-band selection and fade timing to the boss mechanics.</summary>
-    /// <param name="json">UTF-8 JSON source consumed from its current position and left open; property names are matched case-insensitively.</param>
-    /// <returns>Compiled packed-color catalog detached from the document arrays.</returns>
-    /// <exception cref="ArgumentNullException">The source stream is null.</exception>
-    /// <exception cref="InvalidDataException">The JSON has duplicate or unknown properties, an unsupported version, incorrect source lengths, null colors, or RGB5 channels outside 0..31.</exception>
-    public static KraidColorCatalog Read(Stream json)
-    {
-        Ensure.NotNull(json);
-        return Compile(JsonAssetDocument.Read<KraidColorDocument>(json, JsonOptions, "Kraid colors"));
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static KraidColorCatalog Compile(KraidColorDocument document)
@@ -37,12 +26,6 @@ public static partial class KraidColorFile
             [KraidPaletteSource.DeathArm] = Compile(document.DeathArm, KraidPaletteSource.DeathArm),
         });
     }
-
-    /// <summary>Serializes the five editable sources to indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Complete palette sources to serialize; the writer does not retain their arrays.</param>
-    /// <returns>JSON bytes for <see cref="KraidColorFormat.FileName"/>.</returns>
-    public static byte[] Write(KraidColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.KraidColorDocument>(JsonOptions));
 
     /// <summary>Validates one source's native length and RGB5 channels before packing its colors.</summary>
     private static RgbColor[] Compile(PaletteRgb5[]? source, KraidPaletteSource kind)

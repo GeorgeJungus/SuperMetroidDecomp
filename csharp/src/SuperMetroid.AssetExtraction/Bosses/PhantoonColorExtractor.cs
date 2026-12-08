@@ -49,9 +49,6 @@ public static partial class PhantoonColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => PhantoonColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static PhantoonColorCatalog Decode(ISnesAddressSpace bus) => PhantoonColorFile.Compile(Document(bus));
 }

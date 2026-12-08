@@ -18,14 +18,6 @@ public static partial class TitleGraphicsFormat
     public const int ObjectTileColumns = 32;
     /// <summary>Height of the title OBJ character sheet in eight-pixel tiles.</summary>
     public const int ObjectTileRows = 16;
-    /// <summary>Import-data filename of the title floor characters' PNG.</summary>
-    public const string FloorTilesFile = "title-mode7-tiles.png";
-    /// <summary>Import-data filename of the title floor map JSON document.</summary>
-    public const string FloorMapFile = "title-mode7-map.json";
-    /// <summary>Import-data filename of the title sprite characters' PNG.</summary>
-    public const string ObjectTilesFile = "title-object-tiles.png";
-    /// <summary>Import-data filename of the Baby Metroid characters' PNG.</summary>
-    public const string BabyTilesFile = "title-baby-tiles.png";
     /// <summary>Width in pixels of the title Mode 7 character image.</summary>
     public const int FloorWidth = 128;
     /// <summary>Height in pixels of the title Mode 7 character image.</summary>
@@ -38,10 +30,6 @@ public static partial class TitleGraphicsFormat
     public const int ObjectWidth = 256;
     /// <summary>Height in pixels of the title OBJ character image.</summary>
     public const int ObjectHeight = 128;
-    /// <summary>Width in pixels of the baby Metroid Mode 7 character image.</summary>
-    public const int BabyWidth = 32;
-    /// <summary>Height in pixels of the baby Metroid Mode 7 character image.</summary>
-    public const int BabyHeight = 32;
     /// <summary>The title sprites' 512 four-bit characters.</summary>
     public const int ObjectCharacterByteCount = 512 * 32;
     /// <summary>Every <see cref="TitleSprite"/>, each exactly once: the logo and the copyright, which the import's title artwork must provide.</summary>

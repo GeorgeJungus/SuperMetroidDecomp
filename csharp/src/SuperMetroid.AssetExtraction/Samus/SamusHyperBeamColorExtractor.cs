@@ -39,9 +39,6 @@ public static partial class SamusHyperBeamColorExtractor
         };
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => SamusHyperBeamColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static InstalledSamusHyperBeamColors Decode(ISnesAddressSpace bus) => SamusHyperBeamColorFile.Compile(Document(bus));
 }

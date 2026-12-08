@@ -15,14 +15,13 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// </summary>
 public static partial class AreaMapPresentationFile
 {
-    /// <summary>Reads a full row-major layout, without ROM reads or writable file operations.</summary>
+    /// <summary>Reads an area's cells, in row-major order, without ROM reads or writable file operations.</summary>
     /// <param name="json">The area's presentation document.</param>
-    /// <param name="rules">The exploration rules the cells are shown under; its area must be the document's.</param>
+    /// <param name="area">The area the document must be for.</param>
     /// <exception cref="InvalidDataException">The document is malformed, for another area, or names an undefined kind, slope or edge.</exception>
-    public static AreaMapPresentationAsset Read(Stream json, IAreaMapView rules)
+    internal static MapCell[] ReadCells(Stream json, AreaId area)
     {
         Ensure.NotNull(json);
-        Ensure.NotNull(rules);
         MapPresentationDocument document;
         try
         {
@@ -32,8 +31,8 @@ public static partial class AreaMapPresentationFile
         {
             throw new InvalidDataException($"Invalid map presentation JSON: {error.Message}", error);
         }
-        if (document.Version != MapPresentationFormat.Version || document.Area != AreaIdKeys.Installed.Of(rules.Area))
-            throw new InvalidDataException($"Map presentation requires version {MapPresentationFormat.Version} and area {rules.Area}.");
+        if (document.Version != MapPresentationFormat.Version || document.Area != AreaIdKeys.Installed.Of(area))
+            throw new InvalidDataException($"Map presentation requires version {MapPresentationFormat.Version} and area {area}.");
         int count = AreaMapSize.WidthInMapTiles * AreaMapSize.HeightInMapTiles;
         if (document.Cells is null || document.Cells.Length != count)
             throw new InvalidDataException($"Map presentation requires exactly {count} cells in 64-column row order.");
@@ -46,7 +45,31 @@ public static partial class AreaMapPresentationFile
                 throw new InvalidDataException($"Map presentation cell ({i % AreaMapSize.WidthInMapTiles},{i / AreaMapSize.WidthInMapTiles}) names an undefined kind, slope or edge.");
             cells[i] = new MapCell(cell.Kind, new MapCellEdges(cell.Top, cell.Bottom, cell.Left, cell.Right), cell.Slope);
         }
-        return new(cells, rules);
+        return cells;
+    }
+
+    /// <summary>The cells <paramref name="map"/> shows, in row-major order.</summary>
+    internal static MapCell[] Cells(IAreaMapView map)
+    {
+        Ensure.NotNull(map);
+        var cells = new MapCell[AreaMapSize.WidthInMapTiles * AreaMapSize.HeightInMapTiles];
+        for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
+        for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
+        {
+            var cell = new Position16<MapTiles>(checked((ushort)x), checked((ushort)y));
+            cells[AreaMapSize.Extent.RowMajorIndex(cell)] = map.Cell(cell);
+        }
+        return cells;
+    }
+
+    /// <summary>
+    /// An area's cells under its stock exploration rules: the rules the cells are decoded under, with the cells
+    /// <paramref name="stationCells"/> a map station reveals.
+    /// </summary>
+    internal static AreaMapPresentationAsset Stock(MapCell[] cells, AreaId area, IReadOnlySet<int> stationCells)
+    {
+        var baseline = new AreaMapPresentationAsset(cells, new AreaMapDecodeRules(area));
+        return new AreaMapPresentationAsset(cells, new AreaMapStockRules(baseline, stationCells));
     }
 
     /// <summary>Importer entrypoint: writes presentation only, never source addresses or gameplay rules.</summary>
@@ -55,22 +78,14 @@ public static partial class AreaMapPresentationFile
     public static void Write(Stream json, IAreaMapView map)
     {
         Ensure.NotNull(json);
-        Ensure.NotNull(map);
-        var cells = new AreaMapDocumentCell[AreaMapSize.WidthInMapTiles * AreaMapSize.HeightInMapTiles];
-        for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
-        for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
+        JsonSerializer.Serialize(json, new MapPresentationDocument
         {
-            var cell = new Position16<MapTiles>(checked((ushort)x), checked((ushort)y));
-            MapCell shown = map.Cell(cell);
-            cells[AreaMapSize.Extent.RowMajorIndex(cell)] = new()
+            Version = MapPresentationFormat.Version, Area = AreaIdKeys.Installed.Of(map.Area),
+            Cells = [.. Cells(map).Select(shown => new AreaMapDocumentCell
             {
                 Kind = shown.Kind, Slope = shown.Slope,
                 Top = shown.Edges.Top, Bottom = shown.Edges.Bottom, Left = shown.Edges.Left, Right = shown.Edges.Right,
-            };
-        }
-        JsonSerializer.Serialize(json, new MapPresentationDocument
-        {
-            Version = MapPresentationFormat.Version, Area = AreaIdKeys.Installed.Of(map.Area), Cells = cells
+            })],
         }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationDocument>(ArtworkJson.Options));
     }
 }

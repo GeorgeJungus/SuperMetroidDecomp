@@ -530,7 +530,7 @@ internal static class SaveSchemaTranslationVerification
         ram.RestoreHistory(SaveFileHistory.None);
         var native = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var text = SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingTextPresentation.TypewriterOf(
-            SuperMetroid.AssetExtraction.Frontend.Ending.EndingTextExtractor.Extract(native));
+            SuperMetroid.AssetExtraction.Frontend.Ending.EndingTextExtractor.Document(native));
         // The game binds the installed sheets with the ending, which draws its stars from them.
         var ending = new EndingCreditsState(SuperMetroid.Core.Audio.AudioQueues.Standalone(), new EndingCreditsSetup { GameTimeHours = 0, GameTimeMinutes = 0, Inventory = default, Language = SuperMetroid.Core.Progression.TextLanguage.English, CrittersEscaped = false },
             text, InstalledFixtures.EndingBackdrops, InstalledFixtures.SpriteSheets);

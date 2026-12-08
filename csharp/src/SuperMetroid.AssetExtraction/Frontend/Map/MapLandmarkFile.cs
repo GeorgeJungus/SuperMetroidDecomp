@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map;
@@ -31,6 +32,13 @@ public static partial class MapLandmarkFile
         MapLandmarkDocument document;
         try { document = JsonAssetDocument.Read<MapLandmarkDocument>(json, ArtworkJson.Options); }
         catch (JsonException error) { throw new InvalidDataException("Invalid map landmark layout JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static MapLandmarkPositions Compile(MapLandmarkDocument document)
+    {
+        Ensure.NotNull(document);
         var ids = Ids().ToArray();
         if (document.Version != MapLandmarkFormat.Version || document.Markers is null || document.Markers.Count != ids.Length)
             throw new InvalidDataException($"Map landmarks require version {MapLandmarkFormat.Version} and every known marker.");

@@ -20,9 +20,9 @@ internal static class GameOptionsHeadingsVerification
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Options headings oracle revision");
-        byte[] json = GameOptionsPresentationExtractor.Extract(rom);
-        _ = GameOptionsSourcePresentation.Load(new MemoryStream(json));
-        var document = RequiredJson.Deserialize<GameOptionsPresentationDocument>(json, ArtworkJson.Options);
+        var json = GameOptionsPresentationExtractor.Document(rom);
+        _ = GameOptionsSourcePresentation.Compile(json);
+        var document = json;
         Suite(nameof(VerifyGameOptionsHeadingIds), () => VerifyGameOptionsHeadingIds(rom, document));
         Suite(nameof(VerifyGameOptionsHeadingAnchors), () => VerifyGameOptionsHeadingAnchors(rom, document));
     }

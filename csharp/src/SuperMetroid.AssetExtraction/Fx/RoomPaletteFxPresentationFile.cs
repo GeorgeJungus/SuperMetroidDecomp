@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -10,14 +11,12 @@ namespace SuperMetroid.AssetExtraction.Fx;
 public static partial class RoomPaletteFxPresentationFile
 {
     /// <summary>Validates the installed palette-FX frames and keeps every RGB5 colour as installed, by the record colour it is.</summary>
-    /// <param name="json">The UTF-8 JSON presentation stream with the required frame counts and RGB components from zero through thirty-one.</param>
+    /// <param name="document">The document.</param>
     /// <returns>A color source holding the complete installed colour set.</returns>
     /// <exception cref="InvalidDataException">The schema version, required frame geometry, or a color component is invalid.</exception>
-    public static RoomPaletteFxPresentation Read(Stream json)
+    internal static RoomPaletteFxPresentation Compile(RoomPaletteFxPresentationDocument document)
     {
-        RoomPaletteFxPresentationDocument document = JsonAssetDocument.Read<RoomPaletteFxPresentationDocument>(
-            json, ArtworkJson.Options, "room palette-FX presentation");
-
+        Ensure.NotNull(document);
         if (document.Version != RoomPaletteFxPresentationFormat.Version)
         {
             throw new InvalidDataException(
@@ -35,15 +34,6 @@ public static partial class RoomPaletteFxPresentationFile
                 ValidateAndCompile(run.Owner, frames, run.Frames, colors);
         }
         return new RoomPaletteFxPresentation(colors);
-    }
-
-    /// <summary>Serializes a current-version presentation document to the destination.</summary>
-    /// <param name="json">The stream that receives the UTF-8 JSON document.</param>
-    /// <param name="document">The complete editable color document; animation timing and destinations remain defined by engine mechanics.</param>
-    public static void Write(Stream json, RoomPaletteFxPresentationDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomPaletteFxPresentationDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 
     /// <summary>Validates one color family's frame geometry and stores each RGB5 sample by its record color.</summary>

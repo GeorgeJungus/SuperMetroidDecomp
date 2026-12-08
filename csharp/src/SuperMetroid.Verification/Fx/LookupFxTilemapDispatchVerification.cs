@@ -26,8 +26,7 @@ internal static class LookupFxTilemapDispatchVerification
             native.Add(type, bytes);
             document.Pages.Add(type.ToString(), Enumerable.Repeat(TilemapContractCell((ushort)(index + 1)), 32 * 33).ToArray());
         }
-        RoomFxLayer3Pages Load() => RoomFxLayer3Pages.Load(
-            new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomFxLayer3TilemapDocument>())));
+        RoomFxLayer3Pages Load() => RoomFxLayer3Pages.Compile(document);
         native.Add(RoomFxType.TourianEntranceStatue, native[RoomFxType.Water]);
         foreach (RoomFxType type in Enum.GetValues<RoomFxType>())
         {

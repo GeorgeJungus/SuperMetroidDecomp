@@ -17,22 +17,19 @@ internal static class MapArrowCasesVerification
     /// <summary>Checks extracted directions, direction bounds and required named directions.</summary>
     internal static void VerifyMapArrowCases(ISnesAddressSpace rom)
     {
-        byte[] bytes = MapArrowExtractor.Extract(rom);
-        var original = MapArrowFile.Read(new MemoryStream(bytes));
+        var bytes = MapArrowExtractor.Document(rom);
+        var original = MapArrowFile.Compile(bytes);
         Suite(nameof(VerifyMapArrowXSelection), () => VerifyMapArrowXSelection(rom, original));
         Suite(nameof(VerifyMapArrowYSelection), () => VerifyMapArrowYSelection(rom, original));
         Suite(nameof(VerifyMapArrowShapeCases), () => VerifyMapArrowShapeCases(rom));
-        var document = RequiredJson.Deserialize<MapArrowDocument>(bytes,
-            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        var document = bytes;
         foreach (string name in document.Arrows.Keys)
         {
             var missing = new Dictionary<string, MapArrowEntry>(document.Arrows);
             missing.Remove(name);
             AssertThrows<InvalidDataException>(() =>
             {
-                using var written = new MemoryStream();
-                MapArrowFile.Write(written, document with { Arrows = missing });
-                _ = MapArrowFile.Read(new MemoryStream(written.ToArray(), writable: false));
+                _ = MapArrowFile.Compile(document with { Arrows = missing });
             }, "all four named directions remain required on read");
         }
     }

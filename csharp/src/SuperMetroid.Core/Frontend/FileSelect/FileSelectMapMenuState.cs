@@ -74,7 +74,7 @@ public sealed partial class FileSelectMapMenuState : IMenuFrontendScreen, ICompo
     /// <param name="spriteSheets">The installed sprite sheets the map's sprites draw from, rebound with the other artwork.</param>
     /// <exception cref="ArgumentOutOfRangeException">The save area is outside Zebes; Ceres bypasses this menu.</exception>
     public FileSelectMapMenuState(AudioQueues audio, SharedRandom random,
-        SuperMetroidSaveSlot slot, ControllerButton initialHeldInput, InstalledScreenContent screenContent,
+        SuperMetroidSaveSlot slot, ControllerButton initialHeldInput, ScreenContent screenContent,
         InstalledSpriteSheets spriteSheets)
     {
         this.audio = Ensure.NotNull(audio);
@@ -90,7 +90,7 @@ public sealed partial class FileSelectMapMenuState : IMenuFrontendScreen, ICompo
         InstalledSpriteSheets sheets = Ensure.NotNull(spriteSheets);
         areaGraphics = new FileSelectAreaMapGraphics(area, screenContent, sheets);
         roomGraphics = new FileSelectRoomMapGraphics(system, zebesArea, screenContent, sheets);
-        InstalledScreenContent = screenContent;
+        ScreenContent = screenContent;
         Scroll = CreateScrollForCurrentContent();
         marker = new FileSelectStationMarker(station, screenContent.Maps.SaveMarkers);
         navigation = new FileSelectMapNavigation(zebesArea, screenContent.Maps.Labels, initialHeldInput);
@@ -113,9 +113,9 @@ public sealed partial class FileSelectMapMenuState : IMenuFrontendScreen, ICompo
     public FileSelectMapOutcome? Outcome { get; private set; }
 
     /// <summary>Binds the installed map artwork when the game is bound to its installed content, without restarting navigation.</summary>
-    public void BindScreenContent(InstalledScreenContent catalog)
+    public void BindScreenContent(ScreenContent catalog)
     {
-        InstalledScreenContent = Ensure.NotNull(catalog);
+        ScreenContent = Ensure.NotNull(catalog);
         navigation.BindLabels(catalog.Maps.Labels);
         areaGraphics.BindScreenContent(catalog);
         animations.BindHighlight(catalog.Maps.HighlightCycle);
@@ -125,12 +125,12 @@ public sealed partial class FileSelectMapMenuState : IMenuFrontendScreen, ICompo
     }
 
     /// <summary>The installed map artwork the map draws and moves over.</summary>
-    private InstalledScreenContent InstalledScreenContent { get; set; }
+    private ScreenContent ScreenContent { get; set; }
 
     /// <summary>Starts room-map scrolling at the anchor for the saved area and station.</summary>
     private MapScroll CreateScrollForCurrentContent()
     {
-        InstalledScreenContent catalog = InstalledScreenContent;
+        ScreenContent catalog = ScreenContent;
         var anchor = FileSelectMapLoadAnchors.Get(station);
         return MapScroll.Centred(MapFramingDefinitions.FileSelect,
             MapScrollLimits.OfRevealedPlane(catalog.Get(area), roomGraphics.MapSystem), anchor);
@@ -144,7 +144,7 @@ public sealed partial class FileSelectMapMenuState : IMenuFrontendScreen, ICompo
             if (!requestWait.Step()) return;
             if (returnWindow is null)
             {
-                returnWindow = FileSelectMapWindow.CreateReturn(zebesArea, InstalledScreenContent.Maps.Labels);
+                returnWindow = FileSelectMapWindow.CreateReturn(zebesArea, ScreenContent.Maps.Labels);
                 Queue(SamusSound.MapReturn);
             }
             else if (returnWindow.Step())
@@ -216,7 +216,7 @@ public sealed partial class FileSelectMapMenuState : IMenuFrontendScreen, ICompo
             if (FileSelectMapPhaseDefinitions.RoomMapPhases.Contains(Phase))
             {
                 Scroll = CreateScrollForCurrentContent();
-                marker = new FileSelectStationMarker(station, InstalledScreenContent.Maps.SaveMarkers);
+                marker = new FileSelectStationMarker(station, ScreenContent.Maps.SaveMarkers);
                 animations.ResetHighlight();
             }
             return;

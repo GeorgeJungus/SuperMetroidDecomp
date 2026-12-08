@@ -192,12 +192,13 @@ internal static class LookupStream3Verification
         }
     }
     /// <summary>Compares options heading borders with ROM and OAM.</summary>
-    internal static void VerifyStream3OptionsBorders(ISnesAddressSpace rom, byte[] imported)
+    internal static void VerifyStream3OptionsBorders(ISnesAddressSpace rom)
     {
-        GameOptionsPresentationDocument Read() => RequiredJson.Deserialize<GameOptionsPresentationDocument>(imported, ArtworkJson.Options);
+        // Each read is a fresh decoding, so a check's edits never reach another's.
+        GameOptionsPresentationDocument Read() => SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Document(rom);
         Dictionary<GameOptionsPage, SpriteComposition> Load(GameOptionsPresentationDocument document)
         {
-            var value = GameOptionsSourcePresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPresentationDocument>(ArtworkJson.Options))));
+            var value = GameOptionsSourcePresentation.Compile(document);
             return value.headingSprites;
         }
         void Confirm(SpriteComposition actual, SpriteVisualPart[] parts)
@@ -217,7 +218,7 @@ internal static class LookupStream3Verification
             var stock = Load(original)[page];
             AssertEqual(count, stock.PartCount, "native perimeter count");
             Confirm(stock, original.Sprites[name]);
-            var presentation = GameOptionsSourcePresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPresentationDocument>(ArtworkJson.Options))));
+            var presentation = GameOptionsSourcePresentation.Compile(original);
             string anchorKey = GameOptionsPresentationFormat.MenuName(page);
             var actualOam = ScreenSpritesFixtures.Blank();
             var expectedOam = new OamBuffer();
@@ -242,10 +243,10 @@ internal static class LookupStream3Verification
     /// <summary>Checks file-select border geometry and ordered sprite parts against ROM.</summary>
     internal static void VerifyStream3FileSelectBorders(ISnesAddressSpace rom, FileSelectExtraction imported)
     {
-        FileSelectArtworkDocument Read() => RequiredJson.Deserialize<FileSelectArtworkDocument>(imported.Artwork, ArtworkJson.Options);
-        FileSelectLayoutDocument layout = RequiredJson.Deserialize<FileSelectLayoutDocument>(imported.Layout, ArtworkJson.Options);
-        FileSelectSourcePresentation LoadPresentation(FileSelectArtworkDocument document) => FileSelectSourcePresentation.Load(
-            new MemoryStream(imported.Layout), new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectArtworkDocument>(ArtworkJson.Options))));
+        // Each read is a fresh decoding, so a check's edits never reach another's.
+        FileSelectArtworkDocument Read() => SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(rom).Artwork;
+        FileSelectLayoutDocument layout = imported.Layout;
+        FileSelectSourcePresentation LoadPresentation(FileSelectArtworkDocument document) => FileSelectSourcePresentation.Compile(layout, document);
         Dictionary<FileSelectBorder, SpriteComposition> Load(FileSelectArtworkDocument document) => LoadPresentation(document).borderSprites;
         void Confirm(SpriteComposition actual, SpriteVisualPart[] parts)
         {
@@ -383,10 +384,9 @@ internal static class LookupStream3Verification
             for (int part = 0; part < expected.PartCount; part++)
                 AssertEqual(expected.Part(part), actual.Part(part), "menu composition exact ordered geometry, tiles, attributes and palette inheritance");
         }
-        byte[] imported = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Extract(rom);
-        GameOverPresentationDocument Read() => RequiredJson.Deserialize<GameOverPresentationDocument>(imported, ArtworkJson.Options);
-        GameOverSourcePresentation Load(GameOverPresentationDocument document) => GameOverSourcePresentation.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork.GameOverPresentationDocument>(ArtworkJson.Options))));
+        var imported = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Document(rom);
+        GameOverPresentationDocument Read() => imported;
+        GameOverSourcePresentation Load(GameOverPresentationDocument document) => GameOverSourcePresentation.Compile(document);
         var original = Read();
         var stock = Sprites(Load(original));
         // The stock presentation draws the installation's sheet, composed from it.
@@ -422,19 +422,14 @@ internal static class LookupStream3Verification
             AssertThrows<InvalidDataException>(() => Load(malformed), "menu part footprint outside the sheet is rejected");
         }
         FileSelectExtraction fileSelect = SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(rom);
-        ConfirmCursorCaller(fileSelect.Artwork, source => FileSelectSourcePresentation.Load(new MemoryStream(fileSelect.Layout), source).cursorSprites);
-        ConfirmCursorCaller(SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Extract(rom), source => GameOptionsSourcePresentation.Load(source).cursorSprites);
+        ConfirmCursorCaller(fileSelect.Artwork.Sprites, FileSelectSourcePresentation.Compile(fileSelect.Layout, fileSelect.Artwork).cursorSprites);
+        var options = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Document(rom);
+        ConfirmCursorCaller(options.Sprites, GameOptionsSourcePresentation.Compile(options).cursorSprites);
 
-        void ConfirmCursorCaller(byte[] json, Func<Stream, Dictionary<MenuMissileFrame, SpriteComposition>> load)
+        void ConfirmCursorCaller(Dictionary<string, SpriteVisualPart[]> sprites, Dictionary<MenuMissileFrame, SpriteComposition> presentation)
         {
-            var presentation = load(new MemoryStream(json));
             foreach (MenuMissileFrame frame in MenuMissileAnimationDefinitions.Roll)
-            {
-                string name = MenuMissileFrames.Name(frame);
-                var node = RequiredJson.Parse(json);
-                var parts = RequiredJson.Deserialize<SpriteVisualPart[]>(node.Required("sprites").Required(name).ToJsonString(), ArtworkJson.Options);
-                Confirm(presentation[frame], parts);
-            }
+                Confirm(presentation[frame], sprites[MenuMissileFrames.Name(frame)]);
         }
     }
 
@@ -455,7 +450,8 @@ internal static class LookupStream3Verification
     /// <summary>Checks file-select patch cells, terminators and stock placement against ROM.</summary>
     internal static void VerifyStream3FileSelectPatches(ISnesAddressSpace rom, FileSelectExtraction imported, FileSelectSourcePresentation stock)
     {
-        FileSelectArtworkDocument Read() => RequiredJson.Deserialize<FileSelectArtworkDocument>(imported.Artwork, ArtworkJson.Options);
+        // Each read is a fresh decoding, so a check's edits never reach another's.
+        FileSelectArtworkDocument Read() => SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(rom).Artwork;
         foreach ((FileSelectPatch patch, int address, int count) in new[]
         {
             new VerifyStream3FileSelectPatchesCase(FileSelectPatch.Energy, 0x81b496, 4),
@@ -502,10 +498,9 @@ internal static class LookupStream3Verification
     /// <summary>Checks game-over text words in VRAM for the native tilemap cells, including index bounds.</summary>
     private static void VerifyStream3GameOverText(ISnesAddressSpace rom)
     {
-        byte[] imported = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<GameOverPresentationDocument>(imported, ArtworkJson.Options);
-        GameOverSourcePresentation Load() => GameOverSourcePresentation.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork.GameOverPresentationDocument>(ArtworkJson.Options))));
+        var imported = SuperMetroid.AssetExtraction.Frontend.GameOverPresentationExtractor.Document(rom);
+        var document = imported;
+        GameOverSourcePresentation Load() => GameOverSourcePresentation.Compile(document);
         var stock = Load();
         AssertTrue(stock.page.SequenceEqual(Enumerable.Range(0, GameOverPageDefinitions.TilemapCellCount).Select(GameOverText.TilemapTile)),
             "the stock game-over page is the spelled game-over text");
@@ -530,11 +525,9 @@ internal static class LookupStream3Verification
     /// <summary>Checks options anchors, labels, language regions, toggles, and heading draw placement against ROM.</summary>
     private static void VerifyStream3OptionsGeometry(ISnesAddressSpace rom)
     {
-        byte[] imported = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Extract(rom);
-        GameOptionsPresentationDocument ReadDocument() => RequiredJson.Deserialize<GameOptionsPresentationDocument>(
-            imported, ArtworkJson.Options);
-        GameOptionsSourcePresentation Load(GameOptionsPresentationDocument document) => GameOptionsSourcePresentation.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Options.Artwork.GameOptionsPresentationDocument>(ArtworkJson.Options))));
+        var imported = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Document(rom);
+        GameOptionsPresentationDocument ReadDocument() => imported;
+        GameOptionsSourcePresentation Load(GameOptionsPresentationDocument document) => GameOptionsSourcePresentation.Compile(document);
         var stock = ReadDocument();
         var loaded = Load(stock);
         for (int action = 0; action < 7; action++)
@@ -893,9 +886,8 @@ internal static class LookupStream3Verification
         string[] expectedCreditRoles = ["staff-heading", "producer-heading", "producer-name", "director-heading", "director-name", "background-designers-heading", "background-designer-1", "background-designer-2", "background-designer-3", "object-designers-heading", "object-designer-1", "object-designer-2", "samus-original-designer-heading", "samus-original-designer-name", "samus-designer-heading", "samus-designer-name", "sound-program-heading", "sound-effects-heading", "sound-programmer-name", "music-composers-heading", "music-composer-1", "music-composer-2", "program-director-heading", "program-director-name", "system-coordinator-heading", "system-coordinator-name", "system-programmer-heading", "system-programmer-name", "samus-programmer-heading", "samus-programmer-name", "event-programmer-heading", "event-programmer-name", "enemy-programmer-heading", "enemy-programmer-name", "map-programmer-heading", "map-programmer-name", "assistant-programmer-heading", "assistant-programmer-name", "coordinators-heading", "coordinator-1", "coordinator-2", "printed-art-work-heading", "printed-art-work-1", "printed-art-work-2", "printed-art-work-3", "printed-art-work-4", "printed-art-work-5", "printed-art-work-6", "special-thanks-heading", "special-thanks-01", "special-thanks-02", "special-thanks-03", "special-thanks-04", "special-thanks-05", "special-thanks-06", "special-thanks-07", "special-thanks-08", "special-thanks-09", "special-thanks-10", "special-thanks-11", "special-thanks-12", "special-thanks-13", "special-thanks-14", "special-thanks-15", "special-thanks-r-and-d", "general-manager-heading", "general-manager-name"];
         AssertTrue(CreditsRoles.Lines.Select(line => line.Role).SequenceEqual(expectedCreditRoles), "stream 3 all credit role identities and order");
         Suite(nameof(VerifyCreditsPresentation), () => VerifyCreditsPresentation(Path.GetFullPath("Super Metroid.smc")));
-        byte[] creditsJson = SuperMetroid.AssetExtraction.Frontend.Ending.CreditsPresentationExtractor.Extract(rom);
-        var credits = CreditsPresentation.Load(new MemoryStream(creditsJson));
-        AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(creditsJson)), credits.ContentIdentity, "stream 3 credits source identity preserved");
+        var creditsJson = SuperMetroid.AssetExtraction.Frontend.Ending.CreditsPresentationExtractor.Document(rom);
+        var credits = CreditsPresentation.Compile(creditsJson);
         foreach (int invalid in new[] { -1, CreditsPresentationDefinitions.RowCount, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => _ = credits.GetRow(invalid).Length, "stream 3 calculated credits row bounds");
         var escapePrograms = CrateriaEscapeLightningPaletteFxColorDefinitions.All;
@@ -1148,7 +1140,7 @@ internal static class LookupStream3Verification
             Version = 1, Normal = rows, Sidehopper = sidehopper.Select(Rgb).ToArray(),
             BabyMetroid = babyMetroid.Select(Rgb).ToArray(), DeadSidehopper = dead.Select(Rgb).ToArray(),
         };
-        BabyMetroidColorCatalog Load() => BabyMetroidColorFile.Read(new MemoryStream(BabyMetroidColorFile.Write(document)));
+        BabyMetroidColorCatalog Load() => BabyMetroidColorFile.Compile(document);
         void Check(BabyMetroidColorCatalog colors)
         {
             for (int frame = 0; frame < 8; frame++)
@@ -1230,8 +1222,7 @@ internal static class LookupStream3Verification
             Version = MotherBrainBeamColourFile.Version, First = InstalledColourText.Format(RgbColor.FromWord(0x3ce0)),
             Cycle = [.. beamWords.Select(word => InstalledColourText.Format(RgbColor.FromWord(word)))],
         };
-        InstalledMotherBrainRainbowPalette Load(MotherBrainRainbowPaletteDocument value) => MotherBrainRainbowPaletteFile.Read(
-            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRainbowPaletteDocument>(ArtworkJson.Options))));
+        InstalledMotherBrainRainbowPalette Load(MotherBrainRainbowPaletteDocument value) => MotherBrainRainbowPaletteFile.Compile(value);
         void Check(InstalledMotherBrainRainbowPalette palette)
         {
             var cgram = new SnesCgram();
@@ -1260,8 +1251,7 @@ internal static class LookupStream3Verification
             AssertEqual(38, palette.BeamCycle.Count, "stream 3 beam cycle ends after its last colour");
             AssertEqual(0x3ce0, palette.BeamInitialColor, "stream 3 beam initial fixed color unchanged");
         }
-        MotherBrainRainbowBeamColours beam = MotherBrainBeamColourFile.Read(
-            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(beamDocument, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainBeamColourDocument>(ArtworkJson.Options))));
+        MotherBrainRainbowBeamColours beam = MotherBrainBeamColourFile.Compile(beamDocument);
         CheckBeam(beam);
         Check(stock);
         void CheckRainbow(InstalledMotherBrainRainbowPalette palette)
@@ -1329,13 +1319,12 @@ internal static class LookupStream3Verification
         {
             Red = value & 31, Green = (value >> 5) & 31, Blue = (value >> 10) & 31,
         };
-        BabyMetroidCutsceneColorCatalog Load() => BabyMetroidCutsceneColorFile.Read(new MemoryStream(
-            BabyMetroidCutsceneColorFile.Write(new BabyMetroidCutsceneColorDocument
+        BabyMetroidCutsceneColorCatalog Load() => BabyMetroidCutsceneColorFile.Compile(new BabyMetroidCutsceneColorDocument
             {
                 Version = 1,
                 Initial = initial.Select(Rgb).ToArray(),
                 Fade = fade.Select(row => row.Select(Rgb).ToArray()).ToArray(),
-            }), writable: false));
+            });
         void Check(BabyMetroidCutsceneColorCatalog catalog)
         {
             for (int color = 0; color < initial.Length; color++)
@@ -1385,8 +1374,7 @@ internal static class LookupStream3Verification
         {
             Red = value & 31, Green = (value >> 5) & 31, Blue = (value >> 10) & 31,
         };
-        MotherBrainDeathColorCatalog Load() => MotherBrainDeathColorFile.Read(new MemoryStream(
-            MotherBrainDeathColorFile.Write(new MotherBrainDeathColorDocument
+        MotherBrainDeathColorCatalog Load() => MotherBrainDeathColorFile.Compile(new MotherBrainDeathColorDocument
             {
                 Version = MotherBrainDeathColorFormat.Version,
                 BodyFade = [.. Enumerable.Range(0, body.Length).Select(stage => new MotherBrainBodyColoursDocument
@@ -1395,7 +1383,7 @@ internal static class LookupStream3Verification
                     BackLegs = [.. leg[stage].Select(Rgb)],
                 })],
                 CorpseFade = corpse.Select(row => row.Select(Rgb).ToArray()).ToArray(),
-            }), writable: false));
+            });
         void Check(MotherBrainDeathColorCatalog catalog)
         {
             for (int frame = 0; frame < 16; frame++)
@@ -1503,8 +1491,7 @@ internal static class LookupStream3Verification
             }
         }
         var document = new WorkRobotPaletteCycleDocument { Version = 1, Frames = colors };
-        WorkRobotPaletteCycle Load() => WorkRobotPaletteCycleFile.Read(
-            new MemoryStream(WorkRobotPaletteCycleFile.Write(document), writable: false));
+        WorkRobotPaletteCycle Load() => WorkRobotPaletteCycleFile.Compile(document);
         void Check(WorkRobotPaletteCycle cycle)
         {
             for (int frame = 0; frame < 6; frame++)
@@ -1525,8 +1512,8 @@ internal static class LookupStream3Verification
     /// <summary>Checks Mother Brain's health tint from paint anchors without retaining native intermediate rows.</summary>
     private static void VerifyStream3HealthTint(ISnesAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteExtractor.Extract(rom);
-        var stock = MotherBrainHealthPaletteFile.Read(new MemoryStream(json));
+        var json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteExtractor.Document(rom);
+        var stock = MotherBrainHealthPaletteFile.Compile(json);
         // Mother Brain shows her health band as a shade (#1512); the import pre-colours each band's shade of her brain and
         // rear legs on her sprite sheets, and of her body on the room's background, from the installed health palette.
         static (RgbColor[] Brain, RgbColor[] RearLegs, RgbColor[] Body) Shown(MotherBrainHealthPalettePresentation health, int band)
@@ -1564,8 +1551,8 @@ internal static class LookupStream3Verification
     /// <summary>Checks recovery-light colors and room-palette routing against ROM.</summary>
     internal static void VerifyStream3RecoveryLights(ISnesAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom);
-        var stock = MotherBrainRoomColorFile.Read(new MemoryStream(json));
+        var json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom);
+        var stock = MotherBrainRoomColorFile.Compile(json);
         for (int frame = 0; frame < 7; frame++)
         {
             var actual = new SnesCgram();
@@ -1584,8 +1571,8 @@ internal static class LookupStream3Verification
     /// <summary>Checks timed room-flash colors and mirrors without storing native output rows.</summary>
     internal static void VerifyStream3RoomFlash(ISnesAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom);
-        var stock = MotherBrainRoomColorFile.Read(new MemoryStream(json));
+        var json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom);
+        var stock = MotherBrainRoomColorFile.Compile(json);
         for (int frame = 0; frame < MotherBrainRoomFlashDefinitions.FlashFrameCount; frame++)
         {
             ushort entry = checked((ushort)(SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomFlashSourceDefinitions.FlashList + frame * SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomFlashSourceDefinitions.FlashEntryBytes));
@@ -1680,8 +1667,8 @@ internal static class LookupStream3Verification
     /// <summary>Checks the phase-two rear-leg palette's CGRAM output against ROM and its calculated health basis.</summary>
     internal static void VerifyStream3PhaseTwoRearLeg(ISnesAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom);
-        var stock = MotherBrainRoomColorFile.Read(new MemoryStream(json));
+        var json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom);
+        var stock = MotherBrainRoomColorFile.Compile(json);
         var phaseTwo = new SnesCgram();
         stock.ApplyPhaseTwoInitial(phaseTwo);
         for (int color = 0; color < 15; color++)
@@ -1728,7 +1715,7 @@ internal static class LookupStream3Verification
                 Palettes = words.ToDictionary(pair => pair.Key, pair => pair.Value.Select(row => row.Select(word =>
                     new PaletteRgb5 { Red = word & 31, Green = word >> 5 & 31, Blue = word >> 10 & 31 }).ToArray()).ToArray()),
             };
-            return EnemyAuxiliaryColorFiles.Read(new MemoryStream(EnemyAuxiliaryColorFiles.Write(document), writable: false));
+            return EnemyAuxiliaryColorFiles.Compile(document);
         }
         void Check(EnemyAuxiliaryColorCatalog catalog)
         {
@@ -1784,8 +1771,7 @@ internal static class LookupStream3Verification
                 };
             }).ToArray();
         }
-        EnemySpritemapCatalog Load() => EnemySpritemapDocuments.Load(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument>(ArtworkJson.Options))));
+        EnemySpritemapCatalog Load() => EnemySpritemapDocuments.Compile(document);
         void Check(EnemySpritemapCatalog catalog)
         {
             foreach (var frame in selected)
@@ -1826,9 +1812,8 @@ internal static class LookupStream3Verification
     /// <summary>Checks the phase-two attack palette's live colors and rear-leg routing without stored stock rows.</summary>
     internal static void VerifyStream3MotherBrainAttackPalette(ISnesAddressSpace rom)
     {
-        byte[] json = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom);
-        var document = RequiredJson.Parse(json);
-        var stock = MotherBrainRoomColorFile.Read(new MemoryStream(json));
+        var document = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom);
+        var stock = MotherBrainRoomColorFile.Compile(document);
         var native = new SnesCgram();
         stock.ApplyPhaseTwoInitial(native);
         for (int color = 0; color < MotherBrainRoomColorGeometry.PhaseTwoColors; color++)
@@ -1840,17 +1825,16 @@ internal static class LookupStream3Verification
         }
         Confirm(stock, document);
 
-        static ushort Word(System.Text.Json.Nodes.JsonNode rgb) => (ushort)(rgb.Required("red").GetValue<int>()
-            | rgb.Required("green").GetValue<int>() << 5 | rgb.Required("blue").GetValue<int>() << 10);
-        static void Confirm(MotherBrainRoomColorPresentation palette, System.Text.Json.Nodes.JsonNode expected)
+        static ushort Word(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        static void Confirm(MotherBrainRoomColorPresentation palette, MotherBrainRoomColorDocument expected)
         {
             var cgram = new SnesCgram();
             palette.ApplyPhaseTwoInitial(cgram);
             for (int color = 0; color < MotherBrainRoomColorGeometry.PhaseTwoColors; color++)
             {
-                AssertEqual(Word(expected.Required("phaseTwoAttack").Required(color)),
+                AssertEqual(Word(expected.PhaseTwoAttack[color]),
                     cgram.Colors[MotherBrainRoomColorDestinations.PhaseTwoAttackColor + color], "attack color preserved");
-                AssertEqual(Word(expected.Required("phaseTwoRearLeg").Required(color)),
+                AssertEqual(Word(expected.PhaseTwoRearLeg[color]),
                     cgram.Colors[MotherBrainRoomColorDestinations.PhaseTwoRearLegColor + color], "paired rear palette preserved");
             }
         }
@@ -1859,10 +1843,9 @@ internal static class LookupStream3Verification
     /// <summary>Checks final-room paint colors and the dependent palettes against native inputs.</summary>
     internal static void VerifyStream3FinalRoomPaints(ISnesAddressSpace rom)
     {
-        byte[] imported = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<MotherBrainRoomColorDocument>(imported, ArtworkJson.Options);
-        MotherBrainRoomColorPresentation Load() => MotherBrainRoomColorFile.Read(new MemoryStream(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options))));
+        var imported = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom);
+        var document = imported;
+        MotherBrainRoomColorPresentation Load() => MotherBrainRoomColorFile.Compile(document);
         var stock = Load();
         for (int color = 0; color < document.FinalRoom.Length; color++)
         {
@@ -1906,11 +1889,10 @@ internal static class LookupStream3Verification
     /// <summary>Checks room-entry glass and tube colors.</summary>
     internal static void VerifyStream3RoomEntryPalettes(ISnesAddressSpace rom)
     {
-        byte[] imported = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom);
-        MotherBrainRoomColorDocument Read() => RequiredJson.Deserialize<MotherBrainRoomColorDocument>(
-            imported, ArtworkJson.Options);
+        var imported = SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Document(rom);
+        MotherBrainRoomColorDocument Read() => imported;
         MotherBrainRoomColorPresentation Load(MotherBrainRoomColorDocument document) =>
-            MotherBrainRoomColorFile.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options))));
+            MotherBrainRoomColorFile.Compile(document);
         var document = Read();
         var stock = Load(document);
         for (int color = 0; color < MotherBrainRoomColorGeometry.InitialColors; color++)
@@ -1950,10 +1932,9 @@ internal static class LookupStream3Verification
     /// <summary>Checks Baby Metroid's initial cutscene paints and their separation from live Baby Metroid colors.</summary>
     internal static void VerifyStream3BabyInitialPaints(ISnesAddressSpace rom)
     {
-        var babyDocument = RequiredJson.Parse(SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidCutsceneColorExtractor.Extract(rom));
-        var liveDocument = RequiredJson.Parse(SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidColorExtractor.Extract(rom));
-        var stock = LoadBaby(babyDocument);
-        var liveStock = LoadLive(liveDocument);
+        var babyDocument = SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidCutsceneColorExtractor.Document(rom);
+        var stock = BabyMetroidCutsceneColorFile.Compile(babyDocument);
+        var liveStock = SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidColorExtractor.Decode(rom);
         for (int color = 0; color < BabyMetroidCutsceneColorFormat.InitialColorCount; color++)
         {
             int address = MotherBrainSourceDefinitions.BabyMetroid.InitialColors + color * sizeof(ushort);
@@ -1964,16 +1945,11 @@ internal static class LookupStream3Verification
         Check(stock, babyDocument);
         foreach (int invalid in new[] { -1, BabyMetroidCutsceneColorFormat.InitialColorCount, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.InitialColor(invalid), "Baby initial index domain preserved");
-        static BabyMetroidCutsceneColorCatalog LoadBaby(System.Text.Json.Nodes.JsonNode document) =>
-            BabyMetroidCutsceneColorFile.Read(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
-        static BabyMetroidColorCatalog LoadLive(System.Text.Json.Nodes.JsonNode document) =>
-            BabyMetroidColorFile.Read(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
-        static ushort Word(System.Text.Json.Nodes.JsonNode rgb) => (ushort)(rgb.Required("red").GetValue<int>() |
-            rgb.Required("green").GetValue<int>() << 5 | rgb.Required("blue").GetValue<int>() << 10);
-        static void Check(BabyMetroidCutsceneColorCatalog catalog, System.Text.Json.Nodes.JsonNode document)
+        static ushort Word(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        static void Check(BabyMetroidCutsceneColorCatalog catalog, BabyMetroidCutsceneColorDocument document)
         {
-            ushort[] colors = document.Required("initial").AsArray().RequiredElements().Select(rgb => Word(rgb)).ToArray();
-            ushort[][] fade = document.Required("fade").AsArray().RequiredElements().Select(row => row.AsArray().RequiredElements().Select(rgb => Word(rgb)).ToArray()).ToArray();
+            ushort[] colors = document.Initial.Select(Word).ToArray();
+            ushort[][] fade = document.Fade.Select(row => row.Select(Word).ToArray()).ToArray();
             for (int color = 0; color < colors.Length; color++) AssertEqual(colors[color], catalog.InitialColor(color), "Baby initial colors");
             string identity = SelectedPresentationHash.Create("BabyMetroidCutsceneColorCatalog-v1", content =>
             {
@@ -2031,10 +2007,10 @@ internal static class LookupStream3Verification
     {
         FileSelectExtraction imported = SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(rom);
         Suite(nameof(VerifyStream3FileSelectBorders), () => VerifyStream3FileSelectBorders(rom, imported));
-        FileSelectArtworkDocument Read() => RequiredJson.Deserialize<FileSelectArtworkDocument>(imported.Artwork, ArtworkJson.Options);
-        FileSelectLayoutDocument layout = RequiredJson.Deserialize<FileSelectLayoutDocument>(imported.Layout, ArtworkJson.Options);
-        FileSelectSourcePresentation Load(FileSelectArtworkDocument document) => FileSelectSourcePresentation.Load(new MemoryStream(imported.Layout),
-            new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectArtworkDocument>(ArtworkJson.Options))));
+        // Each read is a fresh decoding, so a check's edits never reach another's.
+        FileSelectArtworkDocument Read() => SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(rom).Artwork;
+        FileSelectLayoutDocument layout = imported.Layout;
+        FileSelectSourcePresentation Load(FileSelectArtworkDocument document) => FileSelectSourcePresentation.Compile(layout, document);
         SpriteComposition Composition(FileSelectSourcePresentation owner, FileSelectHelmetFrame frame) => owner.helmetSprites[frame];
         var original = Read();
         var stock = Load(original);
@@ -2084,7 +2060,7 @@ internal static class LookupStream3Verification
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         byte[] native = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.Decompress(rom,
             IntroCinematicSourceDefinitions.FontOne, maximumOutputBytes: IntroFontAtlasFormat.ByteCount);
-        var stock = IntroFontCharacters.Read(new MemoryStream(SuperMetroid.AssetExtraction.Frontend.Intro.IntroFontAtlasExtractor.Extract(rom)));
+        var stock = SuperMetroid.AssetExtraction.Frontend.Intro.IntroFontAtlasExtractor.Characters(rom);
         AssertTrue(stock.Characters.Span.SequenceEqual(native), "144 installed font tiles match native 2304 bytes");
         byte[] output = stock.Characters.ToArray();
         output[0] ^= 1;
@@ -2376,7 +2352,7 @@ BranchesToSharedBody:true),
     internal static int LookupStream3OptionsSpritesCommand()
     {
         var oracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        Suite(nameof(VerifyStream3OptionsBorders), () => VerifyStream3OptionsBorders(oracle, SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Extract(oracle)));
+        Suite(nameof(VerifyStream3OptionsBorders), () => VerifyStream3OptionsBorders(oracle));
         Console.WriteLine("Options headings: 144 native parts and actual OAM draw pass.");
         return 0;
     }
@@ -2416,8 +2392,7 @@ BranchesToSharedBody:true),
     internal static int LookupNarrationLayoutCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var json = IntroNarrationExtractor.Extract(rom);
-        Suite(nameof(VerifyStream3NarrationLayout), () => VerifyStream3NarrationLayout(rom, IntroNarrationFile.Read(new MemoryStream(json))));
+        Suite(nameof(VerifyStream3NarrationLayout), () => VerifyStream3NarrationLayout(rom, IntroNarrationFile.Compile(IntroNarrationExtractor.Document(rom))));
         Console.WriteLine("Narration layout: 770 native glyph/coordinate records, six calculated pages and one retained hard break pass.");
         return 0;
     }

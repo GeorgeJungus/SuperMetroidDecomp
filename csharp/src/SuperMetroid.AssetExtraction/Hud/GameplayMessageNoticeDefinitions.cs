@@ -7,8 +7,6 @@ public static partial class GameplayMessageNoticeDefinitions
 {
     /// <summary>Supported revision of the editable station-completion and save-confirmation notice JSON schema.</summary>
     public const int Version = 2;
-    /// <summary>Asset filename for the five editable gameplay notice templates and bounded text regions.</summary>
-    public const string FileName = "gameplay-message-notices.json";
 
     /// <summary>The five notices whose text regions may be edited in the asset schema.</summary>
     internal static readonly GameplayMessageId[] SupportedMessageIds =

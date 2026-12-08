@@ -384,7 +384,6 @@ internal static class VerificationAssert
         return 0;
     }
 
-
     /// <summary>Checks auxiliary Mother Brain colors and Baby Metroid pulse output.</summary>
     [VerificationCommand("--lookup-stream3-auxiliary-complete")]
     internal static int LookupStream3AuxiliaryCompleteCommand()
@@ -856,7 +855,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Menu borders oracle revision");
         Suite(nameof(VerifyStream3FileSelectBorders), () => VerifyStream3FileSelectBorders(rom, FileSelectPresentationExtractor.Extract(rom)));
-        Suite(nameof(VerifyStream3OptionsBorders), () => VerifyStream3OptionsBorders(rom, GameOptionsPresentationExtractor.Extract(rom)));
+        Suite(nameof(VerifyStream3OptionsBorders), () => VerifyStream3OptionsBorders(rom));
         Console.WriteLine("Menu borders:258native parts and actual OAM draws pass.");
         return 0;
     }
@@ -1518,8 +1517,8 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Ending gunship color oracle revision");
-        byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        Suite(nameof(VerifyExtractedEndingGunshipPaletteFxPresentation), () => VerifyExtractedEndingGunshipPaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Read(new MemoryStream(json))));
+        var json = RoomPaletteFxPresentationExtractor.Document(rom);
+        Suite(nameof(VerifyExtractedEndingGunshipPaletteFxPresentation), () => VerifyExtractedEndingGunshipPaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Compile(json)));
         Console.WriteLine("Ending gunship colors: all256 original words,239 calculated colors, complete pointer domain, guarded effect and independent edits pass.");
         return 0;
     }
@@ -1543,8 +1542,8 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Logo glare oracle revision");
-        byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        Suite(nameof(VerifyExtractedLogoGlarePaletteFxPresentation), () => VerifyExtractedLogoGlarePaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Read(new MemoryStream(json))));
+        var json = RoomPaletteFxPresentationExtractor.Document(rom);
+        Suite(nameof(VerifyExtractedLogoGlarePaletteFxPresentation), () => VerifyExtractedLogoGlarePaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Compile(json)));
         Console.WriteLine("Logo glare: all224 native colors, full pointer domain, guarded program and independent edits pass.");
         return 0;
     }
@@ -2399,7 +2398,7 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Full-body color oracle revision");
-        Suite(nameof(VerifyFullBodyPaletteColorData), () => VerifyFullBodyPaletteColorData(rom, SamusFullBodyCycleColorExtractor.Extract(rom)));
+        Suite(nameof(VerifyFullBodyPaletteColorData), () => VerifyFullBodyPaletteColorData(rom, SamusFullBodyCycleColorExtractor.Document(rom)));
         Console.WriteLine("Full-body palettes:48 native identities, all768 colors, complete pointer domain, edits and CGRAM copies pass.");
         return 0;
     }
@@ -2423,8 +2422,8 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Loading colors oracle revision");
-        byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        Suite(nameof(VerifyExtractedSamusLoadingPaletteFxPresentation), () => VerifyExtractedSamusLoadingPaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Read(new MemoryStream(json))));
+        var json = RoomPaletteFxPresentationExtractor.Document(rom);
+        Suite(nameof(VerifyExtractedSamusLoadingPaletteFxPresentation), () => VerifyExtractedSamusLoadingPaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Compile(json)));
         Console.WriteLine("Loading colors: all432 native colors, full pointer domain,25 stored words plus9 endpoint components and guarded consumers pass.");
         return 0;
     }
@@ -2436,8 +2435,8 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Heat color oracle revision");
-        byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        var presentation = RoomPaletteFxPresentationFile.Read(new MemoryStream(json));
+        var json = RoomPaletteFxPresentationExtractor.Document(rom);
+        var presentation = RoomPaletteFxPresentationFile.Compile(json);
         Suite(nameof(VerifyExtractedSamusHeatPaletteFxPresentation), () => VerifyExtractedSamusHeatPaletteFxPresentation(rom, presentation));
         Console.WriteLine("Heat color aliases: original repeated rows, all pointer boundaries, stock storage and guarded consumers pass.");
         return 0;

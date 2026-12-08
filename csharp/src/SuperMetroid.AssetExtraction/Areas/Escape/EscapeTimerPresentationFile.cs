@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.Core.Escape.Artwork;
 using SuperMetroid.Core.Spatial;
@@ -24,7 +25,13 @@ public static partial class EscapeTimerPresentationFile
         {
             throw new InvalidDataException("Invalid escape timer presentation JSON.", error);
         }
+        return Compile(document);
+    }
 
+    /// <summary>Compiles a parsed document, as <see cref="Load"/> does after parsing.</summary>
+    internal static EscapeTimerPresentation Compile(EscapeTimerPresentationDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != EscapeTimerLayoutDefinitions.Version || document.Anchors is null ||
             document.DigitSpacing is < -256 or > 255)
             throw new InvalidDataException($"Escape timer presentation requires version {EscapeTimerLayoutDefinitions.Version}, valid anchors and spacing.");

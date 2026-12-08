@@ -27,8 +27,7 @@ internal static class PowerBombGlowColorsVerification
         }
 
         CartridgeImportAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        InstalledPowerBombGlowColors catalog = PowerBombGlowColorFile.Read(
-            new MemoryStream(PowerBombGlowColorExtractor.Extract(rom)));
+        InstalledPowerBombGlowColors catalog = PowerBombGlowColorFile.Compile(PowerBombGlowColorExtractor.Document(rom));
         int compared = 0;
         foreach (PowerBombGlowSequence sequence in Enum.GetValues<PowerBombGlowSequence>())
         {
@@ -113,14 +112,14 @@ internal static class PowerBombGlowColorsVerification
     {
         PowerBombGlowColorDocument document = JsonSerializer.Deserialize<PowerBombGlowColorDocument>(File.ReadAllBytes(Path.Combine(stock, PowerBombGlowColorFile.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.PowerBombGlowColorDocument>(ArtworkJson.Options))
             ?? throw new InvalidDataException("Stock Power Bomb color document is null.");
-        AssertThrows<InvalidDataException>(() => PowerBombGlowColorFile.Read(new MemoryStream(PowerBombGlowColorFile.Write(document with
+        AssertThrows<InvalidDataException>(() => PowerBombGlowColorFile.Compile(document with
         {
             PreExplosion = ["#fffffff", .. document.PreExplosion.Skip(1)],
-        }))), "a Power Bomb colour not written as #rrggbb fails loudly");
-        AssertThrows<InvalidDataException>(() => PowerBombGlowColorFile.Read(new MemoryStream(PowerBombGlowColorFile.Write(document with
+        }), "a Power Bomb colour not written as #rrggbb fails loudly");
+        AssertThrows<InvalidDataException>(() => PowerBombGlowColorFile.Compile(document with
         {
             PreExplosion = ["#fefefe", .. document.PreExplosion.Skip(1)],
-        }))), "a Power Bomb colour off the game's fade scale fails loudly");
+        }), "a Power Bomb colour off the game's fade scale fails loudly");
     }
 
     /// <summary>Forbids all authored fixed-color source ranges during installed explosion updates.</summary>

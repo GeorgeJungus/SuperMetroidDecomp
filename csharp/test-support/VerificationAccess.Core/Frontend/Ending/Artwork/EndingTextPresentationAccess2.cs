@@ -13,7 +13,7 @@ internal static class EndingTextPresentationAccess2
         /// the typewriter text the extraction installs from it, read as the game reads it (#1467, #1638).
         /// </summary>
         /// <exception cref="InvalidDataException">The document, or the typewriter text it installs, does not decode.</exception>
-        public static EndingTypewriterText TypewriterOf(byte[] artwork) =>
-            EndingTextPresentation.ReadTypewriter(new MemoryStream(EndingTextPresentation.ExtractTypewriter(artwork), writable: false));
+        public static EndingTypewriterText TypewriterOf(EndingTextDocument artwork) =>
+            EndingTextPresentation.CompileTypewriter(EndingTextPresentation.TypewriterDocument(artwork));
     }
 }

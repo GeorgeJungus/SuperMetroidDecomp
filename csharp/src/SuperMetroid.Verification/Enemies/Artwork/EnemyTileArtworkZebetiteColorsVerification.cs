@@ -63,7 +63,6 @@ internal static class EnemyTileArtworkZebetiteColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Installed Zebetite pulse never reads migrated ROM colors");
 
-        byte[] stockBytes = global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorFile.Write(global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorExtractor.Document(bus));
         // A door's fade into the room runs the room's enemies before each of its steps on the shared fade count (#1724):
         // the pulse steps on the fade's first update, holds while the fade is under way and steps again once it completes.
         var fadeStepCount = new SharedFadeStepCount();
@@ -88,10 +87,9 @@ internal static class EnemyTileArtworkZebetiteColorsVerification
         AssertEqual(counterBeforeGate, Counter(selected),
             "Zebetite secondary-half gate remains an engine-owned condition");
 
-        var invalid = RequiredJson.Parse(stockBytes);
-        invalid.Required("frames").Required(0).Required(0)["green"] = 32;
-        AssertThrows<InvalidDataException>(() => ZebetiteColorFile.Read(
-            new MemoryStream(System.Text.Encoding.UTF8.GetBytes(invalid.ToJsonString()))),
+        var invalid = global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorExtractor.Document(bus);
+        invalid.Frames[0][0] = invalid.Frames[0][0] with { Green = 32 };
+        AssertThrows<InvalidDataException>(() => ZebetiteColorFile.Compile(invalid),
             "Out-of-range Zebetite RGB5 component rejected");
         Console.WriteLine("  Zebetite colors: 16 native RGB5 words, sixteen live pulse calls, full CGRAM, ROM guard, gates and channel rejection pass.");
 

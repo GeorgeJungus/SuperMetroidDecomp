@@ -8,6 +8,4 @@ public static partial class IntroEggEffectSpriteFormat
     /// starts on the shell (#1768); not a native animation or motion version.
     /// </summary>
     public const int Version = 2;
-    /// <summary>Installation-relative JSON filename selected by the opening cinematic artwork loader for shell-fragment and slime OAM definitions.</summary>
-    public const string FileName = "intro-egg-effect-sprites.json";
 }

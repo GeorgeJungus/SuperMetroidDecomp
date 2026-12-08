@@ -24,11 +24,10 @@ namespace SuperMetroid.Verification.Samus.Palettes;
 internal static class SamusChargeColorsVerification
 {
     /// <summary>Checks the installed charge and Hyper colors' CGRAM output without rereading native palette words.</summary>
-    internal static void VerifySamusChargeColors(string stockDirectory,
-        InstalledScreenContent original, ISnesAddressSpace rom)
+    internal static void VerifySamusChargeColors(InstalledScreenContent original, ISnesAddressSpace rom)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusChargeColorExtractor.Extract(rom);
-        var native = SamusChargeColorFile.Read(new MemoryStream(extracted, writable: false)).ToColours();
+        var extracted = SuperMetroid.AssetExtraction.Samus.SamusChargeColorExtractor.Document(rom);
+        var native = SamusChargeColorFile.Compile(extracted).ToColours();
         var forbidden = new HashSet<int>();
         forbidden.UnionWith(VerifySamusChargeColorPhases(rom));
         for (int frame = 0; frame < SamusChargeColorFormat.HyperFrameCount; frame++)
@@ -47,8 +46,7 @@ internal static class SamusChargeColorsVerification
             }
         }
 
-        SamusChargeColorDocument document = JsonSerializer.Deserialize<SamusChargeColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, SamusChargeColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusChargeColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock charge colors are null.");
+        SamusChargeColorDocument document = SuperMetroid.AssetExtraction.Samus.SamusChargeColorExtractor.Document(rom);
         var guarded = NewChargeColorReadGuard(rom, forbidden);
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
@@ -106,7 +104,7 @@ internal static class SamusChargeColorsVerification
             "installed charge and Hyper-shot avoid extracted source reads");
         PaletteRgb5 previous = document.HyperShot[0][1];
         document.HyperShot[0][1] = previous with { Blue = 32 };
-        AssertThrows<InvalidDataException>(() => SamusChargeColorFile.Read(new MemoryStream(SamusChargeColorFile.Write(document))),
+        AssertThrows<InvalidDataException>(() => SamusChargeColorFile.Compile(document),
             "charge colors reject invalid RGB5 channels");
 
         Console.WriteLine("Samus charge colors: 736 ROM words, 36 charge phases, 20 Hyper calls reach CGRAM and source-read guard pass.");
@@ -122,8 +120,8 @@ internal static class SamusChargeColorsVerification
     /// <summary>Checks all suit and charge phases against ROM, including canonical shared pointers and the runtime six-step palette cadence.</summary>
     internal static HashSet<int> VerifySamusChargeColorPhases(ISnesAddressSpace rom)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusChargeColorExtractor.Extract(rom);
-        var catalog = SamusChargeColorFile.Read(new MemoryStream(extracted));
+        var extracted = SuperMetroid.AssetExtraction.Samus.SamusChargeColorExtractor.Document(rom);
+        var catalog = SamusChargeColorFile.Compile(extracted);
         SamusChargeColours colours = catalog.ToColours();
         var catalogSources = InstalledFixtures.SamusShadeSources with { Charge = colours };
         var forbidden = new HashSet<int>();

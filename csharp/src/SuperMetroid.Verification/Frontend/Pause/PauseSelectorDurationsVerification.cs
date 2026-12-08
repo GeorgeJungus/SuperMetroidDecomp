@@ -16,9 +16,9 @@ internal static class PauseSelectorDurationsVerification
     /// <summary>Checks stock timing and invalid durations.</summary>
     internal static void VerifyPauseSelectorDurations(ISnesAddressSpace rom)
     {
-        byte[] bytes = PauseSelectorExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<PauseSelectorDocument>(bytes, ArtworkJson.Options);
-        PauseSelectorPresentation stock = PauseSelectorSourcePresentation.Load(new MemoryStream(bytes)).Presentation;
+        var bytes = PauseSelectorExtractor.Document(rom);
+        var document = bytes;
+        PauseSelectorPresentation stock = PauseSelectorSourcePresentation.Compile(bytes).Presentation;
         Suite(nameof(VerifyPauseSelectorNativeDurations), () => VerifyPauseSelectorNativeDurations(rom, stock));
         // A phase lasts at least one tick; the import leaves the cartridge's byte limit to its decoder (#2563).
         foreach (int invalid in new[] { 0, -1 })
@@ -26,11 +26,8 @@ internal static class PauseSelectorDurationsVerification
             var phases = (PauseSelectorPhase[])document.Animation.Clone(); phases[0] = phases[0] with { DurationTicks = invalid };
             AssertThrows<InvalidDataException>(() => Load(document with { Animation = phases }), "invalid duration rejected before capture");
         }
-        static PauseSelectorPresentation Load(PauseSelectorDocument document)
-        {
-            using var stream = new MemoryStream(); PauseSelectorSourcePresentation.Write(stream, document); stream.Position = 0;
-            return PauseSelectorSourcePresentation.Load(stream).Presentation;
-        }
+        static PauseSelectorPresentation Load(PauseSelectorDocument document) =>
+            PauseSelectorSourcePresentation.Compile(document).Presentation;
     }
 
     /// <summary>Compares each installed selector duration with the native timed instruction list.</summary>

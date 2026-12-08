@@ -345,7 +345,7 @@ public static partial class GameAssetInstaller
             Step("Rendering audio clips…", (_, d) => AudioClipExporter.Export(ImportDataDirectory.Of(d), d))),
         new(GameInstallationLayout.MapDirectoryName,
             new InstallerStep("Extracting map presentation...",
-                (cartridge, d, _, cancellation) => MapPresentationExtractor.Extract(cartridge.Cartridge, d, SupportedCartridge.Sha256, cancellation))),
+                (cartridge, d, _, _) => MapGameFiles.Encode(cartridge.MapDocuments).Write(d))),
         new(GameInstallationLayout.SamusOverreadDirectoryName,
             Step("Extracting Samus overread bytes...", (bus, d) => SamusOverreadFiles.Extract(bus, d))),
         new(GameInstallationLayout.EnemyOverreadDirectoryName,

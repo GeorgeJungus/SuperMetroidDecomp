@@ -105,9 +105,8 @@ internal static class EnemyTileArtworkDraygonBg2FramesVerification
                 DrawDraygonBg2(stock, firstIdentity.Pointer, false)),
             "Draygon's body shows his current frame on an update that selects no new frame");
         document.Frames[firstIdentity.Name][0] = first with { X = 32 };
-        using var invalid = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyBg2FrameDocument>(CamelCaseJson)));
         AssertThrows<InvalidDataException>(
-            () => DraygonBg2FrameCatalog.Load(invalid),
+            () => DraygonBg2FrameCatalog.Compile(document),
             "Draygon BG2 write outside its tilemap fails loudly");
         Console.WriteLine("  Draygon BG2 frames: 34 selected frames and 102 native writes match installed VRAM; the body's current frame on every update, ROM guard and strict validation pass.");
     }

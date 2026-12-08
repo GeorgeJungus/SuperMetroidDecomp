@@ -90,7 +90,7 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
             "installed skeleton-arm colors leave death-phase handoff unchanged");
 
         visual.FightBody[1] = visual.FightBody[1] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => CrocomireColorFile.Read(new MemoryStream(CrocomireColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => CrocomireColorFile.Compile(visual),
             "reading Crocomire colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Crocomire colors: five native RGB5 transfers, live boss CGRAM, white flash, and channel rejection pass.");
 

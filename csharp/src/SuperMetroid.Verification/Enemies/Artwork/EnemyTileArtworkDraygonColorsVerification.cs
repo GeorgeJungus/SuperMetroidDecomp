@@ -151,7 +151,7 @@ internal static class EnemyTileArtworkDraygonColorsVerification
             "visual health-band checks leave Draygon AI unchanged");
 
         visual.HealthBands.Values.ElementAt(1)[1] = visual.HealthBands.Values.ElementAt(1)[1] with { Blue = 32 };
-        AssertThrows<InvalidDataException>(() => DraygonColorFile.Read(new MemoryStream(DraygonColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => DraygonColorFile.Compile(visual),
             "reading Draygon colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Draygon colors: 105 native RGB5 words, live intro/hurt/flash/eight health bands, ROM guard, and strict failures pass.");
 

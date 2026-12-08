@@ -157,9 +157,8 @@ operand is an error, not an implicit zero. A supplied zero remains valid where
 the format permits it. Errors identify the installed file; an invalid edit is
 not replaced or erased.
 
-Metatile compositions, room-FX BG3 pages, intro eye rectangles, the intro divider
-and Ceres warning tilemaps also reject unknown and duplicate fields before
-compiling tile words. Existing field-name casing rules are unchanged: a format
+Metatile compositions, intro eye rectangles and the intro divider also reject
+unknown and duplicate fields before compiling tile words. Existing field-name casing rules are unchanged: a format
 that previously accepted unambiguous case differences still does, but two
 spellings of the same property in one object are rejected. These checks do not
 change valid stock files, format versions, drawing or gameplay behavior.
@@ -181,10 +180,6 @@ dotnet run --project csharp/src/SuperMetroid.IntegrationVerification -c Release 
 dotnet run --project csharp/src/SuperMetroid.Verification -c Release -- --room-artwork-installation "C:\ROMs\Super Metroid.smc"
 # Check the opening's, Ceres' and ending's extracted artwork against the cartridge.
 dotnet run --project csharp/src/SuperMetroid.Verification -c Release -- --intro-cinematic-artwork "C:\ROMs\Super Metroid.smc"
-# Constructed palette JSON contracts and exact BG/OBJ pixels; no retail ROM needed.
-dotnet run --project csharp/src/SuperMetroid.Verification -c Release -- --palette-json-contracts
-# Constructed room/environment/intro tile-word and malformed-document checks; no ROM needed.
-dotnet run --project csharp/src/SuperMetroid.Verification -c Release -- --tilemap-json-contracts
 # Manifest/layout/X-ray admission checks using only an already-extracted installation.
 dotnet run --project csharp/src/SuperMetroid.Verification -c Release -- --room-asset-json-contracts "C:\private\SuperMetroid"
 ```
@@ -597,51 +592,42 @@ body instruction state through both walks and a crouch. The separate
 checks they load. These are focused checks of
 the source-identified conversion, not a battle playthrough or a search for reads.
 Other unsupported frames fail explicitly; there is no runtime ROM fallback.
-Crocomire's first and second melting images, `crocomire-melt-first.png` and
-`crocomire-melt-second.png`, and their 16×16 BG2 layouts, `crocomire-melt-first-tiles.json`
-and `crocomire-melt-second-tiles.json`, are import data: the import composes the melt
-pictures of Crocomire's body sheet from them, and the installation holds those pictures, which
-a player edits in place. The layouts' cells are the original's packed tile placements, so no
-installed file holds them. The erase order,
+Crocomire's first and second melting images and their 16×16 BG2 layouts are decoded from the
+cartridge as the import composes the melt pictures of Crocomire's body sheet; no file holds
+them. The installation holds those pictures, which a player edits in place. The erase order,
 distortion timing, the update each band of the image is shown on, and collision
 stay fixed; extraction pictures every band at every dissolve step and the death
 sequence selects which picture each band shows (`--crocomire-melt-frames`).
 Pixels beyond each native image's written byte range are reserved and must
 remain zero.
-Melt JSON rejects unknown fields and duplicate names, including case aliases,
-at the document root and inside cells. Existing case-insensitive field spelling
-is still accepted. Invalid or missing melt/corpse resources are rejected before
+Invalid or missing melt/corpse resources are rejected before
 their initializer changes actor state, phase counters or mutable graphics tables.
 The focused `--enemy-effect-mechanics` verifier checks both 54-call dissolves and
 the 118-call corpse rot, including exact erase/HDMA, row completion, smoke,
 band-selection and audio schedules. Production receives RAM only; these checks
 verify identified conversion paths, not the complete battles or every corpse family.
-`--enemy-effect-resources` checks failure before mutation, `--crocomire-melt-json`
-checks strict fields, and `--mother-brain-corpse-stock-artwork` uses import-only
-stock data to check installed pixels, staging and sprite uploads.
-Crocomire's six skeleton-character uploads share the indexed 4-bpp
-`crocomire-skeleton-tiles.png` page, the pixels used during his death sequence: it is
-import data, which the import composes his death pictures from. The upload sequence remains fixed.
-Kraid's BG2 body sources, `kraid-upper-bg2.json` and `kraid-lower-bg2.json`, and his
-four animated head layouts, `kraid-head-0.json` to `kraid-head-3.json` by mouth stage, are
-import data: the import composes Kraid's body sheet from them, and the installation holds its
-pictures. Each body source has two ordered 32×32 pages and each head layout 32×11 ordered
+`--enemy-effect-resources` checks failure before mutation, and
+`--mother-brain-corpse-stock-artwork` decodes the cartridge's stock data to check installed
+pixels, staging and sprite uploads.
+Crocomire's six skeleton-character uploads share one 4-bpp page, the pixels used during his
+death sequence, which the import decodes from the cartridge to compose his death pictures. The
+upload sequence remains fixed.
+Kraid's two BG2 body sources and his four animated head layouts, one per mouth stage, are
+decoded from the cartridge as the import composes Kraid's body sheet, and the installation holds
+its pictures. Each body source has two ordered 32×32 pages and each head layout 32×11 ordered
 cells, every cell one of the original's packed tile placements. Kraid's engine still
 owns frame selection and duration, growth, collision, and VRAM transfer timing.
-The head and body-map loaders reject unknown fields and duplicate properties,
-including differently cased aliases. Historical single-field casing remains
-readable. Priority is cleared only in the native copied body regions; the
+Priority is cleared only in the native copied body regions; the
 untouched lower-map tail retains its authored words before the final blank row.
 Head uploads target VRAM directly and do not replace the working body map used
 by later rise, growth and sink uploads.
 `--kraid-installed-presentation` checks installed body/head maps, backdrop pixels
-and the four HUD-restoration quarters against import-only stock data. Production paths receive
-RAM only. This is focused presentation/control acceptance, not a full boss battle
+and the four HUD-restoration quarters against the cartridge's stock data. Production paths
+receive RAM only. This is focused presentation/control acceptance, not a full boss battle
 or GPU-output comparison.
-The fixed backdrop characters revealed after growth or defeat are the
-`kraid-room-background.png` indexed page, import data beside his body sources, which the
-import composes the backdrop's pictures from.
-Kraid's colours are import data, which only pre-colour his pictures. The game works with his
+The fixed backdrop characters revealed after growth or defeat are one page the import decodes
+from the cartridge beside his body sources, and composes the backdrop's pictures from.
+Kraid's colours are decoded from the cartridge and only pre-colour his pictures. The game works with his
 eyes' colours alone: `kraid-eye-colours.json` in `game/enemy-tiles/` holds the three eyes'
 colours under the hurt flash (`hurtFlash`) and under each of his eight health bands
 (`healthBands`), each written as `#rrggbb`, which his eye glow shows, starts
@@ -655,15 +641,12 @@ installed. A room draws each block as one 16x16 picture from its tileset's block
 `game/room-block-sheets`, so a block's appearance is changed by repainting its picture in
 that sheet in place.
 
-The library backgrounds' tilemaps and the seven contiguous scrolling-sky pages are import
-data as well: the import pictures the room backgrounds and the sky from them, and they are
-not installed. A background or the sky is changed through its pictures in the block sheets.
+The library backgrounds' tilemaps and the seven contiguous scrolling-sky pages are decoded
+from the cartridge as well: the import pictures the room backgrounds and the sky from them, and
+no file holds them. A background or the sky is changed through its pictures in the block sheets.
 The library-background command sequence, WRAM staging, VRAM transfer order and
-door conditions remain engine behavior, not editable data. The shared tilemap
-loaders reject unknown fields, duplicate/case-aliased
-properties, invalid dimensions and invalid cells explicitly.
-`--tilemap-json-contracts` verifies exact one/two-page and Kraid-head word
-roundtrips, historical casing and 44 malformed-document rejections.
+door conditions remain engine behavior, not editable data. The tilemap compilers reject
+invalid dimensions and invalid cells explicitly.
 The import's library tilemaps cover the 58 compressed room BG tilemaps.
 All 68 retail library-background command lists, including Landing Site's six
 door-to-sky choices, are compiled engine definitions.

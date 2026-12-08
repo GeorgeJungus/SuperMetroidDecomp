@@ -11,6 +11,6 @@ internal static class FileSelectSourcePresentationConstants
     public static FileSelectSourcePresentation Load(FileSelectExtraction extraction)
     {
         Ensure.NotNull(extraction);
-        return FileSelectSourcePresentation.Load(new MemoryStream(extraction.Layout, writable: false), new MemoryStream(extraction.Artwork, writable: false));
+        return FileSelectSourcePresentation.Compile(extraction.Layout, extraction.Artwork);
     }
 }

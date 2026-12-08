@@ -38,13 +38,11 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         string samusBody = Path.Combine(content, GameInstallationLayout.SamusBodyDirectoryName);
         string samusBodyImportData = ImportDataDirectory.Of(samusBody);
-        string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
         string projectileDirectory = Path.Combine(content, GameInstallationLayout.ProjectileDirectoryName);
         ImportProjectileArtwork projectiles = ProjectilePresentationFiles.LoadForImport(projectileDirectory, ImportDataDirectory.Of(projectileDirectory));
         GameplayBasePalette palettes = cartridge.GameplayBasePalettes;
         ImportIntroCinematicArtwork intro = cartridge.Intro;
-        // Her colour tables are the ones the map presentation was read with, edits included.
-        ImportAreaMapPresentation maps = MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map));
+        ImportAreaMapPresentation maps = cartridge.Maps;
         SamusMapColourTables tables = maps.SamusColours;
         var sources = new SamusShadeSources(
             palettes.Starting,

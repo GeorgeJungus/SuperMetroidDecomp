@@ -81,11 +81,9 @@ internal static class EnemyTileArtworkNorfairRidleyColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Installed Norfair Ridley reveal never rereads color or pointer ROM data");
 
-        byte[] stockBytes = global::SuperMetroid.AssetExtraction.Bosses.Ridley.NorfairRidleyColorFile.Write(global::SuperMetroid.AssetExtraction.Bosses.Ridley.NorfairRidleyColorExtractor.Document(bus));
-        JsonNode invalid = RequiredJson.Parse(stockBytes);
-        invalid.Required("reveal").Required(0).Required(0)["green"] = 32;
-        AssertThrows<InvalidDataException>(() => NorfairRidleyColorFile.Read(
-            new MemoryStream(Encoding.UTF8.GetBytes(invalid.ToJsonString()))),
+        var invalid = global::SuperMetroid.AssetExtraction.Bosses.Ridley.NorfairRidleyColorExtractor.Document(bus);
+        invalid.Reveal[0][0] = invalid.Reveal[0][0] with { Green = 32 };
+        AssertThrows<InvalidDataException>(() => NorfairRidleyColorFile.Compile(invalid),
             "Out-of-range Norfair Ridley RGB5 component rejected");
         Console.WriteLine("  Norfair Ridley colors: 242 native RGB5 words, initial/reveal full-CGRAM parity, three-call cadence and terminator, ROM guard, and channel rejection pass.");
 

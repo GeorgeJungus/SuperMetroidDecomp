@@ -153,8 +153,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks title tube and display shades against native words.</summary>
     private static void VerifyLookupStream4TitleAmbientColors(ISnesAddressSpace rom)
     {
-        byte[] json = TitlePaletteExtractor.Extract(rom);
-        TitlePalettePresentation stock = TitlePaletteFile.Read(new MemoryStream(json));
+        var json = TitlePaletteExtractor.Document(rom);
+        TitlePalettePresentation stock = TitlePaletteFile.Compile(json);
         var native = new Dictionary<ushort, ushort>();
         foreach (var program in TitleScreenAmbientPaletteOwners.All)
         for (int frame = 0; frame < program.FrameCount; frame++)
@@ -235,12 +235,11 @@ internal static class LookupStream4Verification
     internal static void VerifyLookupStream4TitleAmbientComplete(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyLookupStream4TitleAmbientColors), () => VerifyLookupStream4TitleAmbientColors(rom));
-        byte[] json = TitlePaletteExtractor.Extract(rom);
-        TitlePaletteDocument Document() => RequiredJson.Deserialize<TitlePaletteDocument>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var json = TitlePaletteExtractor.Document(rom);
+        TitlePaletteDocument Document() => json;
         static ushort Pack(PaletteRgb5 value) => (ushort)(value.Red | value.Green << 5 | value.Blue << 10);
         var document = Document();
-        var selected = TitlePaletteFile.Read(new MemoryStream(json));
+        var selected = TitlePaletteFile.Compile(json);
         var guarded = NewPaletteFxMechanicsForbiddenBus(rom, out StrongBox<int> guardedPresentationReads);
         var fxSession = new ColourEffectSessionState();
         var fx = new global::SuperMetroid.Core.Fx.ColourEffectSystem(fxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
@@ -275,8 +274,7 @@ internal static class LookupStream4Verification
         byte[] decoded = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.Decompress(rom,
             0x97E7DE, EndingArtworkExtentDefinitions.FloorBytes);
         byte[] native = decoded.AsSpan(0, 160 * 32).ToArray();
-        byte[] png = EndingFontAtlasExtractor.Extract(rom);
-        var atlas = EndingFontCharacters.Read(new MemoryStream(png));
+        var atlas = EndingFontAtlasExtractor.Characters(rom);
         AssertTrue(native.SequenceEqual(atlas.Characters.Span), "all5120 original ending font bytes match");
         AssertTrue(native.SequenceEqual(EndingFontCharacters.FromPlanarBytes(native).Characters.Span), "legacy native import keeps the same characters");
         AssertEqual((ushort)0x4F, EndingTextGlyphs.CompileGlyph(' ', EndingTextStyle.ResultSmall).PackedWord, "native small text space selects blank tile4F");
@@ -288,8 +286,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks Maridia palette colors and source ownership against the native palette rows.</summary>
     internal static void VerifyLookupStream4MaridiaColors(CartridgeImportAddressSpace rom)
     {
-        byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        var stock = RoomPaletteFxPresentationFile.Read(new MemoryStream(json));
+        var json = RoomPaletteFxPresentationExtractor.Document(rom);
+        var stock = RoomPaletteFxPresentationFile.Compile(json);
         var sites = new List<LookupStream4Site>();
         for (int owner = 0; owner < 3; owner++)
         {
@@ -337,8 +335,8 @@ internal static class LookupStream4Verification
             AssertEqual(rom.ReadCartridgeWordFixedBank(0x8D0000 | (0xE1B2 + owner * 4)), all[owner].ProgramStart, "native text definition target");
             AssertEqual(rom.ReadCartridgeWordFixedBank(0x8D0000 | (all[owner].ProgramStart + 2)), all[owner].AnimatedColours.CartridgeByteIndex, "native text colours start where the text colour group is placed");
         }
-        byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        var stock = RoomPaletteFxPresentationFile.Read(new MemoryStream(json));
+        var json = RoomPaletteFxPresentationExtractor.Document(rom);
+        var stock = RoomPaletteFxPresentationFile.Compile(json);
         for (int owner = 0; owner < 2; owner++)
         for (int frame = 0; frame < 8; frame++)
         for (int color = 0; color < 3; color++)
@@ -377,8 +375,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks Ceres fade phases, native color rows, and installed CGRAM exposure.</summary>
     internal static void VerifyLookupStream4CeresFades(ISnesAddressSpace rom)
     {
-        byte[] json = CeresRidleyColorExtractor.Extract(rom);
-        var stock = CeresRidleyColorFile.Read(new MemoryStream(json));
+        var json = CeresRidleyColorExtractor.Document(rom);
+        var stock = CeresRidleyColorFile.Compile(json);
         foreach (bool eyes in new[] { true, false })
         {
             int count = eyes ? 3 : 11, start = eyes ? 0xA6E2AA : 0xA6E30A;
@@ -419,9 +417,9 @@ internal static class LookupStream4Verification
             int address = 0xA6C1DF + (row * 3 + color) * 2;
             return rom.ReadCartridgeWord(address);
         }
-        byte[] json = CeresRidleyColorExtractor.Extract(rom);
-        var stock = CeresRidleyColorFile.Read(new MemoryStream(json));
-        var floor = CeresRidleyMode7ColorFile.Read(new MemoryStream(CeresRidleyMode7ColorExtractor.Extract(rom)));
+        var json = CeresRidleyColorExtractor.Document(rom);
+        var stock = CeresRidleyColorFile.Compile(json);
+        var floor = CeresRidleyMode7ColorFile.Compile(CeresRidleyMode7ColorExtractor.Document(rom));
         for (int row = 0; row < 16; row++)
         for (int color = 0; color < 3; color++)
             AssertEqual(Native(row, color), stock.ResolveAlarm(row, color), "installed native alarm color");
@@ -579,8 +577,7 @@ internal static class LookupStream4Verification
         ushort[][] native = Enumerable.Range(0, 4)
             .Select(frame => Enumerable.Range(0, 16).Select(color => rom.ReadCartridgeWord((0xa5e379 + frame * 32 + color * 2))).ToArray())
             .ToArray();
-        byte[] source = SporeSpawnColorExtractor.Extract(rom);
-        var stock = SporeSpawnColorFile.Read(new MemoryStream(source));
+        var stock = SporeSpawnColorExtractor.Decode(rom);
         Check(stock, native);
         Console.WriteLine("Spore health: all64 installed native colors pass.");
 
@@ -595,8 +592,7 @@ internal static class LookupStream4Verification
     /// <summary>Checks the healthy Spore Spawn palette aliases the intended native color range.</summary>
     internal static void VerifyLookupStream4SporeHealthyAlias(ISnesAddressSpace rom)
     {
-        byte[] source = SporeSpawnColorExtractor.Extract(rom);
-        var stock = SporeSpawnColorFile.Read(new MemoryStream(source));
+        var stock = SporeSpawnColorExtractor.Decode(rom);
         Verify(stock);
         foreach (int invalid in new[] { int.MinValue, -1, 16, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveSpore(invalid), "Spore alias color bounds remain exact");
@@ -629,8 +625,7 @@ internal static class LookupStream4Verification
     /// <summary>Checks Spore Spawn level-fade phases and their source palette rows.</summary>
     internal static void VerifyLookupStream4SporeLevelFade(ISnesAddressSpace rom)
     {
-        byte[] source = SporeSpawnColorExtractor.Extract(rom);
-        var stock = SporeSpawnColorFile.Read(new MemoryStream(source));
+        var stock = SporeSpawnColorExtractor.Decode(rom);
         Verify(stock);
         foreach (int invalid in new[] { int.MinValue, -1, 7, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveDeathLevel(invalid, 0), "Level frame bounds remain exact");
@@ -664,8 +659,7 @@ internal static class LookupStream4Verification
     /// <summary>Checks Spore Spawn background-fade stages against native palette words.</summary>
     internal static void VerifyLookupStream4SporeBackgroundFade(ISnesAddressSpace rom)
     {
-        byte[] source = SporeSpawnColorExtractor.Extract(rom);
-        var stock = SporeSpawnColorFile.Read(new MemoryStream(source));
+        var stock = SporeSpawnColorExtractor.Decode(rom);
         Verify(stock);
         foreach (int invalid in new[] { int.MinValue, -1, 7, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveDeathBackground(invalid, 0), "Background frame bounds remain exact");
@@ -702,8 +696,7 @@ internal static class LookupStream4Verification
     /// <summary>Checks Spore Spawn sprite-fade stages against native palette words.</summary>
     internal static void VerifyLookupStream4SporeSpriteFade(ISnesAddressSpace rom)
     {
-        byte[] source = SporeSpawnColorExtractor.Extract(rom);
-        var stock = SporeSpawnColorFile.Read(new MemoryStream(source));
+        var stock = SporeSpawnColorExtractor.Decode(rom);
         Verify(stock);
         foreach (int invalid in new[] { int.MinValue, -1, 8, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveDeathSprite(invalid, 0), "Sprite fade frame bounds remain exact");
@@ -745,29 +738,27 @@ internal static class LookupStream4Verification
     /// <summary>Checks the ending result panel artwork and its installed presentation mapping.</summary>
     internal static void VerifyLookupStream4EndingResultPanel(ISnesAddressSpace rom)
     {
-        byte[] source = EndingTextExtractor.Extract(rom);
+        var source = EndingTextExtractor.Document(rom);
         ushort[] native = ReadEndingWords(rom, EndingSourceDefinitions.EndingResultPanel,
             EndingTextDefinitions.ResultPanelRows * EndingTextDefinitions.TilemapWidth);
-        var stock = EndingTextPresentation.Load(new MemoryStream(source));
+        var stock = EndingTextPresentation.Compile(source);
         AssertTrue(native.SequenceEqual(BackgroundTileWordBytes.Words(stock.BuildResultPanel())), "Installed credit lines preserve all288 original producer-panel cells, encoded through the codec");
-        AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)), stock.ContentIdentity, "Result layout preserves raw document identity");
         BackgroundTile[] mutableOutput = stock.BuildResultPanel();
         mutableOutput[0] = mutableOutput[0] with { Tile = mutableOutput[0].Tile ^ 1 };
         AssertTrue(native.SequenceEqual(BackgroundTileWordBytes.Words(stock.BuildResultPanel())), "Result output snapshots remain independent of the catalog");
-        Console.WriteLine("Ending result panel:288 native cells, the document identity and immutable output snapshots pass.");
+        Console.WriteLine("Ending result panel:288 native cells and immutable output snapshots pass.");
     }
 
     /// <summary>Checks ending subtitle glyph selection and layout against imported presentation data.</summary>
     internal static void VerifyLookupStream4EndingSubtitle(ISnesAddressSpace rom)
     {
-        byte[] source = EndingTextExtractor.Extract(rom);
+        var source = EndingTextExtractor.Document(rom);
         ushort[] native = ReadEndingWords(rom, EndingSourceDefinitions.EndingJapaneseSubtitle,
             EndingTextDefinitions.JapaneseSubtitleRows * EndingTextDefinitions.TilemapWidth);
-        var stock = EndingTextPresentation.Load(new MemoryStream(source));
+        var stock = EndingTextPresentation.Compile(source);
         for (int cell = 0; cell < native.Length; cell++)
             AssertEqual(native[cell], stock.JapaneseSubtitle[cell].PackedWord, "Installed subtitle cell agrees with native");
         Verify(stock);
-        AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(source)), stock.ContentIdentity, "Subtitle conversion preserves complete document identity");
         foreach (int invalid in new[] { int.MinValue, -1, native.Length, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => _ = stock.JapaneseSubtitle[invalid], "Installed subtitle preserves indexed bounds");
         BackgroundTile[] shortBuffer = new BackgroundTile[native.Length - 1];
@@ -861,7 +852,7 @@ internal static class LookupStream4Verification
         RoomFloor map = RoomBackgroundsFixtures.CeresFloor();
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance,
             services: new StandaloneRoomEnemyServices(() => 0), floor: map);
-        enemies.BossArtworkBinding.CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Read(new MemoryStream(CeresRidleyGetawayBoostDelayFiles.Extract(rom)));
+        enemies.BossArtworkBinding.CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Compile(CeresRidleyGetawayBoostDelayFiles.Document(rom));
         var vram = new SnesVram();
         enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(vram));
         // The station's escape flies the getaway (#2228) from its beginning.
@@ -905,10 +896,10 @@ internal static class LookupStream4Verification
     /// <summary>Checks HUD icon tiles and their source identities against native artwork.</summary>
     internal static void VerifyLookupStream4HudIcons(ISnesAddressSpace rom)
     {
-        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
+        var json = GameplayHudPresentationExtractor.Document(rom);
         static ushort Word(GameplayHudCell cell)=>SnesBgTilemapWord.Create(cell.TileRow*32+cell.TileColumn,cell.Palette,cell.Priority,
             (cell.FlipX?PictureFlip.Horizontal:0)|(cell.FlipY?PictureFlip.Vertical:0)).Raw;
-        var stock=GameplayHudPresentationFile.Read(new MemoryStream(json));
+        var stock=GameplayHudPresentationFile.Compile(json);
         {
             // The stock icons draw the cartridge's icon words at its icon offsets.
             ushort[] native=Enumerable.Repeat(stock.Blank.PackedWord,96).ToArray();int sourceWord=0;
@@ -920,8 +911,8 @@ internal static class LookupStream4Verification
             }
         }
         {
-            var document=RequiredJson.Deserialize<GameplayHudPresentationDocument>(json,ArtworkJson.Options);
-            using var output=new MemoryStream();GameplayHudPresentationFile.Write(output,document);byte[] bytes=output.ToArray();var selected=GameplayHudPresentationFile.Read(new MemoryStream(bytes));
+            var document=json;
+            var selected=GameplayHudPresentationFile.Compile(document);
             ushort[] tiles=Enumerable.Repeat(selected.Blank.PackedWord,96).ToArray();
             for(int item=0;item<5;item++)
             {
@@ -960,16 +951,15 @@ internal static class LookupStream4Verification
     /// <summary>Checks the HUD template cells against their native layout words.</summary>
     internal static void VerifyLookupStream4HudTemplate(ISnesAddressSpace rom)
     {
-        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
-        var stock=GameplayHudPresentationFile.Read(new MemoryStream(json));
+        var json = GameplayHudPresentationExtractor.Document(rom);
+        var stock=GameplayHudPresentationFile.Compile(json);
         {
             ushort[] native=new ushort[96];stock.ApplyTemplate(native);
             for(int index=0;index<96;index++)AssertEqual(rom.ReadCartridgeWord(0x8098cb+index*2),native[index],"Exact native template word");
         }
         {
-            var document=RequiredJson.Deserialize<GameplayHudPresentationDocument>(json,ArtworkJson.Options);
-            using var output=new MemoryStream();GameplayHudPresentationFile.Write(output,document);byte[] bytes=output.ToArray();
-            var selected=GameplayHudPresentationFile.Read(new MemoryStream(bytes));
+            var document=json;
+            var selected=GameplayHudPresentationFile.Compile(document);
             ushort[] tiles=new ushort[96];selected.ApplyTemplate(tiles);
             for(int index=0;index<96;index++)
             {
@@ -988,16 +978,15 @@ internal static class LookupStream4Verification
     /// <summary>Checks the installed HUD top row at the native VRAM tile positions.</summary>
     internal static void VerifyLookupStream4HudTopRow(ISnesAddressSpace rom)
     {
-        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
-        var stock=GameplayHudPresentationFile.Read(new MemoryStream(json));
+        var json = GameplayHudPresentationExtractor.Document(rom);
+        var stock=GameplayHudPresentationFile.Compile(json);
         {
             ushort[] native=BackgroundTileWordBytes.Words(stock.TopRowTiles());
             for(int column=0;column<32;column++)AssertEqual(rom.ReadCartridgeWord(0x80988b+column*2),native[column],"Native top-row word");
         }
         {
-            var document=RequiredJson.Deserialize<GameplayHudPresentationDocument>(json,ArtworkJson.Options);
-            using var output=new MemoryStream();GameplayHudPresentationFile.Write(output,document);byte[] bytes=output.ToArray();
-            var selected=GameplayHudPresentationFile.Read(new MemoryStream(bytes));
+            var document=json;
+            var selected=GameplayHudPresentationFile.Compile(document);
             ushort[] row=BackgroundTileWordBytes.Words(selected.TopRowTiles());
             AssertEqual(32,row.Length,"Top row covers every HUD column");
             for(int column=0;column<32;column++)
@@ -1020,13 +1009,12 @@ internal static class LookupStream4Verification
     internal static void VerifyLookupStream4HudAutoComplete(ISnesAddressSpace rom)
     {
         Suite(nameof(VerifyLookupStream4HudAutoCells), () => VerifyLookupStream4HudAutoCells(rom));
-        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
+        var json = GameplayHudPresentationExtractor.Document(rom);
         static ushort Word(GameplayHudCell cell)=>SnesBgTilemapWord.Create(cell.TileRow*32+cell.TileColumn,cell.Palette,cell.Priority,
             (cell.FlipX?PictureFlip.Horizontal:0)|(cell.FlipY?PictureFlip.Vertical:0)).Raw;
         {
-            var document=RequiredJson.Deserialize<GameplayHudPresentationDocument>(json,ArtworkJson.Options);
-            using var output=new MemoryStream();GameplayHudPresentationFile.Write(output,document);byte[] bytes=output.ToArray();
-            var selected=GameplayHudPresentationFile.Read(new MemoryStream(bytes));
+            var document=json;
+            var selected=GameplayHudPresentationFile.Compile(document);
             var hud = new HudState(selected.Presentation);
             hud.Initialize(HudSnapshot.NewGame with{ReserveMode=ReserveTankMode.Auto,ReserveHealth=1});
             foreach(bool full in new[]{true,false})
@@ -1048,8 +1036,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks auto-reserve HUD cell identities against the cartridge tile words.</summary>
     internal static void VerifyLookupStream4HudAutoCells(ISnesAddressSpace rom)
     {
-        byte[] json = GameplayHudPresentationExtractor.Extract(rom);
-        GameplayHudArtwork stock = GameplayHudPresentationFile.Read(new MemoryStream(json));
+        var json = GameplayHudPresentationExtractor.Document(rom);
+        GameplayHudArtwork stock = GameplayHudPresentationFile.Compile(json);
         ushort[] tiles = new ushort[96];
         for (int state = 0; state < 2; state++)
         {
@@ -1066,8 +1054,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks HUD digit tile identities and their native order.</summary>
     internal static void VerifyLookupStream4HudDigits(ISnesAddressSpace rom)
     {
-        byte[] json = GameplayHudPresentationExtractor.Extract(rom);
-        GameplayHudArtwork stock = GameplayHudPresentationFile.Read(new MemoryStream(json));
+        var json = GameplayHudPresentationExtractor.Document(rom);
+        GameplayHudArtwork stock = GameplayHudPresentationFile.Compile(json);
         ushort[] tiles = new ushort[96];
         for (int digit = 0; digit < 10; digit++)
         {
@@ -1240,7 +1228,6 @@ internal static class LookupStream4Verification
             AssertTrue(state.Tail.Whip.IsWaiting, "Actual release requests tail whip");
             AssertEqual(RidleyTailAction.Neutral, state.Tail.Action, "Actual release resets tail controller");
         }
-
     }
 
     /// <summary>Checks Ridley tail angle selection data against native table values.</summary>
@@ -1310,9 +1297,9 @@ internal static class LookupStream4Verification
     /// <summary>Checks enemy notice-region bounds and their native coordinate ordering.</summary>
     private static void VerifyLookupStream4NoticeRegions(ISnesAddressSpace rom)
     {
-        byte[] bytes = GameplayMessageNoticeExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<GameplayMessageNoticeDocument>(bytes, ArtworkJson.Options);
-        var stock = GameplayMessageNoticePresentation.Load(new MemoryStream(bytes));
+        var bytes = GameplayMessageNoticeExtractor.Document(rom);
+        var document = bytes;
+        var stock = GameplayMessageNoticePresentation.Compile(bytes);
         foreach (var id in GameplayMessageNoticeDefinitions.MessageIds)
         {
             var notice = document.Notices[id.ToString()];
@@ -1364,7 +1351,7 @@ internal static class LookupStream4Verification
             AssertEqual(expected, GameplayMessageTilemapDefinitions.Glyphs[GameplayMessageButtons.Shown(held)].PackedWord,
                 "The button the game names for a binding retains first-match precedence");
         }
-        GameplayMessagePanelPresentation panels = GameplayMessagePanelPresentation.Load(new MemoryStream(GameplayMessagePanelExtractor.Extract(rom)));
+        GameplayMessagePanelPresentation panels = GameplayMessagePanelPresentation.Compile(GameplayMessagePanelExtractor.Document(rom));
         var panelMessages = new GameplayMessageArtwork(null, panels);
         for (int raw = 0; raw <= byte.MaxValue; raw++)
         {
@@ -1477,9 +1464,8 @@ internal static class LookupStream4Verification
     private static void VerifyLookupStream4LightningColors(ISnesAddressSpace rom)
     {
         var program = CrateriaLightningPaletteFxColorDefinitions.Surface;
-        byte[] originalJson = RoomPaletteFxPresentationExtractor.Extract(rom);
-        using var originalStream = new MemoryStream(originalJson);
-        var original = RoomPaletteFxPresentationFile.Read(originalStream);
+        var originalJson = RoomPaletteFxPresentationExtractor.Document(rom);
+        var original = RoomPaletteFxPresentationFile.Compile(originalJson);
         for (int frame = 0; frame < 13; frame++)
         for (int index = 0; index < 8; index++)
         {
@@ -1494,7 +1480,6 @@ internal static class LookupStream4Verification
     /// <summary>Checks stream-four enemy and projectile instruction words and terminal controls against cartridge programs.</summary>
     internal static void VerifyLookupStream4Programs(ISnesAddressSpace rom)
     {
-
         // The tables' fourth entry is the stop animation the AI never selects, which the port does not keep (#1838).
         for (ushort number = 0; number < 3; number++)
         {
@@ -1511,7 +1496,6 @@ internal static class LookupStream4Verification
     /// <summary>Checks projectile instruction consumers select the compiled program words they expect.</summary>
     private static void VerifyLookupStream4ProgramConsumers(ISnesAddressSpace rom)
     {
-
         var electricityGuard = NativeEnemyProjectileListGuard.Forbidding(rom, SaveStationElectricityNativeListAddresses.Extent, "save-station electricity");
         var electricitySystem = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         electricitySystem.SaveStationElectricity.Spawn(new(10, 2));
@@ -1533,14 +1517,12 @@ internal static class LookupStream4Verification
     /// <summary>Checks statue palette rows and selection data against native colors.</summary>
     private static void VerifyLookupStream4StatueColors(ISnesAddressSpace rom)
     {
-
         var native = new Dictionary<ushort, ushort>();
         for (int frame = 0; frame < 8; frame++)
         for (int color = 0; color < 8; color++)
             native.Add((ushort)(0xe240 + 20 * frame + 2 * color), rom.ReadCartridgeWord((0x8de240 + 20 * frame + 2 * color)));
-        byte[] originalJson = RoomPaletteFxPresentationExtractor.Extract(rom);
-        using var originalStream = new MemoryStream(originalJson);
-        var original = RoomPaletteFxPresentationFile.Read(originalStream);
+        var originalJson = RoomPaletteFxPresentationExtractor.Document(rom);
+        var original = RoomPaletteFxPresentationFile.Compile(originalJson);
         foreach (var pair in native)
         {
             AssertTrue(original.TryReadColor(pair.Key, out RgbColor value), "stream4 original statue color remains readable");
@@ -1554,7 +1536,6 @@ internal static class LookupStream4Verification
     /// <summary>Checks the burial presentation constants against the cartridge layout.</summary>
     internal static void VerifyLookupStream4Burial(ISnesAddressSpace rom)
     {
-
         // The cartridge's tables list the burial Evirs from the last spawned to the first.
         AssertEqual(6, DraygonBurialEvirDefinitions.InSpawnOrder.Count, "stream4 burial exact six Evirs");
         for (int entry = 0; entry < 6; entry++)
@@ -1573,7 +1554,6 @@ internal static class LookupStream4Verification
     /// <summary>Checks Spore Spawn and Fly visual identity data against native tables.</summary>
     private static void VerifyLookupStream4SporeAndFly(ISnesAddressSpace rom)
     {
-
         for (ushort index = 0; index < 4; index++)
         {
             AssertEqual(rom.ReadCartridgeWord((0x86dcb9 + 2 * index)), CoordinateAxis.Wrap(SporeSpawnProjectileDefinitions.StalkSegments[index].SpawnOffset.Y), "stream4 original stalk segment spacing");
@@ -1584,8 +1564,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks power-bomb palette color stages against cartridge words.</summary>
     private static void VerifyLookupStream4PowerBombColors(ISnesAddressSpace rom)
     {
-        byte[] original = PowerBombGlowColorExtractor.Extract(rom);
-        var catalog = PowerBombGlowColorFile.Read(new MemoryStream(original));
+        var original = PowerBombGlowColorExtractor.Document(rom);
+        var catalog = PowerBombGlowColorFile.Compile(original);
         foreach (var sequence in Enum.GetValues<PowerBombGlowSequence>())
         {
             int count = PowerBombGlowColorFormat.Count(sequence);
@@ -1650,11 +1630,10 @@ internal static class LookupStream4Verification
     internal static void VerifyLookupStream4DraygonIntro(ISnesAddressSpace rom)
     {
         static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
-        byte[] json = DraygonColorExtractor.Extract(rom);
-        var stock = DraygonColorFile.Read(new MemoryStream(json));
+        var stock = DraygonColorExtractor.Decode(rom);
         {
-            var document=RequiredJson.Deserialize<DraygonColorDocument>(json,ArtworkJson.Options);
-            var selected=DraygonColorFile.Read(new MemoryStream(DraygonColorFile.Write(document)));
+            var document=DraygonColorExtractor.Document(rom);
+            var selected=DraygonColorFile.Compile(document);
             string hash=SelectedPresentationHash.Create("DraygonColorCatalog-v1",content=>
             {
                 content.AppendWords("intro",document.Intro.Select(Pack).ToArray()); content.AppendWords("background",document.Background.Select(Pack).ToArray());
@@ -1696,11 +1675,10 @@ internal static class LookupStream4Verification
     internal static void VerifyLookupStream4DraygonSprite(ISnesAddressSpace rom)
     {
         static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
-        byte[] json = DraygonColorExtractor.Extract(rom);
-        var stock = DraygonColorFile.Read(new MemoryStream(json));
+        var stock = DraygonColorExtractor.Decode(rom);
         {
-            var document=RequiredJson.Deserialize<DraygonColorDocument>(json,ArtworkJson.Options);
-            var selected=DraygonColorFile.Read(new MemoryStream(DraygonColorFile.Write(document)));
+            var document=DraygonColorExtractor.Document(rom);
+            var selected=DraygonColorFile.Compile(document);
             string hash=SelectedPresentationHash.Create("DraygonColorCatalog-v1",content=>
             {
                 content.AppendWords("intro",document.Intro.Select(Pack).ToArray()); content.AppendWords("background",document.Background.Select(Pack).ToArray());
@@ -1748,11 +1726,10 @@ internal static class LookupStream4Verification
     internal static void VerifyLookupStream4DraygonBackground(ISnesAddressSpace rom)
     {
         static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
-        byte[] json = DraygonColorExtractor.Extract(rom);
-        var stock = DraygonColorFile.Read(new MemoryStream(json));
+        var stock = DraygonColorExtractor.Decode(rom);
         {
-            var document = RequiredJson.Deserialize<DraygonColorDocument>(json,ArtworkJson.Options);
-            var selected = DraygonColorFile.Read(new MemoryStream(DraygonColorFile.Write(document)));
+            var document = DraygonColorExtractor.Document(rom);
+            var selected = DraygonColorFile.Compile(document);
             string hash = SelectedPresentationHash.Create("DraygonColorCatalog-v1",content =>
             {
                 content.AppendWords("intro",document.Intro.Select(Pack).ToArray()); content.AppendWords("background",document.Background.Select(Pack).ToArray());
@@ -1801,10 +1778,9 @@ internal static class LookupStream4Verification
     {
         Suite(nameof(VerifyLookupStream4DraygonColors), () => VerifyLookupStream4DraygonColors(rom));
         static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
-        byte[] json = DraygonColorExtractor.Extract(rom);
         {
-            var document = RequiredJson.Deserialize<DraygonColorDocument>(json, ArtworkJson.Options);
-            var selected = DraygonColorFile.Read(new MemoryStream(DraygonColorFile.Write(document)));
+            var document = DraygonColorExtractor.Document(rom);
+            var selected = DraygonColorFile.Compile(document);
             string hash = SelectedPresentationHash.Create("DraygonColorCatalog-v1", content =>
             {
                 content.AppendWords("intro", document.Intro.Select(Pack).ToArray()); content.AppendWords("background", document.Background.Select(Pack).ToArray());
@@ -1855,12 +1831,10 @@ internal static class LookupStream4Verification
     /// <summary>Checks imported Draygon color rows against the native palette source.</summary>
     private static void VerifyLookupStream4DraygonColors(ISnesAddressSpace rom)
     {
-        byte[] original = DraygonColorExtractor.Extract(rom);
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var stock = DraygonColorFile.Read(new MemoryStream(original));
+        var stock = DraygonColorExtractor.Decode(rom);
         {
-            var document = RequiredJson.Deserialize<DraygonColorDocument>(original, options);
-            var catalog = DraygonColorFile.Read(new MemoryStream(DraygonColorFile.Write(document)));
+            var document = DraygonColorExtractor.Document(rom);
+            var catalog = DraygonColorFile.Compile(document);
             ushort Native(PaletteRgb5 color) => (ushort)(color.Red | color.Green << 5 | color.Blue << 10);
             string identity = SelectedPresentationHash.Create("DraygonColorCatalog-v1", content =>
             {
@@ -1901,11 +1875,10 @@ internal static class LookupStream4Verification
     internal static void VerifyLookupStream4NorfairReveal(ISnesAddressSpace rom)
     {
         static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
-        byte[] json = NorfairRidleyColorExtractor.Extract(rom);
-        var stock = NorfairRidleyColorFile.Read(new MemoryStream(json));
+        var stock = NorfairRidleyColorExtractor.Decode(rom);
         {
-            var document = RequiredJson.Deserialize<NorfairRidleyColorDocument>(json, ArtworkJson.Options);
-            var selected = NorfairRidleyColorFile.Read(new MemoryStream(NorfairRidleyColorFile.Write(document)));
+            var document = NorfairRidleyColorExtractor.Document(rom);
+            var selected = NorfairRidleyColorFile.Compile(document);
             string hash = SelectedPresentationHash.Create("NorfairRidleyColorCatalog-v1", content =>
             {
                 content.AppendWords("initial", document.Initial.Select(Pack).ToArray());
@@ -1967,17 +1940,16 @@ internal static class LookupStream4Verification
     internal static void VerifyLookupStream4NorfairInitial(ISnesAddressSpace rom)
     {
         static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
-        byte[] json = NorfairRidleyColorExtractor.Extract(rom);
-        var original = RequiredJson.Deserialize<NorfairRidleyColorDocument>(json, ArtworkJson.Options);
-        var stock = NorfairRidleyColorFile.Read(new MemoryStream(json));
+        var original = NorfairRidleyColorExtractor.Document(rom);
+        var stock = NorfairRidleyColorExtractor.Decode(rom);
         for (int color = 0; color < 15; color++)
         {
             AssertEqual(rom.ReadCartridgeWord((0xa6f50e + color * 2)), stock.ResolveInitial(color + 1), "Exact escape material occurrence");
             AssertEqual(rom.ReadCartridgeWord((0xa6e1f1 + color * 2)), stock.ResolveInitial(color + 17), "Exact Baby material occurrence");
         }
         {
-            var document = RequiredJson.Deserialize<NorfairRidleyColorDocument>(json, ArtworkJson.Options);
-            var selected = NorfairRidleyColorFile.Read(new MemoryStream(NorfairRidleyColorFile.Write(document)));
+            var document = NorfairRidleyColorExtractor.Document(rom);
+            var selected = NorfairRidleyColorFile.Compile(document);
             string hash = SelectedPresentationHash.Create("NorfairRidleyColorCatalog-v1", content =>
             {
                 content.AppendWords("initial", document.Initial.Select(Pack).ToArray());
@@ -2018,14 +1990,12 @@ internal static class LookupStream4Verification
     /// <summary>Checks Botwoon color progression and installed CGRAM slots against native rows.</summary>
     internal static void VerifyLookupStream4BotwoonColors(ISnesAddressSpace rom)
     {
-        byte[] original = BotwoonColorExtractor.Extract(rom);
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var stock = BotwoonColorFile.Read(new MemoryStream(original));
+        var stock = BotwoonColorExtractor.Decode(rom);
         for (int color = 0; color < 16; color++)
             AssertEqual(rom.ReadCartridgeWord((0xb39319 + color * 2)), stock.HealthColor(SuperMetroid.Core.Bosses.Botwoon.BotwoonHealthBandDefinitions.InOrderShown[0], color), "native initial/header alias remains exact");
         {
-            var document = RequiredJson.Deserialize<BotwoonColorDocument>(original, options);
-            var catalog = BotwoonColorFile.Read(new MemoryStream(BotwoonColorFile.Write(document)));
+            var document = BotwoonColorExtractor.Document(rom);
+            var catalog = BotwoonColorFile.Compile(document);
             ushort Expected(int band, int color) => rom.ReadCartridgeWord((0xb3971b + (band * 16 + color) * 2));
             ushort Native(PaletteRgb5 color) => (ushort)(color.Red | color.Green << 5 | color.Blue << 10);
             string identity = SelectedPresentationHash.Create("BotwoonColorCatalog-v1", content =>
@@ -2202,8 +2172,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks Ceres starting palette state and installed CGRAM colors.</summary>
     internal static void VerifyLookupStream4CeresStart(ISnesAddressSpace rom)
     {
-        byte[] json = CeresRidleyColorExtractor.Extract(rom);
-        var stock = CeresRidleyColorFile.Read(new MemoryStream(json));
+        var json = CeresRidleyColorExtractor.Document(rom);
+        var stock = CeresRidleyColorFile.Compile(json);
         for (int color = 0; color < 32; color++)
             AssertEqual(rom.ReadCartridgeWord((0xA6E16F + color * 2)), stock.ResolveStart(color), "Complete native additional palette");
         for (int color = 0; color < 16; color++)
@@ -2233,8 +2203,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks Ceres Baby palette phases and installed CGRAM colors.</summary>
     internal static void VerifyLookupStream4CeresBaby(ISnesAddressSpace rom)
     {
-        byte[] json = CeresRidleyColorExtractor.Extract(rom);
-        var stock = CeresRidleyColorFile.Read(new MemoryStream(json));
+        var json = CeresRidleyColorExtractor.Document(rom);
+        var stock = CeresRidleyColorFile.Compile(json);
         ushort Native(int row, int color)
         {
             int a = 0xa6e1f1 + (row * 15 + color) * 2;
@@ -2291,9 +2261,9 @@ internal static class LookupStream4Verification
     /// <summary>Checks shared Ceres retreat colors and phase ownership against cartridge rows.</summary>
     internal static void VerifyLookupStream4CeresRetreatShared(ISnesAddressSpace rom)
     {
-        byte[] json = CeresRidleyColorExtractor.Extract(rom);
-        var stock = CeresRidleyColorFile.Read(new MemoryStream(json));
-        var floor = CeresRidleyMode7ColorFile.Read(new MemoryStream(CeresRidleyMode7ColorExtractor.Extract(rom)));
+        var json = CeresRidleyColorExtractor.Document(rom);
+        var stock = CeresRidleyColorFile.Compile(json);
+        var floor = CeresRidleyMode7ColorFile.Compile(CeresRidleyMode7ColorExtractor.Document(rom));
         for (int color = 0; color < 8; color++)
         {
             AssertEqual(rom.ReadCartridgeWord((0xa6aa01 + color * 2)), stock.ResolveRetreatShared(color), "Native shared retreat colors");
@@ -2322,9 +2292,9 @@ internal static class LookupStream4Verification
     /// <summary>Checks Ceres zoom and retreat palette phases in their native order.</summary>
     internal static void VerifyLookupStream4CeresZoomAndRetreat(ISnesAddressSpace rom)
     {
-        byte[] zoomJson = CeresRidleyMode7ColorExtractor.Extract(rom);
-        var zoomStock = CeresRidleyMode7ColorFile.Read(new MemoryStream(zoomJson));
-        var ceresStock = CeresRidleyColorFile.Read(new MemoryStream(CeresRidleyColorExtractor.Extract(rom)));
+        var zoomJson = CeresRidleyMode7ColorExtractor.Document(rom);
+        var zoomStock = CeresRidleyMode7ColorFile.Compile(zoomJson);
+        var ceresStock = CeresRidleyColorFile.Compile(CeresRidleyColorExtractor.Document(rom));
         {
             var selected = zoomStock;
             // The station's escape shows the floor's zoom (#2228); Ceres Ridley's own colours lay nothing here.
@@ -2347,8 +2317,8 @@ internal static class LookupStream4Verification
                 }
             }
         }
-        byte[] json = CeresRidleyColorExtractor.Extract(rom);
-        var stock = CeresRidleyColorFile.Read(new MemoryStream(json));
+        var json = CeresRidleyColorExtractor.Document(rom);
+        var stock = CeresRidleyColorFile.Compile(json);
         {
             var selected = stock;
             ushort[] cgram = BossShadeColours.Filled(0x1234);
@@ -2379,8 +2349,8 @@ internal static class LookupStream4Verification
     /// <summary>Checks Ceres health-dependent palette phases and installed CGRAM output.</summary>
     internal static void VerifyLookupStream4CeresHealth(ISnesAddressSpace rom)
     {
-        byte[] json = CeresRidleyColorExtractor.Extract(rom);
-        var stock = CeresRidleyColorFile.Read(new MemoryStream(json));
+        var json = CeresRidleyColorExtractor.Document(rom);
+        var stock = CeresRidleyColorFile.Compile(json);
         ushort Native(int row, int color)
         {
             int a = 0xa6e46a + (row * 14 + color) * 2;
@@ -2435,10 +2405,9 @@ internal static class LookupStream4Verification
     /// <summary>Checks HUD anchor coordinates and cell placement against native layout data.</summary>
     internal static void VerifyLookupStream4HudAnchors(ISnesAddressSpace rom)
     {
-        byte[] json = GameplayHudPresentationExtractor.Extract(rom);
-        var document = RequiredJson.Deserialize<GameplayHudPresentationDocument>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        GameplayHudArtwork stock = GameplayHudPresentationFile.Read(new MemoryStream(json));
+        var json = GameplayHudPresentationExtractor.Document(rom);
+        var document = json;
+        GameplayHudArtwork stock = GameplayHudPresentationFile.Compile(json);
         for (int tank = 0; tank < 14; tank++)
         {
             int native = rom.ReadCartridgeWord((0x809cce + tank * 2));
@@ -2467,9 +2436,7 @@ internal static class LookupStream4Verification
         document.AutoReserve.Anchors[0] = document.AutoReserve.Anchors[1];
         AssertThrows<InvalidDataException>(() =>
         {
-            using var written = new MemoryStream();
-            GameplayHudPresentationFile.Write(written, document);
-            _ = GameplayHudPresentationFile.Read(new MemoryStream(written.ToArray(), writable: false));
+            _ = GameplayHudPresentationFile.Compile(document);
         }, "HUD anchor compilation rejects overlap on read");
         foreach (int invalid in new[] { -1, 14, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => GameplayHudStockCells.EnergyTankCell(invalid), "tank exact domain");

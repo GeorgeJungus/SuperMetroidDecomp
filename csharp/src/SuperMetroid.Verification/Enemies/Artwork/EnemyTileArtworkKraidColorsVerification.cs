@@ -94,8 +94,8 @@ internal static class EnemyTileArtworkKraidColorsVerification
         KraidColorDocument document = EnemyTileArtworkDecoder.KraidColors(rom);
         PaletteRgb5[] invalidHealth = (PaletteRgb5[])document.Health.Clone();
         invalidHealth[0] = invalidHealth[0] with { Red = 32 };
-        AssertThrows<InvalidDataException>(() => KraidColorFile.Read(new MemoryStream(KraidColorFile.Write(
-                document with { Health = invalidHealth }), writable: false)),
+        AssertThrows<InvalidDataException>(() => KraidColorFile.Compile(
+                document with { Health = invalidHealth }),
             "reading Kraid colors rejects RGB5 channels outside native precision");
     }
 

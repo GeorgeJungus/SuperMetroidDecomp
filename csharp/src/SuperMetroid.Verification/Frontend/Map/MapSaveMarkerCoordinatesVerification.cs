@@ -32,7 +32,9 @@ internal static class MapSaveMarkerCoordinatesVerification
         }
         AssertEqual(34, points.Count, "complete original marker coordinate corpus");
         var original = new MapSaveMarkerDocument { Version = MapSaveMarkerFormat.Version, Markers = points };
-        byte[] extracted = MapSaveMarkerExtractor.Extract(rom);
+        using var extractedJson = new MemoryStream();
+        MapSaveMarkerFile.Write(extractedJson, MapSaveMarkerExtractor.Document(rom));
+        byte[] extracted = extractedJson.ToArray();
         using var serialized = new MemoryStream();
         MapSaveMarkerFile.Write(serialized, original);
         AssertTrue(extracted.SequenceEqual(serialized.ToArray()), "original marker JSON names, order and values preserved");

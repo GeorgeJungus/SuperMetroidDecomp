@@ -9,28 +9,25 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
-/// <summary>Extracts safe text and placement from the two native escape typewriter streams.</summary>
+/// <summary>Decodes both escape warnings' typewriter programs.</summary>
 public static partial class EscapeTypewriterExtractor
 {
     /// <summary>Imports the Ceres and Zebes escape-warning text and line destinations from their native typewriter streams.</summary>
     /// <param name="bus">Non-null cartridge address space supplying the two warning programs.</param>
-    /// <returns>New UTF-8 JSON bytes containing ordered lines of supported text and the pixel of the layer each starts at.</returns>
     /// <remarks>The native character-delay header is checked, while typewriter timing, glyph artwork, and audio behavior remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A program has an unexpected header or command, unsupported characters, excessive lines, or invalid text placement.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static EscapeTypewriterDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var messages = new Dictionary<string, EscapeTypewriterMessageDocument>(StringComparer.Ordinal);
         foreach (EscapeTypewriterMessageId id in Enum.GetValues<EscapeTypewriterMessageId>())
             messages.Add(EscapeTypewriterMessageIdKeys.Installed.Of(id), new() { Lines = ReadProgram(bus, id) });
-        using var output = new MemoryStream();
-        Write(output, new()
+        return new()
         {
             Version = EscapeTypewriterDocumentDefinitions.Version,
             Messages = messages,
-        });
-        return output.ToArray();
+        };
     }
 
     /// <summary>Parses one native warning stream, requiring its delay header and at most sixteen destination-prefixed text lines.</summary>

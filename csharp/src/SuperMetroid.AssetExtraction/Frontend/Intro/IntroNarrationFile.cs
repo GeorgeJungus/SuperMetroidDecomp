@@ -41,7 +41,13 @@ public static partial class IntroNarrationFile
         {
             throw new InvalidDataException("Invalid opening-narration JSON.", error);
         }
+        return Compile(document);
+    }
 
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static IntroNarrationPresentation Compile(IntroNarrationDocument document)
+    {
+        Ensure.NotNull(document);
         IntroNarrationPageId[] expected = Enum.GetValues<IntroNarrationPageId>();
         if (document.Version != Version || document.Pages is null ||
             document.Pages.Count != expected.Length ||

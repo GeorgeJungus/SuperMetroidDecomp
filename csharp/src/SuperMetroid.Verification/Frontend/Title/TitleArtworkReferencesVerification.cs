@@ -33,11 +33,10 @@ internal static class TitleArtworkReferencesVerification
             Sprites = frames,
             Cards = cards,
         };
-        byte[] mode7 = Png(TitleGraphicsFormat.FloorWidth, TitleGraphicsFormat.FloorHeight, 256);
-        byte[] objects = Png(TitleGraphicsFormat.ObjectWidth, TitleGraphicsFormat.ObjectHeight, 16);
-        byte[] baby = Png(TitleGraphicsFormat.BabyWidth, TitleGraphicsFormat.BabyHeight, 256);
+        byte[] mode7 = new byte[TitleFloorTileDefinitions.FloorCharacterByteCount];
+        byte[] objects = new byte[TitleGraphicsFormat.ObjectCharacterByteCount];
+        byte[] baby = new byte[TitleFloorTileDefinitions.BabyCharacterByteCount];
         _ = Load(document);
-        using (var stream = new MemoryStream()) TitleGraphicsCharacters.WriteMap(stream, document);
         foreach (TitleSpriteFrame frame in frames)
             TitleSpriteDrawingConstants.DrawSprite(MenuSheetFixtures.WithTitle(Load(document)).Get(SpriteSheetId.Title), frame.Sprite, ScreenSpritesFixtures.Blank(), new(0, 0), TitleSpriteColouring.Text);
         foreach (TitleCardFrame card in cards)
@@ -53,11 +52,6 @@ internal static class TitleArtworkReferencesVerification
             TitleFloorMapDocument invalid = document with { Sprites = replacement };
             AssertThrows<InvalidDataException>(() => Load(invalid),
                 $"loading rejects missing title composition {frames[index].Sprite} despite correct count");
-            AssertThrows<InvalidDataException>(() =>
-            {
-                using var stream = new MemoryStream();
-                TitleGraphicsCharacters.WriteMap(stream, invalid);
-            }, $"authoring rejects missing title composition {frames[index].Sprite}");
         }
         _ = Load(document with { Sprites = frames.Reverse().ToArray() });
         AssertThrows<InvalidDataException>(() => Load(document with { Sprites = frames[..^1] }),
@@ -75,25 +69,10 @@ internal static class TitleArtworkReferencesVerification
             "a missing card typing step is rejected");
         AssertThrows<InvalidDataException>(() => Load(document with { Cards = [.. cards[..^1], cards[^1] with { Letters = cards[^1].Letters + 1 }] }),
             "a typing step past its card's text is rejected");
-        Console.WriteLine($"PASS title artwork: the {frames.Length} whole compositions and {cards.Length} card typing steps are checked at load/write; frame ordering remains valid. No ROM or gameplay probes.");
+        Console.WriteLine($"PASS title artwork: the {frames.Length} whole compositions and {cards.Length} card typing steps are checked at load; frame ordering remains valid. No ROM or gameplay probes.");
         return;
 
-        TitleGraphicsCharacters Load(TitleFloorMapDocument value)
-        {
-            using var mode7Stream = new MemoryStream(mode7, writable: false);
-            using var mapStream = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Title.Artwork.TitleFloorMapDocument>(ArtworkJson.Options)), writable: false);
-            using var objectStream = new MemoryStream(objects, writable: false);
-            using var babyStream = new MemoryStream(baby, writable: false);
-            return TitleGraphicsCharacters.Read(mode7Stream, mapStream, objectStream, babyStream);
-        }
-
-        static byte[] Png(int width, int height, int colors)
-        {
-            using var stream = new MemoryStream();
-            IndexedPng.Write(stream, new(checked((ushort)width), checked((ushort)height)), new byte[width * height],
-                SnesGraphics.DiagnosticPalette(colors));
-            return stream.ToArray();
-        }
+        TitleGraphicsCharacters Load(TitleFloorMapDocument value) => TitleGraphicsCharacters.Of(value, mode7, objects, baby);
     }
 
     /// <summary>Runs the title selector coverage check as a standalone verification command.</summary>

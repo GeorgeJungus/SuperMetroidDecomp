@@ -135,12 +135,9 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
                 powered.InkColours[PhantoonColorDestinations.PowerOnDestination + color],
                 $"Phantoon live ship power-on target {color}");
 
-        AssertThrows<InvalidDataException>(
-            () => PhantoonColorFile.Read(new MemoryStream("{\"version\":1,\"version\":1}"u8.ToArray(), writable: false)),
-            "duplicate Phantoon color property fails loudly");
         string altered = PhantoonHealthBandDefinitions.HighestFirst[2].Key;
         visual.HealthBands[altered][1] = visual.HealthBands[altered][1] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => PhantoonColorFile.Read(new MemoryStream(PhantoonColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => PhantoonColorFile.Compile(visual),
             "reading Phantoon colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Phantoon colors: 256 native RGB5 targets, all health bands and three live transitions, ROM guard, and strict document failures pass.");
 

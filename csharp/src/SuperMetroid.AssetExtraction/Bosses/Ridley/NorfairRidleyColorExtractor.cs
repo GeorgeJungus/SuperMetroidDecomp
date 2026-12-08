@@ -41,9 +41,6 @@ public static partial class NorfairRidleyColorExtractor
         };
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => NorfairRidleyColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static NorfairRidleyColorCatalog Decode(ISnesAddressSpace bus) => NorfairRidleyColorFile.Compile(Document(bus));
 

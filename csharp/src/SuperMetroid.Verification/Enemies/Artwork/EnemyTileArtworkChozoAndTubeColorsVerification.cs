@@ -53,7 +53,7 @@ internal static class EnemyTileArtworkChozoAndTubeColorsVerification
             ChozoStatueSegment.LowerNorfairIdle));
 
         visual.TubeCracks[5] = visual.TubeCracks[5] with { Blue = 32 };
-        AssertThrows<InvalidDataException>(() => ChozoAndTubeColorFile.Read(new MemoryStream(ChozoAndTubeColorFile.Write(visual))),
+        AssertThrows<InvalidDataException>(() => ChozoAndTubeColorFile.Compile(visual),
             "Chozo/tube RGB5 channel outside five-bit precision is rejected");
         Console.WriteLine("  Chozo/tube colors: 96 native RGB5 words, all three live initializers, ROM guard, and strict failures pass.");
 

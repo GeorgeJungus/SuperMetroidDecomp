@@ -23,8 +23,7 @@ internal static class IntroEyeInstructionsVerification
     /// <summary>Plays both eye programs through the production objects beside a reader of the native lists.</summary>
     internal static void VerifyIntroEyeInstructions(ISnesAddressSpace rom)
     {
-        var narration = IntroNarrationFile.Read(
-            new MemoryStream(IntroNarrationExtractor.Extract(rom), writable: false));
+        var narration = IntroNarrationFile.Compile(IntroNarrationExtractor.Document(rom));
         var objects = new IntroNarrationActors(new IntroNarrationText(),
             new IntroJapaneseSubtitles(SuperMetroid.Core.Progression.TextLanguage.English), AudioQueues.Standalone(), narrationPresentation: narration);
 

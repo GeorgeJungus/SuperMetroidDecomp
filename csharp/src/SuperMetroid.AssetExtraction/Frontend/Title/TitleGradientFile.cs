@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Spatial;
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -42,7 +43,13 @@ public static partial class TitleGradientFile
         {
             throw new InvalidDataException("Invalid title gradient presentation JSON.", error);
         }
+        return Compile(document);
+    }
 
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static TitleGradientPresentation Compile(TitleGradientDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != Version ||
             document.Variants is null ||
             document.Variants.Length != TitleGradientFormat.VariantCount)

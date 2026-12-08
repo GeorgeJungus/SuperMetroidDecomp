@@ -38,9 +38,8 @@ internal static class GeneratedBossBg2CatalogsVerification
         new(0xdffd, "mouth_narrow"),
 
         ];
-        byte[] json = VerifyGeneratedBg2Catalog(rom, 0xa7, "Phantoon", expected, PhantoonBg2FrameDefinitions.Frames, frame => frame.Name, new Bg2CatalogAccess { IsFrame = PhantoonBodyLayerFrameDefinitions.Frames.Contains, Extract = () => PhantoonBg2FrameFiles.Extract(rom) });
-        using var stream = new MemoryStream(json, writable: false);
-        var loaded = PhantoonBg2FrameCatalog.Load(stream);
+        VerifyGeneratedBg2Catalog(rom, 0xa7, "Phantoon", expected, PhantoonBg2FrameDefinitions.Frames, frame => frame.Name, PhantoonBodyLayerFrameDefinitions.Frames.Contains);
+        var loaded = PhantoonBg2FrameFiles.Decode(rom);
         foreach (var frame in expected)
             AssertTrue(loaded.TryGet(FrameAt(0xa7, frame.Pointer), out var writes) && writes.Length > 0,
                 "Phantoon generated catalog loads native stream");
@@ -84,19 +83,18 @@ internal static class GeneratedBossBg2CatalogsVerification
         new(0xa6d9, "draygon_bg2_A6D9"),
 
         ];
-        byte[] json = VerifyGeneratedBg2Catalog(rom, 0xa5, "Draygon", expected, DraygonBg2FrameDefinitions.Frames, frame => frame.LegacyName, new Bg2CatalogAccess { IsFrame = DraygonBodyLayerFrameDefinitions.Frames.Contains, Extract = () => DraygonBg2FrameFiles.Extract(rom) });
-        using var stream = new MemoryStream(json, writable: false);
-        var loaded = DraygonBg2FrameCatalog.Load(stream);
+        VerifyGeneratedBg2Catalog(rom, 0xa5, "Draygon", expected, DraygonBg2FrameDefinitions.Frames, frame => frame.LegacyName, DraygonBodyLayerFrameDefinitions.Frames.Contains);
+        var loaded = DraygonBg2FrameFiles.Decode(rom);
         foreach (var frame in expected)
             AssertTrue(loaded.TryGet(FrameAt(0xa5, frame.Pointer), out var writes) && writes.Length > 0,
                 "Draygon generated catalog loads native stream");
     }
     /// <summary>
-    /// Compares one family's exact frame domain, native stream markers, and extracted JSON bytes. Each frame's name
+    /// Compares one family's exact frame domain and native stream markers. Each frame's name
     /// before #1465 is read by <paramref name="nameBefore1465"/>: Phantoon's BG2 frames kept theirs, while Draygon's took
     /// their extended compositions' semantic names.
     /// </summary>
-    private static byte[] VerifyGeneratedBg2Catalog(CartridgeImportAddressSpace rom, byte bank, string family, SpritemapFrameDefinition[] expected, ImmutableArray<EnemyFrameName> frames, Func<EnemyFrameName, string> nameBefore1465, Bg2CatalogAccess access)
+    private static void VerifyGeneratedBg2Catalog(CartridgeImportAddressSpace rom, byte bank, string family, SpritemapFrameDefinition[] expected, ImmutableArray<EnemyFrameName> frames, Func<EnemyFrameName, string> nameBefore1465, Func<EnemyFrameId, bool> isFrame)
     {
         ushort Word(int address) => LittleEndianBytes.Word(GeneratedBg2CatalogRomByte(rom, address), GeneratedBg2CatalogRomByte(rom, address + 1));
         AssertEqual(expected.Length, frames.Length, $"{family} catalog count");
@@ -114,12 +112,11 @@ internal static class GeneratedBossBg2CatalogsVerification
         }
         // A record repeating another's picture selects that record's frame (#2249), so it is in the domain too.
         var originalPointers = expected.Select(frame => frame.Pointer)
-            .Concat(EnemyFrameCartridgeLocationDefinitions.AlsoStoredAt.Where(pair => pair.Key.Bank == bank && access.IsFrame(pair.Value)).Select(pair => pair.Key.Offset))
+            .Concat(EnemyFrameCartridgeLocationDefinitions.AlsoStoredAt.Where(pair => pair.Key.Bank == bank && isFrame(pair.Value)).Select(pair => pair.Key.Offset))
             .ToHashSet();
         for (int pointer = 1; pointer <= ushort.MaxValue; pointer++)
             AssertEqual(originalPointers.Contains((ushort)pointer),
-                RoomEnemyPlaceFrameAccess.TryFrameAt(bank, (ushort)pointer) is { } frame && access.IsFrame(frame), $"{family} exact selector domain");
-        return access.Extract();
+                RoomEnemyPlaceFrameAccess.TryFrameAt(bank, (ushort)pointer) is { } frame && isFrame(frame), $"{family} exact selector domain");
     }
 
     /// <summary>The frame bank <paramref name="bank"/> stores at <paramref name="pointer"/>.</summary>

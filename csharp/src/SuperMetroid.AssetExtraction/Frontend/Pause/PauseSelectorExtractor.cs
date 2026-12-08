@@ -20,10 +20,9 @@ public static partial class PauseSelectorExtractor
         [PauseEquipmentCategory.Boots] = "Equipment",
     };
 
-    /// <summary>Validates native selector category bindings, resolves anchors and sprite frames, and serializes its bounded animation phases and palette.</summary>
+    /// <summary>Decodes the pause selectors' sprites and animation.</summary>
     /// <param name="bus">Supported-cartridge address space containing selector pointers, positions, spritemaps, animation bytes, and palette attributes.</param>
-    /// <returns>UTF-8 JSON bytes for selector presentation, excluding the fixed category dispatcher.</returns>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static PauseSelectorDocument Document(ISnesAddressSpace bus)
     {
         if (RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.PauseSelectorVariant) != PauseMenuSourceDefinitions.PauseSelectorCategoryVariable)
             throw new InvalidDataException("Unexpected native selector category binding.");
@@ -57,10 +56,8 @@ public static partial class PauseSelectorExtractor
         }
         var palette = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.PauseSelectorPalette));
         if (palette.Raw != palette.PaletteBits) throw new InvalidDataException("Invalid native selector palette word.");
-        using var output = new MemoryStream();
-        PauseSelectorSourcePresentation.Write(output, new() { Version = PauseSelectorFormat.Version,
+        return new() { Version = PauseSelectorFormat.Version,
             InitialDurationTicks = bus.ReadCartridgeByte((int)PauseMenuSourceDefinitions.PauseSelectorInitialTimer), Palette = palette.PaletteIndex,
-            Anchors = anchors, Frames = frames, Animation = phases.ToArray() });
-        return output.ToArray();
+            Anchors = anchors, Frames = frames, Animation = phases.ToArray() };
     }
 }

@@ -17,16 +17,6 @@ public static partial class TourianStatueColorFile
         WriteIndented = true,
     };
 
-    /// <summary>Loads version-1 <c>tourian-statue-colors.json</c>, validating sixteen-color base/statue bands, four four-color eye rows, eight grey inks, and RGB5 channels from 0 through 31.</summary>
-    /// <param name="json">Caller-owned JSON stream consumed from its current position and left open; unknown and duplicate properties are rejected.</param>
-    /// <returns>The complete installed colours of every band.</returns>
-    public static TourianStatuePalettes Read(Stream json)
-    {
-        TourianStatueColorDocument document;
-        document = JsonAssetDocument.Read<TourianStatueColorDocument>(json, Options, "Tourian statue color");
-        return Compile(document);
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static TourianStatuePalettes Compile(TourianStatueColorDocument document)
@@ -42,10 +32,6 @@ public static partial class TourianStatueColorFile
             eye.ToDictionary(glow => glow.Key, glow => new TourianStatuePalettes.PaletteBand(glow.Value)),
             new(Compile(document.Grey, TourianStatueColorDefinitions.GreyColorCount, "grey")));
     }
-
-    /// <summary>Serializes the editable colors as indented camel-case UTF-8 JSON.</summary>
-    public static byte[] Write(TourianStatueColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.TourianStatueColorDocument>(Options));
 
     /// <summary>Checks a band's required length and five-bit channels before converting to hardware color words.</summary>
     private static RgbColor[] Compile(PaletteRgb5[]? colors, int count, string label)

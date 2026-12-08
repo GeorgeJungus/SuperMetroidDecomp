@@ -41,9 +41,6 @@ public static partial class BotwoonColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => BotwoonColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static BotwoonColorCatalog Decode(ISnesAddressSpace bus) => BotwoonColorFile.Compile(Document(bus));
 }

@@ -251,13 +251,11 @@ internal static class AuditContractChecks
         MotherBrainRoomFlashAudit.RequireOperands([neighboringOperand], "fixture.cs", exports, changed);
         Require(changed.MissingCount == 1, "a changed/unaligned color identity must remain a concrete omission" + " (" + changed.Describe() + ")");
 
-        var document = RequiredJson.Deserialize<SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(
-            MotherBrainRoomFlashAudit.ExtractDeclarationDocument(), ArtworkJson.Options);
+        var document = MotherBrainRoomFlashAudit.ExtractDeclarationDocument();
         bool rejected = false;
         try
         {
-            _ = MotherBrainRoomColorFile.Read(new MemoryStream(
-                JsonSerializer.SerializeToUtf8Bytes(document with { Flash = document.Flash[..^1] }, global::SuperMetroid.ResourceAudit.ResourceAuditJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorDocument>(ArtworkJson.Options))));
+            _ = MotherBrainRoomColorFile.Compile(document with { Flash = document.Flash[..^1] });
         }
         catch (InvalidDataException) { rejected = true; }
         Require(rejected, "a missing installed flash row must fail at the production load boundary");

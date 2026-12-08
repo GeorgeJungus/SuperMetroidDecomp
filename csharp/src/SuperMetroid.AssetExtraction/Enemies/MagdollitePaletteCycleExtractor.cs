@@ -45,9 +45,6 @@ public static partial class MagdollitePaletteCycleExtractor
         };
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => MagdollitePaletteCycleFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static MagdollitePaletteCycle Decode(ISnesAddressSpace bus) => MagdollitePaletteCycleFile.Compile(Document(bus));
 }

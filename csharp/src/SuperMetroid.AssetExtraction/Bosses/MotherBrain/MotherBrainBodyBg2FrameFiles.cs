@@ -13,9 +13,6 @@ internal static partial class MotherBrainBodyBg2FrameFiles
         MotherBrainBodyBg2FrameDefinitions.MaximumComponents, "Mother Brain body",
         allowMixedOam: true);
 
-    /// <summary>The frames' document, as the installation files it.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) => EnemyBg2FrameFiles.Write(Document(bus));
-
     /// <summary>The frames, decoded in memory.</summary>
     internal static MotherBrainBodyBg2FrameCatalog Decode(ISnesAddressSpace bus) => MotherBrainBodyBg2FrameCatalog.Compile(Document(bus));
 }

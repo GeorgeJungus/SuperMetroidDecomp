@@ -314,26 +314,14 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
         var incompleteCurrent = document.Frames
             .Where(entry => entry.Key != "skree_debris")
             .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-        byte[] invalidCurrentJson = JsonSerializer.SerializeToUtf8Bytes(new EnemyProjectileSpritemapDocument
-            {
-                Version = EnemyProjectileSpritemapDocuments.Version,
-                Frames = incompleteCurrent,
-                ProgramFrames = document.ProgramFrames,
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument>(CamelCaseJson));
         AssertThrows<InvalidDataException>(
-            () => EnemyProjectileSpritemapDocuments.Load(new MemoryStream(invalidCurrentJson)),
+            () => EnemyProjectileSpritemapDocuments.Compile(document with { Frames = incompleteCurrent }),
             "current projectile compositions cannot silently omit Skree debris");
         var incompleteProgramFrames = (document.ProgramFrames ?? throw new InvalidOperationException("Verification requires document.ProgramFrames."))
             .Where(entry => entry.Key != omittedProgramFrame.Name)
             .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-        byte[] invalidProgramJson = JsonSerializer.SerializeToUtf8Bytes(new EnemyProjectileSpritemapDocument
-            {
-                Version = EnemyProjectileSpritemapDocuments.Version,
-                Frames = document.Frames,
-                ProgramFrames = incompleteProgramFrames,
-            }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument>(CamelCaseJson));
         AssertThrows<InvalidDataException>(
-            () => EnemyProjectileSpritemapDocuments.Load(new MemoryStream(invalidProgramJson)),
+            () => EnemyProjectileSpritemapDocuments.Compile(document with { ProgramFrames = incompleteProgramFrames }),
             "current projectile compositions cannot silently omit a shared program frame");
 
         Console.WriteLine($"  Enemy projectile visuals: " +
@@ -514,7 +502,6 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
         static string OamRecords(OamBuffer oam) => string.Join(" ",
             Enumerable.Range(0, oam.NextByteOffset / 4).Select(record =>
                 $"({oam.LowTable[record * 4]:X2},{oam.LowTable[(record * 4) + 1]:X2},{oam.LowTable[(record * 4) + 2]:X2},{oam.LowTable[(record * 4) + 3]:X2})"));
-
 
         static OamBuffer DrawReferenceProgramFrameWith(ushort operand, ISnesAddressSpace source, ushort word)
         {

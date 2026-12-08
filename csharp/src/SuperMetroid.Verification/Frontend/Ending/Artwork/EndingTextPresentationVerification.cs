@@ -23,17 +23,15 @@ internal static class EndingTextPresentationVerification
     internal static void VerifyEndingTextPresentation(string romPath)
     {
         ISnesAddressSpace nativeBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.Ending.EndingTextExtractor.Extract(nativeBus);
-        EndingTextPresentation presentation = EndingTextPresentation.Load(
-            new MemoryStream(extracted, writable: false));
-        byte[] fontPng = SuperMetroid.AssetExtraction.Frontend.Ending.EndingFontAtlasExtractor.Extract(nativeBus);
-        EndingFontCharacters font = EndingFontCharacters.Read(new MemoryStream(fontPng, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.Ending.EndingTextExtractor.Document(nativeBus);
+        EndingTextPresentation presentation = EndingTextPresentation.Compile(extracted);
+        EndingFontCharacters font = SuperMetroid.AssetExtraction.Frontend.Ending.EndingFontAtlasExtractor.Characters(nativeBus);
         byte[] nativeFont = RomDataReader.Decompress(nativeBus,
             EndingSourceDefinitions.Artwork.FontCharacters,
             EndingArtworkExtentDefinitions.FloorBytes);
         AssertTrue(font.Characters.Span.SequenceEqual(
             nativeFont.AsSpan(0, EndingFontAtlasFormat.ByteCount)),
-            "installed ending-font PNG compiles to exact native planar bytes");
+            "decoded ending font holds exact native planar bytes");
         ISnesAddressSpace installedBus = NewEndingTextReadGuard(nativeBus);
 
         AssertTrue(BackgroundTileWordBytes.Words(presentation.BuildResultPanel()).SequenceEqual(
@@ -68,13 +66,10 @@ internal static class EndingTextPresentationVerification
         AssertTrue(GraphDigestVerification.GraphDigest(saved, presentation).SequenceEqual(GraphDigestVerification.GraphDigest(restored, presentation)),
             "restored ending text continues as the saved text does, without being bound again");
 
-        JsonObject malformedDocument = RequiredJson.Parse(extracted).AsObject();
-        malformedDocument["finalMessage"] = "lowercase";
-        AssertThrows<InvalidDataException>(() => EndingTextPresentation.TypewriterOf(
-                Encoding.UTF8.GetBytes(malformedDocument.ToJsonString(ArtworkJson.Options))),
+        AssertThrows<InvalidDataException>(() => EndingTextPresentation.TypewriterOf(extracted with { FinalMessage = "lowercase" }),
             "ending typewriter text rejects glyphs absent from its documented font mapping");
         Console.WriteLine($"Ending text: exact producer/copyright panels and {comparedFrames} native typewriter frames match with bank-$8C text reads forbidden; restore and validation pass.");
-        Console.WriteLine("Ending font: 160 PNG tiles compile to exact native 4-bpp bytes.");
+        Console.WriteLine("Ending font: 160 tiles hold exact native 4-bpp bytes.");
     }
 
     /// <summary>Reads a bank-$8C tilemap span for the independent result or copyright panel comparison.</summary>

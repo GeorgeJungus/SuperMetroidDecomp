@@ -19,8 +19,6 @@ public static partial class FileSelectPresentationFormat
     public const string FileName = "file-select.json";
     /// <summary>Supported file-select artwork JSON schema version.</summary>
     public const int ArtworkVersion = 1;
-    /// <summary>Import-data JSON filename for the menu pages, field patches, glyphs and sprite compositions (#1638).</summary>
-    public const string ArtworkFileName = "file-select-artwork.json";
     /// <summary>The width in pixels of each menu page the import pictures.</summary>
     public const int PageWidthPixels = 256;
     /// <summary>The height in pixels of each menu page the import pictures.</summary>

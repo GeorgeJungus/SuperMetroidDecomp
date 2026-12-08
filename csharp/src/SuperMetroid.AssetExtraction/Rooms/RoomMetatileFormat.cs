@@ -19,8 +19,6 @@ public static partial class RoomMetatileFormat
     public const int TileRows = 32;
     /// <summary>Eight background palette selections available in a SNES BG tilemap word.</summary>
     public const int PaletteCount = 8;
-    /// <summary>Editable common-room-element block filename, shared by every Zebes room rather than one tileset's table.</summary>
-    public const string CreFileName = "room-blocks-cre.json";
 
     /// <summary>The editable JSON file name of a block table; graphics sets that share a table share one file.</summary>
     public static string FileName(RoomBlockSet set) =>

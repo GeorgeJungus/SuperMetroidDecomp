@@ -25,13 +25,11 @@ namespace SuperMetroid.Verification.Bosses.Ridley;
 internal static class CeresRidleyColorsVerification
 {
     /// <summary>Verifies extracted colors, installed palette effects, and guarded ROM access.</summary>
-    internal static void VerifyCeresRidleyColors(string stockDirectory,
-        InstalledScreenContent original, ISnesAddressSpace rom,
+    internal static void VerifyCeresRidleyColors(InstalledScreenContent original, ISnesAddressSpace rom,
         MapPresentationInstalledRoomAssets fixtureAssets)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorExtractor.Extract(rom);
-        CeresRidleyColorCatalog native = CeresRidleyColorFile.Read(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorExtractor.Document(rom);
+        CeresRidleyColorCatalog native = CeresRidleyColorFile.Compile(extracted);
         var forbidden = new HashSet<int>();
         Check(RidleySourceDefinitions.Ceres.StartColors,
             CeresRidleyColorFormat.StartColorCount, native.ResolveStart);
@@ -65,8 +63,7 @@ internal static class CeresRidleyColorsVerification
                 CeresRidleyColorFormat.BabyColorCount,
                 color => native.ResolveBaby(shadeOperand.Shade, color));
 
-        CeresRidleyColorDocument document = JsonSerializer.Deserialize<CeresRidleyColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock Ceres Ridley colors are null.");
+        CeresRidleyColorDocument document = SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorExtractor.Document(rom);
         var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay);
         runtime.Artwork.ScreenContent = original;
         var guarded = NewCeresRidleyColorReadGuard(rom, forbidden);
@@ -150,7 +147,7 @@ internal static class CeresRidleyColorsVerification
             "Ceres Ridley installed colors avoid their original source ranges");
 
         document.EyeFade[0][0] = document.EyeFade[0][0] with { Red = 32 };
-        AssertThrows<InvalidDataException>(() => CeresRidleyColorFile.Read(new MemoryStream(CeresRidleyColorFile.Write(document), writable: false)),
+        AssertThrows<InvalidDataException>(() => CeresRidleyColorFile.Compile(document),
             "reading Ceres Ridley colors rejects an invalid RGB5 channel");
         Console.WriteLine("Ceres/Ridley colors: 429 native words, Ceres initialization/fades/alarm/retreat/Baby, Norfair health thresholds and ROM guard pass.");
 

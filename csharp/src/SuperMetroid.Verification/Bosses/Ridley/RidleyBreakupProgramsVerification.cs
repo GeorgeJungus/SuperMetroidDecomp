@@ -24,7 +24,6 @@ using SuperMetroid.Core.World;
 /// <summary>Checks Ridley's death breakup fragments, instruction programs, installed OAM, and expiry.</summary>
 internal static class RidleyBreakupProgramsVerification
 {
-
     /// <summary>
     /// Runs his death's explosions while he carries Samus through his body's main AI, which releases her and breaks him up,
     /// and compares the pictures all 29 breakup programs show with native data (#2554).
@@ -54,8 +53,7 @@ internal static class RidleyBreakupProgramsVerification
         AssertEqual<EnemyFrameId?>(EnemyFrameId.RidleyTailTipPointingToward157, fragments[0].Frame,
             "reported tail orientation selects the second tip pose ($A6:CA9B)");
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        byte[] stockBytes = EnemySpritemapFiles.Extract(rom);
-        var stock = EnemySpritemapDocuments.Load(new MemoryStream(stockBytes));
+        var stock = EnemySpritemapFiles.Decode(rom);
         // VerifyRidleyAnimations matches each typed breakup program to its native list; this draws every pose each death's
         // pieces show, his tail tip's under every orientation it points in.
         var shownPoses = new HashSet<EnemyFrameId>();

@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.Core.Frontend.GameOver.Artwork;
 
@@ -13,17 +14,20 @@ public static partial class GameOverLayoutFile
     /// <summary>Supported layout revision.</summary>
     public const int Version = 1;
 
-    /// <summary>The layout of the extracted artwork document <paramref name="artwork"/>, as the installation holds it.</summary>
+    /// <summary>The installed layout: the part of the import's artwork document the game binds.</summary>
     /// <exception cref="InvalidDataException">The artwork document does not decode.</exception>
-    internal static byte[] Extract(byte[] artwork)
+    internal static GameOverPlacementDocument Document(GameOverPresentationDocument document)
     {
-        GameOverPresentationDocument document = JsonAssetDocument.Read<GameOverPresentationDocument>(artwork, ArtworkJson.Options);
-        return JsonSerializer.SerializeToUtf8Bytes(new GameOverPlacementDocument
+        return new GameOverPlacementDocument
         {
             Version = Version, BabyAnchor = document.BabyAnchor, CursorX = document.CursorX, YesCursorY = document.YesCursorY,
             NoCursorY = document.NoCursorY, CursorFrameDuration = document.CursorFrameDuration,
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork.GameOverPlacementDocument>(ArtworkJson.Options));
+        };
     }
+
+    /// <summary>Serialises the document as the installed UTF-8 JSON.</summary>
+    internal static byte[] Write(GameOverPlacementDocument document) =>
+        JsonSerializer.SerializeToUtf8Bytes(Ensure.NotNull(document), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork.GameOverPlacementDocument>(ArtworkJson.Options));
 
     /// <summary>Reads and validates the installed layout the game binds.</summary>
     /// <exception cref="InvalidDataException">The JSON, version, coordinates or duration are invalid.</exception>
@@ -32,6 +36,13 @@ public static partial class GameOverLayoutFile
         GameOverPlacementDocument document;
         try { document = JsonAssetDocument.Read<GameOverPlacementDocument>(json, ArtworkJson.Options); }
         catch (JsonException error) { throw new InvalidDataException("Invalid game-over layout JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static GameOverPresentation Compile(GameOverPlacementDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != Version)
             throw new InvalidDataException($"Game-over layout version must be {Version}.");
         return Presentation(new GameOverPlacements

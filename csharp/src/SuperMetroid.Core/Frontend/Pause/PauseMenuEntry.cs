@@ -32,7 +32,7 @@ internal sealed partial record PauseMenuEntry
     public required MapRevealMode MapRevealMode { get; init; }
 
     /// <summary>The installed screen content the pause screens draw their maps and selectors from.</summary>
-    public required InstalledScreenContent ScreenContent { get; init; }
+    public required ScreenContent ScreenContent { get; init; }
 
     /// <summary>The installed sprite sheets the map's sprites draw from.</summary>
     public required InstalledSpriteSheets SpriteSheets { get; init; }

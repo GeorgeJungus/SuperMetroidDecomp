@@ -20,13 +20,11 @@ public sealed partial class RoomFxLayer3Pages
     private RoomFxLayer3Pages(Dictionary<RoomFxType, BackgroundTile[]> pages) => this.pages = pages;
 
     /// <summary>Validates the six named pages and places every cell's tile.</summary>
-    /// <param name="json">The document stream, read from its current position.</param>
+    /// <param name="document">The document.</param>
     /// <exception cref="InvalidDataException">The version, a page or a cell is invalid.</exception>
-    public static RoomFxLayer3Pages Load(Stream json)
+    internal static RoomFxLayer3Pages Compile(RoomFxLayer3TilemapDocument document)
     {
-        Ensure.NotNull(json);
-        RoomFxLayer3TilemapDocument document = JsonAssetDocument.Read<RoomFxLayer3TilemapDocument>(
-            json, JsonOptions, "room-FX BG3 tilemap");
+        Ensure.NotNull(document);
         if (document.Version != RoomFxLayer3TilemapFormat.Version ||
             document.Pages is null ||
             document.Pages.Count != RoomFxLayer3TilemapFormat.Types.Count)
@@ -48,16 +46,6 @@ public sealed partial class RoomFxLayer3Pages
             }
             return tiles;
         }
-    }
-
-    /// <summary>Writes a document as indented camel-case JSON.</summary>
-    /// <param name="json">The destination stream.</param>
-    /// <param name="document">The six named pages.</param>
-    public static void Write(Stream json, RoomFxLayer3TilemapDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Fx.RoomFxLayer3TilemapDocument>(JsonOptions));
-        json.Write(bytes);
     }
 
     /// <summary>The tiles of the page <paramref name="type"/> shows; the Tourian entrance statue room shows water's.</summary>

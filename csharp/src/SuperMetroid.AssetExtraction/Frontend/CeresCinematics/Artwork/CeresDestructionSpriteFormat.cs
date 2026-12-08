@@ -8,6 +8,4 @@ public static partial class CeresDestructionSpriteFormat
     /// subtitle (#1733).
     /// </summary>
     public const int Version = 2;
-    /// <summary>Installed editable JSON filename for unique destruction/reveal backdrops and blast frames.</summary>
-    public const string FileName = "ceres-destruction-sprites.json";
 }

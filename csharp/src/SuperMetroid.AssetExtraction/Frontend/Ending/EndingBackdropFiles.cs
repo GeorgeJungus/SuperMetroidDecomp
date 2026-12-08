@@ -36,7 +36,7 @@ public static partial class EndingBackdropFiles
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         EndingPaletteSet colours = EndingPaletteImport.Read(bus);
         EndingSpaceBackdrops space = EndingSpaceBackdropColours.From(
-            RoomPaletteFxPresentationFile.Read(new MemoryStream(RoomPaletteFxPresentationExtractor.Extract(bus), writable: false)));
+            RoomPaletteFxPresentationFile.Compile(RoomPaletteFxPresentationExtractor.Document(bus)));
         Directory.CreateDirectory(directory);
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(new EndingBackdropDocument
         {

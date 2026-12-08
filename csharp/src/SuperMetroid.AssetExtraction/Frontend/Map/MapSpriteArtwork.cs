@@ -37,25 +37,16 @@ public sealed partial class MapSpriteArtwork : MapSpriteCompositions
         return Ensure.Listed(frames, id).ToFrame(name, 0);
     }
 
-    /// <summary>Loads all 26 named sprite compositions and their indexed character atlas.</summary>
-    /// <param name="json">The compositions document.</param>
-    /// <param name="png">The indexed menu OBJ character atlas.</param>
-    /// <exception cref="InvalidDataException">The document or the atlas is invalid.</exception>
-    public static MapSpriteArtwork Read(Stream json, Stream png)
-    {
-        Dictionary<MapSpriteId, SpriteComposition> frames = Compile(json);
-        var image = IndexedPng.Read(png, new(MapSpriteFormat.Width, MapSpriteFormat.Height));
-        return new(frames, new SpriteArtwork(new SpriteArtworkId(SpriteArtworkKind.MenuObjects),
-            SnesPlanarTileEncoder.Encode(image.Pixels, image.Size, 4)));
-    }
+    /// <summary>Compiles the map sprites' frames over the menu OBJ characters they draw from.</summary>
+    /// <param name="document">The frames, each an ordered list of parts.</param>
+    /// <param name="characters">The menu OBJ characters, SNES 4-bpp planar.</param>
+    internal static MapSpriteArtwork Compile(MapSpriteDocument document, byte[] characters) =>
+        new(Frames(Ensure.NotNull(document)), new SpriteArtwork(new SpriteArtworkId(SpriteArtworkKind.MenuObjects), Ensure.NotNull(characters)));
 
     /// <summary>Loads all 26 named sprite compositions.</summary>
     /// <exception cref="InvalidDataException">The document is invalid or misses a named composition.</exception>
-    private static Dictionary<MapSpriteId, SpriteComposition> Compile(Stream json)
+    private static Dictionary<MapSpriteId, SpriteComposition> Frames(MapSpriteDocument document)
     {
-        MapSpriteDocument document;
-        try { document = JsonAssetDocument.Read<MapSpriteDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid map sprite JSON.", error); }
         if (document.Version != MapSpriteFormat.Version || document.Frames is null || document.Frames.Count != MapSpriteFormat.FrameCount)
             throw new InvalidDataException("Map sprite content requires version 1 and all 26 named frames.");
         var frames = new Dictionary<MapSpriteId, SpriteComposition>();

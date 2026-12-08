@@ -52,9 +52,6 @@ public static partial class DraygonColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => DraygonColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static DraygonColorCatalog Decode(ISnesAddressSpace bus) => DraygonColorFile.Compile(Document(bus));
 }

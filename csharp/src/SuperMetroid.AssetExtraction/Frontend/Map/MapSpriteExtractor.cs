@@ -20,19 +20,17 @@ public static partial class MapSpriteExtractor
     /// <remarks>The sixteen-color diagnostic palette illustrates indices, not runtime colors; map collision, navigation, and discovery state are not exported or changed.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
     /// <exception cref="InvalidDataException">The native world-title sprite binding is unexpected.</exception>
-    public static Dictionary<string, byte[]> Extract(ISnesAddressSpace bus)
+    internal static MapSpriteDocument Document(ISnesAddressSpace bus)
     {
         if (RomDataReader.ReadWordFixedBank(bus, MapSourceDefinitions.FileSelectMap.LabelSpritemaps) != MapSpriteOrdinals.Spritemaps.Word(MapSpriteId.WorldTitle))
             throw new InvalidDataException("Unexpected native world-title sprite binding.");
         var frames = new Dictionary<string, SpriteVisualPart[]>();
         foreach (var definition in MapSpriteArtwork.FrameNames)
             frames.Add(definition.Name, MenuSpriteExtractor.Read(bus, MapSpriteOrdinals.Spritemaps.Word(definition.Id)));
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.ObjectCharacters, MapSpriteFormat.ByteCount),
-            4, MapSpriteFormat.TileColumns, out Extent16<ImagePixels> size);
-        using var png = new MemoryStream();
-        IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(new MapSpriteDocument { Version = MapSpriteFormat.Version, Frames = frames }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteDocument>(CamelCaseIndentedJson));
-        byte[] pngBytes = png.ToArray();
-        return new() { [MapSpriteFormat.JsonFile] = json, [MapSpriteFormat.PngFile] = pngBytes };
+        return new MapSpriteDocument { Version = MapSpriteFormat.Version, Frames = frames };
     }
+
+    /// <summary>The menu OBJ characters the map sprites draw from, SNES 4-bpp planar.</summary>
+    internal static byte[] Characters(ISnesAddressSpace bus) =>
+        RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.ObjectCharacters, MapSpriteFormat.ByteCount);
 }

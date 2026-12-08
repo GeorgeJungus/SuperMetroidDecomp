@@ -6,9 +6,6 @@ public static partial class PauseWireframeDefinitions
     /// <summary>The supported editable pause-wireframe JSON schema version.</summary>
     public const int Version = 1;
 
-    /// <summary>The embedded editable pause-wireframe asset file name.</summary>
-    public const string FileName = "pause-wireframes.json";
-
     /// <summary>The four complete Power/Varia and regular/Hi-Jump artwork variants.</summary>
     public const int Count = 4;
     /// <summary>$82:B20C copies seventeen rows of eight words from bank $82.</summary>

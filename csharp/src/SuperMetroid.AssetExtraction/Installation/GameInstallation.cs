@@ -292,7 +292,7 @@ public sealed partial record GameInstallation(string Root)
     /// Loads the installed maps, exploration masks and menu presentation without a cartridge address space: the catalog the
     /// game binds, after the whole installed presentation has been read and validated (#1616).
     /// </summary>
-    public InstalledScreenContent LoadMaps() => MapPresentationFiles.Load(MapDirectory).Game;
+    public InstalledScreenContent LoadMaps() => MapPresentationFiles.Load(MapDirectory);
 
     /// <summary>
     /// Loads every installed presentation catalog the frontend binds. Hosts pass the maps, projectile presentation, enemy

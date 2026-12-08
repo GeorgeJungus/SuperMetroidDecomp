@@ -14,8 +14,6 @@ internal static partial class MotherBrainBodyBg2FrameDefinitions
     internal const int MaximumComponents = EnemyBg2FrameLayout.MaximumComponents;
     /// <summary>Schema revision of the selected BG2 body-frame document; 3 names each frame for the animation that first shows it (#1623).</summary>
     internal const int Version = 3;
-    /// <summary>Installed JSON filename for Mother Brain's selected BG2 body frames.</summary>
-    internal const string FileName = "mother-brain-body-bg2-frames.json";
     /// <summary>
     /// The frames whose pictures lie further right on her body's area than the cells the cartridge writes them to, by the
     /// pixels they lie further right (#1949). Her body's area lies 38 pixels left of her, where her leaning and uncrouching

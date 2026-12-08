@@ -66,9 +66,6 @@ public static partial class CeresRidleyColorExtractor
         }
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => CeresRidleyColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static CeresRidleyColorCatalog Decode(ISnesAddressSpace bus) => CeresRidleyColorFile.Compile(Document(bus));
 }

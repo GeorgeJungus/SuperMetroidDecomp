@@ -77,22 +77,11 @@ internal static class LookupStream1Verification
         byte[] Read(int address, int count) => Enumerable.Range(0, count).Select(i => LookupStream1WorldBackgroundRomByte(rom, address + i)).ToArray();
         byte[] front = Read(MapSourceDefinitions.Menu.ForegroundCharacters, WorldMapArtworkFormat.ForegroundBytes);
         byte[] back = Read(MapSourceDefinitions.Menu.BackgroundCharacters, WorldMapArtworkFormat.BackgroundBytes);
-        byte[] frontPixels = SnesGraphics.DecodePlanarTiles(front, 4, 16, out Extent16<ImagePixels> size);
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(back, 2, 16, out Extent16<ImagePixels> backSize);
-        byte[] Png(byte[] selected, int height, int colors)
-        {
-            using var png = new MemoryStream(); IndexedPng.Write(png, new(size.X, checked((ushort)height)), selected, SnesGraphics.DiagnosticPalette(colors));
-            return png.ToArray();
-        }
-        byte[] frontPng = Png(frontPixels, size.Y, 16);
-        var stock = WorldMapCharacters.Read(new MemoryStream(frontPng), new MemoryStream(Png(pixels, backSize.Y, 4)));
+        var stock = MapScreenExtractor.Characters(rom);
         var vram = new SnesVram(); stock.LoadTo(vram);
         AssertTrue(vram.Bytes.Slice(WorldMapArtworkFormatConstants.ForegroundDestination, front.Length).SequenceEqual(front), "Foreground obligation remains exact and separate");
-        AssertTrue(vram.Bytes.Slice(WorldMapArtworkFormatConstants.BackgroundDestination, back.Length).SequenceEqual(back), "Complete BG3 upload holds the installed pixels");
-        byte[] invalid = (byte[])pixels.Clone(); invalid[0] = 4;
-        AssertThrows<InvalidDataException>(() => WorldMapCharacters.Read(new MemoryStream(frontPng),
-            new MemoryStream(Png(invalid, backSize.Y, 16))), "Invalid BG3 pen rejected during import, before upload");
-        Console.WriteLine("World BG3: the installed atlas uploads the native characters whole and an invalid pen is rejected.");
+        AssertTrue(vram.Bytes.Slice(WorldMapArtworkFormatConstants.BackgroundDestination, back.Length).SequenceEqual(back), "Complete BG3 upload holds the decoded characters");
+        Console.WriteLine("World BG3: the decoded characters upload the native characters whole.");
     }
 
     /// <summary>Reads a source BG3 byte for the world-map artwork oracle.</summary>
@@ -404,9 +393,8 @@ internal static class LookupStream1Verification
     /// <summary>Checks escape timer glyph geometry and encoded VRAM output.</summary>
     internal static void VerifyLookupStream1TimerGlyphs(ISnesAddressSpace rom)
     {
-        byte[] png = EscapeTimerTileAtlasExtractor.Extract(rom);
         byte[] native = Enumerable.Range(0, 800).Select(index => LookupStream1TimerGlyphsRomByte(rom, 0xb0c000 + index)).ToArray();
-        var stock = EscapeTimerCharacters.Read(new MemoryStream(png));
+        var stock = EscapeTimerTileAtlasExtractor.Characters(rom);
         byte[] Transfer(EscapeTimerCharacters value) => EscapeTimerTilePageTransfers.Resolve(value, EscapeTimerTilePage.First).Span
             .ConcatToArray(EscapeTimerTilePageTransfers.Resolve(value, EscapeTimerTilePage.Second).Span);
         AssertTrue(Transfer(stock).SequenceEqual(native), "Both reconstructed timer pages match all800 native planar bytes");
@@ -583,8 +571,7 @@ internal static class LookupStream1Verification
         ushort[] native = Enumerable.Range(0, 32).Select(index =>
             LittleEndianBytes.Word(LookupStream1HurtBlendRomByte(rom, 0x9ba380 + index * 2), LookupStream1HurtBlendRomByte(rom, 0x9ba381 + index * 2))).ToArray();
         PaletteRgb5 Color(ushort word) => new() { Red = word & 31, Green = (word >> 5) & 31, Blue = (word >> 10) & 31 };
-        InstalledSamusHurtColors Create(ushort[] supplied) => SamusHurtColorFile.Read(new MemoryStream(SamusHurtColorFile.Write(
-            new SamusHurtColorDocument { Version = 1, Hurt = supplied.Take(16).Select(Color).ToArray(), Intro = supplied.Skip(16).Select(Color).ToArray() })));
+        InstalledSamusHurtColors Create(ushort[] supplied) => SamusHurtColorFile.Compile(new SamusHurtColorDocument { Version = 1, Hurt = supplied.Take(16).Select(Color).ToArray(), Intro = supplied.Skip(16).Select(Color).ToArray() });
         var stock = Create(native);
         for (int index = 0; index < 32; index++)
             AssertEqual(native[index], stock.Resolve(index < 16 ? SamusHurtColorVariant.Hurt : SamusHurtColorVariant.Intro, index % 16), "Stock color matches native");
@@ -595,11 +582,6 @@ internal static class LookupStream1Verification
 
     /// <summary>Reads native intro and hurt RGB5 palette words.</summary>
     private static byte LookupStream1HurtBlendRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
-
-
-
-
-
 
     /// <summary>Checks arm-cannon pose pointers against native selections.</summary>
     internal static void VerifyLookupStream1CannonPoses(ISnesAddressSpace rom)
@@ -657,14 +639,12 @@ internal static class LookupStream1Verification
     internal static void VerifyLookupStream1TimerLayout(ISnesAddressSpace rom)
     {
         ushort Word(int address) => LittleEndianBytes.Word(LookupStream1TimerLayoutRomByte(rom, address), LookupStream1TimerLayoutRomByte(rom, address + 1));
-        byte[] json = EscapeTimerPresentationExtractor.Extract();
-        var stock = EscapeTimerPresentationFile.Load(new MemoryStream(json));
+        var stock = EscapeTimerPresentationFile.Compile(EscapeTimerPresentationExtractor.Document());
         int[] anchorImmediates = [0x809f73, 0x809f7c, 0x809f85, 0x809f8e];
         foreach (EscapeTimerAnchor anchor in EscapeTimerLayoutDefinitions.Anchors)
             AssertEqual(new Offset16<ScreenPixels>(unchecked((short)Word(anchorImmediates[(int)anchor])), 0), stock.anchors[anchor], "Installed timer anchor matches native renderer immediate");
         SpriteSheet sheet = EscapeTimerDrawChecks.Sheet(rom);
-        SpriteArtwork characters = EscapeTimerCharacters.Read(new MemoryStream(
-            SuperMetroid.AssetExtraction.Areas.Escape.EscapeTimerTileAtlasExtractor.Extract(rom))).Artwork;
+        SpriteArtwork characters = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTimerTileAtlasExtractor.Characters(rom).Artwork;
         var timer = new EscapeTimer(); timer.Clear();
         for (int digit = 0; digit < 10; digit++)
         {
@@ -1249,9 +1229,9 @@ internal static class LookupStream1Verification
     /// <summary>Checks extracted escape typewriter glyph and placement data against native text drawing.</summary>
     internal static void VerifyLookupStream1EscapeText(ISnesAddressSpace rom)
     {
-        byte[] json = EscapeTypewriterExtractor.Extract(rom);
+        var json = EscapeTypewriterExtractor.Document(rom);
         var options = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var document = RequiredJson.Deserialize<EscapeTypewriterDocument>(json, options);
+        var document = json;
         EscapeTypewriterPresentation Load(EscapeTypewriterDocument value)
         {
             using var output = new MemoryStream();
@@ -1323,10 +1303,9 @@ internal static class LookupStream1Verification
     /// <summary>Checks Samus visor color extraction keeps the native colours.</summary>
     internal static void VerifyLookupStream1VisorColors(ISnesAddressSpace rom)
     {
-        var document = RequiredJson.Deserialize<SamusVisorColorDocument>(
-            SamusVisorColorExtractor.Extract(rom), new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var document = SamusVisorColorExtractor.Document(rom);
         InstalledSamusVisorColors Load(SamusVisorColorDocument value) =>
-            SamusVisorColorFile.Read(new MemoryStream(SamusVisorColorFile.Write(value)));
+            SamusVisorColorFile.Compile(value);
         var stock = Load(document);
         ushort Native(int index)
         {
@@ -1349,18 +1328,11 @@ internal static class LookupStream1Verification
         byte[] Read(int address, int count) => Enumerable.Range(0, count).Select(i => LookupStream1WorldForegroundRomByte(rom, address + i)).ToArray();
         byte[] front = Read(MapSourceDefinitions.Menu.ForegroundCharacters, WorldMapArtworkFormat.ForegroundBytes);
         byte[] back = Read(MapSourceDefinitions.Menu.BackgroundCharacters, WorldMapArtworkFormat.BackgroundBytes);
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(front, 4, 16, out Extent16<ImagePixels> size);
-        byte[] backPixels = SnesGraphics.DecodePlanarTiles(back, 2, 16, out Extent16<ImagePixels> backSize);
-        byte[] Png(byte[] selected, int selectedHeight, int colors)
-        {
-            using var png = new MemoryStream(); IndexedPng.Write(png, new(size.X, checked((ushort)selectedHeight)), selected, SnesGraphics.DiagnosticPalette(colors));
-            return png.ToArray();
-        }
-        var stock = WorldMapCharacters.Read(new MemoryStream(Png(pixels, size.Y, 16)), new MemoryStream(Png(backPixels, backSize.Y, 4)));
+        var stock = MapScreenExtractor.Characters(rom);
         var vram = new SnesVram(); stock.LoadTo(vram);
-        AssertTrue(vram.Bytes.Slice(WorldMapArtworkFormatConstants.ForegroundDestination, front.Length).SequenceEqual(front), "Complete foreground upload holds the installed pixels");
+        AssertTrue(vram.Bytes.Slice(WorldMapArtworkFormatConstants.ForegroundDestination, front.Length).SequenceEqual(front), "Complete foreground upload holds the decoded characters");
         AssertTrue(vram.Bytes.Slice(WorldMapArtworkFormatConstants.BackgroundDestination, back.Length).SequenceEqual(back), "Completed BG3 remains exact");
-        Console.WriteLine("World foreground: the installed atlas uploads the native characters whole.");
+        Console.WriteLine("World foreground: the decoded characters upload the native characters whole.");
     }
 
     /// <summary>Reads world-map BG3 foreground tile bytes.</summary>

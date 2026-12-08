@@ -104,7 +104,7 @@ internal static class EnemyTileArtworkSporeSpawnColorsVerification
             "live Spore Spawn palette consumers avoid all migrated ROM colors");
 
         visual.Health.Values.First()[5] = visual.Health.Values.First()[5] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => SporeSpawnColorFile.Read(new MemoryStream(SporeSpawnColorFile.Write(visual), writable: false)),
+        AssertThrows<InvalidDataException>(() => SporeSpawnColorFile.Compile(visual),
             "reading Spore Spawn colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Spore Spawn colors: 432 native RGB5 words, initial/health/seven death frames, ROM guard and strict failures pass.");
 

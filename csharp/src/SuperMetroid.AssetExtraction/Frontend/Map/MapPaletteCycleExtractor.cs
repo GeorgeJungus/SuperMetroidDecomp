@@ -13,7 +13,7 @@ internal static partial class MapPaletteCycleExtractor
     /// <summary>Reads timed map-highlight frames until the native $FF duration terminator and writes the bounded editable
     /// cycle document, each frame's look as the colour its highlight shows.</summary>
     /// <exception cref="InvalidDataException">The cycle has no terminator, or a frame's highlight colours differ.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static MapPaletteCycleDocument Document(ISnesAddressSpace bus)
     {
         var frames = new List<MapPaletteCycleFrame>();
         for (int frame = 0; frame <= MapPaletteCycleFile.MaximumFrames; frame++)
@@ -21,9 +21,7 @@ internal static partial class MapPaletteCycleExtractor
             int duration = bus.ReadCartridgeByte(MapSourceDefinitions.Animation.PaletteTiming + frame * MapSourceDefinitions.Animation.PaletteTimingStride);
             if (duration == byte.MaxValue)
             {
-                using var json = new MemoryStream();
-                MapPaletteCycleFile.Write(json, new() { Version = MapPaletteCycleFile.Version, Frames = frames.ToArray() });
-                return json.ToArray();
+                return new() { Version = MapPaletteCycleFile.Version, Frames = frames.ToArray() };
             }
             if (frame == MapPaletteCycleFile.MaximumFrames)
                 break;

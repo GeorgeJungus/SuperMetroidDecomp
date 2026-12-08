@@ -35,7 +35,7 @@ internal static class EnemyTileArtworkWorkRobotPaletteVerification
             global::SuperMetroid.AssetExtraction.Enemies.WorkRobotPaletteCycleExtractor.Document(rom);
         PaletteRgb5 prior = visual.Frames[2][1];
         visual.Frames[2][1] = prior with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => WorkRobotPaletteCycleFile.Read(new MemoryStream(WorkRobotPaletteCycleFile.Write(visual))),
+        AssertThrows<InvalidDataException>(() => WorkRobotPaletteCycleFile.Compile(visual),
             "Work Robot RGB5 channel outside five-bit precision is rejected");
         Console.WriteLine("  Work Robot colors: 24 native RGB5 words and channel rejection pass.");
     }

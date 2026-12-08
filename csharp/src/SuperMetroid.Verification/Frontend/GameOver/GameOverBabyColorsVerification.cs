@@ -25,11 +25,8 @@ internal static class GameOverBabyColorsVerification
             palettes.Add((GameOverBabyColouring)phase, colors);
         }
         var catalog = new GameOverBabyPaint(palettes.ToDictionary(entry => entry.Key, entry => ToColors(entry.Value)));
-        byte[] json = GameOverPresentationExtractor.Extract(rom);
-        using var stream = new MemoryStream(json);
-        GameOverSourcePresentation presentation = GameOverSourcePresentation.Load(stream);
-        AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(json)),
-            presentation.ContentIdentity, "Baby presentation preserves content identity");
+        var json = GameOverPresentationExtractor.Document(rom);
+        GameOverSourcePresentation presentation = GameOverSourcePresentation.Compile(json);
         // The Baby's colourings are shades of the installed game-over sheet (#1512): each recolours the Baby's colour
         // group, sprite colours 192..207, in the cartridge's phase colours.
         SpriteImage babySheet = MenuSheetFixtures.For(InstalledFixtures.Maps).Get(SpriteSheetId.GameOver)

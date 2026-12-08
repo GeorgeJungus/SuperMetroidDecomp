@@ -20,17 +20,12 @@ public sealed partial class EndingTextPresentation
     private EndingTextPresentation(
         BackgroundTile[] resultPanel,
         BackgroundTile[] copyrightPanel,
-        BackgroundTile[] japaneseSubtitle,
-        string contentIdentity)
+        BackgroundTile[] japaneseSubtitle)
     {
         this.resultPanel = resultPanel;
         this.copyrightPanel = copyrightPanel;
         this.japaneseSubtitle = [.. japaneseSubtitle];
-        ContentIdentity = contentIdentity;
     }
-
-    /// <summary>Uppercase SHA-256 hexadecimal digest of the original JSON bytes, including formatting, used to identify the loaded presentation.</summary>
-    public string ContentIdentity { get; }
     /// <summary>Builds fresh 9-by-32 row-major tiles for the result credits: the installed panel of native panel $8C:DC9B with the installed producer label.</summary>
     public BackgroundTile[] BuildResultPanel() => resultPanel.ToArray();
     /// <summary>Returns fresh 2-by-32 row-major tiles containing the configured large year and company labels in the layout of native panel $8C:DEDB.</summary>
@@ -63,17 +58,20 @@ public sealed partial class EndingTextPresentation
     /// <summary>The installed typewriter text's revision (#1638).</summary>
     public const int TypewriterVersion = 1;
 
-    /// <summary>The typewriter text of the extracted artwork document <paramref name="artwork"/>, as the installation holds it (#1638).</summary>
+    /// <summary>The installed typewriter text: the part of the ending's text document the game binds.</summary>
     /// <exception cref="InvalidDataException">The artwork document does not decode.</exception>
-    internal static byte[] ExtractTypewriter(byte[] artwork)
+    internal static EndingTypewriterDocument TypewriterDocument(EndingTextDocument document)
     {
-        EndingTextDocument document = JsonAssetDocument.Read<EndingTextDocument>(artwork, ArtworkJson.Options);
-        return JsonSerializer.SerializeToUtf8Bytes(new EndingTypewriterDocument
+        return new EndingTypewriterDocument
         {
             Version = TypewriterVersion, PercentageHeading = document.PercentageHeading, PercentageDetail = document.PercentageDetail,
             FinalMessage = document.FinalMessage,
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingTypewriterDocument>(ArtworkJson.Options));
+        };
     }
+
+    /// <summary>Serialises the document as the installed UTF-8 JSON.</summary>
+    internal static byte[] WriteTypewriter(EndingTypewriterDocument document) =>
+        JsonSerializer.SerializeToUtf8Bytes(Ensure.NotNull(document), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingTypewriterDocument>(ArtworkJson.Options));
 
     /// <summary>
     /// Reads and validates the installed typewriter text (#1638): the characters the ending types, which the game binds. The
@@ -89,6 +87,13 @@ public sealed partial class EndingTextPresentation
             document = JsonAssetDocument.Read<EndingTypewriterDocument>(json, ArtworkJson.Options);
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid ending typewriter JSON.", error); }
+        return CompileTypewriter(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="ReadTypewriter"/> does after parsing.</summary>
+    internal static EndingTypewriterText CompileTypewriter(EndingTypewriterDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != TypewriterVersion)
             throw new InvalidDataException($"Ending typewriter text requires version {TypewriterVersion}.");
         return new([.. Percentage(document.PercentageHeading, document.PercentageDetail)], [.. Final(document.FinalMessage)]);
@@ -107,26 +112,16 @@ public sealed partial class EndingTextPresentation
     private static EndingTextCharacter[] Final(string finalMessage) => Compile(finalMessage, EndingTextDefinitions.FinalMessage, "final message");
 
     /// <summary>
-    /// Loads and validates <c>ending-text.json</c>, compiling its bounded panel labels and keeping the installed result and
-    /// subtitle tiles, without importing cinematic timers or instructions. The typewriter text is installed on its own
-    /// (<see cref="ExtractTypewriter"/>) and validated where the game reads it (<see cref="ReadTypewriter"/>).
+    /// Validates the ending text document, compiling its bounded panel labels and keeping the result and subtitle tiles,
+    /// without importing cinematic timers or instructions. The typewriter text is installed on its own
+    /// (<see cref="WriteTypewriter"/>) and validated where the game reads it (<see cref="ReadTypewriter"/>).
     /// </summary>
-    /// <param name="json">UTF-8 JSON read from the current stream position to its end; the stream remains open.</param>
-    /// <returns>A presentation with validated dimensions and glyphs and an identity derived from the source bytes.</returns>
-    /// <exception cref="InvalidDataException">The JSON, version, template dimensions, panel label lengths, or supported glyphs are invalid.</exception>
-    public static EndingTextPresentation Load(Stream json)
+    /// <param name="document">The document.</param>
+    /// <returns>A presentation with validated dimensions and glyphs.</returns>
+    /// <exception cref="InvalidDataException">The version, template dimensions, panel label lengths, or supported glyphs are invalid.</exception>
+    internal static EndingTextPresentation Compile(EndingTextDocument document)
     {
-        Ensure.NotNull(json);
-        byte[] source;
-        using (var buffer = new MemoryStream()) { json.CopyTo(buffer); source = buffer.ToArray(); }
-        EndingTextDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<EndingTextDocument>(source,
-                ArtworkJson.Options);
-        }
-        catch (JsonException error) { throw new InvalidDataException("Invalid ending-text JSON.", error); }
-
+        Ensure.NotNull(document);
         if (document.Version != EndingTextDefinitions.Version ||
             document.ResultPanel is null ||
             document.ResultPanel.Template is null ||
@@ -150,16 +145,7 @@ public sealed partial class EndingTextPresentation
             EndingTextDefinitions.CopyrightRows, "copyright year");
         Apply(copyright, document.CopyrightCompany, EndingTextDefinitions.CopyrightCompany,
             EndingTextDefinitions.CopyrightRows, "copyright company");
-        return new(result, copyright, document.JapaneseSubtitle, Convert.ToHexString(SHA256.HashData(source)));
-    }
-
-    /// <summary>Serializes an editable ending-text document as UTF-8 JSON.</summary>
-    /// <param name="output">Destination written at its current position and left open.</param>
-    /// <param name="document">Versioned tilemap templates and bounded labels to serialize.</param>
-    public static void Write(Stream output, EndingTextDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingTextDocument>(ArtworkJson.Options));
-        output.Write(bytes);
+        return new(result, copyright, document.JapaneseSubtitle);
     }
 
     /// <summary>Compiles a bounded label into its target tilemap, including the lower row of large glyphs.</summary>

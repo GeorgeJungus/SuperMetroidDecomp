@@ -36,8 +36,7 @@ internal sealed partial record RoomBlockSheetInputs(RoomCharacterAtlases Charact
     {
         Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        ImportAreaMapPresentation maps = MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map));
+        ImportAreaMapPresentation maps = cartridge.Maps;
         EnemySheetInputs objects = EnemySheetInputs.Load(cartridge, content);
         return new(
             cartridge.RoomCharacters,

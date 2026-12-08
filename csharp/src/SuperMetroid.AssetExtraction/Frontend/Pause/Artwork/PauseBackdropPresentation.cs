@@ -35,15 +35,13 @@ public sealed partial class PauseBackdropPresentation
     }
 
     /// <summary>Validates all seven authored area pages and the separate button page and keeps them whole.</summary>
-    /// <param name="json">UTF-8 JSON read from its current position to the end and left open.</param>
+    /// <param name="document">The document.</param>
     /// <returns>An immutable selection of backdrop and button artwork that does not retain the document's mutable dictionaries or arrays.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
     /// <exception cref="InvalidDataException">JSON is invalid or ambiguous, the version or area/page counts are wrong, or a cell has an invalid atlas, coordinate or palette.</exception>
-    public static PauseBackdropPresentation Load(Stream json)
+    internal static PauseBackdropPresentation Compile(PauseBackdropDocument document)
     {
-        PauseBackdropDocument document;
-        try { document = JsonAssetDocument.Read<PauseBackdropDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid pause backdrop JSON.", error); }
+        Ensure.NotNull(document);
         if (document.Version != PauseBackdropDefinitions.Version || document.Areas is null || document.Areas.Count != AreaIds.All.Count)
             throw new InvalidDataException("Pause backdrops require version 1 and all seven named areas.");
         var areas = new Dictionary<AreaId, BackgroundTile[]>();
@@ -79,14 +77,5 @@ public sealed partial class PauseBackdropPresentation
             areas.Add(area, (BackgroundTile[])tilemap.Clone());
         }
         return new(areas, (BackgroundTile[])buttonTilemap.Clone());
-    }
-
-    /// <summary>Serializes every backdrop and button cell as the UTF-8 JSON document.</summary>
-    /// <param name="output">Destination stream written at its current position and left open; existing trailing bytes are not truncated.</param>
-    /// <param name="document">Editable page collections read for serialization, not retained by the writer.</param>
-    public static void Write(Stream output, PauseBackdropDocument document)
-    {
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseBackdropDocument>(ArtworkJson.Options));
-        output.Write(json);
     }
 }

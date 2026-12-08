@@ -7,8 +7,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Installed-resource identity and row geometry for the full-body Hyper Beam RGB5 cycle.</summary>
 public static partial class SamusHyperBeamColorFormat
 {
-    /// <summary>JSON resource filename containing the ten editable full-body Hyper Beam palettes.</summary>
-    public const string FileName = "samus-hyper-beam-colors.json";
     /// <summary>Supported schema revision, one, requiring all ten complete RGB5 palette rows.</summary>
     public const int Version = 1;
     /// <summary>Ten authored palette phases; this count does not specify the number of gameplay updates between phases.</summary>

@@ -4,8 +4,6 @@ namespace SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
 /// <summary>Defines the installed Phantoon color resource contract.</summary>
 public static partial class PhantoonColorFormat
 {
-    /// <summary>Canonical Phantoon color asset file name.</summary>
-    public const string FileName = "phantoon-colors.json";
     /// <summary>Supported Phantoon color schema version: 2 keys each health band's and powered part's colours (#2565).</summary>
     public const int Version = 2;
 

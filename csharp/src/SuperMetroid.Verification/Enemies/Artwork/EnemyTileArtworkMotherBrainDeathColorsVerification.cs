@@ -122,7 +122,7 @@ internal static class EnemyTileArtworkMotherBrainDeathColorsVerification
 
         visual.BodyFade[0].Body[5] = visual.BodyFade[0].Body[5] with { Blue = 32 };
         AssertThrows<InvalidDataException>(
-            () => MotherBrainDeathColorFile.Read(new MemoryStream(MotherBrainDeathColorFile.Write(visual), writable: false)),
+            () => MotherBrainDeathColorFile.Compile(visual),
             "reading Mother Brain death colors rejects an RGB5 channel outside five-bit precision");
         Console.WriteLine("  Mother Brain death colors: 582 native RGB5 words, 24 selectors, live body/leg/corpse CGRAM, ROM guard and strict failures pass.");
     }

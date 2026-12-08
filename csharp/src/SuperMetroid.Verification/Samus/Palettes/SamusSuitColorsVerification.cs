@@ -36,8 +36,8 @@ internal static class SamusSuitColorsVerification
             Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SuperMetroid.AssetExtraction.Cartridge.SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cartridge.Rom)), "Normal suit sharing oracle revision");
-        byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(cartridge);
-        InstalledSamusSuitColors colors = SamusSuitColorFile.Read(new MemoryStream(extracted));
+        var extracted = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(cartridge);
+        InstalledSamusSuitColors colors = SamusSuitColorFile.Compile(extracted);
         foreach (SamusSuit suit in Enum.GetValues<SamusSuit>())
         {
             int source = suit switch
@@ -92,14 +92,12 @@ internal static class SamusSuitColorsVerification
 
     /// <summary>Checks installed suit colors through live loading, restoration, hurt recovery, and Ceres entry.</summary>
     internal static void VerifySamusSuitColors(
-        string stockDirectory,
         InstalledScreenContent original,
         ISnesAddressSpace bus,
         MapPresentationInstalledRoomAssets fixtureAssets)
     {
-        byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus);
-        InstalledSamusSuitColors decoded = SamusSuitColorFile.Read(
-            new MemoryStream(extracted, writable: false));
+        var extracted = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus);
+        InstalledSamusSuitColors decoded = SamusSuitColorFile.Compile(extracted);
         int[] sourceAddresses =
         [
             SamusSourceDefinitions.PowerSuitPalette.Value,
@@ -113,8 +111,7 @@ internal static class SamusSuitColorsVerification
                 decoded.Resolve(offsets[suit], color),
                 $"extracted normal suit {suit} color {color} agrees with cartridge");
 
-        SamusSuitColorDocument document = JsonSerializer.Deserialize<SamusSuitColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, SamusSuitColorFile.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusSuitColorDocument>(ArtworkJson.Options))
-            ?? throw new InvalidDataException("Stock Samus suit palette JSON is null.");
+        SamusSuitColorDocument document = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus);
         var guard = NewSuitColorReadGuard(bus);
         var samusColours = new SamusColours();
         var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
@@ -175,9 +172,7 @@ internal static class SamusSuitColorsVerification
 
         PaletteRgb5 originalColor = document.Varia[1];
         document.Varia[1] = originalColor with { Red = 32 };
-        byte[] malformed = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Samus.SamusSuitColorDocument>(ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => SamusSuitColorFile.Read(
-            new MemoryStream(malformed, writable: false)),
+        AssertThrows<InvalidDataException>(() => SamusSuitColorFile.Compile(document),
             "Samus suit colors reject out-of-range RGB5 channels");
 
         Console.WriteLine("Samus suit colors: three stock palettes reach live CGRAM, production entry, normal restoration branches, ROM guard and invalid data pass.");

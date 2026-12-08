@@ -108,8 +108,4 @@ internal static partial class EnemyBg2FrameFiles
             Frames = frames,
         };
     }
-
-    /// <summary>The frames' document, as the installation files it.</summary>
-    internal static byte[] Write(EnemyBg2FrameDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemyBg2FrameDocument>(CamelCaseIndentedJson));
 }

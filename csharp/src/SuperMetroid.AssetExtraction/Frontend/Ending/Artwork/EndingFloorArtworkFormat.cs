@@ -6,12 +6,6 @@ public static partial class EndingFloorArtworkFormat
 {
     /// <summary>Supported JSON map schema revision for both the backdrop and reward-icon documents.</summary>
     public const int Version = 1;
-    /// <summary>Manifest filename identifying the editable ending Mode-7 artwork collection.</summary>
-    public const string ManifestFileName = "ending-mode7-artwork.json";
-    /// <summary>Indexed character-atlas width in pixels, containing sixteen 8-pixel-wide tiles per row.</summary>
-    public const int CharacterWidth = 128;
-    /// <summary>Indexed character-atlas height in pixels, containing sixteen rows of 8-pixel-high tiles.</summary>
-    public const int CharacterHeight = 128;
     /// <summary>16384 high-lane character bytes: 256 tiles of 64 chunky eight-bit pixels each.</summary>
     public const int CharacterByteCount = 256 * CharacterBytes;
     /// <summary>The chunky 8-bpp pixels of one Mode 7 character.</summary>

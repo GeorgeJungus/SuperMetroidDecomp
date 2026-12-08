@@ -72,8 +72,7 @@ internal static class CrocomireRumbleDefinitionsVerification
             "Crocomire timing word cannot become a target");
 
         var guarded = NewCrocomireRumbleReadGuard(rom);
-        CrocomireColorCatalog colors = CrocomireColorFile.Read(
-            new MemoryStream(CrocomireColorExtractor.Extract(rom), writable: false));
+        CrocomireColorCatalog colors = CrocomireColorExtractor.Decode(rom);
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { CrocomireColors = colors });
         // The cartridge's code starts the rumble with ten repeats at one pixel an update: the first oscillation's.
         AssertEqual(10, CrocomireRumbleDefinitions.Oscillations[0].Repeats, "Crocomire rumble starts with the code's repeats");

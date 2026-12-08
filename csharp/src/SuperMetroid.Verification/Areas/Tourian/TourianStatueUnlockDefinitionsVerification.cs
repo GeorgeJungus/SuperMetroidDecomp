@@ -81,8 +81,7 @@ internal static class TourianStatueUnlockDefinitionsVerification
         Suite(nameof(VerifyTourianStatueProgramMappings), () => VerifyTourianStatueProgramMappings(rom));
         Suite(nameof(VerifyTourianStatueSpawnOrder), () => VerifyTourianStatueSpawnOrder(rom));
         int pictureCount = 0;
-        RoomFxBlockAnimationAtlas artwork = RoomFxBlockAnimationAtlasPng.Read(
-            new MemoryStream(RoomFxBlockAnimationAtlasExtractor.Extract(rom)));
+        RoomFxBlockAnimationAtlas artwork = RoomFxBlockAnimationAtlasExtractor.Atlas(rom);
         foreach (TourianStatueAnimationDefinition definition in
                  TourianStatueAnimatedTilePrograms.All)
         foreach (TourianStatueBlockPicture picture in RoomFxBlockAnimationPictures.TourianStatuePictures)

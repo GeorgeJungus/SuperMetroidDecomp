@@ -37,9 +37,6 @@ public static partial class SamusVisorColorExtractor
         };
     }
 
-    /// <summary>The cartridge's document, as the installation files it.</summary>
-    public static byte[] Extract(ISnesAddressSpace bus) => SamusVisorColorFile.Write(Document(bus));
-
     /// <summary>The cartridge's catalog, decoded in memory.</summary>
     internal static InstalledSamusVisorColors Decode(ISnesAddressSpace bus) => SamusVisorColorFile.Compile(Document(bus));
 }

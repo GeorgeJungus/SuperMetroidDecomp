@@ -13,9 +13,6 @@ internal static partial class PhantoonBg2FrameFiles
             PhantoonBg2FrameDefinitions.Version,
             PhantoonBg2FrameDefinitions.MaximumComponents, "Phantoon");
 
-    /// <summary>The frames' document, as the installation files it.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) => EnemyBg2FrameFiles.Write(Document(bus));
-
     /// <summary>The frames, decoded in memory.</summary>
     internal static PhantoonBg2FrameCatalog Decode(ISnesAddressSpace bus) => PhantoonBg2FrameCatalog.Compile(Document(bus));
 }

@@ -21,7 +21,7 @@ public static partial class MapScreenExtractor
     /// <returns>A new filename-keyed dictionary of owned buffers: versioned map-screen JSON, a 128-by-344 four-bit foreground PNG, and a 128-by-48 two-bit background PNG.</returns>
     /// <remarks>Each page contains 32-by-32 tile cells with atlas coordinates, palette, priority, and flips. Room frames include native blank fill, footer words 1..160, and masked area labels; returned diagnostic PNG palettes are not runtime colors. No files are written and navigation/discovery data is excluded.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    public static Dictionary<string, byte[]> Extract(ISnesAddressSpace bus)
+    internal static MapScreenDocument Document(ISnesAddressSpace bus)
     {
         var pages = new Dictionary<string, MapPresentationCell[]>();
         Add(MapScreenDefinitions.WorldForeground, RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.FileSelectMap.AreaForeground, MapScreenDefinitions.PageBytes), WorldMapArtworkFormat.TileColumns);
@@ -42,14 +42,7 @@ public static partial class MapScreenExtractor
                     (ushort)(RomDataReader.ReadWordFixedBank(bus, MapSourceDefinitions.Menu.ObjectBank | (label + word * 2)) & MapSourceDefinitions.FileSelectMap.RoomLabelMask));
             Add(MapScreenDefinitions.RoomFrame(area), frame, MapTileAtlasFormat.TileColumns);
         }
-        using var json = new MemoryStream();
-        MapScreenPresentation.Write(json, new() { Version = MapScreenDefinitions.Version, Pages = pages });
-        return new()
-        {
-            [MapScreenDefinitions.FileName] = json.ToArray(),
-            [WorldMapArtworkFormat.ForegroundFile] = Atlas(MapSourceDefinitions.Menu.ForegroundCharacters, WorldMapArtworkFormat.ForegroundBytes, 4),
-            [WorldMapArtworkFormat.BackgroundFile] = Atlas(MapSourceDefinitions.Menu.BackgroundCharacters, WorldMapArtworkFormat.BackgroundBytes, 2)
-        };
+        return new MapScreenDocument { Version = MapScreenDefinitions.Version, Pages = pages };
 
         void Add(MapScreenPageId page, byte[] bytes, int columns)
         {
@@ -62,13 +55,10 @@ public static partial class MapScreenExtractor
             }
             pages.Add(page.Name, cells);
         }
-        byte[] Atlas(int address, int count, int bpp)
-        {
-            byte[] pixels = SnesGraphics.DecodePlanarTiles(RomDataReader.ReadFixedBank(bus, address, count), bpp,
-                WorldMapArtworkFormat.TileColumns, out Extent16<ImagePixels> size);
-            using var png = new MemoryStream();
-            IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(1 << bpp));
-            return png.ToArray();
-        }
     }
+
+    /// <summary>The world map's foreground (4-bpp) and background (2-bpp) characters, SNES planar.</summary>
+    internal static WorldMapCharacters Characters(ISnesAddressSpace bus) => new(
+        RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.ForegroundCharacters, WorldMapArtworkFormat.ForegroundBytes),
+        RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.BackgroundCharacters, WorldMapArtworkFormat.BackgroundBytes));
 }

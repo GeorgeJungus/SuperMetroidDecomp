@@ -19,7 +19,6 @@ using SuperMetroid.Core.World;
 /// <summary>Checks Ceres Ridley's private door quake offsets and installed overlay art.</summary>
 internal static class CeresDoorQuakeDefinitionsVerification
 {
-
     /// <summary>Compares the four authored offset words, timer aliases, real OAM phases, and the native overlay records.</summary>
     internal static void VerifyCeresDoorQuakeDefinitions(CartridgeImportAddressSpace rom)
     {
@@ -41,9 +40,7 @@ internal static class CeresDoorQuakeDefinitionsVerification
         }
 
         var guarded = NewCeresDoorQuakeReadGuard(rom);
-        byte[] stockJson = EnemySpritemapFiles.Extract(rom);
-        EnemySpritemapCatalog installed = EnemySpritemapDocuments.Load(
-            new MemoryStream(stockJson, writable: false));
+        EnemySpritemapCatalog installed = EnemySpritemapFiles.Decode(rom);
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(SpawnedObjectFixtures.InstalledTilesWith(installed)),
             RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
         enemies.RidleyEncounter.CeresStatus = CeresEscapeStatus.RidleyEscaped;

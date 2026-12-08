@@ -23,8 +23,7 @@ internal static class GameOptionsLanguagePalettesVerification
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bus.Rom)),
             "options toggle oracle revision");
-        using var extracted = new MemoryStream(GameOptionsPresentationExtractor.Extract(bus));
-        GameOptionsSourcePresentation presentation = GameOptionsSourcePresentation.Load(extracted);
+        GameOptionsSourcePresentation presentation = GameOptionsSourcePresentation.Compile(GameOptionsPresentationExtractor.Document(bus));
         for (int setting = 0; setting < 2; setting++)
         {
             GameOptionsToggleLayout layout = GameOptionsPageCells.ToggleLayout(setting);
@@ -72,8 +71,8 @@ internal static class GameOptionsLanguagePalettesVerification
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bus.Rom)),
             "options language oracle revision");
-        byte[] extracted = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Extract(bus);
-        GameOptionsSourcePresentation presentation = GameOptionsSourcePresentation.Load(new MemoryStream(extracted));
+        var extracted = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Document(bus);
+        GameOptionsSourcePresentation presentation = GameOptionsSourcePresentation.Compile(extracted);
         InstalledScreenContent installed = RetailPresentationFixture();
         AssertEqual(4, GameOptionsPageDefinitions.LanguageRegions.RowCount, "native language highlight has four regions");
         AssertEqual(GameOptionsPageDefinitions.LanguageRegions.RowCount, GameOptionsPageCells.LanguagePaletteRegions.Count, "one installed region per label row");

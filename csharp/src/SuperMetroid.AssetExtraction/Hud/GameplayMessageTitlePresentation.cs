@@ -19,18 +19,14 @@ public sealed partial class GameplayMessageTitlePresentation
     /// <summary>Retains copied title and border data plus the source document's byte identity.</summary>
     private GameplayMessageTitlePresentation(
         Dictionary<GameplayMessageId, CompiledTitle> titles,
-        BackgroundTile[] border,
-        string contentIdentity)
+        BackgroundTile[] border)
     {
         this.titles = titles;
         Border = border;
-        ContentIdentity = contentIdentity;
     }
 
     /// <summary>Thirty-two tiles copied to both outer rows of every built message.</summary>
     private BackgroundTile[] Border { get; }
-    /// <summary>Uppercase SHA-256 of the exact source JSON bytes read during loading, including formatting and property order rather than only compiled title content.</summary>
-    public string ContentIdentity { get; }
 
     /// <summary>Reports whether this catalog owns the message's one-row title; large item panels and separate notices are not owned here.</summary>
     /// <param name="messageId">Message identity to query without constructing a tilemap.</param>
@@ -69,29 +65,12 @@ public sealed partial class GameplayMessageTitlePresentation
     }
 
     /// <summary>Validates the complete one-row message set and retains independent border tiles and title data for later tilemap construction.</summary>
-    /// <param name="json">UTF-8 JSON read from its current position to the end and left open; its exact bytes determine <see cref="ContentIdentity"/>.</param>
+    /// <param name="document">The document.</param>
     /// <returns>An immutable presentation that does not retain the document's mutable title dictionary or border-cell array.</returns>
     /// <exception cref="InvalidDataException">JSON is invalid or ambiguous, its version, message set or border width is wrong, or a title is empty, too wide, uses unsupported glyphs or has an invalid palette.</exception>
-    public static GameplayMessageTitlePresentation Load(Stream json)
+    internal static GameplayMessageTitlePresentation Compile(GameplayMessageTitleDocument document)
     {
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-
-        GameplayMessageTitleDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameplayMessageTitleDocument>(
-                source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid gameplay-message title JSON.", error);
-        }
-
+        Ensure.NotNull(document);
         if (document.Version != GameplayMessageTitleDefinitions.Version ||
             document.Border is null ||
             document.Border.Length != GameplayMessageTilemapDefinitions.TilemapWidth ||
@@ -126,17 +105,7 @@ public sealed partial class GameplayMessageTitlePresentation
             compiled.Add(id, new(value.Text, value.Palette));
         }
 
-        return new(compiled, [.. document.Border],
-            Convert.ToHexString(SHA256.HashData(source)));
-    }
-
-    /// <summary>Serializes every installed title and the shared border as UTF-8 JSON bytes.</summary>
-    /// <param name="output">Destination stream written at its current position and left open; existing trailing bytes are not truncated.</param>
-    /// <param name="document">Authored title dictionary and border array read for serialization, not retained by the writer.</param>
-    public static void Write(Stream output, GameplayMessageTitleDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Hud.GameplayMessageTitleDocument>(ArtworkJson.Options));
-        output.Write(bytes);
+        return new(compiled, [.. document.Border]);
     }
 
     /// <summary>The tile showing a supported title character in <paramref name="palette"/>, in the upper priority tier.</summary>

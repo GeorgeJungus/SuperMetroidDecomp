@@ -13,9 +13,6 @@ internal static partial class DraygonBg2FrameFiles
             DraygonBg2FrameDefinitions.Version,
             DraygonBg2FrameDefinitions.MaximumComponents, "Draygon");
 
-    /// <summary>The frames' document, as the installation files it.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus) => EnemyBg2FrameFiles.Write(Document(bus));
-
     /// <summary>The frames, decoded in memory.</summary>
     internal static DraygonBg2FrameCatalog Decode(ISnesAddressSpace bus) => DraygonBg2FrameCatalog.Compile(Document(bus));
 }

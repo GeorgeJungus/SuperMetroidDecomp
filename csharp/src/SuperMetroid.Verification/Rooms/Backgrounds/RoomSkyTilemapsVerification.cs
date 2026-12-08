@@ -29,13 +29,10 @@ internal static class RoomSkyTilemapsVerification
         Suite(nameof(VerifyLandSkyChunkPointers), () => VerifyLandSkyChunkPointers(bus));
         Suite(nameof(VerifyOceanSkyChunkPointers), () => VerifyOceanSkyChunkPointers(bus));
         var pages = new RoomBackgroundTilemapAtlas[RoomSkyTilemapFormat.PageCount];
-        var json = new byte[pages.Length][];
         for (int page = 0; page < pages.Length; page++)
         {
             byte[] native = ReadRetailSkyBytes(bus, LibraryBackgroundOperands.SkyPageAddress(page), RoomSkyTilemapFormat.PageByteCount);
-            json[page] = RoomBackgroundTilemapExtractor.Encode(native);
-            pages[page] = RoomBackgroundTilemapAtlas.Load(
-                new MemoryStream(json[page], writable: false), native.Length);
+            pages[page] = RoomBackgroundTilemapExtractor.Decode(native);
             AssertTrue(pages[page].Bytes.Span.SequenceEqual(native),
                 $"scrolling-sky page {page} roundtrips every native BG word");
         }

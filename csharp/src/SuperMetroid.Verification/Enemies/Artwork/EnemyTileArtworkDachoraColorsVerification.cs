@@ -88,7 +88,7 @@ internal static class EnemyTileArtworkDachoraColorsVerification
             "live Dachora color consumers avoid RGB5 and selector ROM reads");
 
         visual.Speed[0][5] = visual.Speed[0][5] with { Blue = 32 };
-        AssertThrows<InvalidDataException>(() => DachoraColorFile.Read(new MemoryStream(DachoraColorFile.Write(visual))),
+        AssertThrows<InvalidDataException>(() => DachoraColorFile.Compile(visual),
             "Dachora RGB5 channel outside five-bit precision is rejected");
         Console.WriteLine("  Dachora colors: 144 native RGB5 words, eight compiled selector pointers, live speed/shine phase selection, ROM guard and strict failures pass.");
 

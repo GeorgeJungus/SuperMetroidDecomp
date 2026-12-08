@@ -22,8 +22,6 @@ public static partial class GameplayMessageTitleDefinitions
     /// <summary>Letters in the contiguous A-Z tile range.</summary>
     public const int LetterCount = 26;
 
-    /// <summary>JSON filename containing the editable one-row item and status titles.</summary>
-    public const string FileName = "gameplay-message-titles.json";
     /// <summary>Number of transparent tilemap columns preceding the visible title.</summary>
     public const int OuterLeftColumns = 6;
     /// <summary>Number of transparent tilemap columns following the visible title.</summary>

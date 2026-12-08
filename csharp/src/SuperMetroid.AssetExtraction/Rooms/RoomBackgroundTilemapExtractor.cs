@@ -30,14 +30,6 @@ public static partial class RoomBackgroundTilemapExtractor
         };
     }
 
-    /// <summary>The tilemap's document, as the installation files it.</summary>
-    public static byte[] Encode(ReadOnlySpan<byte> native)
-    {
-        using var json = new MemoryStream();
-        RoomBackgroundTilemapAtlas.Write(json, Document(native));
-        return json.ToArray();
-    }
-
     /// <summary>The tilemap, decoded in memory.</summary>
     internal static RoomBackgroundTilemapAtlas Decode(ReadOnlySpan<byte> native) =>
         RoomBackgroundTilemapAtlas.Compile(Document(native), native.Length);

@@ -139,7 +139,6 @@ internal static class EndingContentIdentityVerification
         MemoryStream Json(object document) => new(JsonSerializer.SerializeToUtf8Bytes(document,
             global::SuperMetroid.Verification.VerificationJson.Info(document.GetType(), (edit == "json-indent" ? CamelCaseIndentedJson : CamelCaseJson))));
 
-
         RoomBackgroundTilemapAtlas Map(string name, int seed = 0)
         {
             RoomBackgroundTilemapCell Cell(int index)
@@ -155,7 +154,7 @@ internal static class EndingContentIdentityVerification
                     FlipY = last && name == "waiting-map" && edit == "map-flip-y",
                 };
             }
-            return RoomBackgroundTilemapAtlas.Load(Json(new RoomBackgroundTilemapDocument
+            return RoomBackgroundTilemapAtlas.Compile(new RoomBackgroundTilemapDocument
             {
                 Version = RoomBackgroundTilemapFormat.Version,
                 Pages = [new RoomBackgroundTilemapPage
@@ -163,7 +162,7 @@ internal static class EndingContentIdentityVerification
                     Cells = Enumerable.Range(0, RoomBackgroundTilemapFormat.CellsPerPage)
                         .Select(Cell).ToArray(),
                 }],
-            }), RoomBackgroundTilemapFormat.BytesPerPage);
+            }, RoomBackgroundTilemapFormat.BytesPerPage);
         }
 
         Dictionary<string, SpriteVisualPart[]> Sprites(string family, IEnumerable<string> names)

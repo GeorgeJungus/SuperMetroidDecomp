@@ -152,7 +152,7 @@ internal static class MotherBrainSpecialSpriteArtworkVerification
     private static void VerifyMotherBrainEscapeTimerPages(
         ImportEnemyArtwork stock, SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom)
     {
-        EscapeTimerCharacters timer = EscapeTimerCharacters.Read(new MemoryStream(EscapeTimerTileAtlasExtractor.Extract(rom)));
+        EscapeTimerCharacters timer = EscapeTimerTileAtlasExtractor.Characters(rom);
         var resolver = new EnemyTileTransfers(stock, timer: timer);
         IReadOnlyList<EncounterArtworkUpload> copies = EncounterLookUploads.Steps(ComposedEncounter.MotherBrain, resolver)
             .CopiesOf(EncounterLookUploads.MotherBrainEscapeTimerLook);

@@ -10,23 +10,10 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// <summary>Reads and writes the installed Work Robot palette cycle document.</summary>
 public static partial class WorkRobotPaletteCycleFile
 {
-    /// <summary>Loads and validates the six four-color Work Robot frames from JSON.</summary>
-    /// <param name="json">Caller-owned stream containing the palette-cycle document.</param>
-    /// <returns>The compiled palette cycle.</returns>
-    public static WorkRobotPaletteCycle Read(Stream json)
-    {
-        Ensure.NotNull(json);
-        WorkRobotPaletteCycleDocument document;
-        document = JsonAssetDocument.Read<WorkRobotPaletteCycleDocument>(json, ArtworkJson.Options, "Work Robot palette cycle");
-
-        return Compile(document);
-    }
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static WorkRobotPaletteCycle Compile(WorkRobotPaletteCycleDocument document)
     {
-
         if (document.Version != WorkRobotPaletteCycleFormat.Version ||
             document.Frames is null ||
             document.Frames.Length != WorkRobotGlowAnimations.Cycle.Count)
@@ -52,10 +39,4 @@ public static partial class WorkRobotPaletteCycleFile
         return new WorkRobotPaletteCycle(new InstalledColourRows(compiled, WorkRobotGlowAnimations.Cycle.Count,
             WorkRobotPaletteDefinitions.ColorCount, "Work Robot palette cycle"));
     }
-
-    /// <summary>Serializes a Work Robot palette-cycle document as UTF-8 JSON.</summary>
-    /// <param name="document">Document containing all six ordered frames.</param>
-    /// <returns>A new caller-owned JSON byte array.</returns>
-    public static byte[] Write(WorkRobotPaletteCycleDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.WorkRobotPaletteCycleDocument>(ArtworkJson.Options));
 }

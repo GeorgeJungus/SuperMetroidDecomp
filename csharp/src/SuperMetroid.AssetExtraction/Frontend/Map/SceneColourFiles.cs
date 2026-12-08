@@ -53,11 +53,11 @@ public static partial class SceneColourFiles
     /// <summary>The scene colours the screens' extracted colours show, as the document's bytes.</summary>
     /// <param name="title">The title's extracted colours, whose first colour is its backdrop.</param>
     /// <param name="menus">The menu screens' extracted colours, whose first colours are their backdrops.</param>
-    internal static byte[] Extract(TitlePalettePresentation title, MapStaticPalettes menus)
+    internal static SceneColourDocument Document(TitlePalettePresentation title, MapStaticPalettes menus)
     {
         Ensure.NotNull(title);
         MenuBackdrops backdrops = Ensure.NotNull(menus).Backdrops();
-        return JsonSerializer.SerializeToUtf8Bytes(new SceneColourDocument
+        return new SceneColourDocument
         {
             Version = Version,
             TitleBackdrop = InstalledColourText.Format(title.Backdrop),
@@ -66,8 +66,12 @@ public static partial class SceneColourFiles
             WorldMapBackdrops = ZebesAreas().ToDictionary(area => AreaIdKeys.Installed.Of(area), area => InstalledColourText.Format(backdrops.World(area))),
             CeresHazeWhileRidleyLives = InstalledColourText.Format(StockCeresHazeBlue),
             CeresHazeAfterRidleyDies = InstalledColourText.Format(StockCeresHazeRed),
-        }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.SceneColourDocument>(ArtworkJson.Options));
+        };
     }
+
+    /// <summary>Serialises the document as the installed UTF-8 JSON.</summary>
+    internal static byte[] Write(SceneColourDocument document) =>
+        JsonSerializer.SerializeToUtf8Bytes(Ensure.NotNull(document), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.SceneColourDocument>(ArtworkJson.Options));
 
     /// <summary>Reads the installed scene colours.</summary>
     /// <param name="json">The installed document, read from its current position.</param>
@@ -78,6 +82,13 @@ public static partial class SceneColourFiles
     public static SceneColours Read(Stream json)
     {
         SceneColourDocument document = JsonAssetDocument.Read<SceneColourDocument>(json, ArtworkJson.Options, "scene colours");
+        return Compile(document);
+    }
+
+    /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
+    internal static SceneColours Compile(SceneColourDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != Version)
             throw new InvalidDataException($"Scene colours require version {Version}.");
         AreaId[] areas = [.. ZebesAreas()];

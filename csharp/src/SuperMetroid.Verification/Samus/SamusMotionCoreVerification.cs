@@ -20,7 +20,6 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 /// <summary>Checks Samus pose-input matching, horizontal speed, and external displacement arithmetic.</summary>
 internal static class SamusMotionCoreVerification
 {
-
 /// <summary>Checks ordered pose-input matches, extra held bits, self-pose suppression, and fallback paths.</summary>
 internal static void VerifySamusPoseTransitionMatching()
 {
@@ -98,11 +97,9 @@ internal static void VerifySamusHorizontalSpeed()
 {
     var bus = new TestAddressSpace();
     SamusFullBodyCycleColours CycleColors() =>
-        SamusFullBodyCycleColorFile.Read(new MemoryStream(
-            SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(bus))).ToColours();
+        SamusFullBodyCycleColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Document(bus)).ToColours();
     InstalledSamusSuitColors SuitColors() =>
-        SamusSuitColorFile.Read(new MemoryStream(
-            SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus)));
+        SamusSuitColorFile.Compile(SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Document(bus));
 
     // Normal air stores $9F55. Running movement type one advances by one more 12-byte
     // record to $9F61: acceleration 0.3000, maximum 2.C000, deceleration 0.8000.
