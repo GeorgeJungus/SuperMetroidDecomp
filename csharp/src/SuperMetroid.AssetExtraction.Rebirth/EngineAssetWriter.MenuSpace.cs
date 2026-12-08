@@ -18,6 +18,10 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private const int PlanetColumnRun = 16;
 
+    /// <summary>Whether <paramref name="path"/> is a picture of space with a planet in it, whose stars beside it are counted.</summary>
+    private static bool IsSpaceBesidePlanet(string path) =>
+        path is "cinematics/ceres_destruction/zebes.png" or "menus/file_select/background.png" or "menus/options/background.png";
+
     /// <summary>
     /// How many columns at each side of the picture of space <paramref name="picture"/> show only stars: from the
     /// nearer of its edges to the planet in it. The planet is found where its columns are long, and reaches out from

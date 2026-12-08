@@ -17,6 +17,9 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// <summary>The pause screen: its backdrop and buttons, where its map shows, and the equipment page with everything Samus can switch.</summary>
 public sealed partial class EngineAssetWriter
 {
+    /// <summary>Whether <paramref name="path"/> is a picture of the pause screen, which its options field and page are cut from.</summary>
+    private static bool IsPausePicture(string path) => path.StartsWith("pause/", StringComparison.Ordinal);
+
     /// <summary>The Godot game's name for one of the things Samus carries that the old game keeps as a flag.</summary>
     private static string EquipmentName(SamusEquipmentFlags item) => item switch
     {

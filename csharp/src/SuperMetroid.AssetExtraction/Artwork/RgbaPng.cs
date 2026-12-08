@@ -2,18 +2,16 @@ using SuperMetroid.Core.Assets;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using System.Text;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// Reads and writes the installation's pre-coloured artwork: 8-bit RGBA PNG images, non-interlaced. A pixel with zero
-/// alpha is transparent. Anything else (indexed colour, other bit depths, interlacing) is rejected, so an edited image
-/// is saved in the same form as the stock one. Maps of one value a pixel (a picture's map of regions) are 8-bit
-/// greyscale, read and written alike. The codec owns the file's byte-wide filter bytes, channel
-/// samples and chunk checksums.
+/// Writes pre-coloured artwork: 8-bit RGBA PNG images, non-interlaced. A pixel with zero alpha is transparent. Maps of
+/// one value a pixel (a picture's map of regions) are 8-bit greyscale. The codec owns the file's byte-wide filter bytes,
+/// channel samples and chunk checksums; the classic game's installation reads its files back
+/// (<c>RgbaPngClassicExtensions</c>).
 /// </summary>
 public static partial class RgbaPng
 {
@@ -21,13 +19,13 @@ public static partial class RgbaPng
     internal static ReadOnlySpan<byte> Signature => [137, 80, 78, 71, 13, 10, 26, 10];
 
     /// <summary>The colour type of 8-bit-per-channel RGBA.</summary>
-    private const byte RgbaColourType = 6;
+    internal const byte RgbaColourType = 6;
 
     /// <summary>The colour type of greyscale, one channel.</summary>
     internal const byte GreyColourType = 0;
 
     /// <summary>Bytes per RGBA pixel.</summary>
-    private const int PixelBytes = 4;
+    internal const int PixelBytes = 4;
 
     /// <summary>The largest dimension accepted, which bounds a malformed header's allocation; artwork is composed within it.</summary>
     internal const int MaximumDimension = 8192;
@@ -98,134 +96,8 @@ public static partial class RgbaPng
     /// <summary>The bytes of a PNG header chunk.</summary>
     internal const int HeaderLength = 13;
 
-    /// <summary>The width and height a header chunk names, which must describe an 8-bit RGBA, non-interlaced image.</summary>
-    /// <exception cref="InvalidDataException">The header names another form or a size outside the supported one.</exception>
-    internal static Extent16<ImagePixels> Header(byte[] payload, byte colourType = RgbaColourType)
-    {
-        if (payload.Length != HeaderLength || payload[8] != 8 || payload[9] != colourType || payload[10] != 0 || payload[11] != 0 || payload[12] != 0)
-            throw new InvalidDataException(colourType == RgbaColourType ? "Artwork PNGs are 8-bit RGBA without interlacing." : "Maps are 8-bit greyscale PNGs without interlacing.");
-        uint w = BinaryPrimitives.ReadUInt32BigEndian(payload), h = BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(4));
-        if (w is 0 or > MaximumDimension || h is 0 or > MaximumDimension)
-            throw new InvalidDataException($"A {w}x{h} PNG is outside the supported size.");
-        return new Extent16<ImagePixels>(checked((ushort)w), checked((ushort)h));
-    }
-
-    /// <summary>Reads an RGBA PNG, checking every chunk's CRC and the image's form.</summary>
-    /// <param name="input">The stream read from its current position; the caller keeps ownership.</param>
-    /// <param name="size">The image's width and height.</param>
-    /// <returns>The pixels, row by row from the top.</returns>
-    /// <exception cref="InvalidDataException">The data is not a well-formed 8-bit RGBA, non-interlaced PNG.</exception>
-    public static RgbaPixel[] Read(Stream input, out Extent16<ImagePixels> size)
-    {
-        byte[] bytes = ReadRows(input, out size, PixelBytes, RgbaColourType);
-        // A pixel's four channels are laid out in the order the file stores them, as Encode writes them.
-        return MemoryMarshal.Cast<byte, RgbaPixel>(bytes).ToArray();
-    }
-
-    /// <summary>The bytes of a PNG of <paramref name="channels"/> bytes a pixel and the colour type given, row by row.</summary>
-    internal static byte[] ReadRows(Stream input, out Extent16<ImagePixels> size, int channels, byte colourType)
-    {
-        Ensure.NotNull(input);
-        Span<byte> signature = stackalloc byte[8];
-        input.ReadExactly(signature);
-        if (!signature.SequenceEqual(Signature))
-            throw new InvalidDataException("Not a PNG image.");
-        int width = 0, height = 0;
-        using var data = new MemoryStream();
-        Span<byte> prefix = stackalloc byte[8];
-        Span<byte> checksum = stackalloc byte[4];
-        while (true)
-        {
-            input.ReadExactly(prefix);
-            uint length = BinaryPrimitives.ReadUInt32BigEndian(prefix);
-            if (length > int.MaxValue)
-                throw new InvalidDataException("A PNG chunk is too long.");
-            string type = Encoding.ASCII.GetString(prefix[4..]);
-            var payload = new byte[length];
-            input.ReadExactly(payload);
-            input.ReadExactly(checksum);
-            if (Crc(prefix[4..], payload) != BinaryPrimitives.ReadUInt32BigEndian(checksum))
-                throw new InvalidDataException($"PNG chunk {type} fails its CRC.");
-            if (type == "IHDR")
-            {
-                Extent16<ImagePixels> header = Header(payload, colourType);
-                width = header.X;
-                height = header.Y;
-            }
-            else if (type == "IDAT")
-            {
-                data.Write(payload);
-            }
-            else if (type == "IEND")
-            {
-                break;
-            }
-        }
-        if (width == 0)
-            throw new InvalidDataException("The PNG has no header.");
-        size = new Extent16<ImagePixels>(checked((ushort)width), checked((ushort)height));
-        int stride = width * channels;
-        data.Position = 0;
-        // Each row is inflated and unfiltered as it is read, so the decoded image is the only image-sized allocation.
-        using var zlib = new ZLibStream(data, CompressionMode.Decompress, leaveOpen: true);
-        var bytes = new byte[stride * height];
-        var previous = new byte[stride];
-        var current = new byte[stride];
-        Span<byte> filter = stackalloc byte[1];
-        for (int row = 0; row < height; row++)
-        {
-            zlib.ReadExactly(filter);
-            zlib.ReadExactly(current);
-            Unfilter(filter[0], current, previous, channels);
-            current.CopyTo(bytes.AsSpan(row * stride, stride));
-            byte[] filtered = previous;
-            previous = current;
-            current = filtered;
-        }
-        return bytes;
-    }
-
-    /// <summary>
-    /// Reverses a row's PNG filter in place against the reconstructed row above: none, left, up, average or Paeth. A byte
-    /// left of the row's first pixel, or above-left of it, is zero.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The filter is none of the five.</exception>
-    private static void Unfilter(byte filter, Span<byte> row, ReadOnlySpan<byte> above, int channels)
-    {
-        switch (filter)
-        {
-            case 0:
-                return;
-            case 1:
-                for (int index = channels; index < row.Length; index++)
-                    row[index] = unchecked((byte)(row[index] + row[index - channels]));
-                return;
-            case 2:
-                for (int index = 0; index < row.Length; index++)
-                    row[index] = unchecked((byte)(row[index] + above[index]));
-                return;
-            case 3:
-                for (int index = 0; index < row.Length; index++)
-                {
-                    int left = index >= channels ? row[index - channels] : 0;
-                    row[index] = unchecked((byte)(row[index] + (left + above[index]) / 2));
-                }
-                return;
-            case 4:
-                for (int index = 0; index < row.Length; index++)
-                {
-                    int left = index >= channels ? row[index - channels] : 0;
-                    int upLeft = index >= channels ? above[index - channels] : 0;
-                    row[index] = unchecked((byte)(row[index] + Paeth(left, above[index], upLeft)));
-                }
-                return;
-            default:
-                throw new InvalidDataException($"Unknown PNG filter {filter}.");
-        }
-    }
-
     /// <summary>The PNG Paeth predictor.</summary>
-    private static int Paeth(int left, int up, int upLeft)
+    internal static int Paeth(int left, int up, int upLeft)
     {
         int estimate = left + up - upLeft;
         int toLeft = Math.Abs(estimate - left), toUp = Math.Abs(estimate - up), toUpLeft = Math.Abs(estimate - upLeft);

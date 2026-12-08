@@ -32,9 +32,35 @@ public sealed partial class EngineAssetWriter
         ? throw new InvalidOperationException("A part written alongside the rooms asks for the room objects' pictures: it belongs with the rooms (RoomParts).")
         : _roomObjects ?? throw new InvalidOperationException("The room objects' pictures are asked for before the layouts are written.");
 
+    /// <summary>
+    /// The pictures the parts read back once written, each part's by its own rule, which the tree keeps as given
+    /// (<see cref="EngineAssetTree.KeepForReading"/>).
+    /// </summary>
+    private static readonly Func<string, bool>[] PicturesReadBack =
+    [
+        // The emission maps of the glowing enemies that glow by their maps of regions, given after their pictures.
+        IsPictureGlowingInRegions,
+        // The gates' lamps.
+        IsGateColumnPicture,
+        // The shutters' and the elevator platforms' lamps and the glass of Mother Brain's tank, from the rooms' blocks.
+        IsRoomBlockPicture,
+        // The pause screen's options field and page.
+        IsPausePicture,
+        // The guardians' eyes in the statue hall.
+        IsStatueHallPicture,
+        // The stars beside a planet in the menus' and Ceres's space.
+        IsSpaceBesidePlanet,
+    ];
+
+    /// <summary>Whether <paramref name="path"/> is a picture of one of the rooms' blocks.</summary>
+    private static bool IsRoomBlockPicture(string path) => path.StartsWith("tiles/", StringComparison.Ordinal);
+
     private EngineAssetWriter(DecodedCartridge cartridge, EngineAssetTree tree, Task audio)
     {
         _tree = tree;
+        foreach (Func<string, bool> pictures in PicturesReadBack)
+            tree.KeepForReading(pictures);
+        tree.WhenGiven(IsOnePicture, GiveEnemyGlows);
         _sheets = new EngineSheets(cartridge);
         _cartridge = cartridge;
         _audio = audio;

@@ -20,9 +20,5 @@ public static partial class RgbaPngRebirthExtensions
                 throw new ArgumentException($"A {size.X}x{size.Y} map needs {size.X * size.Y} values, not {greys.Length}.", nameof(greys));
             return RgbaPng.EncodeRows(size, greys, 1, RgbaPng.GreyColourType, buffers);
         }
-
-        /// <summary>Reads an 8-bit greyscale PNG, a map, as <see cref="Read"/> reads a picture: one byte a pixel, row by row from the top.</summary>
-        /// <exception cref="InvalidDataException">The data is not a well-formed 8-bit greyscale, non-interlaced PNG.</exception>
-        public static byte[] ReadGrey(Stream input, out Extent16<ImagePixels> size) => RgbaPng.ReadRows(input, out size, 1, RgbaPng.GreyColourType);
     }
 }

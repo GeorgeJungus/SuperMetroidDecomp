@@ -46,7 +46,15 @@ public sealed partial class EngineAssetWriter
     private sealed partial record GlowingEnemy(
         string Folder, int[]? Colours, bool InSets = false, (string Picture, int Left, int Top, int Right, int Bottom)[]? Only = null, bool Graded = true,
         (int Colour, int Region)[]? InRegions = null, string Map = "emission", int[]? AlsoColours = null, bool Below = false, string? Named = null,
-        string[]? NotInSets = null);
+        string[]? NotInSets = null)
+    {
+        /// <summary>Whether <paramref name="picture"/> is one of the enemy's pictures.</summary>
+        public bool Shows(WrittenPicture picture) =>
+            (Below ? picture.Slashed.StartsWith(Folder + "/", StringComparison.Ordinal) : (InSets ? picture.SetsFolder : picture.Folder) == Folder)
+            && (Named is null || picture.Name.StartsWith(Named, StringComparison.Ordinal))
+            && (NotInSets is null || !NotInSets.Contains(picture.FolderName))
+            && (Only is null || Only.Any(part => part.Picture == picture.Stem));
+    }
 
     /// <summary>A Chozo statue's ear, its yellow light, dark to bright: no other part of either statue is in these colours.</summary>
     private static readonly int[] ChozoStatueEar = [0x313100, 0x737318, 0xbdbd31, 0xffff4a];
@@ -352,68 +360,104 @@ public sealed partial class EngineAssetWriter
         new("bosses/ridley/flame", null), new("bosses/ridley/flame_final", null),
     ];
 
-    /// <summary>Writes the emission map beside every picture of the enemies that glow.</summary>
+    /// <summary>
+    /// Each glowing enemy's colours that glow, with how strongly: as bright as each is against the brightest of its set,
+    /// squared, or all alike for one not graded; null for one that glows all through. In the order of <see cref="GlowingEnemies"/>.
+    /// </summary>
+    private static readonly Dictionary<int, float>?[] GlowingColours = [.. GlowingEnemies.Select(ColoursThatGlow)];
+
+    /// <summary>Whether a picture of each glowing enemy has a pixel that glows, in the order of <see cref="GlowingEnemies"/>.</summary>
+    private readonly bool[] _enemyGlowed = new bool[GlowingEnemies.Length];
+
+    /// <summary>The colours of <paramref name="enemy"/> that glow, with how strongly (<see cref="GlowingColours"/>).</summary>
+    private static Dictionary<int, float>? ColoursThatGlow(GlowingEnemy enemy)
+    {
+        (_, int[]? colours, _, _, bool graded, _, _, int[]? alsoColours, _, _, _) = enemy;
+        if (colours is null)
+            return null;
+        static float Brightness(int colour) => (0.2126f * (colour >> 16 & 0xff) + 0.7152f * (colour >> 8 & 0xff) + 0.0722f * (colour & 0xff)) / 255f;
+        var glowing = new Dictionary<int, float>();
+        foreach (int[] set in alsoColours is null ? [colours] : new[] { colours, alsoColours })
+        {
+            float brightest = set.Max(Brightness);
+            foreach (int colour in set)
+                glowing.Add(colour, graded ? MathF.Pow(Brightness(colour) / brightest, 2) : 1f);
+        }
+
+        return glowing;
+    }
+
+    /// <summary>
+    /// Writes, as the picture at <paramref name="path"/> is given, the emission map beside it of each glowing enemy it is
+    /// a picture of, but those that glow by their maps of regions, which are given after their pictures
+    /// (<see cref="WriteEnemyGlows"/>).
+    /// </summary>
+    private void GiveEnemyGlows(string path, Extent16<ImagePixels> size, ReadOnlySpan<RgbaPixel> pixels)
+    {
+        WrittenPicture picture = WrittenPicture.Of(path);
+        for (int enemy = 0; enemy < GlowingEnemies.Length; enemy++)
+        {
+            if (GlowingEnemies[enemy].InRegions is null && GlowingEnemies[enemy].Shows(picture)
+                && WriteEnemyGlow(GlowingEnemies[enemy], GlowingColours[enemy], path, size, pixels, null))
+                Volatile.Write(ref _enemyGlowed[enemy], true);
+        }
+    }
+
+    /// <summary>
+    /// Writes the emission map beside every picture of the glowing enemies that glow by their maps of regions, from the
+    /// pictures as they were given and their maps, and checks every glowing enemy's pictures: those of the rest had their
+    /// maps written as they were given (<see cref="GiveEnemyGlows"/>).
+    /// </summary>
     /// <exception cref="InvalidDataException">A glowing enemy has no pictures, or none of its pictures has a pixel that glows.</exception>
     private void WriteEnemyGlows()
     {
-        // Every picture written so far, its folders and names found once: each glowing enemy looks through them all.
-        static string? Folder(string? path) => Path.GetDirectoryName(path)?.Replace('\\', '/');
-        WrittenPicture[] written = [.. _tree.WrittenPaths
-            .Where(path => path.EndsWith(".png", StringComparison.Ordinal) && Path.GetFileName(path).Count(c => c == '.') == 1)
-            .Select(path =>
-            {
-                string? folder = Folder(path);
-                return new WrittenPicture(
-                    path, path.Replace('\\', '/'), folder, Folder(folder), Path.GetFileName(folder), Path.GetFileName(path), Path.GetFileNameWithoutExtension(path));
-            })];
-        // Each glowing enemy's pictures, found and checked in turn; then each picture's map, read and written on its own,
-        // on every core.
-        var enemies = new List<(GlowingEnemy Enemy, Dictionary<int, float>? Glowing)>();
+        // Every picture written, its folders and names found once: each glowing enemy looks through them all.
+        WrittenPicture[] written = [.. _tree.WrittenPaths.Where(IsOnePicture).Select(WrittenPicture.Of)];
+        // Each glowing enemy's pictures, found and checked in turn; then the map of each picture of those that glow by
+        // their maps of regions, read and written on its own, on every core.
         var pictures = new List<(int Enemy, string Picture)>();
-        foreach (GlowingEnemy enemy in GlowingEnemies)
+        for (int enemy = 0; enemy < GlowingEnemies.Length; enemy++)
         {
-            (string folder, int[]? colours, bool inSets, var only, bool graded, _, _, int[]? alsoColours, bool below, string? named, string[]? notInSets) = enemy;
-            string within = folder + "/";
-            string[] found = [.. written.Where(each => (below ? each.Slashed.StartsWith(within, StringComparison.Ordinal)
-                    : (inSets ? each.SetsFolder : each.Folder) == folder)
-                && (named is null || each.Name.StartsWith(named, StringComparison.Ordinal))
-                && (notInSets is null || !notInSets.Contains(each.FolderName))
-                && (only is null || only.Any(part => part.Picture == each.Stem))).Select(each => each.Path)];
+            (string folder, _, _, var only, _, var inRegions, _, _, _, _, _) = GlowingEnemies[enemy];
+            string[] found = [.. written.Where(GlowingEnemies[enemy].Shows).Select(each => each.Path)];
             if (found.Length == 0)
                 throw new InvalidDataException($"The glowing enemy's folder {folder} has no pictures.");
             if (only?.FirstOrDefault(part => !found.Any(path => Path.GetFileNameWithoutExtension(path) == part.Picture)) is { Picture: { } missing })
                 throw new InvalidDataException($"The glowing enemy's folder {folder} has no picture {missing}.");
-            // Each colour that glows, with how strongly: as bright as it is against the brightest of its set, squared.
-            Dictionary<int, float>? glowing = null;
-            if (colours is not null)
+            if (inRegions is not null)
             {
-                static float Brightness(int colour) => (0.2126f * (colour >> 16 & 0xff) + 0.7152f * (colour >> 8 & 0xff) + 0.0722f * (colour & 0xff)) / 255f;
-                glowing = [];
-                foreach (int[] set in alsoColours is null ? [colours] : new[] { colours, alsoColours })
-                {
-                    float brightest = set.Max(Brightness);
-                    foreach (int colour in set)
-                        glowing.Add(colour, graded ? MathF.Pow(Brightness(colour) / brightest, 2) : 1f);
-                }
+                foreach (string picture in found)
+                    pictures.Add((enemy, picture));
             }
-
-            enemies.Add((enemy, glowing));
-            foreach (string picture in found)
-                pictures.Add((enemies.Count - 1, picture));
         }
 
-        bool[] glows = new bool[enemies.Count];
         InstallationWork.For(0, pictures.Count, index =>
         {
             (int enemy, string picture) = pictures[index];
-            if (WriteEnemyGlow(enemies[enemy].Enemy, enemies[enemy].Glowing, picture))
-                glows[enemy] = true;
+            RgbaPixel[] pixels = _tree.ReadPicture(picture, out Extent16<ImagePixels> size);
+            // The region each pixel lies in, by the picture's map of regions; the first for a picture with none.
+            string regionMap = _tree.RegionMapOf(picture);
+            int[]? regions = _tree.Holds(regionMap) ? [.. _tree.ReadRegionMap(regionMap).Select(grey => EngineAssetTree.MostRegions - 1 - grey)] : null;
+            if (WriteEnemyGlow(GlowingEnemies[enemy], GlowingColours[enemy], picture, size, pixels, regions))
+                Volatile.Write(ref _enemyGlowed[enemy], true);
         });
-        for (int enemy = 0; enemy < enemies.Count; enemy++)
+        for (int enemy = 0; enemy < GlowingEnemies.Length; enemy++)
         {
-            if (!glows[enemy])
-                throw new InvalidDataException($"None of the pictures of the glowing enemy {enemies[enemy].Enemy.Folder} has a pixel in the colours that glow.");
+            if (!_enemyGlowed[enemy])
+                throw new InvalidDataException($"None of the pictures of the glowing enemy {GlowingEnemies[enemy].Folder} has a pixel in the colours that glow.");
         }
+    }
+
+    /// <summary>Whether <paramref name="path"/> is a picture itself, not a map beside one.</summary>
+    private static bool IsOnePicture(string path) => path.EndsWith(".png", StringComparison.Ordinal) && Path.GetFileName(path).Count(c => c == '.') == 1;
+
+    /// <summary>Whether <paramref name="path"/> is a picture of a glowing enemy that glows by its map of regions.</summary>
+    private static bool IsPictureGlowingInRegions(string path)
+    {
+        if (!IsOnePicture(path))
+            return false;
+        WrittenPicture picture = WrittenPicture.Of(path);
+        return GlowingEnemies.Any(enemy => enemy.InRegions is not null && enemy.Shows(picture));
     }
 
     /// <summary>A picture written, with what the glowing enemies find it by.</summary>
@@ -424,28 +468,31 @@ public sealed partial class EngineAssetWriter
     /// <param name="FolderName">Its folder's own name.</param>
     /// <param name="Name">Its file's name.</param>
     /// <param name="Stem">Its file's name without the extension.</param>
-    private sealed partial record WrittenPicture(string Path, string Slashed, string? Folder, string? SetsFolder, string? FolderName, string Name, string Stem);
+    private sealed partial record WrittenPicture(string Path, string Slashed, string? Folder, string? SetsFolder, string? FolderName, string Name, string Stem)
+    {
+        /// <summary>The picture written at <paramref name="path"/>.</summary>
+        public static WrittenPicture Of(string path)
+        {
+            static string? FolderOf(string? path) => System.IO.Path.GetDirectoryName(path)?.Replace('\\', '/');
+            string? folder = FolderOf(path);
+            return new WrittenPicture(path, path.Replace('\\', '/'), folder, FolderOf(folder), System.IO.Path.GetFileName(folder),
+                System.IO.Path.GetFileName(path), System.IO.Path.GetFileNameWithoutExtension(path));
+        }
+    }
 
     /// <summary>
-    /// Writes the emission map beside one picture of a glowing enemy, whose colours that glow are
-    /// <paramref name="glowing"/>, where anything in it glows: whether anything does.
+    /// Writes the emission map beside the picture at <paramref name="picture"/> of a glowing enemy, of
+    /// <paramref name="size"/> with <paramref name="pixels"/>, whose colours that glow are <paramref name="glowing"/>,
+    /// where anything in it glows: whether anything does. <paramref name="regions"/> is the region each pixel lies in,
+    /// for an enemy that glows by its map of regions; null for one that does not, or a picture with no map, all in the first.
     /// </summary>
-    private bool WriteEnemyGlow(GlowingEnemy enemy, Dictionary<int, float>? glowing, string picture)
+    private bool WriteEnemyGlow(GlowingEnemy enemy, Dictionary<int, float>? glowing, string picture, Extent16<ImagePixels> size,
+        ReadOnlySpan<RgbaPixel> pixels, int[]? regions)
     {
         (_, _, _, var only, _, var inRegions, string map, _, _, _, _) = enemy;
-        RgbaPixel[] pixels;
-        Extent16<ImagePixels> size;
-        pixels = _tree.ReadPicture(picture, out size);
         var emission = new RgbaPixel[pixels.Length];
         bool glows = false;
         var parts = only?.Where(each => each.Picture == Path.GetFileNameWithoutExtension(picture)).ToArray();
-        // The region each pixel lies in, by the picture's map of regions; the first for a picture with none.
-        int[]? regions = null;
-        string regionMap = _tree.RegionMapOf(picture);
-        if (inRegions is not null && _tree.Holds(regionMap))
-        {
-            regions = [.. _tree.ReadGrey(regionMap).Select(grey => EngineAssetTree.MostRegions - 1 - grey)];
-        }
         for (int i = 0; i < pixels.Length; i++)
         {
             RgbaPixel pixel = pixels[i];

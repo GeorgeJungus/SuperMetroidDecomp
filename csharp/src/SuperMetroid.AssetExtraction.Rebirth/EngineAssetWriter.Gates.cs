@@ -24,6 +24,11 @@ public sealed partial class EngineAssetWriter
     private static readonly int[] LampLit = [0xffb500, 0xffffff];
     private const int LampDark = 0x632900;
 
+    /// <summary>Whether <paramref name="path"/> is a picture of a gate's column, or of the part of one drawn in front.</summary>
+    private static bool IsGateColumnPicture(string path) =>
+        path.StartsWith("objects/gate/", StringComparison.Ordinal) && Path.GetFileName(path).StartsWith("column_", StringComparison.Ordinal)
+        && path.EndsWith(".png", StringComparison.Ordinal);
+
     /// <summary>
     /// Writes an emission map beside each picture of a gate whose lamp is lit (the experiment of #3999): the lamp on
     /// its housing, dark red at rest and lit amber while its column moves, gives off light only while lit (the owner's,
@@ -33,9 +38,8 @@ public sealed partial class EngineAssetWriter
     private void WriteGateLampGlows()
     {
         bool any = false;
-        foreach (string picture in _tree.WrittenPaths.Select(path => path.Replace('\\', '/')).Where(path =>
-                     path.StartsWith("objects/gate/", StringComparison.Ordinal) && Path.GetFileName(path).StartsWith("column_", StringComparison.Ordinal)
-                     && path.EndsWith(".png", StringComparison.Ordinal) && Path.GetFileName(path).Count(c => c == '.') == 1).ToArray())
+        foreach (string picture in _tree.WrittenPaths.Where(path =>
+                     IsGateColumnPicture(path) && Path.GetFileName(path).Count(c => c == '.') == 1).ToArray())
         {
             RgbaPixel[] pixels;
             Extent16<ImagePixels> size;

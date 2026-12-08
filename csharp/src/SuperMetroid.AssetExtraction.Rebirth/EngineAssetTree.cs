@@ -19,9 +19,11 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// A file is taken at once and made on one of the tree's own threads, one for each of the processor's, so that the
 /// pictures are encoded on every core while the writer goes on, beside whatever else is at work there (the sounds and
 /// the music): the tree holds a file from the moment it is given. Once made, it is put on the disk by threads of their
-/// own (<see cref="FolderWrites"/>), so nothing that makes files waits on the disk. What reads a file back reads it
-/// through the tree (<see cref="ReadPicture"/>, <see cref="ReadGrey"/>, <see cref="WrittenContents"/>), which waits for
-/// it to be on the disk.
+/// own (<see cref="FolderWrites"/>), so nothing that makes files waits on the disk. What is made from a picture's
+/// pixels is made as the picture is given (<see cref="WhenGiven"/>); a part that reads pictures back once others are
+/// done declares which before any is given (<see cref="KeepForReading"/>), and reads their pixels as they were given
+/// (<see cref="ReadPicture"/>), and a map of regions as its greys (<see cref="ReadRegionMap"/>): nothing written is
+/// decoded again. <see cref="WrittenContents"/> waits for every file to be on the disk.
 /// The first file that fails to be written fails the next thing given to the tree or read from it, and
 /// <see cref="Finish"/> waits for every file and fails with every failure. Disposing the tree ends its threads.
 /// </remarks>
@@ -68,6 +70,15 @@ internal sealed partial class EngineAssetTree : IDisposable
 
     /// <summary>The first failure of a writing; null while none has failed.</summary>
     private Exception? _failure;
+
+    /// <summary>
+    /// What is done with the pictures given, each by its own rule (<see cref="WhenGiven"/>): the pictures whose paths it
+    /// takes, and what is done with each. Replaced whole, under <see cref="_writtenGate"/>, as one is added.
+    /// </summary>
+    private (Func<string, bool> Pictures, PictureGiven Given)[] _whenGiven = [];
+
+    /// <summary>Each picture kept for reading back, by its path, with its size and its pixels row by row.</summary>
+    private readonly ConcurrentDictionary<string, (Extent16<ImagePixels> Size, RgbaPixel[] Pixels)> _kept = new(StringComparer.Ordinal);
 
     /// <summary>Told how many files have been written, after each; null when nobody watches.</summary>
     private readonly Action<int>? _onWritten;
@@ -173,20 +184,52 @@ internal sealed partial class EngineAssetTree : IDisposable
         }
     }
 
-    /// <summary>Reads back the picture written at <paramref name="path"/>, once it is written.</summary>
-    /// <exception cref="FileNotFoundException">No file was given at the path.</exception>
-    internal RgbaPixel[] ReadPicture(string path, out Extent16<ImagePixels> size)
+    /// <summary>What is done with a picture as it is given: its path, its size and its pixels row by row, for the while of the call.</summary>
+    internal delegate void PictureGiven(string path, Extent16<ImagePixels> size, ReadOnlySpan<RgbaPixel> pixels);
+
+    /// <summary>
+    /// Does <paramref name="given"/> with every picture given from now on whose path <paramref name="pictures"/> takes,
+    /// on the thread that gives it, before the picture is written. Declared before the pictures are given.
+    /// </summary>
+    internal void WhenGiven(Func<string, bool> pictures, PictureGiven given)
     {
-        using FileStream input = File.OpenRead(WrittenFile(path));
-        return RgbaPng.Read(input, out size);
+        ArgumentNullException.ThrowIfNull(pictures);
+        ArgumentNullException.ThrowIfNull(given);
+        lock (_writtenGate)
+            _whenGiven = [.. _whenGiven, (pictures, given)];
     }
 
-    /// <summary>Reads back the map of greys written at <paramref name="path"/>, once it is written.</summary>
-    /// <exception cref="FileNotFoundException">No file was given at the path.</exception>
-    internal byte[] ReadGrey(string path)
+    /// <summary>
+    /// Keeps, as given, every picture given from now on whose path <paramref name="pictures"/> takes, for a part that
+    /// reads it back once others are done (<see cref="ReadPicture"/>). Declared before the pictures are given.
+    /// </summary>
+    internal void KeepForReading(Func<string, bool> pictures) =>
+        WhenGiven(pictures, (path, size, pixels) => _kept.TryAdd(path, (size, pixels.ToArray())));
+
+    /// <summary>The pixels of the picture given at <paramref name="path"/>, as given: the reader's own copy, to change as it will.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// No picture is kept at the path: none was given there, or no part that reads pictures back declared it
+    /// (<see cref="KeepForReading"/>).
+    /// </exception>
+    internal RgbaPixel[] ReadPicture(string path, out Extent16<ImagePixels> size)
     {
-        using FileStream input = File.OpenRead(WrittenFile(path));
-        return RgbaPng.ReadGrey(input, out _);
+        ThrowIfFailed();
+        if (!_kept.TryGetValue(path, out var kept))
+            throw new InvalidOperationException($"No picture is kept at {path} to read back: none was given there, or no part that reads pictures back declared it.");
+        size = kept.Size;
+        return [.. kept.Pixels];
+    }
+
+    /// <summary>The greys of the map of regions written at <paramref name="path"/> (<see cref="RegionMapOf"/>), one a pixel.</summary>
+    /// <exception cref="InvalidOperationException">No map of regions is written at the path.</exception>
+    internal byte[] ReadRegionMap(string path)
+    {
+        lock (_writtenGate)
+        {
+            return _regionMaps.TryGetValue(path, out var map) && !_sharedRegionMaps.ContainsKey(path)
+                ? [.. map.Greys]
+                : throw new InvalidOperationException($"No map of regions is written at {path}.");
+        }
     }
 
     /// <summary>Waits for every file given to be written, and fails with every writing that failed.</summary>
@@ -206,6 +249,11 @@ internal sealed partial class EngineAssetTree : IDisposable
             throw new ArgumentException($"The picture {path} is {width} by {height} but has {pixels.Length} pixels.", nameof(pixels));
         CheckPath(path);
         var size = new Extent16<ImagePixels>(width, height);
+        foreach ((Func<string, bool> taken, PictureGiven given) in Volatile.Read(ref _whenGiven))
+        {
+            if (taken(path))
+                given(path, size, pixels);
+        }
         int count = pixels.Length;
         RgbaPixel[] copy = ArrayPool<RgbaPixel>.Shared.Rent(count);
         pixels.CopyTo(copy);
@@ -495,21 +543,6 @@ internal sealed partial class EngineAssetTree : IDisposable
                 file.OnDisk.SetException(exception);
             }
         }
-    }
-
-    /// <summary>The file of the tree at <paramref name="path"/>, once it is written.</summary>
-    /// <exception cref="FileNotFoundException">No file was given at the path.</exception>
-    private string WrittenFile(string path)
-    {
-        ThrowIfFailed();
-        (Task<string> Made, Task OnDisk) writing;
-        lock (_writtenGate)
-        {
-            if (!_written.TryGetValue(path, out writing))
-                throw new FileNotFoundException($"No asset was written at {path}.", path);
-        }
-        writing.OnDisk.GetAwaiter().GetResult();
-        return Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
     }
 
     /// <summary>Fails with the first failure of a writing, if one has failed.</summary>

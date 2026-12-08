@@ -34,6 +34,9 @@ public sealed partial class EngineAssetWriter
     /// <summary>The hall's data file and the folder its pictures and effects are kept in.</summary>
     private const string StatueHallFile = "rooms/tourian_statue_hall.json", StatueHallFolder = "rooms/tourian_statue_hall";
 
+    /// <summary>Whether <paramref name="path"/> is a picture of the statue hall, whose guardians' eyes are read from their looks.</summary>
+    private static bool IsStatueHallPicture(string path) => path.StartsWith(StatueHallFolder + "/", StringComparison.Ordinal);
+
     /// <summary>A picture being put together a pixel at a time, with where its corner lies.</summary>
     private sealed partial class Canvas(int left, int top, int width, int height)
     {
