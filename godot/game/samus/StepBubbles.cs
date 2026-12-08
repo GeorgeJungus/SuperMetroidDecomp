@@ -10,15 +10,14 @@ namespace Game;
 /// samus is running on the floor under water I want a very subtle effect of small bubbles rising from the ground where
 /// she steps"): each time a foot of her stride comes down on the floor, with her feet in water, a few tiny bubbles
 /// rise slowly from its toe and fade. Where the foot comes down is read from the picture she shows, the lowest of its
-/// pixels the furthest the way she runs. Presentation alone: nothing of play reads it.
+/// pixels the furthest the way she runs. The bubbles rise in the room, not with her or the view: each burst is laid in
+/// the room where the foot came down, and goes once its bubbles have faded (#4740). Presentation alone: nothing of play
+/// reads it.
 /// </summary>
-public partial class StepBubbles : Node2D
+public sealed class StepBubbles
 {
     /// <summary>The pictures of her stride, counted from nought, on which a foot comes down ahead of her.</summary>
     private static readonly int[] Footfalls = [3, 8];
-
-    /// <summary>How many bursts may be rising at once: each footfall takes the next, the oldest given up first.</summary>
-    private const int Bursts = 4;
 
     /// <summary>The liquid bubbles rise from.</summary>
     private const string Water = "water";
@@ -26,31 +25,11 @@ public partial class StepBubbles : Node2D
     /// <summary>A bubble: a ring three pixels across, a little clearer at its middle.</summary>
     private static readonly Texture2D Bubble = MakeBubble();
 
-    private readonly CpuParticles2D[] _bursts = new CpuParticles2D[Bursts];
-    private int _next;
-
     /// <summary>The picture of her stride she showed at her last update; none while she was not running.</summary>
     private int? _stride;
 
     /// <summary>Where on each picture a foot comes down, in its own pixels; worked out once a picture.</summary>
     private readonly Dictionary<(Texture2D Picture, bool Right), Vector2I> _toes = [];
-
-    public StepBubbles()
-    {
-        for (int index = 0; index < Bursts; index++)
-        {
-            _bursts[index] = new CpuParticles2D
-            {
-                Name = $"Burst{index}", Emitting = false, OneShot = true, Amount = 3, Lifetime = 0.9, Explosiveness = 0.6f,
-                LocalCoords = false, Texture = Bubble, TextureFilter = TextureFilterEnum.Nearest,
-                EmissionShape = CpuParticles2D.EmissionShapeEnum.Rectangle, EmissionRectExtents = new Vector2(3, 0),
-                Direction = new Vector2(0, -1), Spread = 25, Gravity = new Vector2(0, -20), InitialVelocityMin = 6, InitialVelocityMax = 14,
-                DampingMin = 4, DampingMax = 8, ScaleAmountMin = 1, ScaleAmountMax = 1,
-                ColorRamp = new Gradient { Colors = [new Color(0.85f, 0.95f, 1f, 0.55f), new Color(0.85f, 0.95f, 1f, 0f)] },
-            };
-            AddChild(_bursts[index]);
-        }
-    }
 
     /// <summary>Lets bubbles rise from where a foot of hers has just come down, if it came down under water. Called as she is shown each update.</summary>
     public void Show(Samus samus)
@@ -69,10 +48,22 @@ public partial class StepBubbles : Node2D
         Vector2 at = new(shown.ShownOffset.X + toe.X + 0.5f, shown.ShownOffset.Y + toe.Y + 0.5f);
         if (shown.ShownMirrored)
             at.X = -at.X;
-        CpuParticles2D burst = _bursts[_next];
-        _next = (_next + 1) % Bursts;
-        burst.GlobalPosition = shown.ToGlobal(at);
-        burst.Restart();
+        // Where the toe is in the room: her place, and the toe about her as her picture is drawn, whatever the room and
+        // her node were last put at on the display.
+        var burst = new CpuParticles2D
+        {
+            Name = "StepBubbles", Emitting = false, OneShot = true, Amount = 3, Lifetime = 0.9, Explosiveness = 0.6f,
+            LocalCoords = true, Texture = Bubble, TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            EmissionShape = CpuParticles2D.EmissionShapeEnum.Rectangle, EmissionRectExtents = new Vector2(3, 0),
+            Direction = new Vector2(0, -1), Spread = 25, Gravity = new Vector2(0, -20), InitialVelocityMin = 6, InitialVelocityMax = 14,
+            DampingMin = 4, DampingMax = 8, ScaleAmountMin = 1, ScaleAmountMax = 1,
+            ColorRamp = new Gradient { Colors = [new Color(0.85f, 0.95f, 1f, 0.55f), new Color(0.85f, 0.95f, 1f, 0f)] },
+            Position = samus.Position.ToDisplay() + samus.ToLocal(shown.ToGlobal(at)),
+            ZIndex = Engine.World.RoomDepth.JustBehindPlayer, ZAsRelative = false,
+        };
+        burst.Finished += burst.QueueFree;
+        samus.Room.AddChild(burst);
+        burst.Emitting = true;
     }
 
     /// <summary>The lowest of a picture's pixels the furthest ahead, ahead being rightwards where <paramref name="right"/>: where its foot comes down.</summary>

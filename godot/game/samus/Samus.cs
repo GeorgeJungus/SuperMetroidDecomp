@@ -27,7 +27,7 @@ public partial class Samus : Player
         {
             AddChild(new VisorLight { Name = "VisorLight", Of = this }, forceReadableName: false, InternalMode.Back);
             AddChild(new BodyGlow { Name = "BodyGlow", Of = this }, forceReadableName: false, InternalMode.Back);
-            AddChild(_stepBubbles = new StepBubbles { Name = "StepBubbles" }, forceReadableName: false, InternalMode.Back);
+            _stepBubbles = new StepBubbles();
             AddChild(new Effects.ShotsInDepth { Name = "ShotsInDepth", Of = this }, forceReadableName: false, InternalMode.Back);
         }
     }
