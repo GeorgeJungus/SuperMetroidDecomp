@@ -28,8 +28,7 @@ namespace Game;
 /// </summary>
 /// <remarks>
 /// Its data gives its "backdrop" colour; the picture behind everything for each area ("backdrops"); the pictures
-/// of its "frame"; its three "buttons" ("map", "exit", "samus"), each "lit" or "dim"; the "options_field", the lit
-/// buttons' field with no letters, the options page's name is lettered in (#4552); the "options_page", the pieces
+/// of its "frame"; its three "buttons" ("map", "exit", "samus"), each "lit" or "dim"; the "options_page", the pieces
 /// the options page is drawn with as a page of this screen (<see cref="Menus.IPageRing.OptionsPictures"/>, #4692): the
 /// "frame" and the "title" gap of its name, the colour of its "letters", the equipment page's "box" and the field of
 /// its "heading", the "label" "lit" and "dim" (each its "bullet" alone and the colours of its "field" and its
@@ -137,15 +136,11 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
         Options,
     }
 
-    /// <summary>The name of the options page on the bar, in the options' small lettering (#4463): CONFIG, as OPTIONS ran into EXIT (#4519).</summary>
-    private const string OptionsName = "CONFIG";
-
     /// <summary>
-    /// The side field's frame, in pixels: its left edge; its right, a shade inside the frame; its top; and its bottom,
-    /// a shade inside the frame (#4552). And the space kept between its edges and the name's letters, which fill their
-    /// cells to the edge: without it the name's first and last letters lie on the frame (#4519).
+    /// The options page's button on the bar, lit: CONFIG, a picture a player drew for it (#4746), of the game's own art
+    /// rather than the cartridge's, which has no button for the options. It is as wide as the map's and the equipment's.
     /// </summary>
-    private const int FieldLeft = 1, FieldRight = 2, FieldTop = 2, FieldBottom = 3, FieldSpace = 1;
+    private static readonly Texture2D OptionsButton = GD.Load<Texture2D>("res://game/pause/options_button_lit.png");
 
     /// <summary>One thing the selector can rest on: a piece of equipment, or one of the two lines of her reserves.</summary>
     private sealed record Line(string Equipment, string Group, DataNode Selector);
@@ -1221,47 +1216,34 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
         foreach (DataNode picture in data.List("frame"))
             Place(parent, picture.Text("picture"), At(picture) + offset);
         Place(parent, buttons.Get("exit").Text("lit"), At(buttons.Get("exit")) + offset);
-        ShowSide(parent, At(buttons.Get("map")) + offset, left, growsRight: true);
-        ShowSide(parent, At(buttons.Get("samus")) + offset, right, growsRight: false);
+        ShowSide(parent, At(buttons.Get("map")) + offset, left);
+        ShowSide(parent, At(buttons.Get("samus")) + offset, right);
     }
 
     /// <summary>
-    /// Shows at <paramref name="at"/>, a side of the bar, the page <paramref name="named"/>: the map's or the equipment's
-    /// lit button, or the options page's name as text (#4463) in the side's field, which the cartridge draws for five
-    /// letters and so is drawn here as wide as the word with a space inside its frame, its edges kept, grown toward the
-    /// middle of the bar: in black on the lit buttons' yellow field, as the buttons beside it are lettered (#4552).
+    /// Shows at <paramref name="at"/>, a side of the bar, the lit button of the page <paramref name="named"/>: the map's,
+    /// the equipment's, or the options page's CONFIG (<see cref="OptionsButton"/>).
     /// </summary>
-    private void ShowSide(Node2D parent, Vector2 at, Named named, bool growsRight)
+    private void ShowSide(Node2D parent, Vector2 at, Named named)
     {
-        DataNode buttons = Data().Get("buttons");
-        if (named != Named.Options)
+        if (named == Named.Options)
         {
-            Place(parent, buttons.Get(named == Named.Map ? "map" : "samus").Text("lit"), at);
+            Place(parent, OptionsButton, at);
             return;
         }
 
-        Texture2D field = Session.Content.LoadTexture(Data().Text("options_field"));
-        int buttonWidth = Session.Content.LoadTexture(buttons.Get("map").Text("lit")).GetWidth();
-        int width = OptionsName.Length * Menus.OptionsMenuLook.CellWidth + FieldLeft + FieldRight + 2 * FieldSpace;
-        float x = growsRight ? at.X : at.X + buttonWidth - width;
-        parent.AddChild(new NinePatchRect
-        {
-            Name = "OptionsField", Texture = field, Position = new Vector2(x, at.Y), Size = new Vector2(width, field.GetHeight()),
-            PatchMarginLeft = FieldLeft, PatchMarginRight = FieldRight, PatchMarginTop = FieldTop, PatchMarginBottom = FieldBottom,
-            TextureFilter = CanvasItem.TextureFilterEnum.Nearest, MouseFilter = Control.MouseFilterEnum.Ignore,
-        });
-        int height = Menus.OptionsMenuLook.CellHeight(Menus.OptionsMenuLook.Lettering.Small);
-        Label name = Menus.OptionsMenuLook.Words("Options", OptionsName, Menus.OptionsMenuLook.Lettering.Small, (int)x + FieldLeft + FieldSpace, (int)at.Y + (field.GetHeight() - FieldBottom + FieldTop - height) / 2);
-        name.Modulate = Colors.Black;
-        parent.AddChild(name);
+        Place(parent, Data().Get("buttons").Get(named == Named.Map ? "map" : "samus").Text("lit"), at);
     }
 
     private static Vector2 At(DataNode placed) => new(placed.Int("x"), placed.Int("y"));
 
     /// <summary>Puts <paramref name="picture"/> in <paramref name="parent"/> with its corner at <paramref name="at"/>.</summary>
-    private void Place(Node2D parent, string picture, Vector2 at) => parent.AddChild(new Sprite2D
+    private void Place(Node2D parent, string picture, Vector2 at) => Place(parent, Session.Content.LoadTexture(picture), at);
+
+    /// <summary>Puts <paramref name="texture"/> in <paramref name="parent"/> with its corner at <paramref name="at"/>.</summary>
+    private static void Place(Node2D parent, Texture2D texture, Vector2 at) => parent.AddChild(new Sprite2D
     {
-        Texture = Session.Content.LoadTexture(picture), Centered = false, Position = at, TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        Texture = texture, Centered = false, Position = at, TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
     });
 
     /// <summary>Shows one of the two pages.</summary>

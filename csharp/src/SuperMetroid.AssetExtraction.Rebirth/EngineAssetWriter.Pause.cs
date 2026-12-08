@@ -227,8 +227,6 @@ public sealed partial class EngineAssetWriter
             ["backdrops"] = backdrops,
             ["frame"] = new JsonArray(Placed(PauseFramePictures.ButtonRowsFrame)),
             ["buttons"] = buttons,
-            // The field the options page's name is lettered in on the bar, lit as the buttons beside it are (#4552).
-            ["options_field"] = LetterlessField(buttons["map"]!["lit"]!.GetValue<string>(), $"{folder}/pause_options_field_lit.png"),
             ["options_page"] = optionsPage,
             ["fade"] = new JsonObject
             {
