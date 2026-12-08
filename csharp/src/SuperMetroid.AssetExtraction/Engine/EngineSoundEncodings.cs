@@ -10,11 +10,13 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// many files hold it. Encoding is most of the writing of a sound, and a long song's is long: begun as its render is
 /// made, it runs while the other renders are made rather than once every one of them is.
 /// </summary>
-/// <param name="clips">The folder the clips are rendered into.</param>
-/// <param name="sampleRate">The rate they are rendered at, in frames a second.</param>
+/// <param name="sampleRate">The rate the clips are rendered at, in frames a second.</param>
 /// <param name="scheduler">Where the encodings run.</param>
-internal sealed partial class EngineSoundEncodings(string clips, int sampleRate, TaskScheduler scheduler)
+internal sealed partial class EngineSoundEncodings(int sampleRate, TaskScheduler scheduler)
 {
+    /// <summary>Each clip rendered, its interleaved stereo samples by the path the clips' index names it at.</summary>
+    private readonly ConcurrentDictionary<string, short[]> _clips = new(StringComparer.Ordinal);
+
     /// <summary>Each encoding begun, by the clip it encodes and the frame it loops from.</summary>
     private readonly ConcurrentDictionary<(string Clip, long? LoopStart), Lazy<Task<byte[]>>> _begun = new();
 
@@ -24,6 +26,14 @@ internal sealed partial class EngineSoundEncodings(string clips, int sampleRate,
 
     /// <summary>The file of one silent frame (<see cref="_silence"/>).</summary>
     internal byte[] Silence => _silence.Value;
+
+    /// <summary>Keeps a clip as it is rendered, to be encoded (<see cref="AudioClipExporter.Render"/>).</summary>
+    /// <exception cref="InvalidOperationException">A clip of that path was kept before.</exception>
+    internal void Keep(string clip, short[] samples)
+    {
+        if (!_clips.TryAdd(clip, samples))
+            throw new InvalidOperationException($"The audio clip {clip} was rendered twice.");
+    }
 
     /// <summary>Begins encoding <paramref name="clip"/>, looping from <paramref name="loopStart"/>, unless it is begun.</summary>
     internal void Begin(AudioClipFile clip, long? loopStart) => _ = Encoding(clip, loopStart);
@@ -40,16 +50,10 @@ internal sealed partial class EngineSoundEncodings(string clips, int sampleRate,
         _begun.GetOrAdd((clip.Path, loopStart), _ => new Lazy<Task<byte[]>>(() => Task.Factory.StartNew(
             () => Encode(clip, loopStart), CancellationToken.None, TaskCreationOptions.DenyChildAttach, scheduler))).Value;
 
-    /// <summary>Encodes <paramref name="clip"/>, read from where it was rendered, looping from <paramref name="loopStart"/>.</summary>
-    /// <exception cref="InvalidDataException">The clip read is not at the rate, or not the length, it was rendered at.</exception>
-    private byte[] Encode(AudioClipFile clip, long? loopStart)
-    {
-        string path = Path.Combine(clips, clip.Path);
-        PcmSamples read = PcmWaveFile.ReadStereoPcm16(File.ReadAllBytes(path), path);
-        if (read.SampleRate != sampleRate)
-            throw new InvalidDataException($"The audio clip {path} is at {read.SampleRate} frames a second, not {sampleRate}.");
-        if (read.Samples.Length != clip.Frames * PcmSampleFormat.StereoChannelCount)
-            throw new InvalidDataException($"The audio clip {path} has {read.Samples.Length / PcmSampleFormat.StereoChannelCount} frames, not {clip.Frames}.");
-        return EngineAssetTree.EncodeSound(clip.Path, sampleRate, read.Samples, loopStart);
-    }
+    /// <summary>Encodes <paramref name="clip"/>, as it was rendered, looping from <paramref name="loopStart"/>.</summary>
+    /// <exception cref="InvalidOperationException">The clip was not rendered.</exception>
+    private byte[] Encode(AudioClipFile clip, long? loopStart) =>
+        EngineAssetTree.EncodeSound(clip.Path, sampleRate,
+            _clips.TryGetValue(clip.Path, out short[]? samples) ? samples : throw new InvalidOperationException($"The audio clip {clip.Path} was never rendered."),
+            loopStart);
 }

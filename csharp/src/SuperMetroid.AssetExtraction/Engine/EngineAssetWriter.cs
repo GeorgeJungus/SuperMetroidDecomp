@@ -166,21 +166,19 @@ public sealed partial class EngineAssetWriter
     /// importing them: the sounds and the music, begun at once, and everything else from the cartridge's decoded parts.
     /// </summary>
     /// <param name="rom">The ROM file the assets are written from.</param>
-    /// <param name="audioScratch">The folder the sounds and the music are rendered in, made and removed by the writing.</param>
     /// <param name="assets">The folder the assets are written into.</param>
     /// <param name="progress">Told each part of the writing as it starts; null for a writing nobody watches.</param>
     /// <param name="written">Told how many files have been written, after each; null for a writing nobody watches.</param>
-    internal static void Write(string rom, string audioScratch, string assets, IProgress<string>? progress, Action<int>? written)
+    internal static void Write(string rom, string assets, IProgress<string>? progress, Action<int>? written)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rom);
-        ArgumentException.ThrowIfNullOrWhiteSpace(audioScratch);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
         // The sounds and the music read the cartridge alone and nothing else reads them, and they render on every core:
         // they are written alongside everything else rather than after it, on the processors the rest leaves idle, as
         // nothing waits on them until the end.
         using var idle = new IdleProcessorScheduler();
         using var tree = new EngineAssetTree(assets, written);
-        Task audio = idle.Run(() => EngineAudio.Write(tree, rom, audioScratch));
+        Task audio = idle.Run(() => EngineAudio.Write(tree, rom));
         var failures = new List<Exception>();
         try
         {

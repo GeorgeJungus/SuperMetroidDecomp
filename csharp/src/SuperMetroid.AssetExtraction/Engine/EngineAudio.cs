@@ -54,57 +54,43 @@ internal sealed partial class EngineAudio
     /// Writes every sound, every stop of sounds, and every piece of music, from clips rendered for the Godot game at its
     /// own rate (<see cref="ClipRate.Rebirth"/>): the installed clips are at the S-DSP's rate the classic game's sound
     /// clock is built on, while the Godot game plays its files through a mixer tied to no clock. The clips are rendered
-    /// from the audio data of the ROM, extracted again for them, which reads nothing else.
+    /// from the audio data of the ROM, decoded again for them, which reads nothing else.
     /// </summary>
     /// <param name="tree">The tree they are written into.</param>
     /// <param name="romFile">The ROM file.</param>
-    /// <param name="scratch">The folder the clips are rendered into, made and removed here.</param>
-    internal static void Write(EngineAssetTree tree, string romFile, string scratch)
+    internal static void Write(EngineAssetTree tree, string romFile)
     {
-        if (Directory.Exists(scratch))
-            Directory.Delete(scratch, recursive: true);
+        byte[] rom;
+        using (Stream source = File.OpenRead(romFile))
+            rom = SupportedCartridge.Read(source);
+        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Compile(SpcAudioAssetExtractor.Decode(new CartridgeImportAddressSpace(rom)));
+        // Each clip's encoding is begun as soon as its render is made, on the scheduler the sounds are written on.
+        var encodings = new EngineSoundEncodings(ClipRate.Rebirth.SampleRate, TaskScheduler.Current);
         try
         {
-            byte[] rom;
-            using (Stream source = File.OpenRead(romFile))
-                rom = SupportedCartridge.Read(source);
-            string importData = Path.Combine(scratch, "import"), clips = Path.Combine(scratch, "clips");
-            SpcAudioAssetExtractor.Extract(new CartridgeImportAddressSpace(rom), importData);
-            ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(importData);
-            // Each clip's encoding is begun as soon as its render is made, on the scheduler the sounds are written on.
-            var encodings = new EngineSoundEncodings(clips, ClipRate.Rebirth.SampleRate, TaskScheduler.Current);
+            AudioClipManifest manifest = AudioClipExporter.Render(
+                catalog, encodings.Keep, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), ClipRate.Rebirth,
+                LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState,
+                music => encodings.Begin(music.Clip, music.LoopStart),
+                effect => BeginLayers(encodings, effect));
+            new EngineAudio(tree).Write(manifest, encodings);
+        }
+        catch (Exception failure)
+        {
+            // The encodings begun end before the writing does, and any that failed is told too.
             try
             {
-                AudioClipManifest manifest = AudioClipExporter.Render(
-                    catalog, clips, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), ClipRate.Rebirth,
-                    LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState,
-                    music => encodings.Begin(music.Clip, music.LoopStart),
-                    effect => BeginLayers(encodings, effect));
-                new EngineAudio(tree).Write(manifest, encodings);
+                encodings.Finish();
             }
-            catch (Exception failure)
+            catch (AggregateException alsoFailed)
             {
-                // The encodings begun end before the clips they read are removed, and any that failed is told too.
-                try
-                {
-                    encodings.Finish();
-                }
-                catch (AggregateException alsoFailed)
-                {
-                    throw new AggregateException([failure, .. alsoFailed.InnerExceptions]);
-                }
-
-                throw;
+                throw new AggregateException([failure, .. alsoFailed.InnerExceptions]);
             }
 
-            encodings.Finish();
+            throw;
         }
-        finally
-        {
-            // The clips are rendered only to be written into the game's files.
-            if (Directory.Exists(scratch))
-                Directory.Delete(scratch, recursive: true);
-        }
+
+        encodings.Finish();
     }
 
     /// <summary>

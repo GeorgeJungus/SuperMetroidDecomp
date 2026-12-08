@@ -66,12 +66,13 @@ if (args.Length == 3 && args[0].Equals("audio-rom", StringComparison.OrdinalIgno
 {
     using Stream source = File.OpenRead(args[1]);
     byte[] rom = SupportedCartridge.Read(source);
-    // As the installer lays them out (#1693): the catalog the clips are rendered from goes to the audio directory's
-    // import data beside it, and the audio directory holds the clips and their index.
+    // The audio directory holds the clips and their index, as the installer lays them out; the catalog they are rendered
+    // from is written to the import data beside it, for inspection (#1693).
     string audioDirectory = Path.GetFullPath(args[2]);
     string importData = ImportDataDirectory.Of(audioDirectory);
-    AudioAssetManifest manifest = SpcAudioAssetExtractor.Extract(new CartridgeImportAddressSpace(rom), importData);
-    AudioClipExporter.Export(importData, audioDirectory);
+    ExtractedAudioAssets assets = SpcAudioAssetExtractor.Decode(new CartridgeImportAddressSpace(rom));
+    AudioAssetManifest manifest = SpcAudioAssetExtractor.Write(assets, importData);
+    AudioClipExporter.Export(ExtractedAudioAssetCatalog.Compile(assets), audioDirectory);
     Console.WriteLine($"Extracted {manifest.Uploads.Count} streams and {manifest.CanonicalSamples.Count} PCM samples into {importData}, and rendered their clips into {audioDirectory}.");
     return 0;
 }

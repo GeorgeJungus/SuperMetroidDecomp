@@ -12,9 +12,8 @@ public static partial class RebirthAssets
     /// </summary>
     /// <remarks>
     /// The folder holds all of the assets or is not touched: they are written into a folder beside it, named as it is
-    /// with <c>.making</c> after, which takes its place only once every file is written. The sounds and the music are
-    /// rendered in another, named with <c>.audio</c> after. Both are removed whatever happens, and any
-    /// left by a run that was cut short are removed first; they lie beside the assets so that they are on the same
+    /// with <c>.making</c> after, which takes its place only once every file is written. It is removed whatever happens,
+    /// and one left by a run that was cut short is removed first; it lies beside the assets so that it is on the same
     /// storage, which on a handheld is the one place the game may write this much.
     /// </remarks>
     /// <param name="rom">The ROM file.</param>
@@ -26,20 +25,18 @@ public static partial class RebirthAssets
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
         ArgumentNullException.ThrowIfNull(progress);
         assets = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assets));
-        string making = assets + ".making", audio = assets + ".audio";
+        string making = assets + ".making";
         Remove(making);
-        Remove(audio);
         var tally = new Tally(progress);
         try
         {
-            EngineAssetWriter.Write(rom, audio, making, tally, tally.Wrote);
+            EngineAssetWriter.Write(rom, making, tally, tally.Wrote);
             Remove(assets);
             Directory.Move(making, assets);
         }
         finally
         {
             Remove(making);
-            Remove(audio);
         }
     }
 

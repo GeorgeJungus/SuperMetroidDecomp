@@ -71,11 +71,38 @@ public sealed partial class ExtractedAudioAssetCatalog
                 $"Audio manifest '{manifestPath}' uses format {manifest.FormatVersion}; expected {AudioAssetManifest.CurrentFormatVersion}.");
         }
 
+        return Build(manifest,
+            entry => File.ReadAllBytes(ResolveContainedPath(root, entry.StreamFile)),
+            definition =>
+            {
+                string path = ResolveContainedPath(root, definition.WavFile);
+                // A sample fails only when it does not decode or has the wrong shape.
+                (int sampleRate, short[] pcm) = PcmWaveFile.ReadMonoPcm16(File.ReadAllBytes(path), path);
+                return (path, sampleRate, pcm);
+            });
+    }
+
+    /// <summary>The catalog of import data decoded in memory (<see cref="SpcAudioAssetExtractor.Decode(CartridgeImportAddressSpace)"/>), validated as a loaded one is.</summary>
+    /// <exception cref="InvalidDataException">The required bank identities, sample aliases, or authored definitions are invalid.</exception>
+    internal static ExtractedAudioAssetCatalog Compile(ExtractedAudioAssets assets)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        return Build(assets.Manifest,
+            entry => assets.Streams[entry.StreamFile],
+            definition => (definition.WavFile, InstrumentSampleFormat.StockSampleRate, assets.Samples[definition.WavFile]));
+    }
+
+    /// <summary>
+    /// Validates <paramref name="manifest"/> and every stream and sample it names, read by <paramref name="stream"/> and
+    /// <paramref name="readSample"/>, which gives each sample's rate and PCM with where it was read from.
+    /// </summary>
+    private static ExtractedAudioAssetCatalog Build(AudioAssetManifest manifest, Func<AudioUploadManifestEntry, byte[]> stream,
+        Func<AudioCanonicalSampleMetadata, (string Where, int SampleRate, short[] Pcm)> readSample)
+    {
         Dictionary<AudioBank, byte[]> loaded = [];
         foreach (AudioUploadManifestEntry entry in manifest.Uploads)
         {
-            string path = ResolveContainedPath(root, entry.StreamFile);
-            byte[] bytes = File.ReadAllBytes(path);
+            byte[] bytes = stream(entry);
             AudioBank uploadBank = AudioAssetCatalogDefinitions.ResolveSnesAddress(entry.SnesAddress).AudioSet;
             if (!loaded.TryAdd(uploadBank, bytes))
                 throw new InvalidDataException($"Audio manifest repeats SNES upload address ${entry.SnesAddress:X6}.");
@@ -91,7 +118,7 @@ public sealed partial class ExtractedAudioAssetCatalog
                 $"Audio manifest omits required upload addresses: {string.Join(", ", missing.Select(address => $"${address:X6}"))}.");
         }
         Dictionary<string, ManagedPcmSample> canonicalSamples =
-            LoadCanonicalSamples(root, manifest.CanonicalSamples);
+            LoadCanonicalSamples(manifest.CanonicalSamples, readSample);
         Dictionary<AudioBank, ManagedPcmSampleBank> banks = [];
         Dictionary<AudioBank, IReadOnlyList<AudioInstrumentMetadata>> instruments = [];
         Dictionary<AudioBank, AudioBankMetadata> musicBanks = [];
@@ -305,17 +332,14 @@ public sealed partial class ExtractedAudioAssetCatalog
 
     /// <summary>Loads hashed mono PCM WAVs, validates rate and length, and rejects duplicate decoded sample/loop pairs.</summary>
     private static Dictionary<string, ManagedPcmSample> LoadCanonicalSamples(
-        string root,
-        IReadOnlyList<AudioCanonicalSampleMetadata> definitions)
+        IReadOnlyList<AudioCanonicalSampleMetadata> definitions,
+        Func<AudioCanonicalSampleMetadata, (string Where, int SampleRate, short[] Pcm)> read)
     {
         Dictionary<string, ManagedPcmSample> samples = new(StringComparer.Ordinal);
         HashSet<string> logicalContent = new(StringComparer.Ordinal);
         foreach (AudioCanonicalSampleMetadata definition in definitions)
         {
-            string path = ResolveContainedPath(root, definition.WavFile);
-            // A sample fails only when it does not decode or has the wrong shape.
-            byte[] bytes = File.ReadAllBytes(path);
-            (int sampleRate, short[] pcm) = PcmWaveFile.ReadMonoPcm16(bytes, path);
+            (string path, int sampleRate, short[] pcm) = read(definition);
             if (sampleRate != definition.SampleRate || pcm.Length != definition.SampleCount)
             {
                 throw new InvalidDataException(
