@@ -18,7 +18,6 @@ namespace SuperMetroid.ResourceAudit;
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectilePartDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Enemies_EnemyProjectilePartDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectilePartDocument[]), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Enemies_EnemyProjectilePartDocumentA")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Enemies.EnemyProjectileSpritemapDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Enemies_EnemyProjectileSpritemapDocument")]
-[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroDiscoveryActorSpriteDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Frontend_Intro_Artwork_IntroDiscoveryActorSpriteDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.World.Artwork.EnemySpritemapDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_World_Artwork_EnemySpritemapDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.ResourceAudit.Reports.AuditClassification), TypeInfoPropertyName = "SuperMetroid_ResourceAudit_Reports_AuditClassification")]
 [JsonSerializable(typeof(global::SuperMetroid.ResourceAudit.Reports.AuditCompiledDefinition), TypeInfoPropertyName = "SuperMetroid_ResourceAudit_Reports_AuditCompiledDefinition")]

@@ -122,15 +122,8 @@ internal static class EndingExplosionSpriteArtworkVerification
     /// <summary>Checks that an explosion sprite document missing a named frame is rejected on read.</summary>
     internal static void VerifyEndingExplosionSpritesRejectMissingFrame()
     {
-        EndingExplosionSpriteDocument document =
-            JsonSerializer.Deserialize<EndingExplosionSpriteDocument>(File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EndingObjectDirectoryName), EndingExplosionSpriteFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingExplosionSpriteDocument>(ArtworkJson.Options)) ??
-            throw new InvalidDataException("Stock ending explosion sprite JSON is empty.");
+        EndingExplosionSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Ending.EndingArtworkDecoder.ExplosionSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         document.Frames.Remove("starfield");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var invalid = new MemoryStream();
-            EndingExplosionSpritePresentation.Write(invalid, document);
-            _ = EndingExplosionSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
-        }, "ending explosion sprites reject missing named art on read");
+        AssertThrows<InvalidDataException>(() => EndingExplosionSpritePresentation.Compile(document), "ending explosion sprites reject missing named art on read");
     }
 }

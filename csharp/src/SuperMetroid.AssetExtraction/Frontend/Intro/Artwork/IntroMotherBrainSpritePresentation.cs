@@ -23,15 +23,13 @@ public sealed partial class IntroMotherBrainSpritePresentation : ICinematicSprit
         this.frames = frames;
 
     /// <summary>Validates and compiles the three named intro Mother Brain frames into independently owned visual compositions.</summary>
-    /// <param name="json">Readable JSON stream at its current position; it remains open and caller-owned.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Artwork whose compositions are keyed by the poses that show them, independent of subsequent edits to authoring arrays.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
     /// <exception cref="InvalidDataException">JSON is malformed, contains duplicate properties, has an unsupported version or frame set, or contains invalid OAM visual fields.</exception>
-    public static IntroMotherBrainSpritePresentation Load(Stream json)
+    internal static IntroMotherBrainSpritePresentation Compile(IntroMotherBrainSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroMotherBrainSpriteDocument document;
-        document = JsonAssetDocument.Read<IntroMotherBrainSpriteDocument>(json, ArtworkJson.Options, "intro Mother Brain sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             IntroMotherBrainSpriteDefinitions.Frames;
         if (document.Version != IntroMotherBrainSpriteFormat.Version ||
@@ -46,16 +44,5 @@ public sealed partial class IntroMotherBrainSpritePresentation : ICinematicSprit
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroMotherBrainSpritePresentation(frames);
-    }
-
-    /// <summary>Serializes the complete Mother Brain visual document to the destination.</summary>
-    /// <param name="json">Writable destination at its current position; it remains open and caller-owned.</param>
-    /// <param name="document">Editable artwork containing the supported version and all three canonical frame names.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    public static void Write(Stream json, IntroMotherBrainSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroMotherBrainSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

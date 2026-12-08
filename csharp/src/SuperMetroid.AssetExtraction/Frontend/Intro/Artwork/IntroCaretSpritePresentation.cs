@@ -23,13 +23,11 @@ public sealed partial class IntroCaretSpritePresentation : ICinematicSpriteFrame
         this.frames = frames;
 
     /// <summary>Loads and validates the visible caret's OAM composition, rejecting duplicate properties, unsupported schemas, missing frame names, and invalid sprite parts.</summary>
-    /// <param name="json">UTF-8 JSON stream containing the one-frame schema.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The validated presentation, its composition keyed by <see cref="CinematicSpritePose.CaretVisible"/>.</returns>
-    public static IntroCaretSpritePresentation Load(Stream json)
+    internal static IntroCaretSpritePresentation Compile(IntroCaretSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroCaretSpriteDocument document;
-        document = JsonAssetDocument.Read<IntroCaretSpriteDocument>(json, ArtworkJson.Options, "opening caret composition");
+        Ensure.NotNull(document);
         var definitions = IntroCaretSpriteDefinitions.Frames;
         if (document.Frames is null ||
             document.Version != IntroCaretSpriteVersion.Current.Revision ||
@@ -45,15 +43,5 @@ public sealed partial class IntroCaretSpritePresentation : ICinematicSpriteFrame
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroCaretSpritePresentation(frames);
-    }
-
-    /// <summary>Serializes a caret document using the presentation JSON options and writes it to the destination stream.</summary>
-    /// <param name="json">Destination stream for the UTF-8 JSON.</param>
-    /// <param name="document">Document to serialize.</param>
-    public static void Write(Stream json, IntroCaretSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroCaretSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

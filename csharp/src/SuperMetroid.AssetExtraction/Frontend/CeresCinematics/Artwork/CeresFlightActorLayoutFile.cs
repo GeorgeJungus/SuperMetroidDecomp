@@ -25,7 +25,14 @@ public static partial class CeresFlightActorLayoutFile
         {
             throw new InvalidDataException("Invalid Ceres flight actor layout JSON.", error);
         }
+        return Compile(document);
+    }
 
+    /// <summary>Checks <paramref name="document"/> and compiles the placements it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CeresFlightActorPlacements Compile(CeresFlightActorLayoutDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != CeresFlightActorLayoutFormat.Version || document.Actors is null)
             throw new InvalidDataException("Ceres flight requires a placement for each of its five rear-view actors.");
         foreach (CeresFlightActorPlacement placement in document.Actors)

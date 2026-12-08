@@ -23,14 +23,12 @@ public sealed partial class IntroNextPageArrowSpritePresentation : ICinematicSpr
         this.frames = frames;
 
     /// <summary>Loads and validates the arrow's three visual frames.</summary>
-    /// <param name="json">The caller-owned stream containing the editable sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled presentation keyed by the poses the arrow shows.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, frame set, or sprite parts are invalid.</exception>
-    public static IntroNextPageArrowSpritePresentation Load(Stream json)
+    internal static IntroNextPageArrowSpritePresentation Compile(IntroNextPageArrowSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroNextPageArrowSpriteDocument document = JsonAssetDocument.Read<IntroNextPageArrowSpriteDocument>(
-            json, ArtworkJson.Options, "intro next-page arrow sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions = IntroNextPageArrowSpriteDefinitions.Frames;
         if (document.Version != IntroNextPageArrowSpriteFormat.Version ||
             document.Frames is null || document.Frames.Count != definitions.Count)
@@ -43,15 +41,5 @@ public sealed partial class IntroNextPageArrowSpritePresentation : ICinematicSpr
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroNextPageArrowSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an editable next-page arrow sprite document as JSON.</summary>
-    /// <param name="json">The caller-owned destination stream.</param>
-    /// <param name="document">The three-frame sprite document to serialize.</param>
-    public static void Write(Stream json, IntroNextPageArrowSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroNextPageArrowSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

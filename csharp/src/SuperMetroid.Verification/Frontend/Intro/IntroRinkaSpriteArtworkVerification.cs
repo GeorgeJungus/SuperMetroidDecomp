@@ -71,9 +71,7 @@ internal static class IntroRinkaSpriteArtworkVerification
             }
         }
 
-        IntroRinkaSpriteDocument document = RequiredJson.Deserialize<IntroRinkaSpriteDocument>(
-            File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroRinkaSpriteFormat.FileName)),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        IntroRinkaSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.IntroRinkaSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
 
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroRinkas);
         var rinkas = new IntroRinkaSystem();
@@ -97,11 +95,6 @@ internal static class IntroRinkaSpriteArtworkVerification
             "production intro Rinkas never reread the three native compositions");
 
         document.Frames.Remove("rinka-dim");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var malformed = new MemoryStream();
-            IntroRinkaSpritePresentation.Write(malformed, document);
-            _ = IntroRinkaSpritePresentation.Load(new MemoryStream(malformed.ToArray(), writable: false));
-        }, "intro Rinka artwork rejects a missing named frame on read");
+        AssertThrows<InvalidDataException>(() => IntroRinkaSpritePresentation.Compile(document), "intro Rinka artwork rejects a missing named frame on read");
     }
 }

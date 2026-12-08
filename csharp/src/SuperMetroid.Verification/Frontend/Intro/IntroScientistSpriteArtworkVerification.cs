@@ -55,10 +55,7 @@ internal static class IntroScientistSpriteArtworkVerification
             }
         }
 
-        IntroScientistSpriteDocument document =
-            RequiredJson.Deserialize<IntroScientistSpriteDocument>(
-                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroScientistSpriteFormat.FileName)),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        IntroScientistSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.IntroScientistSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
 
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroScientistSprites);
         var examination = IntroScientistCutsceneState.CreateExamination();
@@ -77,11 +74,6 @@ internal static class IntroScientistSpriteArtworkVerification
             "production scientist scenes never reread six native spritemaps");
 
         document.Frames.Remove("delivered-baby-pulse-low");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var malformed = new MemoryStream();
-            IntroScientistSpritePresentation.Write(malformed, document);
-            _ = IntroScientistSpritePresentation.Load(new MemoryStream(malformed.ToArray(), writable: false));
-        }, "scientist sprite artwork rejects a missing named frame on read");
+        AssertThrows<InvalidDataException>(() => IntroScientistSpritePresentation.Compile(document), "scientist sprite artwork rejects a missing named frame on read");
     }
 }

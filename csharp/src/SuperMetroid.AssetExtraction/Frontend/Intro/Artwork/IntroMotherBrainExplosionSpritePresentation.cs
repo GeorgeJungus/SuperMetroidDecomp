@@ -23,14 +23,12 @@ public sealed partial class IntroMotherBrainExplosionSpritePresentation : ICinem
         Dictionary<CinematicSpritePose, SpriteComposition> frames) => this.frames = frames;
 
     /// <summary>Loads and validates all six small and six large fourth-hit explosion frames.</summary>
-    /// <param name="json">The caller-owned stream containing the editable sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled presentation, its compositions keyed by the poses that show them.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, frame set, or sprite parts are invalid.</exception>
-    public static IntroMotherBrainExplosionSpritePresentation Load(Stream json)
+    internal static IntroMotherBrainExplosionSpritePresentation Compile(IntroMotherBrainExplosionSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroMotherBrainExplosionSpriteDocument document;
-        document = JsonAssetDocument.Read<IntroMotherBrainExplosionSpriteDocument>(json, ArtworkJson.Options, "intro Mother Brain explosion sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             IntroMotherBrainExplosionSpriteDefinitions.Frames;
         if (document.Version != IntroMotherBrainExplosionSpriteFormat.Version ||
@@ -47,15 +45,5 @@ public sealed partial class IntroMotherBrainExplosionSpritePresentation : ICinem
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroMotherBrainExplosionSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an editable Mother Brain explosion sprite document as JSON.</summary>
-    /// <param name="json">The caller-owned destination stream.</param>
-    /// <param name="document">The twelve-frame sprite document to serialize.</param>
-    public static void Write(Stream json, IntroMotherBrainExplosionSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroMotherBrainExplosionSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

@@ -50,10 +50,7 @@ internal static class IntroScientistPartsVerification
         IntroCinematicSpriteCompiler.Compile(visual, "caret reference").DrawOnScreen(expected, new(120, 72), 0x0c00);
         expected.FinalizeFrame();
         var frames = new Dictionary<string, SpriteVisualPart[]> { [caret.Name] = visual };
-        using var json = new MemoryStream();
-        IntroCaretSpritePresentation.Write(json, new() { Version = IntroCaretSpriteVersion.Current.Revision, Frames = frames });
-        json.Position = 0;
-        var presentation = IntroCaretSpritePresentation.Load(json);
+        var presentation = IntroCaretSpritePresentation.Compile(new() { Version = IntroCaretSpriteVersion.Current.Revision, Frames = frames });
         var actual = ScreenSpritesFixtures.Blank(); actual.BeginFrame();
         CinematicSheetFixtures.Drawer(presentation).Draw(caret.Pose, actual, new(120, 72), IntroShades.Drawn(IntroSpriteColouring.CrossFadeActors));
         actual.FinalizeFrame();

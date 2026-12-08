@@ -56,10 +56,7 @@ internal static class IntroEggEffectSpriteArtworkVerification
             }
         }
 
-        IntroEggEffectSpriteDocument document =
-            RequiredJson.Deserialize<IntroEggEffectSpriteDocument>(
-                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroEggEffectSpriteFormat.FileName)),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        IntroEggEffectSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.IntroEggEffectSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
 
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroEggEffects);
         var fragment = new IntroEggParticle(IntroEggShellFragment.UpperLeft, InstalledFixtures.BossAndIntroOverreads.ShellFragmentFallPastCurve);
@@ -89,11 +86,6 @@ internal static class IntroEggEffectSpriteArtworkVerification
             "production egg effects never reread eleven native spritemaps");
 
         document.Frames.Remove("shell-upper-left");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var malformed = new MemoryStream();
-            IntroEggEffectSpritePresentation.Write(malformed, document);
-            _ = IntroEggEffectSpritePresentation.Load(new MemoryStream(malformed.ToArray(), writable: false));
-        }, "egg effect artwork rejects a missing named frame on read");
+        AssertThrows<InvalidDataException>(() => IntroEggEffectSpritePresentation.Compile(document), "egg effect artwork rejects a missing named frame on read");
     }
 }

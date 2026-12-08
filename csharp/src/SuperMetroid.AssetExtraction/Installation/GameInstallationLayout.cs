@@ -39,10 +39,6 @@ public static partial class GameInstallationLayout
     public const string SamusBodyDirectoryName = "samus-body";
     /// <summary>Content child directory for opening-cinematic artwork.</summary>
     public const string IntroCinematicDirectoryName = "intro-cinematic";
-    /// <summary>Component directory whose import data holds the ending's Mode 7 cell maps and character pages, which only the import reads (#1636, #1693); nothing of it is installed.</summary>
-    public const string EndingMode7DirectoryName = "ending-mode7";
-    /// <summary>Component directory whose import data holds the ending's object pages, maps and compositions and their manifest, which only the import reads (#1636, #1638, #1693); nothing of it is installed.</summary>
-    public const string EndingObjectDirectoryName = "ending-objects";
     /// <summary>Content child directory for the ending scenes' backdrops (#1544).</summary>
     public const string EndingBackdropDirectoryName = "ending-backdrops";
     /// <summary>Pre-coloured room block sheets, one per tileset (#1392).</summary>

@@ -20,11 +20,9 @@ public sealed partial class IntroEyeTilemapPresentation
         frames.TryGetValue(eye, out BackgroundTile[]? tiles) ? tiles : throw new ArgumentOutOfRangeException(nameof(eye));
 
     /// <summary>Loads and validates the four ordered Samus portrait eye rectangles.</summary>
-    public static IntroEyeTilemapPresentation Load(Stream json)
+    internal static IntroEyeTilemapPresentation Compile(IntroEyeTilemapDocument document)
     {
-        Ensure.NotNull(json);
-        IntroEyeTilemapDocument document = JsonAssetDocument.Read<IntroEyeTilemapDocument>(
-            json, ArtworkJson.Options, "opening eye tilemap");
+        Ensure.NotNull(document);
         if (document.Version != IntroEyeTilemapFormat.Version ||
             document.Frames is not { Length: IntroEyeTilemapFormat.FrameCount })
             throw new InvalidDataException("Opening eye tilemap requires four ordered frames.");
@@ -47,13 +45,5 @@ public sealed partial class IntroEyeTilemapPresentation
         if (IntroEyeTilemapFormat.Eyes.Any(eye => !frames.ContainsKey(eye)))
             throw new InvalidDataException("Opening eye tilemap requires a drawing of every eye.");
         return new IntroEyeTilemapPresentation(frames);
-    }
-
-    /// <summary>Writes an opening-eye tilemap document as JSON.</summary>
-    public static void Write(Stream json, IntroEyeTilemapDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroEyeTilemapDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

@@ -163,19 +163,10 @@ internal static class CeresDestructionArtworkVerification
             _ = CeresDestructionActorLayoutFile.Read(new MemoryStream(invalid.ToArray(), writable: false));
         }, "Ceres destruction layout rejects a missing or repeated actor role on read");
 
-        string spritesName = CeresDestructionSpriteFormat.FileName;
-        string spritesPath = Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), spritesName);
-        CeresDestructionSpriteDocument spriteDocument =
-            JsonSerializer.Deserialize<CeresDestructionSpriteDocument>(File.ReadAllBytes(spritesPath), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork.CeresDestructionSpriteDocument>(ArtworkJson.Options)) ??
-            throw new InvalidDataException("Stock Ceres destruction sprites are empty.");
+        CeresDestructionSpriteDocument spriteDocument = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.CeresDestructionSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         string removedFrame = "station-under-attack-large-asteroid";
         spriteDocument.Frames.Remove(removedFrame);
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var invalid = new MemoryStream();
-            CeresDestructionSpritePresentation.Write(invalid, spriteDocument);
-            _ = CeresDestructionSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
-        }, "Ceres destruction sprites reject a missing named frame on read");
+        AssertThrows<InvalidDataException>(() => CeresDestructionSpritePresentation.Compile(spriteDocument), "Ceres destruction sprites reject a missing named frame on read");
         Console.WriteLine("Ceres destruction art: 23 native OAM frames, three destruction and six ROM-sourced reveal actor placements, exact PNG/JSON transfers and codec rejections pass.");
     }
 }

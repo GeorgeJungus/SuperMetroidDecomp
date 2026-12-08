@@ -57,12 +57,9 @@ internal static class IntroCinematicArtworkVerification
         string root = copy.Root;
         {
             GameInstallation installation = copy.Installation;
-            // The opening's pages and colours are import data (#1636, #1637): the check corrupts and restores its own copy of them.
-            string importData = Path.Combine(root, SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.ImportDataDirectoryName, SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName);
-            PrivateInstallationCopy.CopyInstallation(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), importData);
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
             Suite(nameof(VerifySamusAnimationDelayDefinitions), () => VerifySamusAnimationDelayDefinitions(bus));
-            ImportIntroCinematicArtwork stock = IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, importData);
+            ImportIntroCinematicArtwork stock = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.Decode(bus);
             AssertTrue(stock.BackgroundCharacters.Characters.Span.SequenceEqual(
                     RomDataReader.Decompress(bus, IntroCinematicSourceDefinitions.BackgroundCharacters,
                         maximumOutputBytes: IntroCinematicArtworkFormat.BackgroundByteCount)),
@@ -158,38 +155,9 @@ internal static class IntroCinematicArtworkVerification
                         $"installed cinematic preserves native graphics and colors at frame {frame}");
                 }
             }
-            string paletteStockPath = Path.Combine(importData, IntroCinematicPaletteFile.FileName);
-            IntroCinematicPaletteDocument paletteDocument =
-                JsonSerializer.Deserialize<IntroCinematicPaletteDocument>(File.ReadAllBytes(paletteStockPath), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicPaletteDocument>(CaseInsensitiveJson))
-                ?? throw new InvalidDataException("Extracted opening palette is empty.");
-            AssertThrows<InvalidDataException>(() => IntroCinematicPaletteFile.Read(
-                new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(paletteDocument with
-                {
-                    Colors = paletteDocument.Colors.Take(255).ToArray(),
-                }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicPaletteDocument>()))), "opening palette rejects a truncated color table");
-            AssertThrows<InvalidDataException>(() => IntroCinematicPaletteFile.Read(
-                new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(paletteDocument with
-                {
-                    Colors = paletteDocument.Colors.Select((color, index) =>
-                        index == 1 ? color with { Red = 32 } : color).ToArray(),
-                }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicPaletteDocument>()))), "opening palette rejects out-of-range RGB5 channels");
-            byte[] stockPalette = File.ReadAllBytes(paletteStockPath);
-            File.WriteAllBytes(paletteStockPath, [0]);
-            AssertThrows<InvalidDataException>(() => IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, importData),
-                "opening palette stock corruption fails loudly where the import reads it");
-            // Installed content is never repaired in place (#1532): damaged stock fails where it loads, and the check puts the stock bytes back.
-            File.WriteAllBytes(paletteStockPath, stockPalette);
-            AssertTrue(IntroPaletteWords(IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, importData).Palette).AsSpan().SequenceEqual(
-                    ScreenColourWords.Words(stock.Palette.BackgroundColours.AsSpan(), stock.Palette.SpriteColours.AsSpan())),
-                "the restored stock shows exact cartridge opening palette colors");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "installed opening palette never rereads its cartridge source");
-            // The final-line map is a layout only the import reads (#1638): its document is the cartridge-derived extraction's.
-            string finalLineStockPath = Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
-                SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroFinalLineTilemapFormat.FileName);
-            IntroFinalLineTilemapDocument finalLineDocument =
-                JsonSerializer.Deserialize<IntroFinalLineTilemapDocument>(File.ReadAllBytes(finalLineStockPath), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroFinalLineTilemapDocument>(CaseInsensitiveJson))
-                ?? throw new InvalidDataException("Extracted final-line map is empty.");
+            IntroFinalLineTilemapDocument finalLineDocument = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.FinalLineDocument(bus);
             var nativeFinalLineState = CreateRetailIntroFixture();
             var stockFinalLineState = CreateRetailIntroFixture(characterArtwork: stock);
             foreach (IntroCinematicState scene in new[] { nativeFinalLineState, stockFinalLineState })
@@ -197,11 +165,10 @@ internal static class IntroCinematicArtworkVerification
             AssertTrue(stockFinalLineState.ShownVram().SequenceEqual(
                     nativeFinalLineState.ShownVram()),
                 "installed final-line map produces exact native illustrated-page VRAM");
-            AssertThrows<InvalidDataException>(() => IntroFinalLineTilemap.Load(
-                new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(finalLineDocument with
+            AssertThrows<InvalidDataException>(() => IntroFinalLineTilemap.Compile(finalLineDocument with
                 {
                     Cells = finalLineDocument.Cells.Take(127).ToArray(),
-                }, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroFinalLineTilemapDocument>()))), "final-line map rejects a truncated tilemap");
+                }), "final-line map rejects a truncated tilemap");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "installed final-line map never rereads its cartridge source");
 
@@ -271,10 +238,7 @@ internal static class IntroCinematicArtworkVerification
                 $"opening caret {definition.Name} produces exact native OAM");
         }
 
-        string caretPath = Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName),
-            IntroCaretSpriteFormat.FileName);
-        IntroCaretSpriteDocument document = RequiredJson.Deserialize<IntroCaretSpriteDocument>(
-            File.ReadAllBytes(caretPath), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        IntroCaretSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.IntroCaretSpriteDocument(bus);
         AssertEqual(1, document.Frames.Count,
             "caret asset excludes neighboring non-caret spritemaps");
 
@@ -392,10 +356,7 @@ internal static class IntroCinematicArtworkVerification
                 $"intro Mother Brain explosion {definition.Name} produces exact native OAM");
         }
 
-        IntroMotherBrainExplosionSpriteDocument document =
-            RequiredJson.Deserialize<IntroMotherBrainExplosionSpriteDocument>(
-                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroMotherBrainExplosionSpriteFormat.FileName)),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        IntroMotherBrainExplosionSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.IntroMotherBrainExplosionSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroMotherBrainExplosions);
         var explosions = IntroMotherBrainExplosionSystem.SpawnFourthHitExplosions();
         explosions.Step(crossfadeFinishing: false);
@@ -407,12 +368,7 @@ internal static class IntroCinematicArtworkVerification
             "installed intro explosion actors never reread the twelve native compositions");
 
         document.Frames.Remove("small-explosion-spark");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var malformed = new MemoryStream();
-            IntroMotherBrainExplosionSpritePresentation.Write(malformed, document);
-            _ = IntroMotherBrainExplosionSpritePresentation.Load(new MemoryStream(malformed.ToArray(), writable: false));
-        }, "intro explosion artwork rejects a missing named frame on read");
+        AssertThrows<InvalidDataException>(() => IntroMotherBrainExplosionSpritePresentation.Compile(document), "intro explosion artwork rejects a missing named frame on read");
     }
 
     /// <summary>Builds a guard that reports any cinematic read from selected migrated artwork ranges.</summary>
@@ -577,8 +533,4 @@ internal static class IntroCinematicArtworkVerification
         RunSuitesSerially(IntroCinematicArtworkSuites());
         return 0;
     }
-
-    /// <summary>The installed opening palette's colours as the colour words the cartridge stores them in (#1512).</summary>
-    private static byte[] IntroPaletteWords(IntroCinematicPalette palette) =>
-        ScreenColourWords.Words(palette.BackgroundColours.AsSpan(), palette.SpriteColours.AsSpan());
 }

@@ -891,10 +891,7 @@ internal static class LookupStream5Verification
         Console.WriteLine("Zebes stars:29 native parts, actual ordered OAM and full content identity pass.");
         static CeresDestructionSpritePresentation Load(CeresDestructionSpriteDocument value)
         {
-            using var json = new MemoryStream();
-            CeresDestructionSpritePresentation.Write(json, value);
-            json.Position = 0;
-            var result = CeresDestructionSpritePresentation.Load(json);
+            var result = CeresDestructionSpritePresentation.Compile(value);
             var expected = value.Frames.ToDictionary(pair => CeresDestructionSpriteFrameDefinitions.Frames
                 .Single(definition => definition.Name == pair.Key).Pose,
                 pair => IntroCinematicSpriteCompiler.Compile(pair.Value, pair.Key));
@@ -1660,21 +1657,14 @@ internal static class LookupStream5Verification
         AssertEqual(stock.Colours[0], stock.Backdrop, "Ceres palette's backdrop is its first background colour");
         AssertEqual(CgramPalettes.ByteCount, ScreenColourWords.Words(stock.BackgroundColours.AsSpan(), stock.SpriteColours.AsSpan()).Length,
             "Ceres palette serializes every colour of both owners");
-        IReadOnlyDictionary<string, byte[]> files = SuperMetroid.AssetExtraction.Areas.Ceres.CeresFlightArtworkExtractor.Extract(rom);
-        var catalog = CeresFlightCharacters.Read(Open(CeresFlightArtworkFileFormat.FloorFileName),
-            Open(CeresFlightArtworkFileFormat.ObjectFileName), Open(CeresFlightArtworkFileFormat.MapFileName),
-            Open(CeresFlightSpriteFormat.FileName),
-            CeresFlightSourceArtwork.Read(stock.Backdrop, Open(CeresFlightActorLayoutFormat.FileName)));
+        var catalog = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.Decode(rom).FlightCharacters;
         // The flight the game binds keeps the palette's backdrop; its colours are the import's alone (#1544).
         AssertEqual(stock.Backdrop, catalog.Flight.Backdrop, "the Ceres flight shows the palette's backdrop");
         Console.WriteLine("Ceres flight palette:256 native colors,actual CGRAM,byte serialization and the bound backdrop pass.");
 
-        MemoryStream Open(string name) => new(files[name], writable: false);
         CeresFlightPalette Check()
         {
-            var document = new CeresFlightPaletteDocument { Version = 1, Colors = colors };
-            using var json = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Areas.Ceres.CeresFlightPaletteDocument>(ArtworkJson.Options)));
-            CeresFlightPalette actual = CeresFlightPaletteFile.Read(json);
+            CeresFlightPalette actual = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.FlightPalette(rom);
             RgbColor[] selected = [.. actual.Colours];
             RgbColor[] loaded = [.. actual.BackgroundColours, .. actual.SpriteColours];
             ReadOnlySpan<byte> bytes = ScreenColourWords.Words(actual.BackgroundColours.AsSpan(), actual.SpriteColours.AsSpan());

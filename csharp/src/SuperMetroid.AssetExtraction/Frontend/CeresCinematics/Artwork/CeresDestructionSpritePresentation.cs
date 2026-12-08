@@ -24,13 +24,11 @@ public sealed partial class CeresDestructionSpritePresentation : ICinematicSprit
         this.frames = frames;
 
     /// <summary>Loads version-2 <c>ceres-destruction-sprites.json</c>, requiring all 24 named compositions and validating each ordered part's offset, atlas region, size, palette, and priority.</summary>
-    /// <param name="json">Caller-owned JSON stream consumed from its current position and left open; unknown and duplicate properties are rejected.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Every installed composition, compiled as installed.</returns>
-    public static CeresDestructionSpritePresentation Load(Stream json)
+    internal static CeresDestructionSpritePresentation Compile(CeresDestructionSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        CeresDestructionSpriteDocument document;
-        document = JsonAssetDocument.Read<CeresDestructionSpriteDocument>(json, ArtworkJson.Options, "Ceres destruction sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CeresDestructionSpriteFrameDefinition> definitions =
             CeresDestructionSpriteFrameDefinitions.Frames;
         if (document.Version != CeresDestructionSpriteFormat.Version ||
@@ -47,15 +45,5 @@ public sealed partial class CeresDestructionSpritePresentation : ICinematicSprit
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new CeresDestructionSpritePresentation(frames);
-    }
-
-    /// <summary>Serializes the destruction/reveal compositions as UTF-8 JSON.</summary>
-    /// <param name="json">Destination written at its current position and left open.</param>
-    /// <param name="document">Versioned selected backdrop and blast compositions to serialize.</param>
-    public static void Write(Stream json, CeresDestructionSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork.CeresDestructionSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

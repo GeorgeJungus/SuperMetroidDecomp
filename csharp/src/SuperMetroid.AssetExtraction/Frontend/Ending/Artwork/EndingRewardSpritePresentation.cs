@@ -25,11 +25,9 @@ public sealed partial class EndingRewardSpritePresentation : ICinematicSpriteFra
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
 
     /// <summary>Loads and validates all 37 named post-credits Samus visual frames.</summary>
-    public static EndingRewardSpritePresentation Load(Stream json)
+    internal static EndingRewardSpritePresentation Compile(EndingRewardSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        EndingRewardSpriteDocument document;
-        document = JsonAssetDocument.Read<EndingRewardSpriteDocument>(json, ArtworkJson.Options, "ending reward sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             EndingRewardSpriteDefinitions.Frames;
         if (document.Version != EndingRewardSpriteFormat.Version ||
@@ -46,13 +44,5 @@ public sealed partial class EndingRewardSpritePresentation : ICinematicSpriteFra
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new EndingRewardSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an ending-reward sprite document as JSON.</summary>
-    public static void Write(Stream json, EndingRewardSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingRewardSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

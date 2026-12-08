@@ -25,13 +25,11 @@ public sealed partial class EndingExplosionSpritePresentation : ICinematicSprite
     IReadOnlyDictionary<CinematicSpritePose, SpriteComposition> ICinematicSpriteFrames.Frames => frames;
 
     /// <summary>Loads and validates the 16 named Zebes-explosion compositions from JSON.</summary>
-    /// <param name="json">Stream containing an ending-explosion sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled ending-explosion presentation.</returns>
-    public static EndingExplosionSpritePresentation Load(Stream json)
+    internal static EndingExplosionSpritePresentation Compile(EndingExplosionSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        EndingExplosionSpriteDocument document;
-        document = JsonAssetDocument.Read<EndingExplosionSpriteDocument>(json, ArtworkJson.Options, "ending explosion sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             EndingExplosionSpriteDefinitions.Frames;
         if (document.Version != EndingExplosionSpriteFormat.Version ||
@@ -48,15 +46,5 @@ public sealed partial class EndingExplosionSpritePresentation : ICinematicSprite
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new EndingExplosionSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an ending-explosion sprite document as JSON.</summary>
-    /// <param name="json">Destination stream.</param>
-    /// <param name="document">Document to serialize.</param>
-    public static void Write(Stream json, EndingExplosionSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingExplosionSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

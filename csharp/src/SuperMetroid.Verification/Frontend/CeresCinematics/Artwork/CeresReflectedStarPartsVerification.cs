@@ -24,10 +24,7 @@ internal static class CeresReflectedStarPartsVerification
         {
             var frames = CeresFlightSpriteDefinitions.Frames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>());
             frames["stars"] = sourceVisual; frames["vortex-bright-sparks"] = targetVisual;
-            using var json = new MemoryStream();
-            CeresFlightSpritePresentation.Write(json, new() { Version = CeresFlightSpriteFormat.Version, Frames = frames });
-            json.Position = 0;
-            var loaded = CeresFlightSpritePresentation.Load(json);
+            var loaded = CeresFlightSpritePresentation.Compile(new() { Version = CeresFlightSpriteFormat.Version, Frames = frames });
             var reference = IntroCinematicSpriteCompiler.Compile(targetVisual, "reference");
             foreach (ushort y in new ushort[] { 72, 0xfff8 })
             {

@@ -105,7 +105,7 @@ internal static class LookupStream3Verification
     {
         ushort[] native = Enumerable.Range(0, SnesCgram.ColorCount)
             .Select(color => ReadVerificationWord(rom, IntroCinematicSourceDefinitions.Palette + 2 * color)).ToArray();
-        IntroCinematicPalette stock = Load(native);
+        IntroCinematicPalette stock = global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroArtworkDecoder.Palette(rom);
         Confirm(stock, native);
         Console.WriteLine("Intro palette rows:256 native colors reach the transfer bytes and colour lists.");
         static void Confirm(IntroCinematicPalette selected, ushort[] expected)
@@ -116,18 +116,6 @@ internal static class LookupStream3Verification
             // The opening's colours are plain lists the import pre-colours its sheets from (#1512): backgrounds, then sprites.
             AssertTrue(ToColors(expected).SequenceEqual([.. selected.BackgroundColours, .. selected.SpriteColours]),
                 "intro palette colour lists");
-        }
-        static IntroCinematicPalette Load(ushort[] words)
-        {
-            var document = new IntroCinematicPaletteDocument
-            {
-                Version = IntroCinematicPaletteFile.Version,
-                Colors = words.Select(word => new PaletteRgb5 { Red = word & 31, Green = word >> 5 & 31, Blue = word >> 10 & 31 }).ToArray(),
-            };
-            using var json = new MemoryStream();
-            IntroCinematicPaletteFile.Write(json, document);
-            json.Position = 0;
-            return IntroCinematicPaletteFile.Read(json);
         }
     }
     /// <summary>Checks four eye rectangles against ROM and their actual portrait tilemap writes.</summary>
@@ -171,10 +159,7 @@ internal static class LookupStream3Verification
                     }).ToArray(),
                 }).ToArray(),
             };
-            using var json = new MemoryStream();
-            IntroEyeTilemapPresentation.Write(json, document);
-            json.Position = 0;
-            return IntroEyeTilemapPresentation.Load(json);
+            return IntroEyeTilemapPresentation.Compile(document);
         }
     }
     /// <summary>Checks the 128 native final-line cells.</summary>
@@ -200,13 +185,10 @@ internal static class LookupStream3Verification
                     FlipX = word.FlipHorizontally, FlipY = word.FlipVertically,
                 };
             }).ToArray();
-            using var json = new MemoryStream();
-            IntroFinalLineTilemap.Write(json, new IntroFinalLineTilemapDocument
+            return IntroFinalLineTilemap.Compile(new IntroFinalLineTilemapDocument
             {
                 Version = IntroFinalLineTilemapFormat.Version, Cells = cells,
             });
-            json.Position = 0;
-            return IntroFinalLineTilemap.Load(json);
         }
     }
     /// <summary>Compares options heading borders with ROM and OAM.</summary>
@@ -2010,7 +1992,7 @@ internal static class LookupStream3Verification
         byte[] native = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.Decompress(rom,
             IntroCinematicSourceDefinitions.FirstNarrationTilemap, maximumOutputBytes: 2048);
         var installation = SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation;
-        ImportIntroCinematicArtwork stock = SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName));
+        ImportIntroCinematicArtwork stock = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Intro;
         static RoomBackgroundTilemapAtlas Page(byte[] bytes) => new global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas(BackgroundTileWordBytes.Tiles(bytes));
         RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(BackgroundTileWordBytes.Of(stock.BackgroundPages.Span.Slice(index * 1024, 1024)))).ToArray();
         ImportIntroCinematicArtwork Copy(byte[] narration) => new(new IntroCinematicSceneParts { Backdrop = stock.Backdrop, CeresFlight = stock.CeresFlight, CeresDestruction = stock.CeresDestruction }, stock.Sprites, new IntroCinematicLayouts(pages, Page(BackgroundTileWordBytes.Of(stock.PortraitTilemap.Span)), Page(narration), stock.FinalLine, stock.EyeFrames, stock.ZebesRevealMap, stock.CeresDestructionMaps), new IntroCinematicCharacters(stock.BackgroundCharacters, stock.IntroObjectCharacters, stock.CinematicObjectCharacters, stock.ZebesReveal.Characters, stock.FlightCharacters), stock.Palette, stock.FlightPalette);
@@ -2121,7 +2103,7 @@ internal static class LookupStream3Verification
         byte[] native = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.Decompress(rom,
             IntroCinematicSourceDefinitions.BackgroundPageTilemaps, maximumOutputBytes: 8192);
         var installation = SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation;
-        ImportIntroCinematicArtwork stock = SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName));
+        ImportIntroCinematicArtwork stock = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Intro;
         static RoomBackgroundTilemapAtlas Page(byte[] bytes) => new global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas(BackgroundTileWordBytes.Tiles(bytes));
         ImportIntroCinematicArtwork Copy(byte[] background)
         {
@@ -2245,7 +2227,7 @@ BranchesToSharedBody:true),
         byte[] native = SuperMetroid.AssetExtraction.Cartridge.RomDataReader.Decompress(rom,
             IntroCinematicSourceDefinitions.SamusHeadTilemap, maximumOutputBytes: 2048);
         var installation = SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation;
-        ImportIntroCinematicArtwork stock = SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(installation.IntroCinematicDirectory, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName));
+        ImportIntroCinematicArtwork stock = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Intro;
         static RoomBackgroundTilemapAtlas Page(byte[] bytes) => new global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapAtlas(BackgroundTileWordBytes.Tiles(bytes));
         RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(BackgroundTileWordBytes.Of(stock.BackgroundPages.Span.Slice(index * 1024, 1024)))).ToArray();
         ImportIntroCinematicArtwork Copy(byte[] portrait) => new(new IntroCinematicSceneParts { Backdrop = stock.Backdrop, CeresFlight = stock.CeresFlight, CeresDestruction = stock.CeresDestruction }, stock.Sprites, new IntroCinematicLayouts(pages, Page(portrait), Page(BackgroundTileWordBytes.Of(stock.InitialNarrationTilemap.Span)), stock.FinalLine, stock.EyeFrames, stock.ZebesRevealMap, stock.CeresDestructionMaps), new IntroCinematicCharacters(stock.BackgroundCharacters, stock.IntroObjectCharacters, stock.CinematicObjectCharacters, stock.ZebesReveal.Characters, stock.FlightCharacters), stock.Palette, stock.FlightPalette);

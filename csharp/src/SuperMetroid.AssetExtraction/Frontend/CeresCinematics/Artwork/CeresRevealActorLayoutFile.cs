@@ -25,7 +25,14 @@ public static partial class CeresRevealActorLayoutFile
         {
             throw new InvalidDataException("Invalid Ceres reveal actor layout JSON.", error);
         }
+        return Compile(document);
+    }
 
+    /// <summary>Checks <paramref name="document"/> and compiles the placements it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CeresRevealActorPlacements Compile(CeresRevealActorLayoutDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != CeresRevealActorLayoutFormat.Version || document.Actors is null)
             throw new InvalidDataException("Ceres reveal requires a placement for each of its seven actors.");
         foreach (CeresRevealActorPlacement placement in document.Actors)

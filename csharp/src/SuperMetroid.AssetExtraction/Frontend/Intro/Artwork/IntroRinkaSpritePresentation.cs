@@ -23,15 +23,13 @@ public sealed partial class IntroRinkaSpritePresentation : ICinematicSpriteFrame
         this.frames = frames;
 
     /// <summary>Validates and compiles all three named intro Rinka frames into independently owned visual compositions.</summary>
-    /// <param name="json">Readable JSON stream at its current position; it remains open and caller-owned.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Artwork whose compositions are keyed by the poses that show them, unaffected by subsequent edits to authoring arrays.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
     /// <exception cref="InvalidDataException">JSON is malformed, contains duplicate properties, has an unsupported version or frame set, or contains invalid OAM visual fields.</exception>
-    public static IntroRinkaSpritePresentation Load(Stream json)
+    internal static IntroRinkaSpritePresentation Compile(IntroRinkaSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroRinkaSpriteDocument document;
-        document = JsonAssetDocument.Read<IntroRinkaSpriteDocument>(json, ArtworkJson.Options, "intro Rinka sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions = IntroRinkaSpriteDefinitions.Frames;
         if (document.Version != IntroRinkaSpriteFormat.Version ||
             document.Frames is null || document.Frames.Count != definitions.Count)
@@ -45,16 +43,5 @@ public sealed partial class IntroRinkaSpritePresentation : ICinematicSpriteFrame
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroRinkaSpritePresentation(frames);
-    }
-
-    /// <summary>Serializes the complete Rinka visual document to the destination.</summary>
-    /// <param name="json">Writable destination at its current position; it remains open and caller-owned.</param>
-    /// <param name="document">Editable artwork containing the supported version and all three canonical frame names.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    public static void Write(Stream json, IntroRinkaSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroRinkaSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

@@ -23,14 +23,12 @@ public sealed partial class IntroDiscoveryActorSpritePresentation : ICinematicSp
         this.frames = frames;
 
     /// <summary>Loads and validates all sixteen egg/remnant and three confused-baby visual frames.</summary>
-    /// <param name="json">The caller-owned stream containing the editable sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The compiled presentation, its compositions keyed by the poses that show them.</returns>
     /// <exception cref="InvalidDataException">The JSON, version, frame set, or sprite parts are invalid.</exception>
-    public static IntroDiscoveryActorSpritePresentation Load(Stream json)
+    internal static IntroDiscoveryActorSpritePresentation Compile(IntroDiscoveryActorSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroDiscoveryActorSpriteDocument document;
-        document = JsonAssetDocument.Read<IntroDiscoveryActorSpriteDocument>(json, ArtworkJson.Options, "intro discovery actor sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             IntroDiscoveryActorSpriteDefinitions.Frames;
         if (document.Version != IntroDiscoveryActorSpriteFormat.Version ||
@@ -45,15 +43,5 @@ public sealed partial class IntroDiscoveryActorSpritePresentation : ICinematicSp
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroDiscoveryActorSpritePresentation(frames);
-    }
-
-    /// <summary>Writes an editable SR388 discovery-actor sprite document as JSON.</summary>
-    /// <param name="json">The caller-owned destination stream.</param>
-    /// <param name="document">The nineteen-frame sprite document to serialize.</param>
-    public static void Write(Stream json, IntroDiscoveryActorSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroDiscoveryActorSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

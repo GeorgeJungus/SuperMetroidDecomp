@@ -29,13 +29,11 @@ public sealed partial class CeresFlightSpritePresentation : ICinematicSpriteFram
         this.frames = frames;
 
     /// <summary>Loads exactly the six named visual compositions, rejecting duplicate properties, unsupported versions, missing frames, and invalid OAM parts; compiles selected artwork without importing actor timing or motion.</summary>
-    /// <param name="json">Caller-owned UTF-8 JSON stream containing the versioned Ceres flight sprite document.</param>
+    /// <param name="document">The document.</param>
     /// <returns>The immutable presentation shared by approach and destruction scenes, its compositions keyed by the poses that show them.</returns>
-    public static CeresFlightSpritePresentation Load(Stream json)
+    internal static CeresFlightSpritePresentation Compile(CeresFlightSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        CeresFlightSpriteDocument document;
-        document = JsonAssetDocument.Read<CeresFlightSpriteDocument>(json, ArtworkJson.Options, "Ceres flight sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             CeresFlightSpriteDefinitions.Frames;
         if (document.Version != CeresFlightSpriteFormat.Version ||
@@ -50,15 +48,5 @@ public sealed partial class CeresFlightSpritePresentation : ICinematicSpriteFram
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new CeresFlightSpritePresentation(frames);
-    }
-
-    /// <summary>Serializes a sprite document using the presentation JSON options and writes it to the destination.</summary>
-    /// <param name="json">Caller-owned destination stream for the UTF-8 JSON.</param>
-    /// <param name="document">Document containing all six required named visual frames.</param>
-    public static void Write(Stream json, CeresFlightSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork.CeresFlightSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

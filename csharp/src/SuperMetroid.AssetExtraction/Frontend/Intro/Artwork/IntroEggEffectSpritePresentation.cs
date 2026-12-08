@@ -23,15 +23,13 @@ public sealed partial class IntroEggEffectSpritePresentation : ICinematicSpriteF
         this.frames = frames;
 
     /// <summary>Validates and compiles all eleven named egg-effect frames from editable JSON into independently owned visual compositions.</summary>
-    /// <param name="json">Readable JSON stream at its current position; the caller retains ownership and it is left open.</param>
+    /// <param name="document">The document.</param>
     /// <returns>Installed artwork, its compositions keyed by the poses that show them; later document edits cannot change its compiled parts.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
     /// <exception cref="InvalidDataException">JSON is malformed, contains duplicate properties, has an unsupported version or frame set, or has invalid OAM visual fields.</exception>
-    public static IntroEggEffectSpritePresentation Load(Stream json)
+    internal static IntroEggEffectSpritePresentation Compile(IntroEggEffectSpriteDocument document)
     {
-        Ensure.NotNull(json);
-        IntroEggEffectSpriteDocument document;
-        document = JsonAssetDocument.Read<IntroEggEffectSpriteDocument>(json, ArtworkJson.Options, "intro egg effect sprite");
+        Ensure.NotNull(document);
         IReadOnlyList<CinematicSpriteFrameDefinition> definitions =
             IntroEggEffectSpriteDefinitions.Frames;
         if (document.Version != IntroEggEffectSpriteFormat.Version ||
@@ -48,16 +46,5 @@ public sealed partial class IntroEggEffectSpritePresentation : ICinematicSpriteF
             frames.Add(definition.Pose, IntroCinematicSpriteCompiler.Compile(visual, definition.Name));
         }
         return new IntroEggEffectSpritePresentation(frames);
-    }
-
-    /// <summary>Serializes the complete egg-effect document to the destination.</summary>
-    /// <param name="json">Writable destination at its current position; the caller retains ownership and it is left open.</param>
-    /// <param name="document">Editable frame set using the supported version and all eleven canonical frame names.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
-    public static void Write(Stream json, IntroEggEffectSpriteDocument document)
-    {
-        Ensure.NotNull(json);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroEggEffectSpriteDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

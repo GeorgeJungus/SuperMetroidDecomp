@@ -25,7 +25,14 @@ public static partial class CeresDestructionActorLayoutFile
         {
             throw new InvalidDataException("Invalid Ceres destruction actor layout JSON.", error);
         }
+        return Compile(document);
+    }
 
+    /// <summary>Checks <paramref name="document"/> and compiles the placements it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CeresDestructionActorPlacements Compile(CeresDestructionActorLayoutDocument document)
+    {
+        Ensure.NotNull(document);
         if (document.Version != CeresDestructionActorLayoutFormat.Version || document.Actors is null)
             throw new InvalidDataException("Ceres destruction requires a placement for each of its three actors.");
         foreach (CeresDestructionActorPlacement placement in document.Actors)

@@ -52,13 +52,10 @@ internal sealed partial class SpriteSheetSourceCatalog
         samus = new(() => SamusSheetInputs.Load(cartridge, content));
         // Each family composes from the documents extracted under content and the pages in their import data (#1636).
         string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        string introDirectory = Path.Combine(content, GameInstallationLayout.IntroCinematicDirectoryName);
-        string endingImportData = ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.EndingObjectDirectoryName));
-        string endingMode7ImportData = ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.EndingMode7DirectoryName));
         maps = new(() => MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map)));
-        intro = new(() => IntroCinematicArtworkFiles.LoadForImport(introDirectory, ImportDataDirectory.Of(introDirectory)));
-        ending = new(() => EndingObjectArtworkFiles.LoadForImport(endingImportData));
-        endingMode7 = new(() => EndingMode7ArtworkFiles.LoadForImport(endingMode7ImportData));
+        intro = new(() => cartridge.Intro);
+        ending = new(() => cartridge.EndingObjects);
+        endingMode7 = new(() => cartridge.EndingFloors);
         _painted = PaintedSheets();
         _parts = PartSheets();
     }

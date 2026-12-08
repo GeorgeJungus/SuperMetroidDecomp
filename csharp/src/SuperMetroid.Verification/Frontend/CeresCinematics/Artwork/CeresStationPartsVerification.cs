@@ -46,10 +46,7 @@ internal static class CeresStationPartsVerification
         if (definition.Name is null) return;
         var frames = CeresFlightSpriteDefinitions.Frames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>());
         frames[definition.Name] = visual;
-        using var json = new MemoryStream();
-        CeresFlightSpritePresentation.Write(json, new() { Version = CeresFlightSpriteFormat.Version, Frames = frames });
-        json.Position = 0;
-        var presentation = CeresFlightSpritePresentation.Load(json);
+        var presentation = CeresFlightSpritePresentation.Compile(new() { Version = CeresFlightSpriteFormat.Version, Frames = frames });
         var reference = IntroCinematicSpriteCompiler.Compile(visual, "Ceres blast reference");
         foreach (ushort y in new ushort[] { 72, 0xfff8 })
         {

@@ -35,6 +35,12 @@ internal sealed partial class DecodedCartridge
     /// <summary>The scrolling-sky pages.</summary>
     private readonly Lazy<Rooms.RoomSkyTilemaps> _roomSkies;
 
+    private readonly Lazy<Frontend.Intro.Artwork.ImportIntroCinematicArtwork> _intro;
+
+    private readonly Lazy<Frontend.Ending.Artwork.ImportEndingObjectArtwork> _endingObjects;
+
+    private readonly Lazy<Frontend.Ending.EndingFloorCharacters> _endingFloors;
+
     /// <summary>Decodes the parts of <paramref name="cartridge"/>, each as it is first asked for.</summary>
     internal DecodedCartridge(CartridgeImportAddressSpace cartridge)
     {
@@ -47,6 +53,9 @@ internal sealed partial class DecodedCartridge
         _roomPalettes = new(() => Rooms.RoomArtworkDecoder.Palettes(Cartridge));
         _roomBackgrounds = new(() => Rooms.RoomArtworkDecoder.Backgrounds(Cartridge));
         _roomSkies = new(() => Rooms.RoomArtworkDecoder.Skies(Cartridge));
+        _intro = new(() => Frontend.Intro.IntroArtworkDecoder.Decode(Cartridge));
+        _endingObjects = new(() => Frontend.Ending.EndingArtworkDecoder.Objects(Cartridge));
+        _endingFloors = new(() => Frontend.Ending.EndingArtworkDecoder.Floors(Cartridge));
     }
 
     /// <summary>The cartridge the parts are decoded from; it is read, never written.</summary>
@@ -75,4 +84,10 @@ internal sealed partial class DecodedCartridge
 
     /// <summary>The scrolling-sky pages, which the sky's pictures are composed from.</summary>
     internal Rooms.RoomSkyTilemaps RoomSkies => _roomSkies.Value;
+
+    internal Frontend.Intro.Artwork.ImportIntroCinematicArtwork Intro => _intro.Value;
+
+    internal Frontend.Ending.Artwork.ImportEndingObjectArtwork EndingObjects => _endingObjects.Value;
+
+    internal Frontend.Ending.EndingFloorCharacters EndingFloors => _endingFloors.Value;
 }

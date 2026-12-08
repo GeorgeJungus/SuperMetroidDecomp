@@ -137,9 +137,7 @@ internal static class InstalledFixtures
 
     /// <summary>Lazy intro and Ceres-flight cinematic artwork as the import reads it, characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportIntroCinematicArtwork> introArtwork = Shared<ImportIntroCinematicArtwork>("intro artwork", () =>
-        SuperMetroid.AssetExtraction.Frontend.Intro.IntroCinematicArtworkFiles.LoadForImport(
-            CartridgeImportContent.Component(GameInstallationLayout.IntroCinematicDirectoryName),
-            CartridgeImportContent.ImportData(GameInstallationLayout.IntroCinematicDirectoryName)));
+        CartridgeImportContent.Decoded.Intro);
 
     /// <summary>
     /// The ending Mode 7 floors as the import reads them, from the cartridge-derived extraction (#1636), loaded once for the
@@ -147,8 +145,7 @@ internal static class InstalledFixtures
     /// </summary>
     private static readonly Lazy<SuperMetroid.AssetExtraction.Frontend.Ending.EndingFloorCharacters> endingFloors =
         Shared<SuperMetroid.AssetExtraction.Frontend.Ending.EndingFloorCharacters>("ending floors", () =>
-            SuperMetroid.AssetExtraction.Frontend.Ending.EndingMode7ArtworkFiles.LoadForImport(
-                CartridgeImportContent.ImportData(GameInstallationLayout.EndingMode7DirectoryName)));
+            CartridgeImportContent.Decoded.EndingFloors);
 
     /// <summary>The ending Mode 7 floors the cartridge's floor loads are compared with.</summary>
     internal static SuperMetroid.AssetExtraction.Frontend.Ending.EndingFloorCharacters EndingFloors => endingFloors.Value;
@@ -156,8 +153,7 @@ internal static class InstalledFixtures
     /// <summary>The ending object artwork as the import reads it, characters included, loaded once for every ending fixture (#1532, #1636).</summary>
     private static readonly Lazy<SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.ImportEndingObjectArtwork> endingObjects =
         Shared<SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.ImportEndingObjectArtwork>("ending objects", () =>
-            SuperMetroid.AssetExtraction.Frontend.Ending.EndingObjectArtworkFiles.LoadForImport(
-                CartridgeImportContent.ImportData(GameInstallationLayout.EndingObjectDirectoryName)));
+            CartridgeImportContent.Decoded.EndingObjects);
 
     /// <summary>The ending object artwork as the import reads it, characters included.</summary>
     internal static SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.ImportEndingObjectArtwork EndingObjects => endingObjects.Value;

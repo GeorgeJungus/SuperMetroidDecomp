@@ -51,15 +51,8 @@ internal static class EndingLogoSpriteArtworkVerification
     /// <summary>Checks that a logo sprite document missing a named frame is rejected on read.</summary>
     internal static void VerifyEndingLogoSpritesRejectMissingFrame()
     {
-        EndingLogoSpriteDocument document =
-            JsonSerializer.Deserialize<EndingLogoSpriteDocument>(File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EndingObjectDirectoryName), EndingLogoSpriteFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingLogoSpriteDocument>(ArtworkJson.Options)) ??
-            throw new InvalidDataException("Stock ending logo sprite JSON is empty.");
+        EndingLogoSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Ending.EndingArtworkDecoder.LogoSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         document.Frames.Remove("circle-right-3");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var invalid = new MemoryStream();
-            EndingLogoSpritePresentation.Write(invalid, document);
-            _ = EndingLogoSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
-        }, "ending logo sprites reject missing named art on read");
+        AssertThrows<InvalidDataException>(() => EndingLogoSpritePresentation.Compile(document), "ending logo sprites reject missing named art on read");
     }
 }

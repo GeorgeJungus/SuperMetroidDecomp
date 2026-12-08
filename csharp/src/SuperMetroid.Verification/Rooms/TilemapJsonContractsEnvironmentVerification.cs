@@ -46,50 +46,6 @@ internal static class TilemapJsonContractsEnvironmentVerification
                 TilemapContractMutate(fxJson, root => root.Required("pages")["Rain"] = new JsonArray()) }))
             Reject("room FX BG3", corrupt, text => RoomFxLayer3Pages.Load(TilemapContractStream(text)));
 
-        var eyeWords = TilemapContractWords(IntroEyeTilemapFormat.FrameCount * IntroEyeTilemapFormat.CellsPerFrame);
-        var eyes = new IntroEyeTilemapDocument { Version = IntroEyeTilemapFormat.Version,
-            Frames = Enumerable.Range(0, IntroEyeTilemapFormat.FrameCount).Select(frame => new IntroEyeTilemapFrame
-            { Id = IntroEyeTilemapFormat.FrameId(IntroEyeTilemapFormat.Eyes[frame]), Cells = Enumerable.Range(0, IntroEyeTilemapFormat.CellsPerFrame)
-                .Select(index => TilemapContractCell(BinaryPrimitives.ReadUInt16LittleEndian(eyeWords.AsSpan(
-                    (frame * IntroEyeTilemapFormat.CellsPerFrame + index) * 2)))).ToArray() }).ToArray() };
-        using var eyesEncoded = new MemoryStream();
-        IntroEyeTilemapPresentation.Write(eyesEncoded, eyes);
-        string eyeJson = Encoding.UTF8.GetString(eyesEncoded.ToArray());
-        void LoadEyes(string text)
-        {
-            IntroEyeTilemapPresentation catalog = IntroEyeTilemapPresentation.Load(TilemapContractStream(text));
-            for (int frame = 0; frame < IntroEyeTilemapFormat.FrameCount; frame++)
-            for (int index = 0; index < IntroEyeTilemapFormat.CellsPerFrame; index++)
-                AssertEqual(BinaryPrimitives.ReadUInt16LittleEndian(eyeWords.AsSpan((frame * IntroEyeTilemapFormat.CellsPerFrame + index) * 2)),
-                    catalog.FrameTiles(IntroEyeTilemapFormat.Eyes[frame])[index].PackedWord, "all eye rectangles retain ordered visual words, encoded through the codec");
-        }
-        LoadEyes(eyeJson);
-        Reject("opening eyes (case-sensitive)", TilemapContractHistoricalCasing(eyeJson),
-            text => IntroEyeTilemapPresentation.Load(TilemapContractStream(text)));
-        foreach (string corrupt in TilemapContractCorruptions(eyeJson, root => (JsonObject)root.Required("frames").Required(0).Required("cells").Required(0))
-            .Concat(new[] { TilemapContractMutate(eyeJson, root => root.Required("frames").Required(0)["duration"] = 7),
-                eyeJson.Replace("\"id\":", "\"id\":\"unused\",\"id\":", StringComparison.Ordinal) }))
-            Reject("opening eyes", corrupt, text => IntroEyeTilemapPresentation.Load(TilemapContractStream(text)));
-
-        byte[] finalLineWords = TilemapContractWords(IntroFinalLineTilemapFormat.CellCount);
-        var finalLine = new IntroFinalLineTilemapDocument { Version = IntroFinalLineTilemapFormat.Version,
-            Cells = Enumerable.Range(0, IntroFinalLineTilemapFormat.CellCount).Select(index => TilemapContractCell(
-                BinaryPrimitives.ReadUInt16LittleEndian(finalLineWords.AsSpan(index * 2)))).ToArray() };
-        using var finalLineEncoded = new MemoryStream();
-        IntroFinalLineTilemap.Write(finalLineEncoded, finalLine);
-        string finalLineJson = Encoding.UTF8.GetString(finalLineEncoded.ToArray());
-        void LoadFinalLine(string text)
-        {
-            ushort[] actual = BackgroundTileWordBytes.Words(IntroFinalLineTilemap.Load(TilemapContractStream(text)).Tiles.Span);
-            for (int index = 0; index < actual.Length; index++)
-                AssertEqual(BinaryPrimitives.ReadUInt16LittleEndian(finalLineWords.AsSpan(index * 2)), actual[index],
-                    "final-line map retains every native word, encoded through the codec");
-        }
-        LoadFinalLine(finalLineJson);
-        Reject("final-line map (case-sensitive)", TilemapContractHistoricalCasing(finalLineJson),
-            text => IntroFinalLineTilemap.Load(TilemapContractStream(text)));
-        foreach (string corrupt in TilemapContractCorruptions(finalLineJson, root => (JsonObject)root.Required("cells").Required(0)))
-            Reject("final-line map", corrupt, text => IntroFinalLineTilemap.Load(TilemapContractStream(text)));
 
         var overlayWords = CeresEscapeOverlayPages.All.ToDictionary(page => page.Name,
             page => Enumerable.Range(0, page.WordCount).Select(index => unchecked((ushort)(index * 197 + 23))).ToArray());

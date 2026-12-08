@@ -52,15 +52,8 @@ internal static class EndingCompletionTextSpriteArtworkVerification
     /// <summary>Checks that a completion text sprite document missing a named frame is rejected on read.</summary>
     internal static void VerifyEndingCompletionTextSpritesRejectMissingFrame()
     {
-        EndingCompletionTextSpriteDocument document =
-            JsonSerializer.Deserialize<EndingCompletionTextSpriteDocument>(File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EndingObjectDirectoryName), EndingCompletionTextSpriteFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingCompletionTextSpriteDocument>(ArtworkJson.Options)) ??
-            throw new InvalidDataException("Stock ending completion text sprite JSON is empty.");
+        EndingCompletionTextSpriteDocument document = global::SuperMetroid.AssetExtraction.Frontend.Ending.EndingArtworkDecoder.CompletionTextSpriteDocument(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded.Cartridge);
         document.Frames.Remove("OperationWas.Letter15");
-        AssertThrows<InvalidDataException>(() =>
-        {
-            using var invalid = new MemoryStream();
-            EndingCompletionTextSpritePresentation.Write(invalid, document);
-            _ = EndingCompletionTextSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
-        }, "ending completion text sprites reject missing named art on read");
+        AssertThrows<InvalidDataException>(() => EndingCompletionTextSpritePresentation.Compile(document), "ending completion text sprites reject missing named art on read");
     }
 }
