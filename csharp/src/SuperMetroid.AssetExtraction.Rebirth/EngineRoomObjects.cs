@@ -265,7 +265,7 @@ internal sealed partial class EngineRoomObjects
 
             _tree.WritePicture(path, columns * Block, rows * Block, canvas);
             if (hasFront && front.Any(pixel => pixel.A != 0))
-                _tree.WritePicture(EngineAssetTree.FrontPath(path), columns * Block, rows * Block, front);
+                _tree.WriteMap(EngineAssetTree.FrontPath(path), columns * Block, rows * Block, front);
         }
 
         return $"{folder}/{GraphicsPlaceholder}/{name}.png";
@@ -363,7 +363,7 @@ internal sealed partial class EngineRoomObjects
                         emission[i] = lit[i];
                 }
 
-                _tree.WritePicture(EngineAssetTree.EmissionPath(path), columns * Block, rows * Block, emission);
+                _tree.WriteMap(EngineAssetTree.EmissionPath(path), columns * Block, rows * Block, emission);
             }
         }
     }

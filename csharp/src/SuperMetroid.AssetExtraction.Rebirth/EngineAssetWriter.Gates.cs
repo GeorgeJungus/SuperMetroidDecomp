@@ -73,7 +73,7 @@ public sealed partial class EngineAssetWriter
             var emission = new RgbaPixel[pixels.Length];
             foreach (int i in lit)
                 emission[i] = pixels[i];
-            _tree.WritePicture(EngineAssetTree.EmissionPath(picture), size.X, size.Y, emission);
+            _tree.WriteMap(EngineAssetTree.EmissionPath(picture), size.X, size.Y, emission);
             any = true;
         }
 

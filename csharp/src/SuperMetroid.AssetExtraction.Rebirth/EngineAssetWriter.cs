@@ -195,7 +195,8 @@ public sealed partial class EngineAssetWriter
     /// <param name="assets">The folder the assets are written into.</param>
     /// <param name="progress">Told each part of the writing as it starts; null for a writing nobody watches.</param>
     /// <param name="written">Told how many files have been written, after each; null for a writing nobody watches.</param>
-    internal static void Write(string rom, string assets, IProgress<string>? progress, Action<int>? written)
+    /// <param name="refuseCopies">Whether a picture drawn twice is refused (<see cref="EngineAssetTree.WritePicture"/>).</param>
+    internal static void Write(string rom, string assets, IProgress<string>? progress, Action<int>? written, bool refuseCopies)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rom);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
@@ -203,7 +204,7 @@ public sealed partial class EngineAssetWriter
         // they are written alongside everything else rather than after it, on the processors the rest leaves idle, as
         // nothing waits on them until the end.
         using var idle = new IdleProcessorScheduler();
-        using var tree = new EngineAssetTree(assets, written);
+        using var tree = new EngineAssetTree(assets, refuseCopies, written);
         Task audio = idle.Run(() => EngineAudio.Write(tree, rom));
         var failures = new List<Exception>();
         try

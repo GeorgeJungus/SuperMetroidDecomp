@@ -52,7 +52,7 @@ public sealed partial class EngineAssetWriter
 
                 if (!glows)
                     continue;
-                _tree.WritePicture(EngineAssetTree.EmissionPath(picture), size.X, size.Y, emission);
+                _tree.WriteMap(EngineAssetTree.EmissionPath(picture), size.X, size.Y, emission);
                 glowing.Add(picture);
             }
 

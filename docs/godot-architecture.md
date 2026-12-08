@@ -406,7 +406,9 @@ placed from the `ShownView` and fills the display, not the standard screen.
   assets. This game's makers share what the player is asked for and how the extractor's counts are shown
   (`Game.ExtractorAssets`): its Android build makes them on the device from the ROM the player chooses
   (`Game.RomAssets`); its Windows build has the extractor's program shipped beside it make them
-  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself. What both ways of making them
+  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself. Where the extractor is worked on
+  (`godot/assets.ps1`), a picture drawn twice, at its own path or another's, fails the making with an error naming
+  both (#1635, #4749); the games make theirs without that check, which is spared them for speed. What both ways of making them
   share, the file kept to make them from, the version made and the making, is `Engine.Core.InstalledAssets`. Started
   with `--prepare` (and the file in `--source=`), as RecompLauncher's setup step runs it, the exported game makes its
   assets without a window, printing the launcher's lines, and ends (`Engine.Core.AssetsPreparation`, #4672); a

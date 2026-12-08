@@ -31,7 +31,8 @@ if (args.Length is 2 or 3 && args[0].Equals("install", StringComparison.OrdinalI
 }
 
 // The Godot game's assets made from a ROM as the Android game makes them on the device (RebirthAssets.Make), timed:
-// the ROM and the folder.
+// the ROM and the folder. Made where the extractor is worked on (godot/assets.ps1), so a picture drawn twice fails the
+// making (#4749), which the games are spared.
 if (args.Length == 3 && args[0].Equals("rebirth-assets", StringComparison.OrdinalIgnoreCase))
 {
     var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -43,7 +44,7 @@ if (args.Length == 3 && args[0].Equals("rebirth-assets", StringComparison.Ordina
             Console.WriteLine($"{watch.Elapsed.TotalSeconds,7:0.0} s  {step.Doing}");
             last = step.Doing;
         }
-    }));
+    }), refuseCopies: true);
     Console.WriteLine($"{watch.Elapsed.TotalSeconds,7:0.0} s  made {Path.GetFullPath(args[2])}");
     return 0;
 }

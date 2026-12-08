@@ -70,7 +70,7 @@ public sealed partial class EngineAssetWriter
 
                     // A picture whose changing pixels are all dark glows nothing at that step, and has no map.
                     if (glows)
-                        _tree.WritePicture(EngineAssetTree.EmissionPath(pictures[p]), size.X, size.Y, emission);
+                        _tree.WriteMap(EngineAssetTree.EmissionPath(pictures[p]), size.X, size.Y, emission);
                 }
             }
 

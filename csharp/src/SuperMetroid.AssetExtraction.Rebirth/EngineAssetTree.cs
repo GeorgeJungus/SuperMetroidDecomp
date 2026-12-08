@@ -99,12 +99,23 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// <summary>The data file of the maps of regions shared: <c>{ "maps": { path beside its picture: path written } }</c>.</summary>
     internal const string SharedRegionMapsPath = "pictures/region_maps.json";
 
+    /// <summary>
+    /// Each picture given so far, by its size and the SHA-256 of its pixels, with the path it was given at, where the
+    /// tree refuses copies (<see cref="WritePicture"/>); null where it does not.
+    /// </summary>
+    private readonly ConcurrentDictionary<(int Width, int Height, string Pixels), string>? _drawn;
+
     /// <summary>A tree rooted at <paramref name="root"/>, which is created if it is not there.</summary>
     /// <param name="root">The directory the tree is in.</param>
+    /// <param name="refuseCopies">
+    /// Whether a picture drawn twice is refused (<see cref="WritePicture"/>): so it is where the extractor is worked on,
+    /// and not where the games make their assets, which are spared the cost.
+    /// </param>
     /// <param name="written">Told how many files have been written, after each; null when nobody watches.</param>
-    internal EngineAssetTree(string root, Action<int>? written = null)
+    internal EngineAssetTree(string root, bool refuseCopies, Action<int>? written = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        _drawn = refuseCopies ? new() : null;
         _onWritten = written;
         _root = Path.GetFullPath(root);
         Directory.CreateDirectory(_root);
@@ -241,13 +252,59 @@ internal sealed partial class EngineAssetTree : IDisposable
         Task.WaitAll(writings);
     }
 
-    /// <summary>Writes a picture of <paramref name="width"/> by <paramref name="height"/> pixels, given row by row.</summary>
+    /// <summary>
+    /// Writes a picture of <paramref name="width"/> by <paramref name="height"/> pixels, given row by row: one the game
+    /// shows. Where the tree refuses copies, a picture is drawn once (#1635, #4749): a picture with the same size and
+    /// pixels as one given before, at its own path or at another, is refused. What goes with a picture, written beside it
+    /// or over a layout (its front part, what of it gives off light, what glows), is not a picture of its own and is
+    /// written by <see cref="WriteMap"/>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The tree refuses copies, and the same picture was given before.</exception>
     /// <exception cref="InvalidOperationException">A different picture was already written at the path.</exception>
     internal void WritePicture(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
+    {
+        CheckPicture(path, width, height, pixels);
+        if (_drawn is not null)
+        {
+            var picture = (width, height, Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pixels))));
+            if (!_drawn.TryAdd(picture, path))
+            {
+                string first = _drawn[picture];
+                throw new InvalidDataException(first == path
+                    ? $"The picture {path} ({width} by {height}) was drawn twice. A picture is drawn once (#1635, #4749): " +
+                      "whatever shows it again names the picture already drawn."
+                    : $"The picture {path} ({width} by {height}) has the same pixels, pixel for pixel, as the picture {first}, " +
+                      "drawn before it. A picture is drawn once (#1635, #4749): whatever shows these pixels names the picture " +
+                      "drawn first.");
+            }
+        }
+
+        Give(path, width, height, pixels);
+    }
+
+    /// <summary>
+    /// Writes a map of <paramref name="width"/> by <paramref name="height"/> pixels, given row by row: what goes with a
+    /// picture, beside it (<see cref="MapPath"/>, <see cref="FrontPath"/>, <see cref="EmissionPath"/>) or over a layout,
+    /// and is shown only with it. Two maps may be alike, as two different pictures may have the same part in front.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A different map was already written at the path.</exception>
+    internal void WriteMap(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
+    {
+        CheckPicture(path, width, height, pixels);
+        Give(path, width, height, pixels);
+    }
+
+    /// <exception cref="ArgumentException">The pixels are not as many as the size holds, or the path is not one within the tree.</exception>
+    private static void CheckPicture(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
     {
         if (pixels.Length != width * height)
             throw new ArgumentException($"The picture {path} is {width} by {height} but has {pixels.Length} pixels.", nameof(pixels));
         CheckPath(path);
+    }
+
+    /// <summary>Takes a picture or map, checked, to be written: tells those who take what is given, and writes it.</summary>
+    private void Give(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
+    {
         var size = new Extent16<ImagePixels>(width, height);
         foreach ((Func<string, bool> taken, PictureGiven given) in Volatile.Read(ref _whenGiven))
         {
