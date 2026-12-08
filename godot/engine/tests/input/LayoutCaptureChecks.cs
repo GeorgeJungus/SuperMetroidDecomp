@@ -45,38 +45,61 @@ public sealed class LayoutCaptureChecks
     [Check]
     public void TheOwnersPadIsLaidOutFromWhatItSends()
     {
-        // The owner's SNES-style pad sends L and R as its buttons 4 and 5, its D-pad as axes 0 and 1, Select and Start
-        // as 8 and 9, and its face buttons bottom, right, left and top as 2, 1, 3 and 0.
+        // The owner's iNNEXT pad (0079:0011), as Godot's own layout for it ("Retro Controller": rightshoulder:b4,
+        // righttrigger:b5, a:b1, b:b2, x:b0, y:b3, back:b8, start:b9, the D-pad on axes 3 and 4) and the owner's presses
+        // under it (L read as the right shoulder, R as the right trigger) show it sending: L and R as its buttons 4 and
+        // 5, Select and Start as 8 and 9, the face buttons bottom, right, left and top as 1, 2, 0 and 3, and the D-pad on
+        // its axes 3 and 4. Under the pass-through layout its buttons 0 to 4 are Godot's 0 to 4 and 5 to 9 Godot's 6 to
+        // 10, past Guide, which Godot does not report (R put on Guide was never read); its axis 4 is a trigger of Godot's,
+        // resting at a half.
         var pad = new Pad();
         var capture = new LayoutCapture(pad, 0.2f);
         Expect.True(!capture.Step(), "the first update notes where the axes rest");
 
         void Button(int button, string what) => Answer(capture, () => pad.Pressed.Add(button), () => pad.Pressed.Remove(button), what);
-        void Push(int axis, float to, string what) => Answer(capture, () => pad.Axes[axis] = to, () => pad.Axes[axis] = 0, what);
+        void Push(int axis, float to, string what)
+        {
+            float rest = pad.Axes[axis];
+            Answer(capture, () => pad.Axes[axis] = to, () => pad.Axes[axis] = rest, what);
+        }
 
         Button(4, "L");
         Skip(capture, 1);
         Skip(capture);
-        Button(5, "R");
+        Button(6, "R");
         Skip(capture, 1);
         Skip(capture);
-        Push(1, -1, "up");
-        Push(1, 1, "down");
-        Push(0, -1, "left");
-        Push(0, 1, "right");
+        Push(4, 0, "up");
+        Push(4, 1, "down");
+        Push(3, -1, "left");
+        Push(3, 1, "right");
         for (int stick = 0; stick < 4; stick++)
             Skip(capture, stick == 0 ? 1 : 0);
-        Button(9, "Start");
-        Button(8, "Select");
-        Button(2, "the bottom face button");
-        Button(1, "the right face button");
-        Button(3, "the left face button");
-        Button(0, "the top face button");
+        Button(10, "Start");
+        Button(9, "Select");
+        Button(1, "the bottom face button");
+        Button(2, "the right face button");
+        Button(0, "the left face button");
+        Button(3, "the top face button");
 
         Expect.True(capture.IsDone, "every control has been asked for");
         Expect.Equal(
-            "leftshoulder:b4,rightshoulder:b5,dpup:-a1,dpdown:+a1,dpleft:-a0,dpright:+a0,start:b9,back:b8,a:b2,b:b1,x:b3,y:b0",
+            "leftshoulder:b4,rightshoulder:b5,dpup:-a4,dpdown:+a4,dpleft:-a3,dpright:+a3,start:b9,back:b8,a:b1,b:b2,x:b0,y:b3",
             capture.Layout);
+    }
+
+    [Check]
+    public void GuideIsGivenNoneOfTheControllersButtons()
+    {
+        // Godot does not report Guide (5): the controller's button 5 is Godot's Start (6), and Guide pressed answers nothing.
+        string[] identity = LayoutCapture.Identity.Split(',');
+        Expect.True(!identity.Any(part => part.StartsWith("guide:", StringComparison.Ordinal)), "the pass-through layout puts nothing on Guide");
+        Expect.True(identity.Contains("start:b5"), "the controller's button 5 is Godot's Start");
+        var pad = new Pad();
+        var capture = new LayoutCapture(pad, 0.2f);
+        capture.Step();
+        pad.Pressed.Add(5);
+        Expect.True(!capture.Step(), "Guide answers nothing");
     }
 
     [Check]
@@ -139,8 +162,8 @@ public sealed class LayoutCaptureChecks
     public void ThePassThroughLayoutGivesEachButtonAndAxisItsOwn()
     {
         string[] identity = LayoutCapture.Identity.Split(',');
-        Expect.Equal(27, identity.Length);
-        foreach (string part in (string[])["a:b0", "rightshoulder:b10", "dpup:h0.1", "dpdown:h0.4", "dpleft:h0.8", "dpright:h0.2", "misc1:b11", "touchpad:b16", "leftx:a0", "righttrigger:a5"])
+        Expect.Equal(26, identity.Length);
+        foreach (string part in (string[])["a:b0", "back:b4", "rightshoulder:b9", "dpup:h0.1", "dpdown:h0.4", "dpleft:h0.8", "dpright:h0.2", "misc1:b10", "touchpad:b15", "leftx:a0", "righttrigger:a5"])
             Expect.True(identity.Contains(part), $"the pass-through layout has {part}");
     }
 }

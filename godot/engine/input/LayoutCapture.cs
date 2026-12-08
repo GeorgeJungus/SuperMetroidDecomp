@@ -52,12 +52,13 @@ public sealed class LayoutCapture
 
     /// <summary>
     /// What gives each of Godot's buttons under <see cref="Identity"/>: the controller's own buttons in order, but that
-    /// its hat gives the D-pad's four.
+    /// its hat gives the D-pad's four, and nothing gives Guide, which Godot does not report: the owner's iNNEXT pad's R,
+    /// its button 5, put on Guide was never read (#4753).
     /// </summary>
-    private static readonly string[] ButtonSources =
+    private static readonly string?[] ButtonSources =
     [
-        "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10",
-        "h0.1", "h0.4", "h0.8", "h0.2", "b11", "b12", "b13", "b14", "b15", "b16",
+        "b0", "b1", "b2", "b3", "b4", null, "b5", "b6", "b7", "b8", "b9",
+        "h0.1", "h0.4", "h0.8", "h0.2", "b10", "b11", "b12", "b13", "b14", "b15",
     ];
 
     /// <summary>Godot's axes by number, each its name in the controller layer; the last two are the triggers.</summary>
@@ -68,10 +69,13 @@ public sealed class LayoutCapture
 
     /// <summary>
     /// The layout a controller is given while its controls are asked for: each of Godot's buttons and axes given by the
-    /// controller's own of the same number, the hat giving the D-pad, so that what Godot reads is what the controller sends.
+    /// controller's own in turn, the hat giving the D-pad, so that what Godot reads is what the controller sends.
     /// </summary>
     public static string Identity => string.Join(",",
-        [.. Buttons.Select((name, button) => $"{name}:{ButtonSources[button]}"), .. Axes.Select((name, axis) => $"{name}:a{axis}")]);
+        [
+            .. Buttons.Select((name, button) => ButtonSources[button] is { } source ? $"{name}:{source}" : null).OfType<string>(),
+            .. Axes.Select((name, axis) => $"{name}:a{axis}"),
+        ]);
 
     private readonly IPadState _pad;
     private readonly float _least;
@@ -143,8 +147,8 @@ public sealed class LayoutCapture
         {
             for (int button = 0; button < Buttons.Length; button++)
             {
-                if (_pad.IsPressed(button) && !_heldButtons.Contains(button))
-                    return ButtonSources[button];
+                if (_pad.IsPressed(button) && !_heldButtons.Contains(button) && ButtonSources[button] is { } source)
+                    return source;
             }
         }
 
