@@ -109,6 +109,9 @@ public static class PlayerSettings
     /// <summary>AUTO RUN (#4290): Samus runs without the run held, as in the Game Boy Advance games. Off by default.</summary>
     public static readonly FlagSetting AutoRun = new("auto_run", fallback: false);
 
+    /// <summary>BACKGROUND INPUT (#4720): the controller is read while the game's window is not in focus. Off by default (the owner's, 2026-12-08).</summary>
+    public static readonly FlagSetting BackgroundInput = new("background_input", fallback: false);
+
     /// <summary>The control STYLE (#4295): CLASSIC, the default, GBA or MODERN (<see cref="Settings.ControlStyle"/>).</summary>
     public static readonly ChoiceSetting ControlStyle = new("control_style", ["CLASSIC", "GBA", "MODERN"]);
 

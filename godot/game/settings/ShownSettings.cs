@@ -63,14 +63,19 @@ public sealed class ShownSettings : ISessionService
         return _filter;
     }
 
-    /// <summary>Shows the session's looks as the settings have them: the lighting and the effects in depth each on or off, and the darkness at its share.</summary>
-    public static void ShowLooks(GameSession session)
+    /// <summary>
+    /// Shows the session's looks as the settings have them, the lighting and the effects in depth each on or off and the
+    /// darkness at its share, and reads the controller while the window is not in focus only as BACKGROUND INPUT has it
+    /// (#4720).
+    /// </summary>
+    public static void Apply(GameSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         LayeredSettings settings = session.Settings;
         session.Light.Switch(Look.Lighting, PlayerSettings.Lights.In(settings));
         session.Light.Switch(Look.InDepth, PlayerSettings.InDepth(settings));
         session.Light.Darkness = PlayerSettings.DarknessShare(settings);
+        Input.IgnoreJoypadOnUnfocusedApplication = !PlayerSettings.BackgroundInput.In(settings);
     }
 
     /// <summary>The looks are shown as the game begun again has them set.</summary>
@@ -79,7 +84,7 @@ public sealed class ShownSettings : ISessionService
     }
 
     /// <summary>Shows the looks as they are set.</summary>
-    public void Step(GameSession session) => ShowLooks(session);
+    public void Step(GameSession session) => Apply(session);
 
     /// <inheritdoc/>
     public bool WantsToTakeOver => false;

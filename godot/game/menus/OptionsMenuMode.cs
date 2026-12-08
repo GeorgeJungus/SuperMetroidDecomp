@@ -156,7 +156,7 @@ public partial class OptionsMenuMode : GameMode
         _look = Ring is { } ring ? new PauseOptionsLook(this, Session, ring, depth) : new ListedOptionsLook(this, Session, data, depth, _preview);
 
         // The picture of the game is drawn as the looks are set from the first.
-        ShownSettings.ShowLooks(Session);
+        ShownSettings.Apply(Session);
         ShowPage(0);
 
         // At home it fades in and out as the options do. As a page of a screen it is turned to and from as that
@@ -257,6 +257,7 @@ public partial class OptionsMenuMode : GameMode
                 new("STYLE", () => PlayerSettings.ControlStyle.In(settings), by => PlayerSettings.ControlStyle.Step(settings, _writes, by)),
                 new("MAPPING", () => "", Opens: "MAPPING", Sub: true),
                 Flag("AUTO RUN", PlayerSettings.AutoRun),
+                Flag("BACKGROUND INPUT", PlayerSettings.BackgroundInput),
             ]),
             new("GAMEPLAY",
             [
@@ -582,7 +583,7 @@ public partial class OptionsMenuMode : GameMode
         changes(by);
 
         // A look changed shows changed at once, over the paused game too.
-        ShownSettings.ShowLooks(Session);
+        ShownSettings.Apply(Session);
         Sound("select_sound");
         look.ShowValues();
         return this;

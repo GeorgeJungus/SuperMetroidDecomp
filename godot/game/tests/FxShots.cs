@@ -1891,7 +1891,7 @@ public partial class FxShots : Node
             {
                 foreach (string pair in set.Groups[1].Value.Split('+'))
                     _loop.Session.Options.Settings[pair.Split('=')[0]] = pair.Split('=')[1].Replace('~', '/');
-                Game.Settings.ShownSettings.ShowLooks(_loop.Session);
+                Game.Settings.ShownSettings.Apply(_loop.Session);
             }
 
             // A row "_msg-<message>" asks for that message on its 20th update.

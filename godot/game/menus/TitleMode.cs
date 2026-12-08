@@ -180,7 +180,7 @@ public partial class TitleMode : GameMode
         if (_beginning == Beginning.Afresh)
         {
             Session.BeginAgain();
-            Game.Settings.ShownSettings.ShowLooks(Session);
+            Game.Settings.ShownSettings.Apply(Session);
         }
 
         _data = Session.Content.ReadData(DataFile);
