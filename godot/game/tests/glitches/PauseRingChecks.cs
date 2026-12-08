@@ -62,6 +62,23 @@ public sealed class PauseRingChecks
         StepUntil(play, () => play.Session.Mode is PauseScreen, [], "item select on the debug page hands back to the pause screen");
     }
 
+    /// <summary>Cancel does not leave the pause screen's CONFIG page: while paused it leaves no menu (#4752).</summary>
+    [Check]
+    public void CancelDoesNotLeaveTheConfigPage()
+    {
+        GlitchRoom room = GlitchRoom.Open("pause_ring", 16, 16, (_, row) => row == 12);
+        using var play = new GlitchPlay(room, PixelPosition.FromWhole(128, 171), Facing.Right);
+        play.Step(GameAction.Pause);
+        StepUntil(play, () => play.Session.Mode is PauseScreen { Doing: PauseScreen.Phase.InUse }, [], "the pause screen comes into use");
+        PageFade fade = ((PauseScreen)play.Session.Mode).PageFade;
+        StepUntil(play, () => play.Session.Mode is OptionsMenuMode, [Actions.AngleDown], "L held on the map opens the options");
+        play.Steps(fade.InUpdates);
+
+        play.Step(GameAction.Cancel);
+        play.Steps(fade.OutUpdates + fade.InUpdates + 2);
+        Expect.True(play.Session.Mode is OptionsMenuMode, $"cancel left the CONFIG page for {play.Session.Mode.GetType().Name}");
+    }
+
     /// <summary>
     /// QUIT TO TITLE leaves the game's own layer of settings behind with the game: the title, and the options laid over
     /// it, go by the player's own settings alone, so that what the game had changed can be changed there (#4707).

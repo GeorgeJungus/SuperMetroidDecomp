@@ -538,7 +538,9 @@ public partial class OptionsMenuMode : GameMode
             Keep();
             return TurnAway(ring, forward);
         }
-        if (input.WasPressed(GameAction.Cancel))
+        // Cancel goes back a page; on the first, it leaves, but for a page of the pause screen, which cancel does not
+        // leave while the game is paused (the owner's, 2026-12-08: "B doesn't leave menus when in the pause state", #4752).
+        if (input.WasPressed(GameAction.Cancel) && (_page != 0 || Ring is null))
         {
             Sound("select_sound");
             if (_page != 0)
