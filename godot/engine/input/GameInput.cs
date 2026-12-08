@@ -33,6 +33,9 @@ public sealed class GameInput
     /// </summary>
     public IReadOnlyList<string> ButtonsPressed { get; }
 
+    /// <summary>The actions held during this update, as a recording of it writes them (<see cref="InputRecording"/>).</summary>
+    public IReadOnlySet<GameAction> Held => _held;
+
     /// <summary>Nothing held and nothing pressed.</summary>
     public static GameInput None { get; } = new([], []);
 
