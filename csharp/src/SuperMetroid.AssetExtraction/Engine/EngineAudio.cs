@@ -50,9 +50,6 @@ internal sealed partial class EngineAudio
     /// </summary>
     private const bool LoopMusicAfterOnePass = true;
 
-    /// <summary>The folder of an installation the Godot game's own clips are rendered into from its ROM, then removed.</summary>
-    internal const string InstallationScratchFolder = "rebirth-audio";
-
     /// <summary>
     /// Writes every sound, every stop of sounds, and every piece of music, from clips rendered for the Godot game at its
     /// own rate (<see cref="ClipRate.Rebirth"/>): the installed clips are at the S-DSP's rate the classic game's sound

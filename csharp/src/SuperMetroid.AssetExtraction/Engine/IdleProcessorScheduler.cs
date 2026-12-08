@@ -1,9 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
-/// Runs work that fills the processors the rest of the writing leaves idle: its tasks run on threads of its own, below
-/// normal priority, so whatever the writing waits on is not held up by them. It begins with some threads and is widened
-/// to one for each of the processor's when the rest leaves them all idle enough (<see cref="Widen"/>). Work started in
+/// Runs work that fills the processors the rest of the writing leaves idle: its tasks run on threads of its own, one for
+/// each of the processor's, below normal priority, so whatever the writing waits on is not held up by them. Work started in
 /// one of its tasks that schedules on the current scheduler (<see cref="Parallel"/>'s loops given
 /// <see cref="InstallationWork.WhereCalled"/>) runs here too. Disposing it ends its threads once every task given has run.
 /// </summary>
@@ -19,24 +18,14 @@ internal sealed partial class IdleProcessorScheduler : TaskScheduler, IDisposabl
     [ThreadStatic]
     private static IdleProcessorScheduler? t_runningFor;
 
-    /// <summary>A scheduler with <paramref name="threads"/> threads started.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is not from one to the processor count.</exception>
-    internal IdleProcessorScheduler(int threads)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(threads, Environment.ProcessorCount);
-        StartThreads(threads);
-    }
+    /// <summary>A scheduler with a thread started for each of the processor's.</summary>
+    internal IdleProcessorScheduler() => StartThreads(Environment.ProcessorCount);
 
     /// <inheritdoc />
-    /// <remarks>As many as it will have once widened: a loop begun before then has its share of the threads widening adds.</remarks>
     public override int MaximumConcurrencyLevel => Environment.ProcessorCount;
 
     /// <summary>Runs <paramref name="work"/> here.</summary>
     internal Task Run(Action work) => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.DenyChildAttach, this);
-
-    /// <summary>Gives the scheduler a thread for each of the processor's.</summary>
-    internal void Widen() => StartThreads(Environment.ProcessorCount);
 
     /// <summary>Ends the threads once every task given has run.</summary>
     public void Dispose()

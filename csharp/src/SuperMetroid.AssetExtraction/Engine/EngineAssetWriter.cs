@@ -14,7 +14,6 @@ public sealed partial class EngineAssetWriter
 {
     private readonly EngineAssetTree _tree;
     private readonly EngineSheets _sheets;
-    private readonly GameInstallation _installation;
 
     /// <summary>The cartridge's decoded parts, which every data file and picture not cut from a sheet is written from.</summary>
     private readonly DecodedCartridge _cartridge;
@@ -33,11 +32,10 @@ public sealed partial class EngineAssetWriter
         ? throw new InvalidOperationException("A part written alongside the rooms asks for the room objects' pictures: it belongs with the rooms (RoomParts).")
         : _roomObjects ?? throw new InvalidOperationException("The room objects' pictures are asked for before the layouts are written.");
 
-    private EngineAssetWriter(GameInstallation installation, DecodedCartridge cartridge, EngineAssetTree tree, Task audio)
+    private EngineAssetWriter(DecodedCartridge cartridge, EngineAssetTree tree, Task audio)
     {
         _tree = tree;
         _sheets = new EngineSheets(cartridge);
-        _installation = installation;
         _cartridge = cartridge;
         _audio = audio;
     }
@@ -159,54 +157,28 @@ public sealed partial class EngineAssetWriter
         WriteParts(this, AlongsideParts, progress);
     }
 
-    /// <summary>
-    /// The threads the sounds and the music have while the installation is made: every processor, as their threads run
-    /// below normal priority and take only what the making leaves; with fewer, the music was the last thing written.
-    /// </summary>
-    private static int AudioThreadsWhileInstalling => Environment.ProcessorCount;
-
     /// <summary>How many parts the assets are written in: how many times <see cref="Write"/> tells its progress.</summary>
     public static int PartCount => RoomParts.Length + AlongsideParts.Length + FinishingParts.Length;
 
     /// <summary>
-    /// Writes the assets of the installation at <paramref name="installationRoot"/> into the directory
-    /// <paramref name="assets"/>, which is the Godot project's <c>assets</c> folder, with the empty <c>.gdignore</c> that
-    /// keeps the Godot editor from importing them.
+    /// Writes the assets from the ROM at <paramref name="rom"/> into the directory <paramref name="assets"/>, which is
+    /// the Godot project's <c>assets</c> folder, with the empty <c>.gdignore</c> that keeps the Godot editor from
+    /// importing them: the sounds and the music, begun at once, and everything else from the cartridge's decoded parts.
     /// </summary>
-    /// <param name="installationRoot">The installation the assets are written from.</param>
-    /// <param name="assets">The folder they are written into.</param>
-    /// <param name="progress">Told each part of the writing as it starts; null for a writing nobody watches.</param>
-    /// <param name="written">Told how many files have been written, after each; null for a writing nobody watches.</param>
-    public static void Write(string installationRoot, string assets, IProgress<string>? progress = null, Action<int>? written = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(installationRoot);
-        var installation = new GameInstallation(installationRoot);
-        Write(installation.RomPath, Path.Combine(installation.Root, EngineAudio.InstallationScratchFolder), () => installation, assets, progress, written);
-    }
-
-    /// <summary>
-    /// Writes the assets into the directory <paramref name="assets"/>, as <see cref="Write(string, string, IProgress{string}, Action{int})"/>
-    /// does: the sounds and the music from the ROM at <paramref name="rom"/>, begun at once, and everything else from the
-    /// installation <paramref name="install"/> gives, which it may make meanwhile.
-    /// </summary>
-    /// <param name="rom">The ROM file the sounds and the music are rendered from.</param>
-    /// <param name="audioScratch">The folder they are rendered in, made and removed by the writing.</param>
-    /// <param name="install">Gives the installation everything else is written from; called once the sounds and the music are begun.</param>
+    /// <param name="rom">The ROM file the assets are written from.</param>
+    /// <param name="audioScratch">The folder the sounds and the music are rendered in, made and removed by the writing.</param>
     /// <param name="assets">The folder the assets are written into.</param>
     /// <param name="progress">Told each part of the writing as it starts; null for a writing nobody watches.</param>
     /// <param name="written">Told how many files have been written, after each; null for a writing nobody watches.</param>
-    internal static void Write(string rom, string audioScratch, Func<GameInstallation> install, string assets, IProgress<string>? progress, Action<int>? written)
+    internal static void Write(string rom, string audioScratch, string assets, IProgress<string>? progress, Action<int>? written)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rom);
         ArgumentException.ThrowIfNullOrWhiteSpace(audioScratch);
-        ArgumentNullException.ThrowIfNull(install);
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
         // The sounds and the music read the cartridge alone and nothing else reads them, and they render on every core:
         // they are written alongside everything else rather than after it, on the processors the rest leaves idle, as
-        // nothing waits on them until the end. The making of the installation keeps every core busy, and a core's second
-        // thread is shared whatever runs on it, so while it is made they have a few processors, for their longest songs,
-        // which would otherwise be the last thing written; once it is made, they have every one.
-        using var idle = new IdleProcessorScheduler(AudioThreadsWhileInstalling);
+        // nothing waits on them until the end.
+        using var idle = new IdleProcessorScheduler();
         using var tree = new EngineAssetTree(assets, written);
         Task audio = idle.Run(() => EngineAudio.Write(tree, rom, audioScratch));
         var failures = new List<Exception>();
@@ -216,9 +188,7 @@ public sealed partial class EngineAssetWriter
             using (Stream source = File.OpenRead(rom))
                 bytes = SupportedCartridge.Read(source);
             var cartridge = new DecodedCartridge(new CartridgeImportAddressSpace(bytes));
-            GameInstallation installation = install();
-            idle.Widen();
-            var writer = new EngineAssetWriter(installation, cartridge, tree, audio);
+            var writer = new EngineAssetWriter(cartridge, tree, audio);
 
             // The rooms, and what never reads them, are written at once, each in its own order, on threads of their
             // own; what reads what both gave is written once both are done, and not at all if either failed.

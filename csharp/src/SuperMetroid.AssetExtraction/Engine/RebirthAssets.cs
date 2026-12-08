@@ -1,5 +1,3 @@
-using SuperMetroid.AssetExtraction.Installation;
-
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
@@ -14,9 +12,8 @@ public static partial class RebirthAssets
     /// </summary>
     /// <remarks>
     /// The folder holds all of the assets or is not touched: they are written into a folder beside it, named as it is
-    /// with <c>.making</c> after, which takes its place only once every file is written. What is read out of the ROM on
-    /// the way is kept in another, named with <c>.installation</c> after, and the sounds and the music are rendered in a
-    /// third, named with <c>.audio</c> after. All are removed whatever happens, and any
+    /// with <c>.making</c> after, which takes its place only once every file is written. The sounds and the music are
+    /// rendered in another, named with <c>.audio</c> after. Both are removed whatever happens, and any
     /// left by a run that was cut short are removed first; they lie beside the assets so that they are on the same
     /// storage, which on a handheld is the one place the game may write this much.
     /// </remarks>
@@ -29,30 +26,18 @@ public static partial class RebirthAssets
         ArgumentException.ThrowIfNullOrWhiteSpace(assets);
         ArgumentNullException.ThrowIfNull(progress);
         assets = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assets));
-        string installation = assets + ".installation", making = assets + ".making", audio = assets + ".audio";
-        Remove(installation);
+        string making = assets + ".making", audio = assets + ".audio";
         Remove(making);
         Remove(audio);
         var tally = new Tally(progress);
         try
         {
-            // The sounds and the music are rendered from the ROM while the installation everything else reads is made.
-            EngineAssetWriter.Write(rom, audio, () =>
-            {
-                // The classic game's audio clips are not read by the Godot game's assets, which render their own at
-                // its rate: the installation is made without them.
-                InstallationWork.Watching(tally.Read, () => GameAssetInstaller.Install(rom, installation,
-                    [.. GameAssetInstaller.Components.Where(component => component.DirectoryName != Installation.GameInstallationLayout.AudioDirectoryName)],
-                    CancellationToken.None, tally));
-                tally.BeginWriting();
-                return new GameInstallation(installation);
-            }, making, tally, tally.Wrote);
+            EngineAssetWriter.Write(rom, audio, making, tally, tally.Wrote);
             Remove(assets);
             Directory.Move(making, assets);
         }
         finally
         {
-            Remove(installation);
             Remove(making);
             Remove(audio);
         }
@@ -91,48 +76,25 @@ public static partial class RebirthAssets
 
     /// <summary>
     /// Keeps how far a making has come and tells its watcher each time that changes, one report at a time however
-    /// many threads are at work. It is the listener the reading and the writing name their steps to.
+    /// many threads are at work. It is the listener the writing names its parts to.
     /// </summary>
     private sealed partial class Tally(IProgress<RebirthAssetsProgress> progress) : IProgress<string>
     {
         /// <summary>Taken around each change and its report.</summary>
         private readonly Lock _gate = new();
         private string _doing = "";
-        private int _read;
-        private int _toRead;
         private int _part;
         private int _files;
-        private bool _writing;
 
-        /// <summary>Takes the step now starting; of the writing, it is the next of its parts.</summary>
+        /// <summary>Takes the part of the writing now starting.</summary>
         public void Report(string value)
         {
             lock (_gate)
             {
                 _doing = value;
-                if (_writing)
-                    _part++;
+                _part++;
                 Tell();
             }
-        }
-
-        /// <summary>Takes how many pieces of the reading are done, and of how many known so far.</summary>
-        internal void Read(int done, int known)
-        {
-            lock (_gate)
-            {
-                // The counts come from many threads, and not in the order they were taken.
-                _read = Math.Max(_read, done);
-                _toRead = Math.Max(_toRead, known);
-                Tell();
-            }
-        }
-
-        /// <summary>Has the steps named from now on counted as parts of the writing.</summary>
-        internal void BeginWriting()
-        {
-            lock (_gate)
-                _writing = true;
         }
 
         /// <summary>Takes how many files have been written.</summary>
@@ -145,6 +107,6 @@ public static partial class RebirthAssets
             }
         }
 
-        private void Tell() => progress.Report(new RebirthAssetsProgress(_doing, _read, _toRead, _part, EngineAssetWriter.PartCount, _files));
+        private void Tell() => progress.Report(new RebirthAssetsProgress(_doing, _part, EngineAssetWriter.PartCount, _files));
     }
 }
