@@ -4,7 +4,9 @@ Everything of Super Metroid's the game shows, plays or reads as a number is an a
 written from the player's ROM by the asset extractor and never committed. `ContentLibrary` loads them by their path
 in that tree. This says what kinds of file there are and where each kind's exact shape is written down. The files
 the project names, one by one, are listed in [asset-manifest.md](asset-manifest.md), which
-`tools/godot-rooms/asset_manifest.py` writes from the project's scenes and scripts.
+`tools/godot-rooms/asset_manifest.py` writes from the project's scenes and scripts. To look at the pictures,
+`tools/godot-rooms/picture_preview.py sheets <output> [<folder> ...]` writes a sheet of each folder's pictures, each
+boxed and named, and `picture_preview.py where <picture>` lists every file that names one.
 
 ## Kinds of file
 
