@@ -70,6 +70,9 @@ public sealed record GlslType(GlslShape Shape, GlslScalar Scalar, int Size, Glsl
     public static readonly GlslType Float = new(GlslShape.Scalar, GlslScalar.Float, 1);
     public static readonly GlslType Sampler2D = new(GlslShape.Sampler, GlslScalar.Float, 0);
 
+    /// <summary>A sampler of 32-bit unsigned numbers: drawn as a sampler2D of the RGBA8 picture holding each number's four bytes (#4735).</summary>
+    public static readonly GlslType USampler2D = new(GlslShape.Sampler, GlslScalar.Uint, 0);
+
     /// <summary>The scalar or vector of <paramref name="scalar"/> with <paramref name="size"/> components.</summary>
     public static GlslType Of(GlslScalar scalar, int size) =>
         size == 1 ? new GlslType(GlslShape.Scalar, scalar, 1) : new GlslType(GlslShape.Vector, scalar, size);
@@ -89,6 +92,7 @@ public sealed record GlslType(GlslShape Shape, GlslScalar Scalar, int Size, Glsl
         "uint" => Uint,
         "float" => Float,
         "sampler2D" => Sampler2D,
+        "usampler2D" => USampler2D,
         "vec2" or "vec3" or "vec4" => Of(GlslScalar.Float, name[3] - '0'),
         "ivec2" or "ivec3" or "ivec4" => Of(GlslScalar.Int, name[4] - '0'),
         "uvec2" or "uvec3" or "uvec4" => Of(GlslScalar.Uint, name[4] - '0'),
@@ -101,7 +105,7 @@ public sealed record GlslType(GlslShape Shape, GlslScalar Scalar, int Size, Glsl
     /// <summary>The names of GLSL's types that Godot has none of, so that a shader using one is refused by name.</summary>
     public static bool IsUnsupportedName(string name) =>
         name is "double" or "dvec2" or "dvec3" or "dvec4"
-            or "sampler1D" or "sampler3D" or "samplerCube" or "sampler2DShadow" or "sampler2DArray" or "isampler2D" or "usampler2D"
+            or "sampler1D" or "sampler3D" or "samplerCube" or "sampler2DShadow" or "sampler2DArray" or "isampler2D"
             or "sampler2DRect" or "samplerExternalOES" or "image2D" or "atomic_uint";
 
     /// <summary>Whether it is an array.</summary>

@@ -181,9 +181,12 @@ public sealed partial class RetroArchFilter : PictureFilter
     /// </summary>
     private static Meaning MeaningOf(string name, GlslType type, int pass, RetroArchPreset preset, bool slang, IReadOnlyDictionary<string, float> parameters, IReadOnlyList<RetroArchShader> shaders)
     {
-        if (parameters.TryGetValue(name, out float parameter))
+        // RetroArch binds a sampler only to a texture by its name, and a parameter's value only to a number: a sampler named
+        // as a parameter is still the picture of its name (#4732, console-border's BORDER).
+        bool sampler = type.Shape == GlslShape.Sampler;
+        if (!sampler && parameters.TryGetValue(name, out float parameter))
             return new ParameterValue(parameter);
-        int lut = IndexOf(preset.Textures, texture => texture.Name == name);
+        int lut = sampler ? IndexOf(preset.Textures, texture => texture.Name == name) : -1;
         if (lut >= 0)
             return new TextureOf(Source.Lut, lut);
         Meaning? meaning = slang ? SlangMeaning(name, pass, preset, shaders) : GlslMeaning(name, pass, preset);
@@ -194,7 +197,7 @@ public sealed partial class RetroArchFilter : PictureFilter
             return meaning;
         if (slang)
             throw new GlslException($"{preset.Passes[pass].Shader}: the uniform \"{name}\" means nothing to RetroArch.");
-        return type == GlslType.Sampler2D ? new TextureOf(Source.Previous, 0) : new Fixed(default);
+        return type.Shape == GlslShape.Sampler ? new TextureOf(Source.Previous, 0) : new Fixed(default);
     }
 
     /// <summary>The values RetroArch gives both formats' shaders by the same names.</summary>

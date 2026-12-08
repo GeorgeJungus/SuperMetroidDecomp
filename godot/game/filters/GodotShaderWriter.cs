@@ -95,6 +95,9 @@ public sealed class GodotShaderWriter
     /// <summary>The type of the value each switch being written chooses by, innermost last.</summary>
     private readonly List<GlslType> _switches = [];
 
+    /// <summary>The functions written for the integer bit built-ins the pass calls, in the order they must stand, by name.</summary>
+    private readonly List<(string Name, string Code)> _bitFunctions = [];
+
     /// <summary>How many for loops have been written whose start declares nothing.</summary>
     private int _loops;
 
@@ -168,6 +171,8 @@ public sealed class GodotShaderWriter
             head.Append("bool ra_outside(vec2 c) {\n    return any(lessThan(c, vec2(0.0))) || any(greaterThan(c, vec2(1.0)));\n}\n\n");
         if (_gathers)
             head.Append(GatherHelper);
+        foreach ((string _, string code) in _bitFunctions)
+            head.Append(code);
         return new GodotPassShader(head.Append(body).ToString(), uniforms);
     }
 
@@ -445,8 +450,11 @@ public sealed class GodotShaderWriter
         GlslVariable[] outputs = declared.Length == 1 ? declared : [.. declared.Where(written.Contains)];
         if (outputs.Length != 1)
             throw new GlslException($"The fragment stage writes {outputs.Length} colours; a pass draws one.");
-        if (outputs[0].Type != GlslType.Of(GlslScalar.Float, 4))
-            throw new GlslException($"The fragment stage's colour is a {outputs[0].Type}; a pass draws a vec4.");
+        // A 32-bit unsigned colour (a pass of RetroArch's R32_UINT) is drawn as its four bytes, which the pass's RGBA8
+        // picture holds exactly, for a usampler2D to read back (#4735).
+        bool packed = outputs[0].Type == GlslType.Uint;
+        if (!packed && outputs[0].Type != GlslType.Of(GlslScalar.Float, 4))
+            throw new GlslException($"The fragment stage's colour is a {outputs[0].Type}; a pass draws a vec4, or a uint as its four bytes.");
         foreach (GlslVariable variable in _fragment.Globals.Where(IsPassed))
         {
             string value = variable.Storage switch
@@ -463,7 +471,8 @@ public sealed class GodotShaderWriter
         }
 
         text.Append(CultureInfo.InvariantCulture, $"    {Call(_fragment.Main!.WrittenAs!, _fragment.Main, [])};\n");
-        text.Append(CultureInfo.InvariantCulture, $"    COLOR = {outputs[0].WrittenAs};\n}}\n");
+        string colour = packed ? $"unpackUnorm4x8({outputs[0].WrittenAs})" : outputs[0].WrittenAs!;
+        text.Append(CultureInfo.InvariantCulture, $"    COLOR = {colour};\n}}\n");
         return text.ToString();
     }
 
@@ -562,19 +571,11 @@ public sealed class GodotShaderWriter
                 break;
             case GlslExpressionStatement { Expression: GlslSequence sequence }:
                 foreach (GlslExpr item in sequence.Items)
-                {
-                    Lift(item, standsAlone: true);
-                    Line(Standing(item) + ";");
-                }
-
+                    ExpressionStatement(item);
                 break;
             case GlslExpressionStatement expression:
                 if (expression.Expression is { } value)
-                {
-                    Lift(value, standsAlone: true);
-                    Line(Standing(value) + ";");
-                }
-
+                    ExpressionStatement(value);
                 break;
             case GlslIf branch:
                 Lift(branch.Condition, standsAlone: false);
@@ -755,6 +756,36 @@ public sealed class GodotShaderWriter
         initial is GlslCall { Kind: GlslCallKind.Constructor, Type: { IsArray: true, Innermost.Shape: GlslShape.Struct } } made
             ? $"{{ {string.Join(", ", ArrayElements(made))} }}"
             : Expr(initial);
+
+    /// <summary>
+    /// An expression standing as a statement, its assignments within it written before it: a choice (?:) that assigns
+    /// in a branch, its value unused, is the branch it chooses worked out, an if (#4725, crt-pocket's
+    /// <c>sin(timer) > 0.0 ? f=f : f=f2;</c>); a branch that changes nothing is not written.
+    /// </summary>
+    private void ExpressionStatement(GlslExpr value)
+    {
+        if (value is GlslConditional choice && (Assigns(choice.Then, standsAlone: false) || Assigns(choice.Else, standsAlone: false)))
+        {
+            Lift(choice.Condition, standsAlone: false);
+            _code.Append(' ', _indent * 4).Append(CultureInfo.InvariantCulture, $"if ({Expr(choice.Condition)}) {{\n");
+            _indent++;
+            if (!ChangesNothing(choice.Then))
+                ExpressionStatement(choice.Then);
+            _indent--;
+            Line("}");
+            if (ChangesNothing(choice.Else))
+                return;
+            Line("else {");
+            _indent++;
+            ExpressionStatement(choice.Else);
+            _indent--;
+            Line("}");
+            return;
+        }
+
+        Lift(value, standsAlone: true);
+        Line(Standing(value) + ";");
+    }
 
     /// <summary>An expression standing as a statement of its own, written whole even if it assigns.</summary>
     private string Standing(GlslExpr expression)
@@ -973,6 +1004,58 @@ public sealed class GodotShaderWriter
         _ => [Expr(argument, statement: true)],
     });
 
+    /// <summary>The functions on one 32-bit number that the integer bit built-ins are written with (#4731), by name.</summary>
+    private static readonly Dictionary<string, string> BitHelpers = new(StringComparer.Ordinal)
+    {
+        ["ra_bit_count"] = """
+            int ra_bit_count(uint x) {
+                x = x - ((x >> 1u) & 1431655765u);
+                x = (x & 858993459u) + ((x >> 2u) & 858993459u);
+                x = (x + (x >> 4u)) & 252645135u;
+                return int((x * 16843009u) >> 24u);
+            }
+
+            """,
+        ["ra_find_lsb"] = """
+            int ra_find_lsb(uint x) {
+                return x == 0u ? -1 : ra_bit_count((x & (~x + 1u)) - 1u);
+            }
+
+            """,
+        ["ra_find_msb"] = """
+            int ra_find_msb(uint x) {
+                if (x == 0u) {
+                    return -1;
+                }
+                int r = 0;
+                if (x >= 65536u) { x >>= 16u; r += 16; }
+                if (x >= 256u) { x >>= 8u; r += 8; }
+                if (x >= 16u) { x >>= 4u; r += 4; }
+                if (x >= 4u) { x >>= 2u; r += 2; }
+                if (x >= 2u) { r += 1; }
+                return r;
+            }
+
+            """,
+        ["ra_bitfield_reverse"] = """
+            uint ra_bitfield_reverse(uint x) {
+                x = ((x >> 1u) & 1431655765u) | ((x & 1431655765u) << 1u);
+                x = ((x >> 2u) & 858993459u) | ((x & 858993459u) << 2u);
+                x = ((x >> 4u) & 252645135u) | ((x & 252645135u) << 4u);
+                x = ((x >> 8u) & 16711935u) | ((x & 16711935u) << 8u);
+                return (x >> 16u) | (x << 16u);
+            }
+
+            """,
+        ["ra_bitfield_insert"] = """
+            uint ra_bitfield_insert(uint b, uint ins, int offset, int bits) {
+                uint mask = (bits >= 32 ? ~0u : (1u << uint(bits)) - 1u) << uint(offset);
+                return (b & ~mask) | ((ins << uint(offset)) & mask);
+            }
+
+            """,
+    };
+
     /// <summary>A fraction as Godot's shaders write it: always with a point.</summary>
     private static string FloatText(string value)
     {
@@ -1040,6 +1123,8 @@ public sealed class GodotShaderWriter
                     : $"(({arguments[0]} << {Each($"32 - ({arguments[1]}) - ({arguments[2]})")}) >> {Each($"32 - ({arguments[2]})")})";
             }
 
+            case "bitCount" or "findLSB" or "findMSB" or "bitfieldReverse" or "bitfieldInsert":
+                return $"{IntegerBits(call)}({string.Join(", ", arguments)})";
             case "outerProduct" when call.Type!.IsPaddedMatrix:
                 return $"outerProduct({Filled(arguments[0], call.Arguments[0].Type!, call.Type.Padded)}, {Filled(arguments[1], call.Arguments[1].Type!, call.Type.Padded)})";
             case "textureGather":
@@ -1047,6 +1132,9 @@ public sealed class GodotShaderWriter
                 return $"ra_gather({arguments[0]}, {arguments[1]}, {(arguments.Count > 2 ? arguments[2] : "0")})";
             case "frexp":
                 throw GlslException.At(call.At, $"{name} cannot be drawn: Godot's compatibility renderer, which the game draws with, has no such function");
+            case "texelFetch" when call.Arguments[0].Type == GlslType.USampler2D:
+                // A usampler2D is drawn as a sampler2D of the picture holding each number's four bytes (#4735).
+                return $"uvec4(packUnorm4x8(texelFetch({string.Join(", ", arguments)})), 0u, 0u, 1u)";
             case "texelFetchOffset":
                 return $"texelFetch({arguments[0]}, ({arguments[1]} + {arguments[3]}), {arguments[2]})";
             case "textureOffset":
@@ -1061,6 +1149,49 @@ public sealed class GodotShaderWriter
         if (godot is "texture" or "textureLod" or "textureGrad" or "textureGather")
             return Sample(godot, arguments[0], arguments[1], arguments.Skip(2).ToList(), look);
         return $"{godot}({string.Join(", ", arguments)})";
+    }
+
+    /// <summary>
+    /// The function of the shader's own that does an integer bit built-in (#4731) for the call's types, written once: Godot's
+    /// compatibility renderer draws GLSL ES 3.0 and GLSL 3.30, which have none of them (and Godot's own takes a uint's
+    /// count of bits as a uint, where GLSL's is an int). Each component is worked out as an unsigned 32-bit number, a
+    /// signed one by its bits, as GLSL does.
+    /// </summary>
+    private string IntegerBits(GlslCall call)
+    {
+        string name = call.Callee;
+        GlslType input = call.Arguments[0].Type!, result = call.Type!;
+        string function = $"ra_{name}_{input.Name}";
+        if (_bitFunctions.Any(each => each.Name == function))
+            return function;
+        string scalar = name switch
+        {
+            "bitCount" => "ra_bit_count",
+            "findLSB" => "ra_find_lsb",
+            "findMSB" => "ra_find_msb",
+            "bitfieldReverse" => "ra_bitfield_reverse",
+            _ => "ra_bitfield_insert",
+        };
+        foreach (string needed in scalar == "ra_find_lsb" ? new[] { "ra_bit_count", scalar } : [scalar])
+        {
+            if (!_bitFunctions.Any(each => each.Name == needed))
+                _bitFunctions.Add((needed, BitHelpers[needed]));
+        }
+
+        bool signed = input.Scalar == GlslScalar.Int;
+        string Unsigned(string component) => signed ? $"uint({component})" : component;
+        string[] components = input.Shape == GlslShape.Vector ? [.. "xyzw"[..input.Size].Select(letter => $".{letter}")] : [""];
+        IEnumerable<string> worked = components.Select(part => name switch
+        {
+            // A negative number's highest bit is its highest bit that is not set.
+            "findMSB" when signed => $"ra_find_msb(uint(v{part} < 0 ? ~v{part} : v{part}))",
+            "bitfieldInsert" => $"ra_bitfield_insert({Unsigned($"v{part}")}, {Unsigned($"w{part}")}, offset, bits)",
+            _ => $"{scalar}({Unsigned($"v{part}")})",
+        }).Select(each => name is "bitfieldReverse" or "bitfieldInsert" && signed ? $"int({each})" : each);
+        string parameters = name == "bitfieldInsert" ? $"{input.Name} v, {input.Name} w, int offset, int bits" : $"{input.Name} v";
+        string value = components.Length > 1 ? $"{result.Name}({string.Join(", ", worked)})" : worked.Single();
+        _bitFunctions.Add((function, $"{result.Name} {function}({parameters}) {{\n    return {value};\n}}\n\n"));
+        return function;
     }
 
     /// <summary>

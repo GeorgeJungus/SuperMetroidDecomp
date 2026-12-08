@@ -146,6 +146,70 @@ public sealed class FilterChecks
     }
 
     [Check]
+    public void AnArraySizedAfterItsTypeIsCountedFromWhatItStartsAs()
+    {
+        // #4733: vhs_font's way.
+        string code = WrittenFragment("int[] font = int[](1, 2, 3);\nvoid main() { int[] local = int[](4, 5); gl_FragColor = vec4(float(font[2] + local[1])); }").Code;
+        Expect.True(code.Contains("int[3](", StringComparison.Ordinal) && code.Contains("int[2](", StringComparison.Ordinal), code);
+        Expect.True(new Godot.Shader { Code = code }.GetShaderUniformList().Count > 0, code);
+    }
+
+    [Check]
+    public void APresetLineWithNoEqualsSignIsPassedOver()
+    {
+        // #4734: patchy-blastem's way, read as RetroArch's config reader reads it.
+        string path = Path.GetFullPath("unequal.slangp");
+        const string text = "shaders = 1\nshader0 = first.slang\nBRIGHT \"2.7\"\nDARK = 0.5\n";
+        RetroArchPreset preset = RetroArchPreset.Read(path, _ => text);
+        Expect.Equal(null, preset.Parameter("BRIGHT"));
+        Expect.Equal(0.5f, preset.Parameter("DARK"));
+        Expect.Equal(1, preset.Passes.Count);
+    }
+
+    [Check]
+    public void AUintColourIsDrawnAsItsFourBytesAndAUsamplerReadsThemBack()
+    {
+        // #4735: RetroArch's test/format, an R32_UINT pass and the pass that reads it.
+        string draws = ReadShader("format.slang", StockSlang.Replace("layout(location = 0) out vec4 FragColor;", "layout(location = 0) out uint FragColor;", StringComparison.Ordinal)
+            .Replace("FragColor = vec4(texture(Source, vTexCoord).rgb * params.BRIGHT, 1.0);", "FragColor = packUnorm4x8(texture(Source, vTexCoord));", StringComparison.Ordinal)).Write(_ => Plain).Code;
+        Expect.True(draws.Contains("COLOR = unpackUnorm4x8(", StringComparison.Ordinal), draws);
+        string reads = ReadShader("decode.slang", StockSlang.Replace("uniform sampler2D Source;", "uniform usampler2D Source;", StringComparison.Ordinal)
+            .Replace("FragColor = vec4(texture(Source, vTexCoord).rgb * params.BRIGHT, 1.0);", "FragColor = unpackUnorm4x8(texelFetch(Source, ivec2(vTexCoord * params.SourceSize.xy), 0).r);", StringComparison.Ordinal)).Write(_ => Plain).Code;
+        Expect.True(reads.Contains("uvec4(packUnorm4x8(texelFetch(", StringComparison.Ordinal), reads);
+        Expect.True(new Godot.Shader { Code = draws }.GetShaderUniformList().Count > 0, draws);
+        Expect.True(new Godot.Shader { Code = reads }.GetShaderUniformList().Count > 0, reads);
+    }
+
+    [Check]
+    public void AChoiceStandingAsAStatementThatAssignsInItsBranchesIsWrittenAsAnIf()
+    {
+        // #4725: crt-pocket's way.
+        string code = WrittenFragment("uniform float timer;\nvoid main() { float f = 0.0; float f2 = 1.0; sin(timer) > 0.0 ? f=f : f=f2; gl_FragColor = vec4(f); }").Code;
+        string main = code[code.IndexOf("void fs_F_main", StringComparison.Ordinal)..code.IndexOf("void vertex()", StringComparison.Ordinal)];
+        Expect.True(main.Contains("if ((sin(", StringComparison.Ordinal) && main.Contains("else {", StringComparison.Ordinal), code);
+        Expect.False(main.Contains('?', StringComparison.Ordinal), code);
+        Expect.True(new Godot.Shader { Code = code }.GetShaderUniformList().Count > 0, code);
+    }
+
+    [Check]
+    public void APresetValueThatBeginsWithNoNumberIsNought()
+    {
+        // #4730: as RetroArch's config_get_float, which is strtod.
+        Expect.Equal(0f, RetroArchPreset.Number("resources/dmg-border-square-4x.png"));
+        Expect.Equal(0f, RetroArchPreset.Number("0.0.001"));
+        Expect.Equal(2.5f, RetroArchPreset.Number(" 2.5x"));
+    }
+
+    [Check]
+    public void TheIntegerBitFunctionsAreWrittenAndGodotCompilesThem()
+    {
+        // #4731: fsr's bitfieldInsert and vectorscale's bitCount.
+        string code = WrittenFragment("uniform float probe;\nvoid main() { uint u = uint(probe); ivec2 i = ivec2(probe); "
+            + "gl_FragColor = vec4(float(bitCount(u) + findLSB(u) + findMSB(i).x + bitCount(i).y), float(bitfieldInsert(u, 3u, 2, 4) + bitfieldReverse(u)), float(bitfieldInsert(i, i, 1, 2).x), 1.0); }").Code;
+        Expect.True(new Godot.Shader { Code = code }.GetShaderUniformList().Count > 0, code);
+    }
+
+    [Check]
     public void AGlslPassesPositionAndPixelCountUpFromTheBottomWhenDrawnOntoTheWindowAndASlangPassesNever()
     {
         // #4728: RetroArch's GL driver draws a GLSL preset's last pass onto the screen from the bottom up.

@@ -174,10 +174,20 @@ public sealed class GlslChecker
         return type.ArrayOf(lengths);
     }
 
+    /// <summary>
+    /// A declaration's type, and the sizes written after it that each name is made an array by: kept back when one of
+    /// them is unwritten, to be counted for each name from what it starts as (#4733, vhs_font's
+    /// <c>int[] font = int[](...)</c>), as a size unwritten after the name is.
+    /// </summary>
+    private (GlslType Type, IReadOnlyList<GlslExpr?> Sizes) Declared(GlslTypeSpec spec) =>
+        spec.Sizes.Contains(null)
+            ? (Resolve(new GlslTypeSpec { At = spec.At, Name = spec.Name, Struct = spec.Struct }), spec.Sizes)
+            : (Resolve(spec), []);
+
     private void GlobalDeclaration(GlslDeclaration declaration)
     {
         GlslQualifiers qualifiers = declaration.Qualifiers;
-        GlslType baseType = Resolve(declaration.Type);
+        (GlslType baseType, IReadOnlyList<GlslExpr?> typeSizes) = Declared(declaration.Type);
         bool vertex = _program.Vertex;
         GlslStorage storage = qualifiers switch
         {
@@ -194,7 +204,7 @@ public sealed class GlslChecker
             : null;
         foreach (GlslDeclarator name in declaration.Names)
         {
-            GlslType type = WithSizes(baseType, name.Sizes, name.Initial, name);
+            GlslType type = WithSizes(baseType, [.. name.Sizes, .. typeSizes], name.Initial, name);
             var variable = new GlslVariable(name.Name, type, storage) { Location = location, Flat = qualifiers.Has("flat") };
             if (name.Initial is { } initial)
             {
@@ -400,10 +410,10 @@ public sealed class GlslChecker
 
     private void LocalDeclaration(GlslDeclaration declaration)
     {
-        GlslType baseType = Resolve(declaration.Type);
+        (GlslType baseType, IReadOnlyList<GlslExpr?> typeSizes) = Declared(declaration.Type);
         foreach (GlslDeclarator name in declaration.Names)
         {
-            GlslType type = WithSizes(baseType, name.Sizes, name.Initial, name);
+            GlslType type = WithSizes(baseType, [.. name.Sizes, .. typeSizes], name.Initial, name);
             var variable = new GlslVariable(name.Name, type, GlslStorage.Local);
             if (name.Initial is { } initial)
             {

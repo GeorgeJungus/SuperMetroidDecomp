@@ -86,17 +86,15 @@ public sealed partial class RetroArchPreset
     public float? Parameter(string name) => Get(name) is { } value ? Number(value) : null;
 
     /// <summary>
-    /// The number <paramref name="text"/> begins with, as RetroArch reads one (by C's strtod and scanf): whatever follows
-    /// it is passed over, so "0.0.001" is nought.
+    /// The number <paramref name="text"/> begins with, as RetroArch reads one (its <c>config_get_float</c>, which is
+    /// C's strtod): whatever follows it is passed over, so "0.0.001" is nought, and a text that begins with no number
+    /// is nought too (#4730: console-border's <c>BORDER</c>, a picture's name and a parameter's).
     /// </summary>
-    /// <exception cref="FormatException">The text begins with no number.</exception>
     public static float Number(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         Match number = LeadingNumber().Match(text.Trim());
-        return number.Success
-            ? float.Parse(number.Value, NumberStyles.Float, CultureInfo.InvariantCulture)
-            : throw new FormatException($"\"{text}\" begins with no number.");
+        return number.Success ? float.Parse(number.Value, NumberStyles.Float, CultureInfo.InvariantCulture) : 0f;
     }
 
     [GeneratedRegex(@"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")]
@@ -154,9 +152,11 @@ public sealed partial class RetroArchPreset
 
             if (line.Length == 0 || line.StartsWith('#') || line.StartsWith("//", StringComparison.Ordinal))
                 continue;
+            // A line with no = is no entry, and RetroArch's config reader passes over it (#4734, patchy-blastem's
+            // pn_modulator_luma_filter_level "2.7").
             int equals = line.IndexOf('=', StringComparison.Ordinal);
             if (equals < 0)
-                throw new FormatException($"{path}: \"{line}\" is no setting.");
+                continue;
             string key = line[..equals].Trim();
             string value = line[(equals + 1)..].Trim();
             // An unquoted value ends at the first space, as RetroArch reads it: whatever follows is a comment.
