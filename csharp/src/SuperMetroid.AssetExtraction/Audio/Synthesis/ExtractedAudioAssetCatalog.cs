@@ -1,6 +1,4 @@
 using SuperMetroid.Core.Audio;
-using System.Text.Json;
-using System.Security.Cryptography;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -37,15 +35,7 @@ public sealed partial class ExtractedAudioAssetCatalog
         SoundPrograms = parts.SoundPrograms;
         SoundLibraries = parts.SoundLibraries;
         SoundEffectImage = parts.SoundEffectImage;
-        ContentIdentity = parts.ContentIdentity;
     }
-
-    /// <summary>
-    /// Stable SHA-256 identity of the validated selected manifest. The canonical JSON contains
-    /// every upload/WAV hash plus all editable routing, instrument, music, and SFX definitions,
-    /// so formatting-only changes do not alter this value while any audible edit does.
-    /// </summary>
-    public string ContentIdentity { get; }
 
     /// <summary>The catalog of import data decoded in memory (<see cref="SpcAudioAssetExtractor.Decode(CartridgeImportAddressSpace)"/>), validated as a loaded one is.</summary>
     /// <exception cref="InvalidDataException">The required bank identities, sample aliases, or authored definitions are invalid.</exception>
@@ -161,43 +151,7 @@ public sealed partial class ExtractedAudioAssetCatalog
             IReadOnlyList<AudioSoundLibraryMetadata> soundLibraries) =
             ValidateSoundDefinitions(manifest);
         var soundEffectImage = new SpcSoundEffectImage(soundPrograms, soundLibraries);
-        return new ExtractedAudioAssetCatalog(new ExtractedAudioAssetParts { Streams = loaded, SampleBanks = banks, InstrumentBanks = instruments, MusicBanks = musicBanks, CompiledMusicBanks = compiledMusicBanks, SoundPrograms = soundPrograms, SoundLibraries = soundLibraries, SoundEffectImage = soundEffectImage, ContentIdentity = ComputeContentIdentity(manifest) });
-    }
-
-    /// <summary>SHA-256 of the canonical serialized manifest, hashed as it streams out.</summary>
-    private static string ComputeContentIdentity(AudioAssetManifest manifest)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using (var hashing = new HashingWriteStream(hash))
-            JsonSerializer.Serialize(hashing, manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Audio.Synthesis.AudioAssetManifest>(AudioAssetJson.Options));
-        return Convert.ToHexString(hash.GetHashAndReset());
-    }
-
-    /// <summary>A write-only stream that appends every byte to an incremental hash.</summary>
-    private sealed partial class HashingWriteStream(IncrementalHash hash) : Stream
-    {
-        /// <summary>Canonical manifest hashing never reads the bytes it receives.</summary>
-        public override bool CanRead => false;
-        /// <summary>The digest consumes JSON in write order without a seekable buffer.</summary>
-        public override bool CanSeek => false;
-        /// <summary>Accepts serialized manifest bytes for the incremental digest.</summary>
-        public override bool CanWrite => true;
-        /// <summary>Length is unavailable because no manifest byte buffer is retained.</summary>
-        public override long Length => throw new NotSupportedException();
-        /// <summary>Seeking is unavailable on the incremental hash sink.</summary>
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        /// <summary>Feeds an array segment directly into the canonical manifest hash.</summary>
-        public override void Write(byte[] buffer, int offset, int count) => hash.AppendData(buffer, offset, count);
-        /// <summary>Feeds a byte span directly into the canonical manifest hash.</summary>
-        public override void Write(ReadOnlySpan<byte> buffer) => hash.AppendData(buffer);
-        /// <summary>Completes a stream flush without changing the incremental hash state.</summary>
-        public override void Flush() { }
-        /// <summary>Rejects attempts to read from the write-only hash sink.</summary>
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        /// <summary>Rejects seeking because the hash reflects serialized write order.</summary>
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        /// <summary>Rejects resizing because serialized bytes are consumed immediately.</summary>
-        public override void SetLength(long value) => throw new NotSupportedException();
+        return new ExtractedAudioAssetCatalog(new ExtractedAudioAssetParts { Streams = loaded, SampleBanks = banks, InstrumentBanks = instruments, MusicBanks = musicBanks, CompiledMusicBanks = compiledMusicBanks, SoundPrograms = soundPrograms, SoundLibraries = soundLibraries, SoundEffectImage = soundEffectImage });
     }
 
     /// <summary>Returns the exact terminated upload stream of one bank.</summary>

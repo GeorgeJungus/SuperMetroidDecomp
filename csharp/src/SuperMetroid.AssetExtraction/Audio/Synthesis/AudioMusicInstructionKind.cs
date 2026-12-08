@@ -3,7 +3,7 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// <summary>
 /// What one music channel command is (#2548), decoded once from its opcode: the end of the program, a pitched note, a tie,
 /// a rest, a percussion note, or an effect, which its opcode names (<see cref="SpcMusicEffect"/>). The installed manifest
-/// spells a command by its kind's key in <see cref="AudioMusicInstructionKindKeys"/>, an effect by the effect's own key.
+/// spells a command by its kind's key in <c>AudioMusicInstructionKindKeys</c>, an effect by the effect's own key.
 /// </summary>
 public enum AudioMusicInstructionKind
 {

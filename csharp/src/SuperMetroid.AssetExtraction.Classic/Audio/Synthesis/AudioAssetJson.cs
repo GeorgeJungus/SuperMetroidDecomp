@@ -12,7 +12,7 @@ internal static partial class AudioAssetJson
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
-        Converters = { new ExactByteListConverter(), new MusicInstructionConverter(), new MusicTrackJsonConverter() },
+        Converters = { new ExactByteListConverter(), new MusicInstructionConverter(), new MusicTrackJsonConverter(), new AudioSoundOperationJsonConverter() },
     };
 
     /// <summary>
@@ -127,9 +127,9 @@ internal static partial class AudioAssetJson
                 : AudioMusicInstructionKindKeys.Installed.Of(value.Kind));
             writer.WriteNumber("opcode"u8, value.Opcode);
             writer.WritePropertyName("timing"u8);
-            JsonSerializer.Serialize(writer, value.Timing, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::System.Collections.Generic.IReadOnlyList<byte>>(options));
+            JsonSerializer.Serialize(writer, value.Timing, global::SuperMetroid.AssetExtraction.ClassicJson.Info<global::System.Collections.Generic.IReadOnlyList<byte>>(options));
             writer.WritePropertyName("arguments"u8);
-            JsonSerializer.Serialize(writer, value.Arguments, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::System.Collections.Generic.IReadOnlyList<byte>>(options));
+            JsonSerializer.Serialize(writer, value.Arguments, global::SuperMetroid.AssetExtraction.ClassicJson.Info<global::System.Collections.Generic.IReadOnlyList<byte>>(options));
             writer.WriteEndObject();
         }
 
