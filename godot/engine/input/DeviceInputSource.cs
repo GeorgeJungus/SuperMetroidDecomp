@@ -7,6 +7,8 @@ namespace Engine.Input;
 /// The player's devices as an input source. It reads Godot's input map, where each action's name is bound to the
 /// player's buttons, and the controllers' sticks, each as one push read as the options say (<see cref="Options.Stick"/>),
 /// for an action bound to a stick's axis; and it remembers every press between two updates so that a quick tap is not lost.
+/// It reads only the controllers that are read (<see cref="Controllers"/>), and as controllers come and go puts the
+/// bindings back into the input map for those then read.
 /// </summary>
 public partial class DeviceInputSource : Node, IInputSource
 {
@@ -21,6 +23,9 @@ public partial class DeviceInputSource : Node, IInputSource
 
     /// <summary>The options whose bindings and reading of the sticks are read; none until <see cref="Watch"/>.</summary>
     private Options? _options;
+
+    /// <summary>The controllers read, by Godot's numbers for them, as they stood when they last came or went.</summary>
+    private HashSet<int> _controllers = [];
 
     /// <summary>
     /// Sets the actions to watch, each of which must be an action in Godot's input map, and the options whose bindings
@@ -38,11 +43,31 @@ public partial class DeviceInputSource : Node, IInputSource
                 throw new InvalidOperationException($"The input map has no action named \"{action.Name}\".");
             _actions.Add(action);
         }
+
+        _controllers = [.. Controllers.Read()];
+    }
+
+    /// <inheritdoc/>
+    public override void _EnterTree() => Godot.Input.JoyConnectionChanged += ControllersChanged;
+
+    /// <inheritdoc/>
+    public override void _ExitTree() => Godot.Input.JoyConnectionChanged -= ControllersChanged;
+
+    /// <summary>A controller came or went: the controllers read are worked out again, and the bindings put back for them.</summary>
+    private void ControllersChanged(long controller, bool connected)
+    {
+        if (_options is not { } options)
+            return;
+        IReadOnlyList<int> read = Controllers.Read();
+        _controllers = [.. read];
+        options.ApplyBindings(_actions, read);
     }
 
     /// <inheritdoc/>
     public override void _Input(InputEvent @event)
     {
+        if (@event is InputEventJoypadButton or InputEventJoypadMotion && !_controllers.Contains(@event.Device))
+            return;
         if (Core.Options.ButtonOf(@event) is { } button)
             _buttonsSinceTaken.Add(button);
         foreach (GameAction action in _actions)
@@ -65,7 +90,7 @@ public partial class DeviceInputSource : Node, IInputSource
                 down.Add(action);
         }
 
-        down.UnionWith(OnSticks(Godot.Input.GetConnectedJoypads()));
+        down.UnionWith(OnSticks(_controllers));
         _pressedSinceTaken.Clear();
         return down;
     }

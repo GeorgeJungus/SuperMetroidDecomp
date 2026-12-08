@@ -96,7 +96,7 @@ public sealed class ButtonMapping
     public void BeginTaking()
     {
         _restingAxes.Clear();
-        foreach (int controller in Godot.Input.GetConnectedJoypads())
+        foreach (int controller in Controllers.Read())
         {
             for (int axis = 0; axis < (int)JoyAxis.Max; axis++)
             {

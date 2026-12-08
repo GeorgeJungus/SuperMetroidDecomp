@@ -166,13 +166,19 @@ public sealed class Options
     /// <summary>
     /// Puts into Godot's input map, for each action in <paramref name="actions"/>, the buttons bound to the control
     /// it is on, in place of what the map held for it, but for a stick's axes, which are read by the stick
-    /// (<see cref="Stick"/>, <see cref="DeviceInputSource"/>). An action whose control has no button is in the map with
-    /// nothing bound.
+    /// (<see cref="Stick"/>, <see cref="DeviceInputSource"/>). A controller's button is put in for each of the
+    /// controllers read (<see cref="Controllers.Read()"/>), the one in use being whichever the player picks up. An
+    /// action whose control has no button is in the map with nothing bound.
     /// </summary>
     /// <exception cref="InvalidDataException">A binding is not written in a way that can be read.</exception>
-    public void ApplyBindings(IEnumerable<GameAction> actions)
+    public void ApplyBindings(IEnumerable<GameAction> actions) => ApplyBindings(actions, Controllers.Read());
+
+    /// <summary>Puts the bindings of <paramref name="actions"/> into Godot's input map as <see cref="ApplyBindings(IEnumerable{GameAction})"/>, for <paramref name="controllers"/>.</summary>
+    /// <exception cref="InvalidDataException">A binding is not written in a way that can be read.</exception>
+    public void ApplyBindings(IEnumerable<GameAction> actions, IReadOnlyList<int> controllers)
     {
         ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(controllers);
         foreach (GameAction action in actions)
         {
             if (!InputMap.HasAction(action.Name))
@@ -181,8 +187,20 @@ public sealed class Options
             foreach (string button in ButtonsOf(action.Name))
             {
                 InputEvent read = ReadButton(action.Name, button);
-                if (read is not InputEventJoypadMotion motion || !StickReading.IsStickAxis((int)motion.Axis))
+                if (read is InputEventKey)
+                {
                     InputMap.ActionAddEvent(action.Name, read);
+                    continue;
+                }
+
+                if (read is InputEventJoypadMotion motion && StickReading.IsStickAxis((int)motion.Axis))
+                    continue;
+                foreach (int controller in controllers)
+                {
+                    var on = (InputEvent)read.Duplicate();
+                    on.Device = controller;
+                    InputMap.ActionAddEvent(action.Name, on);
+                }
             }
         }
     }
@@ -277,14 +295,12 @@ public sealed class Options
             return new InputEventKey { Keycode = key };
         }
 
-        // A controller's binding is for any controller: the one in use is whichever the player picks up.
-        const int anyController = -1;
         if (parts.Length == 2 && parts[0] == "pad" && int.TryParse(parts[1], out int number) && number >= 0)
-            return new InputEventJoypadButton { ButtonIndex = (JoyButton)number, Device = anyController };
+            return new InputEventJoypadButton { ButtonIndex = (JoyButton)number };
         if (parts.Length == 2 && parts[0] == "axis" && parts[1].Length >= 2 && parts[1][^1] is '+' or '-'
             && int.TryParse(parts[1][..^1], out int axis) && axis >= 0)
         {
-            return new InputEventJoypadMotion { Axis = (JoyAxis)axis, AxisValue = parts[1][^1] == '+' ? 1 : -1, Device = anyController };
+            return new InputEventJoypadMotion { Axis = (JoyAxis)axis, AxisValue = parts[1][^1] == '+' ? 1 : -1 };
         }
 
         throw new InvalidDataException(

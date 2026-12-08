@@ -170,16 +170,19 @@ public sealed class SavingChecks
     public void BindingsArePutIntoTheInputMap()
     {
         var options = new Options { Bindings = { ["check jump"] = ["key:Space", "pad:3"] } };
-        options.ApplyBindings([new GameAction("check jump"), new GameAction("check unbound")]);
+        options.ApplyBindings([new GameAction("check jump"), new GameAction("check unbound")], [0, 2]);
 
+        // A controller's button is put in for each controller read (#4750).
         Expect.True(InputMap.HasAction("check unbound"));
         Godot.Collections.Array<InputEvent> events = InputMap.ActionGetEvents("check jump");
-        Expect.Equal(2, events.Count);
+        Expect.Equal(3, events.Count);
         Expect.Equal(Key.Space, ((InputEventKey)events[0]).Keycode);
         Expect.Equal(JoyButton.Y, ((InputEventJoypadButton)events[1]).ButtonIndex);
+        Expect.Equal(0, events[1].Device);
+        Expect.Equal(2, events[2].Device);
 
         options.Bindings["check jump"] = ["key:A"];
-        options.ApplyBindings([new GameAction("check jump")]);
+        options.ApplyBindings([new GameAction("check jump")], [0]);
         Expect.Equal(1, InputMap.ActionGetEvents("check jump").Count);
         InputMap.EraseAction("check jump");
         InputMap.EraseAction("check unbound");

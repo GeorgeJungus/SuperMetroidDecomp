@@ -1390,7 +1390,11 @@ the player's direction of the same way is bound to (`Options.ButtonsOf`), so not
 without a way to move about them. A binding of a stick's axis is not put in Godot's input map: the devices read each
 stick as one push (`StickReading`, as `Options.Stick` says), counted past a deadzone measured round the middle and a
 diagonal only within so many degrees of the middle way between two directions, and give the actions bound to the
-ways it reads as (`DeviceInputSource`). The game adds its own to the `GameDefinition` (here: run,
+ways it reads as (`DeviceInputSource`). A controller's binding is put in the input map for each controller read
+(`Controllers`, #4750): every one connected, but one Godot has no layout for while one of the same maker and model has
+one, since Windows can offer one pad several times (an XInput controller and plain copies) and the plain copies' raw
+button numbers would land on other buttons' bindings; the devices take no press of a controller not read, and put the
+bindings back as controllers come and go. The game adds its own to the `GameDefinition` (here: run,
 item select, item cancel, angle up, angle down). States read actions, never buttons; `InputSampler` turns buttons
 into actions by the player's bindings: an action is given by the buttons bound to the control it is on (`Options.ButtonsOf`).
 The page that gives actions their buttons reads the buttons pressed from the update's input as well
