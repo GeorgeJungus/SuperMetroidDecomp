@@ -33,18 +33,8 @@ internal static class RoomAssetJsonContractsVerification
         int rejected = 0;
         try
         {
-            // The background tilemaps, sky pages and block compositions are import data no installation holds (#1638): their
-            // contracts copy the cartridge-derived extraction's.
-            string backgrounds = CartridgeImportContent.ImportData(GameInstallationLayout.RoomBackgroundTilemapDirectoryName);
             RoomJsonFileContract[] contracts =
             [
-                new("backgrounds", backgrounds, RoomBackgroundTilemapArtworkFiles.ManifestFileName,
-                    stock => BackgroundTilemapIdentity(RoomBackgroundTilemapArtworkFiles.LoadForImport(stock))),
-                new("skies", backgrounds, RoomSkyTilemapFormat.ManifestFileName,
-                    stock => SkyIdentity(RoomSkyTilemapArtworkFiles.LoadForImport(stock))),
-                // Block compositions are stock extraction input (#1431): their identity is their tiles.
-                new("metatiles", CartridgeImportContent.ImportData(GameInstallationLayout.RoomMetatileDirectoryName), RoomMetatileArtworkFiles.ManifestFileName,
-                    stock => BlockCompositionIdentity(RoomMetatileArtworkFiles.LoadForImport(stock))),
                 // The layouts install no manifest (#1693): the first level's document is the file corrupted.
                 new("layouts", installed.RoomVisualLayoutDirectory, RoomVisualLayoutFiles.LevelFileName(
                         RoomVisualLayoutFiles.RetailLevels.Keys.OrderBy(level => level.Name, StringComparer.Ordinal).First()),

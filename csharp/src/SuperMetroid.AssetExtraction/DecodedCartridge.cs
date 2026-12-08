@@ -20,6 +20,21 @@ internal sealed partial class DecodedCartridge
     /// <summary>The standard OBJ page.</summary>
     private readonly Lazy<Rooms.Artwork.RoomCharacterAtlas> _standardObjects;
 
+    /// <summary>The rooms' characters.</summary>
+    private readonly Lazy<Rooms.RoomCharacterAtlases> _roomCharacters;
+
+    /// <summary>The rooms' block compositions.</summary>
+    private readonly Lazy<Rooms.RoomMetatileCatalog> _roomBlocks;
+
+    /// <summary>The rooms' base palettes.</summary>
+    private readonly Lazy<Rooms.RoomStaticPalettes> _roomPalettes;
+
+    /// <summary>The rooms' background tilemaps.</summary>
+    private readonly Lazy<Rooms.RoomBackgroundTilemaps> _roomBackgrounds;
+
+    /// <summary>The scrolling-sky pages.</summary>
+    private readonly Lazy<Rooms.RoomSkyTilemaps> _roomSkies;
+
     /// <summary>Decodes the parts of <paramref name="cartridge"/>, each as it is first asked for.</summary>
     internal DecodedCartridge(CartridgeImportAddressSpace cartridge)
     {
@@ -27,6 +42,11 @@ internal sealed partial class DecodedCartridge
         _gameplayBasePalettes = new(() => GameplayBasePaletteDecoder.Decode(Cartridge));
         _enemyArtwork = new(() => Enemies.EnemyTileArtworkDecoder.Decode(Cartridge));
         _standardObjects = new(() => StandardObjectArtworkDecoder.Decode(Cartridge));
+        _roomCharacters = new(() => Rooms.RoomArtworkDecoder.Characters(Cartridge));
+        _roomBlocks = new(() => Rooms.RoomArtworkDecoder.Blocks(Cartridge));
+        _roomPalettes = new(() => Rooms.RoomArtworkDecoder.Palettes(Cartridge));
+        _roomBackgrounds = new(() => Rooms.RoomArtworkDecoder.Backgrounds(Cartridge));
+        _roomSkies = new(() => Rooms.RoomArtworkDecoder.Skies(Cartridge));
     }
 
     /// <summary>The cartridge the parts are decoded from; it is read, never written.</summary>
@@ -40,4 +60,19 @@ internal sealed partial class DecodedCartridge
 
     /// <summary>The standard OBJ page, which the enemies' and Samus's sheets draw shared objects from.</summary>
     internal Rooms.Artwork.RoomCharacterAtlas StandardObjects => _standardObjects.Value;
+
+    /// <summary>The rooms' characters, which the block sheets and backgrounds are composed from.</summary>
+    internal Rooms.RoomCharacterAtlases RoomCharacters => _roomCharacters.Value;
+
+    /// <summary>The rooms' block compositions, which the block sheets are composed from.</summary>
+    internal Rooms.RoomMetatileCatalog RoomBlocks => _roomBlocks.Value;
+
+    /// <summary>The rooms' base palettes, which colour the block sheets.</summary>
+    internal Rooms.RoomStaticPalettes RoomPalettes => _roomPalettes.Value;
+
+    /// <summary>The rooms' background tilemaps, which the backgrounds' pictures are composed from.</summary>
+    internal Rooms.RoomBackgroundTilemaps RoomBackgrounds => _roomBackgrounds.Value;
+
+    /// <summary>The scrolling-sky pages, which the sky's pictures are composed from.</summary>
+    internal Rooms.RoomSkyTilemaps RoomSkies => _roomSkies.Value;
 }

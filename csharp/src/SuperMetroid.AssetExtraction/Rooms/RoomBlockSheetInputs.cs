@@ -37,19 +37,17 @@ internal sealed partial record RoomBlockSheetInputs(RoomCharacterAtlases Charact
         Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        // The block compositions, background tilemaps and sky pages are import data (#1638), as the characters are (#1636).
-        string backgrounds = ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomBackgroundTilemapDirectoryName));
         ImportAreaMapPresentation maps = MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map));
         EnemySheetInputs objects = EnemySheetInputs.Load(cartridge, content);
         return new(
-            RoomCharacterArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomCharacterDirectoryName))),
-            RoomMetatileArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomMetatileDirectoryName))),
-            RoomStaticPaletteArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomPaletteDirectoryName))),
+            cartridge.RoomCharacters,
+            cartridge.RoomBlocks,
+            cartridge.RoomPalettes,
             maps.BlockAnimationAtlas,
             objects.Bosses,
             maps.Characters.Hud,
-            RoomBackgroundTilemapArtworkFiles.LoadForImport(backgrounds),
-            RoomSkyTilemapArtworkFiles.LoadForImport(backgrounds),
+            cartridge.RoomBackgrounds,
+            cartridge.RoomSkies,
             maps.Game.EscapeTypewriter,
             maps,
             objects);

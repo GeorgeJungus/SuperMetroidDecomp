@@ -38,9 +38,6 @@ internal static class PaletteJsonContractsFixturesVerification
     /// <summary>Supplies one valid document per supported palette family, including native frame and CGRAM dimensions.</summary>
     internal static IEnumerable<PaletteJsonContract> PaletteJsonContracts()
     {
-        yield return new("room static", PaletteContractDocument(new RoomStaticPaletteDocument
-        { Version = RoomStaticPaletteFormat.Version, Colors = PaletteContractColors(RoomStaticPaletteFormat.ColorCount) }),
-            json => _ = RoomStaticPaletteFile.Read(json), CaseInsensitive: true);
         yield return new("map static", PaletteContractDocument(new MapStaticPalettesDocument
         {
             Version = MapStaticPalettesFormat.Version, Pause = PaletteContractColors(SnesCgram.ColorCount),

@@ -8,24 +8,6 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// <summary>Exports compressed library-background tilemaps as editable ordered tile references.</summary>
 public static partial class RoomBackgroundTilemapExtractor
 {
-    /// <summary>Decompresses every background tilemap and exports its ordered BG tilemap pages.</summary>
-    /// <param name="bus">Non-null cartridge import address space supplying the compressed background tilemaps.</param>
-    /// <returns>A new filename-keyed collection of UTF-8 JSON byte arrays, each preserving one or two 32x32 pages of tile references and BG attributes.</returns>
-    /// <remarks>Page order is retained without inferring room geometry, and files are not written.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">Decompression or page size validation fails.</exception>
-    public static IReadOnlyDictionary<string, byte[]> Extract(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        var files = new Dictionary<string, byte[]>();
-        foreach ((RoomBackgroundTilemap tilemap, int source) in RoomBackgroundSourceDefinitions.Tilemaps.OrderBy(pair => pair.Key))
-        {
-            byte[] native = RomDataReader.Decompress(bus, source);
-            files.Add(RoomBackgroundTilemapArtworkFiles.FileName(tilemap), Encode(native));
-        }
-        return files;
-    }
-
     /// <summary>Converts one or two native 32x32 tilemap pages without interpreting their room geometry.</summary>
     internal static RoomBackgroundTilemapDocument Document(ReadOnlySpan<byte> native)
     {

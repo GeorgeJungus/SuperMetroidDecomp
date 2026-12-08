@@ -83,28 +83,28 @@ internal static class InstalledFixtures
     /// are read from the cartridge-derived extraction (#1636).
     /// </summary>
     private static readonly Lazy<RoomCharacterAtlases> roomCharacters = Shared<RoomCharacterAtlases>("room characters", () =>
-        RoomCharacterArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomCharacterDirectoryName)));
+        CartridgeImportContent.Decoded.RoomCharacters);
 
     /// <summary>
     /// Lazy stock block compositions, which extraction composes the block sheets from (#1431). They are import data no
     /// installation holds (#1638), so they are read from the cartridge-derived extraction.
     /// </summary>
     private static readonly Lazy<RoomMetatileCatalog> blockCompositions = Shared<RoomMetatileCatalog>("block compositions", () =>
-        RoomMetatileArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomMetatileDirectoryName)));
+        CartridgeImportContent.Decoded.RoomBlocks);
 
     /// <summary>
     /// Lazy stock library background tilemaps, which extraction composes the room backgrounds' pictures from (#1466). They
     /// are import data no installation holds (#1638), so they are read from the cartridge-derived extraction.
     /// </summary>
     private static readonly Lazy<RoomBackgroundTilemaps> backgroundTilemaps = Shared<RoomBackgroundTilemaps>("background tilemaps", () =>
-        RoomBackgroundTilemapArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomBackgroundTilemapDirectoryName)));
+        CartridgeImportContent.Decoded.RoomBackgrounds);
 
     /// <summary>
     /// Lazy stock scrolling-sky pages, which extraction composes the sky's pictures from (#1466). They are import data no
     /// installation holds (#1638), so they are read from the cartridge-derived extraction.
     /// </summary>
     private static readonly Lazy<RoomSkyTilemaps> skyTilemaps = Shared<RoomSkyTilemaps>("sky tilemaps", () =>
-        RoomSkyTilemapArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.RoomBackgroundTilemapDirectoryName)));
+        CartridgeImportContent.Decoded.RoomSkies);
 
     /// <summary>
     /// Lazy map and shared presentation resources, as the import reads them (#1544, #1636): the game's presentation with the

@@ -26,31 +26,6 @@ internal static class TilemapJsonContractsEnvironmentVerification
     {
         var accepted = new List<string>();
         int rejected = 0;
-        foreach (int blockCount in new[] { 1, RoomMetatileFormat.MaximumBlockCount })
-        {
-            byte[] native = TilemapContractWords(blockCount * 4);
-            RoomMetatileCell Cell(int index)
-            {
-                var cell = TilemapContractCell(BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(index * 2)));
-                return new() { TileColumn = cell.TileColumn, TileRow = cell.TileRow, Palette = cell.Palette,
-                    Priority = cell.Priority, FlipX = cell.FlipX, FlipY = cell.FlipY };
-            }
-            var document = new RoomMetatileDocument { Version = RoomMetatileFormat.Version,
-                Blocks = Enumerable.Range(0, blockCount).Select(block => new RoomMetatileDefinition
-                { TopLeft = Cell(block * 4), TopRight = Cell(block * 4 + 1),
-                    BottomLeft = Cell(block * 4 + 2), BottomRight = Cell(block * 4 + 3) }).ToArray() };
-            using var encoded = new MemoryStream();
-            RoomMetatileAtlas.Write(encoded, document);
-            string json = Encoding.UTF8.GetString(encoded.ToArray());
-            void Load(string text) => AssertTrue(BackgroundTileWordBytes.Of(RoomMetatileAtlas.Load(TilemapContractStream(text), native.Length)
-                .BlockTiles.Span).AsSpan().SequenceEqual(native), "metatile compilation retains every quadrant/tile/priority/flip bit");
-            Load(json); Load(TilemapContractHistoricalCasing(json));
-            foreach (string corrupt in TilemapContractCorruptions(json, root => (JsonObject)root.Required("blocks").Required(0).Required("topLeft"))
-                .Concat(new[] { TilemapContractMutate(json, root => root.Required("blocks").Required(0)["collision"] = 7),
-                    json.Replace("\"topLeft\":", "\"TopLeft\":null,\"topLeft\":", StringComparison.Ordinal) }))
-                Reject($"metatiles ({blockCount})", corrupt, text => RoomMetatileAtlas.Load(TilemapContractStream(text), native.Length));
-        }
-
         var fxWords = RoomFxLayer3TilemapFormat.Types.ToDictionary(type => type,
             _ => TilemapContractWords(RoomFxLayer3TilemapFormat.CellsPerPage));
         var fx = new RoomFxLayer3TilemapDocument { Version = RoomFxLayer3TilemapFormat.Version,

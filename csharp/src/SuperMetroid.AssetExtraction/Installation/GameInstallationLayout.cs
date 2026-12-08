@@ -21,8 +21,6 @@ public static partial class GameInstallationLayout
     public const string ProjectileDirectoryName = "projectiles";
     /// <summary>Content child directory for the enemy documents the game binds: every enemy frame's display and Kraid's eye colours; the characters, colours, layouts, compositions and their manifest are its import data (#1636, #1693).</summary>
     public const string EnemyTileDirectoryName = "enemy-tiles";
-    /// <summary>Component directory whose import data holds the room character pages and their manifest, which only the import reads (#1636, #1693); nothing of it is installed.</summary>
-    public const string RoomCharacterDirectoryName = "room-characters";
     /// <summary>Content child directory for the cartridge bytes Samus's glitch paths read.</summary>
     public const string SamusOverreadDirectoryName = "samus-overreads";
     /// <summary>Content child directory for what enemies read past their authored data, decoded from the cartridge (#1500).</summary>
@@ -47,10 +45,6 @@ public static partial class GameInstallationLayout
     public const string EndingObjectDirectoryName = "ending-objects";
     /// <summary>Content child directory for the ending scenes' backdrops (#1544).</summary>
     public const string EndingBackdropDirectoryName = "ending-backdrops";
-    /// <summary>Component directory whose import data holds the rooms' base colours, which only the import reads (#1637); nothing of it is installed.</summary>
-    public const string RoomPaletteDirectoryName = "room-palettes";
-    /// <summary>Component directory whose import data holds the block compositions, which only the import reads (#1638); nothing of it is installed.</summary>
-    public const string RoomMetatileDirectoryName = "room-blocks";
     /// <summary>Pre-coloured room block sheets, one per tileset (#1392).</summary>
     public const string RoomBlockSheetDirectoryName = "room-block-sheets";
     /// <summary>Pre-assembled boss body sheets, one per boss (#1466).</summary>
@@ -73,8 +67,6 @@ public static partial class GameInstallationLayout
     /// some of its pixels name.
     /// </summary>
     public const string BlendMapDirectoryName = "blend-maps";
-    /// <summary>Component directory whose import data holds the background and sky tilemaps, which only the import reads (#1638); nothing of it is installed.</summary>
-    public const string RoomBackgroundTilemapDirectoryName = "room-backgrounds";
     /// <summary>Content child directory for visual room-block references independent of native collision and BTS.</summary>
     public const string RoomVisualLayoutDirectoryName = "room-layouts";
     /// <summary>Content child directory for the stock-only typed terrain of every room level (terrain blocks, behaviours, background appearances and the terrain beyond each room).</summary>

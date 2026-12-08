@@ -88,7 +88,7 @@ internal static class RoomContentIdentityVerification
             png.Position = 0;
             return RoomCharacterAtlasPng.Read(png, RoomCharacterAtlasFormat.BytesPerTile);
         }
-        RoomCharacterAtlas character = Characters(edited == GameInstallationLayout.RoomCharacterDirectoryName);
+        RoomCharacterAtlas character = Characters(edited == "room-characters");
         var chars = new Dictionary<int, RoomCharacterAtlas>();
         IEnumerable<int> sets = Enumerable.Range(0, RoomGraphicsSetCodec.Count);
         if (reverse) sets = sets.Reverse();
