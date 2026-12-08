@@ -77,6 +77,9 @@ All optional, except the map tiles.
 - **GBA:** Classic, except the selected item is only readied while ARM is held, as in Zero Mission and Fusion.
 - **Modern:** no item select. Each item has its own button that uses it at once.
 
+A controller that reports its buttons wrongly (L read as R, A and B swapped) can be given a
+[custom controller layout](docs/custom-controller-layout.md) (Windows).
+
 ## Downloads
 
 Each [release](https://github.com/MrJackSpade/SuperMetroidDecomp/releases) carries:
