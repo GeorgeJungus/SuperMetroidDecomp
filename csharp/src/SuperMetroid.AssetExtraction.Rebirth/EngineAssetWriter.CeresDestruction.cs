@@ -15,7 +15,7 @@ public sealed partial class EngineAssetWriter
     private void WriteCeresDestruction()
     {
         const string folder = "cinematics/ceres_destruction";
-        IntroCinematicArtwork artwork = IntroCinematicArtworkFiles.Decode(_cartridge);
+        IntroCinematicArtwork artwork = IntroCinematic();
         var timelines = new JsonObject();
         var places = new JsonObject();
 

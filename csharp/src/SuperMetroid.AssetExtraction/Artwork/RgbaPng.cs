@@ -24,7 +24,7 @@ public static partial class RgbaPng
     private const byte RgbaColourType = 6;
 
     /// <summary>The colour type of greyscale, one channel.</summary>
-    private const byte GreyColourType = 0;
+    internal const byte GreyColourType = 0;
 
     /// <summary>Bytes per RGBA pixel.</summary>
     private const int PixelBytes = 4;
@@ -55,21 +55,8 @@ public static partial class RgbaPng
         return EncodeRows(size, MemoryMarshal.AsBytes(pixels), PixelBytes, RgbaColourType, buffers);
     }
 
-    /// <summary>
-    /// Encodes a greyscale map as a PNG file's bytes, one byte a pixel, as <see cref="Encode"/> encodes a picture: each
-    /// row by its best filter, compressed at the smallest size.
-    /// </summary>
-    /// <exception cref="ArgumentException">A dimension is zero or the value count does not match.</exception>
-    internal static byte[] EncodeGrey(Extent16<ImagePixels> size, ReadOnlySpan<byte> greys, RgbaPngBuffers buffers)
-    {
-        Ensure.NotNull(buffers);
-        if (size.X == 0 || size.Y == 0 || greys.Length != size.X * size.Y)
-            throw new ArgumentException($"A {size.X}x{size.Y} map needs {size.X * size.Y} values, not {greys.Length}.", nameof(greys));
-        return EncodeRows(size, greys, 1, GreyColourType, buffers);
-    }
-
     /// <summary>The PNG file of an image of <paramref name="channels"/> bytes a pixel, of the colour type given.</summary>
-    private static byte[] EncodeRows(Extent16<ImagePixels> size, ReadOnlySpan<byte> image, int channels, byte colourType, RgbaPngBuffers buffers)
+    internal static byte[] EncodeRows(Extent16<ImagePixels> size, ReadOnlySpan<byte> image, int channels, byte colourType, RgbaPngBuffers buffers)
     {
         int stride = size.X * channels;
         Span<byte> raw = buffers.Scanlines(size.Y * (stride + 1));
@@ -161,12 +148,8 @@ public static partial class RgbaPng
         return MemoryMarshal.Cast<byte, RgbaPixel>(bytes).ToArray();
     }
 
-    /// <summary>Reads an 8-bit greyscale PNG, a map, as <see cref="Read"/> reads a picture: one byte a pixel, row by row from the top.</summary>
-    /// <exception cref="InvalidDataException">The data is not a well-formed 8-bit greyscale, non-interlaced PNG.</exception>
-    public static byte[] ReadGrey(Stream input, out Extent16<ImagePixels> size) => ReadRows(input, out size, 1, GreyColourType);
-
     /// <summary>The bytes of a PNG of <paramref name="channels"/> bytes a pixel and the colour type given, row by row.</summary>
-    private static byte[] ReadRows(Stream input, out Extent16<ImagePixels> size, int channels, byte colourType)
+    internal static byte[] ReadRows(Stream input, out Extent16<ImagePixels> size, int channels, byte colourType)
     {
         Ensure.NotNull(input);
         Span<byte> signature = stackalloc byte[8];

@@ -29,14 +29,6 @@ public static partial class BossAndIntroOverreadFiles
         File.WriteAllBytes(Path.Combine(directory, BossAndIntroOverreadFormat.FileName), bytes);
     }
 
-    /// <summary>Every boss and intro over-read, decoded from the cartridge.</summary>
-    /// <param name="bus">Cartridge source for the reads.</param>
-    internal static BossAndIntroOverreadServices Decode(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        return Services(BossAndIntroOverreadDecoding.Decode(bus));
-    }
-
     /// <summary>Loads the installed file, as the player may have edited it.</summary>
     /// <param name="directory">Installed overread directory holding the file.</param>
     /// <exception cref="InvalidDataException">The file's format or shape is invalid.</exception>
@@ -53,7 +45,7 @@ public static partial class BossAndIntroOverreadFiles
 
     /// <summary>Builds every service from a validated document.</summary>
     /// <exception cref="InvalidDataException">The document has an unsupported version or a value out of its range.</exception>
-    private static BossAndIntroOverreadServices Services(BossAndIntroOverreadDocument document)
+    internal static BossAndIntroOverreadServices Services(BossAndIntroOverreadDocument document)
     {
         Ensure.NotNull(document);
         if (document.Version != BossAndIntroOverreadFormat.Version)

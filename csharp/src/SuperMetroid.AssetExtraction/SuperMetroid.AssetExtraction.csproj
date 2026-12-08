@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- The extractor's shared library: what the classic game's installation (SuperMetroid.AssetExtraction.Classic) and the
+       Godot game's assets (SuperMetroid.AssetExtraction.Rebirth) both decode from the cartridge. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <!-- The Godot game's Android build makes its assets on the device, with the extractor beside it in the app.
@@ -7,14 +9,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SuperMetroid.Core/SuperMetroid.Core.csproj" />
-    <!-- Encodes the Godot game's sounds and music as Ogg Vorbis (#4081). -->
-    <ProjectReference Include="../OggVorbisEncoder/OggVorbisEncoder.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Code the extractor runs that is compiled elsewhere, whose tokens make part of its code's identity (CodeIdentity,
-         #4566): the encoder, and the generators that write part of it and of the old game's code. -->
-    <AdditionalFiles Include="../OggVorbisEncoder/**/*.cs;../SuperMetroid.Generators/**/*.cs"
-                     Exclude="../OggVorbisEncoder/obj/**;../OggVorbisEncoder/bin/**;../SuperMetroid.Generators/obj/**;../SuperMetroid.Generators/bin/**"
+         #4566): the generators that write part of it and of the old game's code. -->
+    <AdditionalFiles Include="../SuperMetroid.Generators/**/*.cs"
+                     Exclude="../SuperMetroid.Generators/obj/**;../SuperMetroid.Generators/bin/**"
                      CodeIdentity="true" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="CodeIdentity" />
   </ItemGroup>

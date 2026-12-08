@@ -35,6 +35,9 @@ internal sealed partial class EngineAudio
     /// <summary>The data file of the tracks a set of music keeps differently: for each, the sets that have a file of it of their own.</summary>
     private const string MusicVersionsFile = "audio/music_versions.json";
 
+    /// <summary>The rate the Godot game's clips are rendered at: 800 frames an update, 48,000 a second.</summary>
+    private static ClipRate Rate { get; } = new(800);
+
     /// <summary>
     /// The data file of what each library of the old game's sound program lets be heard over what it plays: the sounds
     /// that hold their library, and for how many updates after they start, or while they sound for one that goes on
@@ -52,7 +55,7 @@ internal sealed partial class EngineAudio
 
     /// <summary>
     /// Writes every sound, every stop of sounds, and every piece of music, from clips rendered for the Godot game at its
-    /// own rate (<see cref="ClipRate.Rebirth"/>): the installed clips are at the S-DSP's rate the classic game's sound
+    /// own rate (<see cref="Rate"/>): the installed clips are at the S-DSP's rate the classic game's sound
     /// clock is built on, while the Godot game plays its files through a mixer tied to no clock. The clips are rendered
     /// from the audio data of the ROM, decoded again for them, which reads nothing else.
     /// </summary>
@@ -65,11 +68,11 @@ internal sealed partial class EngineAudio
             rom = SupportedCartridge.Read(source);
         ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Compile(SpcAudioAssetExtractor.Decode(new CartridgeImportAddressSpace(rom)));
         // Each clip's encoding is begun as soon as its render is made, on the scheduler the sounds are written on.
-        var encodings = new EngineSoundEncodings(ClipRate.Rebirth.SampleRate, TaskScheduler.Current);
+        var encodings = new EngineSoundEncodings(Rate.SampleRate, TaskScheduler.Current);
         try
         {
             AudioClipManifest manifest = AudioClipExporter.Render(
-                catalog, encodings.Keep, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), ClipRate.Rebirth,
+                catalog, encodings.Keep, AudioClipExporter.AllTracks(catalog), AudioClipExporter.AllSoundEffects(catalog), Rate,
                 LoopMusicAfterOnePass ? MusicLoopPoint.RepeatedRecord : MusicLoopPoint.RepeatedState,
                 music => encodings.Begin(music.Clip, music.LoopStart),
                 effect => BeginLayers(encodings, effect));

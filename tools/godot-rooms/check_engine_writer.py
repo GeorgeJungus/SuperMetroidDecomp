@@ -13,7 +13,7 @@ import re
 import sys
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..'))
-ENGINE = os.path.join(REPO, 'csharp', 'src', 'SuperMetroid.AssetExtraction', 'Engine')
+ENGINE = os.path.join(REPO, 'csharp', 'src', 'SuperMetroid.AssetExtraction.Rebirth')
 
 
 def main() -> None:

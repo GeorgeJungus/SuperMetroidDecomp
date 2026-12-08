@@ -30,14 +30,6 @@ public static partial class EnemyOverreadFiles
         File.WriteAllBytes(Path.Combine(directory, EnemyOverreadFormat.FileName), bytes);
     }
 
-    /// <summary>Every enemy over-read, decoded from the cartridge.</summary>
-    /// <param name="bus">Cartridge source for the reads.</param>
-    internal static EnemyOverreadServices Decode(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        return Build(EnemyOverreadDecoding.Decode(bus));
-    }
-
     /// <summary>Loads the installed file, as the player may have edited it.</summary>
     /// <param name="directory">Installed overread directory holding the file.</param>
     /// <exception cref="InvalidDataException">The file's format or shape is invalid.</exception>
@@ -54,7 +46,7 @@ public static partial class EnemyOverreadFiles
 
     /// <summary>Builds every service, requiring an answer for every situation each one covers.</summary>
     /// <exception cref="InvalidDataException">The document is incomplete or out of range.</exception>
-    private static EnemyOverreadServices Build(EnemyOverreadDocument document)
+    internal static EnemyOverreadServices Build(EnemyOverreadDocument document)
     {
         Ensure.NotNull(document);
         if (document.Version != EnemyOverreadFormat.Version)

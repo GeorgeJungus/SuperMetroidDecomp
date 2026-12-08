@@ -37,18 +37,6 @@ public static partial class IntroCinematicArtworkFiles
         FileStream Create(string name) => new(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write);
     }
 
-    /// <summary>What the game binds of the opening (#1616), decoded from the cartridge: its backdrops and the Ceres scenes' actor placements.</summary>
-    internal static IntroCinematicArtwork Decode(DecodedCartridge cartridge)
-    {
-        Ensure.NotNull(cartridge);
-        ImportIntroCinematicArtwork intro = cartridge.Intro;
-        IntroBackdrops backdrops = IntroBackdropFiles.Decode(intro.Palette, intro.FlightPalette);
-        return new IntroCinematicArtwork(backdrops.Opening,
-            new CeresFlightArtwork(backdrops.CeresFlight, CeresFlightActorLayoutFile.Compile(IntroArtworkDecoder.FlightActorsDocument(cartridge.Cartridge))),
-            new CeresDestructionArtwork(CeresRevealActorLayoutFile.Compile(IntroArtworkDecoder.RevealActorsDocument(cartridge.Cartridge)),
-                CeresDestructionActorLayoutFile.Compile(IntroArtworkDecoder.DestructionActorsDocument(cartridge.Cartridge))));
-    }
-
     /// <summary>
     /// Loads what the game binds of the opening (#1616): its backdrops and the Ceres scenes' actor placements, each read as
     /// installed. The game draws every picture from the installed sheets, so it reads none of the artwork they are composed

@@ -18,7 +18,7 @@ import sys
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..'))
 GODOT = os.path.join(REPO, 'godot')
-ENGINE = os.path.join(REPO, 'csharp', 'src', 'SuperMetroid.AssetExtraction', 'Engine')
+ENGINE = os.path.join(REPO, 'csharp', 'src', 'SuperMetroid.AssetExtraction.Rebirth')
 
 VALUE = re.compile(r'\[[^\]\n]*DataValue\("(\w+)"([^\]\n]*)\)[^\]\n]*\]\s*(?:///[^\n]*\n\s*)*public\s+([\w.<>\[\]?]+)\s+(\w+)\s*\{')
 
@@ -44,7 +44,8 @@ CONSTANTS: dict[str, set[str]] = {}
 def read_constants() -> None:
     declared = re.compile(r'\b(?:const|static readonly)\s+(int|bool|string|double|decimal)\s+(\w+)\s*=')
     kinds = {'int': 'whole', 'bool': 'flag', 'string': 'text', 'double': 'fraction', 'decimal': 'fraction'}
-    for root in (os.path.join(REPO, 'csharp', 'src', 'SuperMetroid.Core'), os.path.join(REPO, 'csharp', 'src', 'SuperMetroid.AssetExtraction')):
+    for project in ('SuperMetroid.Core', 'SuperMetroid.AssetExtraction', 'SuperMetroid.AssetExtraction.Classic', 'SuperMetroid.AssetExtraction.Rebirth'):
+        root = os.path.join(REPO, 'csharp', 'src', project)
         for folder, _, names in os.walk(root):
             if os.sep + 'bin' in folder or os.sep + 'obj' in folder:
                 continue

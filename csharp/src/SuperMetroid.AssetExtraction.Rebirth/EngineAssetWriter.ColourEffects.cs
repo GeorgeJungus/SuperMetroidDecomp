@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
@@ -54,7 +55,7 @@ public sealed partial class EngineAssetWriter
     /// code spawns in it (Mother Brain's escape red flashes, #4341).
     /// </summary>
     private static IEnumerable<ColourEffectId> RoomColourEffectsOf(RoomStateSettings state) =>
-        (state.Fx?.Effects ?? []).SelectMany(record => record.ColourEffects).Concat(SuperMetroid.AssetExtraction.Fx.PaletteFxRoomShades.SpawnedByEnemiesIn(state));
+        (state.Fx?.Effects ?? []).SelectMany(record => record.ColourEffects).Concat(PaletteFxRoomShades.SpawnedByEnemiesIn(state));
 
     /// <summary>
     /// Adds the places one state of a room shows pictures of its own from, each with the sheet its pictures were cut

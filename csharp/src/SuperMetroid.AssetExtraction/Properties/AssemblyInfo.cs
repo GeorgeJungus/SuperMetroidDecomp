@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 
+[assembly: InternalsVisibleTo("SuperMetroid.AssetExtraction.Classic")]
+[assembly: InternalsVisibleTo("SuperMetroid.AssetExtraction.Rebirth")]
 [assembly: InternalsVisibleTo("SuperMetroid.Verification")]
 [assembly: InternalsVisibleTo("SuperMetroid.IntegrationVerification")]
 [assembly: InternalsVisibleTo("SuperMetroid.DesktopVerification")]

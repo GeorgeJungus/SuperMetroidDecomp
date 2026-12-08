@@ -47,7 +47,7 @@ internal sealed partial class RoomObjectFrameDocuments
     private readonly IReadOnlyDictionary<string, RoomObjectFrameImageFiles.FrameDocument> _documents;
 
     /// <summary>The cells of each frame, by directory and then by the frame's name, read once from the documents.</summary>
-    private readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, RoomObjectFrameImageFiles.FrameCell[]>> _cells;
+    internal readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, RoomObjectFrameImageFiles.FrameCell[]>> _cells;
 
     private RoomObjectFrameDocuments(IReadOnlyDictionary<string, RoomObjectFrameImageFiles.FrameDocument> documents)
     {
@@ -70,13 +70,6 @@ internal sealed partial class RoomObjectFrameDocuments
     internal RoomObjectFrameImageFiles.FrameDocument Of(string directory) => _documents.TryGetValue(directory, out RoomObjectFrameImageFiles.FrameDocument? document)
         ? document
         : throw new ArgumentException($"No room object's frames are kept under {directory}.", nameof(directory));
-
-    /// <summary>The cells of the frame named <paramref name="frame"/> of the family kept under <paramref name="directory"/>.</summary>
-    /// <exception cref="InvalidDataException">The family has no such frame.</exception>
-    internal IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> Cells(string directory, string frame) =>
-        _cells.TryGetValue(directory, out IReadOnlyDictionary<string, RoomObjectFrameImageFiles.FrameCell[]>? frames) && frames.TryGetValue(frame, out RoomObjectFrameImageFiles.FrameCell[]? cells)
-            ? cells
-            : throw new InvalidDataException($"The installation keeps no room object frame {frame} under {directory}.");
 
     /// <summary>A family whose document is its frames pictured from the cartridge.</summary>
     private static RoomObjectFrameDocumentFamily Of<TFrame>(string directory, string progress, RoomObjectFrameFamily<TFrame> family)

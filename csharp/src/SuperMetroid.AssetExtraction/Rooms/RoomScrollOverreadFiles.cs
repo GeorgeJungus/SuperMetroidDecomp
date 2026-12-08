@@ -32,13 +32,8 @@ public static partial class RoomScrollOverreadFiles
         File.WriteAllBytes(Path.Combine(directory, RoomScrollOverreadFormat.FileName), bytes);
     }
 
-    /// <summary>Every explicit layout's cells past its screens, decoded from the cartridge.</summary>
-    /// <param name="bus">Cartridge source for the reads.</param>
-    internal static ScrollCellsPastRoomScreens<RoomScrollState> Decode(ISnesAddressSpace bus) =>
-        new(Cells(Ensure.NotNull(bus)).ToDictionary(layout => layout.Key, layout => (IReadOnlyList<RoomScrollState>)[.. layout.Value]));
-
     /// <summary>Each explicit layout's cells past its screens, read from the cartridge's scroll tables.</summary>
-    private static Dictionary<string, IReadOnlyList<RoomScrollState>> Cells(ISnesAddressSpace bus)
+    internal static Dictionary<string, IReadOnlyList<RoomScrollState>> Cells(ISnesAddressSpace bus)
     {
         IImportCartridgeSource cartridge = bus;
         var cells = new Dictionary<string, IReadOnlyList<RoomScrollState>>();
