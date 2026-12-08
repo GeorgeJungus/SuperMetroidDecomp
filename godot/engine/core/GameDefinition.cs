@@ -168,7 +168,7 @@ public abstract partial class GameDefinition : Resource
 
     /// <summary>
     /// The window the game is shown in on a computer: its size, and whether it fills the screen in place of it, the
-    /// picture then in the size's shape at the screen's own resolution. Asked
+    /// picture then the one a window of that size shows, at the largest whole scale the screen holds it. Asked
     /// each update by the game's own start alone (<see cref="GameLoop"/>), which sets the window as it changes; a
     /// handheld's screen is the device's own, and a renderer or a check sizes its window itself.
     /// </summary>

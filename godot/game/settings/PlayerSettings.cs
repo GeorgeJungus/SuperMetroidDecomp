@@ -68,7 +68,8 @@ public static class PlayerSettings
 
     /// <summary>
     /// FULL SCREEN (#4446): the game fills the screen on a computer, in place of a window, at the screen's own resolution
-    /// and in the shape <see cref="AspectRatio"/> names (#4645). Off by default; the machine's, as <see cref="Resolution"/>.
+    /// and as <see cref="AspectRatio"/> has it (#4645, <see cref="FullScreenSize"/>). Off by default; the machine's, as
+    /// <see cref="Resolution"/>.
     /// </summary>
     public static readonly FlagSetting FullScreen = new("full_screen", fallback: false);
 
@@ -78,6 +79,21 @@ public static class PlayerSettings
         int height = Whole(ResolutionOf(settings).In(settings));
         string[] ratio = AspectRatio.In(settings).Split('X');
         return new Godot.Vector2I(height * Whole(ratio[0]) / Whole(ratio[1]), height);
+    }
+
+    /// <summary>
+    /// The window the aspect ratio set asks for filling <paramref name="screen"/> (#4717, #4718): at 16X9 the whole
+    /// screen, whatever its shape, the picture showing more either way as a window does; at 8X7 the standard screen at
+    /// the largest whole scale the screen holds, so it shows the standard screen whole and nothing past it, as its
+    /// windows do, the rest of the screen padded.
+    /// </summary>
+    public static Godot.Vector2I FullScreenSize(LayeredSettings settings, Godot.Vector2I screen)
+    {
+        if (AspectRatio.In(settings) != CartridgeShape)
+            return screen;
+        Godot.Vector2I standard = GameSession.StandardScreen;
+        int scale = Math.Max(1, Math.Min(screen.X / standard.X, screen.Y / standard.Y));
+        return standard * scale;
     }
 
     private static int Whole(string number) => int.Parse(number, System.Globalization.CultureInfo.InvariantCulture);

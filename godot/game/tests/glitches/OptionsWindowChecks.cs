@@ -58,7 +58,26 @@ public sealed class OptionsWindowChecks
         Expect.Equal("true", play.Session.Options.Settings[PlayerSettings.FullScreen.Name]);
         Expect.False(play.Session.GameLayer.ContainsKey(PlayerSettings.Resolution.Name), "the resolution was set in the game's layer");
         Expect.False(play.Session.GameLayer.ContainsKey(PlayerSettings.FullScreen.Name), "full screen was set in the game's layer");
-        Expect.Equal((new Vector2I(1600, 900), true), play.Session.Definition.DisplayWindow(play.Session));
+        Expect.True(play.Session.Definition.DisplayWindow(play.Session).FullScreen, "the game does not ask to fill the screen");
+    }
+
+    /// <summary>
+    /// Filling the screen, the game asks at 16X9 for the whole screen, whatever its shape (a 16:10 screen was left with
+    /// the 16:9 window's black bars, #4717), and at 8X7 for the standard screen at the largest whole scale the screen
+    /// holds, so it shows the standard screen alone, as its windows do (#4718).
+    /// </summary>
+    [Check]
+    public void FullScreenIsTheWholeScreenAt16X9AndTheStandardScreenAt8X7()
+    {
+        var layer = new System.Collections.Generic.Dictionary<string, string>();
+        var settings = new LayeredSettings(layer);
+        Expect.Equal(new Vector2I(1280, 800), PlayerSettings.FullScreenSize(settings, new Vector2I(1280, 800)));
+        Expect.Equal(new Vector2I(2560, 1440), PlayerSettings.FullScreenSize(settings, new Vector2I(2560, 1440)));
+        PlayerSettings.AspectRatio.Set(layer, "8X7");
+        Expect.Equal(new Vector2I(1024, 896), PlayerSettings.FullScreenSize(settings, new Vector2I(1920, 1080)));
+        Expect.Equal(new Vector2I(1536, 1344), PlayerSettings.FullScreenSize(settings, new Vector2I(2560, 1440)));
+        Expect.Equal(new Vector2I(768, 672), PlayerSettings.FullScreenSize(settings, new Vector2I(1280, 800)));
+        Expect.Equal(new Vector2I(256, 224), GameLoop.ScreenFor(new Vector2I(1024, 896), GameSession.StandardScreen));
     }
 
     /// <summary>
