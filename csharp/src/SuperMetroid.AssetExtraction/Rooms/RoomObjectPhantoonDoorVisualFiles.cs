@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.Core.Rooms.RoomObjects;
 
@@ -22,12 +22,6 @@ public static partial class RoomObjectPhantoonDoorVisualFiles
     /// <summary>The door as the import pictures it: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<PhantoonDoorDraw> Family { get; } =
         new(VisualFileName, "Phantoon door", Layouts());
-
-    /// <summary>Loads the installed door pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static InstalledPhantoonDoorFrames Load(string directory) =>
-        new(RoomObjectFrameImageFiles.Load(directory, Family));
 
     /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
     internal static InstalledPhantoonDoorFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>

@@ -130,18 +130,6 @@ internal static partial class SamusBodySheetComposer
         [.. frame.Frame.Parts.Select(part => part.Palette ?? frame.Palette ?? 0)];
 
     /// <summary>
-    /// The names of the frames the body sheet installed under <paramref name="content"/> holds, pictured or showing nothing:
-    /// every body frame the installed body names (#1638), which reads no import data.
-    /// </summary>
-    /// <param name="content">The installation's content directory.</param>
-    internal static IReadOnlyList<string> FrameNames(string content)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        return [.. SamusBodyArtworkFiles.Load(Path.Combine(content, GameInstallationLayout.SamusBodyDirectoryName))
-            .Frames.Select(frame => frame.Name)];
-    }
-
-    /// <summary>
     /// Every body frame the body sheet pictures, in pose and frame order, with the picture it shows, which bodies composed
     /// alike share with the colouring <see cref="SamusBodyColouringDefinitions"/> names for any pose that shows it.
     /// </summary>

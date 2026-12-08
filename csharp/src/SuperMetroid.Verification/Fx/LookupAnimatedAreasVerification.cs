@@ -3,6 +3,7 @@ using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Verification.Fx;
 

@@ -34,6 +34,7 @@
     <TrimmerRootAssembly Include="SuperMetroid.Core" RootMode="All" />
     <TrimmerRootAssembly Include="SuperMetroid.Diagnostics" RootMode="All" />
     <TrimmerRootAssembly Include="SuperMetroid.AssetExtraction" RootMode="All" />
+    <TrimmerRootAssembly Include="SuperMetroid.AssetExtraction.Classic" RootMode="All" />
   </ItemGroup>
   <PropertyGroup Condition="'$(AndroidHostProbes)' == 'true'">
     <DefineConstants>$(DefineConstants);ANDROID_HOST_PROBES</DefineConstants>
@@ -46,5 +47,6 @@
     <ProjectReference Include="../SuperMetroid.Core/SuperMetroid.Core.csproj" />
     <ProjectReference Include="../SuperMetroid.Diagnostics/SuperMetroid.Diagnostics.csproj" />
     <ProjectReference Include="../SuperMetroid.AssetExtraction/SuperMetroid.AssetExtraction.csproj" />
+    <ProjectReference Include="../SuperMetroid.AssetExtraction.Classic/SuperMetroid.AssetExtraction.Classic.csproj" />
   </ItemGroup>
 </Project>

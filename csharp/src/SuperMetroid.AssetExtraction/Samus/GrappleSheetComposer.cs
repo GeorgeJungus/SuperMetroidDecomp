@@ -21,15 +21,8 @@ internal static partial class GrappleSheetComposer
         [SpriteMirror.None, SpriteMirror.Horizontal, SpriteMirror.Vertical, SpriteMirror.Horizontal | SpriteMirror.Vertical];
 
     /// <summary>The rope's orientations in the sheet's order, each listed once (#2567).</summary>
-    private static readonly IReadOnlyList<GrappleRopeOrientation> RopeOrientations =
+    internal static readonly IReadOnlyList<GrappleRopeOrientation> RopeOrientations =
         Ensure.EveryMemberOnce(GrappleSheetDefinitions.RopeOrientations);
-
-    /// <summary>Every frame the grapple sheet holds.</summary>
-    internal static IEnumerable<string> Frames =>
-        GrappleSheetDefinitions.Endpoint.Select(GrappleSheets.EndpointFrame)
-            .Concat(RopeOrientations.SelectMany(orientation =>
-                GrappleSheetDefinitions.RopePattern.SelectMany(picture =>
-                    RopeMirrors.Select(mirror => GrappleSheets.RopeFrame(orientation, picture, mirror)))));
 
     /// <summary>The grapple's endpoint character.</summary>
     private const int EndpointCharacter = GrappleTileDefinitions.FirstCharacter;

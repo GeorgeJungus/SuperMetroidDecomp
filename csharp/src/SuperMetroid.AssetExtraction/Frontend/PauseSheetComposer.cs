@@ -46,9 +46,4 @@ internal static partial class PauseSheetComposer
         return new SpriteSheetSources(frames, maps.Palettes.Pause[SpriteColours..].ToArray(), ObjectSelectionCodec.Sizes(PauseSheetDefinitions.ObjectSelection),
             PartsKeepOwnRows: true);
     }
-
-    /// <summary>The frames the pause sheet of <paramref name="maps"/> holds.</summary>
-    internal static IEnumerable<string> FrameNames(ScreenContent maps) =>
-        PauseSelectorSourcePresentation.FrameNamesOf(Ensure.NotNull(maps).PauseSelectors).Select(PauseSelectorAnchors.SheetFrameName)
-            .Concat(PauseReserveTankParts.Frames().Select(frame => PauseReserveTankParts.SheetFrameName(frame.Name)));
 }

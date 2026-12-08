@@ -37,7 +37,7 @@ internal static partial class EndingPictureSheetComposer
     private const int LargeGlyphShelves = 2;
 
     /// <summary>Each ending picture sheet: how it is composed and the frames it holds.</summary>
-    private static readonly IReadOnlyDictionary<SpriteSheetId, PictureSheet> PictureSheets = new Dictionary<SpriteSheetId, PictureSheet>
+    internal static readonly IReadOnlyDictionary<SpriteSheetId, PictureSheet> PictureSheets = new Dictionary<SpriteSheetId, PictureSheet>
     {
         [SpriteSheetId.EndingCreditsRows] = new(ComposeCredits, () => CreditsRollLines.Lines.Select(line => line.Picture), [EndingScenery.CreditsRows]),
         [SpriteSheetId.EndingPostCreditsPictures] = new(ComposePostCredits, () =>
@@ -65,10 +65,6 @@ internal static partial class EndingPictureSheetComposer
             pictures.Scenery);
         return composed with { Manifest = composed.Manifest with { Shades = SheetShade.Documents(shades) } };
     }
-
-    /// <summary>The frames ending picture sheet <paramref name="sheet"/> holds.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The sheet is not an ending picture sheet.</exception>
-    internal static IEnumerable<string> FrameNames(SpriteSheetId sheet) => Ensure.Listed(PictureSheets, sheet).Frames();
 
     /// <summary>
     /// The typed glyphs and the item percentage's digits and percent sign: each glyph's name and its one or two map words,
@@ -319,7 +315,7 @@ internal static partial class EndingPictureSheetComposer
     /// <param name="Compose">Composes the sheet.</param>
     /// <param name="Frames">The sheet's frame names.</param>
     /// <param name="Scenery">The scenery its pictures are.</param>
-    private sealed partial record PictureSheet(Func<ScreenTileSources, ComposedSpriteSheet> Compose, Func<IEnumerable<string>> Frames,
+    internal sealed partial record PictureSheet(Func<ScreenTileSources, ComposedSpriteSheet> Compose, Func<IEnumerable<string>> Frames,
         EndingScenery[] Scenery);
 
     /// <summary>A typed glyph's picture.</summary>

@@ -49,9 +49,4 @@ public static partial class ZebetiteColorFile
         }
         return new(frames);
     }
-
-    /// <summary>Rejects repeated property names before deserialization can overwrite an earlier value.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException("Duplicate Zebetite color property."));
 }

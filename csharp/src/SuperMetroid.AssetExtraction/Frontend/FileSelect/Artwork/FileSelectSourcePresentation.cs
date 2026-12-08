@@ -1,11 +1,9 @@
+using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.AssetExtraction.Frontend.Map;
 using System.Diagnostics.CodeAnalysis;
-using System.Security.Cryptography;
-using System.Text.Json;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.FileSelect.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Menus;
 using SuperMetroid.Core.Saves;
@@ -54,7 +52,7 @@ public sealed partial class FileSelectSourcePresentation
     /// <remarks>
     /// The document lists each page's cursor anchors in its rows' order from the top, which keys them by row (#2359).
     /// </remarks>
-    private static FileSelectPlacements Placements(FileSelectLayoutDocument document) => new()
+    internal static FileSelectPlacements Placements(FileSelectLayoutDocument document) => new()
     {
         MainSlots = Keyed(SaveSlotKeys.Installed, SaveSlots.All, document.MainSlots, "main slot fields"),
         DataSlots = Keyed(SaveSlotKeys.Installed, SaveSlots.All, document.DataSlots, "data slot fields"),
@@ -255,46 +253,13 @@ public sealed partial class FileSelectSourcePresentation
             new(digits, letters), new(borderSprites, cursorSprites, helmetSprites));
     }
 
-    /// <summary>
-    /// Reads and validates the installed layout document alone: the slot fields, anchors and durations the game places its
-    /// actors by (#1616, #1638).
-    /// </summary>
-    /// <param name="source">Readable layout JSON stream, consumed to the end and left open.</param>
-    /// <exception cref="InvalidDataException">The JSON, schema version, required names, anchors or durations are invalid.</exception>
-    public static FileSelectPresentation ReadLayout(Stream source) =>
-        new(Placements(ReadLayoutDocument(ReadAll(source))));
-
     /// <summary>Compiles a layout document as <see cref="ReadLayout"/> does after parsing.</summary>
     internal static FileSelectPresentation CompileLayout(FileSelectLayoutDocument document) =>
         new(Placements(ValidatedLayout(Ensure.NotNull(document))));
 
-    /// <summary>The whole of <paramref name="source"/>, from its current position.</summary>
-    private static byte[] ReadAll(Stream source)
-    {
-        using var copy = new MemoryStream();
-        source.CopyTo(copy);
-        return copy.ToArray();
-    }
-
-    /// <summary>Parses and validates the layout document in <paramref name="bytes"/>.</summary>
-    /// <exception cref="InvalidDataException">The JSON, schema version, required names, anchors or durations are invalid.</exception>
-    private static FileSelectLayoutDocument ReadLayoutDocument(byte[] bytes)
-    {
-        FileSelectLayoutDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<FileSelectLayoutDocument>(bytes, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid file-select presentation JSON.", error);
-        }
-        return ValidatedLayout(document);
-    }
-
     /// <summary>Validates a layout document.</summary>
     /// <exception cref="InvalidDataException">The schema version, required names, anchors or durations are invalid.</exception>
-    private static FileSelectLayoutDocument ValidatedLayout(FileSelectLayoutDocument document)
+    internal static FileSelectLayoutDocument ValidatedLayout(FileSelectLayoutDocument document)
     {
         if (document.Version != FileSelectPresentationFormat.Version)
             throw new InvalidDataException(
@@ -321,12 +286,6 @@ public sealed partial class FileSelectSourcePresentation
             ValidateSlot(slot);
         return document;
     }
-
-    /// <summary>Serializes an authored layout document to the output.</summary>
-    /// <param name="output">Writable stream receiving UTF-8 JSON at its current position; left open.</param>
-    /// <param name="document">Authored layout to serialize; its collections are not modified.</param>
-    public static void Write(Stream output, FileSelectLayoutDocument document) =>
-        output.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectLayoutDocument>(ArtworkJson.Options)));
 
     /// <summary>Rejects authored field patches or time digits that would escape the page.</summary>
     private static void ValidatePatchPlacements(

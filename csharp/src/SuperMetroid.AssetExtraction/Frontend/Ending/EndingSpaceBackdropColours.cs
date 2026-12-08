@@ -15,8 +15,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 /// </summary>
 internal static partial class EndingSpaceBackdropColours
 {
-    /// <summary>The frames of the space's colour effect, each showing one backdrop.</summary>
-    internal static int FrameCount => ZebesExplosionWhiteoutPaletteFxColorDefinitions.ColorFrames.FrameCount;
 
     /// <summary>The backdrop each record of the space's colours shows, read from <paramref name="colours"/>.</summary>
     /// <param name="colours">The import's palette-effect colours.</param>
@@ -34,18 +32,6 @@ internal static partial class EndingSpaceBackdropColours
                 : throw new InvalidDataException($"Palette-FX record {first.Record.Record}'s first colour has no definition.");
         }
         return FromFrameOrder(backdrops);
-    }
-
-    /// <summary>The backdrops of <paramref name="backdrops"/>, first frame first.</summary>
-    /// <param name="backdrops">The space's backdrops, each frame's.</param>
-    internal static RgbColor[] InFrameOrder(EndingSpaceBackdrops backdrops)
-    {
-        Ensure.NotNull(backdrops);
-        PaletteFxColorFrames frames = ZebesExplosionWhiteoutPaletteFxColorDefinitions.ColorFrames;
-        var ordered = new RgbColor[frames.FrameCount];
-        for (int frame = 0; frame < ordered.Length; frame++)
-            ordered[frame] = backdrops.Of(frames.Frame(frame).Frame);
-        return ordered;
     }
 
     /// <summary>The space's backdrops from one colour for each frame of its colour effect, first frame first.</summary>

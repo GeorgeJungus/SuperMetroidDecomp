@@ -13,11 +13,4 @@ public sealed partial record InstalledColourKeyDocument
 
     /// <summary>The manifest entry of <paramref name="key"/>.</summary>
     internal static InstalledColourKeyDocument Of(ColourKey key) => new() { Colour = InstalledColourText.Format(key.Colour), Region = key.Region };
-
-    /// <summary>The key the entry names.</summary>
-    /// <param name="context">Names the manifest entry in a failure.</param>
-    /// <exception cref="InvalidDataException">The colour is not written as <c>#rrggbb</c> or the region is negative.</exception>
-    internal ColourKey ToKey(string context) => Region >= 0
-        ? new ColourKey(InstalledColourText.Parse(Colour, context), Region)
-        : throw new InvalidDataException($"{context} names recolour region {Region}, below zero.");
 }

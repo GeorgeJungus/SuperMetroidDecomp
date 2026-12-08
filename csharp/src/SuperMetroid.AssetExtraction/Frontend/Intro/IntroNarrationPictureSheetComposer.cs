@@ -21,13 +21,6 @@ internal static partial class IntroNarrationPictureSheetComposer
     /// <summary>Each letter the narration types: its alphabet without the space, which types none.</summary>
     internal static IEnumerable<char> Letters => IntroNarrationGlyphs.Alphabet.Where(static letter => letter != ' ');
 
-    /// <summary>The name of every picture the sheet holds.</summary>
-    internal static IEnumerable<string> FrameNames =>
-    [
-        IntroNarrationPictures.FirstCard, IntroNarrationPictures.FinalLine,
-        .. Letters.Select(IntroNarrationPictures.Letter),
-    ];
-
     /// <summary>Pixels along each side of a character.</summary>
     private const int CharacterPixels = RoomTileCanvas.CharacterPixels;
 

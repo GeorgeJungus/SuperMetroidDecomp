@@ -5,6 +5,4 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// <param name="Last">The last place in the row that holds something.</param>
 internal readonly partial record struct ImageRowRun(int First, int Last)
 {
-    /// <summary>The run spanning this run and <paramref name="other"/>.</summary>
-    internal ImageRowRun Spanning(ImageRowRun other) => new(Math.Min(First, other.First), Math.Max(Last, other.Last));
 }

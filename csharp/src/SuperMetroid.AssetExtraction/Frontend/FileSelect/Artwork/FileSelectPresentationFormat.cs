@@ -1,5 +1,5 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.FileSelect;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.FileSelect.Artwork;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Spatial;
@@ -102,8 +102,4 @@ public static partial class FileSelectPresentationFormat
     public static IEnumerable<string> SpriteNames =>
         [.. Borders.Select(FileSelectParts.BorderSpriteName), .. MenuMissileFrames.Names,
             .. FileSelectHelmetAnimation.Turn.Select(FileSelectParts.HelmetSpriteName)];
-
-    /// <summary>Every frame of the file-select sheet: each sprite the document names, then each file-copy arrow.</summary>
-    public static IEnumerable<string> SheetFrames =>
-        SpriteNames.Concat(FileCopyArrowDefinitions.Shapes.Select(FileCopyArrowDefinitions.FrameName));
 }

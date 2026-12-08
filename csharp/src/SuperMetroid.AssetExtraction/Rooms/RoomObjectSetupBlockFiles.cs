@@ -40,31 +40,13 @@ public static partial class RoomObjectSetupBlockFiles
     internal const int FormatVersion = 3;
 
     /// <summary>Camel-case field names, mirroring by name and readable output for the installed document.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
         Converters = { new BlockMirroringJsonConverter() },
     };
-
-    /// <summary>Pictures every setup block from the level words its setups write and writes the installed file.</summary>
-    /// <param name="bus">The cartridge the setups' level words are read from.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">
-    /// A setup's word collides differently from the block the game writes, two setups of one block disagree, or a block
-    /// that keeps the struck block's mirroring is mirrored.
-    /// </exception>
-    /// <exception cref="IOException">The file already exists or cannot be written.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        BlockDocument document = Document(bus);
-        Directory.CreateDirectory(directory);
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectSetupBlockFiles.BlockDocument>(JsonOptions));
-        using var output = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
-        output.Write(json);
-    }
 
     /// <summary>Every setup block's picture, decoded from the level words its setups write, as the installation holds it.</summary>
     /// <exception cref="InvalidDataException">A setup's word collides differently, two setups of one block disagree, or a block that keeps the struck block's mirroring is mirrored.</exception>
@@ -81,28 +63,6 @@ public static partial class RoomObjectSetupBlockFiles
             entries.Add(new BlockEntry(Id(block), shown.Shows == RoomBlockShown.Nothing ? null : shown.Block, shown.Mirroring));
         }
         return new BlockDocument(FormatVersion, entries.ToArray());
-    }
-
-    /// <summary>Loads the installed setup-block pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">
-    /// The file's format is not this importer's, a block is missing, repeated or unknown, shows an invalid
-    /// block, or is mirrored where it keeps the struck block's mirroring.
-    /// </exception>
-    /// <exception cref="IOException">The file cannot be read.</exception>
-    public static InstalledRoomObjectSetupBlocks Load(string directory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        string path = Path.Combine(directory, VisualFileName);
-        BlockDocument document = Read(path);
-        try
-        {
-            return Create(document);
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException($"Invalid room-object setup-block pictures {path}: {error.Message}", error);
-        }
     }
 
     /// <summary>The installed identity of a setup block.</summary>
@@ -161,7 +121,7 @@ public static partial class RoomObjectSetupBlockFiles
     }
 
     /// <summary>Builds the pictures from an installed document, checking it names every setup block once.</summary>
-    private static InstalledRoomObjectSetupBlocks Create(BlockDocument document)
+    internal static InstalledRoomObjectSetupBlocks Create(BlockDocument document)
     {
         if (document.Version != FormatVersion || document.Blocks is null)
             throw new InvalidDataException("the document's format is not this importer's.");
@@ -190,20 +150,6 @@ public static partial class RoomObjectSetupBlockFiles
             if (!blocks.ContainsKey(block))
                 throw new InvalidDataException($"block {Id(block)} is not pictured.");
         return new InstalledRoomObjectSetupBlocks(blocks);
-    }
-
-    /// <summary>Reads and parses the installed document, naming its path in a rejection.</summary>
-    private static BlockDocument Read(string path)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<BlockDocument>(File.ReadAllBytes(path), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectSetupBlockFiles.BlockDocument>(JsonOptions))
-                ?? throw new InvalidDataException($"Room-object setup-block pictures {path} are empty.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException($"Invalid room-object setup-block pictures {path}.", error);
-        }
     }
 
     /// <summary>The installed document: its format and every setup block's picture.</summary>

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
@@ -16,33 +15,6 @@ public static partial class IntroNarrationFile
 
     /// <summary>Last permitted text row in tile cells, inclusive: the lowest row a narration line may occupy.</summary>
     public const int LastTextRow = 16;
-
-    /// <summary>Loads and validates the exact six-page opening-narration document.</summary>
-    /// <param name="json">Caller-owned stream containing the narration document.</param>
-    /// <returns>The validated narration.</returns>
-    /// <exception cref="InvalidDataException">The JSON, version, page set, rows, widths or glyphs are invalid.</exception>
-    public static IntroNarrationPresentation Read(Stream json)
-    {
-        Ensure.NotNull(json);
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-
-        IntroNarrationDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<IntroNarrationDocument>(
-                source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid opening-narration JSON.", error);
-        }
-        return Compile(document);
-    }
 
     /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
     internal static IntroNarrationPresentation Compile(IntroNarrationDocument document)
@@ -90,15 +62,5 @@ public static partial class IntroNarrationFile
         }
 
         return new(pages);
-    }
-
-    /// <summary>Writes an opening-narration document as JSON.</summary>
-    /// <param name="output">Caller-owned destination stream.</param>
-    /// <param name="document">The narration document to serialize.</param>
-    public static void Write(Stream output, IntroNarrationDocument document)
-    {
-        Ensure.NotNull(output);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.Artwork.IntroNarrationDocument>(ArtworkJson.Options));
-        output.Write(bytes);
     }
 }

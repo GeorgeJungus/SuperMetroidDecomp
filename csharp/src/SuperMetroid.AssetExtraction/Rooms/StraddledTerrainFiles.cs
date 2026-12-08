@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Rooms.Artwork;
@@ -48,32 +47,6 @@ public static partial class StraddledTerrainFiles
     /// <summary>Every collectible look by its name.</summary>
     private static readonly Dictionary<string, CollectibleLook> LooksByName =
         Enum.GetValues<CollectibleLook>().ToDictionary(look => CollectibleLookKeys.Installed.Of(look), StringComparer.Ordinal);
-
-    /// <summary>
-    /// Decodes the straddled terrain and writes it as JSON. No manifest is written (#1693): the document names its own
-    /// format, and it is decoded from the level-word codec, not read from the cartridge.
-    /// </summary>
-    /// <param name="directory">Destination directory, created if absent; an existing file is replaced.</param>
-    public static void Extract(string directory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        Directory.CreateDirectory(directory);
-        File.WriteAllBytes(Path.Combine(directory, StraddledTerrainFormat.FileName),
-            JsonSerializer.SerializeToUtf8Bytes(Decode(), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.StraddledTerrainDocument>(StraddledTerrainFormat.JsonOptions)));
-    }
-
-    /// <summary>Builds the straddled terrain from the installed file, as the player may have edited it.</summary>
-    /// <param name="directory">Installed straddled-terrain directory holding the file.</param>
-    /// <exception cref="InvalidDataException">The file's format or shape is invalid.</exception>
-    public static StraddledTerrain<RoomTerrainBlock> Load(string directory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        string path = Path.Combine(directory, StraddledTerrainFormat.FileName);
-        StraddledTerrainDocument document = JsonAssetDocument.Read<StraddledTerrainDocument>(
-            new MemoryStream(File.ReadAllBytes(path), writable: false), StraddledTerrainFormat.JsonOptions,
-            $"Straddled terrain {path}");
-        return Read(document);
-    }
 
     /// <summary>
     /// The straddled terrain decoded from <see cref="RoomLevelWordCodec"/>: every level word decoded once, its halves

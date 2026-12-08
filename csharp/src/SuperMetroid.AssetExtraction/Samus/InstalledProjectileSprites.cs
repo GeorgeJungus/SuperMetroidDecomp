@@ -59,9 +59,4 @@ public sealed partial class InstalledProjectileSprites
         }
         return new(frames);
     }
-
-    /// <summary>Rejects ambiguous JSON fields before compiling the required sprite set.</summary>
-    private static void RejectDuplicateProperties(JsonElement element) =>
-        JsonAssetDocument.RejectDuplicateProperties(element, StringComparer.Ordinal,
-            name => new InvalidDataException($"Duplicate projectile composition property {name}."));
 }

@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Areas.Tourian.Artwork;
 
@@ -25,12 +25,6 @@ public static partial class RoomObjectTourianAccessVisualFiles
     /// <summary>The Tourian access floor as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Tourian access", All, VisualId);
-
-    /// <summary>Loads the installed Tourian access floor pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static RoomObjectTourianAccessVisuals Load(string directory) =>
-        new(RoomObjectFrameImageFiles.Load(directory, Family));
 
     /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
     internal static RoomObjectTourianAccessVisuals Compile(RoomObjectFrameImageFiles.FrameDocument document) =>

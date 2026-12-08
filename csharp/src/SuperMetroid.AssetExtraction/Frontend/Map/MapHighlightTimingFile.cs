@@ -1,5 +1,4 @@
 using SuperMetroid.Core;
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 
@@ -30,20 +29,6 @@ public static partial class MapHighlightTimingFile
             Version = Version,
             DurationTicks = [.. Enumerable.Range(0, cycle.Timing.FrameCount).Select(frame => cycle.Timing.Duration(MapHighlightFrame.At(frame)))],
         };
-    }
-
-    /// <summary>Serialises the document as the installed UTF-8 JSON.</summary>
-    internal static byte[] Write(MapHighlightTimingDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(Ensure.NotNull(document), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.MapHighlightTimingDocument>(ArtworkJson.Options));
-
-    /// <summary>Reads and validates the installed cycle: the frame count and each frame's hold the game steps the highlight through.</summary>
-    /// <param name="json">Caller-owned readable JSON stream, consumed from its current position without being disposed.</param>
-    /// <exception cref="InvalidDataException">The JSON, version, frame count or a hold is invalid.</exception>
-    public static MapHighlightCycle Read(Stream json)
-    {
-        MapHighlightTimingDocument document = JsonAssetDocument.Read<MapHighlightTimingDocument>(
-            json, ArtworkJson.Options, "map highlight cycle");
-        return Compile(document);
     }
 
     /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>

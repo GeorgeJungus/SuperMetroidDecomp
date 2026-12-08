@@ -62,9 +62,4 @@ public sealed partial class InstalledGrappleSprites
     /// <returns>A new caller-owned UTF-8 JSON byte array with camel-case properties and indented formatting.</returns>
     public static byte[] Write(GrappleSpriteDocument document) =>
         JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.GrappleSpriteDocument>(Options));
-
-    /// <summary>Rejects duplicate style keys before JSON deserialization can overwrite them.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException("Duplicate Grapple sprite property."));
 }

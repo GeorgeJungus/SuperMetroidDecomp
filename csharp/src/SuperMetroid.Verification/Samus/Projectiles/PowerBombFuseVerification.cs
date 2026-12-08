@@ -8,6 +8,7 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>Checks native Power Bomb fuse timing, list transitions, and radius-speed retention.</summary>
 internal static class PowerBombFuseVerification

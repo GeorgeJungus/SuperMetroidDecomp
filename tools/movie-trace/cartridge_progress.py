@@ -4,7 +4,7 @@ the Godot game, and where each of its numbered places to begin play lies.
 The cartridge keeps progress as bits: an item collected and a door opened by the number room data gives it, a story
 event by its number, a boss beaten by its area and kind; and it keeps where a game was saved as an area and a number.
 The Godot game keeps progress as named facts and a saved game's place as a room and an entry point. The numbers are
-the old tables' (csharp/src/SuperMetroid.AssetExtraction/Progression/); the names are made as the room generator makes
+the old tables' (the Progression folders of csharp/src/SuperMetroid.AssetExtraction and its .Classic project); the names are made as the room generator makes
 them (tools/godot-rooms/), and each is checked to be a name the game's rooms or code use. The table is the movie
 tests' alone: the oracle's side, which the game never reads.
 
@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'godot-rooms'))
 import generate_rooms  # noqa: E402
 import legacy  # noqa: E402
 
-PROGRESSION = os.path.join(ROOT, 'csharp', 'src', 'SuperMetroid.AssetExtraction', 'Progression')
+PROGRESSION = [os.path.join(ROOT, 'csharp', 'src', project, 'Progression')
+               for project in ('SuperMetroid.AssetExtraction', 'SuperMetroid.AssetExtraction.Classic')]
 GAME = os.path.join(ROOT, 'godot', 'game')
 OUT = os.path.join(GAME, 'tests', 'movies', 'CartridgeProgress.Generated.cs')
 
@@ -36,7 +37,10 @@ def snake(name: str) -> str:
 
 
 def read(name: str) -> str:
-    return re.sub(r'//[^\n]*', '', open(os.path.join(PROGRESSION, name), encoding='utf-8-sig').read())
+    found = [os.path.join(folder, name) for folder in PROGRESSION if os.path.exists(os.path.join(folder, name))]
+    if len(found) != 1:
+        raise FileNotFoundError(f'{name}: expected in exactly one of {PROGRESSION}, found {found}')
+    return re.sub(r'//[^\n]*', '', open(found[0], encoding='utf-8-sig').read())
 
 
 def used_names() -> str:

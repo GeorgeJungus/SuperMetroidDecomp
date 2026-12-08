@@ -23,12 +23,6 @@ public static partial class RoomObjectGrappleBlockVisualFiles
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Grapple-block", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<GrappleBlockDraw>(draw, "Grapple-block")));
 
-    /// <summary>Loads the installed Grapple-block pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static InstalledRoomObjectPictures Load(string directory) =>
-        new(RoomObjectFrameImageFiles.Load(directory, Family));
-
     /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
     internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
         new(RoomObjectFrameImageFiles.Compile(document, Family));

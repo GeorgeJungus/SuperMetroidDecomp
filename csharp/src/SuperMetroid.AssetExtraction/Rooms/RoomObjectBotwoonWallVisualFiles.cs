@@ -15,12 +15,6 @@ public static partial class RoomObjectBotwoonWallVisualFiles
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Botwoon wall", All, VisualId);
 
-    /// <summary>Loads the installed Botwoon wall pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static InstalledRoomObjectPictures Load(string directory) =>
-        new(RoomObjectFrameImageFiles.Load(directory, Family));
-
     /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
     internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
         new(RoomObjectFrameImageFiles.Compile(document, Family));

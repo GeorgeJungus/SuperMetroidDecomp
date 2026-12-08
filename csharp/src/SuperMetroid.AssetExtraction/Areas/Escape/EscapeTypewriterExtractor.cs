@@ -1,5 +1,4 @@
 using System.Collections.Frozen;
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -108,10 +107,4 @@ public static partial class EscapeTypewriterExtractor
             [EscapeTypewriterMessageId.Ceres] = GameplayVramLayout.Bg1TilemapWord,
             [EscapeTypewriterMessageId.Zebes] = GameplayVramLayout.Bg2TilemapWord,
         }.ToFrozenDictionary();
-
-    /// <summary>Serializes both warning programs and writes their UTF-8 document bytes to the destination.</summary>
-    /// <param name="output">Non-null caller-owned writable stream, written at its current position without being disposed.</param>
-    /// <param name="document">Selected programs to serialize.</param>
-    internal static void Write(Stream output, EscapeTypewriterDocument document) =>
-        output.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterDocument>(ArtworkJson.Options)));
 }

@@ -58,7 +58,7 @@ public static partial class XrayRevealVisualFiles
     internal static WrittenOrder<RoomCollisionType> CollisionOrder { get; } = new(Ensure.EveryMemberOnce(RoomCollisionTypeKeys.ListedOrder));
 
     /// <summary>Uses camel-case enum names and strict constructor/property admission for the installed reveal JSON.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
@@ -67,22 +67,6 @@ public static partial class XrayRevealVisualFiles
         WriteIndented = true,
         Converters = { new RoomCollisionTypeJsonConverter(), new BlockMirroringJsonConverter(), new InWorldCollectibleKindJsonConverter() },
     };
-
-    /// <summary>Writes the X-ray reveal rules, the tanks' reveals and the special rooms' overlays (<see cref="Document"/>).</summary>
-    /// <param name="document">The reveals, decoded from the cartridge.</param>
-    /// <param name="directory">Family directory, created before native validation; receives a new <see cref="VisualFileName"/> file and no manifest (#1693), the document naming its own format and the installation receipt the cartridge.</param>
-    /// <remarks>Drawable rules are grouped by collision kind and definition. Item and room-overlay level words are decoded to appearances by <see cref="RoomLevelWordCodec"/>; room coordinates are unsigned 16-pixel block positions. The create-new write refuses an existing output.</remarks>
-    /// <exception cref="ArgumentException">The directory is null, empty, or whitespace.</exception>
-    /// <exception cref="IOException">An output exists or filesystem access fails.</exception>
-    internal static void Write(XrayRevealVisualDocument document, string directory)
-    {
-        Ensure.NotNull(document);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        Directory.CreateDirectory(directory);
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.XrayRevealVisualFiles.XrayRevealVisualDocument>(JsonOptions));
-        using var file = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
-        file.Write(json);
-    }
 
     /// <summary>The X-ray presentation, compiled from its document as the installation holds it.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
@@ -162,23 +146,9 @@ public static partial class XrayRevealVisualFiles
         return new XrayRevealVisualDocument(FormatVersion, entries, tanks.ToDictionary(tank => tank.Key, tank => AppearanceDocument.Of(tank.Value)), rooms);
     }
 
-    /// <summary>Validates the installed version-nine X-ray presentation as the player left it, retaining native rule selection, copy geometry, extensions, and area gating.</summary>
-    /// <param name="directory">Family directory containing the installed reveal JSON.</param>
-    /// <returns>A ROM-independent catalog with copied rule operands, each tank kind's reveal, and ordered special-room tile lists.</returns>
-    /// <remarks>Loading does not repeat cartridge reads. Strict JSON rejects unknown/missing constructor properties. Every entry must name a compiled drawable rule with its shape, every drawable rule must be covered once, and the special rooms keep their identities; blocks, appearances, tile lists and byte-range room coordinates may change.</remarks>
-    /// <exception cref="ArgumentException"><paramref name="directory"/> is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidDataException">The format, strict JSON schema, rule coverage/shape, a rule's block count, or overlay identities are invalid.</exception>
-    /// <exception cref="IOException">The installed reveal JSON cannot be read.</exception>
-    public static InstalledXrayReveals Load(string directory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        string path = Path.Combine(directory, VisualFileName);
-        return Compile(ReadJson<XrayRevealVisualDocument>(path), path);
-    }
-
     /// <summary>The X-ray presentation <paramref name="document"/> holds, which names <paramref name="path"/> in a rejection.</summary>
     /// <exception cref="InvalidDataException">The format, rule coverage/shape, a rule's block count, or overlay identities are invalid.</exception>
-    private static InstalledXrayReveals Compile(XrayRevealVisualDocument document, string path)
+    internal static InstalledXrayReveals Compile(XrayRevealVisualDocument document, string path)
     {
         ValidateStructure(document, path);
 
@@ -349,17 +319,6 @@ public static partial class XrayRevealVisualFiles
     /// <summary>The retail overlay an installed room entry names, which <see cref="ValidateStructure"/> has required.</summary>
     private static XrayRoomOverlayDefinition OverlayNamed(string name) =>
         XrayRoomOverlayDefinitions.All.Single(overlay => string.Equals(overlay.Name, name, StringComparison.Ordinal));
-
-    /// <summary>Reads an installed file before applying strict X-ray JSON deserialization.</summary>
-    private static T ReadJson<T>(string path) where T : class =>
-        ReadJson<T>(File.ReadAllBytes(path), path);
-
-    /// <summary>Deserializes known JSON bytes with strict property and constructor rules and path-aware errors.</summary>
-    private static T ReadJson<T>(byte[] bytes, string path) where T : class
-    {
-        using var stream = new MemoryStream(bytes, writable: false);
-        return JsonAssetDocument.Read<T>(stream, JsonOptions, $"X-ray {path}");
-    }
 
     /// <summary>Complete editable rule, tank, and room-overlay families for the installed format.</summary>
     /// <param name="Version">The schema revision.</param>

@@ -1,6 +1,7 @@
 using SuperMetroid.Core.Fx.ColourEffects;
 using SuperMetroid.Core.Progression;
 using static SuperMetroid.Core.Fx.RoomPaletteFxDefinitions;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Core.Fx;
 

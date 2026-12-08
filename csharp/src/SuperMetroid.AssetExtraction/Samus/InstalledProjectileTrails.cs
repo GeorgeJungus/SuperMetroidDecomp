@@ -55,8 +55,4 @@ public sealed partial class InstalledProjectileTrails
     /// <returns>A new caller-owned UTF-8 JSON byte array with camel-case properties and indented formatting.</returns>
     public static byte[] Write(ProjectileTrailDocument document) =>
         JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.ProjectileTrailDocument>(Options));
-    /// <summary>Rejects repeated object keys before deserialization could replace a trail frame.</summary>
-    private static void ValidateUnique(JsonElement element) =>
-        JsonAssetDocument.RejectDuplicateProperties(element, StringComparer.Ordinal,
-            _ => new InvalidDataException("Duplicate trail JSON property."), DuplicatePropertyScope.OutsideArrays);
 }

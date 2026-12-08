@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SuperMetroid.Core.Escape.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
@@ -20,12 +19,4 @@ public static partial class EscapeTimerPresentationExtractor
                 [EscapeTimerLayoutNames.AnchorName(EscapeTimerAnchor.Centiseconds)] = new(20, 0),
             },
         };
-
-    /// <summary>Serializes a timer document and writes its UTF-8 JSON bytes.</summary>
-    /// <param name="output">Destination stream written at its current position and left open; existing trailing bytes are not truncated.</param>
-    /// <param name="document">Authored layout whose collections are read for serialization, not retained by the writer.</param>
-    public static void Write(Stream output, EscapeTimerPresentationDocument document)
-    {
-        output.Write(JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Areas.Escape.EscapeTimerPresentationDocument>(ArtworkJson.Options)));
-    }
 }

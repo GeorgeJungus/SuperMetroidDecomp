@@ -23,7 +23,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 internal static partial class IntroSpriteSheetComposer
 {
     /// <summary>The intro sheet's cinematic families, in composition order.</summary>
-    private static readonly CinematicSpriteFamily[] IntroFamilies =
+    internal static readonly CinematicSpriteFamily[] IntroFamilies =
     [
         CinematicSpriteFamily.IntroDiscoveryActor, CinematicSpriteFamily.IntroEggEffect, CinematicSpriteFamily.IntroRinka,
         CinematicSpriteFamily.IntroScientist, CinematicSpriteFamily.IntroMotherBrain, CinematicSpriteFamily.IntroMotherBrainExplosion,
@@ -41,7 +41,7 @@ internal static partial class IntroSpriteSheetComposer
     /// own characters, and from then on only the planet, the four star sheets and the title run.
     /// </summary>
     /// <exception cref="InvalidDataException">The reveal's actors show a pose no Ceres family composes.</exception>
-    private static List<ScenePoses> ZebesRevealPoses() =>
+    internal static List<ScenePoses> ZebesRevealPoses() =>
         ScenePosesOf("The Zebes reveal", CeresDestructionFamilies, CeresSceneActors.ZebesReveal());
 
     /// <summary>
@@ -49,12 +49,12 @@ internal static partial class IntroSpriteSheetComposer
     /// blasts. The planet and its title are the reveal's, drawn only over the characters the reveal loads.
     /// </summary>
     /// <exception cref="InvalidDataException">The destruction's actors show a pose no Ceres family composes.</exception>
-    private static List<ScenePoses> DestructionScenePoses() =>
+    internal static List<ScenePoses> DestructionScenePoses() =>
         ScenePosesOf("The Ceres destruction", CeresDestructionFamilies, CeresSceneActors.Destruction());
 
     /// <summary>The Ceres flight's poses as the flight draws them (#1513): those its stars, asteroids, vortex and station show.</summary>
     /// <exception cref="InvalidDataException">The flight's actors show a pose its family does not compose.</exception>
-    private static List<ScenePoses> FlightPoses() =>
+    internal static List<ScenePoses> FlightPoses() =>
         ScenePosesOf("The Ceres flight", [CinematicSpriteFamily.CeresFlight], CeresSceneActors.Flight());
 
     /// <summary>
@@ -89,14 +89,10 @@ internal static partial class IntroSpriteSheetComposer
     private static ICinematicSpriteFrames[] SceneFamilies(ImportIntroCinematicArtwork intro, List<ScenePoses> scenePoses) =>
         [.. scenePoses.Select(entry => CinematicShownFrames.Of(intro.SpritesOf(entry.Family), entry.Poses, _ => true))];
 
-    /// <summary>The frames a sheet of <paramref name="scenePoses"/> holds.</summary>
-    private static IEnumerable<string> FrameNames(List<ScenePoses> scenePoses) =>
-        scenePoses.SelectMany(entry => entry.Poses.Select(pose => CinematicSpriteSheet.FrameName(entry.Family, pose)));
-
     /// <summary>The poses one family composes for one scene.</summary>
     /// <param name="Family">The family.</param>
     /// <param name="Poses">The poses of the family the scene's actors show.</param>
-    private sealed partial record ScenePoses(CinematicSpriteFamily Family, HashSet<CinematicSpritePose> Poses);
+    internal sealed partial record ScenePoses(CinematicSpriteFamily Family, HashSet<CinematicSpritePose> Poses);
 
     /// <summary>What the intro sheet composes.</summary>
     internal static SpriteSheetSources Sources(ImportIntroCinematicArtwork intro)
@@ -164,19 +160,6 @@ internal static partial class IntroSpriteSheetComposer
         SpriteArtwork page = CeresDestructionObjectPage.Of(characters);
         return CeresSources(families, colourings, page, intro.FlightPalette, effects);
     }
-
-    /// <summary>The frames the Ceres destruction scene's sheet holds: the poses its actors show before the reveal (#1513).</summary>
-    internal static IEnumerable<string> CeresDestructionFrameNames() => FrameNames(DestructionScenePoses());
-
-    /// <summary>The frames the Zebes reveal's sheet holds: the poses its actors show (#1513).</summary>
-    internal static IEnumerable<string> ZebesRevealFrameNames() => FrameNames(ZebesRevealPoses());
-
-    /// <summary>The frames the intro sheet holds: every pose of the intro's families.</summary>
-    internal static IEnumerable<string> FrameNames() =>
-        IntroFamilies.SelectMany(family => CinematicSpritePoses.Of(family).Select(pose => CinematicSpriteSheet.FrameName(family, pose)));
-
-    /// <summary>The frames the Ceres flight sheet holds: the poses its actors show (#1513).</summary>
-    internal static IEnumerable<string> CeresFlightFrameNames() => FrameNames(FlightPoses());
 
     /// <summary>
     /// Each Ceres family's composition of every pose over <paramref name="page"/>, each in the sprite set of the colouring

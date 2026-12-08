@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text.Json;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -42,11 +41,6 @@ internal static partial class AudioClipExporter
         public int Command { get; init; } = Ensure.BetweenInclusive(0, byte.MaxValue, Command);
     }
 
-    /// <summary>Renders every track and every effect of <paramref name="catalog"/> into <paramref name="audioDirectory"/>.</summary>
-    /// <exception cref="InvalidDataException">A track has no period, or an effect does not render as its program structure requires.</exception>
-    internal static void Export(ExtractedAudioAssetCatalog catalog, string audioDirectory) =>
-        Export(catalog, audioDirectory, AllTracks(catalog), AllSoundEffects(catalog));
-
     /// <summary>Every nonzero track-table entry of every music bank.</summary>
     internal static IReadOnlyList<MusicKey> AllTracks(ExtractedAudioAssetCatalog catalog)
     {
@@ -74,34 +68,6 @@ internal static partial class AudioClipExporter
             from effect in library.Effects
             where SoundEffectCommands.Names(sounds, effect.Command)
             select new SoundEffectKey(sounds, effect.Command)];
-
-    /// <summary>
-    /// Renders the given tracks and effects into <paramref name="audioDirectory"/> at the native rate and writes the
-    /// manifest, for the classic game: its music loops where the cartridge's whole state comes round again.
-    /// </summary>
-    internal static void Export(
-        ExtractedAudioAssetCatalog catalog,
-        string audioDirectory,
-        IReadOnlyList<MusicKey> tracks,
-        IReadOnlyList<SoundEffectKey> effects)
-    {
-        AudioClipManifest manifest = Render(catalog, WavFiles(audioDirectory, ClipRate.Native), tracks, effects, ClipRate.Native, MusicLoopPoint.RepeatedState);
-        File.WriteAllText(
-            Path.Combine(Path.GetFullPath(audioDirectory), InstalledAudioClips.ManifestFileName),
-            JsonSerializer.Serialize(manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Audio.AudioClipManifest>(InstalledAudioClips.ManifestOptions)));
-    }
-
-    /// <summary>Keeps each clip as a WAV file at <paramref name="rate"/>, at its path beneath <paramref name="audioDirectory"/>.</summary>
-    private static Action<string, short[]> WavFiles(string audioDirectory, ClipRate rate)
-    {
-        string root = Path.GetFullPath(audioDirectory);
-        return (relative, pcm) =>
-        {
-            string path = Path.Combine(root, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? throw new InvalidOperationException($"Clip path '{path}' has no directory."));
-            PcmWaveFile.WriteStereoPcm16(path, rate.SampleRate, pcm);
-        };
-    }
 
     /// <summary>
     /// Renders the given tracks and effects at <paramref name="rate"/>, every frame count and position at that rate, and

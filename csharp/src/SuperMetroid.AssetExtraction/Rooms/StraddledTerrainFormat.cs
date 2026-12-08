@@ -1,6 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Defines the installed straddled-terrain file (#1612).</summary>
@@ -17,19 +14,4 @@ internal static partial class StraddledTerrainFormat
     /// class's terrain by the tail class it makes it with rather than by the tail classes' order (#2565).
     /// </summary>
     internal const int Version = 5;
-
-    /// <summary>JSON filename holding the decoded straddled terrain.</summary>
-    internal const string FileName = "straddled-terrain.json";
-
-    /// <summary>Shared camel-case, case-insensitive JSON options that reject unknown fields; the file is written compactly.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = false,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        RespectNullableAnnotations = true,
-        TypeInfoResolver = InstalledDocumentElements.Resolver,
-    };
 }

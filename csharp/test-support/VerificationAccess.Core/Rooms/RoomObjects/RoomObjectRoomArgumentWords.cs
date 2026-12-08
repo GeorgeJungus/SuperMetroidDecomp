@@ -4,6 +4,7 @@ using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.Scrolling;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 

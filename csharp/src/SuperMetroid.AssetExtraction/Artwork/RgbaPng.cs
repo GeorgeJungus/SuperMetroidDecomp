@@ -18,7 +18,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 public static partial class RgbaPng
 {
     /// <summary>The eight-byte PNG signature.</summary>
-    private static ReadOnlySpan<byte> Signature => [137, 80, 78, 71, 13, 10, 26, 10];
+    internal static ReadOnlySpan<byte> Signature => [137, 80, 78, 71, 13, 10, 26, 10];
 
     /// <summary>The colour type of 8-bit-per-channel RGBA.</summary>
     private const byte RgbaColourType = 6;
@@ -95,38 +95,12 @@ public static partial class RgbaPng
     /// <summary>The bytes a chunk of <paramref name="dataLength"/> data bytes takes with its length, type and CRC.</summary>
     private static int ChunkBytes(int dataLength) => sizeof(uint) + ChunkTypeLength + dataLength + sizeof(uint);
 
-    /// <summary>
-    /// Reads only an RGBA PNG's size from its header chunk, which follows the signature, checking its CRC and form as
-    /// <see cref="Read"/> does.
-    /// </summary>
-    /// <param name="input">The stream read from its current position; the caller keeps ownership.</param>
-    /// <exception cref="InvalidDataException">The data does not begin with a well-formed 8-bit RGBA, non-interlaced PNG header.</exception>
-    public static Extent16<ImagePixels> ReadSize(Stream input)
-    {
-        Ensure.NotNull(input);
-        Span<byte> signature = stackalloc byte[8];
-        input.ReadExactly(signature);
-        if (!signature.SequenceEqual(Signature))
-            throw new InvalidDataException("Not a PNG image.");
-        Span<byte> prefix = stackalloc byte[8];
-        input.ReadExactly(prefix);
-        if (BinaryPrimitives.ReadUInt32BigEndian(prefix) != HeaderLength || Encoding.ASCII.GetString(prefix[4..]) != "IHDR")
-            throw new InvalidDataException("The PNG has no header.");
-        var payload = new byte[HeaderLength];
-        input.ReadExactly(payload);
-        Span<byte> checksum = stackalloc byte[4];
-        input.ReadExactly(checksum);
-        if (Crc(prefix[4..], payload) != BinaryPrimitives.ReadUInt32BigEndian(checksum))
-            throw new InvalidDataException("PNG chunk IHDR fails its CRC.");
-        return Header(payload);
-    }
-
     /// <summary>The bytes of a PNG header chunk.</summary>
-    private const int HeaderLength = 13;
+    internal const int HeaderLength = 13;
 
     /// <summary>The width and height a header chunk names, which must describe an 8-bit RGBA, non-interlaced image.</summary>
     /// <exception cref="InvalidDataException">The header names another form or a size outside the supported one.</exception>
-    private static Extent16<ImagePixels> Header(byte[] payload, byte colourType = RgbaColourType)
+    internal static Extent16<ImagePixels> Header(byte[] payload, byte colourType = RgbaColourType)
     {
         if (payload.Length != HeaderLength || payload[8] != 8 || payload[9] != colourType || payload[10] != 0 || payload[11] != 0 || payload[12] != 0)
             throw new InvalidDataException(colourType == RgbaColourType ? "Artwork PNGs are 8-bit RGBA without interlacing." : "Maps are 8-bit greyscale PNGs without interlacing.");
@@ -270,7 +244,7 @@ public static partial class RgbaPng
     }
 
     /// <summary>The PNG CRC-32 of a chunk's type and data.</summary>
-    private static uint Crc(ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    internal static uint Crc(ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
     {
         uint crc = uint.MaxValue;
         foreach (byte value in type) crc = Step(crc, value);

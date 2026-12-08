@@ -34,7 +34,7 @@ internal static partial class ProjectileSheetComposer
     /// Each projectile sheet with the context it composes in: each combination's own gameplay sheet, and the intro's
     /// flashbacks, which show the power beam.
     /// </summary>
-    private static readonly IReadOnlyDictionary<SpriteSheetId, ProjectileSheetContext> Contexts =
+    internal static readonly IReadOnlyDictionary<SpriteSheetId, ProjectileSheetContext> Contexts =
         Combinations.Select(beams => (ProjectileSheetContext)new GameplaySheet(beams))
             .Append(new IntroFlashbackSheet())
             .ToDictionary(context => context.Sheet);
@@ -43,36 +43,24 @@ internal static partial class ProjectileSheetComposer
     internal static IEnumerable<SpriteSheetId> Sheets => Contexts.Keys;
 
     /// <summary>The trail poses a projectile sheet holds, in its order, each listed once (#2567).</summary>
-    private static readonly IReadOnlyList<ProjectileTrailFrame> TrailFrames = Ensure.EveryMemberOnce(ProjectileSheetDefinitions.TrailFrames);
+    internal static readonly IReadOnlyList<ProjectileTrailFrame> TrailFrames = Ensure.EveryMemberOnce(ProjectileSheetDefinitions.TrailFrames);
 
     /// <summary>The flare compositions a projectile sheet holds: every flare and spark composition.</summary>
     internal static IEnumerable<ProjectileSpriteId> FlareCompositions => ChargeFlareSpriteDefinitions.All;
-
-    /// <summary>
-    /// Every frame projectile sheet <paramref name="sheet"/> holds: each composition its beam combination's projectiles
-    /// show through <paramref name="bindings"/>, pictured or, when it inks no pixel over the combination's page, held as
-    /// showing nothing (#1513), each flare composition and each trail pose. The empty composition an invisible projectile
-    /// shows draws nothing, so no sheet holds it, and a trail sparkle that has shown no pose draws nothing (#1625).
-    /// </summary>
-    internal static IEnumerable<string> Frames(SpriteSheetId sheet, InstalledProjectileFrameBindings bindings) =>
-        Compositions(Contexts[sheet].Beams, bindings).Select(ProjectileSheetFrames.ProjectileFrame)
-            .Concat(FlareCompositions.Select(ProjectileSheetFrames.FlareFrame))
-            .Concat(TrailFrames.Select(ProjectileSheetFrames.TrailFrame))
-            .Concat(HitBursts(Contexts[sheet]).Select(ProjectileSheetFrames.HitBurstFrame));
 
     /// <summary>
     /// The compositions of the burst a hit shows at an enemy it hurts that a sheet composed in <paramref name="context"/>
     /// holds (#1713): every one where its shots hurt enemies, as the burst draws from the sheet of the beams Samus has
     /// equipped, and none in the intro's flashbacks, which hurt no enemy.
     /// </summary>
-    private static IEnumerable<ProjectileSpriteId> HitBursts(ProjectileSheetContext context) =>
+    internal static IEnumerable<ProjectileSpriteId> HitBursts(ProjectileSheetContext context) =>
         context.HurtsEnemies ? HitBurstSpriteDefinitions.All : [];
 
     /// <summary>
     /// The compositions <paramref name="beams"/>'s projectiles show, in storage order: those of every record the
     /// combination's programs reach, as <paramref name="bindings"/> bind them; an unpictured record draws none.
     /// </summary>
-    private static IEnumerable<ProjectileSpriteId> Compositions(SamusBeamCombination beams, InstalledProjectileFrameBindings bindings)
+    internal static IEnumerable<ProjectileSpriteId> Compositions(SamusBeamCombination beams, InstalledProjectileFrameBindings bindings)
     {
         Ensure.NotNull(bindings);
         HashSet<ProjectileSpriteId> shown = [.. EquippedBeamProjectilePrograms.Records(beams).Select(bindings.Resolve).OfType<ProjectileSpriteId>()];
@@ -120,7 +108,7 @@ internal static partial class ProjectileSheetComposer
 
     /// <summary>The context a projectile sheet composes in: the beams its projectiles show, its OBJ page and its colours.</summary>
     /// <param name="Beams">The beam combination whose projectiles the sheet shows.</param>
-    private abstract partial record ProjectileSheetContext(SamusBeamCombination Beams)
+    internal abstract partial record ProjectileSheetContext(SamusBeamCombination Beams)
     {
         /// <summary>The sheet composed in this context.</summary>
         internal abstract SpriteSheetId Sheet { get; }

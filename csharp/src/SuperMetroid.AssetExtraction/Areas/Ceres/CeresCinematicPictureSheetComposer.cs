@@ -20,10 +20,6 @@ internal static partial class CeresCinematicPictureSheetComposer
     /// <summary>The katakana caption's width in characters: an eight-by-two block below SPACE COLONY.</summary>
     internal const int JapaneseWidth = 8;
 
-    /// <summary>The name of every picture the sheet holds.</summary>
-    internal static IEnumerable<string> FrameNames =>
-        [.. Enumerable.Range(0, SpaceColonyCaptionDefinitions.LetterCount).Select(CeresCinematicPictures.CaptionLetter), CeresCinematicPictures.JapaneseCaption, CeresCinematicPictures.ZebesPlanet];
-
     /// <summary>The caption character visible letter <paramref name="index"/> draws.</summary>
     internal static char CaptionCharacter(int index) => SpaceColonyCaptionDefinitions.Text[SpaceColonyCaption.TextIndex(index)];
 

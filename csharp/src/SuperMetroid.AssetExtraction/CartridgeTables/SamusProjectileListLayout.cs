@@ -1,5 +1,5 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Samus;
 
@@ -24,7 +24,7 @@ internal sealed partial class SamusProjectileListLayout
     /// </summary>
     internal readonly Dictionary<SamusProjectileSegment, ushort[]> recordPositions;
     /// <summary>The place each instruction pointer stands for: a segment's start, else the one place at that pointer.</summary>
-    private readonly Dictionary<ushort, SamusProjectileSegmentBeat> _places;
+    internal readonly Dictionary<ushort, SamusProjectileSegmentBeat> _places;
     /// <summary>
     /// The instruction pointers of the timed records that show each frame, in list order: a frame an animation shows again
     /// with the same picture and gameplay is shown from every record that stores it (#2274).
@@ -67,15 +67,6 @@ internal sealed partial class SamusProjectileListLayout
     }
 
     /// <summary>
-    /// The instruction pointer <paramref name="place"/> stands for: its beat's record, or the list's end once the segment's
-    /// beats are played.
-    /// </summary>
-    internal ushort Position(SamusProjectileSegmentBeat place) =>
-        recordPositions[place.Segment][place.Beat == SamusProjectileAnimations.Segments.Beats(place.Segment).Count
-            ? positions[place.Segment].RecordCount
-            : place.Beat];
-
-    /// <summary>
     /// The animation place the list place before record <paramref name="record"/> of <paramref name="program"/>'s list
     /// stands for, the list's end at its record count: the same beat, or, in a list repeating one still picture, the
     /// segment's start before its first record and the held picture after it.
@@ -97,10 +88,6 @@ internal sealed partial class SamusProjectileListLayout
 
     /// <summary>The instruction pointers of every timed record that shows <paramref name="record"/>, in list order.</summary>
     internal IReadOnlyList<int> RecordPositions(SamusProjectileFrameId record) => _recordPositions[record];
-
-    /// <summary>The animation place a nonzero instruction pointer <paramref name="pointer"/> stands for, when it is a list position.</summary>
-    internal bool TryPlaceAt(int pointer, out SamusProjectileSegmentBeat place) =>
-        _places.TryGetValue(checked((ushort)pointer), out place);
 
     /// <summary>The segments in list order.</summary>
     private IEnumerable<SamusProjectileSegment> ListOrder => positions.OrderBy(position => position.Value.Entry).Select(position => position.Key);

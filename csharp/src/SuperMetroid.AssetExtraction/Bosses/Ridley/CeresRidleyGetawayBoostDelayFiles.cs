@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
@@ -53,18 +52,6 @@ public static partial class CeresRidleyGetawayBoostDelayFiles
         };
     }
 
-    /// <summary>Loads the installed delays, rejecting unknown properties, another version or a misshapen frame.</summary>
-    /// <param name="json">Caller-owned stream holding the delay document.</param>
-    /// <returns>The validated delays.</returns>
-    /// <exception cref="InvalidDataException">The document's schema, version or shape is invalid.</exception>
-    public static CeresRidleyGetawayBoostDelays Read(Stream json)
-    {
-        Ensure.NotNull(json);
-        CeresRidleyGetawayBoostDelayDocument document =
-            JsonAssetDocument.Read<CeresRidleyGetawayBoostDelayDocument>(json, ArtworkJson.Options, "Ceres Ridley getaway boost delay");
-        return Compile(document);
-    }
-
     /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
     internal static CeresRidleyGetawayBoostDelays Compile(CeresRidleyGetawayBoostDelayDocument document)
     {
@@ -103,12 +90,6 @@ public static partial class CeresRidleyGetawayBoostDelayFiles
         }
         return copy;
     }
-
-    /// <summary>Serializes the document as UTF-8 JSON.</summary>
-    /// <param name="document">The complete delay document.</param>
-    /// <returns>JSON bytes, without writing a file.</returns>
-    public static byte[] Write(CeresRidleyGetawayBoostDelayDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyGetawayBoostDelayDocument>(ArtworkJson.Options));
 
     /// <summary>
     /// Where in the floor update queue the unauthored cadence's first delay lies: its stream word names a bank-$91 place

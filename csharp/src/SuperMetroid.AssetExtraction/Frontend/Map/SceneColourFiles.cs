@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 using SuperMetroid.AssetExtraction.Fx.Artwork;
@@ -67,22 +66,6 @@ public static partial class SceneColourFiles
             CeresHazeWhileRidleyLives = InstalledColourText.Format(StockCeresHazeBlue),
             CeresHazeAfterRidleyDies = InstalledColourText.Format(StockCeresHazeRed),
         };
-    }
-
-    /// <summary>Serialises the document as the installed UTF-8 JSON.</summary>
-    internal static byte[] Write(SceneColourDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(Ensure.NotNull(document), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.SceneColourDocument>(ArtworkJson.Options));
-
-    /// <summary>Reads the installed scene colours.</summary>
-    /// <param name="json">The installed document, read from its current position.</param>
-    /// <exception cref="InvalidDataException">
-    /// The document is invalid or names another version, a Zebes area's world-map backdrop is missing or another area is
-    /// named, or a colour is missing, is not written as <c>#rrggbb</c> or lies off the game's fade scale.
-    /// </exception>
-    public static SceneColours Read(Stream json)
-    {
-        SceneColourDocument document = JsonAssetDocument.Read<SceneColourDocument>(json, ArtworkJson.Options, "scene colours");
-        return Compile(document);
     }
 
     /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>

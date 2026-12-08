@@ -24,7 +24,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 internal static partial class EndingSpriteSheetComposer
 {
     /// <summary>The visible shooting-star pictures, each with a sheet frame of its own: the growing star's steps and the full star.</summary>
-    private static IEnumerable<EndingShootingStarLook> StarSheetFrames => EndingShootingStarFrames.Visible;
+    internal static IEnumerable<EndingShootingStarLook> StarSheetFrames => EndingShootingStarFrames.Visible;
 
     /// <summary>
     /// What ending sheet <paramref name="sheet"/> composes: the frames its scene's actors draw from it, coloured in the
@@ -78,25 +78,11 @@ internal static partial class EndingSpriteSheetComposer
     }
 
     /// <summary>
-    /// The frames ending sheet <paramref name="sheet"/> holds: the poses its scene's actors draw from it, and the stars where
-    /// they cross it. They are named from the families' poses (#1638): the compositions are import data.
-    /// </summary>
-    internal static IEnumerable<string> FrameNames(SpriteSheetId sheet)
-    {
-        EndingPage page = Page(sheet);
-        EndingSheetDraws draws = EndingSceneActors.Of(sheet);
-        IEnumerable<CinematicSpriteFamily> families = page.Logo ? page.Families.Append(CinematicSpriteFamily.EndingLogo) : page.Families;
-        IEnumerable<string> names = families.SelectMany(family => ShownPoses(sheet, family, draws)
-            .Select(pose => CinematicSpriteSheet.FrameName(family, pose)).Concat(LetterNames(family, draws)));
-        return draws.Stars ? names.Concat(StarSheetFrames.Select(EndingShootingStarFrames.SheetFrameName)) : names;
-    }
-
-    /// <summary>
     /// The poses of <paramref name="family"/> the scene of <paramref name="sheet"/> draws, as <paramref name="draws"/>
     /// records them, in pose order.
     /// </summary>
     /// <exception cref="InvalidDataException">The scene draws a pose the family does not compose.</exception>
-    private static IEnumerable<CinematicSpritePose> ShownPoses(SpriteSheetId sheet, CinematicSpriteFamily family, EndingSheetDraws draws)
+    internal static IEnumerable<CinematicSpritePose> ShownPoses(SpriteSheetId sheet, CinematicSpriteFamily family, EndingSheetDraws draws)
     {
         var poses = new HashSet<CinematicSpritePose>(draws.Poses(family).Keys);
         var composed = new HashSet<CinematicSpritePose>(CinematicSpritePoses.Of(family));
@@ -154,11 +140,6 @@ internal static partial class EndingSpriteSheetComposer
         }
     }
 
-    /// <summary>The names of the letter frames of every text the scene types in <paramref name="family"/>; none for another family.</summary>
-    private static IEnumerable<string> LetterNames(CinematicSpriteFamily family, EndingSheetDraws draws) => family == EndingSpriteSheets.Cinematic(EndingTextAnimations.Family)
-        ? draws.Texts.SelectMany(text => EndingTextAnimations.Typings(text.Key).Select(EndingTypedTextDrawing.LetterFrameName))
-        : [];
-
     /// <summary>
     /// The sets the own-palette parts of each colouring's frames keep (#1544): such a part is its actor's, so it shows the
     /// effects authored for the actors drawn in each colouring its frame is drawn in, in its own colours.
@@ -198,7 +179,7 @@ internal static partial class EndingSpriteSheetComposer
     ];
 
     /// <summary>The page ending sheet <paramref name="sheet"/> shows.</summary>
-    private static EndingPage Page(SpriteSheetId sheet)
+    internal static EndingPage Page(SpriteSheetId sheet)
     {
         return sheet switch
         {
@@ -272,7 +253,7 @@ internal static partial class EndingSpriteSheetComposer
     /// A scene of the ending: its transfers in order, a reward page's loading its reward's characters, the families it shows
     /// over them, whether it also holds the logo over the logo's own characters, and the sprite colours its scene loads.
     /// </summary>
-    private sealed partial record EndingPage(IReadOnlyList<EndingTransfer> Transfers,
+    internal sealed partial record EndingPage(IReadOnlyList<EndingTransfer> Transfers,
         IReadOnlyList<CinematicSpriteFamily> Families, bool Logo,
         Func<EndingPaletteSet, RgbColor[]> SpriteColours);
 }

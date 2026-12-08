@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Hud;
@@ -39,35 +38,6 @@ public static partial class GameplayHudLayoutFile
             IconsShowOverTemplate = showsOverTemplate,
             MinimapAnchor = parts.MinimapAnchor,
         };
-    }
-
-    /// <summary>Serialises the document as the installed UTF-8 JSON.</summary>
-    internal static byte[] Write(GameplayHudLayoutDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(Ensure.NotNull(document), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Hud.GameplayHudLayoutDocument>(ArtworkJson.Options));
-
-    /// <summary>Reads and validates an installed gameplay-HUD layout.</summary>
-    /// <param name="json">The UTF-8 JSON document stream.</param>
-    /// <returns>The layout the game places the HUD's images by.</returns>
-    /// <exception cref="InvalidDataException">The document is malformed, incomplete, or places an element outside the HUD's band.</exception>
-    public static GameplayHudPresentation Read(Stream json)
-    {
-        Ensure.NotNull(json);
-        byte[] source;
-        using (var buffer = new MemoryStream())
-        {
-            json.CopyTo(buffer);
-            source = buffer.ToArray();
-        }
-        GameplayHudLayoutDocument document;
-        try
-        {
-            document = JsonAssetDocument.Read<GameplayHudLayoutDocument>(source, ArtworkJson.Options);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid gameplay HUD layout JSON.", error);
-        }
-        return Compile(document);
     }
 
     /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>

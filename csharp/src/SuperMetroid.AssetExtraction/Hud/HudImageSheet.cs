@@ -205,9 +205,6 @@ internal static partial class HudImageSheet
         VariaMinimap,
     }
 
-    internal static IEnumerable<string> PauseFrameNames(ScreenContent maps) =>
-        [.. Images(Maps(maps), HudPictures.WithRebirth).Select(image => image.FrameName)];
-
     /// <summary>
     /// Composes the pause HUD sheet: every HUD image <paramref name="maps"/>' HUD can place, painted from the HUD's
     /// characters under the pause palette (#1466), after requiring those characters to picture each minimap cell once

@@ -32,7 +32,7 @@ internal static class PictureStorePixelIdentityVerification
         string indexPath = Path.Combine(storeDirectory, PictureStoreFiles.IndexFileName);
         PictureStoreIndex index;
         using (FileStream file = File.OpenRead(indexPath))
-            index = JsonAssetDocument.Read<PictureStoreIndex>(file, PictureStoreIndex.JsonOptions, $"picture store index {indexPath}");
+            index = JsonAssetDocument.Read(file, ClassicJson.Info<PictureStoreIndex>(PictureStoreIndex.JsonOptions), $"picture store index {indexPath}");
 
         StoredMapsDocument regionListing = index.RecolourRegionMaps
             ?? throw new InvalidOperationException("Verification failed: the picture store lists no recolour-region maps.");

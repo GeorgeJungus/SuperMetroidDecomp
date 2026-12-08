@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Spatial;
@@ -32,12 +32,6 @@ public static partial class RoomObjectMotherBrainGlassVisualFiles
     /// <summary>The glass as the import pictures it: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<MotherBrainGlassDraw> Family { get; } =
         new(VisualFileName, "Mother Brain glass", Layouts());
-
-    /// <summary>Loads the installed glass pictures as the player left them, without the cartridge.</summary>
-    /// <param name="directory">The installed directory.</param>
-    /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
-    public static InstalledMotherBrainGlassFrames Load(string directory) =>
-        new(RoomObjectFrameImageFiles.Load(directory, Family));
 
     /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
     internal static InstalledMotherBrainGlassFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>

@@ -1,4 +1,6 @@
 using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Areas.Ceres.Artwork;
+using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.World.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -8,8 +10,6 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.EffectActors;
 using SuperMetroid.AssetExtraction.Enemies.Artwork;
-using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Areas.Ceres.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
@@ -25,7 +25,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 internal static partial class SpawnedObjectSheetComposer
 {
     /// <summary>The elevator arrival's poses in the order the shared sheet holds them (#2567), each listed once.</summary>
-    private static readonly IReadOnlyList<CeresElevatorArrivalPose> ArrivalPoseOrder = Ensure.EveryMemberOnce(CeresElevatorArrivalPoseKeys.ListedOrder);
+    internal static readonly IReadOnlyList<CeresElevatorArrivalPose> ArrivalPoseOrder = Ensure.EveryMemberOnce(CeresElevatorArrivalPoseKeys.ListedOrder);
 
     /// <summary>The room effect actors in the order a sheet lists them (#2567), each listed once.</summary>
     private static readonly IReadOnlyList<RoomEffectActorKind> EffectActorOrder = Ensure.EveryMemberOnce(RoomEffectActorSegment.Kinds);
@@ -191,21 +191,6 @@ internal static partial class SpawnedObjectSheetComposer
     }
 
     /// <summary>
-    /// The frames the spawned-object sheet of <paramref name="owner"/> holding the objects of <paramref name="spawners"/> and,
-    /// on the shared sheet, the room-graphics spawns of <paramref name="sharedSpawners"/> and the objects of the
-    /// <paramref name="common"/> spawners holds.
-    /// </summary>
-    internal static IEnumerable<string> FrameNames(SpawnedObjectOwner owner, IEnumerable<EnemyDefinitionId> spawners,
-        IEnumerable<EnemyDefinitionId> sharedSpawners, IReadOnlyList<CommonSpawnedObjects> common)
-    {
-        SpawnedObjects spawned = Spawned(new SpawnedObjectSheetPlan(owner, 0, 0, 0, [.. spawners], [.. sharedSpawners], common, []));
-        return spawned.Projectiles.Select(EnemySheetDefinitions.ProjectileFrameName)
-            .Concat(EffectActorFrames(spawned.EffectActors).Select(EnemySheetDefinitions.EffectActorFrameName))
-            .Concat(EncounterFrames(spawners, owner == SpawnedObjectOwner.Shared).Select(EnemySheetDefinitions.EncounterFrameName))
-            .Concat(InListedOrder(common.SelectMany(spawner => spawner.ArrivalPoses), ArrivalPoseOrder).Select(CeresElevatorArrivalPictures.SheetName));
-    }
-
-    /// <summary>
     /// The Ceres elevator arrival's poses whose pictures <paramref name="plan"/>'s sheet holds, each once in their written-out
     /// order: those of its common spawners, which only the shared sheet has (#2425).
     /// </summary>
@@ -213,7 +198,7 @@ internal static partial class SpawnedObjectSheetComposer
         InListedOrder(plan.Common.SelectMany(spawner => spawner.ArrivalPoses), ArrivalPoseOrder);
 
     /// <summary>Each of <paramref name="items"/> once, in <paramref name="order"/>.</summary>
-    private static IEnumerable<T> InListedOrder<T>(IEnumerable<T> items, IReadOnlyList<T> order)
+    internal static IEnumerable<T> InListedOrder<T>(IEnumerable<T> items, IReadOnlyList<T> order)
     {
         HashSet<T> held = [.. items];
         return order.Where(held.Contains);
@@ -223,7 +208,7 @@ internal static partial class SpawnedObjectSheetComposer
     /// The frames the encounters of <paramref name="spawners"/> draw themselves at character zero, which the character-zero
     /// shared sheet holds, each once in the order of their installed names (#2567).
     /// </summary>
-    private static IEnumerable<EnemyFrameId> EncounterFrames(IEnumerable<EnemyDefinitionId> spawners, bool shared) =>
+    internal static IEnumerable<EnemyFrameId> EncounterFrames(IEnumerable<EnemyDefinitionId> spawners, bool shared) =>
         shared ? spawners.Where(EncounterFrameDefinitions.ByEnemy.ContainsKey).SelectMany(enemy => EncounterFrameDefinitions.ByEnemy[enemy])
             .Distinct().OrderBy(EnemySheetDefinitions.EncounterFrameName, StringComparer.Ordinal) : [];
 
@@ -246,7 +231,7 @@ internal static partial class SpawnedObjectSheetComposer
     /// spawner's own-graphics spawns; on the shared sheet, the room-graphics spawns of the set's enemies and the objects of
     /// the common spawners its rooms run.
     /// </summary>
-    private static SpawnedObjects Spawned(SpawnedObjectSheetPlan plan)
+    internal static SpawnedObjects Spawned(SpawnedObjectSheetPlan plan)
     {
         IEnumerable<SpawnedObjects> sources = SpawnedObjectFrameDefinitions.BySheet.TryGetValue(plan.Owner, out SpawnedObjects? owned)
             ? [owned]
@@ -299,7 +284,7 @@ internal static partial class SpawnedObjectSheetComposer
     /// The enemy frames the room effect actors of <paramref name="kinds"/> show, each once in the order of their installed names
     /// (#2567); the empty frame draws nothing.
     /// </summary>
-    private static IEnumerable<EnemyFrameId> EffectActorFrames(IEnumerable<RoomEffectActorKind> kinds) =>
+    internal static IEnumerable<EnemyFrameId> EffectActorFrames(IEnumerable<RoomEffectActorKind> kinds) =>
         kinds.SelectMany(kind => RoomEffectActorAnimations.Segments.FramesOf(RoomEffectActorAnimations.StartingWith(kind)))
             .Select(picture => picture.EnemyFrame).OfType<EnemyFrameId>().Where(frame => !CommonEnemyEmptyFrames.DrawsNothing(frame)).Distinct()
             .OrderBy(EnemySheetDefinitions.EffectActorFrameName, StringComparer.Ordinal);

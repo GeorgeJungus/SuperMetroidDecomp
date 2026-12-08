@@ -1,5 +1,4 @@
 using SuperMetroid.Core;
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Map.Artwork;
@@ -23,18 +22,6 @@ public static partial class MapLandmarkFile
         yield return MapLandmarkDefinitions.Gunship;
     }
 
-    /// <summary>Loads the supported JSON schema, requiring every known landmark exactly once and non-null area-map anchors bounded by X=0..511 and Y=0..255.</summary>
-    /// <param name="json">Caller-owned stream containing the editable landmark layout.</param>
-    /// <returns>The validated layout with ordinal, case-sensitive landmark lookup.</returns>
-    /// <exception cref="InvalidDataException">The JSON, schema version, marker set, or coordinates are invalid.</exception>
-    public static MapLandmarkPositions Read(Stream json)
-    {
-        MapLandmarkDocument document;
-        try { document = JsonAssetDocument.Read<MapLandmarkDocument>(json, ArtworkJson.Options); }
-        catch (JsonException error) { throw new InvalidDataException("Invalid map landmark layout JSON.", error); }
-        return Compile(document);
-    }
-
     /// <summary>Compiles a parsed document, as <see cref="Read"/> does after parsing.</summary>
     internal static MapLandmarkPositions Compile(MapLandmarkDocument document)
     {
@@ -46,14 +33,5 @@ public static partial class MapLandmarkFile
             if (!document.Markers.TryGetValue(id, out var point) || point.X is < 0 or > 511 || point.Y is < 0 or > 255)
                 throw new InvalidDataException($"Map landmark {id} requires X=0..511 and Y=0..255.");
         return new(new(document.Markers, StringComparer.Ordinal));
-    }
-
-    /// <summary>Serializes a landmark document using the map-presentation JSON options and writes it to the destination.</summary>
-    /// <param name="json">Caller-owned destination stream for the UTF-8 JSON.</param>
-    /// <param name="document">Landmark layout to serialize.</param>
-    public static void Write(Stream json, MapLandmarkDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Map.Artwork.MapLandmarkDocument>(ArtworkJson.Options));
-        json.Write(bytes);
     }
 }

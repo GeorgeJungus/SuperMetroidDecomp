@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Frontend.Menus;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Options.Artwork;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Options;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
@@ -43,8 +43,4 @@ public static partial class GameOptionsPresentationFormat
 
     /// <summary>The JSON name of a menu layout, which keys its heading and cursor anchors.</summary>
     internal static string MenuName(GameOptionsPage page) => Ensure.Listed(MenuNames, page);
-
-    /// <summary>Every frame of the options sheet: each page's heading, then each of the missile's pictures.</summary>
-    public static IEnumerable<string> SheetFrames =>
-        MenuPages.Select(GameOptionsNames.HeadingSpriteName).Concat(MenuMissileFrames.Names);
 }

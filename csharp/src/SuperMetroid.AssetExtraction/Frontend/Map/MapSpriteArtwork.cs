@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend.Map;
@@ -63,7 +62,4 @@ public sealed partial class MapSpriteArtwork : MapSpriteCompositions
     /// <summary>Enumerates the named map sprite roles in the installed document's order.</summary>
     public static IEnumerable<MapSpriteFrameName> FrameNames =>
         MapSpriteFormat.FrameOrder.Select(id => new MapSpriteFrameName(id, MapSpriteDefinitions.Names[id]));
-
-    /// <summary>The map sprite sheet's frames, one per named role.</summary>
-    public static IEnumerable<string> SheetFrames => FrameNames.Select(frame => frame.Name);
 }

@@ -47,41 +47,6 @@ public sealed partial class ExtractedAudioAssetCatalog
     /// </summary>
     public string ContentIdentity { get; }
 
-    /// <summary>Loads and validates every stream named by an extracted manifest.</summary>
-    /// <param name="importDataDirectory">The audio's import-data root containing the manifest and all of its relative upload/WAV files; referenced paths must remain beneath this root.</param>
-    /// <returns>An address-keyed catalog whose upload and PCM bytes are loaded into memory and whose authored definitions have passed compatibility validation.</returns>
-    /// <exception cref="InvalidDataException">The schema, hashes, required bank identities, sample aliases, or authored definitions are invalid.</exception>
-    /// <exception cref="FileNotFoundException">The manifest or a referenced audio file is missing.</exception>
-    public static ExtractedAudioAssetCatalog Load(string importDataDirectory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(importDataDirectory);
-        string root = Path.GetFullPath(importDataDirectory);
-        string manifestPath = Path.Combine(root, ManifestFileName);
-        if (!File.Exists(manifestPath))
-        {
-            throw new FileNotFoundException(
-                $"Extracted audio manifest was not found at '{manifestPath}'. Run the asset extractor's audio command.",
-                manifestPath);
-        }
-
-        AudioAssetManifest manifest = DeserializeManifest(manifestPath);
-        if (manifest.FormatVersion != AudioAssetManifest.CurrentFormatVersion)
-        {
-            throw new InvalidDataException(
-                $"Audio manifest '{manifestPath}' uses format {manifest.FormatVersion}; expected {AudioAssetManifest.CurrentFormatVersion}.");
-        }
-
-        return Build(manifest,
-            entry => File.ReadAllBytes(ResolveContainedPath(root, entry.StreamFile)),
-            definition =>
-            {
-                string path = ResolveContainedPath(root, definition.WavFile);
-                // A sample fails only when it does not decode or has the wrong shape.
-                (int sampleRate, short[] pcm) = PcmWaveFile.ReadMonoPcm16(File.ReadAllBytes(path), path);
-                return (path, sampleRate, pcm);
-            });
-    }
-
     /// <summary>The catalog of import data decoded in memory (<see cref="SpcAudioAssetExtractor.Decode(CartridgeImportAddressSpace)"/>), validated as a loaded one is.</summary>
     /// <exception cref="InvalidDataException">The required bank identities, sample aliases, or authored definitions are invalid.</exception>
     internal static ExtractedAudioAssetCatalog Compile(ExtractedAudioAssets assets)
@@ -96,7 +61,7 @@ public sealed partial class ExtractedAudioAssetCatalog
     /// Validates <paramref name="manifest"/> and every stream and sample it names, read by <paramref name="stream"/> and
     /// <paramref name="readSample"/>, which gives each sample's rate and PCM with where it was read from.
     /// </summary>
-    private static ExtractedAudioAssetCatalog Build(AudioAssetManifest manifest, Func<AudioUploadManifestEntry, byte[]> stream,
+    internal static ExtractedAudioAssetCatalog Build(AudioAssetManifest manifest, Func<AudioUploadManifestEntry, byte[]> stream,
         Func<AudioCanonicalSampleMetadata, (string Where, int SampleRate, short[] Pcm)> readSample)
     {
         Dictionary<AudioBank, byte[]> loaded = [];
@@ -505,38 +470,6 @@ public sealed partial class ExtractedAudioAssetCatalog
         }
         return new SoundDefinitionMetadata(Array.AsReadOnly(manifest.SoundPrograms.ToArray()),
             Array.AsReadOnly(manifest.SoundLibraries.ToArray()));
-    }
-
-    /// <summary>Resolves an audio manifest resource beneath the import-data root and rejects escapes or missing files.</summary>
-    private static string ResolveContainedPath(string root, string relativePath)
-    {
-        if (Path.IsPathRooted(relativePath))
-            throw new InvalidDataException($"Audio manifest path '{relativePath}' must be relative.");
-        string path = Path.GetFullPath(Path.Combine(root, relativePath));
-        string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"Audio manifest path '{relativePath}' escapes '{root}'.");
-        if (!File.Exists(path))
-            throw new FileNotFoundException($"Extracted audio stream '{path}' is missing.", path);
-        return path;
-    }
-
-    /// <summary>
-    /// Streams the multi-megabyte manifest from its UTF-8 file rather than decoding it into one
-    /// UTF-16 string first; the stream reader accepts the same optional byte-order mark.
-    /// </summary>
-    private static AudioAssetManifest DeserializeManifest(string path)
-    {
-        using var file = File.OpenRead(path);
-        try
-        {
-            return JsonSerializer.Deserialize<AudioAssetManifest>(file, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Audio.Synthesis.AudioAssetManifest>(AudioAssetJson.Options))
-                ?? throw new InvalidDataException($"Audio manifest '{path}' deserialized to null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException($"Audio manifest '{path}' is not a manifest of its format.", error);
-        }
     }
 
 }

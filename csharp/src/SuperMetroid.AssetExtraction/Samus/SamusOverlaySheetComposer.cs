@@ -12,11 +12,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </summary>
 internal static partial class SamusOverlaySheetComposer
 {
-    /// <summary>Every frame the sheet holds.</summary>
-    internal static IEnumerable<string> Frames =>
-        SamusProjectileDirectionCodec.InAimOrder
-            .SelectMany(direction => SamusArmCannonCoverFrameCodec.InOpeningOrder
-                .Select(frame => SamusOverlaySheetDefinitions.ArmCannonFrame(direction, frame)));
 
     /// <summary>What the overlay sheet composes with the body's arm cannon.</summary>
     internal static SpriteSheetSources Sources(SamusSheetInputs inputs) => Sources(inputs, Ensure.NotNull(inputs).ArmCannonCover);

@@ -79,11 +79,6 @@ public static partial class EnemyAuxiliaryColorFiles
         return new EnemyAuxiliaryColorCatalog(result);
     }
 
-    /// <summary>Rejects case-insensitive duplicate JSON keys before deserialization can discard an earlier color edit.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.OrdinalIgnoreCase,
-            name => new InvalidDataException($"Duplicate auxiliary palette property {name}."));
-
     /// <summary>Uses strict camel-case JSON with named palette identities and no unmapped properties.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

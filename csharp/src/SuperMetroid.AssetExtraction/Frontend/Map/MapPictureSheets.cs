@@ -1,9 +1,9 @@
+using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Rooms;
@@ -111,8 +111,4 @@ internal static partial class MapPictureSheets
                 MapScreenDefinitions.PageColumns)],
             new ScreenCharacters(TileInkDepth.FourColours).Place(0, maps.WorldCharacters.BackgroundCharacters()),
             maps.Palettes.World(area));
-
-    /// <summary>The frames a room-map sheet must hold.</summary>
-    internal static IEnumerable<string> RoomMapFrameNames(ScreenContent maps) =>
-        CellSubjects(maps).Select(subject => subject.Name).Concat(AreaIds.Zebes.Select(AreaMapPictures.RoomFrameName));
 }

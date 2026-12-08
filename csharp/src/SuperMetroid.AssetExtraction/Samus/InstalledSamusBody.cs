@@ -19,9 +19,9 @@ public sealed partial class InstalledSamusBody
     internal const int AnimationFrames = SamusBodySheetDefinitions.AnimationFrames;
 
     /// <summary>Each pose's art origin.</summary>
-    private readonly Dictionary<SamusPoseId, int> artOrigins;
+    internal readonly Dictionary<SamusPoseId, int> artOrigins;
     /// <summary>Each pose's pictured body frames, in animation order: where each animation frame places the body.</summary>
-    private readonly Dictionary<SamusPoseId, SortedDictionary<SamusAnimationFrame, int>> frames;
+    internal readonly Dictionary<SamusPoseId, SortedDictionary<SamusAnimationFrame, int>> frames;
 
     /// <summary>Validates and holds the body the game binds.</summary>
     /// <param name="artOrigins">Each pose with a record's art origin.</param>
@@ -77,45 +77,4 @@ public sealed partial class InstalledSamusBody
 
     /// <summary>Each pose's arm-cannon placement.</summary>
     public SamusArmCannonLayout ArmCannon { get; }
-
-    /// <summary>The art origin of <paramref name="pose"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The pose has no record.</exception>
-    internal int ArtOrigin(SamusPoseId pose) => artOrigins.TryGetValue(pose, out int offset)
-        ? offset
-        : throw new ArgumentOutOfRangeException(nameof(pose), pose, "The pose has no record in the pose tables.");
-
-    /// <summary>The pictured body frames of <paramref name="pose"/>, by frame of its animation: where each places the body.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The pose has no record.</exception>
-    internal IReadOnlyDictionary<SamusAnimationFrame, int> FramesOf(SamusPoseId pose) =>
-        frames.TryGetValue(pose, out SortedDictionary<SamusAnimationFrame, int>? shown)
-            ? shown
-            : throw new ArgumentOutOfRangeException(nameof(pose), pose, "The pose has no record in the pose tables.");
-
-    /// <summary>
-    /// SHA-256 of each pose's art origin, pictured frames and shown frames with their pictures, the death steps and the arm
-    /// cannon's layout.
-    /// </summary>
-    public string ContentIdentity => field ??= SelectedPresentationHash.Create("samus-body-game-v2", content =>
-    {
-        foreach (SamusPoseId pose in SamusPoseNumbers.RecordedPoses)
-        {
-            SamusPoseAnimation animation = SamusAnimationDelays.AnimationForPose(pose);
-            content.Append("art origin", artOrigins[pose]);
-            content.Append("frame count", frames[pose].Count);
-            foreach ((SamusAnimationFrame frame, int rise) in frames[pose])
-            {
-                content.AppendName("frame", animation.NameOf(frame));
-                content.Append("origin rise", rise);
-            }
-            IReadOnlyDictionary<SamusAnimationFrame, SamusAnimationFrame> shown = ShownFrames.PictureFrames[pose];
-            content.Append("shown frame count", shown.Count);
-            foreach ((SamusAnimationFrame frame, SamusAnimationFrame picture) in shown.OrderBy(pair => pair.Key, animation.FrameOrder))
-            {
-                content.AppendName("shown frame", animation.NameOf(frame));
-                content.AppendName("picture frame", animation.NameOf(picture));
-            }
-        }
-        content.Append("death steps", Convert.FromHexString(DeathSteps.ContentIdentity));
-        content.Append("arm cannon", Convert.FromHexString(ArmCannon.ContentIdentity));
-    });
 }

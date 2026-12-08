@@ -28,7 +28,4 @@ internal sealed partial record InstalledSheetFamily(string Directory, IReadOnlyL
         });
         return installed;
     }
-
-    /// <summary>The family's directory name, which orders it among the families the store writes.</summary>
-    internal string DirectoryName => Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Directory)));
 }

@@ -22,8 +22,8 @@ OUTSIDE = {
     'EnemyPlaceOrder.Capacity': 32,                             # csharp/src/SuperMetroid.Core/Enemies/EnemyPlaceOrder.cs
     'EnemySlotOffsets.TableSize': 32 * 64,                      # csharp/test-support/VerificationImporters/EnemySlotOffsets.cs
     'HudStateConstants.MutableTileCount': 32 * 3,               # csharp/test-support/VerificationAccess.Core/Hud/HudStateConstants.cs
-    'AreaNumberCodec.Count': 7,                                 # csharp/src/SuperMetroid.AssetExtraction/Progression/AreaNumberCodec.cs
-    'ProgressionTableCodec.ExploredPlaneByteCount': 128 * 2,    # csharp/src/SuperMetroid.AssetExtraction/Progression/ProgressionTableCodec.cs
+    'AreaNumberCodec.Count': 7,                                 # csharp/src/SuperMetroid.AssetExtraction/Progression/AreaNumberCodec.cs (Count: .Classic/Progression/AreaNumberCodecClassicExtensions.cs)
+    'ProgressionTableCodec.ExploredPlaneByteCount': 128 * 2,    # csharp/src/SuperMetroid.AssetExtraction.Classic/Progression/ProgressionTableCodec.cs
 }
 
 # Which layout each property of the catalog defines, and a trace kept in it.

@@ -15,10 +15,6 @@ internal static partial class SamusDeathSheetComposer
     /// <summary>Every facing the explosion is drawn in.</summary>
     internal static IReadOnlyList<HorizontalDirection> Facings { get; } = [HorizontalDirection.Right, HorizontalDirection.Left];
 
-    /// <summary>Every frame the sheet holds.</summary>
-    internal static IEnumerable<string> Frames =>
-        Facings.SelectMany(facing => SamusDeathSheetDefinitions.Explosion.Select(frame => SamusDeathSheetDefinitions.ExplosionFrame(facing, frame)));
-
     /// <summary>What the death sheet composes.</summary>
     internal static SpriteSheetSources Sources(SamusSheetInputs inputs)
     {
