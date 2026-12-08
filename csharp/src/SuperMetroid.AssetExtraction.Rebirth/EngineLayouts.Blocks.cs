@@ -134,7 +134,7 @@ internal sealed partial class EngineLayouts
     private void WriteLevelBackground(RoomStateSettings state)
     {
         string tileset = state.GraphicsSet.ToString();
-        InstalledRoomLevel level = Level(state.Level);
+        InstalledRoomLevel level = _levels.Get(state.Level);
         string path = LevelBackgroundPath(state, EngineSheets.FileName(tileset));
         (int width, int height, RgbaPixel[] canvas, int[]? canvasRegions, RgbaPixel[] front, int[]? frontRegions, bool any, bool anyInFront) =
             LevelBackground(level, tileset);
@@ -165,7 +165,7 @@ internal sealed partial class EngineLayouts
     /// own behind it.
     /// </summary>
     internal LevelBackgroundPixels? LevelBackgroundOf(RoomStateSettings state) =>
-        state.Background is not null ? null : LevelBackground(Level(state.Level), state.GraphicsSet.ToString());
+        state.Background is not null ? null : LevelBackground(_levels.Get(state.Level), state.GraphicsSet.ToString());
 
     /// <summary>
     /// What a level draws behind itself: the pixels of every block of its background where it lies, their regions where

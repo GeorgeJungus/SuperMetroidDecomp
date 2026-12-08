@@ -164,7 +164,7 @@ internal sealed partial class EngineLayouts
     /// </summary>
     internal (RgbaPixel[] Pixels, int Width, int Height, bool[] SolidShowingNothing) RoomPixels(RoomStateSettings state)
     {
-        InstalledRoomLevel level = Level(state.Level);
+        InstalledRoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         int width = level.Size.X * Block, height = level.Size.Y * Block;
         var pixels = new RgbaPixel[width * height];
@@ -200,7 +200,7 @@ internal sealed partial class EngineLayouts
     /// </summary>
     internal int[] RoomRegions(RoomStateSettings state)
     {
-        InstalledRoomLevel level = Level(state.Level);
+        InstalledRoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         int width = level.Size.X * Block;
         var regions = new int[width * level.Size.Y * Block];
@@ -227,7 +227,7 @@ internal sealed partial class EngineLayouts
     /// </summary>
     internal bool[] RoomFront(RoomStateSettings state)
     {
-        InstalledRoomLevel level = Level(state.Level);
+        InstalledRoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         int width = level.Size.X * Block;
         var front = new bool[width * level.Size.Y * Block];
@@ -727,7 +727,7 @@ internal sealed partial class EngineLayouts
     private void Build(RoomDefinition room, RoomStateSettings state)
     {
         string path = PathOf(room, state);
-        InstalledRoomLevel level = Level(state.Level);
+        InstalledRoomLevel level = _levels.Get(state.Level);
         string tileset = state.GraphicsSet.ToString();
         _moving = MovedIn(state);
         _heavySpikesHurt = HeavySpikeDamageIn(room, state);

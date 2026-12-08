@@ -38,9 +38,9 @@ LayoutFile = "rooms/maridia/pants_in_sandy_maridia.json"
 
 [node name="PastDoubleDoor" type="Node2D" parent="."]
 script = ExtResource("4")
-RememberedAs = "pants_past_double_door"
-Hides = Array[Rect2i]([Rect2i(256, 768, 112, 280), Rect2i(368, 768, 144, 24)])
-Reveals = Array[Rect2i]([])
+Conceals = Array[Rect2i]([Rect2i(0, 256, 256, 512)])
+Hides = Array[Rect2i]([Rect2i(256, 768, 256, 280)])
+Reveals = Array[Rect2i]([Rect2i(256, 256, 256, 512), Rect2i(256, 768, 256, 256)])
 
 [node name="ToEastPants" type="Node2D" parent="."]
 script = ExtResource("5")
@@ -165,6 +165,10 @@ ClosesBehindEntry = "ToEastSandHall"
 position = Vector2(224, 864)
 DataFile = "objects/door_cap_blue_left.json"
 ClosesBehindEntry = "ToEastPants"
+
+[node name="BlueCap4" parent="." instance=ExtResource("8")]
+position = Vector2(272, 864)
+DataFile = "objects/door_cap_blue_right.json"
 
 [node name="Screen0x1" type="Node2D" parent="."]
 script = ExtResource("9")
