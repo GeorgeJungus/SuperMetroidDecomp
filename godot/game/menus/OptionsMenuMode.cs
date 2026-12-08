@@ -58,6 +58,12 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>Where a list of a page with long names and short settings stands its settings across, clear of its longest row.</summary>
     private const int WideValueX = 216;
 
+    /// <summary>
+    /// Where the Controls page's list stands its settings across: clear of BACKGROUND INPUT, which ends where the other
+    /// pages' settings begin, with its longest setting, CLASSIC, ending at the screen's edge.
+    /// </summary>
+    private const int ControlsValueX = 200;
+
     /// <summary>Where a list of the Filter page's rows stands its settings across, and how many letters of them fit on the screen.</summary>
     private const int FilterValueX = 112, FilterValueLetters = 17;
 
@@ -258,7 +264,7 @@ public partial class OptionsMenuMode : GameMode
                 new("MAPPING", () => "", Opens: "MAPPING", Sub: true),
                 Flag("AUTO RUN", PlayerSettings.AutoRun),
                 Flag("BACKGROUND INPUT", PlayerSettings.BackgroundInput),
-            ]),
+            ], Values: ControlsValueX),
             new("GAMEPLAY",
             [
                 // The cartridge's special settings, which it keeps with each file (#4460).
