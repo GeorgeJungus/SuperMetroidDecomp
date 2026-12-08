@@ -188,6 +188,7 @@ internal static partial class EngineDefaults
         ["Shaktool"] = "Enemy",
         ["ShaktoolPath"] = "RoomSequence",
         ["ShinesparkEcho"] = "Projectile",
+        ["ShowcaseGame"] = "SuperMetroid",
         ["Shutter"] = "Enemy",
         ["Skultera"] = "Enemy",
         ["SpacePirate"] = "Enemy",
