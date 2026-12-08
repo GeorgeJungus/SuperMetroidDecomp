@@ -24,6 +24,9 @@ public partial class GameLoop : Node
     /// <summary>The recording of the session the player asked for by starting the game with --record; none otherwise.</summary>
     private InputRecording? _recording;
 
+    /// <summary>The recording played in place of the player's devices, asked for by starting the game with --play; none otherwise.</summary>
+    private InputPlayback? _playback;
+
     /// <summary>
     /// Whether the loop sets its window as the game asks (<see cref="GameDefinition.DisplayWindow"/>): the game's own
     /// start on a computer alone; and the window it last set, none until it first does.
@@ -64,14 +67,16 @@ public partial class GameLoop : Node
     public void Step()
     {
         InputSampler input = _input ?? throw new InvalidOperationException("The game loop has not been started.");
+        long update = Session.UpdateNumber + 1;
+        // A recording played has the picture the size it was as each update was played.
+        if (_playback is not null && _playback.ScreenChangesOn(update))
+            FitScreen();
+        if (_playback is not null && update == _playback.Updates + 1)
+            GD.Print($"[update {update}] the recording {_playback.File} is over: nothing is held from now on");
         GameInput sampled = input.Sample();
-        _recording?.Played(Session.UpdateNumber + 1, sampled);
+        _recording?.Played(update, sampled);
         Session.Step(sampled);
-        if (_recording is not null)
-        {
-            World.Room? room = Session.RoomInPlay;
-            _recording.InRoom(Session.UpdateNumber, room?.GetInstanceId() ?? 0, room is null ? "" : room.SceneFilePath.Length > 0 ? room.SceneFilePath : room.Name.ToString());
-        }
+        _recording?.Arrived(Session.UpdateNumber, Session.LastArrival);
     }
 
     /// <summary>
@@ -122,13 +127,24 @@ public partial class GameLoop : Node
     {
         try
         {
-            // Started with --record, the session is recorded from the options and saves it starts with, as they stand
-            // before anything of the game reads or writes them. An exported game takes arguments it does not know of
-            // among its own; one started from the editor, after "--".
-            if (InputRecording.AskedFile([.. OS.GetCmdlineArgs(), .. OS.GetCmdlineUserArgs()], PlayerFiles.PathOf("recordings")) is { } file)
+            // An exported game takes arguments it does not know of among its own; one started from the editor, after "--".
+            string[] arguments = [.. OS.GetCmdlineArgs(), .. OS.GetCmdlineUserArgs()];
+            string recordings = PlayerFiles.PathOf("recordings");
+
+            // Started with --play, a recording is played: from the player's files it started from, put in a folder of
+            // their own, which the game then keeps its files in.
+            if (InputPlayback.AskedFile(arguments) is { } played)
             {
-                _recording = InputRecording.Begin(file, PlayerFiles.PathOf("options.json"), PlayerFiles.PathOf("saves"),
-                    ProjectSettings.GetSetting("application/config/version", "").AsString());
+                _playback = InputPlayback.Read(played);
+                PlayerFiles.PlayFrom(_playback.Unpack(PlayerFiles.PathOf("playback")));
+                GD.Print($"Playing the recording {_playback.File}, {_playback.Updates} updates, from the player's files in {PlayerFiles.Folder}");
+            }
+
+            // Started with --record, the session is recorded from the player's files it starts with, as they stand
+            // before anything of the game reads or writes them.
+            if (InputRecording.AskedFile(arguments, recordings) is { } file)
+            {
+                _recording = InputRecording.Begin(file, PlayerFiles.Folder, ProjectSettings.GetSetting("application/config/version", "").AsString());
                 GD.Print($"Recording the inputs to {_recording.File}");
             }
 
@@ -136,11 +152,9 @@ public partial class GameLoop : Node
             Options options = Options.Load(PlayerFiles.PathOf("options.json"), definition.StandardBindings);
             options.AddMissingControls(definition.StandardControls);
             options.ApplyBindings(actions);
-            var devices = new DeviceInputSource();
-            AddChild(devices);
-            devices.Watch(actions);
-            var saves = new SaveFile(PlayerFiles.PathOf("saves"), definition.SaveSlots);
-            Start(definition, devices, ContentLibrary.ForProject(), saves, options);
+            IInputSource source = _playback is not null ? _playback : Devices(actions);
+            var saves = new SaveFile(PlayerFiles.PathOf(InputRecording.SavesFolder), definition.SaveSlots);
+            Start(definition, source, ContentLibrary.ForProject(), saves, options);
             AddChild(new Engine.Audio.AudioDirector(Session));
             FitToWindow();
             _setsWindow = WindowIsSettable;
@@ -174,9 +188,17 @@ public partial class GameLoop : Node
     {
         Window window = GetWindow();
         Vector2I standard = GameSession.StandardScreen;
-        (Vector2I size, int scale) = window.Mode == Window.ModeEnum.Fullscreen && _windowSet is { FullScreen: true } set
+        (Vector2I size, int scale) = _playback is not null ? Played(_playback.ScreenFor(Session.UpdateNumber + 1))
+            : window.Mode == Window.ModeEnum.Fullscreen && _windowSet is { FullScreen: true } set
             ? (ScreenFor(set.Size, standard), ScaleFor(window.Size, ScreenFor(set.Size, standard)))
             : (ScreenFor(window.Size, standard), ScaleFor(window.Size, standard));
+
+        // A recording played has the picture of the size it was, at the largest whole scale the window holds it.
+        (Vector2I, int) Played((int Width, int Height) played)
+        {
+            var size = new Vector2I(played.Width, played.Height);
+            return (size, ScaleFor(window.Size, size));
+        }
         window.ContentScaleSize = size;
         Session.Shown.Resize(size);
         _recording?.Screen(Session.UpdateNumber + 1, size.X, size.Y);
@@ -241,6 +263,15 @@ public partial class GameLoop : Node
         // Fitted at once to what was asked: a shape asked for in full screen changes no size of the window, and so
         // brings no word that the window changed.
         FitScreen();
+    }
+
+    /// <summary>The player's devices, watched for <paramref name="actions"/>.</summary>
+    private DeviceInputSource Devices(IReadOnlyList<GameAction> actions)
+    {
+        var devices = new DeviceInputSource();
+        AddChild(devices);
+        devices.Watch(actions);
+        return devices;
     }
 
     /// <summary>Closes the recording, if there is one, once every line asked for is written.</summary>

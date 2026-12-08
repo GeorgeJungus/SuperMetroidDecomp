@@ -308,8 +308,10 @@ public partial class Room : Node2D
 
         Join(player);
 
-        // Said on the console, so that whoever plays can name the room when they report something.
-        GD.Print($"[update {session.UpdateNumber}] room: {(SceneFilePath.Length > 0 ? SceneFilePath : Name.ToString())}, entered at {(entry.EntryPoint.Length > 0 ? entry.EntryPoint : "a place given")}");
+        // Said on the console, so that whoever plays can name the room when they report something, and kept by the
+        // session for a recording of it to write.
+        session.EnteredRoom(SceneFilePath.Length > 0 ? SceneFilePath : Name.ToString(), entry.EntryPoint);
+        GD.Print($"[update {session.UpdateNumber}] room: {session.LastArrival!.Room}, entered at {(entry.EntryPoint.Length > 0 ? entry.EntryPoint : "a place given")}");
         // The player is put where they arrive before anything else enters, so that what enters finds them there.
         PlacePlayer(entry);
         _playerAtUpdateStart = Player.Position;

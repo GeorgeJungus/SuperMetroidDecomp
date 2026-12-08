@@ -13,16 +13,18 @@ namespace Engine.Input;
 /// </summary>
 /// <remarks>
 /// The file is JSON lines. The first is what the session starts from:
-/// <code>{ "recording": 1, "version": "1.2.9", "started": "2026-12-08T12:00:00+00:00", "options": "...", "saves": { "slot1.json": "...", "chosen": "..." } }</code>
-/// the options file and every file of the saves folder as they stood, each as its text (null for an options file not
-/// there yet). Then, in the order they come, one line each:
+/// <code>{ "recording": 2, "version": "1.2.9", "started": "2026-12-08T12:00:00+00:00", "files": { "options.json": "...", "debug.json": "...", "saves/slot1.json": "..." } }</code>
+/// the player's files as they stood, each as its text: every data file of the player's folder (the options, the tester's
+/// assists and the like) and every file of its saves. (A recording of the first form, 1, gives "options", the options file
+/// or null, and "saves", the saves by name, alone.) Then, in the order they come, one line each:
 /// <code>
 /// { "update": 1, "held": ["right", "jump"], "buttons": ["pad:0"] }   the actions held in an update, and the buttons that went down
 /// { "update": 1, "screen": [256, 224] }                               the size of the picture, in the game's pixels, as it changes
-/// { "update": 812, "room": "res://game/rooms/crateria/landing_site.tscn" }   the room the player comes to be in ("" for none)
+/// { "update": 812, "room": "res://game/rooms/crateria/landing_site.tscn", "entry": "AtGunship" }   a room the player comes into, and by what ("" for a place given)
 /// </code>
 /// An input line is written before its update is played, so it is kept whatever the update does; a room line after
-/// the update the player came into the room in. A thread of its own writes the lines, each flushed to the disk as it is
+/// the update the player came into the room in. Only coming into a room is a room line: a pause, a menu or a message,
+/// which take the player out of play for a while, are none. A thread of its own writes the lines, each flushed to the disk as it is
 /// written, so the game's update never waits on the disk and a crash loses nothing written before it. A failure to
 /// write is thrown on the game's thread with the next line asked for, and as the recording is closed.
 /// </remarks>
@@ -30,6 +32,12 @@ public sealed class InputRecording : IDisposable
 {
     /// <summary>The argument that asks for a recording, alone or with "=" and the file.</summary>
     private const string Argument = "--record";
+
+    /// <summary>The form of the recording written.</summary>
+    internal const int Form = 2;
+
+    /// <summary>The folder of the player's folder the saves are kept in.</summary>
+    internal const string SavesFolder = "saves";
 
     /// <summary>The lines waiting to be written.</summary>
     private readonly BlockingCollection<string> _lines = new();
@@ -40,8 +48,8 @@ public sealed class InputRecording : IDisposable
     /// <summary>What stopped the writing, to be thrown on the game's thread; null while it goes on.</summary>
     private volatile Exception? _failure;
 
-    /// <summary>The room the player was last written as being in: its instance, 0 for none, null before the first.</summary>
-    private ulong? _room;
+    /// <summary>The player's coming into a room last written, none before the first.</summary>
+    private Core.GameSession.RoomArrival? _arrival;
 
     /// <summary>The size of the picture last written, none before the first.</summary>
     private (int Width, int Height)? _screen;
@@ -80,29 +88,27 @@ public sealed class InputRecording : IDisposable
     }
 
     /// <summary>
-    /// Begins a recording to <paramref name="file"/> of a session that starts from the options at
-    /// <paramref name="optionsFile"/> and the saves in <paramref name="savesFolder"/>, as they stand now, of the game's
-    /// version <paramref name="version"/>.
+    /// Begins a recording to <paramref name="file"/> of a session that starts from the player's files in
+    /// <paramref name="playerFolder"/> as they stand now, of the game's version <paramref name="version"/>.
     /// </summary>
-    public static InputRecording Begin(string file, string optionsFile, string savesFolder, string version)
+    public static InputRecording Begin(string file, string playerFolder, string version)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(file);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file)) ?? throw new ArgumentException($"\"{file}\" is in no folder."));
-        var saves = new JsonObject();
-        if (Directory.Exists(savesFolder))
-        {
-            foreach (string save in Directory.GetFiles(savesFolder).Order(StringComparer.Ordinal))
-                saves[Path.GetFileName(save)] = System.IO.File.ReadAllText(save);
-        }
+        var files = new JsonObject();
+        foreach (string data in Directory.Exists(playerFolder) ? Directory.GetFiles(playerFolder, "*.json").Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
+            files[Path.GetFileName(data)] = System.IO.File.ReadAllText(data);
+        string saves = Path.Combine(playerFolder, SavesFolder);
+        foreach (string save in Directory.Exists(saves) ? Directory.GetFiles(saves).Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
+            files[$"{SavesFolder}/{Path.GetFileName(save)}"] = System.IO.File.ReadAllText(save);
 
         var recording = new InputRecording(file);
         recording.Add(new JsonObject
         {
-            ["recording"] = 1,
+            ["recording"] = Form,
             ["version"] = version,
             ["started"] = DateTimeOffset.Now.ToString("O"),
-            ["options"] = System.IO.File.Exists(optionsFile) ? System.IO.File.ReadAllText(optionsFile) : null,
-            ["saves"] = saves,
+            ["files"] = files,
         });
         return recording;
     }
@@ -120,16 +126,15 @@ public sealed class InputRecording : IDisposable
     }
 
     /// <summary>
-    /// Writes the room the player is in after update <paramref name="update"/>, when it is another than was last
-    /// written: <paramref name="instance"/> tells one room from another, the same room entered again among them, and
-    /// <paramref name="scene"/> names it; 0 and "" for none.
+    /// Writes the player's coming into a room in update <paramref name="update"/>, <paramref name="arrival"/>, when it
+    /// is another than was last written: each coming in is its own, into the same room again among them.
     /// </summary>
-    public void InRoom(long update, ulong instance, string scene)
+    public void Arrived(long update, Core.GameSession.RoomArrival? arrival)
     {
-        if (_room == instance)
+        if (arrival is null || ReferenceEquals(arrival, _arrival))
             return;
-        _room = instance;
-        Add(new JsonObject { ["update"] = update, ["room"] = scene });
+        _arrival = arrival;
+        Add(new JsonObject { ["update"] = update, ["room"] = arrival.Room, ["entry"] = arrival.EntryPoint });
     }
 
     /// <summary>Writes the size of the picture, in the game's pixels, as of update <paramref name="update"/>, when it has changed.</summary>

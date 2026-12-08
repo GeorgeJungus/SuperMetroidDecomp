@@ -12,10 +12,24 @@ public static class PlayerFiles
     /// <summary>The variable RecompLauncher names the game's data folder in.</summary>
     private const string LauncherFolder = "RECOMPLAUNCHER_DATA";
 
-    /// <summary>The folder, as an absolute path.</summary>
-    public static string Folder { get; } = System.Environment.GetEnvironmentVariable(LauncherFolder) is { Length: > 0 } named
+    /// <summary>
+    /// The folder, as an absolute path: the player's own, or, while a recording is played (<see cref="PlayFrom"/>), the
+    /// folder its files were put in.
+    /// </summary>
+    public static string Folder { get; private set; } = System.Environment.GetEnvironmentVariable(LauncherFolder) is { Length: > 0 } named
         ? named
         : ProjectSettings.GlobalizePath("user://");
+
+    /// <summary>
+    /// Has the game keep its files in <paramref name="folder"/> from now on: a recording's own, as the recording is played
+    /// (<see cref="Input.InputPlayback"/>), so that it starts from the files the recorded session started from and writes
+    /// nothing of the player's.
+    /// </summary>
+    public static void PlayFrom(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        Folder = Path.GetFullPath(folder);
+    }
 
     /// <summary>The path of <paramref name="name"/>, a file or folder within the folder.</summary>
     public static string PathOf(string name)

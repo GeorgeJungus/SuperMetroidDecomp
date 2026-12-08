@@ -395,6 +395,15 @@ public sealed class GameSession
     /// <summary>Counts an enemies' pass that has just ended. The room does this.</summary>
     internal void CountEnemyPass() => EnemyPasses++;
 
+    /// <summary>A room the player came into: the room, by its scene, and the entry point they came in by ("" for a place given).</summary>
+    public sealed record RoomArrival(string Room, string EntryPoint);
+
+    /// <summary>The player's last coming into a room, none before the first: a recording of the session writes each (<see cref="Input.InputRecording"/>).</summary>
+    public RoomArrival? LastArrival { get; private set; }
+
+    /// <summary>The player comes into <paramref name="room"/> by <paramref name="entryPoint"/>.</summary>
+    public void EnteredRoom(string room, string entryPoint) => LastArrival = new RoomArrival(room, entryPoint);
+
     /// <summary>
     /// The number of the update being played, counted from the session's start whatever the clock counts: for telling
     /// one update from another, not for timing anything.
