@@ -16,19 +16,24 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// within the tree, with forward slashes, as the game names it.
 /// </summary>
 /// <remarks>
-/// A file is taken at once and written on one of the tree's own threads, one for each of the processor's, so that the
+/// A file is taken at once and made on one of the tree's own threads, one for each of the processor's, so that the
 /// pictures are encoded on every core while the writer goes on, beside whatever else is at work there (the sounds and
-/// the music): the tree holds a file from the moment it is given. What reads a file back reads it through the tree
-/// (<see cref="ReadPicture"/>, <see cref="ReadGrey"/>, <see cref="WrittenContents"/>), which waits for it to be written.
+/// the music): the tree holds a file from the moment it is given. Once made, it is put on the disk by threads of their
+/// own (<see cref="FolderWrites"/>), so nothing that makes files waits on the disk. What reads a file back reads it
+/// through the tree (<see cref="ReadPicture"/>, <see cref="ReadGrey"/>, <see cref="WrittenContents"/>), which waits for
+/// it to be on the disk.
 /// The first file that fails to be written fails the next thing given to the tree or read from it, and
 /// <see cref="Finish"/> waits for every file and fails with every failure. Disposing the tree ends its threads.
 /// </remarks>
 internal sealed partial class EngineAssetTree : IDisposable
 {
-    /// <summary>The paths given so far, each with the writing of its file, which gives the SHA-256 of its bytes in hexadecimal.</summary>
-    private readonly Dictionary<string, Task<string>> _written = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The paths given so far, each with the making of its file, which gives the SHA-256 of its bytes in hexadecimal, and
+    /// its writing to the disk.
+    /// </summary>
+    private readonly Dictionary<string, (Task<string> Made, Task OnDisk)> _written = new(StringComparer.Ordinal);
 
-    /// <summary>Every writing begun, the second writings of a path among them.</summary>
+    /// <summary>Every writing begun: each first writing of a path to the disk, and each second making of one.</summary>
     private readonly List<Task> _writings = [];
 
     /// <summary>Taken around <see cref="_written"/> and <see cref="_writings"/>: the sounds and the music are written alongside the rest.</summary>
@@ -40,11 +45,20 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// </summary>
     private readonly WaitingWork<Action> _waiting = new(Environment.ProcessorCount * 2);
 
-    /// <summary>The threads the files are written on.</summary>
+    /// <summary>The threads the files are made on.</summary>
     private readonly Thread[] _writers;
 
-    /// <summary>Each folder of the tree a file has been written in, made once.</summary>
-    private readonly ConcurrentDictionary<string, Lazy<string>> _folders = new(StringComparer.Ordinal);
+    /// <summary>Each folder of the tree a file has been given in, with the files waiting to be put in it.</summary>
+    private readonly ConcurrentDictionary<string, FolderWrites> _folders = new(StringComparer.Ordinal);
+
+    /// <summary>The folders with files waiting, each given to one thread of <see cref="_diskWriters"/> at a time.</summary>
+    private readonly WaitingWork<FolderWrites> _foldersWaiting = new();
+
+    /// <summary>
+    /// The threads the files are put on the disk by. The disk adds one file to a folder at a time, so each takes a
+    /// folder with files waiting and puts them in, alone; the folders are filled all at once.
+    /// </summary>
+    private readonly Thread[] _diskWriters;
 
     /// <summary>
     /// The bytes each picture was encoded as, by its size and the SHA-256 of its pixels: most pictures are written more
@@ -89,6 +103,12 @@ internal sealed partial class EngineAssetTree : IDisposable
             _writers[index] = new Thread(WriteWaiting) { IsBackground = true, Name = $"Asset tree writer {index}" };
             _writers[index].Start();
         }
+        _diskWriters = new Thread[Environment.ProcessorCount];
+        for (int index = 0; index < _diskWriters.Length; index++)
+        {
+            _diskWriters[index] = new Thread(PutFoldersWaiting) { IsBackground = true, Name = $"Asset tree disk writer {index}" };
+            _diskWriters[index].Start();
+        }
     }
 
     /// <summary>Ends the tree's threads, once every writing given has been done.</summary>
@@ -98,6 +118,18 @@ internal sealed partial class EngineAssetTree : IDisposable
         foreach (Thread writer in _writers)
             writer.Join();
         _waiting.Dispose();
+        // Only the making threads give folders files, so once they are done no folder is given another.
+        _foldersWaiting.CompleteAdding();
+        foreach (Thread writer in _diskWriters)
+            writer.Join();
+        _foldersWaiting.Dispose();
+    }
+
+    /// <summary>What each disk writer does: the folders with files waiting, one at a time, until the tree is disposed.</summary>
+    private void PutFoldersWaiting()
+    {
+        foreach (FolderWrites folder in _foldersWaiting.Taken())
+            folder.PutWaiting();
     }
 
     /// <summary>What each of the tree's threads does: the writings waiting, one at a time, until the tree is disposed.</summary>
@@ -137,7 +169,7 @@ internal sealed partial class EngineAssetTree : IDisposable
         {
             Finish();
             lock (_writtenGate)
-                return [.. _written.Select(each => (each.Key, each.Value.Result))];
+                return [.. _written.Select(each => (each.Key, each.Value.Made.Result))];
         }
     }
 
@@ -338,17 +370,25 @@ internal sealed partial class EngineAssetTree : IDisposable
     private void Write(string path, Func<byte[]> make, Action? done = null)
     {
         ThrowIfFailed();
-        var writing = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<string>? first;
+        var making = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var onDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool isFirst;
+        Task<string> firstMade;
         int count = 0;
         lock (_writtenGate)
         {
-            if (!_written.TryGetValue(path, out first))
+            isFirst = !_written.TryGetValue(path, out var given);
+            if (isFirst)
             {
-                _written[path] = writing.Task;
+                _written[path] = (making.Task, onDisk.Task);
                 count = _written.Count;
+                _writings.Add(onDisk.Task);
             }
-            _writings.Add(writing.Task);
+            else
+            {
+                _writings.Add(making.Task);
+            }
+            firstMade = isFirst ? making.Task : given.Made;
         }
 
         _waiting.Add(() =>
@@ -357,25 +397,26 @@ internal sealed partial class EngineAssetTree : IDisposable
             {
                 byte[] bytes = make();
                 string content = Convert.ToHexString(SHA256.HashData(bytes));
-                if (first is not null)
+                if (!isFirst)
                 {
-                    if (first.GetAwaiter().GetResult() != content)
+                    if (firstMade.GetAwaiter().GetResult() != content)
                         throw new InvalidOperationException($"Two different files were written as the asset {path}.");
+                    making.SetResult(content);
                 }
                 else
                 {
+                    making.SetResult(content);
                     string full = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
-                    string folder = Path.GetDirectoryName(full)!;
-                    _ = _folders.GetOrAdd(folder, made => new Lazy<string>(() => Directory.CreateDirectory(made).FullName)).Value;
-                    File.WriteAllBytes(full, bytes);
-                    _onWritten?.Invoke(count);
+                    FolderWrites folder = _folders.GetOrAdd(Path.GetDirectoryName(full)!, made => new FolderWrites(this, made));
+                    if (folder.Give(new FileWrite(full, bytes, onDisk, count)))
+                        _foldersWaiting.Add(folder);
                 }
-                writing.SetResult(content);
             }
             catch (Exception exception)
             {
                 Interlocked.CompareExchange(ref _failure, exception, null);
-                writing.SetException(exception);
+                making.TrySetException(exception);
+                onDisk.TrySetException(exception);
             }
             finally
             {
@@ -384,18 +425,90 @@ internal sealed partial class EngineAssetTree : IDisposable
         });
     }
 
+    /// <summary>A file made and waiting to be put on the disk.</summary>
+    /// <param name="Full">Its full path.</param>
+    /// <param name="Bytes">Its bytes.</param>
+    /// <param name="OnDisk">Done once it is on the disk.</param>
+    /// <param name="Count">How many files had been given when it was.</param>
+    private sealed partial record FileWrite(string Full, byte[] Bytes, TaskCompletionSource OnDisk, int Count);
+
+    /// <summary>
+    /// One folder of the tree and the files waiting to be put in it. The disk adds one file to a folder at a time: threads
+    /// creating files in one folder at once wait on each other, and in turn hold up every thread making files, so a
+    /// folder's files are put in by one thread at a time, while the folders are filled at once.
+    /// </summary>
+    private sealed partial class FolderWrites(EngineAssetTree tree, string folder)
+    {
+        /// <summary>The files waiting, in the order they were made.</summary>
+        private readonly ConcurrentQueue<FileWrite> _waiting = new();
+
+        /// <summary>Whether the folder has been made on the disk; only the thread putting its files in reads it.</summary>
+        private bool _made;
+
+        /// <summary>1 while the folder is waiting for a disk writer or held by one, 0 while it is not.</summary>
+        private int _held;
+
+        /// <summary>
+        /// Gives the folder <paramref name="file"/>; true when the folder was idle and must now be given to a disk writer,
+        /// false when one already holds it, or is to, and will put the file in.
+        /// </summary>
+        internal bool Give(FileWrite file)
+        {
+            _waiting.Enqueue(file);
+            return Interlocked.CompareExchange(ref _held, 1, 0) == 0;
+        }
+
+        /// <summary>
+        /// Puts in every file waiting, and every file given while it does, then lets the folder go: a file given as it
+        /// lets go is put in by this thread too, as the folder is not given to another.
+        /// </summary>
+        internal void PutWaiting()
+        {
+            do
+            {
+                while (_waiting.TryDequeue(out FileWrite? file))
+                    Put(file);
+                Volatile.Write(ref _held, 0);
+            }
+            while (!_waiting.IsEmpty && Interlocked.CompareExchange(ref _held, 1, 0) == 0);
+        }
+
+        /// <summary>Puts <paramref name="file"/> on the disk: one create, with its whole length given at once, and one write.</summary>
+        private void Put(FileWrite file)
+        {
+            try
+            {
+                if (!_made)
+                {
+                    Directory.CreateDirectory(folder);
+                    _made = true;
+                }
+                using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(file.Full, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, FileOptions.None, file.Bytes.Length))
+                    RandomAccess.Write(handle, file.Bytes, 0);
+                tree._onWritten?.Invoke(file.Count);
+                file.OnDisk.SetResult();
+            }
+            catch (Exception exception)
+            {
+                Interlocked.CompareExchange(ref tree._failure, exception, null);
+                file.OnDisk.SetException(exception);
+            }
+        }
+    }
+
     /// <summary>The file of the tree at <paramref name="path"/>, once it is written.</summary>
     /// <exception cref="FileNotFoundException">No file was given at the path.</exception>
     private string WrittenFile(string path)
     {
         ThrowIfFailed();
-        Task<string>? writing;
+        (Task<string> Made, Task OnDisk) writing;
         lock (_writtenGate)
         {
             if (!_written.TryGetValue(path, out writing))
                 throw new FileNotFoundException($"No asset was written at {path}.", path);
         }
-        writing.GetAwaiter().GetResult();
+        writing.OnDisk.GetAwaiter().GetResult();
         return Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
     }
 
