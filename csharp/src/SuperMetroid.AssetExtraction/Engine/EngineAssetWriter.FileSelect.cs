@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Spatial;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
 using SuperMetroid.Core.Assets;
@@ -23,7 +24,7 @@ public sealed partial class EngineAssetWriter
     private void WriteFileSelect()
     {
         const string folder = "menus/file_select";
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
         FileSelectPresentation placed = screens.FileSelect;
 
         string Picture(string frame, string name) => _sheets.WriteSprite(_tree, SpriteSheetId.MenuPictures, frame, $"{folder}/{name}.png");
@@ -34,22 +35,22 @@ public sealed partial class EngineAssetWriter
 
         // The headings are sprites, kept about their middles; the Godot game draws each from its corner.
         // Where they and the helmets stand is in the installed layout alone.
-        string layoutPath = Path.Combine(_installation.MapDirectory, FileSelectPresentationFormat.FileName);
-        JsonNode layout = JsonNode.Parse(File.ReadAllText(layoutPath))
-            ?? throw new InvalidDataException($"The layout of the choice of saved game, {layoutPath}, holds nothing.");
-        JsonNode Listed(string group, string name) => layout[group]?[name]
-            ?? throw new InvalidDataException($"The layout of the choice of saved game, {layoutPath}, places no \"{name}\" under \"{group}\".");
+        FileSelectLayoutDocument layout = _cartridge.MapDocuments.FileSelect.Layout;
+        static Offset16<ScreenPixels> Listed(Dictionary<string, Offset16<ScreenPixels>> group, string groupName, string name) =>
+            group.TryGetValue(name, out Offset16<ScreenPixels> anchor)
+                ? anchor
+                : throw new InvalidDataException($"The layout of the choice of saved game places no \"{name}\" under \"{groupName}\".");
         var borders = new JsonObject();
         foreach (FileSelectBorder border in Enum.GetValues<FileSelectBorder>())
         {
             string frame = FileSelectParts.BorderSpriteName(border);
-            JsonNode anchor = Listed("borderAnchors", FileSelectPresentationFormat.BorderName(border));
+            Offset16<ScreenPixels> anchor = Listed(layout.BorderAnchors, "borderAnchors", FileSelectPresentationFormat.BorderName(border));
             (int _, int _, int originX, int originY) = _sheets.SpriteSize(SpriteSheetId.FileSelect, frame);
             borders[Named(border)] = new JsonObject
             {
                 ["picture"] = _sheets.WriteSprite(_tree, SpriteSheetId.FileSelect, frame, $"{folder}/border_{Named(border)}.png"),
-                ["x"] = anchor["x"]!.GetValue<int>() - originX,
-                ["y"] = anchor["y"]!.GetValue<int>() - originY,
+                ["x"] = anchor.X - originX,
+                ["y"] = anchor.Y - originY,
             };
         }
 
@@ -67,8 +68,8 @@ public sealed partial class EngineAssetWriter
             };
             if (page == FileSelectCursorPage.Main)
             {
-                JsonNode helmet = Listed("helmetAnchors", slot.ToString());
-                written["helmet"] = At(helmet["x"]!.GetValue<int>(), helmet["y"]!.GetValue<int>());
+                Offset16<ScreenPixels> helmet = Listed(layout.HelmetAnchors, "helmetAnchors", slot.ToString());
+                written["helmet"] = At(helmet.X, helmet.Y);
             }
 
             return written;

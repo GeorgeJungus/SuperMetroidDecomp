@@ -36,11 +36,10 @@ public sealed partial class EngineAssetWriter
     /// <summary>The two sides she faces, as her timelines are named for them.</summary>
     private static readonly string[] SamusSides = ["right", "left"];
 
-    private InstalledSamusBody? _samusBody;
     private EngineSheetPictures? _samusPictures;
 
     /// <summary>What the installation holds of Samus's body: which picture each frame of each pose shows, and how high it sits.</summary>
-    private InstalledSamusBody SamusBody => _samusBody ??= _installation.LoadSamusBody();
+    private InstalledSamusBody SamusBody => _cartridge.SamusBody.Installed;
 
     /// <summary>The sheet her body's pictures are on.</summary>
     private static string SamusBodySheet => SpriteSheetDefinitions.FileNames[SpriteSheetId.SamusBody];

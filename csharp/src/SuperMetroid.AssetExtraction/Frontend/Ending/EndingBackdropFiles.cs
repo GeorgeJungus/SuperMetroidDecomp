@@ -32,23 +32,33 @@ public static partial class EndingBackdropFiles
     /// <exception cref="InvalidDataException">A scene's colour has an unrepresentable high bit, or a frame of the space's colours is missing.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory)
     {
-        Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        EndingPaletteSet colours = EndingPaletteImport.Read(bus);
-        EndingSpaceBackdrops space = EndingSpaceBackdropColours.From(
-            RoomPaletteFxPresentationFile.Compile(RoomPaletteFxPresentationExtractor.Document(bus)));
+        EndingBackdrops backdrops = Decode(bus);
         Directory.CreateDirectory(directory);
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(new EndingBackdropDocument
         {
             Version = Version,
-            Escape = InstalledColourText.Format(colours[EndingPaletteId.Escape].Backdrop),
-            Explosion = InstalledColourText.Format(colours[EndingPaletteId.Explosion].Backdrop),
-            Credits = InstalledColourText.Format(colours[EndingPaletteId.Credits].Backdrop),
-            PostCredits = InstalledColourText.Format(colours[EndingPaletteId.PostCredits].Backdrop),
-            SpaceBehindExplodingPlanet = [.. EndingSpaceBackdropColours.InFrameOrder(space).Select(InstalledColourText.Format)],
+            Escape = InstalledColourText.Format(backdrops.Escape),
+            Explosion = InstalledColourText.Format(backdrops.Explosion),
+            Credits = InstalledColourText.Format(backdrops.Credits),
+            PostCredits = InstalledColourText.Format(backdrops.PostCredits),
+            SpaceBehindExplodingPlanet = [.. EndingSpaceBackdropColours.InFrameOrder(backdrops.Space).Select(InstalledColourText.Format)],
         }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Ending.EndingBackdropDocument>(ArtworkJson.Options));
         using var output = new FileStream(Path.Combine(directory, FileName), FileMode.CreateNew, FileAccess.Write);
         output.Write(json);
+    }
+
+    /// <summary>The backdrops the cartridge's ending scenes show.</summary>
+    /// <param name="bus">Cartridge import source for the scenes' colours.</param>
+    /// <exception cref="InvalidDataException">A scene's colour has an unrepresentable high bit, or a frame of the space's colours is missing.</exception>
+    internal static EndingBackdrops Decode(ISnesAddressSpace bus)
+    {
+        Ensure.NotNull(bus);
+        EndingPaletteSet colours = EndingPaletteImport.Read(bus);
+        EndingSpaceBackdrops space = EndingSpaceBackdropColours.From(
+            RoomPaletteFxPresentationFile.Compile(RoomPaletteFxPresentationExtractor.Document(bus)));
+        return new EndingBackdrops(colours[EndingPaletteId.Escape].Backdrop, colours[EndingPaletteId.Explosion].Backdrop,
+            colours[EndingPaletteId.Credits].Backdrop, colours[EndingPaletteId.PostCredits].Backdrop, space);
     }
 
     /// <summary>Loads the installed backdrops without cartridge access.</summary>

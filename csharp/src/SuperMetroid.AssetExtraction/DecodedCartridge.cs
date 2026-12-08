@@ -53,7 +53,11 @@ internal sealed partial class DecodedCartridge
 
     private readonly Lazy<SuperMetroid.Core.Rooms.LevelData.InstalledRoomLevelStreams> _roomTerrain;
 
+    private readonly Lazy<Rooms.RoomObjectFrameDocuments> _roomObjectFrames;
+
     private readonly Lazy<Rooms.RoomObjectVisualCatalogSet> _roomObjectPictures;
+
+    private readonly Lazy<Samus.XrayRevealVisualFiles.XrayRevealVisualDocument> _xrayRevealDocument;
 
     private readonly Lazy<SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals> _xrayReveals;
 
@@ -80,8 +84,10 @@ internal sealed partial class DecodedCartridge
         _samusBody = new(() => Samus.SamusBodyArtworkFiles.Decode(Cartridge));
         _roomLayouts = new(() => Rooms.RoomVisualLayoutFiles.Decode(Cartridge));
         _roomTerrain = new(() => Rooms.RoomLevelStreamFiles.Decode(Cartridge));
-        _roomObjectPictures = new(() => Rooms.RoomObjectVisualCatalogSet.Decode(Cartridge));
-        _xrayReveals = new(() => Samus.XrayRevealVisualFiles.Decode(Cartridge));
+        _roomObjectFrames = new(() => Rooms.RoomObjectFrameDocuments.Decode(Cartridge));
+        _roomObjectPictures = new(() => Rooms.RoomObjectVisualCatalogSet.Decode(Cartridge, RoomObjectFrames));
+        _xrayRevealDocument = new(() => Samus.XrayRevealVisualFiles.Document(Cartridge));
+        _xrayReveals = new(() => Samus.XrayRevealVisualFiles.Decode(XrayRevealDocument));
         _roomBlockInventory = new(() => Rooms.RoomBlockInventory.Decode(this));
     }
 
@@ -142,8 +148,14 @@ internal sealed partial class DecodedCartridge
     /// <summary>Each retail level's typed terrain and where its rooms' door blocks lead.</summary>
     internal SuperMetroid.Core.Rooms.LevelData.InstalledRoomLevelStreams RoomTerrain => _roomTerrain.Value;
 
+    /// <summary>The documents of the room objects' pictured frames, each under the directory the installation keeps it in.</summary>
+    internal Rooms.RoomObjectFrameDocuments RoomObjectFrames => _roomObjectFrames.Value;
+
     /// <summary>The room objects' pictured frames, from which the import learns the blocks they write (#1636).</summary>
     internal Rooms.RoomObjectVisualCatalogSet RoomObjectPictures => _roomObjectPictures.Value;
+
+    /// <summary>The document of what the X-ray scope reveals and the special rooms' overlays.</summary>
+    internal Samus.XrayRevealVisualFiles.XrayRevealVisualDocument XrayRevealDocument => _xrayRevealDocument.Value;
 
     /// <summary>The X-ray presentation: what it reveals and the special rooms' overlays.</summary>
     internal SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals XrayReveals => _xrayReveals.Value;

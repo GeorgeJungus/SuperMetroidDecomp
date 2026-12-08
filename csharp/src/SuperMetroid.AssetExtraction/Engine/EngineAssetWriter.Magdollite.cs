@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Compatibility;
@@ -61,7 +62,7 @@ public sealed partial class EngineAssetWriter
         if (setup.Phase.BodyAnimation != pillars[0] || setup.Phase.OverlayYOffset != MagdolliteRiseStage.OneSegment.Phase.OverlayYOffset)
             throw new InvalidDataException("The Magdollite's pillar does not wait as its shortest length.");
 
-        MagdolliteApexGrowth growth = _installation.LoadEnemyOverreads().MagdolliteApexGrowth;
+        MagdolliteApexGrowth growth = EnemyOverreadFiles.Decode(_cartridge.Cartridge).MagdolliteApexGrowth;
         EngineEnemy magdollite = Enemy("enemies/magdollite.json", "Magdollite", EnemyDefinitionId.Magdollite).BodyColliders("Hurtbox")
             .Value("hidden_depth", MagdolliteMotionDefinitions.HiddenDepth)
             .Value("sunk_depth", MagdolliteMotionDefinitions.SunkDepth)

@@ -23,7 +23,7 @@ public sealed partial class EngineAssetWriter
     private void WriteHud()
     {
         const string folder = "hud";
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
         GameplayHudPresentation hud = screens.GameplayHud;
         string Picture(HudImage image) => _sheets.WriteSprite(_tree, SpriteSheetId.PauseHud, image.FrameName, $"{folder}/{EngineSheets.FileName(image.FrameName)}.png");
         static JsonObject Corner(PlacedHudImage placed) => At(placed.Corner.X, placed.Corner.Y);
@@ -373,7 +373,7 @@ public sealed partial class EngineAssetWriter
     /// has them, as the cell Samus is in, and a marker on each cell holding items (#3041): VARIA's circle while one is
     /// still to be taken, its dot once all are.
     /// </summary>
-    private void WriteAreaMaps(InstalledScreenContent screens, string folder, AreaMapLook look, Func<AreaId, string, JsonArray>? labels, Func<AreaId, JsonArray>? markers)
+    private void WriteAreaMaps(ScreenContent screens, string folder, AreaMapLook look, Func<AreaId, string, JsonArray>? labels, Func<AreaId, JsonArray>? markers)
     {
         Dictionary<AreaId, Dictionary<Position16<MapTiles>, SortedSet<string>>> itemCells = ItemCells();
         Dictionary<AreaId, HashSet<Position16<MapTiles>>> heatedCells = HeatedCells();

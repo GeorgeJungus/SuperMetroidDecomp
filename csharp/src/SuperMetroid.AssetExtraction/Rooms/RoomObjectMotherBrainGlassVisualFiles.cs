@@ -33,23 +33,15 @@ public static partial class RoomObjectMotherBrainGlassVisualFiles
     internal static RoomObjectFrameFamily<MotherBrainGlassDraw> Family { get; } =
         new(VisualFileName, "Mother Brain glass", Layouts());
 
-    /// <summary>Pictures the eleven glass frames from the cartridge's draw lists and writes the installed file.</summary>
-    /// <param name="bus">The cartridge, whose draw lists are checked against the glass's geometry and collision.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the glass draws by.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory) =>
-        RoomObjectFrameImageFiles.Extract(bus, directory, Family);
-
     /// <summary>Loads the installed glass pictures as the player left them, without the cartridge.</summary>
     /// <param name="directory">The installed directory.</param>
     /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
     public static InstalledMotherBrainGlassFrames Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
-    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
-    internal static InstalledMotherBrainGlassFrames Decode(ISnesAddressSpace bus) =>
-        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
+    internal static InstalledMotherBrainGlassFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
+        new(RoomObjectFrameImageFiles.Compile(document, Family));
 
     /// <summary>
     /// Every glass frame's geometry as the cartridge writes it: the runs of its draw list, each cell colliding as the

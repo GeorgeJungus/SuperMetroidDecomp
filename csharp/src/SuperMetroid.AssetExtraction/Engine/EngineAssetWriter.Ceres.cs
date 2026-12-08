@@ -105,7 +105,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteCeresGetawayWings()
     {
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
         var strideUpdates = new JsonArray();
         foreach (CeresGetawayWingBeat beat in new[] { CeresGetawayWingBeat.Raised, CeresGetawayWingBeat.Lowered })
             strideUpdates.Add(new JsonArray([.. screens.CeresRidleyGetawayBoostDelays.LeftBy(beat).Select(updates => (JsonNode)updates)]));

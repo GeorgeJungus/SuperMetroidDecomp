@@ -26,14 +26,23 @@ public static partial class IntroBackdropFiles
     /// <param name="flight">The Ceres flight's extracted colours, whose first colour is its backdrop.</param>
     internal static byte[] Extract(IntroCinematicPalette opening, CeresFlightPalette flight)
     {
-        Ensure.NotNull(opening);
-        Ensure.NotNull(flight);
+        IntroBackdrops backdrops = Decode(opening, flight);
         return JsonSerializer.SerializeToUtf8Bytes(new IntroBackdropDocument
         {
             Version = Version,
-            Opening = InstalledColourText.Format(opening.Backdrop),
-            CeresFlight = InstalledColourText.Format(flight.Backdrop),
+            Opening = InstalledColourText.Format(backdrops.Opening),
+            CeresFlight = InstalledColourText.Format(backdrops.CeresFlight),
         }, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Frontend.Intro.IntroBackdropDocument>(ArtworkJson.Options));
+    }
+
+    /// <summary>The backdrops the scenes' extracted colours show: the first colour of each.</summary>
+    /// <param name="opening">The opening narration's extracted colours, whose first background colour is its backdrop.</param>
+    /// <param name="flight">The Ceres flight's extracted colours, whose first colour is its backdrop.</param>
+    internal static IntroBackdrops Decode(IntroCinematicPalette opening, CeresFlightPalette flight)
+    {
+        Ensure.NotNull(opening);
+        Ensure.NotNull(flight);
+        return new IntroBackdrops(opening.Backdrop, flight.Backdrop);
     }
 
     /// <summary>Reads the installed opening backdrops.</summary>

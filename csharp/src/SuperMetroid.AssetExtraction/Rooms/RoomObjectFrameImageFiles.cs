@@ -58,27 +58,26 @@ internal static partial class RoomObjectFrameImageFiles
         return new(fileName, name, layouts);
     }
 
-    /// <summary>Pictures every frame of <paramref name="family"/> from the cartridge and writes the installed document.</summary>
-    /// <param name="bus">The cartridge the frames' draw lists are read from.</param>
+    /// <summary>Writes a family's document, <paramref name="fileName"/>, into its installed directory.</summary>
     /// <param name="directory">The family's installed directory, created if absent; its document must not already exist.</param>
-    /// <param name="family">The room object whose frames are pictured.</param>
-    /// <exception cref="InvalidDataException">A frame's draw list differs from the geometry or collision the game draws by.</exception>
+    /// <param name="fileName">The family's file.</param>
+    /// <param name="document">The family's frames, pictured from the cartridge.</param>
     /// <exception cref="IOException">The document already exists or cannot be written.</exception>
-    internal static void Extract<TFrame>(ISnesAddressSpace bus, string directory, RoomObjectFrameFamily<TFrame> family)
-        where TFrame : notnull
+    internal static void Write(string directory, string fileName, FrameDocument document)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        FrameDocument document = Document(bus, family);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        Ensure.NotNull(document);
         Directory.CreateDirectory(directory);
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomObjectFrameImageFiles.FrameDocument>(JsonOptions));
-        using var output = new FileStream(Path.Combine(directory, family.FileName), FileMode.CreateNew, FileAccess.Write);
+        using var output = new FileStream(Path.Combine(directory, fileName), FileMode.CreateNew, FileAccess.Write);
         output.Write(json);
     }
 
-    /// <summary>The pictures of every frame of <paramref name="family"/>, decoded from the cartridge, as the installation holds them.</summary>
-    /// <exception cref="InvalidDataException">A frame's draw list differs from the geometry or collision the game draws by.</exception>
-    internal static RoomObjectFrameImages<TFrame> Decode<TFrame>(ISnesAddressSpace bus, RoomObjectFrameFamily<TFrame> family)
-        where TFrame : notnull => Create(Document(bus, family), family);
+    /// <summary>The pictures of every frame of <paramref name="family"/>, compiled from the frames' document.</summary>
+    /// <exception cref="InvalidDataException">A frame is missing, repeated or unknown, or its picture does not cover its cells.</exception>
+    internal static RoomObjectFrameImages<TFrame> Compile<TFrame>(FrameDocument document, RoomObjectFrameFamily<TFrame> family)
+        where TFrame : notnull => Create(document, family);
 
     /// <summary>Pictures every frame of <paramref name="family"/> from the cartridge into the document the installation holds.</summary>
     /// <exception cref="InvalidDataException">A frame's draw list differs from the geometry or collision the game draws by.</exception>

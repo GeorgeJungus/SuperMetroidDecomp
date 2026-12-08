@@ -68,7 +68,7 @@ public sealed partial class EngineAssetWriter
     /// The highlight a map's arrows are coloured by: how long each of its looks lasts, and how long the first lasts
     /// the first time, which is what the old highlight has left as it is made.
     /// </summary>
-    private static JsonObject MapHighlightData(InstalledScreenContent screens) => new()
+    private static JsonObject MapHighlightData(ScreenContent screens) => new()
     {
         ["first_updates"] = new MapHighlightAnimation(screens.Maps.HighlightCycle).player.UpdatesLeft,
         ["updates"] = new JsonArray([.. screens.Maps.HighlightCycle.Frames.Select(look => (JsonNode)screens.Maps.HighlightCycle.Duration(look))]),
@@ -79,7 +79,7 @@ public sealed partial class EngineAssetWriter
     /// screen from where the old game keeps it as the screen's framing says, and has a picture for each look of the
     /// highlight, written under <paramref name="folder"/>.
     /// </summary>
-    private JsonObject MapArrowData(InstalledScreenContent screens, MapFraming framing, string folder)
+    private JsonObject MapArrowData(ScreenContent screens, MapFraming framing, string folder)
     {
         var arrows = new JsonObject();
         foreach (MapScrollDirection direction in MapScrollControls.Directions)
@@ -147,7 +147,7 @@ public sealed partial class EngineAssetWriter
     /// The markers of <paramref name="area"/>'s map on the map of a saved game: each missile, energy and map station
     /// once the cell it stands in has been explored, and the ship where it landed, always.
     /// </summary>
-    private JsonArray SaveMapMarkers(InstalledScreenContent screens, AreaId area, string folder)
+    private JsonArray SaveMapMarkers(ScreenContent screens, AreaId area, string folder)
     {
         var markers = new JsonArray();
         JsonObject Marker(MapSpriteId sprite, Position16<MapPixels> at, int column, int row, string when)
@@ -193,7 +193,7 @@ public sealed partial class EngineAssetWriter
     private void WriteSaveMap()
     {
         const string folder = "menus/save_map", areaFolder = folder + "/areas";
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
         MapFraming framing = MapFramingDefinitions.FileSelect;
 
         // Each area's map as this screen colours it, with what it lays over the cells.

@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Frontend.Ending;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Assets;
@@ -263,7 +264,7 @@ public sealed partial class EngineAssetWriter
         JsonObject BlastSteps(SuperMetroid.Core.Fx.ColourEffects.ColourEffectId effect) => ColourSteps(effect, shade => ShadeChange(shade, SpriteFamily, blastPlaces));
         JsonArray SpaceBackdrops()
         {
-            EndingSpaceBackdrops space = _installation.LoadEndingBackdrops().Space;
+            EndingSpaceBackdrops space = EndingBackdropFiles.Decode(_cartridge.Cartridge).Space;
             var backdrops = new JsonArray();
             foreach (PlayedColourStep step in PlayedColourSteps(EndingColourEffectDefinitions.Explosion).Steps)
             {
@@ -386,7 +387,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private JsonObject EndingLastWords(string folder)
     {
-        EndingTypewriterText typed = _installation.LoadMaps().EndingText;
+        EndingTypewriterText typed = _cartridge.Maps.Game.EndingText;
         const int cell = EndingResultTextLayout.GlyphPixels;
         string after = EndingShades.Loaded(EndingColourLoad.PostCredits).Key;
         var words = new JsonObject();

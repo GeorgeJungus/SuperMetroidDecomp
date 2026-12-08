@@ -340,7 +340,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteCeresHaze()
     {
-        CeresHazeTints tints = _installation.LoadMaps().CeresHaze;
+        CeresHazeTints tints = _cartridge.Maps.Game.CeresHaze;
         foreach ((string name, RgbColor tint) in new[] { ("ceres_haze", tints.WhileRidleyLives), ("ceres_haze_escape", tints.AfterRidleyDies) })
         {
             const int width = ScreenGeometry.ScreenWidthPixels, height = ScreenGeometry.ScreenHeightPixels;

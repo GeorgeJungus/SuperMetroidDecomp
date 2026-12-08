@@ -107,15 +107,21 @@ internal sealed partial class EngineLayouts
     /// <summary>Every set of graphics a layout written so far is drawn with, by the old game's name for it.</summary>
     internal IReadOnlyList<string> GraphicsSets => [.. _graphicsSets];
 
-    private readonly string _content;
+    /// <summary>The room objects' pictured frames.</summary>
+    private readonly RoomObjectFrameDocuments _roomObjectFrames;
 
-    /// <summary>The layouts of the installation whose levels are <paramref name="levels"/> and whose files lie under <paramref name="content"/>.</summary>
-    internal EngineLayouts(EngineAssetTree tree, EngineSheets sheets, InstalledRoomLevelStreams levels, string content)
+    /// <summary>What the X-ray scope shows each kind of block as.</summary>
+    private readonly Samus.XrayRevealVisualFiles.XrayRevealVisualDocument _xray;
+
+    /// <summary>The layouts of the levels <paramref name="levels"/>, with the room objects' frames and the X-ray scope's reveals.</summary>
+    internal EngineLayouts(EngineAssetTree tree, EngineSheets sheets, InstalledRoomLevelStreams levels, RoomObjectFrameDocuments roomObjectFrames,
+        Samus.XrayRevealVisualFiles.XrayRevealVisualDocument xray)
     {
         _tree = tree;
         _sheets = sheets;
         _levels = levels;
-        _content = content;
+        _roomObjectFrames = roomObjectFrames;
+        _xray = xray;
     }
 
     /// <summary>The name of the game's rule, Super Metroid Redux's physics, under which a heavy spike of an area without power hurts.</summary>
@@ -598,48 +604,17 @@ internal sealed partial class EngineLayouts
         return tiles;
     }
 
-    private readonly Dictionary<string, Dictionary<string, JsonArray>> _frames = new(StringComparer.Ordinal);
-
-    /// <summary>The cells of a frame the installation keeps under <paramref name="directory"/>.</summary>
-    internal JsonArray FrameCells(string directory, string frame)
-    {
-        if (!_frames.TryGetValue(directory, out Dictionary<string, JsonArray>? frames))
-        {
-            frames = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
-            foreach (string file in Directory.EnumerateFiles(Path.Combine(_content, directory), "*.json").Order(StringComparer.Ordinal))
-            {
-                if (JsonNode.Parse(File.ReadAllText(file))?["frames"] is not JsonArray listed)
-                    continue;
-                foreach (JsonNode? one in listed)
-                    frames[one!["id"]!.GetValue<string>()] = one["cells"]!.AsArray();
-            }
-
-            _frames[directory] = frames;
-        }
-
-        return frames.TryGetValue(frame, out JsonArray? cells)
-            ? cells
-            : throw new InvalidDataException($"The installation keeps no room object frame {frame} under {directory}.");
-    }
-
     /// <summary>The block a frame draws at one of its cells and how it is mirrored; none where it draws nothing there.</summary>
     /// <exception cref="InvalidDataException">The frame has no such cell.</exception>
     internal (int Block, BlockMirroring Mirroring)? FrameBlock(string directory, string frame, int across, int down)
     {
-        foreach (JsonNode? cell in FrameCells(directory, frame))
+        foreach (RoomObjectFrameImageFiles.FrameCell cell in _roomObjectFrames.Cells(directory, frame))
         {
-            if (cell!["x"]!.GetValue<int>() != across || cell["y"]!.GetValue<int>() != down)
+            if (cell.X != across || cell.Y != down)
                 continue;
-            if (cell["block"]?.GetValue<int>() is not int block)
+            if (cell.Block is not int block)
                 return null;
-            return (block, cell["mirroring"]!.GetValue<string>() switch
-            {
-                "None" => BlockMirroring.None,
-                "Horizontal" => BlockMirroring.Horizontal,
-                "Vertical" => BlockMirroring.Vertical,
-                "Both" => BlockMirroring.Horizontal | BlockMirroring.Vertical,
-                var other => throw new InvalidDataException($"The room object frame {frame} mirrors a block {other}, which this does not know."),
-            });
+            return (block, cell.Mirroring);
         }
 
         throw new InvalidDataException($"The room object frame {frame} has no cell {across} across and {down} down.");

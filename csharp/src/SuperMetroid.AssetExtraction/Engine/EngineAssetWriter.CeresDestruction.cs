@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Frontend.Intro;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Audio;
@@ -14,7 +15,7 @@ public sealed partial class EngineAssetWriter
     private void WriteCeresDestruction()
     {
         const string folder = "cinematics/ceres_destruction";
-        IntroCinematicArtwork artwork = _installation.LoadIntroCinematic();
+        IntroCinematicArtwork artwork = IntroCinematicArtworkFiles.Decode(_cartridge);
         var timelines = new JsonObject();
         var places = new JsonObject();
 
@@ -64,7 +65,7 @@ public sealed partial class EngineAssetWriter
         // after it goes off, the oval it shows and the colour it adds inside it, until its glow has faded. On the
         // update it goes off it shows nothing.
         var blast = new SuperMetroid.Core.Samus.Projectiles.PowerBombBlastTimeline();
-        var glowColours = _installation.LoadMaps().PowerBombGlowColors;
+        var glowColours = _cartridge.Maps.Game.PowerBombGlowColors;
         var blastOvals = new JsonArray();
         var blastGlows = new JsonArray();
         blast.Start();

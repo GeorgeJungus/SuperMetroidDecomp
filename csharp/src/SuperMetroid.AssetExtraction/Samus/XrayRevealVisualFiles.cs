@@ -68,35 +68,34 @@ public static partial class XrayRevealVisualFiles
         Converters = { new RoomCollisionTypeJsonConverter(), new BlockMirroringJsonConverter(), new InWorldCollectibleKindJsonConverter() },
     };
 
-    /// <summary>
-    /// Checks all 16-by-256 cartridge collision-kind and behaviour reveal results and that the X-ray reveals each item that
-    /// shows its own picture by its first frame, then exports drawable blocks, tank appearances, and room-specific X-ray
-    /// overlays.
-    /// </summary>
-    /// <param name="bus">Cartridge source for bank-$91 reveal records, eight bank-$84 item draw pointers at $84:839D, and bank-$8F special-X-ray lists referenced by compiled room states.</param>
+    /// <summary>Writes the X-ray reveal rules, the tanks' reveals and the special rooms' overlays (<see cref="Document"/>).</summary>
+    /// <param name="document">The reveals, decoded from the cartridge.</param>
     /// <param name="directory">Family directory, created before native validation; receives a new <see cref="VisualFileName"/> file and no manifest (#1693), the document naming its own format and the installation receipt the cartridge.</param>
     /// <remarks>Drawable rules are grouped by collision kind and definition. Item and room-overlay level words are decoded to appearances by <see cref="RoomLevelWordCodec"/>; room coordinates are unsigned 16-pixel block positions. The create-new write refuses an existing output.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException">The directory is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidDataException">A native rule's command differs from the compiled commands, a pointer/command is invalid, the X-ray reveals an item showing its own picture other than by its block pair's first frame, or a room overlay is empty, unterminated, or contains nonvisual words.</exception>
     /// <exception cref="IOException">An output exists or filesystem access fails.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory)
+    internal static void Write(XrayRevealVisualDocument document, string directory)
     {
-        Ensure.NotNull(bus);
+        Ensure.NotNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory.CreateDirectory(directory);
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(Document(bus), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.XrayRevealVisualFiles.XrayRevealVisualDocument>(JsonOptions));
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.XrayRevealVisualFiles.XrayRevealVisualDocument>(JsonOptions));
         using var file = new FileStream(Path.Combine(directory, VisualFileName), FileMode.CreateNew, FileAccess.Write);
         file.Write(json);
     }
 
-    /// <summary>The X-ray presentation, decoded from the cartridge as the installation holds it.</summary>
-    /// <exception cref="InvalidDataException">A native rule differs from the compiled commands, or an item draw or room overlay is invalid.</exception>
-    internal static InstalledXrayReveals Decode(ISnesAddressSpace bus) => Compile(Document(bus), VisualFileName);
+    /// <summary>The X-ray presentation, compiled from its document as the installation holds it.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static InstalledXrayReveals Decode(XrayRevealVisualDocument document) => Compile(document, VisualFileName);
 
-    /// <summary>Reads the X-ray reveal rules, the tanks' reveals and the special rooms' overlays into the installed document.</summary>
-    /// <exception cref="InvalidDataException">A native rule differs from the compiled commands, or an item draw or room overlay is invalid.</exception>
-    private static XrayRevealVisualDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// Checks all 16-by-256 cartridge collision-kind and behaviour reveal results and that the X-ray reveals each item that
+    /// shows its own picture by its first frame, and reads the reveal rules, the tanks' reveals and the special rooms'
+    /// overlays into the installed document.
+    /// </summary>
+    /// <remarks>Drawable rules are grouped by collision kind and definition. Item and room-overlay level words are decoded to appearances by <see cref="RoomLevelWordCodec"/>; room coordinates are unsigned 16-pixel block positions.</remarks>
+    /// <exception cref="InvalidDataException">A native rule's command differs from the compiled commands, a pointer/command is invalid, the X-ray reveals an item showing its own picture other than by its block pair's first frame, or a room overlay is empty, unterminated, or contains nonvisual words.</exception>
+    internal static XrayRevealVisualDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var groups = new Dictionary<XrayRevealGroupKey, List<BlockReaction?>>();

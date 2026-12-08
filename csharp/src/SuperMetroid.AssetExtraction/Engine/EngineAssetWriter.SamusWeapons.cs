@@ -54,11 +54,10 @@ public sealed partial class EngineAssetWriter
         ("down", SamusProjectileDirection.DownFacingRight, SamusProjectileDirection.DownFacingLeft), ("down_right", SamusProjectileDirection.DownRight, null),
     ];
 
-    private InstalledProjectileFrameBindings? _shotFrames;
     private readonly Dictionary<string, EngineSheetPictures> _shotPictures = new(StringComparer.Ordinal);
 
     /// <summary>Which picture of a sheet each frame of her shots' animations shows.</summary>
-    private InstalledProjectileFrameBindings ShotFrames => _shotFrames ??= _installation.LoadProjectiles().FrameBindings;
+    private InstalledProjectileFrameBindings ShotFrames => _cartridge.Projectiles.FrameBindings;
 
     /// <summary>The name of a combination of beams in file names.</summary>
     private static string BeamsName(SamusBeamCombination beams) => EngineSheets.FileName(SamusBeamCombinationKeys.Installed.Of(beams));
@@ -147,10 +146,10 @@ public sealed partial class EngineAssetWriter
             byBeams[BeamsName(beams)] = new JsonObject { ["folder"] = folder, ["x"] = pictures.OffsetX, ["y"] = pictures.OffsetY };
         }
 
-        SuperMetroid.Core.Samus.Artwork.BeamFlarePlacements placed = _installation.LoadProjectiles().FlarePlacement;
+        SuperMetroid.Core.Samus.Artwork.BeamFlarePlacements placed = _cartridge.Projectiles.FlarePlacement;
 
         // The grapple's flare has places of its own, which are also where its line is laid from.
-        ChargeFlarePlacements grapplePlaced = _installation.LoadProjectiles().Grapple.FlarePlacement;
+        ChargeFlarePlacements grapplePlaced = _cartridge.Projectiles.Grapple.FlarePlacement;
         JsonObject Places(bool running) => PlacesOf(placed, running);
         static JsonObject PlacesOf(ChargeFlarePlacements placed, bool running)
         {
@@ -853,7 +852,7 @@ public sealed partial class EngineAssetWriter
         // the fuse runs out until its glow has faded. The step that ends it is its cleanup, not a reach: the bomb ends
         // on that update, the one after its last reach.
         var blast = new PowerBombBlastTimeline();
-        InstalledPowerBombGlowColors colours = _installation.LoadMaps().PowerBombGlowColors;
+        InstalledPowerBombGlowColors colours = _cartridge.Maps.Game.PowerBombGlowColors;
         // What is seen of it on each of those updates: the oval it shows, and the colour it adds inside it.
         static int Glow(RgbColor colour) => (colour.Red << 16) | (colour.Green << 8) | colour.Blue;
         blast.Start();

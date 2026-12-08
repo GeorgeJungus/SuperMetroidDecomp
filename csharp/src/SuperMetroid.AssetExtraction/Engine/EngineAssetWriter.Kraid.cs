@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Bosses;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
@@ -324,7 +325,7 @@ public sealed partial class EngineAssetWriter
 
         // Only what goes into its mouth hurts it: of the beams, only a charged one, which the Godot Kraid sees to itself.
         RoomEnemyDefinition hurtInMouth = kraid.Definition with { Shot = EnemyReaction.OrdinaryShot };
-        KraidEyeColours eyes = _installation.LoadEnemyTiles().KraidEyes;
+        KraidEyeColours eyes = _cartridge.EnemyArtwork.Bosses.KraidColors.Eyes();
         if (KraidCadenceDefinitions.MouthSpitRock.Phase != 0)
             throw new InvalidDataException("Kraid's rocks do not leave its mouth from the update it opens, as its data's one cadence says.");
 
@@ -476,7 +477,7 @@ public sealed partial class EngineAssetWriter
         lint.Write();
 
         // Its nails, which show the colours of its parts; only the first leaves anything when it is shot.
-        int pastLedges = _installation.LoadBossAndIntroOverreads().KraidNailPastLedges.LeftOffset;
+        int pastLedges = BossAndIntroOverreadFiles.Decode(_cartridge.Cartridge).KraidNailPastLedges.LeftOffset;
         foreach ((EngineEnemy nail, EnemyDefinitionId id) in nails)
         {
             nail.BodyColliders("Body", "Hurtbox")

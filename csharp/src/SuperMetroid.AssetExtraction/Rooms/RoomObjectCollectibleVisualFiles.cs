@@ -52,34 +52,15 @@ public static partial class RoomObjectCollectibleVisualFiles
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Collectible", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<CollectibleDraw>(draw, "collectible")));
 
-    /// <summary>
-    /// Checks the block pairs' frame selectors and the frames lying under the item's own picture against the cartridge,
-    /// then pictures every installed frame from the cartridge's draw lists and writes the installed file (#1557).
-    /// </summary>
-    /// <param name="bus">The cartridge, whose selectors and draw lists are checked against the frames the game draws.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">A selector, a draw list's geometry or a block pair's terrain differs from what the game draws.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory)
-    {
-        Ensure.NotNull(bus);
-        VerifyBlockPairs(bus);
-        RoomObjectFrameImageFiles.Extract(bus, directory, Family);
-    }
-
     /// <summary>Loads the installed collectible pictures as the player left them, without the cartridge.</summary>
     /// <param name="directory">The installed directory.</param>
     /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
     public static InstalledRoomObjectPictures Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
-    /// <summary>Checks the block pairs against the cartridge and pictures every frame from its draw lists (#1557).</summary>
-    /// <exception cref="InvalidDataException">A selector, a draw list's geometry or a block pair's terrain differs from what the game draws.</exception>
-    internal static InstalledRoomObjectPictures Decode(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        VerifyBlockPairs(bus);
-        return new(RoomObjectFrameImageFiles.Decode(bus, Family));
-    }
+    /// <summary>The pictures of every frame, compiled from their document, which the cartridge's block pairs were checked against.</summary>
+    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
+        new(RoomObjectFrameImageFiles.Compile(document, Family));
 
     /// <summary>
     /// The artwork identifier of a draw: the installed file's name for an editable frame, and for a block-pair frame, which
@@ -116,7 +97,7 @@ public static partial class RoomObjectCollectibleVisualFiles
     /// there, its pair's block stored as the number the import gives it (<see cref="CollectiblePairBlockNumbers"/>).
     /// </summary>
     /// <exception cref="InvalidDataException">A selector or a block pair's frame differs from the cartridge.</exception>
-    private static void VerifyBlockPairs(ISnesAddressSpace bus)
+    internal static void VerifyBlockPairs(ISnesAddressSpace bus)
     {
         for (int selector = 0; selector < CollectibleBlockPairs.InTurn.Count; selector++)
         foreach (CollectibleLook look in Enum.GetValues<CollectibleLook>())

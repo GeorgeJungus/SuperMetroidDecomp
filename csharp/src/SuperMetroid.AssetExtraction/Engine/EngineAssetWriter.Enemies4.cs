@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.FallingSparks;
@@ -278,7 +279,7 @@ public sealed partial class EngineAssetWriter
                 ("still_left", PlatformSegment.SuspensorPlatformHeadingLeft), ("still_right", PlatformSegment.SuspensorPlatformHeadingRight))
             .Write();
 
-        SuperMetroid.Core.Compatibility.FallingSparkUnauthoredLaunch pastTheList = _installation.LoadEnemyOverreads().FallingSparkUnauthoredLaunch;
+        SuperMetroid.Core.Compatibility.FallingSparkUnauthoredLaunch pastTheList = EnemyOverreadFiles.Decode(_cartridge.Cartridge).FallingSparkUnauthoredLaunch;
         Enemy("enemies/spark.json", "Spark", EnemyDefinitionId.Spark).BodyColliders(Ordinary)
             .Value("drip_below", FallingSparkMotionDefinitions.SpawnBelowSource)
             .Value("extra_off_updates", SparkTimingDefinitions.ExtraTimeOut)

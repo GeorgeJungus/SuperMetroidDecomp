@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Bosses;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
@@ -316,7 +317,7 @@ public sealed partial class EngineAssetWriter
                 ["reach"] = CrocomireProjectileDefinitions.AimReachLeft,
                 // Its last shot is aimed as the installation says the old one read past its list.
                 ["gradients"] = EngineNames.List(CrocomireProjectileDefinitions.AuthoredGradients
-                    .Append(_installation.LoadBossAndIntroOverreads().CrocomireLastShotGradient.Gradient)),
+                    .Append(BossAndIntroOverreadFiles.Decode(_cartridge.Cartridge).CrocomireLastShotGradient.Gradient)),
             })
             .Group("spit", new JsonObject
             {

@@ -27,8 +27,20 @@ public static partial class RoomScrollOverreadFiles
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        IImportCartridgeSource cartridge = bus;
         Directory.CreateDirectory(directory);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new RoomScrollOverreadDocument(RoomScrollOverreadFormat.Version, Cells(bus)), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomScrollOverreadDocument>(RoomScrollOverreadFormat.JsonOptions));
+        File.WriteAllBytes(Path.Combine(directory, RoomScrollOverreadFormat.FileName), bytes);
+    }
+
+    /// <summary>Every explicit layout's cells past its screens, decoded from the cartridge.</summary>
+    /// <param name="bus">Cartridge source for the reads.</param>
+    internal static ScrollCellsPastRoomScreens<RoomScrollState> Decode(ISnesAddressSpace bus) =>
+        new(Cells(Ensure.NotNull(bus)).ToDictionary(layout => layout.Key, layout => (IReadOnlyList<RoomScrollState>)[.. layout.Value]));
+
+    /// <summary>Each explicit layout's cells past its screens, read from the cartridge's scroll tables.</summary>
+    private static Dictionary<string, IReadOnlyList<RoomScrollState>> Cells(ISnesAddressSpace bus)
+    {
+        IImportCartridgeSource cartridge = bus;
         var cells = new Dictionary<string, IReadOnlyList<RoomScrollState>>();
         foreach (RoomScrollDefinition.ExplicitLayout layout in RoomScrollDefinitions.Explicit)
         {
@@ -38,8 +50,7 @@ public static partial class RoomScrollOverreadFiles
                 past[cell] = CellOf(cartridge.ReadCartridgeByte(table + layout.Cells.Count + cell));
             cells.Add(layout.Name, past);
         }
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new RoomScrollOverreadDocument(RoomScrollOverreadFormat.Version, cells), global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Rooms.RoomScrollOverreadDocument>(RoomScrollOverreadFormat.JsonOptions));
-        File.WriteAllBytes(Path.Combine(directory, RoomScrollOverreadFormat.FileName), bytes);
+        return cells;
     }
 
     /// <summary>Loads the installed file, as the player may have edited it.</summary>

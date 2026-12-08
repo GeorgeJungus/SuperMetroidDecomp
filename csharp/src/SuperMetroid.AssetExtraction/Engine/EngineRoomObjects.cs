@@ -1,5 +1,7 @@
+using SuperMetroid.Core.Rooms.LevelData;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -20,9 +22,8 @@ internal sealed partial class EngineRoomObjects
 
     private readonly EngineAssetTree _tree;
     private readonly EngineSheets _sheets;
-    private readonly string _content;
+    private readonly RoomObjectFrameDocuments _frames;
     private readonly IReadOnlyList<string> _graphicsSets;
-    private readonly Dictionary<string, Dictionary<string, JsonArray>> _frames = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The emission maps written of all their frame's cells (<see cref="WriteEmission"/>), by the frame, the frame they are
@@ -30,12 +31,12 @@ internal sealed partial class EngineRoomObjects
     /// </summary>
     private readonly HashSet<(string Directory, string Frame, string OtherDirectory, string OtherFrame, string Folder)> _emissions = [];
 
-    /// <summary>The room objects' pictures of the installation at <paramref name="content"/>, for the sets of graphics <paramref name="graphicsSets"/>.</summary>
-    internal EngineRoomObjects(EngineAssetTree tree, EngineSheets sheets, string content, IReadOnlyList<string> graphicsSets)
+    /// <summary>The room objects' pictures, of the frames <paramref name="frames"/>, for the sets of graphics <paramref name="graphicsSets"/>.</summary>
+    internal EngineRoomObjects(EngineAssetTree tree, EngineSheets sheets, RoomObjectFrameDocuments frames, IReadOnlyList<string> graphicsSets)
     {
         _tree = tree;
         _sheets = sheets;
-        _content = content;
+        _frames = frames;
         _graphicsSets = graphicsSets;
     }
 
@@ -191,28 +192,9 @@ internal sealed partial class EngineRoomObjects
             : throw new InvalidDataException($"No set of graphics has the picture {picture}.");
     }
 
-    /// <summary>The cells of the frame named <paramref name="frame"/> among those the installation keeps under <paramref name="directory"/>.</summary>
-    /// <exception cref="InvalidDataException">The installation keeps no such frame there.</exception>
-    private JsonArray Cells(string directory, string frame)
-    {
-        if (!_frames.TryGetValue(directory, out Dictionary<string, JsonArray>? frames))
-        {
-            frames = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
-            foreach (string file in Directory.EnumerateFiles(Path.Combine(_content, directory), "*.json").Order(StringComparer.Ordinal))
-            {
-                if (JsonNode.Parse(File.ReadAllText(file))?["frames"] is not JsonArray listed)
-                    continue;
-                foreach (JsonNode? one in listed)
-                    frames[one!["id"]!.GetValue<string>()] = one["cells"]!.AsArray();
-            }
-
-            _frames[directory] = frames;
-        }
-
-        return frames.TryGetValue(frame, out JsonArray? cells)
-            ? cells
-            : throw new InvalidDataException($"The installation keeps no room object frame {frame} under {directory}.");
-    }
+    /// <summary>The cells of the frame named <paramref name="frame"/> among those kept under <paramref name="directory"/>.</summary>
+    /// <exception cref="InvalidDataException">No such frame is kept there.</exception>
+    private IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> Cells(string directory, string frame) => _frames.Cells(directory, frame);
 
     /// <summary>
     /// The blocks a frame covers, counted from the block its object is placed on: the leftmost and topmost, and how
@@ -220,7 +202,7 @@ internal sealed partial class EngineRoomObjects
     /// </summary>
     internal (int Left, int Top, int Columns, int Rows) Bounds(string directory, string frame, Func<int, int, bool>? wanted = null)
     {
-        var at = Cells(directory, frame).Select(cell => (X: cell!["x"]!.GetValue<int>(), Y: cell["y"]!.GetValue<int>()))
+        var at = Cells(directory, frame).Select(cell => (cell.X, cell.Y))
             .Where(cell => wanted is null || wanted(cell.X, cell.Y)).ToList();
         if (at.Count == 0)
             throw new InvalidDataException($"The room object frame {frame} has none of the cells asked for.");
@@ -247,7 +229,7 @@ internal sealed partial class EngineRoomObjects
         string directory, string frame, string folder, Func<int, int, bool>? wanted = null, string? name = null,
         (RgbaPixel[] Pixels, int Width, int Height, int Left, int Top)? over = null, int rows = 0)
     {
-        JsonArray cells = Cells(directory, frame);
+        IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> cells = Cells(directory, frame);
         (int firstColumn, int firstRow, int columns, int rowsOfCells) = Bounds(directory, frame, wanted);
         rows = Math.Max(rows, rowsOfCells);
         name = EngineSheets.FileName(name ?? frame);
@@ -295,23 +277,20 @@ internal sealed partial class EngineRoomObjects
     /// part of them drawn in front of what stands in the room onto <paramref name="front"/>; whether there was any.
     /// </summary>
     private bool DrawBlocks(
-        JsonArray cells, string frame, string graphicsSet, Func<int, int, bool>? wanted, int firstColumn, int firstRow, int columns,
+        IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> cells, string frame, string graphicsSet, Func<int, int, bool>? wanted, int firstColumn, int firstRow, int columns,
         RgbaPixel[] canvas, RgbaPixel[] front)
     {
         bool hasFront = false;
-        foreach (JsonNode? cell in cells)
+        foreach (RoomObjectFrameImageFiles.FrameCell cell in cells)
         {
-            if (wanted is not null && !wanted(cell!["x"]!.GetValue<int>(), cell["y"]!.GetValue<int>()))
+            if (wanted is not null && !wanted(cell.X, cell.Y))
                 continue;
-            if (cell!["block"]?.GetValue<int>() is not int block)
+            if (cell.Block is not int block)
                 continue;
-            string mirroring = cell["mirroring"]!.GetValue<string>();
-            bool across = mirroring is "Horizontal" or "Both", down = mirroring is "Vertical" or "Both";
-            if (mirroring is not ("None" or "Horizontal" or "Vertical" or "Both"))
-                throw new InvalidDataException($"The room object frame {frame} mirrors a block {mirroring}, which this does not know.");
+            bool across = (cell.Mirroring & BlockMirroring.Horizontal) != 0, down = (cell.Mirroring & BlockMirroring.Vertical) != 0;
             if (BlockPixels(_sheets, graphicsSet, block, across, down) is not { } pixels)
                 continue;
-            int left = (cell["x"]!.GetValue<int>() - firstColumn) * Block, top = (cell["y"]!.GetValue<int>() - firstRow) * Block;
+            int left = (cell.X - firstColumn) * Block, top = (cell.Y - firstRow) * Block;
             for (int y = 0; y < Block; y++)
                 pixels.AsSpan(y * Block, Block).CopyTo(canvas.AsSpan((top + y) * columns * Block + left, Block));
             if (NamedBlockFrontPixels(_sheets, graphicsSet, BlockFrame(block), across, down) is { } inFront)
@@ -345,7 +324,7 @@ internal sealed partial class EngineRoomObjects
     {
         if (wanted is null && !_emissions.Add((directory, frame, otherDirectory, otherFrame, folder)))
             return;
-        JsonArray cells = Cells(directory, frame), otherCells = Cells(otherDirectory, otherFrame);
+        IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> cells = Cells(directory, frame), otherCells = Cells(otherDirectory, otherFrame);
         (int firstColumn, int firstRow, int columns, int rows) = Bounds(directory, frame, wanted);
         (int otherColumn, int otherRow, int otherColumns, int otherRows) = Bounds(otherDirectory, otherFrame, wanted);
         if (otherColumns != columns || otherRows != rows)

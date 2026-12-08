@@ -50,7 +50,7 @@ public sealed partial class EngineAssetWriter
     {
         const string folder = "pause";
         const SpriteSheetId sheet = SpriteSheetId.PausePictures;
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
 
         // A picture of the screen lies with the point the old game keeps for it at the screen's corner. One the
         // installation lists as showing nothing has no picture.

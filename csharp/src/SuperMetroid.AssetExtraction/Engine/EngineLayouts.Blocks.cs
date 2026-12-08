@@ -544,7 +544,7 @@ internal sealed partial class EngineLayouts
     }
 
     /// <summary>
-    /// What the X-ray scope shows each kind of block as, read once from the installation. A kind the old game lists
+    /// What the X-ray scope shows each kind of block as, read once from its document. A kind the old game lists
     /// with no reaction is kept under an empty one.
     /// </summary>
     private Dictionary<(string Collision, string Reaction), int[]> Sight()
@@ -552,24 +552,18 @@ internal sealed partial class EngineLayouts
         if (_sight is not null)
             return _sight;
         _sight = [];
-        string file = Path.Combine(_content, GameInstallationLayout.XrayRevealVisualDirectoryName, "reveals.json");
-        JsonArray entries = JsonNode.Parse(File.ReadAllText(file))?["entries"]?.AsArray()
-            ?? throw new InvalidDataException($"The file {file} lists nothing the X-ray scope shows.");
-        foreach (JsonNode? entry in entries)
+        foreach (Samus.XrayRevealVisualFiles.XrayRevealVisualEntry entry in _xray.Entries)
         {
-            JsonObject blocks = entry!["blocks"]!.AsObject();
+            Samus.XrayRevealVisualFiles.RevealBlocksDocument blocks = entry.Blocks;
 
-            // The parts of a block are named for where they lie; these are the names in the order of its tiles.
-            string[] places = ["block", "left", "top", "topLeft", "right", "topRight", "bottom", "bottomLeft", "bottomRight"];
-            int[] shown = [.. places.Where(blocks.ContainsKey).Select(place => blocks[place]!.GetValue<int>())];
-            if (shown.Length != blocks.Count)
-                throw new InvalidDataException($"The file {file} names a part of a block this does not know.");
-            string collision = entry["collisionType"]!.GetValue<string>();
-            JsonArray reactions = entry["reactions"]!.AsArray();
-            if (reactions.Count == 0)
+            // The parts of a block are named for where they lie; these are the parts in the order of its tiles.
+            int[] shown = [.. new[] { blocks.Block, blocks.Left, blocks.Top, blocks.TopLeft, blocks.Right, blocks.TopRight, blocks.Bottom,
+                blocks.BottomLeft, blocks.BottomRight }.OfType<int>()];
+            string collision = RoomCollisionTypeKeys.Installed.Of(entry.CollisionType);
+            if (entry.Reactions.Length == 0)
                 _sight[(collision, "")] = shown;
-            foreach (JsonNode? named in reactions)
-                _sight[(collision, named!.GetValue<string>())] = shown;
+            foreach (string named in entry.Reactions)
+                _sight[(collision, named)] = shown;
         }
 
         return _sight;

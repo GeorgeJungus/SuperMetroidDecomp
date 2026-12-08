@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Frontend.Intro;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core.Animation;
@@ -28,8 +29,8 @@ public sealed partial class EngineAssetWriter
     private void WriteIntro()
     {
         const string folder = "cinematics/intro";
-        IntroCinematicArtwork artwork = _installation.LoadIntroCinematic();
-        IntroNarrationPresentation narration = _installation.LoadMaps().IntroNarration;
+        IntroCinematicArtwork artwork = IntroCinematicArtworkFiles.Decode(_cartridge);
+        IntroNarrationPresentation narration = _cartridge.Maps.Game.IntroNarration;
         PictureShade crossFaded = IntroShades.Drawn(IntroSpriteColouring.CrossFadeActors);
         var timelines = new JsonObject();
         var places = new JsonObject();

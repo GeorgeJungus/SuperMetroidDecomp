@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Spatial;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 using SuperMetroid.Core.Assets;
@@ -30,7 +31,7 @@ public sealed partial class EngineAssetWriter
     private void WriteOptions()
     {
         const string folder = "menus/options";
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
         GameOptionsPresentation placed = screens.GameOptions;
 
         // A picture of the menus' sheet, and where its corner lies on the page.
@@ -45,21 +46,19 @@ public sealed partial class EngineAssetWriter
             };
         }
 
-        string layoutPath = Path.Combine(_installation.MapDirectory, GameOptionsPresentationFormat.FileName);
-        JsonNode layout = JsonNode.Parse(File.ReadAllText(layoutPath))
-            ?? throw new InvalidDataException($"The layout of the options, {layoutPath}, holds nothing.");
+        GameOptionsPlacementDocument layout = _cartridge.MapDocuments.GameOptionsLayout;
         var headings = new JsonObject();
         foreach (GameOptionsPage page in Enum.GetValues<GameOptionsPage>())
         {
             string frame = GameOptionsNames.HeadingSpriteName(page);
-            JsonNode anchor = layout["headingAnchors"]?[page.ToString()]
-                ?? throw new InvalidDataException($"The layout of the options, {layoutPath}, places no heading for its page {page}.");
+            if (!layout.HeadingAnchors.TryGetValue(page.ToString(), out Offset16<ScreenPixels> anchor))
+                throw new InvalidDataException($"The layout of the options places no heading for its page {page}.");
             (int _, int _, int originX, int originY) = _sheets.SpriteSize(SpriteSheetId.GameOptions, frame);
             headings[Named(page)] = new JsonObject
             {
                 ["picture"] = _sheets.WriteSprite(_tree, SpriteSheetId.GameOptions, frame, $"{folder}/heading_{Named(page)}.png"),
-                ["x"] = anchor["x"]!.GetValue<int>() - originX,
-                ["y"] = anchor["y"]!.GetValue<int>() - originY,
+                ["x"] = anchor.X - originX,
+                ["y"] = anchor.Y - originY,
             };
         }
 

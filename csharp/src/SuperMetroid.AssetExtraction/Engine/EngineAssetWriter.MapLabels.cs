@@ -25,7 +25,7 @@ public sealed partial class EngineAssetWriter
     /// <param name="revealedBy">The fact that the area's map is had.</param>
     /// <param name="screen">The screen the map is shown on, whose colours the labels are in.</param>
     /// <param name="folder">The folder the labels' pictures are written under.</param>
-    private JsonArray AreaMapLabels(InstalledScreenContent screens, AreaId area, string revealedBy, MapSpriteScreen screen, string folder)
+    private JsonArray AreaMapLabels(ScreenContent screens, AreaId area, string revealedBy, MapSpriteScreen screen, string folder)
     {
         MapLandmarkPositions places = screens.Maps.Landmarks;
         var labels = new JsonArray();

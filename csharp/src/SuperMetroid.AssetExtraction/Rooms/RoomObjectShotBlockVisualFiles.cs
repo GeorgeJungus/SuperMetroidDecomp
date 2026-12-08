@@ -22,23 +22,15 @@ public static partial class RoomObjectShotBlockVisualFiles
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Shot-block", All, VisualId);
 
-    /// <summary>Pictures every shot-block frame from the cartridge's draw lists and writes the installed file (#1557).</summary>
-    /// <param name="bus">The cartridge, whose draw lists are checked against the frames' geometry and collision.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory) =>
-        RoomObjectFrameImageFiles.Extract(bus, directory, Family);
-
     /// <summary>Loads the installed shot-block pictures as the player left them, without the cartridge.</summary>
     /// <param name="directory">The installed directory.</param>
     /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
     public static InstalledRoomObjectPictures Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
-    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
-    internal static InstalledRoomObjectPictures Decode(ISnesAddressSpace bus) =>
-        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
+        new(RoomObjectFrameImageFiles.Compile(document, Family));
 
     /// <summary>The published artwork identity of a shot-block draw: its shape and breakup stage, or its restoration (#1994).</summary>
     /// <exception cref="InvalidDataException"><paramref name="draw"/> is not a shot-block draw.</exception>

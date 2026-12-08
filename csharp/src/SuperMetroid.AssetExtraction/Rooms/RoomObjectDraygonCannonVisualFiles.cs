@@ -64,23 +64,15 @@ public static partial class RoomObjectDraygonCannonVisualFiles
     internal static RoomObjectFrameFamily<DraygonCannonDraw> Family { get; } =
         new(VisualFileName, "Draygon cannon", Layouts());
 
-    /// <summary>Pictures the twelve cannon frames from the cartridge's draw lists and writes the installed file.</summary>
-    /// <param name="bus">The cartridge, whose draw lists are checked against the cannons' geometry and collision.</param>
-    /// <param name="directory">The installed directory, created if absent; the file must not already exist.</param>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the cannons draw by.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory) =>
-        RoomObjectFrameImageFiles.Extract(bus, directory, Family);
-
     /// <summary>Loads the installed cannon pictures as the player left them, without the cartridge.</summary>
     /// <param name="directory">The installed directory.</param>
     /// <exception cref="InvalidDataException">The file's format is not this importer's, or a frame's picture is missing or misshapen.</exception>
     public static InstalledDraygonCannonFrames Load(string directory) =>
         new(RoomObjectFrameImageFiles.Load(directory, Family));
 
-    /// <summary>The frames' pictures, decoded from the cartridge's draw lists as the installation holds them (#1557).</summary>
-    /// <exception cref="InvalidDataException">A draw list differs from the geometry or collision the game draws by.</exception>
-    internal static InstalledDraygonCannonFrames Decode(ISnesAddressSpace bus) =>
-        new(RoomObjectFrameImageFiles.Decode(bus, Family));
+    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
+    internal static InstalledDraygonCannonFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
+        new(RoomObjectFrameImageFiles.Compile(document, Family));
 
     /// <summary>
     /// Every cannon frame's geometry as the cartridge writes it: the runs of its draw list, each cell colliding as the

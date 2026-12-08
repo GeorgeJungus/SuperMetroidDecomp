@@ -69,7 +69,7 @@ public sealed partial class EngineAssetWriter
     {
         const string family = GameInstallationLayout.RoomBlockSheetDirectoryName, folder = "text/typed";
         const string front = "^front";
-        EscapeTypewriterPresentation typed = _installation.LoadMaps().EscapeTypewriter;
+        EscapeTypewriterPresentation typed = _cartridge.Maps.Game.EscapeTypewriter;
         IReadOnlyList<string> written = _sheets.SheetsBeginning(family, "Written.");
 
         // The typed letters and the warning's pictures are on the sheet of what is written over the room they are
@@ -301,7 +301,7 @@ public sealed partial class EngineAssetWriter
     private void WriteTitle()
     {
         const string folder = "menus/title";
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
         TitleFloorSceneDefinition resting = TitleSequenceDefinitions.Scenes.FinalZoom;
         if (TitleSequenceDefinitions.Scenes.Rotation != RotationAngle.Zero)
             throw new InvalidDataException("The title's backdrop is turned, which the Godot title does not turn it.");
@@ -474,7 +474,7 @@ public sealed partial class EngineAssetWriter
     private void WriteGameOver()
     {
         const string folder = "menus/game_over";
-        InstalledScreenContent screens = _installation.LoadMaps();
+        ScreenContent screens = _cartridge.Maps.Game;
         GameOverPresentation placed = screens.GameOver;
 
         // The larva is drawn in other colours as it cries: each look of it is a picture of its own.

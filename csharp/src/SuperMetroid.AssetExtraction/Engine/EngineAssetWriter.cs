@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Enemies;
 
@@ -14,6 +15,9 @@ public sealed partial class EngineAssetWriter
     private readonly EngineAssetTree _tree;
     private readonly EngineSheets _sheets;
     private readonly GameInstallation _installation;
+
+    /// <summary>The cartridge's decoded parts, which every data file and picture not cut from a sheet is written from.</summary>
+    private readonly DecodedCartridge _cartridge;
     private EngineRoomObjects? _roomObjects;
 
     /// <summary>
@@ -29,11 +33,12 @@ public sealed partial class EngineAssetWriter
         ? throw new InvalidOperationException("A part written alongside the rooms asks for the room objects' pictures: it belongs with the rooms (RoomParts).")
         : _roomObjects ?? throw new InvalidOperationException("The room objects' pictures are asked for before the layouts are written.");
 
-    private EngineAssetWriter(GameInstallation installation, EngineAssetTree tree, Task audio)
+    private EngineAssetWriter(GameInstallation installation, DecodedCartridge cartridge, EngineAssetTree tree, Task audio)
     {
         _tree = tree;
         _sheets = new EngineSheets(installation.ContentDirectory);
         _installation = installation;
+        _cartridge = cartridge;
         _audio = audio;
     }
 
@@ -207,9 +212,13 @@ public sealed partial class EngineAssetWriter
         var failures = new List<Exception>();
         try
         {
+            byte[] bytes;
+            using (Stream source = File.OpenRead(rom))
+                bytes = SupportedCartridge.Read(source);
+            var cartridge = new DecodedCartridge(new CartridgeImportAddressSpace(bytes));
             GameInstallation installation = install();
             idle.Widen();
-            var writer = new EngineAssetWriter(installation, tree, audio);
+            var writer = new EngineAssetWriter(installation, cartridge, tree, audio);
 
             // The rooms, and what never reads them, are written at once, each in its own order, on threads of their
             // own; what reads what both gave is written once both are done, and not at all if either failed.
@@ -276,10 +285,10 @@ public sealed partial class EngineAssetWriter
     /// <summary>Reads the rooms' layouts, which say which sets of graphics there are, and readies the pictures of what is drawn with them.</summary>
     private void BuildLayouts()
     {
-        var layouts = new EngineLayouts(_tree, _sheets, _installation.LoadRoomLevelStreams(), _installation.ContentDirectory);
+        var layouts = new EngineLayouts(_tree, _sheets, _cartridge.RoomTerrain, _cartridge.RoomObjectFrames, _cartridge.XrayRevealDocument);
         layouts.BuildAll();
         _layouts = layouts;
-        _roomObjects = new EngineRoomObjects(_tree, _sheets, _installation.ContentDirectory, layouts.GraphicsSets);
+        _roomObjects = new EngineRoomObjects(_tree, _sheets, _cartridge.RoomObjectFrames, layouts.GraphicsSets);
     }
 
     /// <summary>
