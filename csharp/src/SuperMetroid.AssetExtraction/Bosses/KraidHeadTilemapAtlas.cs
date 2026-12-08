@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SuperMetroid.AssetExtraction.Artwork;
@@ -22,8 +23,15 @@ public sealed partial class KraidHeadTilemapAtlas
     /// <exception cref="InvalidDataException">The JSON, version, dimensions, cell count, atlas coordinates, or palette selector is invalid.</exception>
     public static KraidHeadTilemapAtlas Load(Stream json)
     {
-        KraidHeadTilemapDocument document = JsonAssetDocument.Read<KraidHeadTilemapDocument>(
-            json, JsonOptions, "Kraid head tilemap");
+        Ensure.NotNull(json);
+        return Compile(JsonAssetDocument.Read<KraidHeadTilemapDocument>(
+            json, JsonOptions, "Kraid head tilemap"));
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static KraidHeadTilemapAtlas Compile(KraidHeadTilemapDocument document)
+    {
         if (document.Version != KraidHeadTilemapFormat.Version ||
             document.Width != KraidHeadTilemapFormat.Width ||
             document.Height != KraidHeadTilemapFormat.Height ||

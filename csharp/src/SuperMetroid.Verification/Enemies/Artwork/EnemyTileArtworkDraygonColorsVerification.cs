@@ -31,7 +31,7 @@ internal static class EnemyTileArtworkDraygonColorsVerification
 
     /// <summary>Compares 105 RGB5 words with ROM and checks production Draygon color writes under a source-read guard.</summary>
     internal static void VerifyInstalledDraygonColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         DraygonColorCatalog native = stock.Bosses.DraygonColors ??
             throw new InvalidDataException("Installed enemy art has no Draygon colors.");
@@ -51,10 +51,7 @@ internal static class EnemyTileArtworkDraygonColorsVerification
                 native.ResolveHealthBand(DraygonHealthBandDefinitions.HighestFirst[band], color),
                 $"installed Draygon health band {band} color {color} preserves native RGB5");
 
-        string file = Path.Combine(stockDirectory, DraygonColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        DraygonColorDocument visual = JsonSerializer.Deserialize<DraygonColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.DraygonColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Draygon color JSON is null.");
+        DraygonColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.DraygonColorExtractor.Document(rom);
         DraygonColorCatalog colors = native;
 
         // Invoke the actual body initializer and hurt program with the visual source

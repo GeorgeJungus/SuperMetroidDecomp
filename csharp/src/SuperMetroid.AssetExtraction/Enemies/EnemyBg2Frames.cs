@@ -19,8 +19,14 @@ internal static partial class EnemyBg2Frames
         ImmutableArray<EnemyFrameName> definitions, int version, string family)
     {
         Ensure.NotNull(json);
-        EnemyBg2FrameDocument document;
-        document = JsonAssetDocument.Read<EnemyBg2FrameDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, $"{family} BG2 frame");
+        return Compile(JsonAssetDocument.Read<EnemyBg2FrameDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, $"{family} BG2 frame"), definitions, version, family);
+    }
+
+    /// <summary>Checks <paramref name="document"/> holds every named frame and compiles its writes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyBg2FrameCatalog Compile(EnemyBg2FrameDocument document,
+        ImmutableArray<EnemyFrameName> definitions, int version, string family)
+    {
         if (document.Version != version || document.Frames is null ||
             document.Frames.Count != definitions.Length)
             throw new InvalidDataException(

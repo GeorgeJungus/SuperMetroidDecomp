@@ -19,8 +19,13 @@ public static partial class EnemyExtendedFrameDocuments
     public static EnemyExtendedFrameCatalog Load(Stream json)
     {
         Ensure.NotNull(json);
-        EnemyExtendedFrameDocument document;
-        document = JsonAssetDocument.Read<EnemyExtendedFrameDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, "extended enemy composition");
+        return Compile(JsonAssetDocument.Read<EnemyExtendedFrameDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, "extended enemy composition"));
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyExtendedFrameCatalog Compile(EnemyExtendedFrameDocument document)
+    {
         if (document.Version != EnemyExtendedFrameSchema.Revision || document.Frames is null ||
             document.Frames.Count != EnemyExtendedFrameDefinitions.ExpectedFrameCount)
             throw new InvalidDataException(

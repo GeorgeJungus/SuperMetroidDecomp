@@ -27,7 +27,7 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
     /// <summary>Checks installed colors through boss fade and hurt handlers,
     /// with native source reads forbidden and malformed documents rejected.</summary>
     internal static void VerifyInstalledPhantoonColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         PhantoonColorCatalog native = stock.Bosses.PhantoonColors ??
             throw new InvalidDataException("Installed enemy art has no Phantoon colors.");
@@ -44,10 +44,7 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
                 native.ResolveHealthAtNative(band, color),
                 $"installed Phantoon health palette {band} color {color} preserves RGB5");
 
-        string file = Path.Combine(stockDirectory, PhantoonColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        PhantoonColorDocument visual = JsonSerializer.Deserialize<PhantoonColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.PhantoonColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Phantoon color JSON is null.");
+        PhantoonColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.PhantoonColorExtractor.Document(rom);
         PhantoonColorCatalog colors = native;
 
         // Drive the actual boss palette handlers. The complete authored color range is

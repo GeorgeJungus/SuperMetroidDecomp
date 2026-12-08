@@ -14,11 +14,19 @@ internal sealed partial class DecodedCartridge
     /// <summary>The starting gameplay colours and the common sprite colours.</summary>
     private readonly Lazy<GameplayBasePalette> _gameplayBasePalettes;
 
+    /// <summary>The enemies', bosses' and areas' artwork.</summary>
+    private readonly Lazy<Enemies.ImportEnemyArtwork> _enemyArtwork;
+
+    /// <summary>The standard OBJ page.</summary>
+    private readonly Lazy<Rooms.Artwork.RoomCharacterAtlas> _standardObjects;
+
     /// <summary>Decodes the parts of <paramref name="cartridge"/>, each as it is first asked for.</summary>
     internal DecodedCartridge(CartridgeImportAddressSpace cartridge)
     {
         Cartridge = Ensure.NotNull(cartridge);
         _gameplayBasePalettes = new(() => GameplayBasePaletteDecoder.Decode(Cartridge));
+        _enemyArtwork = new(() => Enemies.EnemyTileArtworkDecoder.Decode(Cartridge));
+        _standardObjects = new(() => StandardObjectArtworkDecoder.Decode(Cartridge));
     }
 
     /// <summary>The cartridge the parts are decoded from; it is read, never written.</summary>
@@ -26,4 +34,10 @@ internal sealed partial class DecodedCartridge
 
     /// <summary>The starting gameplay colours and the common sprite colours, which pre-colour the sheets that show them.</summary>
     internal GameplayBasePalette GameplayBasePalettes => _gameplayBasePalettes.Value;
+
+    /// <summary>The enemies', bosses' and areas' artwork, which composes their sheets.</summary>
+    internal Enemies.ImportEnemyArtwork EnemyArtwork => _enemyArtwork.Value;
+
+    /// <summary>The standard OBJ page, which the enemies' and Samus's sheets draw shared objects from.</summary>
+    internal Rooms.Artwork.RoomCharacterAtlas StandardObjects => _standardObjects.Value;
 }

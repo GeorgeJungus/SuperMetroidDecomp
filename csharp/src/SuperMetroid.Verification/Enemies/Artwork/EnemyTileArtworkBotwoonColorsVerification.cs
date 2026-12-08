@@ -25,7 +25,7 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
 
     /// <summary>Compares 128 stock colors with the ROM and checks installed colors flow through live health-band updates.</summary>
     internal static void VerifyInstalledBotwoonColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         BotwoonColorCatalog native = stock.Bosses.BotwoonColors ??
             throw new InvalidDataException("Installed enemy art has no Botwoon colors.");
@@ -37,10 +37,7 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
                 native.HealthColor(BotwoonHealthBandDefinitions.InOrderShown[band], color),
                 $"installed Botwoon health band {band} color {color}");
 
-        string file = Path.Combine(stockDirectory, BotwoonColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        BotwoonColorDocument visual = JsonSerializer.Deserialize<BotwoonColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.BotwoonColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Botwoon color JSON is null.");
+        BotwoonColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.BotwoonColorExtractor.Document(rom);
         BotwoonColorCatalog colors = native;
 
         var guard = NewBotwoonColorReadGuard(rom);

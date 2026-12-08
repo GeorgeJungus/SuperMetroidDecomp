@@ -19,8 +19,13 @@ public static partial class KraidColorFile
     public static KraidColorCatalog Read(Stream json)
     {
         Ensure.NotNull(json);
-        KraidColorDocument document;
-        document = JsonAssetDocument.Read<KraidColorDocument>(json, JsonOptions, "Kraid colors");
+        return Compile(JsonAssetDocument.Read<KraidColorDocument>(json, JsonOptions, "Kraid colors"));
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static KraidColorCatalog Compile(KraidColorDocument document)
+    {
         if (document.Version != KraidColorFormat.Version)
             throw new InvalidDataException("Kraid colors require the supported version.");
         return new(new Dictionary<KraidPaletteSource, RgbColor[]>

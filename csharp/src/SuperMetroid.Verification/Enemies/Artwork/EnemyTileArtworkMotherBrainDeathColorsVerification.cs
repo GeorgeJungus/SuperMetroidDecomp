@@ -30,7 +30,7 @@ internal static class EnemyTileArtworkMotherBrainDeathColorsVerification
 
     /// <summary>Compares all fade selectors and RGB5 words and checks live body and corpse destinations.</summary>
     internal static void VerifyInstalledMotherBrainDeathColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         MotherBrainDeathColorCatalog native = stock.Bosses.MotherBrainDeathColors ??
             throw new InvalidDataException("Installed enemy art has no Mother Brain death colors.");
@@ -65,11 +65,8 @@ internal static class EnemyTileArtworkMotherBrainDeathColorsVerification
                     $"installed Mother Brain corpse death frame {frame} color {color}");
         }
 
-        string file = Path.Combine(stockDirectory, MotherBrainDeathColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
         MotherBrainDeathColorDocument visual =
-            JsonSerializer.Deserialize<MotherBrainDeathColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainDeathColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Mother Brain death color JSON is null.");
+            global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainDeathColorExtractor.Document(rom);
         MotherBrainDeathColorCatalog colors = native;
 
         CartridgeReadGuard guard = new CartridgeReadGuard(rom).Forbid(

@@ -64,7 +64,7 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
         SamusBodyCharacterArtwork body = SamusBodyArtworkFiles.LoadCharacters(samusBody, samusBodyImportData);
         return new(
             projectiles,
-            LoadStandardObjects(content),
+            LoadStandardObjects(cartridge),
             palettes,
             intro,
             body,
@@ -75,12 +75,8 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
     }
 
     /// <summary>The standard OBJ sheet extracted under <paramref name="content"/>, as a page, from its import data (#1636).</summary>
-    internal static SpriteArtwork LoadStandardObjects(string content)
-    {
-        string standardObjects = Path.Combine(content, GameInstallationLayout.StandardObjectDirectoryName);
-        return ObjCharacterPage.Create(new SpriteArtworkId(SpriteArtworkKind.StandardObjects),
-            StandardObjectArtworkFiles.LoadForImport(ImportDataDirectory.Of(standardObjects)).Characters.Span);
-    }
+    internal static SpriteArtwork LoadStandardObjects(DecodedCartridge cartridge) =>
+        ObjCharacterPage.Create(new SpriteArtworkId(SpriteArtworkKind.StandardObjects), Ensure.NotNull(cartridge).StandardObjects.Characters.Span);
 
     /// <summary>The shades every one of Samus's sheets is pre-coloured in (#1512), computed once.</summary>
     internal IReadOnlyList<SheetShade> Shades => field ??= ShadeSources.Shades();

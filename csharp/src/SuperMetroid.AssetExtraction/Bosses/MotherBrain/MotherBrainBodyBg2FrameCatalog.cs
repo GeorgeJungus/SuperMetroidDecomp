@@ -23,4 +23,8 @@ public sealed partial class MotherBrainBodyBg2FrameCatalog
     public static MotherBrainBodyBg2FrameCatalog Load(Stream json) => new(
         EnemyBg2Frames.Load(json, MotherBrainBodyBg2FrameDefinitions.Frames,
             MotherBrainBodyBg2FrameDefinitions.Version, "Mother Brain body"));
+    /// <summary>Compiles the frames' document to the catalog.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static MotherBrainBodyBg2FrameCatalog Compile(EnemyBg2FrameDocument document) =>
+        new(EnemyBg2Frames.Compile(document, MotherBrainBodyBg2FrameDefinitions.Frames, MotherBrainBodyBg2FrameDefinitions.Version, "Mother Brain body"));
 }

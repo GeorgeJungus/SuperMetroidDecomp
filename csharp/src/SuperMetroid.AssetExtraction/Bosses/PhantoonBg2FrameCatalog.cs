@@ -24,4 +24,8 @@ public sealed partial class PhantoonBg2FrameCatalog
     public static PhantoonBg2FrameCatalog Load(Stream json) =>
         new(EnemyBg2Frames.Load(json, PhantoonBg2FrameDefinitions.Frames,
             PhantoonBg2FrameDefinitions.Version, "Phantoon"));
+    /// <summary>Compiles the frames' document to the catalog.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static PhantoonBg2FrameCatalog Compile(EnemyBg2FrameDocument document) =>
+        new(EnemyBg2Frames.Compile(document, PhantoonBg2FrameDefinitions.Frames, PhantoonBg2FrameDefinitions.Version, "Phantoon"));
 }

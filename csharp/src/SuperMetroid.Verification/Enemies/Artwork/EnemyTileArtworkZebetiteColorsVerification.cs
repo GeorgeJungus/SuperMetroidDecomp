@@ -35,8 +35,7 @@ internal static class EnemyTileArtworkZebetiteColorsVerification
     private const int LinkedPlace = 1;
 
     /// <summary>Compares live pulse frames with cartridge colors, then checks the engine gates and malformed asset rejection.</summary>
-    internal static void VerifyInstalledZebetiteColors(ISnesAddressSpace bus,
-        string stockDirectory, ImportEnemyArtwork stock)
+    internal static void VerifyInstalledZebetiteColors(ISnesAddressSpace bus, ImportEnemyArtwork stock)
     {
         if (stock.Bosses.ZebetiteColors is null)
             throw new InvalidDataException("Installed enemy artwork lacks Zebetite pulse colors.");
@@ -64,7 +63,7 @@ internal static class EnemyTileArtworkZebetiteColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Installed Zebetite pulse never reads migrated ROM colors");
 
-        byte[] stockBytes = File.ReadAllBytes(Path.Combine(stockDirectory, ZebetiteColorFile.FileName));
+        byte[] stockBytes = global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorFile.Write(global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.ZebetiteColorExtractor.Document(bus));
         // A door's fade into the room runs the room's enemies before each of its steps on the shared fade count (#1724):
         // the pulse steps on the fade's first update, holds while the fade is under way and steps again once it completes.
         var fadeStepCount = new SharedFadeStepCount();

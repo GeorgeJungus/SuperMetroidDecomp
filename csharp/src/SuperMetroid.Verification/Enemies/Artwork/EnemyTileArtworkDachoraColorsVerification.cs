@@ -24,7 +24,7 @@ internal static class EnemyTileArtworkDachoraColorsVerification
 
     /// <summary>Exercises installed RGB5 colors through live CGRAM updates while preserving phase and next-frame selection.</summary>
     internal static void VerifyInstalledDachoraColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         DachoraColorCatalog native = stock.Enemies.DachoraColors ??
             throw new InvalidDataException("Installed enemy art has no Dachora colors.");
@@ -45,10 +45,7 @@ internal static class EnemyTileArtworkDachoraColorsVerification
                 $"native Dachora shine selector {frame}");
         }
 
-        string file = Path.Combine(stockDirectory, DachoraColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
-        DachoraColorDocument visual = JsonSerializer.Deserialize<DachoraColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.DachoraColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Dachora color JSON is null.");
+        DachoraColorDocument visual = global::SuperMetroid.AssetExtraction.Enemies.DachoraColorExtractor.Document(rom);
 
         CartridgeReadGuard guard = new CartridgeReadGuard(rom).Forbid(
             address => address is (>= EnemySpeciesSourceDefinitions.Dachora.DefaultColors and

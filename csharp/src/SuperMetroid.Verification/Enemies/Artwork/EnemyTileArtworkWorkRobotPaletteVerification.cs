@@ -16,7 +16,7 @@ internal static class EnemyTileArtworkWorkRobotPaletteVerification
 
     /// <summary>Compares 24 retail RGB5 words and invalid document rejection.</summary>
     internal static void VerifyInstalledWorkRobotPaletteCycle(
-        ISnesAddressSpace rom, string stockDirectory, EnemyTileSourceArtwork stock)
+        ISnesAddressSpace rom, EnemyTileSourceArtwork stock)
     {
         WorkRobotPaletteCycle native = stock.WorkRobotPaletteCycle ??
             throw new InvalidDataException("Installed enemy art has no Work Robot palette cycle.");
@@ -31,11 +31,8 @@ internal static class EnemyTileArtworkWorkRobotPaletteVerification
                 $"installed Work Robot frame {record} color {color} preserves ROM RGB5");
         }
 
-        string file = Path.Combine(stockDirectory, WorkRobotPaletteCycleFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
         WorkRobotPaletteCycleDocument visual =
-            JsonSerializer.Deserialize<WorkRobotPaletteCycleDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.WorkRobotPaletteCycleDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Work Robot palette JSON is null.");
+            global::SuperMetroid.AssetExtraction.Enemies.WorkRobotPaletteCycleExtractor.Document(rom);
         PaletteRgb5 prior = visual.Frames[2][1];
         visual.Frames[2][1] = prior with { Green = 32 };
         AssertThrows<InvalidDataException>(() => WorkRobotPaletteCycleFile.Read(new MemoryStream(WorkRobotPaletteCycleFile.Write(visual))),

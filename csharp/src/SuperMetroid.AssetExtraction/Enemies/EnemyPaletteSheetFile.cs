@@ -16,8 +16,13 @@ public static partial class EnemyPaletteSheetFile
     /// <returns>An immutable sheet owning the compiled sixteen RGB5 words.</returns>
     public static EnemyPaletteSheet Read(Stream json)
     {
-        EnemyPaletteSheetDocument document;
-        document = JsonAssetDocument.Read<EnemyPaletteSheetDocument>(json, Options, "enemy palette");
+        return Compile(JsonAssetDocument.Read<EnemyPaletteSheetDocument>(json, Options, "enemy palette"));
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyPaletteSheet Compile(EnemyPaletteSheetDocument document)
+    {
         if (document.Version != 1 || document.Colors is null || document.Colors.Length != EnemyPaletteSheetFile.ColorCount)
             throw new InvalidDataException("Enemy palette requires version 1 and exactly sixteen RGB5 colors.");
         var compiled = new RgbColor[EnemyPaletteSheetFile.ColorCount];

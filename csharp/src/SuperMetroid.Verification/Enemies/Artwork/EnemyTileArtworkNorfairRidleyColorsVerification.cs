@@ -25,8 +25,7 @@ using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 internal static class EnemyTileArtworkNorfairRidleyColorsVerification
 {
     /// <summary>Compares all initial and reveal colors and guarded production updates, and rejects out-of-range channels.</summary>
-    internal static void VerifyInstalledNorfairRidleyColors(ISnesAddressSpace bus,
-        string stockDirectory, ImportEnemyArtwork stock)
+    internal static void VerifyInstalledNorfairRidleyColors(ISnesAddressSpace bus, ImportEnemyArtwork stock)
     {
         if (stock.Bosses.NorfairRidleyColors is null)
             throw new InvalidDataException("Installed enemy artwork lacks Norfair Ridley colors.");
@@ -82,7 +81,7 @@ internal static class EnemyTileArtworkNorfairRidleyColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Installed Norfair Ridley reveal never rereads color or pointer ROM data");
 
-        byte[] stockBytes = File.ReadAllBytes(Path.Combine(stockDirectory, NorfairRidleyColorFormat.FileName));
+        byte[] stockBytes = global::SuperMetroid.AssetExtraction.Bosses.Ridley.NorfairRidleyColorFile.Write(global::SuperMetroid.AssetExtraction.Bosses.Ridley.NorfairRidleyColorExtractor.Document(bus));
         JsonNode invalid = RequiredJson.Parse(stockBytes);
         invalid.Required("reveal").Required(0).Required(0)["green"] = 32;
         AssertThrows<InvalidDataException>(() => NorfairRidleyColorFile.Read(

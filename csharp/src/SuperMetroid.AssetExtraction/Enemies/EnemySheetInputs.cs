@@ -33,15 +33,13 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     {
         Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
-        string enemyTiles = Path.Combine(content, GameInstallationLayout.EnemyTileDirectoryName);
-        string standardObjects = Path.Combine(content, GameInstallationLayout.StandardObjectDirectoryName);
         string maps = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
-        ImportEnemyArtwork installed = EnemyTileArtworkFiles.LoadForImport(ImportDataDirectory.Of(enemyTiles));
+        ImportEnemyArtwork installed = cartridge.EnemyArtwork;
         return new(
             installed.Enemies,
             installed.Bosses,
             installed.Areas,
-            StandardObjectArtworkFiles.LoadForImport(ImportDataDirectory.Of(standardObjects)).Characters,
+            cartridge.StandardObjects.Characters,
             cartridge.GameplayBasePalettes,
             LoadEscapeTimer(Path.Combine(ImportDataDirectory.Of(maps), EscapeTimerTileAtlasFormat.FileName)),
             RoomEnemyGraphicsSetLists.Members)

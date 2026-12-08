@@ -20,8 +20,13 @@ public static partial class EnemySpritemapDocuments
     public static EnemySpritemapCatalog Load(Stream json)
     {
         Ensure.NotNull(json);
-        EnemySpritemapDocument document;
-        document = JsonAssetDocument.Read<EnemySpritemapDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, "enemy composition");
+        return Compile(JsonAssetDocument.Read<EnemySpritemapDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, "enemy composition"));
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemySpritemapCatalog Compile(EnemySpritemapDocument document)
+    {
         EnemySpritemapFrameList expected = EnemySpritemapDefinitions.Frames;
         if (document.Version != EnemySpritemapSchema.Revision || document.Frames is null || document.Frames.Count != expected.Count)
             throw new InvalidDataException(

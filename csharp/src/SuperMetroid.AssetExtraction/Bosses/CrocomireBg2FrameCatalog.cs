@@ -21,4 +21,8 @@ public sealed partial class CrocomireBg2FrameCatalog
     public static CrocomireBg2FrameCatalog Load(Stream json) =>
         new(EnemyBg2Frames.Load(json, CrocomireBg2FrameDefinitions.Frames,
             CrocomireBg2FrameDefinitions.Version, "Crocomire"));
+    /// <summary>Compiles the frames' document to the catalog.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CrocomireBg2FrameCatalog Compile(EnemyBg2FrameDocument document) =>
+        new(EnemyBg2Frames.Compile(document, CrocomireBg2FrameDefinitions.Frames, CrocomireBg2FrameDefinitions.Version, "Crocomire"));
 }

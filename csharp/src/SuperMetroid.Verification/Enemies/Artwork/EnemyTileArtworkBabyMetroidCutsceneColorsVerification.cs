@@ -27,7 +27,7 @@ internal static class EnemyTileArtworkBabyMetroidCutsceneColorsVerification
 
     /// <summary>Compares native colors and selectors, the live palette loads, and strict document failures.</summary>
     internal static void VerifyInstalledBabyMetroidCutsceneColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         BabyMetroidCutsceneColorCatalog native = stock.Bosses.BabyMetroidCutsceneColors ??
             throw new InvalidDataException("Installed enemy art has no cutscene Baby colors.");
@@ -49,12 +49,8 @@ internal static class EnemyTileArtworkBabyMetroidCutsceneColorsVerification
                     $"installed cutscene Baby fade {index} color {color}");
         }
 
-        string file = Path.Combine(stockDirectory,
-            BabyMetroidCutsceneColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
         BabyMetroidCutsceneColorDocument visual =
-            JsonSerializer.Deserialize<BabyMetroidCutsceneColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidCutsceneColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock cutscene Baby color JSON is null.");
+            global::SuperMetroid.AssetExtraction.Bosses.MotherBrain.BabyMetroidCutsceneColorExtractor.Document(rom);
         BabyMetroidCutsceneColorCatalog colors = native;
 
         var guard = NewBabyMetroidCutsceneColorReadGuard(rom);

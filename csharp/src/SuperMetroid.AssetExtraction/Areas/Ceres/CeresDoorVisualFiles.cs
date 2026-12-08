@@ -23,19 +23,12 @@ public static partial class CeresDoorVisualFiles
     /// <param name="directory">The component's directory, created if absent.</param>
     /// <param name="importData">The import-data directory receiving the tile page (#1636) and the colour JSON (#1637), which only the import reads; existing files are replaced.</param>
     /// <returns>Uppercase SHA-256 digests of the exact tile and color files written.</returns>
-    public static CeresDoorVisualHashes Extract(ISnesAddressSpace bus,
-        string directory, string importData)
+    internal static CeresDoorSourceArtwork Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        byte[] planar = RomDataReader.ReadFixedBank(bus,
-            CeresSourceDefinitions.Door.Characters, CeresDoorVisualFormat.CharacterBytes);
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4,
-            RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> size);
-        using var image = new MemoryStream();
-        IndexedPng.Write(image, size, pixels, SnesGraphics.DiagnosticPalette(16));
-        byte[] tilePng = image.ToArray();
-
-        byte[] paletteJson = Write(new CeresDoorVisualDocument
+        var tiles = new RoomCharacterAtlas(RomDataReader.ReadFixedBank(bus,
+            CeresSourceDefinitions.Door.Characters, CeresDoorVisualFormat.CharacterBytes));
+        return Compile(tiles, new CeresDoorVisualDocument
         {
             Version = 1,
             Normal = ReadColors(bus, CeresSourceDefinitions.Door.NormalColors,
@@ -48,12 +41,6 @@ public static partial class CeresDoorVisualFiles
                         row * CeresSourceDefinitions.Door.AnimationRowBytes,
                     CeresDoorVisualDefinitions.AnimationColorCount)).ToArray(),
         });
-        Directory.CreateDirectory(directory);
-        Directory.CreateDirectory(importData);
-        File.WriteAllBytes(Path.Combine(importData, CeresDoorVisualFormat.TilesFileName), tilePng);
-        File.WriteAllBytes(Path.Combine(importData, CeresDoorVisualFormat.ColorsFileName), paletteJson);
-        return new CeresDoorVisualHashes(Convert.ToHexString(SHA256.HashData(tilePng)),
-            Convert.ToHexString(SHA256.HashData(paletteJson)));
     }
 
     /// <summary>Compiles an in-memory Ceres door PNG/JSON pair into owned runtime visual data without cartridge access.</summary>
@@ -82,6 +69,13 @@ public static partial class CeresDoorVisualFiles
         {
             throw new InvalidDataException("Invalid Ceres-door visual palette JSON.", error);
         }
+        return Compile(RoomCharacterAtlasPng.Read(tilePng, CeresDoorVisualFormat.CharacterBytes), document);
+    }
+
+    /// <summary>Checks the door's colours and binds them to its characters.</summary>
+    /// <exception cref="InvalidDataException">The colours are invalid.</exception>
+    private static CeresDoorSourceArtwork Compile(RoomCharacterAtlas tiles, CeresDoorVisualDocument document)
+    {
         if (document.Version != 1 || document.Animation is null ||
             document.Animation.Length != CeresDoorVisualDefinitions.AnimationStepCount)
             throw new InvalidDataException("Ceres-door visuals require version 1 and eight animation rows.");
@@ -92,7 +86,6 @@ public static partial class CeresDoorVisualFiles
         RgbColor[][] animation = document.Animation.Select((row, index) =>
             Compile(row, CeresDoorVisualDefinitions.AnimationColorCount,
                 $"animation row {index}")).ToArray();
-        RoomCharacterAtlas tiles = RoomCharacterAtlasPng.Read(tilePng, CeresDoorVisualFormat.CharacterBytes);
         return new CeresDoorSourceArtwork(tiles, new CeresDoorVisuals(normal, escape, animation));
     }
 

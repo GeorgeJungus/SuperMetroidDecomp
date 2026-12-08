@@ -27,7 +27,7 @@ public static partial class RoomBackgroundTilemapExtractor
     }
 
     /// <summary>Converts one or two native 32x32 tilemap pages without interpreting their room geometry.</summary>
-    public static byte[] Encode(ReadOnlySpan<byte> native)
+    internal static RoomBackgroundTilemapDocument Document(ReadOnlySpan<byte> native)
     {
         int pageCount = RoomBackgroundTilemapFormat.ValidatePageCount(native.Length);
         var pages = new RoomBackgroundTilemapPage[pageCount];
@@ -41,13 +41,22 @@ public static partial class RoomBackgroundTilemapExtractor
             }
             pages[page] = new RoomBackgroundTilemapPage { Cells = cells };
         }
+        return new RoomBackgroundTilemapDocument
+        {
+            Version = RoomBackgroundTilemapFormat.Version,
+            Pages = pages,
+        };
+    }
+
+    /// <summary>The tilemap's document, as the installation files it.</summary>
+    public static byte[] Encode(ReadOnlySpan<byte> native)
+    {
         using var json = new MemoryStream();
-        RoomBackgroundTilemapAtlas.Write(json,
-            new RoomBackgroundTilemapDocument
-            {
-                Version = RoomBackgroundTilemapFormat.Version,
-                Pages = pages,
-            });
+        RoomBackgroundTilemapAtlas.Write(json, Document(native));
         return json.ToArray();
     }
+
+    /// <summary>The tilemap, decoded in memory.</summary>
+    internal static RoomBackgroundTilemapAtlas Decode(ReadOnlySpan<byte> native) =>
+        RoomBackgroundTilemapAtlas.Compile(Document(native), native.Length);
 }

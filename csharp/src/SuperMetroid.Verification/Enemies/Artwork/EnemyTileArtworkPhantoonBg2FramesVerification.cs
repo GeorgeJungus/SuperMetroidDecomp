@@ -31,7 +31,7 @@ internal static class EnemyTileArtworkPhantoonBg2FramesVerification
 
     /// <summary>Checks the 20 BG2 frames and their native tile writes, the new-frame gate and engine hitboxes.</summary>
     internal static void VerifyInstalledPhantoonBg2Frames(
-        CartridgeImportAddressSpace rom, string extractedDirectory,
+        CartridgeImportAddressSpace rom,
         ImportEnemyArtwork stock)
     {
         AssertTrue(stock.Bosses.PhantoonBg2Frames is not null,
@@ -79,8 +79,7 @@ internal static class EnemyTileArtworkPhantoonBg2FramesVerification
         }
 
         EnemyBg2FrameDocument document =
-            RequiredJson.Deserialize<EnemyBg2FrameDocument>(File.ReadAllBytes(Path.Combine(extractedDirectory, PhantoonBg2FrameDefinitions.FileName)),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            PhantoonBg2FrameFiles.Document(rom);
         const string frameName = "body";
         EnemyBg2WriteDocument first = document.Frames[frameName][0];
         ushort firstPointer = PhantoonBg2FrameDefinitions.Frames[0].Pointer;

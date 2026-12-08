@@ -13,7 +13,7 @@ public static partial class EnemyProjectileSpritemapFiles
     /// <remarks>Only visual compositions are exported; projectile instruction flow and frame timing remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A native spritemap exceeds the supported part count or the resulting visual document is invalid.</exception>
-    public static byte[] Extract(ISnesAddressSpace bus)
+    internal static EnemyProjectileSpritemapDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var frames = new Dictionary<string, EnemyProjectilePartDocument[]>(StringComparer.Ordinal);
@@ -34,11 +34,17 @@ public static partial class EnemyProjectileSpritemapFiles
             int pointer = bus.ReadCartridgeWordFixedBank(CartridgeBankWindow.At(EnemySourceDefinitions.ProjectileInstructionBank, operand));
             programFrames.Add(frame.Name, EnemySpritemapFiles.ExtractProjectileParts(bus, CartridgeFormatDefinitions.EnemyProjectileSpritemapBank, pointer));
         }
-        return EnemyProjectileSpritemapDocuments.Write(new EnemyProjectileSpritemapDocument
+        return new EnemyProjectileSpritemapDocument
         {
             Version = EnemyProjectileSpritemapDocuments.Version,
             Frames = frames,
             ProgramFrames = programFrames,
-        });
+        };
     }
+
+    /// <summary>The compositions' document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace bus) => EnemyProjectileSpritemapDocuments.Write(Document(bus));
+
+    /// <summary>The compositions, decoded in memory.</summary>
+    internal static EnemyProjectileSpritemapCatalog Decode(ISnesAddressSpace bus) => EnemyProjectileSpritemapDocuments.Compile(Document(bus));
 }

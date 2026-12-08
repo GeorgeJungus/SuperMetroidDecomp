@@ -322,6 +322,9 @@ public static partial class GameAssetInstaller
         new(progress, (cartridge, directory, _, _) => extract(cartridge.Cartridge, directory));
 
     /// <summary>Adapts a sheet composition or the picture store into one installer stage over the run's sheet families (#1635).</summary>
+    private static InstallerStep DecodedStep(string progress, Action<DecodedCartridge, string> extract) =>
+        new(progress, (cartridge, directory, _, _) => extract(cartridge, directory));
+
     private static InstallerStep SheetStep(string progress, Action<DecodedCartridge, string, InstalledSheetFamilies> compose) =>
         new(progress, (cartridge, directory, families, _) => compose(cartridge, directory, families));
 
@@ -353,12 +356,10 @@ public static partial class GameAssetInstaller
             Step("Extracting room scroll overread cells...", (bus, d) => RoomScrollOverreadFiles.Extract(bus, d))),
         new(GameInstallationLayout.StraddledTerrainDirectoryName, InstallerComponentKind.Standalone,
             Step("Decoding straddled terrain...", (_, d) => StraddledTerrainFiles.Extract(d))),
-        new(GameInstallationLayout.StandardObjectDirectoryName,
-            Step("Extracting standard sprite artwork...", (bus, d) => StandardObjectArtworkFiles.Extract(bus, d))),
         new(GameInstallationLayout.ProjectileDirectoryName,
             Step("Extracting projectile compositions...", (bus, d) => ProjectilePresentationFiles.Extract(bus, d))),
         new(GameInstallationLayout.EnemyTileDirectoryName,
-            Step("Extracting ordinary enemy tile sheets...", (bus, d) => EnemyTileArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+            DecodedStep("Installing the enemies' frame displays...", EnemyTileArtworkFiles.Extract)),
         new(GameInstallationLayout.RoomCharacterDirectoryName,
             Step("Extracting room character artwork...", (bus, d) => RoomCharacterArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
         new(GameInstallationLayout.SamusBodyDirectoryName,

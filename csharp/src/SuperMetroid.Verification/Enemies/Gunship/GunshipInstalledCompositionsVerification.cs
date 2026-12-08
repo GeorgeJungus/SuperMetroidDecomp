@@ -28,8 +28,7 @@ internal static class GunshipInstalledCompositionsVerification
     internal static void VerifyExtractedGunshipCompositions(string romPath)
     {
         var imported = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath(romPath));
-        EnemySpritemapCatalog compositions = EnemyTileArtworkReader.Spritemaps(
-            SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(GameInstallationLayout.EnemyTileDirectoryName));
+        EnemySpritemapCatalog compositions = EnemySpritemapFiles.Decode(imported);
         NativeEnemySpritemapDefinition[] shipFrames = GunshipVisualDefinitions.Frames();
         AssertEqual(GunshipVisualDefinitions.FrameCount, shipFrames.Length,
             "#1154 gunship exports its two hull and eleven pad compositions");

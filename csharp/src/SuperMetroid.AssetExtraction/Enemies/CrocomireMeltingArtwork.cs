@@ -55,6 +55,20 @@ public sealed partial class CrocomireMeltingArtwork
             ReadTilemap(bareSkullTilemapJson));
     }
 
+    /// <summary>The melt's artwork from its two character pages and the documents of its two tilemaps.</summary>
+    /// <exception cref="InvalidDataException">A page has the wrong length or artwork in its padding, or a tilemap is invalid.</exception>
+    internal static CrocomireMeltingArtwork Compile(RoomCharacterAtlas flesh, RoomCharacterAtlas bareSkull,
+        CrocomireMeltingTilemapDocument fleshTilemap, CrocomireMeltingTilemapDocument bareSkullTilemap)
+    {
+        Ensure.NotNull(flesh);
+        Ensure.NotNull(bareSkull);
+        RequireLength(flesh, CrocomireMeltingArtworkFormat.FleshByteCount, CrocomireMeltingIllustration.Flesh);
+        RequireLength(bareSkull, CrocomireMeltingArtworkFormat.BareSkullByteCount, CrocomireMeltingIllustration.BareSkull);
+        ValidatePadding(flesh, CrocomireMeltingIllustration.Flesh);
+        ValidatePadding(bareSkull, CrocomireMeltingIllustration.BareSkull);
+        return new(flesh, bareSkull, CompileTilemap(fleshTilemap), CompileTilemap(bareSkullTilemap));
+    }
+
     /// <summary>The four-bit characters of <paramref name="illustration"/>'s image, sixteen to a row, a band per row.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="illustration"/> is not a melt image.</exception>
     internal ReadOnlyMemory<byte> Characters(CrocomireMeltingIllustration illustration) => illustration switch
@@ -101,6 +115,13 @@ public sealed partial class CrocomireMeltingArtwork
         {
             throw new InvalidDataException("Invalid Crocomire melt tilemap JSON.", error);
         }
+        return CompileTilemap(document);
+    }
+
+    /// <summary>Checks a melt tilemap's document and compiles its cells.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    private static BackgroundTile[] CompileTilemap(CrocomireMeltingTilemapDocument document)
+    {
         if (document.Version != CrocomireMeltingArtworkFormat.TilemapVersion ||
             document.Width != CrocomireMeltingArtworkFormat.TilemapWidth ||
             document.Height != CrocomireMeltingArtworkFormat.TilemapHeight ||

@@ -36,7 +36,7 @@ internal static class CartridgeImportContent
     /// checks that only read it share <see cref="InstalledFixtures.EnemyArtwork"/>.
     /// </summary>
     internal static SuperMetroid.AssetExtraction.Enemies.ImportEnemyArtwork FreshEnemyArtwork() =>
-        SuperMetroid.AssetExtraction.Enemies.EnemyTileArtworkFiles.LoadForImport(ImportData(GameInstallationLayout.EnemyTileDirectoryName));
+        SuperMetroid.AssetExtraction.Enemies.EnemyTileArtworkDecoder.Decode(Decoded.Cartridge);
 
     /// <summary>Extracts every extraction component from the repository cartridge into a new scratch directory.</summary>
     private static string Extract()

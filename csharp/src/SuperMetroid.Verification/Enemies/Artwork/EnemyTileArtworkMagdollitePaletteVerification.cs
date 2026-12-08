@@ -26,7 +26,7 @@ internal static class EnemyTileArtworkMagdollitePaletteVerification
     /// Compares installed RGB5 colors with the cartridge, then exercises the room's lava glow.
     /// </summary>
     internal static void VerifyInstalledMagdollitePaletteCycle(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         MagdollitePaletteCycle native = stock.Enemies.MagdollitePaletteCycle ??
             throw new InvalidDataException("Installed enemy art has no Magdollite palette cycle.");
@@ -41,11 +41,8 @@ internal static class EnemyTileArtworkMagdollitePaletteVerification
                 $"Magdollite palette frame {frame} color {color} preserves native RGB5");
         }
 
-        string file = Path.Combine(stockDirectory, MagdollitePaletteCycleFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
         MagdollitePaletteCycleDocument document =
-            JsonSerializer.Deserialize<MagdollitePaletteCycleDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Enemies.MagdollitePaletteCycleDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Magdollite palette JSON is null.");
+            global::SuperMetroid.AssetExtraction.Enemies.MagdollitePaletteCycleExtractor.Document(rom);
         PaletteRgb5 original = document.Frames[1][0];
         // Exercise the room's production glow step. Forbid all bus reads: installed artwork must be sufficient on every tick.
         var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);

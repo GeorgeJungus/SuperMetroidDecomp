@@ -32,7 +32,7 @@ internal static class EnemyTileArtworkDraygonBg2FramesVerification
 
     /// <summary>Compares 34 installed frames and 102 ordered tilemap writes with ROM, then checks guarded rendering.</summary>
     internal static void VerifyInstalledDraygonBg2Frames(
-        CartridgeImportAddressSpace rom, string extractedDirectory,
+        CartridgeImportAddressSpace rom,
         ImportEnemyArtwork stock)
     {
         AssertTrue(stock.Bosses.DraygonBg2Frames is not null,
@@ -97,8 +97,7 @@ internal static class EnemyTileArtworkDraygonBg2FramesVerification
         Suite(nameof(VerifyCompiledSporeSpawnCollision), () => VerifyCompiledSporeSpawnCollision(rom));
 
         EnemyBg2FrameDocument document =
-            RequiredJson.Deserialize<EnemyBg2FrameDocument>(File.ReadAllBytes(Path.Combine(extractedDirectory, DraygonBg2FrameDefinitions.FileName)),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            DraygonBg2FrameFiles.Document(rom);
         EnemyFrameName firstIdentity = DraygonBg2FrameDefinitions.Frames[0];
         EnemyBg2WriteDocument first = document.Frames[firstIdentity.Name][0];
         // His body shows his current frame on every update it is drawn (#2573), also one whose cue selected no new frame.

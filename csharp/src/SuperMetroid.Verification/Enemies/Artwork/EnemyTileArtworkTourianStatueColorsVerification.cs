@@ -26,8 +26,7 @@ using SuperMetroid.Verification.Harness;namespace SuperMetroid.Verification.Ene
 internal static class EnemyTileArtworkTourianStatueColorsVerification
 {
     /// <summary>Checks entrance, eye, and grey-room palette writes and out-of-range channel rejection.</summary>
-    internal static void VerifyInstalledTourianStatueColors(ISnesAddressSpace bus,
-        string stockDirectory, ImportEnemyArtwork stock)
+    internal static void VerifyInstalledTourianStatueColors(ISnesAddressSpace bus, ImportEnemyArtwork stock)
     {
         TourianStatuePalettes colors = stock.Areas.TourianStatueColors ??
             throw new InvalidDataException("Installed enemy artwork lacks Tourian statue colors.");
@@ -103,7 +102,7 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "installed Tourian entry and eye actors do not read palette ROM ranges");
 
-        byte[] stockBytes = File.ReadAllBytes(Path.Combine(stockDirectory, TourianStatueColorFormat.FileName));
+        byte[] stockBytes = global::SuperMetroid.AssetExtraction.TourianStatueColorFile.Write(global::SuperMetroid.AssetExtraction.TourianStatueColorExtractor.Document(bus));
 
         // The $87:837F grey instruction is reached on re-entry after each
         // defeated-boss statue's grey event. Exercise the actual room program,

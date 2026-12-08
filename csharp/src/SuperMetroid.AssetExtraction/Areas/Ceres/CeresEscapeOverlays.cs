@@ -21,15 +21,21 @@ public sealed partial class CeresEscapeOverlays
     internal static CeresEscapeOverlays Load(Stream json)
     {
         Ensure.NotNull(json);
-        CeresEscapeOverlayTilemapDocument document = JsonAssetDocument.Read<CeresEscapeOverlayTilemapDocument>(
-            json, Options, "Ceres escape overlay tilemap");
-        return new(Compile(document));
+        return Compile(JsonAssetDocument.Read<CeresEscapeOverlayTilemapDocument>(
+            json, Options, "Ceres escape overlay tilemap"));
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static CeresEscapeOverlays Compile(CeresEscapeOverlayTilemapDocument document)
+    {
+        return new(CompilePages(document));
     }
 
     /// <summary>Validates and serializes an editable Ceres warning document as camel-case UTF-8 JSON.</summary>
     internal static byte[] Write(CeresEscapeOverlayTilemapDocument document)
     {
-        _ = Compile(document);
+        _ = CompilePages(document);
         return JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Areas.Ceres.CeresEscapeOverlayTilemapDocument>(Options));
     }
 
@@ -48,7 +54,7 @@ public sealed partial class CeresEscapeOverlays
     }
 
     /// <summary>Requires the exact three page names and dimensions and copies every page's tiles.</summary>
-    private static Dictionary<string, BackgroundTile[]> Compile(
+    private static Dictionary<string, BackgroundTile[]> CompilePages(
         CeresEscapeOverlayTilemapDocument document)
     {
         Ensure.NotNull(document);

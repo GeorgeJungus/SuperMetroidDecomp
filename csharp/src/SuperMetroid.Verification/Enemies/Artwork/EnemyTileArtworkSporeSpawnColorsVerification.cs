@@ -28,7 +28,7 @@ internal static class EnemyTileArtworkSporeSpawnColorsVerification
 
     /// <summary>Compares 432 native RGB5 words and checks production shades and fade targets without source reads.</summary>
     internal static void VerifyInstalledSporeSpawnColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         SporeSpawnColorCatalog native = stock.Bosses.SporeSpawnColors ??
             throw new InvalidDataException("Installed enemy art has no Spore Spawn colors.");
@@ -46,11 +46,8 @@ internal static class EnemyTileArtworkSporeSpawnColorsVerification
             SporeSpawnColorFormat.DeathSceneFrameCount, native.ResolveDeathBackground,
             "death background"));
 
-        string file = Path.Combine(stockDirectory, SporeSpawnColorFormat.FileName);
-        byte[] stockJson = File.ReadAllBytes(file);
         SporeSpawnColorDocument visual =
-            JsonSerializer.Deserialize<SporeSpawnColorDocument>(stockJson, global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.SporeSpawnColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Spore Spawn color JSON is null.");
+            global::SuperMetroid.AssetExtraction.Bosses.SporeSpawnColorExtractor.Document(rom);
         SporeSpawnColorCatalog colors = native;
 
         CartridgeReadGuard guarded = new CartridgeReadGuard(rom).Forbid(

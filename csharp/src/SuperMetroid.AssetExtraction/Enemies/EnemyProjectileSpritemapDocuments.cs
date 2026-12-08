@@ -43,8 +43,13 @@ public static partial class EnemyProjectileSpritemapDocuments
     public static EnemyProjectileSpritemapCatalog Load(Stream json)
     {
         Ensure.NotNull(json);
-        EnemyProjectileSpritemapDocument document =
-            JsonAssetDocument.Read<EnemyProjectileSpritemapDocument>(json, Options, "enemy-projectile compositions");
+        return Compile(JsonAssetDocument.Read<EnemyProjectileSpritemapDocument>(json, Options, "enemy-projectile compositions"));
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyProjectileSpritemapCatalog Compile(EnemyProjectileSpritemapDocument document)
+    {
         if (document.Version != Version || document.Frames is null ||
             document.Frames.Count != EnemyProjectileSpritemapDefinitions.DocumentFrameNames.Count)
             throw new InvalidDataException(

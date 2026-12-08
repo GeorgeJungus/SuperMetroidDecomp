@@ -117,7 +117,7 @@ internal static class InstalledFixtures
 
     /// <summary>Lazy enemy, boss and area artwork as the import reads it, characters included, from the cartridge-derived extraction (#1636).</summary>
     private static readonly Lazy<ImportEnemyArtwork> enemyArtwork = Shared<ImportEnemyArtwork>("enemy artwork", () =>
-        EnemyTileArtworkFiles.LoadForImport(CartridgeImportContent.ImportData(GameInstallationLayout.EnemyTileDirectoryName)));
+        CartridgeImportContent.Decoded.EnemyArtwork);
 
     /// <summary>Lazy installed projectile documents and bindings, as the game reads them.</summary>
     private static readonly Lazy<InstalledProjectilePresentation> projectiles = Shared<InstalledProjectilePresentation>("projectiles", () => RepositoryInstallation.Installation.LoadProjectiles());
@@ -400,8 +400,7 @@ internal static class InstalledFixtures
     /// <summary>Backing loader for <see cref="StandardObjects"/>.</summary>
     private static readonly Lazy<SuperMetroid.AssetExtraction.Rooms.Artwork.RoomCharacterAtlas> standardObjects =
         Shared<SuperMetroid.AssetExtraction.Rooms.Artwork.RoomCharacterAtlas>("standard objects", () =>
-            SuperMetroid.AssetExtraction.StandardObjectArtworkFiles.LoadForImport(
-                CartridgeImportContent.ImportData(GameInstallationLayout.StandardObjectDirectoryName)));
+            CartridgeImportContent.Decoded.StandardObjects);
 
     /// <summary>
     /// Binds the sprite sheets a runtime's projectiles draw from; their beam colours are shades pre-coloured on the sheets

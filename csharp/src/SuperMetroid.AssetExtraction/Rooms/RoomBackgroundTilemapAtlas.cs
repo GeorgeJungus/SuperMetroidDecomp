@@ -26,9 +26,15 @@ public sealed partial class RoomBackgroundTilemapAtlas
     public static RoomBackgroundTilemapAtlas Load(Stream json, int expectedByteCount)
     {
         Ensure.NotNull(json);
+        return Compile(JsonAssetDocument.Read<RoomBackgroundTilemapDocument>(
+            json, JsonOptions, "room background tilemap"), expectedByteCount);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static RoomBackgroundTilemapAtlas Compile(RoomBackgroundTilemapDocument document, int expectedByteCount)
+    {
         int pageCount = RoomBackgroundTilemapFormat.ValidatePageCount(expectedByteCount);
-        RoomBackgroundTilemapDocument document = JsonAssetDocument.Read<RoomBackgroundTilemapDocument>(
-            json, JsonOptions, "room background tilemap");
         if (document.Version != RoomBackgroundTilemapFormat.Version ||
             document.Pages is null || document.Pages.Length != pageCount)
             throw new InvalidDataException(

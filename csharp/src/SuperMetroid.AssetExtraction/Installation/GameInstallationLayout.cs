@@ -17,7 +17,6 @@ public static partial class GameInstallationLayout
     /// <summary>Content child directory for area-map artwork and stock exploration masks.</summary>
     public const string MapDirectoryName = "maps";
     /// <summary>Component directory whose import data holds the common gameplay sprite characters, which only the import reads (#1636); nothing of it is installed.</summary>
-    public const string StandardObjectDirectoryName = "standard-objects";
     /// <summary>Content child directory for projectile artwork and presentation selectors.</summary>
     public const string ProjectileDirectoryName = "projectiles";
     /// <summary>Content child directory for the enemy documents the game binds: every enemy frame's display and Kraid's eye colours; the characters, colours, layouts, compositions and their manifest are its import data (#1636, #1693).</summary>

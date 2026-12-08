@@ -17,7 +17,7 @@ public static partial class EnemyAuxiliaryColorFiles
     /// <param name="source">Cartridge-import-capable address space supplying the four native color tables.</param>
     /// <returns>New UTF-8 JSON bytes containing the fixed row dimensions with red, green, and blue channels masked to 0..31.</returns>
     /// <remarks>Reads each family's native row stride, including the sidehopper's fifteen supplied colors per sixteen-word row. Runtime AI retains frame selection and cadence.</remarks>
-    public static byte[] Extract(ISnesAddressSpace source)
+    internal static EnemyAuxiliaryColorDocument Document(ISnesAddressSpace source)
     {
         var palettes = new Dictionary<EnemyAuxiliaryPalette, PaletteRgb5[][]>();
         IImportCartridgeSource cartridge = source;
@@ -37,11 +37,17 @@ public static partial class EnemyAuxiliaryColorFiles
             }
             palettes.Add(definition.Id, rows);
         }
-        return EnemyAuxiliaryColorFiles.Write(new EnemyAuxiliaryColorDocument
+        return new EnemyAuxiliaryColorDocument
         {
             Version = EnemyAuxiliaryColorFormat.Version, Palettes = palettes,
-        });
+        };
     }
+
+    /// <summary>The colours' document, as the installation files it.</summary>
+    public static byte[] Extract(ISnesAddressSpace cartridge) => Write(Document(cartridge));
+
+    /// <summary>The colours, decoded in memory.</summary>
+    internal static EnemyAuxiliaryColorCatalog Decode(ISnesAddressSpace cartridge) => Compile(Document(cartridge));
 
     /// <summary>Loads all four named palette families at the supported version, validating each definition's row/color counts and RGB5 channels 0..31 while rejecting duplicate or unknown properties; compiles owned rows independently of cartridge storage.</summary>
     /// <param name="source">UTF-8 JSON stream containing enum-named palette families; integer enum identities are not accepted.</param>
@@ -58,6 +64,13 @@ public static partial class EnemyAuxiliaryColorFiles
                 ?? throw new InvalidDataException("Enemy auxiliary colors are null.");
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid enemy auxiliary color JSON.", error); }
+        return Compile(document);
+    }
+
+    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
+    /// <exception cref="InvalidDataException">The document is invalid.</exception>
+    internal static EnemyAuxiliaryColorCatalog Compile(EnemyAuxiliaryColorDocument document)
+    {
         if (document.Version != EnemyAuxiliaryColorFormat.Version || document.Palettes is null ||
             document.Palettes.Count != EnemyAuxiliaryColorDefinitions.All.Length)
             throw new InvalidDataException("Enemy auxiliary colors require version one and all four named palettes.");

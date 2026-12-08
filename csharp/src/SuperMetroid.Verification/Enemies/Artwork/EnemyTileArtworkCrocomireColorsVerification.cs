@@ -29,7 +29,7 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
 
     /// <summary>Checks five color transfers, hurt whiteout, death-phase palette use, and out-of-range channel rejection.</summary>
     internal static void VerifyInstalledCrocomireColors(
-        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
+        ISnesAddressSpace rom, ImportEnemyArtwork stock)
     {
         CrocomireColorCatalog native = stock.Bosses.CrocomireColors ??
             throw new InvalidDataException("Installed enemy art has no Crocomire colors.");
@@ -46,8 +46,7 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
             CrocomireColorDefinitions.WallSpikesCount, native.ResolveWallSpikes, "wall spikes"));
 
         CrocomireColorCatalog colors = native;
-        CrocomireColorDocument visual = JsonSerializer.Deserialize<CrocomireColorDocument>(File.ReadAllBytes(Path.Combine(stockDirectory, CrocomireColorFormat.FileName)), global::SuperMetroid.Verification.VerificationJson.Info<global::SuperMetroid.AssetExtraction.Bosses.CrocomireColorDocument>(CaseInsensitiveJson)) ??
-            throw new InvalidDataException("Stock Crocomire color JSON is null.");
+        CrocomireColorDocument visual = global::SuperMetroid.AssetExtraction.Bosses.CrocomireColorExtractor.Document(rom);
 
         // Execute the real boss initializer and hurt-flash hook with palette ROM reads
         // forbidden. Their CGRAM writes must come from the installed resource, while the
