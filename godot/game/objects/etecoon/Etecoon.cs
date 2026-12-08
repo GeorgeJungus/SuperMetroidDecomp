@@ -39,9 +39,11 @@ public partial class Etecoon : Creature
     [Export]
     public Routes Route { get; set; }
 
-    /// <summary>Whether it cries as it wakes.</summary>
-    [Export]
-    public bool CriesOnWaking { get; set; }
+    /// <summary>
+    /// Whether it cries the Etecoons' theme, the item obtained melody, as it wakes: the one that runs left to where the
+    /// lesson is given, as on the cartridge (#4742).
+    /// </summary>
+    private bool CriesOnWaking => Route == Routes.RunLeftToTeachingStart;
 
     /// <summary>How far across the room, in pixels, the first lesson is given.</summary>
     [Export]
