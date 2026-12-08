@@ -15,6 +15,13 @@ internal static class CartridgeImportContent
     /// <summary>The extracted content directory, extracted on first use.</summary>
     private static readonly Lazy<string> content = new(() => SharedFixtureTiming.Load("Fixture: cartridge import data", Extract));
 
+    /// <summary>The repository cartridge's parts, decoded as the import decodes them, once per process.</summary>
+    private static readonly Lazy<SuperMetroid.AssetExtraction.DecodedCartridge> decoded = new(() =>
+        new SuperMetroid.AssetExtraction.DecodedCartridge(new CartridgeImportAddressSpace(ReadRom())));
+
+    /// <summary>The repository cartridge's parts, decoded as the import decodes them.</summary>
+    internal static SuperMetroid.AssetExtraction.DecodedCartridge Decoded => decoded.Value;
+
     /// <summary>The content directory holding every extraction component's directory and the import-data directory.</summary>
     internal static string Directory => content.Value;
 
@@ -35,11 +42,15 @@ internal static class CartridgeImportContent
     private static string Extract()
     {
         var scratch = new TestScratchDirectory("cartridge-import");
-        byte[] rom;
-        using (Stream source = File.OpenRead(Path.GetFullPath("Super Metroid.smc")))
-            rom = SupportedCartridge.Read(source);
-        GameAssetInstallerConstants.ExtractImportSources(rom, scratch.Root);
+        GameAssetInstallerConstants.ExtractImportSources(Decoded, scratch.Root);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => scratch.Dispose();
         return scratch.Root;
+    }
+
+    /// <summary>The repository cartridge, unheadered.</summary>
+    private static byte[] ReadRom()
+    {
+        using Stream source = File.OpenRead(Path.GetFullPath("Super Metroid.smc"));
+        return SupportedCartridge.Read(source);
     }
 }

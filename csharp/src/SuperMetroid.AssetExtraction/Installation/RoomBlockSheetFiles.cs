@@ -69,9 +69,9 @@ public static partial class RoomBlockSheetFiles
     /// </summary>
     /// <param name="content">Installed stock content holding the characters, definitions, palettes, tilemaps and uploads the sheets compose from.</param>
     /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Extract(string content, string directory)
+    internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory)
     {
-        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(content), RoomBlockInventory.Load(content));
+        RoomSheetComposition composition = RoomBlockSheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge, content), RoomBlockInventory.Load(content));
         Directory.CreateDirectory(directory);
         foreach ((TilesetDefinition tileset, RoomBlockAppearances appearances) in composition.BlockAppearances)
             RoomBlockAppearanceFiles.Write(directory, tileset, appearances);

@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Escape.Artwork;
@@ -31,14 +32,15 @@ internal sealed partial record RoomBlockSheetInputs(RoomCharacterAtlases Charact
     EscapeTypewriterPresentation EscapeTypewriter, ImportAreaMapPresentation Maps, EnemySheetInputs Objects)
 {
     /// <summary>Loads the stock artwork from the extracted content <paramref name="content"/> and its import data.</summary>
-    internal static RoomBlockSheetInputs Load(string content)
+    internal static RoomBlockSheetInputs Load(DecodedCartridge cartridge, string content)
     {
+        Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
         // The block compositions, background tilemaps and sky pages are import data (#1638), as the characters are (#1636).
         string backgrounds = ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomBackgroundTilemapDirectoryName));
         ImportAreaMapPresentation maps = MapPresentationFiles.LoadForImport(map, ImportDataDirectory.Of(map));
-        EnemySheetInputs objects = EnemySheetInputs.Load(content);
+        EnemySheetInputs objects = EnemySheetInputs.Load(cartridge, content);
         return new(
             RoomCharacterArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomCharacterDirectoryName))),
             RoomMetatileArtworkFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.RoomMetatileDirectoryName))),

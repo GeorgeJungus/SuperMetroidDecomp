@@ -24,7 +24,7 @@ internal static class SamusBodySheetFixtures
     /// import data no installation holds (#1636).
     /// </summary>
     private static readonly Lazy<SamusSheetInputs> inputs = new(() => SharedFixtureTiming.Load("Fixture: Samus sheet inputs",
-        () => SamusSheetInputs.Load(CartridgeImportContent.Directory)));
+        () => SamusSheetInputs.Load(CartridgeImportContent.Decoded, CartridgeImportContent.Directory)));
 
     /// <summary>The installation's stock artwork and the colour tables Samus's sheets are pre-coloured from.</summary>
     internal static SamusSheetInputs Inputs => inputs.Value;

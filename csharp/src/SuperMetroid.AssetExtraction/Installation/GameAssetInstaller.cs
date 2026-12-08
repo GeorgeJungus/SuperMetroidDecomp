@@ -209,11 +209,13 @@ public static partial class GameAssetInstaller
         IProgress<string>? reports = progress is null ? null : new SerializedProgress(progress);
         // Every sheet composer of the run adds its sheets to the run's families, whose pictures the store writes once (#1635).
         var families = new InstalledSheetFamilies();
+        // Every component reads the cartridge's parts decoded once, for the whole run.
+        var cartridge = new DecodedCartridge(new CartridgeImportAddressSpace(rom));
         // Each component runs on a thread of its own, so it starts at once rather than queueing behind the parallel work
         // inside the components already running.
         Task Start(InstallerComponent component) => Task.Factory.StartNew(() =>
         {
-            try { InstallComponent(rom, staging, component, families, failed.Token, reports); }
+            try { InstallComponent(cartridge, staging, component, families, failed.Token, reports); }
             catch { failed.Cancel(); throw; }
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         // The extraction and standalone components start in the order the run lists them; each extraction's task is also
@@ -251,7 +253,7 @@ public static partial class GameAssetInstaller
     }
 
     /// <summary>Extracts each step of <paramref name="component"/> into its directory under <paramref name="staging"/>.</summary>
-    internal static void InstallComponent(byte[] rom, string staging, InstallerComponent component, InstalledSheetFamilies families,
+    internal static void InstallComponent(DecodedCartridge cartridge, string staging, InstallerComponent component, InstalledSheetFamilies families,
         CancellationToken cancellationToken, IProgress<string>? progress)
     {
         string directory = Path.Combine(staging, component.DirectoryName);
@@ -259,7 +261,7 @@ public static partial class GameAssetInstaller
         {
             progress?.Report(step.Progress);
             cancellationToken.ThrowIfCancellationRequested();
-            step.Extract(new CartridgeImportAddressSpace(rom), directory, families, cancellationToken);
+            step.Extract(cartridge, directory, families, cancellationToken);
         }
     }
 
@@ -285,7 +287,7 @@ public static partial class GameAssetInstaller
     /// <summary>One extraction stage: its progress text and extractor.</summary>
     internal sealed partial record InstallerStep(
         string Progress,
-        Action<CartridgeImportAddressSpace, string, InstalledSheetFamilies, CancellationToken> Extract);
+        Action<DecodedCartridge, string, InstalledSheetFamilies, CancellationToken> Extract);
 
     /// <summary>
     /// One extracted-content directory, and what it reads, which decides what it installs alongside (#1530). Extraction is
@@ -317,11 +319,11 @@ public static partial class GameAssetInstaller
 
     /// <summary>Adapts an extraction without cancellation parameters into one installer stage.</summary>
     private static InstallerStep Step(string progress, Action<CartridgeImportAddressSpace, string> extract) =>
-        new(progress, (bus, directory, _, _) => extract(bus, directory));
+        new(progress, (cartridge, directory, _, _) => extract(cartridge.Cartridge, directory));
 
     /// <summary>Adapts a sheet composition or the picture store into one installer stage over the run's sheet families (#1635).</summary>
-    private static InstallerStep SheetStep(string progress, Action<CartridgeImportAddressSpace, string, InstalledSheetFamilies> compose) =>
-        new(progress, (bus, directory, families, _) => compose(bus, directory, families));
+    private static InstallerStep SheetStep(string progress, Action<DecodedCartridge, string, InstalledSheetFamilies> compose) =>
+        new(progress, (cartridge, directory, families, _) => compose(cartridge, directory, families));
 
     /// <summary>The installation a component directory belongs to.</summary>
     /// <exception cref="InvalidOperationException">The directory has no installation above it.</exception>
@@ -340,9 +342,7 @@ public static partial class GameAssetInstaller
             Step("Rendering audio clips…", (_, d) => AudioClipExporter.Export(ImportDataDirectory.Of(d), d))),
         new(GameInstallationLayout.MapDirectoryName,
             new InstallerStep("Extracting map presentation...",
-                (bus, d, _, cancellation) => MapPresentationExtractor.Extract(bus, d, SupportedCartridge.Sha256, cancellation))),
-        new(GameInstallationLayout.GameplayBasePaletteDirectoryName,
-            Step("Extracting gameplay base palettes...", (bus, d) => GameplayBasePaletteFiles.Extract(bus, d))),
+                (cartridge, d, _, cancellation) => MapPresentationExtractor.Extract(cartridge.Cartridge, d, SupportedCartridge.Sha256, cancellation))),
         new(GameInstallationLayout.SamusOverreadDirectoryName,
             Step("Extracting Samus overread bytes...", (bus, d) => SamusOverreadFiles.Extract(bus, d))),
         new(GameInstallationLayout.EnemyOverreadDirectoryName,
@@ -443,13 +443,13 @@ public static partial class GameAssetInstaller
         new(GameInstallationLayout.XrayRevealVisualDirectoryName,
             Step("Extracting X-ray reveal visuals...", (bus, d) => XrayRevealVisualFiles.Extract(bus, d))),
         new(GameInstallationLayout.SpriteSheetDirectoryName, InstallerComponentKind.Composition,
-            SheetStep("Composing sprite sheets...", (bus, d, families) => families.Add(SpriteSheetFiles.Extract(bus, InstallationOf(d), d)))),
+            SheetStep("Composing sprite sheets...", (cartridge, d, families) => families.Add(SpriteSheetFiles.Extract(cartridge, InstallationOf(d), d)))),
         new(GameInstallationLayout.RoomBlockSheetDirectoryName, InstallerComponentKind.Composition,
-            SheetStep("Composing room block sheets...", (_, d, families) => families.Add(RoomBlockSheetFiles.Extract(InstallationOf(d), d)))),
+            SheetStep("Composing room block sheets...", (cartridge, d, families) => families.Add(RoomBlockSheetFiles.Extract(cartridge, InstallationOf(d), d)))),
         new(GameInstallationLayout.BossBodySheetDirectoryName, InstallerComponentKind.Composition,
-            SheetStep("Composing boss body sheets...", (_, d, families) => families.Add(BossBodySheetFiles.Extract(InstallationOf(d), d)))),
+            SheetStep("Composing boss body sheets...", (cartridge, d, families) => families.Add(BossBodySheetFiles.Extract(cartridge, InstallationOf(d), d)))),
         new(GameInstallationLayout.EnemySheetDirectoryName, InstallerComponentKind.Composition,
-            SheetStep("Composing enemy sheets...", (_, d, families) => families.Add(EnemySheetFiles.Extract(InstallationOf(d), d)))),
+            SheetStep("Composing enemy sheets...", (cartridge, d, families) => families.Add(EnemySheetFiles.Extract(cartridge, InstallationOf(d), d)))),
         new(PictureStoreFiles.DirectoryName, InstallerComponentKind.PictureStore,
             SheetStep("Writing the picture store...", (_, d, families) => PictureStoreWriter.Write(InstallationOf(d), families.Every()))),
     ];

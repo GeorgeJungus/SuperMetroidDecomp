@@ -54,9 +54,9 @@ public static partial class EnemySheetFiles
     /// </summary>
     /// <param name="content">Installed stock content holding the tiles, compositions and colours the sheets compose from.</param>
     /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Extract(string content, string directory)
+    internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory)
     {
-        EnemySheetComposition composition = EnemySheetComposer.Compose(EnemySheetInputs.Load(content));
+        EnemySheetComposition composition = EnemySheetComposer.Compose(EnemySheetInputs.Load(cartridge, content));
         Directory.CreateDirectory(directory);
         File.WriteAllBytes(Path.Combine(directory, ManifestFileName),
             JsonSerializer.SerializeToUtf8Bytes(composition.Manifest, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Enemies.EnemySheetManifestDocument>(JsonOptions)));

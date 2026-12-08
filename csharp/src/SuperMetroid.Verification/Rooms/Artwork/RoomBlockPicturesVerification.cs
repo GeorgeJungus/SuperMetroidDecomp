@@ -55,11 +55,11 @@ internal static class RoomBlockPicturesVerification
     /// </summary>
     /// <summary>The installation's room block sheet inputs, which the boss rooms' characters are read from.</summary>
     private static readonly Lazy<RoomBlockSheetInputs> BossRoomInputs =
-        new(() => RoomBlockSheetInputs.Load(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Directory));
+        new(() => RoomBlockSheetInputs.Load(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Directory));
 
     private static readonly Lazy<IReadOnlyDictionary<TilesetDefinition, RoomBlockUploads.TilesetUploads>> TilesetUploads =
         new(() => SharedFixtureTiming.Load("Fixture: room block uploads by tileset",
-            () => RoomBlockUploads.ByTileset(RoomBlockSheetInputs.Load(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Directory))));
+            () => RoomBlockUploads.ByTileset(RoomBlockSheetInputs.Load(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Decoded, SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.Directory))));
 
     /// <summary>
     /// In the Landing Site, whose blocks show its load alone, in the Wasteland, whose spikes animate, in the Morph Ball

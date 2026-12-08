@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.AssetExtraction.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Installation;
@@ -28,8 +29,9 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     : IInstalledEncounterArtwork
 {
     /// <summary>Loads the stock artwork from installed content.</summary>
-    internal static EnemySheetInputs Load(string content)
+    internal static EnemySheetInputs Load(DecodedCartridge cartridge, string content)
     {
+        Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         string enemyTiles = Path.Combine(content, GameInstallationLayout.EnemyTileDirectoryName);
         string standardObjects = Path.Combine(content, GameInstallationLayout.StandardObjectDirectoryName);
@@ -40,7 +42,7 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
             installed.Bosses,
             installed.Areas,
             StandardObjectArtworkFiles.LoadForImport(ImportDataDirectory.Of(standardObjects)).Characters,
-            GameplayBasePaletteFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.GameplayBasePaletteDirectoryName))),
+            cartridge.GameplayBasePalettes,
             LoadEscapeTimer(Path.Combine(ImportDataDirectory.Of(maps), EscapeTimerTileAtlasFormat.FileName)),
             RoomEnemyGraphicsSetLists.Members)
         {

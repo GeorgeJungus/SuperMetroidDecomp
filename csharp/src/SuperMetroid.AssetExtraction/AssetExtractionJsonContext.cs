@@ -222,7 +222,6 @@ namespace SuperMetroid.AssetExtraction;
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Fx.RoomFxLayer3TilemapDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Fx_RoomFxLayer3TilemapDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Fx.RoomFxPaletteBlendDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Fx_RoomFxPaletteBlendDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Fx.RoomPaletteFxPresentationDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Fx_RoomPaletteFxPresentationDocument")]
-[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.GameplayBasePaletteDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_GameplayBasePaletteDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Hud.GameplayHudAutoReserveDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Hud_GameplayHudAutoReserveDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Hud.GameplayHudCell), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Hud_GameplayHudCell")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Hud.GameplayHudCell[]), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Hud_GameplayHudCellA")]

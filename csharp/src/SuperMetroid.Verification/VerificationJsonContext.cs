@@ -231,7 +231,6 @@ namespace SuperMetroid.Verification;
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Enemies.EnemyPaletteSheetDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Enemies_EnemyPaletteSheetDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Bosses.KraidHeadTilemapDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Bosses_KraidHeadTilemapDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Rooms.RoomBackgroundTilemapDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Rooms_RoomBackgroundTilemapDocument")]
-[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.GameplayBasePaletteDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_GameplayBasePaletteDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Frontend.Map.MapStaticPalettesDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Frontend_Map_MapStaticPalettesDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Rooms.RoomStaticPaletteDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Rooms_RoomStaticPaletteDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.Verification.Frontend.SpriteFramesFixtureDocument), TypeInfoPropertyName = "SuperMetroid_Verification_Frontend_SpriteFramesFixtureDocument")]

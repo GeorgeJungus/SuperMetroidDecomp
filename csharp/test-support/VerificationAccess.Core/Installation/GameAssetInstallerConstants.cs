@@ -14,13 +14,13 @@ internal static class GameAssetInstallerConstants
     /// <param name="rom">The validated cartridge image.</param>
     /// <param name="content">The empty directory the components' directories are extracted into.</param>
     /// <exception cref="AggregateException">A component failed; each failure is one of its inner exceptions.</exception>
-    internal static void ExtractImportSources(byte[] rom, string content)
+    internal static void ExtractImportSources(SuperMetroid.AssetExtraction.DecodedCartridge cartridge, string content)
     {
-        Ensure.NotNull(rom);
+        Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         Directory.CreateDirectory(content);
         var families = new InstalledSheetFamilies();
         Parallel.ForEach(GameAssetInstaller.Components.Where(component => component.Kind == InstallerComponentKind.Extraction),
-            component => GameAssetInstaller.InstallComponent(rom, content, component, families, CancellationToken.None, progress: null));
+            component => GameAssetInstaller.InstallComponent(cartridge, content, component, families, CancellationToken.None, progress: null));
     }
 }

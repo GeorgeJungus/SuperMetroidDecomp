@@ -41,8 +41,8 @@ public static partial class BossBodySheetFiles
     /// </summary>
     /// <param name="content">Installed stock content holding the frames, characters and palettes the sheets compose from.</param>
     /// <param name="directory">The family's directory, created if absent.</param>
-    internal static InstalledSheetFamily Extract(string content, string directory) =>
-        Write(BossBodySheetComposer.Compose(RoomBlockSheetInputs.Load(content)), directory);
+    internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory) =>
+        Write(BossBodySheetComposer.Compose(RoomBlockSheetInputs.Load(cartridge, content)), directory);
 
     /// <summary>
     /// Writes the manifest of composed <paramref name="sheets"/> and gives the sheets as the installation holds them, which

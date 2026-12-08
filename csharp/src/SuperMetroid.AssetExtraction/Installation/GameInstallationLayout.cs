@@ -16,8 +16,6 @@ public static partial class GameInstallationLayout
     public const string AudioDirectoryName = "audio";
     /// <summary>Content child directory for area-map artwork and stock exploration masks.</summary>
     public const string MapDirectoryName = "maps";
-    /// <summary>Component directory whose import data holds the starting gameplay colours and room-entry sprite colours, which only the import reads (#1637); nothing of it is installed.</summary>
-    public const string GameplayBasePaletteDirectoryName = "gameplay-palettes";
     /// <summary>Component directory whose import data holds the common gameplay sprite characters, which only the import reads (#1636); nothing of it is installed.</summary>
     public const string StandardObjectDirectoryName = "standard-objects";
     /// <summary>Content child directory for projectile artwork and presentation selectors.</summary>

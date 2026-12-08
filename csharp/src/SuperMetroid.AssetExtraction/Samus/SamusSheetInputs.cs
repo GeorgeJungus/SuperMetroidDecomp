@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
@@ -31,15 +32,16 @@ internal sealed partial record SamusSheetInputs(ImportProjectileArtwork Projecti
     SuperMetroid.Core.Samus.Drawing.SamusShownFrames ShownFrames)
 {
     /// <summary>Loads the stock artwork and colour tables from installed content.</summary>
-    internal static SamusSheetInputs Load(string content)
+    internal static SamusSheetInputs Load(DecodedCartridge cartridge, string content)
     {
+        Ensure.NotNull(cartridge);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         string samusBody = Path.Combine(content, GameInstallationLayout.SamusBodyDirectoryName);
         string samusBodyImportData = ImportDataDirectory.Of(samusBody);
         string map = Path.Combine(content, GameInstallationLayout.MapDirectoryName);
         string projectileDirectory = Path.Combine(content, GameInstallationLayout.ProjectileDirectoryName);
         ImportProjectileArtwork projectiles = ProjectilePresentationFiles.LoadForImport(projectileDirectory, ImportDataDirectory.Of(projectileDirectory));
-        GameplayBasePalette palettes = GameplayBasePaletteFiles.LoadForImport(ImportDataDirectory.Of(Path.Combine(content, GameInstallationLayout.GameplayBasePaletteDirectoryName)));
+        GameplayBasePalette palettes = cartridge.GameplayBasePalettes;
         string introDirectory = Path.Combine(content, GameInstallationLayout.IntroCinematicDirectoryName);
         ImportIntroCinematicArtwork intro = IntroCinematicArtworkFiles.LoadForImport(introDirectory, ImportDataDirectory.Of(introDirectory));
         // Her colour tables are the ones the map presentation was read with, edits included.

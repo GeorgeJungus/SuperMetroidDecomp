@@ -21,18 +21,13 @@ internal static class GameplayBasePalettesVerification
     /// <summary>Compares cartridge colors and exercises ROM-free runtime construction.</summary>
     internal static void VerifyGameplayBasePalettes(string sourceRom)
     {
-        // Only the import reads the base palette (#1544), from its import data (#1637); the check reads it where the import does.
-        string importData = CartridgeImportContent.ImportData(GameInstallationLayout.GameplayBasePaletteDirectoryName);
+        // Only the import reads the base palette (#1544), decoded with the rest of the cartridge's parts; nothing of it is installed.
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
-        GameplayBasePalette baseline = GameplayBasePaletteFiles.LoadForImport(importData);
-        AssertTrue(!Directory.Exists(Path.Combine(RepositoryInstallation.Installation.ContentDirectory, GameInstallationLayout.GameplayBasePaletteDirectoryName)),
-            "the installation holds no gameplay base palette");
-        // The starting image holds the background colours, which checks decode, then the sprite colours, in the cartridge's order.
-        RgbColor[] background = GameplayStartingColoursAccess.BackgroundColours(importData);
-        for (int color = 0; color < SnesCgram.ColorCount; color++)
-            AssertEqual(ReadWord(bus, GameplayBasePaletteSourceDefinitions.InitialPalette + color * 2),
-                color < background.Length ? background[color] : baseline.Starting.SpriteColours[color - background.Length],
-                $"installed starting colour {color}");
+        GameplayBasePalette baseline = CartridgeImportContent.Decoded.GameplayBasePalettes;
+        // The starting sprite colours are the upper half of the cartridge's starting image, in its order.
+        for (int color = 0; color < baseline.Starting.SpriteColours.Length; color++)
+            AssertEqual(ReadWord(bus, GameplayBasePaletteSourceDefinitions.InitialPalette + (GameplayColourPositionDefinitions.SpriteSetsFirst + color) * 2),
+                baseline.Starting.SpriteColours[color], $"decoded starting sprite colour {color}");
         for (int color = 0; color < GameplayBasePaletteFormat.SpriteColorCount; color++)
             AssertEqual(ReadWord(bus, GameplayBasePaletteSourceDefinitions.CommonSpritePalette + color * 2),
                 baseline.CommonSprites[color], $"installed shared OBJ color {color}");
@@ -40,7 +35,7 @@ internal static class GameplayBasePalettesVerification
         // Runtime construction reads no cartridge and binds no base palette: only the import reads it (#1512).
         _ = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay);
 
-        Console.WriteLine("Gameplay base palettes: 256+16 cartridge colors and guarded runtime construction pass.");
+        Console.WriteLine("Gameplay base palettes: 128+16 decoded sprite colors and guarded runtime construction pass.");
 
         static ushort ReadWord(ISnesAddressSpace addressSpace, int address) =>
             LittleEndianBytes.Word(GameplayBasePalettesRomByte(addressSpace, address), GameplayBasePalettesRomByte(addressSpace, address + 1));

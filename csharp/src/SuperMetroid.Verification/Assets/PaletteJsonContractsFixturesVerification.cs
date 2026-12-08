@@ -41,10 +41,6 @@ internal static class PaletteJsonContractsFixturesVerification
         yield return new("room static", PaletteContractDocument(new RoomStaticPaletteDocument
         { Version = RoomStaticPaletteFormat.Version, Colors = PaletteContractColors(RoomStaticPaletteFormat.ColorCount) }),
             json => _ = RoomStaticPaletteFile.Read(json), CaseInsensitive: true);
-        yield return new("gameplay base", PaletteContractDocument(new GameplayBasePaletteDocument(
-            GameplayBasePaletteFormat.Version, PaletteContractColors(SnesCgram.ColorCount),
-            PaletteContractColors(GameplayBasePaletteFormat.SpriteColorCount))),
-            json => _ = GameplayBasePaletteFiles.Read(json), CaseInsensitive: true);
         yield return new("map static", PaletteContractDocument(new MapStaticPalettesDocument
         {
             Version = MapStaticPalettesFormat.Version, Pause = PaletteContractColors(SnesCgram.ColorCount),

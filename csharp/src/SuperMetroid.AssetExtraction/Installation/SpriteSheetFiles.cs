@@ -46,18 +46,19 @@ public static partial class SpriteSheetFiles
     /// Composes every sheet as the installation holds it, in the sheets' own order, for the picture store to write
     /// (<see cref="PictureStoreFiles"/>, #1635).
     /// </summary>
-    /// <param name="bus">Cartridge source for frames no installed artwork holds and for the ending's colours (#1544).</param>
+    /// <param name="cartridge">The cartridge's decoded parts, and the cartridge for frames no installed artwork holds and for the ending's colours (#1544).</param>
     /// <param name="content">Installed stock content holding the characters, compositions and colours the sheets compose from.</param>
     /// <param name="directory">The family's directory, which the picture store writes the sheet manifests into.</param>
-    internal static InstalledSheetFamily Extract(ISnesAddressSpace bus, string content, string directory)
+    internal static InstalledSheetFamily Extract(DecodedCartridge cartridge, string content, string directory)
     {
-        Ensure.NotNull(bus);
+        Ensure.NotNull(cartridge);
+        ISnesAddressSpace bus = cartridge.Cartridge;
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         // The ending's colours and the escape timer's sheet read the cartridge bus, so they are read on this thread; every
         // other sheet composes from the installed sources and those colours in parallel (#1530), each into its own place,
         // so the order stays the sheets' own.
-        var sources = new SpriteSheetSourceCatalog(content, EndingPaletteImport.Read(bus));
+        var sources = new SpriteSheetSourceCatalog(cartridge, content, EndingPaletteImport.Read(bus));
         IReadOnlyList<SpriteSheetId> sheets = SpriteSheetDefinitions.Sheets;
         // Each place holds its sheet's name with its composition.
         var composed = new NamedComposedSheet[sheets.Count];
