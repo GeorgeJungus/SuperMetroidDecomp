@@ -23,7 +23,12 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// pixels is made as the picture is given (<see cref="WhenGiven"/>); a part that reads pictures back once others are
 /// done declares which before any is given (<see cref="KeepForReading"/>), and reads their pixels as they were given
 /// (<see cref="ReadPicture"/>), and a map of regions as its greys (<see cref="ReadRegionMap"/>): nothing written is
-/// decoded again. <see cref="WrittenContents"/> waits for every file to be on the disk.
+/// decoded again.
+/// A picture is given by its name, the path the game asks for it by, and stored once by what it shows (#4749): each
+/// picture is written in a file named by its id, the first digits of the SHA-256 of what it shows
+/// (<see cref="PictureFile"/>), and every name showing it is listed with that id in one data file at the tree's root
+/// (<see cref="PictureNamesPath"/>, written by <see cref="WritePictureNames"/>), which the game reads whole as it
+/// starts. Names that show the same pixels name one file, so no picture is on the disk twice.
 /// The first file that fails to be written fails the next thing given to the tree or read from it, and
 /// <see cref="Finish"/> waits for every file and fails with every failure. Disposing the tree ends its threads.
 /// </remarks>
@@ -63,10 +68,25 @@ internal sealed partial class EngineAssetTree : IDisposable
     private readonly Thread[] _diskWriters;
 
     /// <summary>
-    /// The bytes each picture was encoded as, by its size and the SHA-256 of its pixels: most pictures are written more
-    /// than once, at their twins' paths and again at their own, and the encoding depends on nothing else. Read only.
+    /// Each picture's name given so far, with the making of the id of what it shows (<see cref="PictureFile"/>). Taken
+    /// around by <see cref="_writtenGate"/>.
     /// </summary>
-    private readonly ConcurrentDictionary<(int Width, int Height, string Pixels), byte[]> _encodedPictures = new();
+    private readonly Dictionary<string, Task<string>> _pictureNames = new(StringComparer.Ordinal);
+
+    /// <summary>Each picture stored, by its id, with the SHA-256 of what it shows in whole, which tells two that share an id apart.</summary>
+    private readonly ConcurrentDictionary<string, string> _stored = new(StringComparer.Ordinal);
+
+    /// <summary>How many files have been given to be put on the disk.</summary>
+    private int _files;
+
+    /// <summary>
+    /// The data file of the pictures' names, at the root of the tree: <c>{ "pictures": { name: id } }</c>. The game asks
+    /// for a picture by its name and reads the file of its id (<see cref="PictureFile"/>).
+    /// </summary>
+    internal const string PictureNamesPath = "pictures.json";
+
+    /// <summary>How many hexadecimal digits of a picture's SHA-256 its id is.</summary>
+    private const int IdDigits = 16;
 
     /// <summary>The first failure of a writing; null while none has failed.</summary>
     private Exception? _failure;
@@ -88,22 +108,19 @@ internal sealed partial class EngineAssetTree : IDisposable
     private static RgbaPngBuffers? t_buffers;
 
     /// <summary>
-    /// The maps of regions given so far, by the path beside their picture: each map's size, its greys, and what tells it
-    /// from another; written together, each map once, by <see cref="WriteRegionMaps"/>. Taken around by <see cref="_writtenGate"/>.
+    /// The maps of regions given so far, by their names beside their pictures: each map's size, its greys, and what
+    /// tells it from another, for a part that reads them back (<see cref="ReadRegionMap"/>). Taken around by <see cref="_writtenGate"/>.
     /// </summary>
     private readonly Dictionary<string, (int Width, int Height, byte[] Greys, string Content)> _regionMaps = new(StringComparer.Ordinal);
 
-    /// <summary>Each map of regions the same as another picture's, by the path beside its picture, and the path it was written at.</summary>
-    private readonly Dictionary<string, string> _sharedRegionMaps = new(StringComparer.Ordinal);
-
-    /// <summary>The data file of the maps of regions shared: <c>{ "maps": { path beside its picture: path written } }</c>.</summary>
-    internal const string SharedRegionMapsPath = "pictures/region_maps.json";
-
     /// <summary>
-    /// Each picture given so far, by its size and the SHA-256 of its pixels, with the path it was given at, where the
-    /// tree refuses copies (<see cref="WritePicture"/>); null where it does not.
+    /// The names of the pictures drawn so far, where the tree refuses a picture drawn twice (<see cref="WritePicture"/>);
+    /// null where it does not. Taken around by <see cref="_writtenGate"/>.
     /// </summary>
-    private readonly ConcurrentDictionary<(int Width, int Height, string Pixels), string>? _drawn;
+    private readonly HashSet<string>? _drawn;
+
+    /// <summary>Each picture's name drawn more than once, with how many times more. Taken around by <see cref="_writtenGate"/>.</summary>
+    private readonly SortedDictionary<string, int> _redrawn = new(StringComparer.Ordinal);
 
     /// <summary>A tree rooted at <paramref name="root"/>, which is created if it is not there.</summary>
     /// <param name="root">The directory the tree is in.</param>
@@ -164,36 +181,28 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// <summary>The directory the tree is in.</summary>
     private readonly string _root;
 
-    /// <summary>Whether a file has been given at <paramref name="path"/>.</summary>
+    /// <summary>Whether a file, or a picture by its name, has been given at <paramref name="path"/>.</summary>
     internal bool Holds(string path)
     {
         lock (_writtenGate)
-            return _written.ContainsKey(path);
+            return _written.ContainsKey(path) || _pictureNames.ContainsKey(path);
     }
 
-    /// <summary>The path of every file given so far, for a part that writes beside what others wrote (the glowing enemies' emission maps).</summary>
+    /// <summary>
+    /// The path of every file and the name of every picture given so far, for a part that writes beside what others
+    /// wrote (the glowing enemies' emission maps).
+    /// </summary>
     internal IReadOnlyList<string> WrittenPaths
     {
         get
         {
             lock (_writtenGate)
-                return [.. _written.Keys];
+                return [.. _written.Keys, .. _pictureNames.Keys];
         }
     }
 
-    /// <summary>
-    /// The path of every file given so far, once all are written, with the SHA-256 of its bytes in hexadecimal, which
-    /// files with the same bytes share (the pictures' twins).
-    /// </summary>
-    internal IReadOnlyList<(string Path, string Content)> WrittenContents
-    {
-        get
-        {
-            Finish();
-            lock (_writtenGate)
-                return [.. _written.Select(each => (each.Key, each.Value.Made.Result))];
-        }
-    }
+    /// <summary>The file of the picture whose id is <paramref name="id"/>, in a folder of the ids beginning with its first two digits.</summary>
+    internal static string PictureFile(string id) => $"pictures/{id[..2]}/{id}.png";
 
     /// <summary>What is done with a picture as it is given: its path, its size and its pixels row by row, for the while of the call.</summary>
     internal delegate void PictureGiven(string path, Extent16<ImagePixels> size, ReadOnlySpan<RgbaPixel> pixels);
@@ -231,79 +240,90 @@ internal sealed partial class EngineAssetTree : IDisposable
         return [.. kept.Pixels];
     }
 
-    /// <summary>The greys of the map of regions written at <paramref name="path"/> (<see cref="RegionMapOf"/>), one a pixel.</summary>
+    /// <summary>The greys of the map of regions written at <paramref name="path"/> (<see cref="RegionMapPath"/>), one a pixel.</summary>
     /// <exception cref="InvalidOperationException">No map of regions is written at the path.</exception>
     internal byte[] ReadRegionMap(string path)
     {
         lock (_writtenGate)
         {
-            return _regionMaps.TryGetValue(path, out var map) && !_sharedRegionMaps.ContainsKey(path)
+            return _regionMaps.TryGetValue(path, out var map)
                 ? [.. map.Greys]
                 : throw new InvalidOperationException($"No map of regions is written at {path}.");
         }
     }
 
-    /// <summary>Waits for every file given to be written, and fails with every writing that failed.</summary>
+    /// <summary>
+    /// Waits for every file given to be written, and fails with every writing that failed: those begun while it waits
+    /// too, as a picture's file is begun once what it shows is known.
+    /// </summary>
     internal void Finish()
     {
-        Task[] writings;
-        lock (_writtenGate)
-            writings = [.. _writings];
-        Task.WaitAll(writings);
+        int waited = -1;
+        while (true)
+        {
+            Task[] writings;
+            lock (_writtenGate)
+            {
+                if (_writings.Count == waited)
+                    return;
+                writings = [.. _writings];
+            }
+
+            Task.WaitAll(writings);
+            waited = writings.Length;
+        }
     }
 
     /// <summary>
-    /// Writes a picture of <paramref name="width"/> by <paramref name="height"/> pixels, given row by row: one the game
-    /// shows. Where the tree refuses copies, a picture is drawn once (#1635, #4749): a picture with the same size and
-    /// pixels as one given before, at its own path or at another, is refused. What goes with a picture, written beside it
-    /// or over a layout (its front part, what of it gives off light, what glows), is not a picture of its own and is
-    /// written by <see cref="WriteMap"/>.
+    /// Gives a picture of <paramref name="width"/> by <paramref name="height"/> pixels, row by row, by its name
+    /// <paramref name="path"/>: one the game shows. It is stored once by what it shows, whatever other names show it
+    /// too (<see cref="PictureFile"/>). Where the tree refuses a picture drawn twice, a name given a second time is
+    /// refused (#1635, #4749): whatever shows a picture again names it, and is not drawn again. Every name drawn again is
+    /// kept, and the making fails once all are known (<see cref="WritePictureNames"/>), naming each, so that one making
+    /// tells them all. What goes with a picture, beside it or over a layout (its front part, what of it gives off light,
+    /// what glows), is not a picture of its own and is given by <see cref="WriteMap"/>.
     /// </summary>
-    /// <exception cref="InvalidDataException">The tree refuses copies, and the same picture was given before.</exception>
-    /// <exception cref="InvalidOperationException">A different picture was already written at the path.</exception>
+    /// <exception cref="InvalidOperationException">(From the writing) A different picture was given by the name.</exception>
     internal void WritePicture(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
     {
-        CheckPicture(path, width, height, pixels);
+        CheckPicture(path, width, height, pixels.Length);
         if (_drawn is not null)
         {
-            var picture = (width, height, Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pixels))));
-            if (!_drawn.TryAdd(picture, path))
+            lock (_writtenGate)
             {
-                string first = _drawn[picture];
-                throw new InvalidDataException(first == path
-                    ? $"The picture {path} ({width} by {height}) was drawn twice. A picture is drawn once (#1635, #4749): " +
-                      "whatever shows it again names the picture already drawn."
-                    : $"The picture {path} ({width} by {height}) has the same pixels, pixel for pixel, as the picture {first}, " +
-                      "drawn before it. A picture is drawn once (#1635, #4749): whatever shows these pixels names the picture " +
-                      "drawn first.");
+                if (!_drawn.Add(path))
+                    _redrawn[path] = _redrawn.GetValueOrDefault(path) + 1;
             }
         }
 
-        Give(path, width, height, pixels);
+        GiveColours(path, width, height, pixels);
     }
 
     /// <summary>
-    /// Writes a map of <paramref name="width"/> by <paramref name="height"/> pixels, given row by row: what goes with a
-    /// picture, beside it (<see cref="MapPath"/>, <see cref="FrontPath"/>, <see cref="EmissionPath"/>) or over a layout,
-    /// and is shown only with it. Two maps may be alike, as two different pictures may have the same part in front.
+    /// Gives a map of <paramref name="width"/> by <paramref name="height"/> pixels, row by row, by its name
+    /// <paramref name="path"/>: what goes with a picture, beside it (<see cref="MapPath"/>, <see cref="FrontPath"/>,
+    /// <see cref="EmissionPath"/>) or over a layout, and is shown only with it. It is stored once by what it shows, as a
+    /// picture is.
     /// </summary>
-    /// <exception cref="InvalidOperationException">A different map was already written at the path.</exception>
+    /// <exception cref="InvalidOperationException">(From the writing) A different map was given by the name.</exception>
     internal void WriteMap(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
     {
-        CheckPicture(path, width, height, pixels);
-        Give(path, width, height, pixels);
+        CheckPicture(path, width, height, pixels.Length);
+        GiveColours(path, width, height, pixels);
     }
 
-    /// <exception cref="ArgumentException">The pixels are not as many as the size holds, or the path is not one within the tree.</exception>
-    private static void CheckPicture(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
+    /// <exception cref="ArgumentException">The pixels are not as many as the size holds, or the name is not a path within the tree.</exception>
+    private static void CheckPicture(string path, int width, int height, int pixels)
     {
-        if (pixels.Length != width * height)
-            throw new ArgumentException($"The picture {path} is {width} by {height} but has {pixels.Length} pixels.", nameof(pixels));
+        if (pixels != width * height)
+            throw new ArgumentException($"The picture {path} is {width} by {height} but has {pixels} pixels.", nameof(pixels));
+        if (!path.EndsWith(".png", StringComparison.Ordinal))
+            throw new ArgumentException($"A picture is named as a PNG is: {path}", nameof(path));
         CheckPath(path);
     }
 
-    /// <summary>Takes a picture or map, checked, to be written: tells those who take what is given, and writes it.</summary>
-    private void Give(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
+    /// <summary>Gives a picture or map in colours, checked: tells those who take what is given, and stores it.</summary>
+    private void GiveColours(string path, int width, int height, ReadOnlySpan<RgbaPixel> pixels)
     {
         var size = new Extent16<ImagePixels>(width, height);
         foreach ((Func<string, bool> taken, PictureGiven given) in Volatile.Read(ref _whenGiven))
@@ -311,20 +331,108 @@ internal sealed partial class EngineAssetTree : IDisposable
             if (taken(path))
                 given(path, size, pixels);
         }
+
         int count = pixels.Length;
         RgbaPixel[] copy = ArrayPool<RgbaPixel>.Shared.Rent(count);
         pixels.CopyTo(copy);
-        Write(path, () => Encoded(size, copy.AsSpan(0, count)), () => ArrayPool<RgbaPixel>.Shared.Return(copy));
+        GiveStored(path, size, grey: false, () => MemoryMarshal.AsBytes(copy.AsSpan(0, count)).ToArray(),
+            () => RgbaPng.Encode(size, copy.AsSpan(0, count), Buffers), () => ArrayPool<RgbaPixel>.Shared.Return(copy));
     }
 
-    /// <summary>The picture of <paramref name="size"/> with <paramref name="pixels"/> encoded, once for all its writings.</summary>
-    private byte[] Encoded(Extent16<ImagePixels> size, ReadOnlySpan<RgbaPixel> pixels)
+    /// <summary>
+    /// Takes the picture named <paramref name="path"/>, of <paramref name="size"/>, and on another thread works out its
+    /// id from what it shows (<paramref name="content"/>, its colours or its greys) and, the first time that is shown,
+    /// writes its file (<paramref name="encode"/>). A name given again must show the same. <paramref name="done"/> is
+    /// called once it is dealt with, whatever happened.
+    /// </summary>
+    private void GiveStored(string path, Extent16<ImagePixels> size, bool grey, Func<byte[]> content, Func<byte[]> encode, Action done)
     {
-        var picture = (size.X, size.Y, Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pixels))));
-        // Two threads may encode the same picture at once; both make the same bytes, and the first kept is used.
-        return _encodedPictures.TryGetValue(picture, out byte[]? encoded)
-            ? encoded
-            : _encodedPictures.GetOrAdd(picture, RgbaPng.Encode(size, pixels, Buffers));
+        ThrowIfFailed();
+        var named = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? first;
+        lock (_writtenGate)
+        {
+            first = _pictureNames.GetValueOrDefault(path);
+            if (first is null)
+                _pictureNames[path] = named.Task;
+            _writings.Add(named.Task);
+        }
+
+        _waiting.Add(() =>
+        {
+            try
+            {
+                // What it shows in whole: whether it is in greys or colours, its size and its bytes.
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                hash.AppendData([grey ? (byte)1 : (byte)0]);
+                hash.AppendData(BitConverter.GetBytes(size.X));
+                hash.AppendData(BitConverter.GetBytes(size.Y));
+                hash.AppendData(content());
+                string whole = Convert.ToHexStringLower(hash.GetHashAndReset());
+                string id = whole[..IdDigits];
+                if (first is not null)
+                {
+                    if (first.GetAwaiter().GetResult() != id)
+                        throw new InvalidOperationException($"Two different pictures were given by the name {path}.");
+                    named.SetResult(id);
+                    return;
+                }
+
+                if (_stored.TryAdd(id, whole))
+                {
+                    var onDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    lock (_writtenGate)
+                        _writings.Add(onDisk.Task);
+                    Put(PictureFile(id), encode(), onDisk);
+                }
+                else if (_stored[id] != whole)
+                {
+                    throw new InvalidDataException(
+                        $"The picture {path} shows other pixels than a picture stored before it, but has its id {id}: an id of " +
+                        $"{IdDigits} digits no longer tells the pictures apart.");
+                }
+
+                named.SetResult(id);
+            }
+            catch (Exception exception)
+            {
+                Interlocked.CompareExchange(ref _failure, exception, null);
+                named.TrySetException(exception);
+            }
+            finally
+            {
+                done();
+            }
+        });
+    }
+
+    /// <summary>
+    /// Writes the pictures' names, each with the id of what it shows (<see cref="PictureNamesPath"/>), once every picture
+    /// and map has been given: in order of name, without spaces, as only the game reads it.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The tree refuses a picture drawn twice, and a name was drawn more than once.</exception>
+    internal void WritePictureNames()
+    {
+        (string Name, Task<string> Id)[] names;
+        lock (_writtenGate)
+        {
+            if (_redrawn.Count > 0)
+            {
+                throw new InvalidDataException(
+                    $"{_redrawn.Count} pictures were drawn more than once, each by a name given before. A picture is drawn once " +
+                    "(#1635, #4749): whatever shows it again names the picture already drawn. Drawn again (times more):" +
+                    string.Concat(_redrawn.Select(each => $"{Environment.NewLine}  {each.Key} ({each.Value})")));
+            }
+
+            names = [.. _pictureNames.Select(each => (each.Key, each.Value))];
+        }
+        var pictures = new JsonObject();
+        foreach ((string name, Task<string> id) in names.OrderBy(each => each.Name, StringComparer.Ordinal))
+            pictures[name] = id.GetAwaiter().GetResult();
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+            new JsonObject { ["pictures"] = pictures }.WriteTo(writer);
+        Write(PictureNamesPath, stream.ToArray());
     }
 
     /// <summary>
@@ -359,12 +467,12 @@ internal sealed partial class EngineAssetTree : IDisposable
         : throw new ArgumentException($"A map of regions lies beside a picture, which {picture} is not.", nameof(picture));
 
     /// <summary>
-    /// Gives the map of regions of the picture at <paramref name="picture"/>: a map of the same size in greys, each pixel
-    /// as far from white as the number of the region the picture's pixel there lies in, so the first region is white.
-    /// What changes a picture's colours where it is drawn reads it to tell apart two parts of the picture that have one
-    /// colour and are changed differently. A map of the first region alone tells nothing apart, and none is written:
-    /// a picture with no map reads as all in the first region. The maps are written together (<see cref="WriteRegionMaps"/>),
-    /// each the same map once.
+    /// Gives the map of regions of the picture at <paramref name="picture"/>, named beside it (<see cref="RegionMapPath"/>):
+    /// a map of the same size in greys, each pixel as far from white as the number of the region the picture's pixel
+    /// there lies in, so the first region is white. What changes a picture's colours where it is drawn reads it to tell
+    /// apart two parts of the picture that have one colour and are changed differently. A map of the first region alone
+    /// tells nothing apart, and none is written: a picture with no map reads as all in the first region. It is stored
+    /// once by what it shows, as a picture is, so a boss's pose drawn in each of its states of colour shares one map.
     /// </summary>
     /// <exception cref="InvalidDataException">A region's number is not one a map can hold.</exception>
     /// <exception cref="InvalidOperationException">A different map was already given for the picture.</exception>
@@ -386,55 +494,22 @@ internal sealed partial class EngineAssetTree : IDisposable
         if (!tellsApart)
             return;
         string path = RegionMapPath(picture);
+        CheckPicture(path, width, height, greys.Length);
         string content = $"{width}x{height}:{Convert.ToHexString(SHA256.HashData(greys))}";
         lock (_writtenGate)
         {
-            if (_regionMaps.TryGetValue(path, out var given) && given.Content != content)
-                throw new InvalidOperationException($"Two different maps of regions were given for the picture {picture}.");
+            if (_regionMaps.TryGetValue(path, out var given))
+            {
+                if (given.Content != content)
+                    throw new InvalidOperationException($"Two different maps of regions were given for the picture {picture}.");
+                return;
+            }
+
             _regionMaps[path] = (width, height, greys, content);
         }
-    }
 
-    /// <summary>
-    /// Writes every map of regions given, in greys, one value a pixel: each map once, at the path beside the first of
-    /// its pictures by name, and the rest of its pictures listed as sharing it (<see cref="SharedRegionMapsPath"/>), as
-    /// a boss's pose drawn in each of its states of colour shares one map. Written once every picture that has a map has
-    /// given it, before anything reads one.
-    /// </summary>
-    internal void WriteRegionMaps()
-    {
-        (string Path, int Width, int Height, byte[] Greys, string Content)[] maps;
-        lock (_writtenGate)
-            maps = [.. _regionMaps.Select(each => (each.Key, each.Value.Width, each.Value.Height, each.Value.Greys, each.Value.Content))];
-        var shared = new JsonObject();
-        foreach (var alike in maps.GroupBy(map => map.Content))
-        {
-            var ordered = alike.OrderBy(map => map.Path, StringComparer.Ordinal).ToArray();
-            var first = ordered[0];
-            var size = new Extent16<ImagePixels>(checked((ushort)first.Width), checked((ushort)first.Height));
-            CheckPath(first.Path);
-            Write(first.Path, () => RgbaPng.EncodeGrey(size, first.Greys, Buffers));
-            foreach (var other in ordered.Skip(1))
-            {
-                lock (_writtenGate)
-                    _sharedRegionMaps[other.Path] = first.Path;
-            }
-        }
-
-        foreach (KeyValuePair<string, string> pair in _sharedRegionMaps.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-            shared[pair.Key] = pair.Value;
-        WriteData(SharedRegionMapsPath, new JsonObject { ["maps"] = shared });
-    }
-
-    /// <summary>
-    /// The path the map of regions of the picture at <paramref name="picture"/> is written at, once the maps are written:
-    /// beside it, or another picture's that it shares. A picture with no map has none at either.
-    /// </summary>
-    internal string RegionMapOf(string picture)
-    {
-        string beside = RegionMapPath(picture);
-        lock (_writtenGate)
-            return _sharedRegionMaps.GetValueOrDefault(beside, beside);
+        var size = new Extent16<ImagePixels>(width, height);
+        GiveStored(path, size, grey: true, () => greys, () => RgbaPng.EncodeGrey(size, greys, Buffers), static () => { });
     }
 
     /// <summary>Writes a data file.</summary>
@@ -479,14 +554,12 @@ internal sealed partial class EngineAssetTree : IDisposable
         var onDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool isFirst;
         Task<string> firstMade;
-        int count = 0;
         lock (_writtenGate)
         {
             isFirst = !_written.TryGetValue(path, out var given);
             if (isFirst)
             {
                 _written[path] = (making.Task, onDisk.Task);
-                count = _written.Count;
                 _writings.Add(onDisk.Task);
             }
             else
@@ -511,10 +584,7 @@ internal sealed partial class EngineAssetTree : IDisposable
                 else
                 {
                     making.SetResult(content);
-                    string full = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
-                    FolderWrites folder = _folders.GetOrAdd(Path.GetDirectoryName(full)!, made => new FolderWrites(this, made));
-                    if (folder.Give(new FileWrite(full, bytes, onDisk, count)))
-                        _foldersWaiting.Add(folder);
+                    Put(path, bytes, onDisk);
                 }
             }
             catch (Exception exception)
@@ -528,6 +598,15 @@ internal sealed partial class EngineAssetTree : IDisposable
                 done?.Invoke();
             }
         });
+    }
+
+    /// <summary>Gives the file at <paramref name="path"/>, made, to its folder's turn on the disk; <paramref name="onDisk"/> is done once it is there.</summary>
+    private void Put(string path, byte[] bytes, TaskCompletionSource onDisk)
+    {
+        string full = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
+        FolderWrites folder = _folders.GetOrAdd(Path.GetDirectoryName(full)!, made => new FolderWrites(this, made));
+        if (folder.Give(new FileWrite(full, bytes, onDisk, Interlocked.Increment(ref _files))))
+            _foldersWaiting.Add(folder);
     }
 
     /// <summary>A file made and waiting to be put on the disk.</summary>

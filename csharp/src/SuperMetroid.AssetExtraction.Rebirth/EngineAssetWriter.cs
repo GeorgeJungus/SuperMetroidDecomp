@@ -150,8 +150,6 @@ public sealed partial class EngineAssetWriter
         ("the glass of Mother Brain's tank", writer => writer.WriteMotherBrainGlassGlows()),
         // The layouts after everything that gives them their patches.
         ("the rooms", writer => writer.Layouts.WriteAll()),
-        // The maps of regions once every picture with one has given it, before anything reads one.
-        ("the maps of regions", writer => writer._tree.WriteRegionMaps()),
         // The rooms' colour effects read the rooms' pictures as they were cut, and give nothing to anything else.
         ("the rooms' colour effects", writer => writer.WriteRoomColourEffects()),
         // The hot rooms' glow reads the rooms' blocks as they were cut and their heat effects' colours.
@@ -162,8 +160,8 @@ public sealed partial class EngineAssetWriter
         ("the elevator platforms' lamps", writer => writer.WriteElevatorPlatformGlows()),
         // The glowing enemies' emission maps read their pictures once every enemy has written them.
         ("the glowing enemies", writer => writer.WriteEnemyGlows()),
-        // The pictures' twins once every picture is written.
-        ("the pictures' twins", writer => writer.WritePictureTwins()),
+        // The pictures' names once every picture and map has been given, with the ids of what each shows.
+        ("the pictures' names", writer => writer._tree.WritePictureNames()),
     ];
 
     /// <summary>Writes <paramref name="parts"/> in order, telling <paramref name="progress"/> of each as it begins.</summary>

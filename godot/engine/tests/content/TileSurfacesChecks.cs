@@ -16,11 +16,11 @@ public sealed class TileSurfacesChecks
         // Wholly opaque, a picture is written and read again as three bytes a pixel.
         Image written = Image.CreateEmpty(4, 4, false, Image.Format.Rgb8);
         written.Fill(new Color(0.5f, 0.25f, 1f));
-        using var assets = new TempAssets().WithBytes("tiles/set/a.png", written.SavePngToBuffer()).With("pictures/region_maps.json", """{ "maps": {} }""");
+        using var assets = new TempAssets().WithBytes("tiles/set/a.png", written.SavePngToBuffer());
 
         ContentLibrary.PictureSurfaces first = assets.Library.TileSurfaces("tiles/set/a.png");
         Expect.Equal(Image.Format.Rgba8, first.Picture.GetFormat());
-        File.Delete(Path.Combine(assets.Folder, "tiles/set/a.png"));
+        File.Delete(assets.FileOf("tiles/set/a.png"));
 
         Expect.True(ReferenceEquals(first, assets.Library.TileSurfaces("tiles/set/a.png")), "the picture asked for again is not the picture read");
         Expect.True(ReferenceEquals(first, assets.Library.DrawnWith("set").TileSurfaces($"tiles/{ContentLibrary.GraphicsPlaceholder}/a.png")),

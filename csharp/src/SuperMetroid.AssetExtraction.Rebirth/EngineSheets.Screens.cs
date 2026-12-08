@@ -131,27 +131,29 @@ internal sealed partial class EngineSheets
     /// Writes one frame of a sprite sheet as the picture <paramref name="path"/>, at the frame's own size, and gives
     /// the path back: a whole picture, such as a card or a floor.
     /// </summary>
-    internal string WriteSprite(EngineAssetTree tree, SpriteSheetId sheet, string frame, string path, params string[] shades)
-    {
-        (RgbaPixel[] pixels, int width, int height) = SpritePixels(sheet, frame, shades);
-        tree.WritePicture(path, width, height, pixels);
-        return path;
-    }
+    internal string WriteSprite(EngineAssetTree tree, SpriteSheetId sheet, string frame, string path, params string[] shades) =>
+        SpriteOnce(path, $"{sheet} {frame} in [{string.Join(", ", shades)}]", () =>
+        {
+            (RgbaPixel[] pixels, int width, int height) = SpritePixels(sheet, frame, shades);
+            tree.WritePicture(path, width, height, pixels);
+            return path;
+        });
 
     /// <summary>
     /// Writes one frame of a sprite sheet as <see cref="WriteSprite"/> does, in the sheet's own colours, with its map
     /// of regions beside it where the sheet tells regions apart: a picture whose colours are changed where it is
     /// drawn.
     /// </summary>
-    internal string WriteSpriteWithRegions(EngineAssetTree tree, SpriteSheetId sheet, string frame, string path)
-    {
-        (RgbaPixel[] pixels, int width, int height) = SpritePixels(sheet, frame);
-        tree.WritePicture(path, width, height, pixels);
-        string name = SheetOf(sheet);
-        if (HasRegions(SpriteFamily, name))
-            tree.WriteRegionMap(path, width, height, FrameRegions(SpriteFamily, name, frame));
-        return path;
-    }
+    internal string WriteSpriteWithRegions(EngineAssetTree tree, SpriteSheetId sheet, string frame, string path) =>
+        SpriteOnce(path, $"{sheet} {frame} with its regions", () =>
+        {
+            (RgbaPixel[] pixels, int width, int height) = SpritePixels(sheet, frame);
+            tree.WritePicture(path, width, height, pixels);
+            string name = SheetOf(sheet);
+            if (HasRegions(SpriteFamily, name))
+                tree.WriteRegionMap(path, width, height, FrameRegions(SpriteFamily, name, frame));
+            return path;
+        });
 
     /// <summary>
     /// Writes a font: the frames given, each one character's cell and all of one size, side by side in one picture,
