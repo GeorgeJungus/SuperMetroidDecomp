@@ -128,7 +128,7 @@ public static partial class GameInstallationLayout
     /// <summary>Content child directory for X-ray reveal metatile selections.</summary>
     public const string XrayRevealVisualDirectoryName = "xray-reveals";
     /// <summary>
-    /// Staging child directory holding the audio component's sound streams and samples (<see cref="ImportDataDirectory.Of"/>),
+    /// Staging child directory holding the audio component's sound streams and samples (<c>ImportDataDirectory.Of</c>),
     /// which the component renders its clips from and then deletes, so an installation never holds it.
     /// </summary>
     public const string ImportDataDirectoryName = "import-data";
