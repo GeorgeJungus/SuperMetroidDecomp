@@ -5,9 +5,9 @@ namespace Engine.Content;
 /// <summary>
 /// The pictures of an assets tree by their names (#4749): each picture is stored once, with every flip and rotation of
 /// it, in a file named by its id, and every name the game asks for a picture by is listed, with the id of the file that
-/// holds what it shows, in one data file at the tree's root (<see cref="File"/>); a name that shows the file turned is
-/// listed too with the turn that makes what it shows from the file (<see cref="PictureTurn"/>):
-/// <c>{ "pictures": { name: id }, "turns": { name: turn } }</c>. It is read whole, once, as the first library of the
+/// holds what it shows and the turn that makes it from the file (<see cref="PictureTurn"/>, as its number), in one data
+/// file at the tree's root (<see cref="File"/>): <c>{ "pictures": { name: { "id": id, "turn": turn } } }</c>. It is read
+/// whole, once, as the first library of the
 /// tree is made, and kept in memory: a name is turned into its file and its turn without a look at the disk.
 /// </summary>
 public sealed class PictureNames
@@ -69,28 +69,24 @@ public sealed class PictureNames
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
             string name = reader.GetString()!;
-            Expect(reader.Read() && reader.TokenType == JsonTokenType.String, $"gives the picture {name} no id");
+            Expect(reader.Read() && reader.TokenType == JsonTokenType.StartObject, $"gives the picture {name} as no object");
+            Expect(reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("id"), $"gives the picture {name} no id first");
+            Expect(reader.Read() && reader.TokenType == JsonTokenType.String, $"gives the picture {name} an id that is no text");
             string id = reader.GetString()!;
             if (id.Length != IdDigits || !ulong.TryParse(id, System.Globalization.NumberStyles.AllowHexSpecifier, null, out ulong number))
                 throw new ContentException(File, $"gives the picture {name} the id \"{id}\", not {IdDigits} hexadecimal digits.");
-            ids[name] = (number, PictureTurn.None);
-        }
-
-        Expect(reader.TokenType == JsonTokenType.EndObject, "lists its pictures as more than names and ids");
-        Expect(reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("turns"), "does not list its pictures' turns after them");
-        Expect(reader.Read() && reader.TokenType == JsonTokenType.StartObject, "does not list its pictures' turns as an object");
-        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
-        {
-            string name = reader.GetString()!;
-            Expect(reader.Read() && reader.TokenType == JsonTokenType.String, $"gives the picture {name} no turn");
-            string turn = reader.GetString()!;
-            if (!ids.TryGetValue(name, out var shown))
-                throw new ContentException(File, $"turns the picture {name}, which it does not list.");
-            ids[name] = (shown.Id, PictureTurns.Named(turn) ?? throw new ContentException(File, $"turns the picture {name} \"{turn}\", which is no turn."));
+            Expect(reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("turn"), $"gives the picture {name} no turn after its id");
+            Expect(reader.Read() && reader.TokenType == JsonTokenType.Number, $"gives the picture {name} a turn that is no number");
+            if (!reader.TryGetInt32(out int turn))
+                throw new ContentException(File, $"gives the picture {name} a turn that is no whole number.");
+            if ((turn & ~(int)PictureTurns.Every) != 0)
+                throw new ContentException(File, $"gives the picture {name} the turn {turn}, which holds more than the turns' three flags.");
+            Expect(reader.Read() && reader.TokenType == JsonTokenType.EndObject, $"gives the picture {name} more than its id and turn");
+            ids[name] = (number, (PictureTurn)turn);
         }
 
         Expect(reader.TokenType == JsonTokenType.EndObject && reader.Read() && reader.TokenType == JsonTokenType.EndObject,
-            "holds more than its pictures and their turns");
+            "holds more than its pictures");
         return ids;
     }
 

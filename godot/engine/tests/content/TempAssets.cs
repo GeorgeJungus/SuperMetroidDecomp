@@ -18,8 +18,8 @@ public sealed class TempAssets : IDisposable
     /// <summary>Each picture's name given, with the file it is stored in.</summary>
     private readonly SortedDictionary<string, string> _pictures = new(StringComparer.Ordinal);
 
-    /// <summary>Each picture's name that shows its file turned, with the turn's name (<see cref="PictureTurn"/>).</summary>
-    private readonly SortedDictionary<string, string> _turns = new(StringComparer.Ordinal);
+    /// <summary>Each picture's name that shows its file turned, with the turn (<see cref="PictureTurn"/>).</summary>
+    private readonly Dictionary<string, PictureTurn> _turns = new(StringComparer.Ordinal);
 
     private ContentLibrary? _library;
 
@@ -68,11 +68,11 @@ public sealed class TempAssets : IDisposable
     }
 
     /// <summary>
-    /// Names the picture stored for <paramref name="of"/>, given before, <paramref name="name"/> as well, turned by the
-    /// turn named <paramref name="turn"/> as the list of the pictures' names names it.
+    /// Names the picture stored for <paramref name="of"/>, given before, <paramref name="name"/> as well, turned by
+    /// <paramref name="turn"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The library has been made, which would not read the name.</exception>
-    public TempAssets WithTurned(string name, string of, string turn)
+    public TempAssets WithTurned(string name, string of, PictureTurn turn)
     {
         if (_library is not null)
             throw new InvalidOperationException($"The picture {name} is given after the library was made, which reads the pictures' names as it is made.");
@@ -88,8 +88,9 @@ public sealed class TempAssets : IDisposable
     /// <summary>Writes the list of the pictures' names as it now is.</summary>
     private void WritePictureNames()
     {
-        var pictures = _pictures.ToDictionary(pair => pair.Key, pair => Path.GetFileNameWithoutExtension(pair.Value));
-        File.WriteAllText(Path.Combine(Folder, PictureNames.File), JsonSerializer.Serialize(new { pictures, turns = _turns }));
+        var pictures = _pictures.ToDictionary(
+            pair => pair.Key, pair => new { id = Path.GetFileNameWithoutExtension(pair.Value), turn = (int)_turns.GetValueOrDefault(pair.Key) });
+        File.WriteAllText(Path.Combine(Folder, PictureNames.File), JsonSerializer.Serialize(new { pictures }));
     }
 
     /// <summary>Deletes the folder and everything in it.</summary>

@@ -10,19 +10,18 @@ public sealed class PictureTurnChecks
     private const int Width = 3, Height = 2;
 
     /// <summary>
-    /// Every turn's name in the list of the pictures' names, with where in the picture stored the turned picture's pixel
-    /// at (x, y) comes from, as the extractor turns pictures (its <c>PictureTurns.Turn</c>), and whether the turn lays
-    /// the picture's rows as columns.
+    /// Every turn but none, named, with where in the picture stored the turned picture's pixel at (x, y) comes from, as
+    /// the extractor turns pictures (its <c>PictureTurns.Turn</c>), and whether the turn lays the picture's rows as columns.
     /// </summary>
-    private static readonly (string Turn, Func<int, int, (int X, int Y)> From, bool Crosses)[] Turns =
+    private static readonly (string Name, PictureTurn Turn, Func<int, int, (int X, int Y)> From, bool Crosses)[] Turns =
     [
-        ("flip_x", (x, y) => (Width - 1 - x, y), false),
-        ("flip_y", (x, y) => (x, Height - 1 - y), false),
-        ("rotate_180", (x, y) => (Width - 1 - x, Height - 1 - y), false),
-        ("rotate_clockwise", (x, y) => (y, Height - 1 - x), true),
-        ("rotate_anticlockwise", (x, y) => (Width - 1 - y, x), true),
-        ("transpose", (x, y) => (y, x), true),
-        ("transverse", (x, y) => (Width - 1 - y, Height - 1 - x), true),
+        ("flipped left for right", PictureTurn.FlipX, (x, y) => (Width - 1 - x, y), false),
+        ("flipped top for bottom", PictureTurn.FlipY, (x, y) => (x, Height - 1 - y), false),
+        ("half round", PictureTurn.FlipX | PictureTurn.FlipY, (x, y) => (Width - 1 - x, Height - 1 - y), false),
+        ("a quarter clockwise", PictureTurn.SwapAxes | PictureTurn.FlipX, (x, y) => (y, Height - 1 - x), true),
+        ("a quarter anticlockwise", PictureTurn.SwapAxes | PictureTurn.FlipY, (x, y) => (Width - 1 - y, x), true),
+        ("rows made columns", PictureTurn.SwapAxes, (x, y) => (y, x), true),
+        ("over the other diagonal", PictureTurn.SwapAxes | PictureTurn.FlipX | PictureTurn.FlipY, (x, y) => (Width - 1 - y, Height - 1 - x), true),
     ];
 
     /// <summary>The colour of the stored picture's pixel at (x, y): each its own.</summary>
@@ -38,14 +37,14 @@ public sealed class PictureTurnChecks
         }
 
         TempAssets assets = new TempAssets().WithBytes("pictures/stored.png", picture.SavePngToBuffer());
-        foreach ((string turn, _, _) in Turns)
-            assets.WithTurned($"pictures/{turn}.png", "pictures/stored.png", turn);
+        foreach ((_, PictureTurn turn, _, _) in Turns)
+            assets.WithTurned($"pictures/turned_{(int)turn}.png", "pictures/stored.png", turn);
         return assets;
     }
 
     /// <summary>
     /// A name that shows its picture turned reads as the picture stored turned that way, each of the seven turns as the
-    /// extractor turns a picture to store it; the picture's own name reads it as stored.
+    /// extractor turns a picture to store it; the picture's own name, turned by none, reads it as stored.
     /// </summary>
     [Check]
     public void APictureIsReadTurnedAsItsNameShowsIt()
@@ -59,9 +58,9 @@ public sealed class PictureTurnChecks
                 Expect.Equal(Stored(x, y), stored.GetPixel(x, y));
         }
 
-        foreach ((string turn, Func<int, int, (int X, int Y)> from, bool crosses) in Turns)
+        foreach ((string turn, PictureTurn flags, Func<int, int, (int X, int Y)> from, bool crosses) in Turns)
         {
-            Image turned = assets.Library.ReadPicture($"pictures/{turn}.png");
+            Image turned = assets.Library.ReadPicture($"pictures/turned_{(int)flags}.png");
             (int across, int down) = crosses ? (Height, Width) : (Width, Height);
             Expect.Equal(new Vector2I(across, down), turned.GetSize(), $"the size of the picture {turn}");
             for (int y = 0; y < down; y++)
@@ -81,7 +80,7 @@ public sealed class PictureTurnChecks
     {
         using TempAssets assets = Assets();
         Texture2D stored = assets.Library.LoadTexture("pictures/stored.png");
-        Texture2D flipped = assets.Library.LoadTexture("pictures/flip_x.png");
+        Texture2D flipped = assets.Library.LoadTexture($"pictures/turned_{(int)PictureTurn.FlipX}.png");
         Expect.False(ReferenceEquals(stored, flipped), "a turned name loads the texture of the name as stored");
         Expect.True(ReferenceEquals(stored, assets.Library.LoadTexture("pictures/stored.png")), "the picture asked for again is not the texture loaded");
     }

@@ -82,9 +82,9 @@ internal sealed partial class EngineAssetTree : IDisposable
     private int _files;
 
     /// <summary>
-    /// The data file of the pictures' names, at the root of the tree: <c>{ "pictures": { name: id }, "turns": { name: turn } }</c>.
+    /// The data file of the pictures' names, at the root of the tree: <c>{ "pictures": { name: { "id": id, "turn": turn } } }</c>.
     /// The game asks for a picture by its name, reads the file of its id (<see cref="PictureFile"/>) and turns it by the
-    /// name's turn, where it has one.
+    /// name's turn (<see cref="PictureTurn"/>, as its number).
     /// </summary>
     internal const string PictureNamesPath = "pictures.json";
 
@@ -432,10 +432,10 @@ internal sealed partial class EngineAssetTree : IDisposable
     }
 
     /// <summary>
-    /// Writes the pictures' names, each with the id of the file that holds what it shows (<see cref="PictureNamesPath"/>),
-    /// and, for each name that shows the file turned, the turn (<see cref="PictureTurns.Name"/>), once every picture and
-    /// map has been given: <c>{ "pictures": { name: id }, "turns": { name: turn } }</c>, in order of name, without
-    /// spaces, as only the game reads it.
+    /// Writes the pictures' names, each with the id of the file that holds what it shows and the turn that makes it from
+    /// the file, as its number (<see cref="PictureNamesPath"/>), once every picture and map has been given:
+    /// <c>{ "pictures": { name: { "id": id, "turn": turn } } }</c>, in order of name, without spaces, as only the game
+    /// reads it.
     /// </summary>
     /// <exception cref="InvalidDataException">The tree refuses a picture drawn twice, and a name was drawn more than once.</exception>
     internal void WritePictureNames()
@@ -454,18 +454,15 @@ internal sealed partial class EngineAssetTree : IDisposable
             names = [.. _pictureNames.Select(each => (each.Key, each.Value))];
         }
         var pictures = new JsonObject();
-        var turns = new JsonObject();
         foreach ((string name, Task<(string Id, PictureTurn Turn)> shown) in names.OrderBy(each => each.Name, StringComparer.Ordinal))
         {
             (string id, PictureTurn turn) = shown.GetAwaiter().GetResult();
-            pictures[name] = id;
-            if (turn != PictureTurn.None)
-                turns[name] = PictureTurns.Name(turn);
+            pictures[name] = new JsonObject { ["id"] = id, ["turn"] = (int)turn };
         }
 
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
-            new JsonObject { ["pictures"] = pictures, ["turns"] = turns }.WriteTo(writer);
+            new JsonObject { ["pictures"] = pictures }.WriteTo(writer);
         Write(PictureNamesPath, stream.ToArray());
     }
 
