@@ -176,7 +176,8 @@ public sealed partial class RetroArchFilter : PictureFilter
     /// <summary>
     /// What the uniform <paramref name="name"/> of pass <paramref name="pass"/> is given, by RetroArch's names: the
     /// slang format's, or GLSL's. A slang shader's uniform with no meaning is an error, as in RetroArch; a GLSL shader's
-    /// is left as it starts, as GL leaves it.
+    /// is left as it starts, as GL leaves it: a sampler at texture unit 0, which RetroArch gives the pass's input
+    /// (<c>Texture</c>), so that a sampler of a name of its own (Cg's <c>decal</c>) reads that (#4721).
     /// </summary>
     private static Meaning MeaningOf(string name, GlslType type, int pass, RetroArchPreset preset, bool slang, IReadOnlyDictionary<string, float> parameters, IReadOnlyList<RetroArchShader> shaders)
     {
@@ -193,7 +194,7 @@ public sealed partial class RetroArchFilter : PictureFilter
             return meaning;
         if (slang)
             throw new GlslException($"{preset.Passes[pass].Shader}: the uniform \"{name}\" means nothing to RetroArch.");
-        return new Fixed(default);
+        return type == GlslType.Sampler2D ? new TextureOf(Source.Previous, 0) : new Fixed(default);
     }
 
     /// <summary>The values RetroArch gives both formats' shaders by the same names.</summary>
