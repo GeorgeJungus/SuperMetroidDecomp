@@ -60,7 +60,8 @@ public sealed class GameDefinitionChecks
         foreach ((GameAction action, _) in Actions.ItemButtons)
             Expect.Equal(0, options.ButtonsOf(action.Name).Count);
         options.ApplyBindings(Actions.All);
-        Expect.Equal(2, InputMap.ActionGetEvents(Actions.Run.Name).Count);
+        // Run's key goes in the input map; its controller button is read by the devices (#4753).
+        Expect.Equal(1, InputMap.ActionGetEvents(Actions.Run.Name).Count);
         foreach (GameAction action in Actions.All)
             InputMap.EraseAction(action.Name);
     }

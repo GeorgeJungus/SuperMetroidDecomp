@@ -1387,20 +1387,20 @@ aim, crouch, and pause, confirm and cancel for menus, and the menus' own four di
 their directions and never the player's: the player's directions are controls the player may put on any button, the
 D-pad free for actions of play, and a menu's direction is always on its arrow key and its D-pad button and on whatever
 the player's direction of the same way is bound to (`Options.ButtonsOf`), so nothing a player binds leaves the menus
-without a way to move about them. A binding of a stick's axis is not put in Godot's input map: the devices read each
-stick as one push (`StickReading`, as `Options.Stick` says), counted past a deadzone measured round the middle and a
-diagonal only within so many degrees of the middle way between two directions, and give the actions bound to the
-ways it reads as (`DeviceInputSource`). A controller's binding is put in the input map for each controller read
-(`Controllers`, #4750): every one connected, but one Godot has no layout for while one of the same maker and model has
-one, since Windows can offer one pad several times (an XInput controller and plain copies) and the plain copies' raw
-button numbers would land on other buttons' bindings; the devices take no press of a controller not read, and put the
-bindings back as controllers come and go. Beneath the bindings, a controller Godot lays out wrongly can be given a
-layout of the player's own (`ControllerLayouts`, #4753, Windows only): Godot's controller layer takes it for the
-controller's id (`Input.AddJoyMapping`), so the bindings, the sticks and the game read the controller as any well
-laid-out one. It is made by asking for each control in turn (`LayoutCapture`), the controller laid out meanwhile to
-pass through what it sends (`LayoutCapture.Identity`), each control taken from the first button, hat or axis pressed
-for it or left out after five seconds; layouts are kept in the options (`Options.Layouts`) and given to Godot as the
-devices begin (`Options.GiveLayouts`). The game adds its own to the `GameDefinition` (here: run,
+without a way to move about them. Keys are put in Godot's input map; a controller's bindings are not: the devices
+read the controllers themselves (`DeviceInputSource`), every read going through `ControllerInput`, which passes
+through Godot's own state of each controller's buttons and axes, but for a controller the player made a layout for
+(#4753, made on Windows only), whose state it gives through that layout (`LaidOutPad`): each control of the standard
+controller from the button or axis of the controller that the player pressed for it, and nothing for what the layout
+does not take. A layout is made by asking for each control in turn and taking the first button pressed or axis pushed
+for it as Godot gives the controller, or leaving it out after five seconds (`LayoutCapture`, `ControllerSetup`), and is
+kept in the options by the id of the controller's kind (`Options.Layouts`). An action is down while a key, a
+controller's button or an axis pushed the deadzone bound to it is; the devices read each stick as one push
+(`StickReading`, as `Options.Stick` says), counted past a deadzone measured round the middle and a diagonal only
+within so many degrees of the middle way between two directions, and give the actions bound to the ways it reads
+as. They read only the controllers read (`Controllers`, #4750): every one connected, but one Godot has no layout for
+while one of the same maker and model has one, since Windows can offer one pad several times (an XInput controller
+and plain copies). The game adds its own to the `GameDefinition` (here: run,
 item select, item cancel, angle up, angle down). States read actions, never buttons; `InputSampler` turns buttons
 into actions by the player's bindings: an action is given by the buttons bound to the control it is on (`Options.ButtonsOf`).
 The page that gives actions their buttons reads the buttons pressed from the update's input as well
@@ -2343,7 +2343,7 @@ name of the row it is left by); a row's name, what it shows and how a step chang
 | `ReduxPhysics` | `game/settings/` | Super Metroid Redux's physics (#4291), the Gameplay page's REDUX PHYSICS: when they hold (`Holds`), the values the patch changes, each with its address (a wall jump's reach, a knockback's length, the windup, the boost's stage step, the landing and turning pictures, the backflip's lift, the spark's restart, the instant bomb, the Super Missile's recoil, the spring ball's roll), Samus's mediums with its changes (`MediumsFrom`), sand's pull (`SandPull`) and the pass through a frozen enemy (`PassesFrozenEnemy`). Samus asks it where she does each thing (`Samus.Redux.cs`). | Hold Samus's own movement, or an option's settings. |
 | `ControlStyle` | `game/settings/` | The control STYLE (#4295, a `ChoiceSetting`: one of a few named choices): CLASSIC, the cartridge's controls with a SELECT button for each item, a quick toggle beside its item select; GBA, the same, the item chosen in her hand only while ARM is held; MODERN, each item on a button of its own that uses it at once, the X-ray scope and the grapple beam for as long as it is held. It reads the item buttons as the shot or the run for play (`Interprets`, which answers `GameDefinition.InputOfPlay`); Samus's choosing goes by it (`Samus.Controls.cs`, where AUTO RUN, #4290, holds her run). Where play is held to the cartridge's the style is Classic with no item buttons. | Choose anything itself. |
 | `ButtonMapping` | `game/menus/` | How buttons are bound to actions (#4294), by the cartridge's controller settings: the next button pressed on a row becomes its action's, a swap where it is one of the cartridge's controls', the item buttons, ARM and the player's four directions on controls of their own (#4747), and the standard buttons put back. Start's button is no row's. The options menu's Mapping page under CONTROLS binds by it, a row confirmed taking the next button pressed, the D-pad's too (Start stops it waiting), and, where play is held to the cartridge's, so does the cartridge's own page of buttons (`OptionsMode`), whose rows take a press at once and so take no button of the menus' directions, and whose first page otherwise has no row for them. | Show anything itself. |
-| `ControllerSetup` | `game/menus/` | The making of a layout of the player's own for a controller Godot reads wrongly, from the Controls page's ADVANCED (#4753, Windows only): the controller picked by the next button pressed on one, laid out to pass through what it sends, each control asked for in turn (`LayoutCapture`), and the layout kept in the options and given to Godot (`ControllerLayouts`) | Reading controllers' presses for any other page (`ButtonMapping`) |
+| `ControllerSetup` | `game/menus/` | The making of a layout of the player's own for a controller Godot reads wrongly, from the Controls page's ADVANCED (#4753, Windows only): the controller picked by the next button pressed on one, each control asked for in turn as Godot gives the controller (`LayoutCapture`), and the layout kept in the options, through which `ControllerInput` reads controllers of that kind from then on | Reading controllers' presses for any other page (`ButtonMapping`) |
 | `ItemMessages` | `game/menus/` | The item messages written out (#4480 to #4500), answering `GameDefinition.WritesMessage`: the item's name over the instruction manual's description and, where a button uses it, how, in the control style set (#4295; AUTO RUN's own words for the speed booster). Each action named in the words is drawn as the cartridge's glyph of the control it is on, or, on a control of the game's own, as the bound button's name, named and drawn as the Mapping page names and draws it (`ButtonMapping.NameOf`, `OptionsMenuLook.Words`), since the cartridge's lettering lacks characters a name can hold (an axis's "+"); `{icon}` is the item's icon. The Missile, Super Missile and Power Bomb tanks are written out for the first of each kind alone, the amount it expands holding no more than it added; every later one shows the cartridge's picture (#4523). | Lay the words out (`MessageLettering`). |
 | `NoItemFanfare` | `game/settings/` | VARIA's no item fanfare (#3026): the short sound each item plays in place of the fanfare, its message's hold of 32 updates, and message boxes that keep the sounds playing; answers `GameDefinition.AnnouncesItem` and `MessagesCutSoundsOff`. | Play the sounds itself. |
 | `ElevatorPace` | `game/objects/elevator/` | How far an elevator moves each update of a ride: the cartridge's speed every way, or VARIA's fast elevators (#3027): 3.5 pixels an update leaving upward and arriving, a flat 3 leaving downward that stops 24 updates into the door's passage. | Move anything itself. |

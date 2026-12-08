@@ -4,32 +4,31 @@ using Engine.Input;
 namespace Game.Menus;
 
 /// <summary>
-/// The making of a layout of the player's own for a controller Godot reads wrongly, from the Controls page's ADVANCED
-/// (#4753): first the controller is picked, the one a button is next pressed on; then it is laid out to pass through
-/// what it sends, and each of its controls asked for in turn (<see cref="LayoutCapture"/>); then the layout made is
-/// kept in the player's options and given to Godot for controllers of its kind. Nothing stops it once begun: each
-/// control is asked once, and left out when nothing is pressed for it in time.
+/// The making of a layout of the player's own for a controller that reports its controls wrongly, from the Controls
+/// page's ADVANCED (#4753): first the controller is picked, the one a button is next pressed on; then each of its
+/// controls is asked for in turn, read as Godot gives the controller (<see cref="LayoutCapture"/>); then the layout made
+/// is kept in the player's options, and controllers of its kind are read through it from then on
+/// (<see cref="ControllerInput"/>). Nothing stops it once begun: each control is asked once, and left out when nothing
+/// is pressed for it in time.
 /// </summary>
 public sealed class ControllerSetup
 {
     /// <summary>What the page says while the controller is picked.</summary>
     private const string Picking = "PRESS A BUTTON ON THE CONTROLLER TO MAP";
 
-    /// <summary>What the page says for each control asked for, by its name in Godot's controller layer.</summary>
+    /// <summary>What the page says for each control asked for, by the binding of the standard controller it is.</summary>
     private static readonly Dictionary<string, string> Asking = new()
     {
-        ["leftshoulder"] = "PRESS L1", ["lefttrigger"] = "PRESS L2", ["leftstick"] = "PRESS L3",
-        ["rightshoulder"] = "PRESS R1", ["righttrigger"] = "PRESS R2", ["rightstick"] = "PRESS R3",
-        ["dpup"] = "PRESS D-PAD UP", ["dpdown"] = "PRESS D-PAD DOWN", ["dpleft"] = "PRESS D-PAD LEFT", ["dpright"] = "PRESS D-PAD RIGHT",
-        ["leftx"] = "PUSH LEFT STICK RIGHT", ["lefty"] = "PUSH LEFT STICK DOWN",
-        ["rightx"] = "PUSH RIGHT STICK RIGHT", ["righty"] = "PUSH RIGHT STICK DOWN",
-        ["start"] = "PRESS START", ["back"] = "PRESS SELECT",
-        ["a"] = "PRESS BOTTOM FACE BUTTON", ["b"] = "PRESS RIGHT FACE BUTTON",
-        ["x"] = "PRESS LEFT FACE BUTTON", ["y"] = "PRESS TOP FACE BUTTON",
+        ["pad:9"] = "PRESS L1", ["axis:4"] = "PRESS L2", ["pad:7"] = "PRESS L3",
+        ["pad:10"] = "PRESS R1", ["axis:5"] = "PRESS R2", ["pad:8"] = "PRESS R3",
+        ["pad:11"] = "PRESS D-PAD UP", ["pad:12"] = "PRESS D-PAD DOWN", ["pad:13"] = "PRESS D-PAD LEFT", ["pad:14"] = "PRESS D-PAD RIGHT",
+        ["axis:0"] = "PUSH LEFT STICK RIGHT", ["axis:1"] = "PUSH LEFT STICK DOWN",
+        ["axis:2"] = "PUSH RIGHT STICK RIGHT", ["axis:3"] = "PUSH RIGHT STICK DOWN",
+        ["pad:6"] = "PRESS START", ["pad:4"] = "PRESS SELECT",
+        ["pad:0"] = "PRESS BOTTOM FACE BUTTON", ["pad:1"] = "PRESS RIGHT FACE BUTTON",
+        ["pad:2"] = "PRESS LEFT FACE BUTTON", ["pad:3"] = "PRESS TOP FACE BUTTON",
     };
 
-    /// <summary>How many of Godot's buttons a controller is picked by.</summary>
-    private const int Buttons = (int)Godot.JoyButton.SdlMax;
 
     private readonly Options _options;
 
@@ -44,7 +43,7 @@ public sealed class ControllerSetup
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         foreach (int controller in Controllers.Read())
-            _held[controller] = [.. Enumerable.Range(0, Buttons).Where(button => Pressed(controller, button))];
+            _held[controller] = [.. Enumerable.Range(0, ControllerInput.Buttons).Where(button => Pressed(controller, button))];
     }
 
     /// <summary>The updates in a second, by which the seconds left for a control are counted down.</summary>
@@ -52,7 +51,7 @@ public sealed class ControllerSetup
 
     /// <summary>What the page says now: to pick the controller, or the control asked for and the seconds left for it, counting down.</summary>
     public string Saying => _capture is { Current: { } control } capture
-        ? $"{Asking[control.Name]} {(capture.UpdatesLeft + UpdatesPerSecond - 1) / UpdatesPerSecond}"
+        ? $"{Asking[control]} {(capture.UpdatesLeft + UpdatesPerSecond - 1) / UpdatesPerSecond}"
         : Picking;
 
     /// <summary>Whether the layout is made, kept and given.</summary>
@@ -69,24 +68,22 @@ public sealed class ControllerSetup
         if (capture.IsDone)
         {
             string id = _id ?? throw new InvalidOperationException("A controller is picked before its controls are asked for.");
-            _options.Layouts[id] = capture.Layout;
-            ControllerLayouts.Give(id, capture.Layout);
+            _options.Layouts[id] = new Dictionary<string, PadSource>(capture.Layout);
             _options.Save();
         }
 
         return true;
     }
 
-    /// <summary>Picks the controller a button is pressed on that was not held as picking began, and lays it out to pass through what it sends.</summary>
+    /// <summary>Picks the controller a button is pressed on that was not held as picking began, and begins asking it for its controls as Godot gives it.</summary>
     private bool Pick()
     {
         foreach ((int controller, HashSet<int> held) in _held)
         {
             held.RemoveWhere(button => !Pressed(controller, button));
-            if (!Enumerable.Range(0, Buttons).Any(button => Pressed(controller, button) && !held.Contains(button)))
+            if (!Enumerable.Range(0, ControllerInput.Buttons).Any(button => Pressed(controller, button) && !held.Contains(button)))
                 continue;
-            _id = ControllerLayouts.IdOf(controller);
-            ControllerLayouts.Give(_id, LayoutCapture.Identity);
+            _id = ControllerInput.IdOf(controller);
             _capture = new LayoutCapture(new GodotPad(controller), _options.Stick.Deadzone);
             return true;
         }

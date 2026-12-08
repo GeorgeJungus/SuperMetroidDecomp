@@ -280,7 +280,7 @@ public partial class OptionsMenuMode : GameMode
                 Flag("BACKGROUND INPUT", PlayerSettings.BackgroundInput),
 
                 // A layout of the player's own for a controller Godot reads wrongly, made on Windows alone (#4753).
-                .. (OptionsRow[])(ControllerLayouts.Supported ? [new("ADVANCED", () => "", Opens: "ADVANCED")] : []),
+                .. (OptionsRow[])(Godot.OS.GetName() == "Windows" ? [new("ADVANCED", () => "", Opens: "ADVANCED")] : []),
             ], Values: ControlsValueX),
             new("GAMEPLAY",
             [

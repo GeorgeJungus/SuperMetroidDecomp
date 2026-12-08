@@ -167,23 +167,20 @@ public sealed class SavingChecks
     }
 
     [Check]
-    public void BindingsArePutIntoTheInputMap()
+    public void KeysArePutIntoTheInputMapAndAControllersBindingsAreNot()
     {
-        var options = new Options { Bindings = { ["check jump"] = ["key:Space", "pad:3"] } };
-        options.ApplyBindings([new GameAction("check jump"), new GameAction("check unbound")], [0, 2]);
+        // A controller is read through ControllerInput, which a layout the player made changes (#4753), never by the map.
+        var options = new Options { Bindings = { ["check jump"] = ["key:Space", "pad:3", "axis:5+"] } };
+        options.ApplyBindings([new GameAction("check jump"), new GameAction("check unbound")]);
 
-        // A controller's button is put in for each controller read (#4750).
         Expect.True(InputMap.HasAction("check unbound"));
         Godot.Collections.Array<InputEvent> events = InputMap.ActionGetEvents("check jump");
-        Expect.Equal(3, events.Count);
+        Expect.Equal(1, events.Count);
         Expect.Equal(Key.Space, ((InputEventKey)events[0]).Keycode);
-        Expect.Equal(JoyButton.Y, ((InputEventJoypadButton)events[1]).ButtonIndex);
-        Expect.Equal(0, events[1].Device);
-        Expect.Equal(2, events[2].Device);
 
         options.Bindings["check jump"] = ["key:A"];
-        options.ApplyBindings([new GameAction("check jump")], [0]);
-        Expect.Equal(1, InputMap.ActionGetEvents("check jump").Count);
+        options.ApplyBindings([new GameAction("check jump")]);
+        Expect.Equal(Key.A, ((InputEventKey)InputMap.ActionGetEvents("check jump")[0]).Keycode);
         InputMap.EraseAction("check jump");
         InputMap.EraseAction("check unbound");
     }
@@ -193,6 +190,7 @@ public sealed class SavingChecks
     {
         Expect.Throws<InvalidDataException>(() => new Options { Bindings = { ["check bad"] = ["key:NoSuchKeyAtAll"] } }.ApplyBindings([new GameAction("check bad")]));
         Expect.Throws<InvalidDataException>(() => new Options { Bindings = { ["check bad"] = ["mouse:1"] } }.ApplyBindings([new GameAction("check bad")]));
+        Expect.Throws<InvalidDataException>(() => new Options { Bindings = { ["check bad"] = ["pad:x"] } }.ApplyBindings([new GameAction("check bad")]));
         InputMap.EraseAction("check bad");
     }
 

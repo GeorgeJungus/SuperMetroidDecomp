@@ -96,11 +96,12 @@ public sealed class ButtonMapping
     public void BeginTaking()
     {
         _restingAxes.Clear();
+        var read = new ControllerInput(_session.Options);
         foreach (int controller in Controllers.Read())
         {
-            for (int axis = 0; axis < (int)JoyAxis.Max; axis++)
+            for (int axis = 0; axis < ControllerInput.Axes; axis++)
             {
-                float pushed = Godot.Input.GetJoyAxis(controller, (JoyAxis)axis);
+                float pushed = read.GetJoyAxis(controller, axis);
                 if (Math.Abs(pushed) >= Options.AxisPressed)
                     _restingAxes.Add(Options.AxisButton(axis, pushed > 0));
             }

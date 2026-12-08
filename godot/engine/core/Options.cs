@@ -44,19 +44,12 @@ public sealed class Options
     public Dictionary<string, List<string>> Bindings { get; set; } = [];
 
     /// <summary>
-    /// The layouts the player made for controllers Godot reads wrongly, each by the id of the controller's kind
-    /// (<see cref="ControllerLayouts"/>, #4753), given to Godot as the game starts (<see cref="GiveLayouts"/>).
+    /// The layouts the player made for controllers that report their controls wrongly (#4753), each by the id of the
+    /// controller's kind (<see cref="ControllerInput.IdOf"/>): each control of the standard controller, by its binding, and what
+    /// of the controller as Godot gives it gives that control. A controller with a layout is read through it
+    /// (<see cref="ControllerInput"/>).
     /// </summary>
-    public Dictionary<string, string> Layouts { get; set; } = [];
-
-    /// <summary>Gives Godot the layouts the player made (<see cref="Layouts"/>), where they are made: on Windows.</summary>
-    public void GiveLayouts()
-    {
-        if (!ControllerLayouts.Supported)
-            return;
-        foreach ((string id, string layout) in Layouts)
-            ControllerLayouts.Give(id, layout);
-    }
+    public Dictionary<string, Dictionary<string, PadSource>> Layouts { get; set; } = [];
 
     /// <summary>
     /// The engine's bindings for the controls of its own actions, which a game or a player may replace: a game by
@@ -179,21 +172,15 @@ public sealed class Options
     }
 
     /// <summary>
-    /// Puts into Godot's input map, for each action in <paramref name="actions"/>, the buttons bound to the control
-    /// it is on, in place of what the map held for it, but for a stick's axes, which are read by the stick
-    /// (<see cref="Stick"/>, <see cref="DeviceInputSource"/>). A controller's button is put in for each of the
-    /// controllers read (<see cref="Controllers.Read()"/>), the one in use being whichever the player picks up. An
-    /// action whose control has no button is in the map with nothing bound.
+    /// Puts into Godot's input map, for each action in <paramref name="actions"/>, the keys bound to the control it is
+    /// on, in place of what the map held for it. A controller's bindings are not put in the map: the devices read the
+    /// controllers themselves, each through its layout where the player made one (<see cref="ControllerInput"/>,
+    /// <see cref="DeviceInputSource"/>). An action whose control has no key is in the map with nothing bound.
     /// </summary>
     /// <exception cref="InvalidDataException">A binding is not written in a way that can be read.</exception>
-    public void ApplyBindings(IEnumerable<GameAction> actions) => ApplyBindings(actions, Controllers.Read());
-
-    /// <summary>Puts the bindings of <paramref name="actions"/> into Godot's input map as <see cref="ApplyBindings(IEnumerable{GameAction})"/>, for <paramref name="controllers"/>.</summary>
-    /// <exception cref="InvalidDataException">A binding is not written in a way that can be read.</exception>
-    public void ApplyBindings(IEnumerable<GameAction> actions, IReadOnlyList<int> controllers)
+    public void ApplyBindings(IEnumerable<GameAction> actions)
     {
         ArgumentNullException.ThrowIfNull(actions);
-        ArgumentNullException.ThrowIfNull(controllers);
         foreach (GameAction action in actions)
         {
             if (!InputMap.HasAction(action.Name))
@@ -201,21 +188,8 @@ public sealed class Options
             InputMap.ActionEraseEvents(action.Name);
             foreach (string button in ButtonsOf(action.Name))
             {
-                InputEvent read = ReadButton(action.Name, button);
-                if (read is InputEventKey)
-                {
-                    InputMap.ActionAddEvent(action.Name, read);
-                    continue;
-                }
-
-                if (read is InputEventJoypadMotion motion && StickReading.IsStickAxis((int)motion.Axis))
-                    continue;
-                foreach (int controller in controllers)
-                {
-                    var on = (InputEvent)read.Duplicate();
-                    on.Device = controller;
-                    InputMap.ActionAddEvent(action.Name, on);
-                }
+                if (ReadKey(action.Name, button) is { } key)
+                    InputMap.ActionAddEvent(action.Name, key);
             }
         }
     }
@@ -223,17 +197,9 @@ public sealed class Options
     /// <summary>How far an axis must be pushed, of its whole reach, to count as pressed.</summary>
     public const float AxisPressed = 0.5f;
 
-    /// <summary>
-    /// The button a press is, as a binding writes it: a key going down, a controller's button going down, or a
-    /// controller's axis pushed at least <see cref="AxisPressed"/> of its reach one way. Null for anything else.
-    /// </summary>
-    public static string? ButtonOf(InputEvent @event) => @event switch
-    {
-        InputEventKey { Pressed: true, Echo: false } key => $"key:{OS.GetKeycodeString(key.Keycode)}",
-        InputEventJoypadButton { Pressed: true } button => $"pad:{(int)button.ButtonIndex}",
-        InputEventJoypadMotion motion when Math.Abs(motion.AxisValue) >= AxisPressed => AxisButton((int)motion.Axis, motion.AxisValue > 0),
-        _ => null,
-    };
+    /// <summary>The key a press is, as a binding writes it, where it is a key going down; null for anything else.</summary>
+    public static string? KeyOf(InputEvent @event) =>
+        @event is InputEventKey { Pressed: true, Echo: false } key ? $"key:{OS.GetKeycodeString(key.Keycode)}" : null;
 
     /// <summary>The binding of an axis pushed one way.</summary>
     public static string AxisButton(int axis, bool positive) => $"axis:{axis}{(positive ? "+" : "-")}";
@@ -298,8 +264,9 @@ public sealed class Options
         }
     }
 
-    /// <summary>A binding's text as the Godot input event it stands for.</summary>
-    private static InputEvent ReadButton(string action, string button)
+    /// <summary>A binding's text as the key it stands for; null for a controller's button or axis, which is read by the devices.</summary>
+    /// <exception cref="InvalidDataException">The binding is not written in a way that can be read.</exception>
+    private static InputEventKey? ReadKey(string action, string button)
     {
         string[] parts = button.Split(':', 2);
         if (parts.Length == 2 && parts[0] == "key")
@@ -311,11 +278,11 @@ public sealed class Options
         }
 
         if (parts.Length == 2 && parts[0] == "pad" && int.TryParse(parts[1], out int number) && number >= 0)
-            return new InputEventJoypadButton { ButtonIndex = (JoyButton)number };
+            return null;
         if (parts.Length == 2 && parts[0] == "axis" && parts[1].Length >= 2 && parts[1][^1] is '+' or '-'
             && int.TryParse(parts[1][..^1], out int axis) && axis >= 0)
         {
-            return new InputEventJoypadMotion { Axis = (JoyAxis)axis, AxisValue = parts[1][^1] == '+' ? 1 : -1 };
+            return null;
         }
 
         throw new InvalidDataException(
