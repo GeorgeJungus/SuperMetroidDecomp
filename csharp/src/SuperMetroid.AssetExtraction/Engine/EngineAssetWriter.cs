@@ -155,11 +155,10 @@ public sealed partial class EngineAssetWriter
     }
 
     /// <summary>
-    /// The threads the sounds and the music have while the installation is made: a quarter of the processors, half the
-    /// cores' second threads, as many as the longest songs, whose render and encoding take longer than the rest of the
-    /// writing, and few enough that the making is little slowed.
+    /// The threads the sounds and the music have while the installation is made: every processor, as their threads run
+    /// below normal priority and take only what the making leaves; with fewer, the music was the last thing written.
     /// </summary>
-    private static int AudioThreadsWhileInstalling => Math.Max(1, Environment.ProcessorCount / 4);
+    private static int AudioThreadsWhileInstalling => Environment.ProcessorCount;
 
     /// <summary>How many parts the assets are written in: how many times <see cref="Write"/> tells its progress.</summary>
     public static int PartCount => RoomParts.Length + AlongsideParts.Length + FinishingParts.Length;

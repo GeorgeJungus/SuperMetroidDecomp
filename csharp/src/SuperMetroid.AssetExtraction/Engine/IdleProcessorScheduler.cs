@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
@@ -12,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 internal sealed partial class IdleProcessorScheduler : TaskScheduler, IDisposable
 {
     /// <summary>The tasks waiting for a thread.</summary>
-    private readonly BlockingCollection<Task> _waiting = [];
+    private readonly WaitingWork<Task> _waiting = new();
 
     /// <summary>The threads the tasks run on, guarded by itself.</summary>
     private readonly List<Thread> _threads = [];
@@ -61,7 +59,7 @@ internal sealed partial class IdleProcessorScheduler : TaskScheduler, IDisposabl
         t_runningFor == this && TryExecuteTask(task);
 
     /// <inheritdoc />
-    protected override IEnumerable<Task> GetScheduledTasks() => [.. _waiting];
+    protected override IEnumerable<Task> GetScheduledTasks() => _waiting.Waiting;
 
     /// <summary>Starts threads until there are <paramref name="count"/>.</summary>
     private void StartThreads(int count)
@@ -81,7 +79,7 @@ internal sealed partial class IdleProcessorScheduler : TaskScheduler, IDisposabl
     private void Run()
     {
         t_runningFor = this;
-        foreach (Task task in _waiting.GetConsumingEnumerable())
+        foreach (Task task in _waiting.Taken())
             TryExecuteTask(task);
     }
 }

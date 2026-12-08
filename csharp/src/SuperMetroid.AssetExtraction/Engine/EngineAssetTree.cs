@@ -38,7 +38,7 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// The writings waiting for a thread: no more than twice as many as there are threads, as each holds what its file
     /// is made from (a picture's pixels), so the writer does not run far ahead of the writing.
     /// </summary>
-    private readonly BlockingCollection<Action> _waiting = new(Environment.ProcessorCount * 2);
+    private readonly WaitingWork<Action> _waiting = new(Environment.ProcessorCount * 2);
 
     /// <summary>The threads the files are written on.</summary>
     private readonly Thread[] _writers;
@@ -103,7 +103,7 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// <summary>What each of the tree's threads does: the writings waiting, one at a time, until the tree is disposed.</summary>
     private void WriteWaiting()
     {
-        foreach (Action writing in _waiting.GetConsumingEnumerable())
+        foreach (Action writing in _waiting.Taken())
             writing();
     }
 

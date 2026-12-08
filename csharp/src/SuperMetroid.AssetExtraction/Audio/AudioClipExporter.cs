@@ -136,20 +136,25 @@ internal static partial class AudioClipExporter
         int[] longestFirst = [.. Enumerable.Range(0, songs.Length)
             .OrderByDescending(song => firstAnalyses[song].ClipEndSample - firstAnalyses[song].StartSample)];
 
-        // Songs and sounds in one pool, so no core waits on the longest song before the sounds begin.
+        // Songs and sounds in one pool, so no core waits on the longest song before the sounds begin. The never-ending
+        // effects come first: each renders its channels again, one set after another, for every set that plays them
+        // differently, and begun last they would be the last thing rendered. Then the songs, longest first, then the
+        // rest of the effects. A piece of work is a song (its index, from 0) or an effect (its index, from the songs' count).
         var music = new MusicClipEntry[tracks.Count];
         var soundEffects = new InstalledSoundEffectClip[effects.Count];
-        InstallationWork.For(0, longestFirst.Length + effects.Count, index =>
+        ILookup<bool, int> effectsLooping = Enumerable.Range(0, effects.Count).ToLookup(effect => Loops(scans, EffectOf(catalog, effects[effect])));
+        int[] work = [.. effectsLooping[true].Select(effect => songs.Length + effect), .. longestFirst, .. effectsLooping[false].Select(effect => songs.Length + effect)];
+        InstallationWork.For(0, work.Length, index =>
         {
-            if (index < longestFirst.Length)
+            int piece = work[index];
+            if (piece < songs.Length)
             {
-                int song = longestFirst[index];
-                ExportSong(catalog, root, files, tracks, songs[song], firstAnalyses[song], music, rate, loopPoint, musicRendered);
+                ExportSong(catalog, root, files, tracks, songs[piece], firstAnalyses[piece], music, rate, loopPoint, musicRendered);
             }
             else
             {
-                InstalledSoundEffectClip effect = ExportSoundEffect(catalog, root, files, scans, effects[index - longestFirst.Length], rate);
-                soundEffects[index - longestFirst.Length] = effect;
+                InstalledSoundEffectClip effect = ExportSoundEffect(catalog, root, files, scans, effects[piece - songs.Length], rate);
+                soundEffects[piece - songs.Length] = effect;
                 effectRendered?.Invoke(effect);
             }
         });
@@ -289,9 +294,7 @@ internal static partial class AudioClipExporter
         SoundEffectKey key,
         ClipRate rate)
     {
-        AudioSoundEffectMetadata effect = catalog.SoundLibraries
-            .Single(library => library.Library == SoundLibraryNumbers.Number(key.Library))
-            .Effects.Single(candidate => candidate.Command == key.Command);
+        AudioSoundEffectMetadata effect = EffectOf(catalog, key);
         SoundEffectId sound = SoundEffectCommands.Decode(key.Library, key.Command);
         AudioBank? context = RenderContext(sound);
         string[] unplayable = UnplayableInstruments(catalog, scans, effect, context);
@@ -302,8 +305,7 @@ internal static partial class AudioClipExporter
         }
 
         SoundEffectClipPolicy policy = Policy(key.Library, key.Command, effect.Policy);
-        bool loops = effect.ChannelPrograms.Any(program => scans[program].RepeatsForever);
-        if (loops)
+        if (Loops(scans, effect))
         {
             IReadOnlyList<ChannelLoop> channels =
                 SoundEffectRendering.FindChannelLoops(catalog, context, key.Library, key.Command, effect.ChannelPrograms.Count);
@@ -321,6 +323,16 @@ internal static partial class AudioClipExporter
             ByDataSet = DataSetShapes(catalog, scans, effect, context, shot.Shape, OneShotInSet(catalog, root, files, key, shot, rate)),
         };
     }
+
+    /// <summary>The effect <paramref name="key"/> names, in its library.</summary>
+    private static AudioSoundEffectMetadata EffectOf(ExtractedAudioAssetCatalog catalog, SoundEffectKey key) =>
+        catalog.SoundLibraries
+            .Single(library => library.Library == SoundLibraryNumbers.Number(key.Library))
+            .Effects.Single(candidate => candidate.Command == key.Command);
+
+    /// <summary>Whether <paramref name="effect"/> never ends: one of its channels' programs repeats forever.</summary>
+    private static bool Loops(Dictionary<string, SoundEffectProgramScan> scans, AudioSoundEffectMetadata effect) =>
+        effect.ChannelPrograms.Any(program => scans[program].RepeatsForever);
 
     /// <summary>A render of one channel of a never-ending effect: its voice, what it read of the state its loads left, and the layer.</summary>
     private sealed partial record LayerRender(int Voice, RenderFootprint Footprint, InstalledLoopingSoundEffectLayer Layer);
