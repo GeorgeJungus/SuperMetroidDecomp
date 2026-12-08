@@ -6,8 +6,9 @@ namespace Engine.Content;
 /// Loads the game's assets: art, sound, room layouts and data files, each named by its path within the assets tree.
 /// It is the one place that turns such a path into a file, and the one place that knows where the assets tree is:
 /// the project's own assets folder while developing, the installed folder in an exported game. A picture's path is
-/// its name: the picture is stored once, by what it shows, and its name turned into its file by the tree's list of
-/// names, read whole as the library is made (<see cref="PictureNames"/>, #4749).
+/// its name: the picture is stored once, by what it shows, with every flip and rotation of it, and its name turned into
+/// its file and the turn that makes it from the file by the tree's list of names, read whole as the library is made
+/// (<see cref="PictureNames"/>, <see cref="PictureTurn"/>, #4749).
 /// </summary>
 public sealed class ContentLibrary
 {
@@ -207,11 +208,12 @@ public sealed class ContentLibrary
 
     /// <summary>
     /// What tells one loaded picture from another, for the picture named <paramref name="path"/> (its set of graphics
-    /// put in): its file and its map of regions' file, which names that show the same pixels with the same map share.
+    /// put in): its file and its map of regions' file, each with the turn it is read by, which names that show the same
+    /// pixels with the same map share.
     /// </summary>
     private string TextureKey(string path) => RegionsOf(path) is { } regions
-        ? $"{RequireFile(path)}|{RequireFile(regions)}"
-        : RequireFile(path);
+        ? $"{Stored(path)}|{Stored(regions)}"
+        : Stored(path);
 
     /// <summary>
     /// The picture at <paramref name="path"/> alone, its own colours and clearness, as a shader samples a picture it is
@@ -381,9 +383,19 @@ public sealed class ContentLibrary
         return _frontPaths[path] = !path.EndsWith(FrontEnding, StringComparison.Ordinal) && Has(front) ? front : null;
     }
 
-    /// <summary>The picture file at <paramref name="path"/>, read as an image.</summary>
-    private Image ReadImage(string path) =>
-        Image.LoadFromFile(RequireFile(path)) ?? throw new ContentException(path, "is not a picture the game can read.");
+    /// <summary>
+    /// The picture named <paramref name="path"/>, read as an image: its file read and turned as the name shows it
+    /// (<see cref="PictureNames.TurnOf"/>).
+    /// </summary>
+    private Image ReadImage(string path)
+    {
+        Image image = Image.LoadFromFile(RequireFile(path)) ?? throw new ContentException(path, "is not a picture the game can read.");
+        PictureTurns.Turn(image, _pictures.TurnOf(ForSet(path)));
+        return image;
+    }
+
+    /// <summary>What tells the picture named <paramref name="path"/> from others: its file and the turn it is read by.</summary>
+    private string Stored(string path) => $"{RequireFile(path)}#{_pictures.TurnOf(ForSet(path))}";
 
     /// <summary>How steep a picture's surface is made from the change in its height from pixel to pixel.</summary>
     private const float SurfaceSteepness = 3f;

@@ -16,12 +16,15 @@ public static class StandInStart
             new SaveFile(Path.Combine(Path.GetTempPath(), "engine-checks", "no-saves"), definition.SaveSlots),
             new Options());
 
-    /// <summary>An assets folder holding nothing, but the list of its pictures' names, which lists none: made once for the process.</summary>
+    /// <summary>
+    /// An assets folder holding nothing, but the list of its pictures' names, which lists none and turns none: made once
+    /// for the process, in a folder of its own, as the checks run in processes side by side.
+    /// </summary>
     private static readonly Lazy<ContentLibrary> Nothing = new(() =>
     {
-        string folder = Path.Combine(Path.GetTempPath(), "engine-checks", "no-assets");
+        string folder = Path.Combine(Path.GetTempPath(), "engine-checks", $"no-assets-{Environment.ProcessId}");
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, PictureNames.File), """{ "pictures": {} }""");
+        File.WriteAllText(Path.Combine(folder, PictureNames.File), """{ "pictures": {}, "turns": {} }""");
         return new ContentLibrary(folder);
     });
 }

@@ -18,6 +18,9 @@ public sealed class TempAssets : IDisposable
     /// <summary>Each picture's name given, with the file it is stored in.</summary>
     private readonly SortedDictionary<string, string> _pictures = new(StringComparer.Ordinal);
 
+    /// <summary>Each picture's name that shows its file turned, with the turn's name (<see cref="PictureTurn"/>).</summary>
+    private readonly SortedDictionary<string, string> _turns = new(StringComparer.Ordinal);
+
     private ContentLibrary? _library;
 
     /// <summary>A new assets folder, holding no picture.</summary>
@@ -64,6 +67,21 @@ public sealed class TempAssets : IDisposable
         return this;
     }
 
+    /// <summary>
+    /// Names the picture stored for <paramref name="of"/>, given before, <paramref name="name"/> as well, turned by the
+    /// turn named <paramref name="turn"/> as the list of the pictures' names names it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The library has been made, which would not read the name.</exception>
+    public TempAssets WithTurned(string name, string of, string turn)
+    {
+        if (_library is not null)
+            throw new InvalidOperationException($"The picture {name} is given after the library was made, which reads the pictures' names as it is made.");
+        _pictures[name] = _pictures[of];
+        _turns[name] = turn;
+        WritePictureNames();
+        return this;
+    }
+
     /// <summary>The file, a full path, the picture named <paramref name="name"/> is stored in.</summary>
     public string FileOf(string name) => Path.Combine(Folder, _pictures[name]);
 
@@ -71,7 +89,7 @@ public sealed class TempAssets : IDisposable
     private void WritePictureNames()
     {
         var pictures = _pictures.ToDictionary(pair => pair.Key, pair => Path.GetFileNameWithoutExtension(pair.Value));
-        File.WriteAllText(Path.Combine(Folder, PictureNames.File), JsonSerializer.Serialize(new { pictures }));
+        File.WriteAllText(Path.Combine(Folder, PictureNames.File), JsonSerializer.Serialize(new { pictures, turns = _turns }));
     }
 
     /// <summary>Deletes the folder and everything in it.</summary>

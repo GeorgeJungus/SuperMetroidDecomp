@@ -406,10 +406,11 @@ placed from the `ShownView` and fills the display, not the standard screen.
   assets. This game's makers share what the player is asked for and how the extractor's counts are shown
   (`Game.ExtractorAssets`): its Android build makes them on the device from the ROM the player chooses
   (`Game.RomAssets`); its Windows build has the extractor's program shipped beside it make them
-  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself. A picture is stored once, in a file
-  named by the id of what it shows, whatever names show it; the names, each with its id, are one file at the root
-  (`pictures.json`), which the game reads whole as its first library is made and asks every picture through
-  (`Engine.Content.PictureNames`, #4749). Where the extractor is worked on (`godot/assets.ps1`), a picture drawn again
+  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself. A picture is stored once, with every
+  flip and rotation of it, in a file named by an id of what it shows, whatever names show it; the names, each with its
+  file's id and the turn that makes what it shows from the file, are one file at the root (`pictures.json`), which the
+  game reads whole as its first library is made and asks every picture through, reading the file turned as the name
+  shows it (`Engine.Content.PictureNames`, `Engine.Content.PictureTurn`, #4749). Where the extractor is worked on (`godot/assets.ps1`), a picture drawn again
   by a name already drawn fails the making with an error naming every one (#1635, #4749): whatever shows a picture
   again names it; the games make theirs without that check, which is spared them for speed. What both ways of making them
   share, the file kept to make them from, the version made and the making, is `Engine.Core.InstalledAssets`. Started

@@ -24,11 +24,13 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// done declares which before any is given (<see cref="KeepForReading"/>), and reads their pixels as they were given
 /// (<see cref="ReadPicture"/>), and a map of regions as its greys (<see cref="ReadRegionMap"/>): nothing written is
 /// decoded again.
-/// A picture is given by its name, the path the game asks for it by, and stored once by what it shows (#4749): each
-/// picture is written in a file named by its id, the first digits of the SHA-256 of what it shows
-/// (<see cref="PictureFile"/>), and every name showing it is listed with that id in one data file at the tree's root
-/// (<see cref="PictureNamesPath"/>, written by <see cref="WritePictureNames"/>), which the game reads whole as it
-/// starts. Names that show the same pixels name one file, so no picture is on the disk twice.
+/// A picture is given by its name, the path the game asks for it by, and stored once by what it shows (#4749), with
+/// every flip and rotation of it: each picture is written turned the one of the eight ways whose content hashes least
+/// (<see cref="PictureTurn"/>), in a file named by its id, the first digits of that SHA-256 (<see cref="PictureFile"/>),
+/// and every name showing it is listed with that id, and the turn that makes what it shows from the file, in one data
+/// file at the tree's root (<see cref="PictureNamesPath"/>, written by <see cref="WritePictureNames"/>), which the
+/// game reads whole as it starts. Names that show the same pixels, or a flip or rotation of them, name one file, so no
+/// picture is on the disk twice, the right way round or turned.
 /// The first file that fails to be written fails the next thing given to the tree or read from it, and
 /// <see cref="Finish"/> waits for every file and fails with every failure. Disposing the tree ends its threads.
 /// </remarks>
@@ -68,20 +70,21 @@ internal sealed partial class EngineAssetTree : IDisposable
     private readonly Thread[] _diskWriters;
 
     /// <summary>
-    /// Each picture's name given so far, with the making of the id of what it shows (<see cref="PictureFile"/>). Taken
-    /// around by <see cref="_writtenGate"/>.
+    /// Each picture's name given so far, with the making of the id of the file that holds what it shows
+    /// (<see cref="PictureFile"/>) and the turn that makes it from the file. Taken around by <see cref="_writtenGate"/>.
     /// </summary>
-    private readonly Dictionary<string, Task<string>> _pictureNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task<(string Id, PictureTurn Turn)>> _pictureNames = new(StringComparer.Ordinal);
 
-    /// <summary>Each picture stored, by its id, with the SHA-256 of what it shows in whole, which tells two that share an id apart.</summary>
+    /// <summary>Each picture stored, by its id, with the SHA-256 of what it shows in whole, turned as stored, which tells two that share an id apart.</summary>
     private readonly ConcurrentDictionary<string, string> _stored = new(StringComparer.Ordinal);
 
     /// <summary>How many files have been given to be put on the disk.</summary>
     private int _files;
 
     /// <summary>
-    /// The data file of the pictures' names, at the root of the tree: <c>{ "pictures": { name: id } }</c>. The game asks
-    /// for a picture by its name and reads the file of its id (<see cref="PictureFile"/>).
+    /// The data file of the pictures' names, at the root of the tree: <c>{ "pictures": { name: id }, "turns": { name: turn } }</c>.
+    /// The game asks for a picture by its name, reads the file of its id (<see cref="PictureFile"/>) and turns it by the
+    /// name's turn, where it has one.
     /// </summary>
     internal const string PictureNamesPath = "pictures.json";
 
@@ -335,21 +338,27 @@ internal sealed partial class EngineAssetTree : IDisposable
         int count = pixels.Length;
         RgbaPixel[] copy = ArrayPool<RgbaPixel>.Shared.Rent(count);
         pixels.CopyTo(copy);
-        GiveStored(path, size, grey: false, () => MemoryMarshal.AsBytes(copy.AsSpan(0, count)).ToArray(),
-            () => RgbaPng.Encode(size, copy.AsSpan(0, count), Buffers), () => ArrayPool<RgbaPixel>.Shared.Return(copy));
+        GiveStored(path, width, height, grey: false, copy, count, (turnedSize, turned) => RgbaPng.Encode(turnedSize, turned, Buffers),
+            () => ArrayPool<RgbaPixel>.Shared.Return(copy));
     }
 
     /// <summary>
-    /// Takes the picture named <paramref name="path"/>, of <paramref name="size"/>, and on another thread works out its
-    /// id from what it shows (<paramref name="content"/>, its colours or its greys) and, the first time that is shown,
-    /// writes its file (<paramref name="encode"/>). A name given again must show the same. <paramref name="done"/> is
-    /// called once it is dealt with, whatever happened.
+    /// Takes the picture named <paramref name="path"/>, of <paramref name="width"/> by <paramref name="height"/>, whose
+    /// first <paramref name="count"/> <paramref name="pixels"/> are its colours or greys row by row, and on another
+    /// thread stores it (#4749): turned each of the eight ways (<see cref="PictureTurn"/>), it is stored as the turn
+    /// whose content hashes least, so that a picture and every flip and rotation of it are stored once, as one file,
+    /// whatever order they come in, and its name is given the id of that file and the turn that makes the picture from
+    /// it. The first time a file is named it is written (<paramref name="encode"/>, given the turned size and pixels).
+    /// A name given again must show the same. <paramref name="done"/> is called once it is dealt with, whatever happened.
     /// </summary>
-    private void GiveStored(string path, Extent16<ImagePixels> size, bool grey, Func<byte[]> content, Func<byte[]> encode, Action done)
+    private void GiveStored<TPixel>(
+        string path, int width, int height, bool grey, TPixel[] pixels, int count, Func<Extent16<ImagePixels>, ReadOnlySpan<TPixel>, byte[]> encode,
+        Action done)
+        where TPixel : unmanaged
     {
         ThrowIfFailed();
-        var named = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<string>? first;
+        var named = new TaskCompletionSource<(string Id, PictureTurn Turn)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<(string Id, PictureTurn Turn)>? first;
         lock (_writtenGate)
         {
             first = _pictureNames.GetValueOrDefault(path);
@@ -360,21 +369,35 @@ internal sealed partial class EngineAssetTree : IDisposable
 
         _waiting.Add(() =>
         {
+            TPixel[] turned = ArrayPool<TPixel>.Shared.Rent(count);
             try
             {
-                // What it shows in whole: whether it is in greys or colours, its size and its bytes.
+                ReadOnlySpan<TPixel> given = pixels.AsSpan(0, count);
+                // What each turn of it shows in whole: whether it is in greys or colours, its size and its bytes.
+                byte[]? least = null;
+                PictureTurn stored = PictureTurn.None;
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                hash.AppendData([grey ? (byte)1 : (byte)0]);
-                hash.AppendData(BitConverter.GetBytes(size.X));
-                hash.AppendData(BitConverter.GetBytes(size.Y));
-                hash.AppendData(content());
-                string whole = Convert.ToHexStringLower(hash.GetHashAndReset());
+                foreach (PictureTurn turn in PictureTurns.All)
+                {
+                    (int across, int down) = PictureTurns.Turn(given, width, height, turn, turned);
+                    hash.AppendData([grey ? (byte)1 : (byte)0]);
+                    hash.AppendData(BitConverter.GetBytes(across));
+                    hash.AppendData(BitConverter.GetBytes(down));
+                    hash.AppendData(MemoryMarshal.AsBytes(turned.AsSpan(0, count)));
+                    byte[] content = hash.GetHashAndReset();
+                    if (least is null || content.AsSpan().SequenceCompareTo(least) < 0)
+                        (least, stored) = (content, turn);
+                }
+
+                string whole = Convert.ToHexStringLower(least!);
                 string id = whole[..IdDigits];
+                // The file holds the picture turned as stored; the name shows it turned back.
+                (string Id, PictureTurn Turn) shown = (id, PictureTurns.Undoing(stored));
                 if (first is not null)
                 {
-                    if (first.GetAwaiter().GetResult() != id)
+                    if (first.GetAwaiter().GetResult() != shown)
                         throw new InvalidOperationException($"Two different pictures were given by the name {path}.");
-                    named.SetResult(id);
+                    named.SetResult(shown);
                     return;
                 }
 
@@ -383,7 +406,8 @@ internal sealed partial class EngineAssetTree : IDisposable
                     var onDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     lock (_writtenGate)
                         _writings.Add(onDisk.Task);
-                    Put(PictureFile(id), encode(), onDisk);
+                    (int across, int down) = PictureTurns.Turn(given, width, height, stored, turned);
+                    Put(PictureFile(id), encode(new Extent16<ImagePixels>(across, down), turned.AsSpan(0, count)), onDisk);
                 }
                 else if (_stored[id] != whole)
                 {
@@ -392,7 +416,7 @@ internal sealed partial class EngineAssetTree : IDisposable
                         $"{IdDigits} digits no longer tells the pictures apart.");
                 }
 
-                named.SetResult(id);
+                named.SetResult(shown);
             }
             catch (Exception exception)
             {
@@ -401,19 +425,22 @@ internal sealed partial class EngineAssetTree : IDisposable
             }
             finally
             {
+                ArrayPool<TPixel>.Shared.Return(turned);
                 done();
             }
         });
     }
 
     /// <summary>
-    /// Writes the pictures' names, each with the id of what it shows (<see cref="PictureNamesPath"/>), once every picture
-    /// and map has been given: in order of name, without spaces, as only the game reads it.
+    /// Writes the pictures' names, each with the id of the file that holds what it shows (<see cref="PictureNamesPath"/>),
+    /// and, for each name that shows the file turned, the turn (<see cref="PictureTurns.Name"/>), once every picture and
+    /// map has been given: <c>{ "pictures": { name: id }, "turns": { name: turn } }</c>, in order of name, without
+    /// spaces, as only the game reads it.
     /// </summary>
     /// <exception cref="InvalidDataException">The tree refuses a picture drawn twice, and a name was drawn more than once.</exception>
     internal void WritePictureNames()
     {
-        (string Name, Task<string> Id)[] names;
+        (string Name, Task<(string Id, PictureTurn Turn)> Shown)[] names;
         lock (_writtenGate)
         {
             if (_redrawn.Count > 0)
@@ -427,11 +454,18 @@ internal sealed partial class EngineAssetTree : IDisposable
             names = [.. _pictureNames.Select(each => (each.Key, each.Value))];
         }
         var pictures = new JsonObject();
-        foreach ((string name, Task<string> id) in names.OrderBy(each => each.Name, StringComparer.Ordinal))
-            pictures[name] = id.GetAwaiter().GetResult();
+        var turns = new JsonObject();
+        foreach ((string name, Task<(string Id, PictureTurn Turn)> shown) in names.OrderBy(each => each.Name, StringComparer.Ordinal))
+        {
+            (string id, PictureTurn turn) = shown.GetAwaiter().GetResult();
+            pictures[name] = id;
+            if (turn != PictureTurn.None)
+                turns[name] = PictureTurns.Name(turn);
+        }
+
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
-            new JsonObject { ["pictures"] = pictures }.WriteTo(writer);
+            new JsonObject { ["pictures"] = pictures, ["turns"] = turns }.WriteTo(writer);
         Write(PictureNamesPath, stream.ToArray());
     }
 
@@ -508,8 +542,7 @@ internal sealed partial class EngineAssetTree : IDisposable
             _regionMaps[path] = (width, height, greys, content);
         }
 
-        var size = new Extent16<ImagePixels>(width, height);
-        GiveStored(path, size, grey: true, () => greys, () => RgbaPng.EncodeGrey(size, greys, Buffers), static () => { });
+        GiveStored(path, width, height, grey: true, greys, greys.Length, (turnedSize, turned) => RgbaPng.EncodeGrey(turnedSize, turned, Buffers), static () => { });
     }
 
     /// <summary>Writes a data file.</summary>

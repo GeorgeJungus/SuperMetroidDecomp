@@ -3,11 +3,12 @@ using System.Text.Json;
 namespace Engine.Content;
 
 /// <summary>
-/// The pictures of an assets tree by their names (#4749): each picture is stored once, in a file named by its id, and
-/// every name the game asks for a picture by is listed, with the id of what it shows, in one data file at the tree's
-/// root (<see cref="File"/>, <c>{ "pictures": { name: id } }</c>). It is read whole, once, as the first library of the
-/// tree is made, and kept in memory: a name is turned into its file without a look at the disk, and names that show the
-/// same pixels turn into one file, which is loaded once however many of them are asked for.
+/// The pictures of an assets tree by their names (#4749): each picture is stored once, with every flip and rotation of
+/// it, in a file named by its id, and every name the game asks for a picture by is listed, with the id of the file that
+/// holds what it shows, in one data file at the tree's root (<see cref="File"/>); a name that shows the file turned is
+/// listed too with the turn that makes what it shows from the file (<see cref="PictureTurn"/>):
+/// <c>{ "pictures": { name: id }, "turns": { name: turn } }</c>. It is read whole, once, as the first library of the
+/// tree is made, and kept in memory: a name is turned into its file and its turn without a look at the disk.
 /// </summary>
 public sealed class PictureNames
 {
@@ -17,11 +18,14 @@ public sealed class PictureNames
     /// <summary>How many hexadecimal digits a picture's id is.</summary>
     private const int IdDigits = 16;
 
-    /// <summary>Each name's id, as a number.</summary>
-    private readonly Dictionary<string, ulong> _ids;
+    /// <summary>Each name's id, as a number, and the turn that makes what it shows from the file of the id.</summary>
+    private readonly Dictionary<string, (ulong Id, PictureTurn Turn)> _ids;
 
-    /// <summary>Each id's names, made the first time the names sharing a picture are asked for (<see cref="Sharing"/>).</summary>
-    private readonly Lazy<Dictionary<ulong, string[]>> _named;
+    /// <summary>
+    /// The names showing each file turned each way, made the first time the names sharing a picture are asked for
+    /// (<see cref="Sharing"/>).
+    /// </summary>
+    private readonly Lazy<Dictionary<(ulong Id, PictureTurn Turn), string[]>> _named;
 
     /// <summary>
     /// The names read of each tree, by its folder, with when its file was last written: every library of a tree, and the
@@ -29,10 +33,10 @@ public sealed class PictureNames
     /// </summary>
     private static readonly Dictionary<string, (DateTime Written, PictureNames Names)> Read = new(StringComparer.Ordinal);
 
-    private PictureNames(Dictionary<string, ulong> ids)
+    private PictureNames(Dictionary<string, (ulong Id, PictureTurn Turn)> ids)
     {
         _ids = ids;
-        _named = new Lazy<Dictionary<ulong, string[]>>(() => _ids.GroupBy(pair => pair.Value, pair => pair.Key)
+        _named = new Lazy<Dictionary<(ulong Id, PictureTurn Turn), string[]>>(() => _ids.GroupBy(pair => pair.Value, pair => pair.Key)
             .ToDictionary(group => group.Key, group => group.Order(StringComparer.Ordinal).ToArray()));
     }
 
@@ -54,10 +58,10 @@ public sealed class PictureNames
         }
     }
 
-    /// <summary>Reads each name's id from the file at <paramref name="file"/>.</summary>
-    private static Dictionary<string, ulong> ReadIds(string file)
+    /// <summary>Reads each name's id and turn from the file at <paramref name="file"/>.</summary>
+    private static Dictionary<string, (ulong Id, PictureTurn Turn)> ReadIds(string file)
     {
-        var ids = new Dictionary<string, ulong>(StringComparer.Ordinal);
+        var ids = new Dictionary<string, (ulong Id, PictureTurn Turn)>(StringComparer.Ordinal);
         var reader = new Utf8JsonReader(System.IO.File.ReadAllBytes(file));
         Expect(reader.Read() && reader.TokenType == JsonTokenType.StartObject, "is not an object");
         Expect(reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("pictures"), "does not begin with its pictures");
@@ -69,11 +73,24 @@ public sealed class PictureNames
             string id = reader.GetString()!;
             if (id.Length != IdDigits || !ulong.TryParse(id, System.Globalization.NumberStyles.AllowHexSpecifier, null, out ulong number))
                 throw new ContentException(File, $"gives the picture {name} the id \"{id}\", not {IdDigits} hexadecimal digits.");
-            ids[name] = number;
+            ids[name] = (number, PictureTurn.None);
+        }
+
+        Expect(reader.TokenType == JsonTokenType.EndObject, "lists its pictures as more than names and ids");
+        Expect(reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("turns"), "does not list its pictures' turns after them");
+        Expect(reader.Read() && reader.TokenType == JsonTokenType.StartObject, "does not list its pictures' turns as an object");
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            string name = reader.GetString()!;
+            Expect(reader.Read() && reader.TokenType == JsonTokenType.String, $"gives the picture {name} no turn");
+            string turn = reader.GetString()!;
+            if (!ids.TryGetValue(name, out var shown))
+                throw new ContentException(File, $"turns the picture {name}, which it does not list.");
+            ids[name] = (shown.Id, PictureTurns.Named(turn) ?? throw new ContentException(File, $"turns the picture {name} \"{turn}\", which is no turn."));
         }
 
         Expect(reader.TokenType == JsonTokenType.EndObject && reader.Read() && reader.TokenType == JsonTokenType.EndObject,
-            "holds more than its pictures");
+            "holds more than its pictures and their turns");
         return ids;
     }
 
@@ -88,7 +105,10 @@ public sealed class PictureNames
     public bool Has(string name) => _ids.ContainsKey(name);
 
     /// <summary>The file, a path within the tree, of the picture named <paramref name="name"/>; null where none is.</summary>
-    public string? FileOf(string name) => _ids.TryGetValue(name, out ulong id) ? FileOf(id) : null;
+    public string? FileOf(string name) => _ids.TryGetValue(name, out var shown) ? FileOf(shown.Id) : null;
+
+    /// <summary>The turn that makes the picture named <paramref name="name"/> from its file (<see cref="FileOf(string)"/>); none where no picture is named so.</summary>
+    public PictureTurn TurnOf(string name) => _ids.TryGetValue(name, out var shown) ? shown.Turn : PictureTurn.None;
 
     /// <summary>The file of the picture whose id is <paramref name="id"/>, in a folder of the ids beginning with its first two digits.</summary>
     private static string FileOf(ulong id)
@@ -98,11 +118,8 @@ public sealed class PictureNames
     }
 
     /// <summary>
-    /// The names of the picture named <paramref name="name"/>: every name that shows its pixels, itself among them; itself
-    /// alone where it is the only one, or where no picture is named so.
+    /// The names of the picture named <paramref name="name"/>: every name that shows its pixels, the same way round, itself
+    /// among them; itself alone where it is the only one, or where no picture is named so.
     /// </summary>
-    public IReadOnlyList<string> Sharing(string name)
-    {
-        return _ids.TryGetValue(name, out ulong id) ? _named.Value[id] : [name];
-    }
+    public IReadOnlyList<string> Sharing(string name) => _ids.TryGetValue(name, out var shown) ? _named.Value[shown] : [name];
 }
