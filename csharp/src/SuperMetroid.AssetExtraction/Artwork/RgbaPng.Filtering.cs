@@ -23,6 +23,7 @@ public static partial class RgbaPng
     /// <param name="here">The row.</param>
     /// <param name="above">The row above, as long; zeros for the first row.</param>
     /// <param name="channels">The bytes of a pixel.</param>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static PngRowFilter BestFilter(ReadOnlySpan<byte> here, ReadOnlySpan<byte> above, int channels)
     {
         long none = 0, sub = 0, up = 0, average = 0, paeth = 0;
@@ -80,6 +81,7 @@ public static partial class RgbaPng
     /// Writes <paramref name="here"/> filtered by <paramref name="filter"/> against <paramref name="above"/> into
     /// <paramref name="filtered"/>, as <see cref="BestFilter"/> takes the rows.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void ApplyFilter(PngRowFilter filter, ReadOnlySpan<byte> here, ReadOnlySpan<byte> above, Span<byte> filtered, int channels)
     {
         int length = here.Length, first = Math.Min(channels, length), index = 0;

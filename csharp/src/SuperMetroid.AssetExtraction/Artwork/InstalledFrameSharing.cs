@@ -103,14 +103,27 @@ internal static partial class InstalledFrameSharing
     private static void Clear(Rectangle rectangle, List<Rectangle> kept, Extent16<ImagePixels> size, RgbaPixel[] pixels,
         int[]? regions, bool[] blending)
     {
+        // Each row's pixels the kept rectangles cover are marked once, from the rectangles that cross the row, rather than
+        // every rectangle asked about every pixel.
+        int left = rectangle.Corner.X, width = rectangle.Size.X;
+        var covered = new bool[width];
         for (int y = rectangle.Corner.Y; y < rectangle.Corner.Y + rectangle.Size.Y; y++)
         {
-            for (int x = rectangle.Corner.X; x < rectangle.Corner.X + rectangle.Size.X; x++)
+            Array.Clear(covered);
+            foreach (Rectangle other in kept)
             {
-                var at = new Position16<ImagePixels>(x, y);
-                if (kept.Any(other => other.Covers(at)))
+                if (y < other.Corner.Y || y >= other.Corner.Y + other.Size.Y)
                     continue;
-                int pixel = y * size.X + x;
+                int from = Math.Max(left, other.Corner.X), to = Math.Min(left + width, other.Corner.X + other.Size.X);
+                if (from < to)
+                    covered.AsSpan(from - left, to - from).Fill(true);
+            }
+
+            for (int x = 0; x < width; x++)
+            {
+                if (covered[x])
+                    continue;
+                int pixel = y * size.X + left + x;
                 pixels[pixel] = default;
                 blending[pixel] = false;
                 if (regions is not null)
@@ -122,10 +135,5 @@ internal static partial class InstalledFrameSharing
     /// <summary>A frame's rectangle on its sheet.</summary>
     /// <param name="Corner">The rectangle's top-left pixel.</param>
     /// <param name="Size">The rectangle's width and height.</param>
-    private readonly partial record struct Rectangle(Position16<ImagePixels> Corner, Extent16<ImagePixels> Size)
-    {
-        /// <summary>Whether the rectangle covers <paramref name="pixel"/>.</summary>
-        public bool Covers(Position16<ImagePixels> pixel) =>
-            pixel.X >= Corner.X && pixel.X < Corner.X + Size.X && pixel.Y >= Corner.Y && pixel.Y < Corner.Y + Size.Y;
-    }
+    private readonly partial record struct Rectangle(Position16<ImagePixels> Corner, Extent16<ImagePixels> Size);
 }
