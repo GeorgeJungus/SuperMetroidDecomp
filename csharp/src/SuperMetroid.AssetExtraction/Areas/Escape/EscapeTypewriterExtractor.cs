@@ -5,32 +5,24 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Escape.Artwork;
 using SuperMetroid.Core.Spatial;
+using System.Collections.Immutable;
 
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>Decodes both escape warnings' typewriter programs.</summary>
 public static partial class EscapeTypewriterExtractor
 {
-    /// <summary>Imports the Ceres and Zebes escape-warning text and line destinations from their native typewriter streams.</summary>
-    /// <param name="bus">Non-null cartridge address space supplying the two warning programs.</param>
-    /// <remarks>The native character-delay header is checked, while typewriter timing, glyph artwork, and audio behavior remain compiled.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">A program has an unexpected header or command, unsupported characters, excessive lines, or invalid text placement.</exception>
-    internal static EscapeTypewriterDocument Document(ISnesAddressSpace bus)
+    /// <summary>The Ceres and Zebes escape warnings' lines, each its text and where it starts, from their typewriter programs.</summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A program has an unexpected header or command, an unsupported character, or more than sixteen lines.</exception>
+    internal static EscapeTypewriterPresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var messages = new Dictionary<string, EscapeTypewriterMessageDocument>(StringComparer.Ordinal);
-        foreach (EscapeTypewriterMessageId id in Enum.GetValues<EscapeTypewriterMessageId>())
-            messages.Add(EscapeTypewriterMessageIdKeys.Installed.Of(id), new() { Lines = ReadProgram(bus, id) });
-        return new()
-        {
-            Version = EscapeTypewriterDocumentDefinitions.Version,
-            Messages = messages,
-        };
+        return new(Enum.GetValues<EscapeTypewriterMessageId>().ToDictionary(id => id, id => new EscapeTypewriterMessage(id, ReadProgram(bus, id))));
     }
 
     /// <summary>Parses one native warning stream, requiring its delay header and at most sixteen destination-prefixed text lines.</summary>
-    private static EscapeTypewriterLineDocument[] ReadProgram(
+    private static ImmutableArray<EscapeTypewriterLine> ReadProgram(
         ISnesAddressSpace bus,
         EscapeTypewriterMessageId id)
     {
@@ -46,7 +38,7 @@ public static partial class EscapeTypewriterExtractor
             throw new InvalidDataException($"Escape typewriter program {id} has an unexpected delay header.");
         }
         cursor += 4;
-        var lines = new List<EscapeTypewriterLineDocument>();
+        var lines = ImmutableArray.CreateBuilder<EscapeTypewriterLine>();
         for (int lineIndex = 0; lineIndex < 16; lineIndex++)
         {
             if (!EscapeTypewriterControlWords.TryDecode(bus.ReadCartridgeWord(cursor),
@@ -55,7 +47,7 @@ public static partial class EscapeTypewriterExtractor
             switch (command)
             {
                 case EscapeTypewriterCommand.End:
-                    return lines.ToArray();
+                    return lines.ToImmutable();
                 case EscapeTypewriterCommand.LineStart:
                     break;
                 default:
@@ -75,7 +67,7 @@ public static partial class EscapeTypewriterExtractor
                 characters.Add(character);
             }
             Position16<PlanePixels> start = StartOf(destination - TilemapWordOf(id));
-            lines.Add(new() { Start = start, Text = new(characters.ToArray()) });
+            lines.Add(new EscapeTypewriterLine(start, new string([.. characters])));
         }
         throw new InvalidDataException($"Escape typewriter program {id} exceeded sixteen lines.");
     }

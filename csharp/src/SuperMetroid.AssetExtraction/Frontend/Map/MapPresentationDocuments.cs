@@ -55,9 +55,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColours SceneColours { get; init; }
 
-    /// <summary>The escape warnings' typewriter programs.</summary>
-    internal required EscapeTypewriterDocument EscapeTypewriter { get; init; }
-
     /// <summary>The opening narration.</summary>
     internal required IntroNarrationDocument IntroNarration { get; init; }
 
@@ -69,12 +66,6 @@ internal sealed partial record MapPresentationDocuments
 
     /// <summary>The staff credits.</summary>
     internal required CreditsPresentationDocument Credits { get; init; }
-
-    /// <summary>The title screen's gradient.</summary>
-    internal required TitleGradientDocument TitleGradient { get; init; }
-
-    /// <summary>The room effects' BG3 tilemap pages.</summary>
-    internal required RoomFxLayer3TilemapDocument RoomFxLayer3 { get; init; }
 
     /// <summary>Decodes every document from the cartridge.</summary>
     /// <exception cref="InvalidDataException">The cartridge does not hold the presentation as expected.</exception>
@@ -103,13 +94,10 @@ internal sealed partial record MapPresentationDocuments
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
             SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
-            EscapeTypewriter = EscapeTypewriterExtractor.Document(bus),
             IntroNarration = IntroNarrationExtractor.Document(bus),
             EndingText = endingText,
             EndingTypewriter = EndingTextPresentation.TypewriterDocument(endingText),
             Credits = CreditsPresentationExtractor.Document(bus),
-            TitleGradient = TitleGradientExtractor.Document(bus),
-            RoomFxLayer3 = RoomFxLayer3TilemapExtractor.Document(bus),
         };
     }
 }

@@ -11,15 +11,16 @@ namespace SuperMetroid.AssetExtraction.Fx;
 /// <summary>Decodes the room effects' BG3 tilemap pages.</summary>
 public static partial class RoomFxLayer3TilemapExtractor
 {
-    /// <summary>Builds the six named room-FX BG3 pages after checking their native tilemap-pointer identities.</summary>
-    /// <param name="bus">Non-null cartridge import address space supplying the FX pointer table and bank-$8A tilemap sources.</param>
-    /// <remarks>Liquid words come from compiled stock definitions; spore attributes and calculated rain/fog fields are combined with imported tilemap data. Scrolling and FX timing are not exported.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">A native pointer does not select its compiled source or the assembled tilemap document fails validation.</exception>
-    internal static RoomFxLayer3TilemapDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The six room effects' BG3 pages, checking the cartridge's pointer to each: the liquids' words from their definitions,
+    /// the spores' attributes and the rain's and fog's calculated fields combined with the cartridge's tilemaps.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A pointer does not select its page's source.</exception>
+    internal static RoomFxLayer3Pages Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var pages = new Dictionary<string, RoomBackgroundTilemapCell[]>();
+        var pages = new Dictionary<RoomFxType, BackgroundTile[]>();
         foreach (RoomFxType type in RoomFxLayer3TilemapFormat.Types)
         {
             int source = RoomFxLayer3TilemapSources.Page(type).Value;
@@ -32,7 +33,7 @@ public static partial class RoomFxLayer3TilemapExtractor
                 ? RoomFxLiquidTilemapDefinitions.ComposePage(type)
                 : RomDataReader.ReadFixedBank(bus, source,
                     RoomFxLayer3TilemapFormat.PageByteCount);
-            var cells = new RoomBackgroundTilemapCell[RoomFxLayer3TilemapFormat.CellsPerPage];
+            var cells = new BackgroundTile[RoomFxLayer3TilemapFormat.CellsPerPage];
             for (int index = 0; index < cells.Length; index++)
             {
                 int raw = BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(index * sizeof(ushort)));
@@ -41,14 +42,10 @@ public static partial class RoomFxLayer3TilemapExtractor
                 if (type is RoomFxType.Rain or RoomFxType.Fog)
                     raw = (ushort)((raw & ~RoomFxAtmosphereTilemapDefinitions.CalculatedMask(type)) |
                         RoomFxAtmosphereTilemapDefinitions.CalculatedFields(type, index));
-                cells[index] = RoomBackgroundTilemapCell.Of(checked((ushort)raw));
+                cells[index] = BackgroundTileWords.ToTile(checked((ushort)raw));
             }
-            pages.Add(RoomFxTypeKeys.Installed.Of(type), cells);
+            pages.Add(type, cells);
         }
-        return new RoomFxLayer3TilemapDocument
-        {
-            Version = RoomFxLayer3TilemapFormat.Version,
-            Pages = pages,
-        };
+        return new RoomFxLayer3Pages(pages);
     }
 }
