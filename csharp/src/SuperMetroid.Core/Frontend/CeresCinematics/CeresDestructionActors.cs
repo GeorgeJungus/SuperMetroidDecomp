@@ -47,7 +47,7 @@ internal static partial class CeresDestructionActors
     /// <remarks>
     /// The reveal's spawns select the planet, the four star quarters and the title; the title spawns the
     /// Japanese subtitle. All four star quarters start with the same colouring and acceleration; where each
-    /// starts is installed (#1615). Only the lower-right quarter completes the scene. Planet and title are
+    /// starts is extracted (#1615). Only the lower-right quarter completes the scene. Planet and title are
     /// separate named roles with their own starts and animations, not curve exceptions.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="role"/> is not a reveal role.</exception>

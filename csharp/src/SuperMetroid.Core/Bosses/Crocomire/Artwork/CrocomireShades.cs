@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.Crocomire.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours Crocomire's sheets in (#1512): his body's fight colours and hurt flash on the background,
+/// The shades the extractor pre-colours Crocomire's sheets in (#1512): his body's fight colours and hurt flash on the background,
 /// the wall's and his projectiles' colours through his fight, and his skeleton's arm and the wall spikes as he dies.
 /// </summary>
 public static partial class CrocomireShades

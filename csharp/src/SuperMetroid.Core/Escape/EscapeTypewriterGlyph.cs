@@ -12,7 +12,7 @@ public readonly partial record struct EscapeTypewriterGlyph(Position16<PlanePixe
 {
     /// <summary>The name of the picture of <paramref name="character"/> as <paramref name="message"/>'s typewriter types it.</summary>
     public static string PictureOf(EscapeTypewriterMessageId message, char character) =>
-        $"{EscapeTypewriterMessageIdKeys.Installed.Of(message)}Typed.{character}";
+        $"{EscapeTypewriterMessageIdKeys.Written.Of(message)}Typed.{character}";
 
     /// <summary>Whether typing <paramref name="character"/> writes a glyph; a space only moves the typing position right.</summary>
     public static bool Types(char character) => character != ' ';

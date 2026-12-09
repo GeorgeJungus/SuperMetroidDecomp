@@ -21,7 +21,7 @@ public static partial class TitleGradientDecoder
     /// <param name="cartridge">Cartridge source containing the native title HDMA tables.</param>
     /// <param name="zoom">Native zoom value whose low-byte bits 4 through 7 select the fixed-color table.</param>
     /// <returns>The decoded title gradient.</returns>
-    public static ScreenGradient Decode(IImportCartridgeSource cartridge, ushort zoom)
+    public static ScreenGradient Decode(ICartridgeSource cartridge, ushort zoom)
     {
         int pointer = (int)FrontendSourceDefinitions.FixedColorPointers.AddWithinBank((zoom >> 4) % 16 * sizeof(ushort));
         int table = FrontendSourceDefinitions.TitleGradientColorBank |
@@ -64,7 +64,7 @@ public static partial class TitleGradientDecoder
     }
 
     /// <summary>Expands one direct-mode HDMA table, retaining the last write after its zero terminator.</summary>
-    private static byte[] Expand(IImportCartridgeSource cartridge, int cursor)
+    private static byte[] Expand(ICartridgeSource cartridge, int cursor)
     {
         var result = new byte[ScreenGeometry.ScreenHeightPixels];
         int line = 0;

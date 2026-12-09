@@ -2,12 +2,12 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 
 /// <summary>
 /// Editable actor placements unique to the destruction of Ceres and the following Zebes reveal. The Ceres source artwork,
-/// the flight's map slices, the destruction's maps and the Zebes reveal's layout and source artwork are the import's, which
+/// the flight's map slices, the destruction's maps and the Zebes reveal's layout and source artwork are the extractor's, which
 /// pictures the floor and the planet from them (#1467, #1616).
 /// </summary>
 public sealed partial class CeresDestructionArtwork
 {
-    /// <summary>Retains the actor placements the import validated.</summary>
+    /// <summary>Retains the actor placements the extractor validated.</summary>
     internal CeresDestructionArtwork(CeresRevealActorPlacements revealActors, CeresDestructionActorPlacements destructionActors)
     {
         RevealActors = revealActors;

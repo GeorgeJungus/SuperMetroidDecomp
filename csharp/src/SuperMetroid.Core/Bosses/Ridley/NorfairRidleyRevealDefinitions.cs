@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>
 /// The steps of Lower Norfair Ridley's arena reveal (#1413, #2409) and how long he waits before his own. The colours
-/// themselves, and their shapes, are the import's.
+/// themselves, and their shapes, are the extractor's.
 /// </summary>
 public static partial class NorfairRidleyRevealDefinitions
 {

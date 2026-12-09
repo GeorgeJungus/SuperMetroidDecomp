@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Audio;
 /// two sets hold plays from whichever is loaded. A room that keeps the loaded set plays its area theme
 /// (<see cref="AreaThemeDefinitions"/>).
 /// </summary>
-/// <remarks>Values are arbitrary; the import pipeline decodes each data set's track numbering into these names once.</remarks>
+/// <remarks>Values are arbitrary; the extractor decodes each data set's track numbering into these names once.</remarks>
 public enum MusicTrack
 {
     /// <summary>Samus's fanfare, played as a game begins.</summary>

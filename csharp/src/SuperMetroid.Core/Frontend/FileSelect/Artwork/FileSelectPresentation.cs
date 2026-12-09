@@ -6,14 +6,14 @@ namespace SuperMetroid.Core.Frontend.FileSelect.Artwork;
 
 /// <summary>
 /// Immutable file-select layout the game binds: each slot field's anchors, the copy and clear pages' slot-letter anchors,
-/// the cursor and helmet anchors and the frame durations. The pages, field patches and glyphs are pictures the import
-/// composes once (#1467); the actors are drawn from the installed file-select sheet, whose compositions belong to the
-/// import pipeline that reads the installed presentation and never reach the game (#1463, #1616). Save-file validation,
+/// the cursor and helmet anchors and the frame durations. The pages, field patches and glyphs are pictures the extractor
+/// composes once (#1467); the actors are drawn from the extracted file-select sheet, whose compositions belong to the
+/// extractor that reads the extracted presentation and never reach the game (#1463, #1616). Save-file validation,
 /// menu navigation, copy/clear operations and fades are the game's own.
 /// </summary>
 public sealed partial class FileSelectPresentation
 {
-    /// <summary>The slot fields, anchors and durations the import pipeline validated.</summary>
+    /// <summary>The slot fields, anchors and durations the extractor validated.</summary>
     private readonly FileSelectPlacements placements;
 
     /// <summary>Keeps the layout's anchors and durations.</summary>
@@ -32,6 +32,12 @@ public sealed partial class FileSelectPresentation
         FileSelectCursorPage.DataManagement => placements.DataSlots,
         _ => throw new ArgumentOutOfRangeException(nameof(page), page, "Undefined file-select page."),
     }, slot);
+
+    /// <summary>The origin of <paramref name="border"/>'s bordered heading.</summary>
+    internal Offset16<ScreenPixels> BorderPosition(FileSelectBorder border) => Ensure.Listed(placements.BorderAnchors, border);
+
+    /// <summary>The origin of <paramref name="slot"/>'s helmet.</summary>
+    internal Offset16<ScreenPixels> HelmetPosition(SaveSlot slot) => Ensure.Listed(placements.HelmetAnchors, slot);
 
     /// <summary>The page pixel a copy or clear prompt's slot letter is shown at.</summary>
     internal Position16<PlanePixels> DynamicAnchor(FileSelectAnchor anchor) => placements.DynamicAnchors[anchor];

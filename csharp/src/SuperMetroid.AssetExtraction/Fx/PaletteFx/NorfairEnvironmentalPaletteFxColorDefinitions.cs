@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of Norfair's four synchronized environmental effects and the colours each writes, for the import.</summary>
+/// <summary>The records of Norfair's four synchronized environmental effects and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The four effects share the heat shimmer's phases, one record for each.
 /// </remarks>

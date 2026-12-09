@@ -35,7 +35,7 @@ internal static partial class EndingSpriteSheetComposer
     /// The scene draws a pose its families do not compose, a frame keeps its own colours in a set the drawn shade of one of
     /// its colourings shows in that colouring's colours, or a shade the ending shows is authored for no listed actors.
     /// </exception>
-    internal static SpriteSheetSources Sources(SpriteSheetId sheet, ImportEndingObjectArtwork objects, EndingPaletteSet palettes,
+    internal static SpriteSheetSources Sources(SpriteSheetId sheet, DecodedEndingObjectArtwork objects, EndingPaletteSet palettes,
         EndingFontCharacters font, IPaletteFxColorSource paletteFx)
     {
         Ensure.NotNull(objects);

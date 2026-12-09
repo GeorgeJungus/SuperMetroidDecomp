@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.Crocomire;
 /// The block shape of each of Crocomire's five bridge and invisible-wall frames (#1608): the bridge's ten blocks along
 /// its row from the object's block, a single bridge block at it, and the invisible wall's three columns of eight blocks
 /// hanging from it. Clearing and creating the wall cover the same blocks and differ only in whether they are solid. What
-/// each frame shows is its installed picture (#1557).
+/// each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class CrocomireArenaObjectDrawDefinitions
 {

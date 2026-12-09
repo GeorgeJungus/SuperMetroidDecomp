@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>
-/// How the four cells of each blue-door cap draw collide (#1994). What each frame shows is its installed picture (#1557); the
+/// How the four cells of each blue-door cap draw collide (#1994). What each frame shows is its extracted picture (#1557); the
 /// room-object sequences still own sound, frame timing, and deletion.
 /// </summary>
 internal static partial class BlueDoorObjectDrawDefinitions

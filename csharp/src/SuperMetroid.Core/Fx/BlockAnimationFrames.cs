@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Fx;
 internal static partial class BlockAnimationFrames
 {
     /// <summary>
-    /// The installed name of each block animation (#2511), written out so renaming an animation's identity never changes a
+    /// The written name of each block animation (#2511), written out so renaming an animation's identity never changes a
     /// name on disk.
     /// </summary>
     private static readonly IdentityTable<BlockAnimation, string> Keys =
@@ -36,7 +36,7 @@ internal static partial class BlockAnimationFrames
         });
 
     /// <summary>The animation <paramref name="animation"/> shows.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The animation has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The animation has no written name.</exception>
     internal static ArtworkAnimation Of(BlockAnimation animation) => new(Keys[animation]);
 
     /// <summary>The frame of <paramref name="animation"/> named <paramref name="name"/>.</summary>

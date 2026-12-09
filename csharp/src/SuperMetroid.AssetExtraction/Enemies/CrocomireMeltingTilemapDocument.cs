@@ -3,7 +3,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The import's layout of one Crocomire melt image (#1638): the cartridge's tile placements, import data only the import
+/// The extractor's layout of one Crocomire melt image (#1638): the cartridge's tile placements, cartridge data only the extractor
 /// composes his body sheet's melt pictures from; mechanics are not configurable.
 /// </summary>
 public sealed partial record CrocomireMeltingTilemapDocument

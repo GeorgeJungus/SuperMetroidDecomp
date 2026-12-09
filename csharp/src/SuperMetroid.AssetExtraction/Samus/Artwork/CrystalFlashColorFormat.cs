@@ -2,7 +2,7 @@ using SuperMetroid.Core.Samus.Colours;
 
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
-/// <summary>Resource identity, supported JSON version, and fixed dimensions derived from the Crystal Flash palette programs.</summary>
+/// <summary>The shape of the Crystal Flash's colours, from its palette programs.</summary>
 /// <remarks>
 /// The stock body colours are six ten-colour cycle steps, <c>r = 0..5</c>. The first colour is always 14336; the other
 /// nine in each step are the same grey with every channel at <c>16 + floor(11*min(r,6-r)/3)</c>, channel levels 16, 19,
@@ -15,9 +15,9 @@ namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 /// </remarks>
 public static partial class CrystalFlashColorFormat
 {
-    /// <summary>Ten editable body frames, one per pointer/timer record in playback order.</summary>
+    /// <summary>Ten body frames, one per pointer/timer record in playback order.</summary>
     public const int BodyFrameCount = SamusShadeDefinitions.CrystalFlash.BodyStepCount;
-    /// <summary>Six editable bubble frames selected independently by the pointer table.</summary>
+    /// <summary>Six bubble frames selected independently by the pointer table.</summary>
     public const int BubbleFrameCount = SamusShadeDefinitions.CrystalFlash.BubbleShadeCount;
     /// <summary>Ten colors in each body frame, occupying sprite palette six colors 0..9.</summary>
     public const int BodyColorCount = 10;

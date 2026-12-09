@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The variants one population's enemies draw in, in the enemy sheet manifest (#1599): the import decodes the graphics set
+/// The variants one population's enemies draw in, in the enemy sheet manifest (#1599): the extractor decodes the graphics set
 /// the population's rooms load once, and names the variant each enemy drawn there shows and each owner's spawned objects show.
 /// </summary>
 internal sealed partial record PopulationArtworkDocument

@@ -4,7 +4,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>
-/// The shades the import pre-colours pictures in for the colour effects' frames (#1512, #1598): one per colour group and
+/// The shades the extractor pre-colours pictures in for the colour effects' frames (#1512, #1598): one per colour group and
 /// frame the group shows, which colours the pictures of that group show while the frame is the group's last. Each of an
 /// effect's frames in one colour group is a step of one shade effect, a colour animation named for the group and the
 /// effect (#1712, #1982).
@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 public static partial class ColourEffectShades
 {
     /// <summary>
-    /// Each colour group's name in its colour animations' installed names (#2511), written out so renaming a group's
+    /// Each colour group's name in its colour animations' written names (#2511), written out so renaming a group's
     /// identity never changes a name on disk.
     /// </summary>
     private static readonly FrozenDictionary<ColourEffectColours, string> ColourKeys =
@@ -72,7 +72,7 @@ public static partial class ColourEffectShades
         }.ToFrozenDictionary();
 
     /// <summary>
-    /// Each colour effect's name in its colour animations' installed names (#2511), written out so renaming an effect's
+    /// Each colour effect's name in its colour animations' written names (#2511), written out so renaming an effect's
     /// identity never changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<ColourEffectId, string> EffectKeys =
@@ -141,7 +141,7 @@ public static partial class ColourEffectShades
         });
 
     /// <summary>The shade of <paramref name="colours"/> showing <paramref name="frame"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The group or the frame's effect has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The group or the frame's effect has no written name.</exception>
     public static PictureShade Of(ColourEffectColours colours, ColourEffectFrame frame) =>
         new($"colour-animation-{ColourKeys[colours]}-{EffectKeys[frame.Effect]}", frame.Frame);
 }

@@ -3,13 +3,13 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
-/// The installed picture of one room-object frame (#1557): at each cell the frame covers, by the cell's place from the
-/// object's origin, the block of the room's block sheet it shows and how that block is mirrored. The import pictures
-/// every frame; the game shows it as installed. How the frame's cells collide stays with the frame's own geometry.
+/// The extracted picture of one room-object frame (#1557): at each cell the frame covers, by the cell's place from the
+/// object's origin, the block of the room's block sheet it shows and how that block is mirrored. The extractor pictures
+/// every frame; the game shows it as extracted. How the frame's cells collide stays with the frame's own geometry.
 /// </summary>
 public sealed partial class RoomObjectFrameImage
 {
-    /// <summary>Holds a frame's picture, which the import has checked covers exactly the frame's cells.</summary>
+    /// <summary>Holds a frame's picture, which the extractor has checked covers exactly the frame's cells.</summary>
     /// <param name="cells">What the frame shows at each cell, owned by the picture.</param>
     internal RoomObjectFrameImage(IReadOnlyDictionary<Offset16<RoomBlocks>, RoomBlockAppearance> cells) =>
         Cells = Ensure.NotNull(cells);

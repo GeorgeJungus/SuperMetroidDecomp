@@ -5,13 +5,9 @@ using SuperMetroid.Core.Frontend.Options;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 
-/// <summary>File identity, schema names and page geometry of the installed <c>options-menu.json</c>.</summary>
+/// <summary>File identity, schema names and page geometry of the extracted <c>options-menu.json</c>.</summary>
 public static partial class GameOptionsPresentationFormat
 {
-    /// <summary>Supported options-menu presentation JSON schema version: 2 holds no hidden cursor anchor (#1775).</summary>
-    public const int Version = 3;
-    /// <summary>The JSON name of the common background page, separate from the foreground option pages.</summary>
-    public const string BackgroundPageName = "Background";
     /// <summary>The foreground option pages in document order (#2567): primary, then English and Japanese controller and special pages.</summary>
     public static IReadOnlyList<GameOptionsScreen> Tilemaps { get; } = GameOptionsScreen.All;
     /// <summary>The two special settings in document order (#2567), icon cancel then moonwalk.</summary>
@@ -28,15 +24,4 @@ public static partial class GameOptionsPresentationFormat
         GameOptionsPage.Special,
     ]);
 
-    /// <summary>The JSON name of each menu layout, which keys its heading and cursor anchors.</summary>
-    private static readonly IReadOnlyDictionary<GameOptionsPage, string> MenuNames =
-        new Dictionary<GameOptionsPage, string>
-        {
-            [GameOptionsPage.Primary] = "Primary",
-            [GameOptionsPage.Controller] = "Controller",
-            [GameOptionsPage.Special] = "Special",
-        };
-
-    /// <summary>The JSON name of a menu layout, which keys its heading and cursor anchors.</summary>
-    internal static string MenuName(GameOptionsPage page) => Ensure.Listed(MenuNames, page);
 }

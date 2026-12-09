@@ -36,7 +36,7 @@ internal static partial class FloorSheetComposer
     internal const int TileSetBytes = Tiles * TileBytes;
 
     /// <summary>
-    /// One picture of a floor: the frame it is installed as, its cells row by row, its width in cells, the floor cell its
+    /// One picture of a floor: the frame it is extracted as, its cells row by row, its width in cells, the floor cell its
     /// top-left cell lies on, and the pixels of the tiles its cells show, one colour index each, tile after tile; a tile
     /// past the pixels given shows colour zero, as characters never loaded hold zeros.
     /// </summary>

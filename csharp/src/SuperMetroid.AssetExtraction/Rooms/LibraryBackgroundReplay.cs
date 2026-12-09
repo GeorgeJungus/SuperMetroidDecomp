@@ -23,7 +23,7 @@ internal static partial class LibraryBackgroundReplay
     /// </summary>
     /// <exception cref="InvalidDataException">
     /// The list holds a command the interpreter does not accept, a zero-length transfer, or a transfer from ROM that no
-    /// installed artwork owns.
+    /// extracted artwork owns.
     /// </exception>
     internal static void Execute(SnesVram vram, LibraryBackgroundProgram program,
         LibraryBackgroundPicture picture, LibraryBackgroundArtwork artwork, ReadOnlyMemory<byte> enemyBg2Staging = default) =>
@@ -36,7 +36,7 @@ internal static partial class LibraryBackgroundReplay
     /// </summary>
     /// <exception cref="InvalidDataException">
     /// The list holds a command the interpreter does not accept, a zero-length transfer, or a transfer from ROM that no
-    /// installed artwork owns.
+    /// extracted artwork owns.
     /// </exception>
     internal static void Execute(SnesVram vram, string list, IReadOnlyList<LibraryBackgroundInstruction> instructions,
         LibraryBackgroundPicture picture, LibraryBackgroundArtwork artwork, ReadOnlyMemory<byte> enemyBg2Staging = default)
@@ -87,14 +87,14 @@ internal static partial class LibraryBackgroundReplay
 
     /// <summary>
     /// One transfer command: a staged source copies the staging; the HUD's characters, which only Kraid's list copies,
-    /// copy their installed artwork; the Tourian statue ghost's characters reach the sprite characters, which only the
-    /// statue ghost would draw, and it draws nothing, so they are written nowhere; a sky page copies its installed rows.
+    /// copy their extracted artwork; the Tourian statue ghost's characters reach the sprite characters, which only the
+    /// statue ghost would draw, and it draws nothing, so they are written nowhere; a sky page copies its extracted rows.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The transfer is empty, reads a source no installed artwork owns, moves only part of the statue ghost's characters,
+    /// The transfer is empty, reads a source no extracted artwork owns, moves only part of the statue ghost's characters,
     /// or moves the HUD's characters from a list other than Kraid's.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The transfer brings characters whose installed artwork is not supplied.</exception>
+    /// <exception cref="InvalidOperationException">The transfer brings characters whose extracted artwork is not supplied.</exception>
     private static void Transfer(Staging staging, SnesVram vram, LibraryBackgroundInstruction.Copy transfer, LibraryBackgroundArtwork artwork)
     {
         if (transfer.ByteCount == 0)
@@ -115,8 +115,8 @@ internal static partial class LibraryBackgroundReplay
                 $"Library-background transfer from {transfer.Source} ({transfer.ByteCount} bytes) has no installed artwork.");
     }
 
-    /// <summary>Checks the statue ghost's transfer brings all of its installed characters.</summary>
-    /// <exception cref="InvalidOperationException">No room characters are installed.</exception>
+    /// <summary>Checks the statue ghost's transfer brings all of its extracted characters.</summary>
+    /// <exception cref="InvalidOperationException">No room characters are extracted.</exception>
     /// <exception cref="InvalidDataException">The transfer brings only some of them.</exception>
     private static void RequireWholeStatueGhost(LibraryBackgroundInstruction.Copy transfer, LibraryBackgroundArtwork artwork)
     {
@@ -126,9 +126,9 @@ internal static partial class LibraryBackgroundReplay
             throw new InvalidDataException($"Tourian statue-ghost transfer requested {transfer.ByteCount} bytes, not its {ghost.Length}.");
     }
 
-    /// <summary>The installed HUD characters Kraid's list copies.</summary>
+    /// <summary>The extracted HUD characters Kraid's list copies.</summary>
     /// <exception cref="InvalidDataException">A list other than Kraid's copies them.</exception>
-    /// <exception cref="InvalidOperationException">No HUD characters are installed.</exception>
+    /// <exception cref="InvalidOperationException">No HUD characters are extracted.</exception>
     private static ReadOnlyMemory<byte> KraidHudCharacters(LibraryBackgroundInstruction.Copy transfer, LibraryBackgroundArtwork artwork)
     {
         if (transfer is not LibraryBackgroundInstruction.TransferForKraid)

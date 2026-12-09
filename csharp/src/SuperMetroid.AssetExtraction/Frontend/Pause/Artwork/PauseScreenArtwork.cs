@@ -3,7 +3,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 /// <summary>
-/// The pause screen's editable backdrops, wireframes, equipment-page artwork and reserve display (#1467), which the import
+/// The pause screen's editable backdrops, wireframes, equipment-page artwork and reserve display (#1467), which the extractor
 /// pictures into the pause sheet; the game draws that sheet's pre-coloured pictures and reads none of this artwork.
 /// </summary>
 public sealed partial class PauseScreenArtwork

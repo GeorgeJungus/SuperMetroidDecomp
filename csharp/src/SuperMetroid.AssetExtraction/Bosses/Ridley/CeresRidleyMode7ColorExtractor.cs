@@ -9,33 +9,13 @@ using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley;
 
-/// <summary>Exports the nine palette rows selected by the compiled Ceres getaway zoom curve.</summary>
+/// <summary>Reads the floor's nine palette rows the Ceres getaway's zoom steps through, from the cartridge.</summary>
 public static partial class CeresRidleyMode7ColorExtractor
 {
-    /// <summary>Reads the nine fixed-stride native palette rows selected by the compiled getaway zoom curve and serializes their RGB5 components.</summary>
-    /// <param name="bus">Supported-cartridge address space containing the Ceres Ridley Mode 7 zoom colors.</param>
-    /// <returns>UTF-8 JSON bytes for the versioned zoom-color catalog.</returns>
-    internal static CeresRidleyMode7ColorDocument Document(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        var rows = new PaletteRgb5[CeresRidleyShadeDefinitions.GetawayZoomStepCount][];
-        for (int row = 0; row < rows.Length; row++)
-        {
-            byte[] bytes = RomDataReader.ReadFixedBank(bus,
-                RidleySourceDefinitions.Ceres.GetawayZoomColors +
-                row * RidleySourceDefinitions.Ceres.GetawayZoomRowBytes,
-                CeresRidleyColorFormat.GetawayZoomColorCount * sizeof(ushort));
-            rows[row] = new PaletteRgb5[CeresRidleyColorFormat.GetawayZoomColorCount];
-            for (int color = 0; color < rows[row].Length; color++)
-            {
-                int word = LittleEndianBytes.Word(bytes[color * 2], bytes[color * 2 + 1]);
-                rows[row][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
-            }
-        }
-        return new CeresRidleyMode7ColorDocument
-        {
-            Version = CeresRidleyFloorColorFormat.Version,
-            ZoomRows = rows,
-        };
-    }
+    /// <summary>The nine zoom rows' colours, read at the cartridge's fixed row stride.</summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static CeresRidleyFloorColorCatalog Decode(ISnesAddressSpace bus) => new(
+        [.. Enumerable.Range(0, CeresRidleyShadeDefinitions.GetawayZoomStepCount).Select(row => CartridgeColours.RowAsShown(Ensure.NotNull(bus),
+            RidleySourceDefinitions.Ceres.GetawayZoomColors + row * RidleySourceDefinitions.Ceres.GetawayZoomRowBytes,
+            CeresRidleyColorFormat.GetawayZoomColorCount))]);
 }

@@ -5,7 +5,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// One shade the import pre-colours a sheet in (#1512): the colours of the sheet's inks under one step of a colour effect,
+/// One shade the extractor pre-colours a sheet in (#1512): the colours of the sheet's inks under one step of a colour effect,
 /// derived from the cartridge's colour data for that effect. Inks it leaves out keep what lies under it.
 /// </summary>
 /// <param name="Shade">The shade's name, which the game's draws give.</param>

@@ -4,25 +4,25 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 /// <summary>
-/// Editable reserve labels, digits and arrow appearance (#1467), kept as installed (#1615): the import lays the equipment
+/// Editable reserve labels, digits and arrow appearance (#1467), kept as extracted (#1615): the extractor lays the equipment
 /// page's reserve pictures out from the labels, digits and arrow cells and pre-colours the arrow's shades from the arrow's
 /// colours; the game binds none of the document.
 /// Energy and mode behavior stay compiled.
 /// </summary>
 public sealed partial class PauseReserveUiPresentation
 {
-    /// <summary>The Mode, Reserve Tank, Manual, and Auto strips as installed.</summary>
+    /// <summary>The Mode, Reserve Tank, Manual, and Auto strips as extracted.</summary>
     private readonly Dictionary<PauseReserveLabel, ReserveLabel> labels;
     /// <summary>Cell of the leftmost reserve-supply digit in the equipment tilemap.</summary>
     private readonly int digitCell;
-    /// <summary>The installed tile of each decimal digit.</summary>
+    /// <summary>The extracted tile of each decimal digit.</summary>
     private readonly BackgroundTile[] digits;
-    /// <summary>The installed cells of the arrow, stem before arm.</summary>
+    /// <summary>The extracted cells of the arrow, stem before arm.</summary>
     private readonly int[] arrowCells;
     /// <summary>BG palette selections used for active and inactive arrow tile cells.</summary>
     private readonly int enabledPalette, disabledPalette;
 
-    /// <summary>Keeps the installed labels, digits, arrow cells and arrow colours.</summary>
+    /// <summary>Keeps the extracted labels, digits, arrow cells and arrow colours.</summary>
     private PauseReserveUiPresentation(PauseReserveUiParts parts)
     {
         this.labels = parts.Labels; this.digitCell = parts.DigitCell;
@@ -33,7 +33,7 @@ public sealed partial class PauseReserveUiPresentation
         ArrowColours = parts.ArrowColours;
     }
 
-    /// <summary>The arrow's solid and pulse colours, which the import pre-colours the arrow's pictures from (#1467).</summary>
+    /// <summary>The arrow's solid and pulse colours, which the extractor pre-colours the arrow's pictures from (#1467).</summary>
     public PauseReserveArrowColours ArrowColours { get; }
 
     /// <summary>The equipment-page cells <paramref name="name"/> covers, first to last (#1467).</summary>
@@ -101,21 +101,21 @@ public sealed partial class PauseReserveUiPresentation
         return new(new PauseReserveUiParts { Labels = labels, DigitCell = selection.DigitCell, Digits = selection.Digits, ArrowCells = selection.ArrowCells, EnabledPalette = selection.EnabledPalette, DisabledPalette = selection.DisabledPalette, ArrowColours = selection.ArrowColours });
     }
 
-    /// <summary>One reserve label's installed placement and tiles.</summary>
+    /// <summary>One reserve label's extracted placement and tiles.</summary>
     /// <param name="Cell">The equipment-page cell the label's first tile shows in.</param>
-    /// <param name="Tiles">The label's installed tiles, first to last.</param>
+    /// <param name="Tiles">The label's extracted tiles, first to last.</param>
     private sealed partial record ReserveLabel(int Cell, BackgroundTile[] Tiles);
 
     /// <summary>The pause screen's reserve-tank labels, digits and arrow colours (#633).</summary>
     private sealed partial record PauseReserveUiParts
     {
-        /// <summary>The four installed strips.</summary>
+        /// <summary>The four extracted strips.</summary>
         public required Dictionary<PauseReserveLabel, ReserveLabel> Labels { get; init; }
 
         /// <summary>Cell of the three-place reserve supply's first digit in the equipment tilemap.</summary>
         public required int DigitCell { get; init; }
 
-        /// <summary>Ten installed decimal glyph tiles.</summary>
+        /// <summary>Ten extracted decimal glyph tiles.</summary>
         public required BackgroundTile[] Digits { get; init; }
 
         /// <summary>Ten distinct arrow cells, vertical stem before horizontal arm.</summary>

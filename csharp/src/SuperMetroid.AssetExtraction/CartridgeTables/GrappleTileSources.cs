@@ -10,12 +10,12 @@ internal static partial class GrappleTileSources
     /// The cartridge address of each transfer's first character byte, by its asset: the endpoints a point stride apart from
     /// the first point's, the segments a segment stride apart from the character after it.
     /// </summary>
-    private static readonly Dictionary<InstalledArtworkId, int> Sources = new()
+    private static readonly Dictionary<ArtworkId, int> Sources = new()
     {
-        [InstalledArtworkId.GrapplePointFirstTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value,
-        [InstalledArtworkId.GrapplePointSecondTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value + GrappleTileSourceDefinitions.PointSourceStride,
-        [InstalledArtworkId.GrapplePointThirdTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value + GrappleTileSourceDefinitions.PointSourceStride * 2,
-        [InstalledArtworkId.GrapplePointFourthTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value + GrappleTileSourceDefinitions.PointSourceStride * 3,
+        [ArtworkId.GrapplePointFirstTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value,
+        [ArtworkId.GrapplePointSecondTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value + GrappleTileSourceDefinitions.PointSourceStride,
+        [ArtworkId.GrapplePointThirdTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value + GrappleTileSourceDefinitions.PointSourceStride * 2,
+        [ArtworkId.GrapplePointFourthTiles] = GrappleTileSourceDefinitions.FirstPointSource.Value + GrappleTileSourceDefinitions.PointSourceStride * 3,
         [GrappleTileDefinitions.Horizontal] = GrappleTileSourceDefinitions.FirstPointSource.Value + 32,
         [GrappleTileDefinitions.Diagonal] = GrappleTileSourceDefinitions.FirstPointSource.Value + 32 + GrappleTileSourceDefinitions.SegmentSourceStride,
         [GrappleTileDefinitions.Vertical] = GrappleTileSourceDefinitions.FirstPointSource.Value + 32 + GrappleTileSourceDefinitions.SegmentSourceStride * 2,

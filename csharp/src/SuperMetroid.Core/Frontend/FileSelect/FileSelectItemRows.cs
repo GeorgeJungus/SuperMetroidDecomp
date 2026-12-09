@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Frontend.FileSelect;
 
 /// <summary>
 /// File select's rows on each page, from the top (#2359): the order the cursor moves through and the order of each page's
-/// installed cursor anchors; and the save slot each slot row selects.
+/// extracted cursor anchors; and the save slot each slot row selects.
 /// </summary>
 internal static partial class FileSelectItemRows
 {

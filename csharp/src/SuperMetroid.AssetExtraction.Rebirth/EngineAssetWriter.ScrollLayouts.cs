@@ -14,7 +14,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes, for each explicit scroll layout by name, the states of the cells after the room's own screens.</summary>
     private void WriteScrollLayouts()
     {
-        ScrollCellsPastRoomScreens<RoomScrollState> past = RoomScrollOverreadFiles.Decode(_cartridge.Cartridge);
+        ScrollCellsPastRoomScreens<RoomScrollState> past = RoomScrollOverreadDecoding.Decode(_cartridge.Cartridge);
         var layouts = new JsonObject();
         foreach (RoomScrollDefinition.ExplicitLayout layout in RoomScrollDefinitions.Explicit)
         {

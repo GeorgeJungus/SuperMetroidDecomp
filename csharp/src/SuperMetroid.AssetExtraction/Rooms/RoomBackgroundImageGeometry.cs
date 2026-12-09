@@ -4,8 +4,8 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The tilemap geometry the import pictures a library room background from (#1502): the two BG2 pages it reads, the one
-/// period of them it installs (#1651), and the tiles of one changing cell. The game only shows the installed picture.
+/// The tilemap geometry the extractor pictures a library room background from (#1502): the two BG2 pages it reads, the one
+/// period of them it installs (#1651), and the tiles of one changing cell. The game only shows the extracted picture.
 /// </summary>
 internal static partial class RoomBackgroundImageGeometry
 {
@@ -31,7 +31,7 @@ internal static partial class RoomBackgroundImageGeometry
     /// The width and height of the image that pictures <paramref name="words"/> tiles in rows of
     /// <paramref name="widthTiles"/>: a page wide, one period across of a page that repeats (#1675), or two different pages
     /// side by side (#1617). It is the size the
-    /// installed image records apart from its picture's parts, either of which may show nothing (#1634).
+    /// extracted image records apart from its picture's parts, either of which may show nothing (#1634).
     /// </summary>
     /// <exception cref="InvalidDataException">The width is not a whole number of cells, or the tiles do not fill whole rows of it.</exception>
     internal static Extent16<ImagePixels> ImageSize(int words, int widthTiles = PageTiles)

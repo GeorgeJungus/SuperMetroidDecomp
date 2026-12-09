@@ -12,7 +12,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 internal static partial class CeresDestructionObjectPage
 {
     /// <summary>The page's characters, with the Zebes reveal's loaded when <paramref name="zebesRevealed"/>.</summary>
-    internal static byte[] Characters(ImportIntroCinematicArtwork artwork, bool zebesRevealed)
+    internal static byte[] Characters(DecodedIntroCinematicArtwork artwork, bool zebesRevealed)
     {
         var page = new byte[CeresFlightArtworkFileFormat.ObjectByteCount];
         artwork.FlightCharacters.ObjectCharacters.Span[..CeresFlightArtworkFileFormat.ObjectByteCount].CopyTo(page);

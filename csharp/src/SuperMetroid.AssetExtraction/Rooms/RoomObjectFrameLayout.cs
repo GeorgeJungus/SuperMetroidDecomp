@@ -4,7 +4,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The geometry of one room-object frame as the import checks it against the cartridge and pictures it (#1557): its
+/// The geometry of one room-object frame as the extractor checks it against the cartridge and pictures it (#1557): its
 /// runs in write order, built from the shapes and collision kinds the game draws by. What each cell shows is read from
 /// the cartridge, never from the game.
 /// </summary>

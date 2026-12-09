@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the Ridley data extraction reads (#1413): the import pipeline's private knowledge of the
-/// cartridge, decoded once into the installed colour documents.
+/// Where the cartridge keeps the Ridley data extraction reads (#1413): the extractor's private knowledge of the
+/// cartridge, decoded once into the extracted colour documents.
 /// </summary>
 internal static partial class RidleySourceDefinitions
 {

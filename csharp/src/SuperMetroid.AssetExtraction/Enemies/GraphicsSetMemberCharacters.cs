@@ -3,7 +3,7 @@ using SuperMetroid.Core.Enemies;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// Where the cartridge lays one graphics-set member's tiles out among the sprite characters (#1513): the import's
+/// Where the cartridge lays one graphics-set member's tiles out among the sprite characters (#1513): the extractor's
 /// knowledge, from which it composes the member's sheets.
 /// </summary>
 /// <param name="Member">The record: an enemy, or artwork the set loads for no enemy (#1686).</param>

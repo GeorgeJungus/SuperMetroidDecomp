@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
-/// The block shape each of the twenty station draws draws (#1862). What each frame shows is its installed picture (#1557).
+/// The block shape each of the twenty station draws draws (#1862). What each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class StationObjectDrawDefinitions
 {

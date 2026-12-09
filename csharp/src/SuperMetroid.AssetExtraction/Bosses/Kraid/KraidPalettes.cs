@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Bosses.Kraid;
 
 /// <summary>
 /// The shapes of Kraid's five named palettes (#1413): sixteen-colour bands, and the two nine-band health sequences that
-/// begin with the hurt flash. Where each palette sits in the original game is the import's knowledge
+/// begin with the hurt flash. Where each palette sits in the original game is the extractor's knowledge
 /// (<c>AssetExtraction/Bosses/KraidPaletteSources</c>).
 /// </summary>
 public static partial class KraidPalettes
@@ -20,7 +20,7 @@ public static partial class KraidPalettes
     public const int FirstEyeColour = 1;
 
     /// <summary>
-    /// Each of a health sequence's nine bands (#2297): the shade it is installed as, with the colour group of the sequence
+    /// Each of a health sequence's nine bands (#2297): the shade it is extracted as, with the colour group of the sequence
     /// that holds its colours, the hurt flash's first and then each health band's, most hurt first.
     /// </summary>
     public static IReadOnlyList<KraidHealthSequenceBand> HealthSequence { get; } =

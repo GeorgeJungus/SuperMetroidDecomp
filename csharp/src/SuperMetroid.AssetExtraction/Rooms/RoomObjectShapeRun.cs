@@ -24,7 +24,7 @@ internal readonly partial record struct RoomObjectShapeRun(Offset16<RoomBlocks> 
         Start + (Direction == RoomObjectRunDirection.Vertical ? new Offset16<RoomBlocks>(0, cell) : new Offset16<RoomBlocks>(cell, 0));
 
     /// <summary>
-    /// The layout the import checks and pictures a frame by: <paramref name="runs"/> in the cartridge's write order, each
+    /// The layout the extractor checks and pictures a frame by: <paramref name="runs"/> in the cartridge's write order, each
     /// cell colliding as the game's <paramref name="shape"/> says.
     /// </summary>
     /// <param name="draw">The frame's draw.</param>
@@ -38,7 +38,7 @@ internal readonly partial record struct RoomObjectShapeRun(Offset16<RoomBlocks> 
         RoomObjectFrameLayout.Of(DrawList(draw, shape, runs));
 
     /// <summary>
-    /// The draw list the import checks and pictures a frame by (#1862): <paramref name="runs"/> in the cartridge's write
+    /// The draw list the extractor checks and pictures a frame by (#1862): <paramref name="runs"/> in the cartridge's write
     /// order, each cell colliding as the game's <paramref name="shape"/> says.
     /// </summary>
     /// <param name="draw">The frame's draw.</param>

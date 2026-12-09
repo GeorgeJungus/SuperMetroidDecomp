@@ -4,7 +4,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
-/// <summary>One installed item icon (#1466): where its two rows of cells sit on the HUD and the tile each shows.</summary>
+/// <summary>One extracted item icon (#1466): where its two rows of cells sit on the HUD and the tile each shows.</summary>
 /// <param name="Anchor">The cell its upper-left tile sits in.</param>
 /// <param name="Width">Its width in cells.</param>
 /// <param name="Cells">Its tiles, row by row.</param>

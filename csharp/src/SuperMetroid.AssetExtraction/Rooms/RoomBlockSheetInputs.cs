@@ -1,6 +1,6 @@
 using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Escape.Artwork;
 using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.AssetExtraction.Frontend.Map;
@@ -9,7 +9,7 @@ using SuperMetroid.AssetExtraction.Hud;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The installed stock artwork room block pictures are composed from (#1392): the tilesets' characters, block definitions
+/// The extracted stock artwork room block pictures are composed from (#1392): the tilesets' characters, block definitions
 /// and palettes, and the artwork rooms bind over the characters after loading.
 /// </summary>
 /// <param name="Characters">The tilesets' and common room elements' characters.</param>
@@ -29,13 +29,13 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal sealed partial record RoomBlockSheetInputs(RoomCharacterAtlases Characters, RoomMetatileCatalog Metatiles,
     RoomStaticPalettes Palettes, RoomFxBlockAnimationAtlas AnimatedTiles,
     BossSourceArtwork Bosses, HudTileAtlas Hud, RoomBackgroundTilemaps BackgroundTilemaps, RoomSkyTilemaps Skies,
-    EscapeTypewriterPresentation EscapeTypewriter, ImportAreaMapPresentation Maps, EnemySheetInputs Objects)
+    EscapeTypewriterPresentation EscapeTypewriter, DecodedAreaMapPresentation Maps, EnemySheetInputs Objects)
 {
     /// <summary>The stock artwork, from the cartridge's decoded parts.</summary>
     internal static RoomBlockSheetInputs Load(DecodedCartridge cartridge)
     {
         Ensure.NotNull(cartridge);
-        ImportAreaMapPresentation maps = cartridge.Maps;
+        DecodedAreaMapPresentation maps = cartridge.Maps;
         EnemySheetInputs objects = EnemySheetInputs.Load(cartridge);
         return new(
             cartridge.RoomCharacters,

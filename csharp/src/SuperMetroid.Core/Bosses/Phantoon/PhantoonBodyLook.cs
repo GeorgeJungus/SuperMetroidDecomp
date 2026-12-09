@@ -36,7 +36,7 @@ public readonly partial record struct PhantoonBodyLook
     public static PhantoonBodyLook Health(PhantoonHealthBand band) => new(PhantoonBodyLookKind.Health, Ensure.NotNull(band), $"health-{band.Key}");
 
     /// <summary>
-    /// The colouring's name in its installed shades' names (#2472), written out where each colouring is made so renaming a
+    /// The colouring's name in its extracted shades' names (#2472), written out where each colouring is made so renaming a
     /// colouring's identity never changes a name on disk, as Torizo's are (#2409); a health colouring is named by its band.
     /// </summary>
     public string Key { get; }

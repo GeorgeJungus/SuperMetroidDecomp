@@ -5,8 +5,8 @@ using SuperMetroid.Core.Bosses.Phantoon;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the Phantoon tables extraction reads (#1413): the import pipeline's private knowledge of
-/// the cartridge, decoded once into the installed Phantoon colour document.
+/// Where the cartridge keeps the Phantoon tables extraction reads (#1413): the extractor's private knowledge of
+/// the cartridge, decoded once into the extracted Phantoon colour document.
 /// </summary>
 internal static partial class PhantoonSourceDefinitions
 {

@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 /// <summary>
 /// The equipment page as the cartridge's tilemap holds it (#1467, #1515). <see cref="LayOut"/> lays a shown page out the
 /// way the cartridge's <c>LoadEquipmentScreen</c> writes it: the template, every label as its item's state describes it,
-/// the wireframe, the reserve labels and digits, and the arrow's colouring. The import cuts the page's pictures from these
+/// the wireframe, the reserve labels and digits, and the arrow's colouring. The extractor cuts the page's pictures from these
 /// layouts and verification compares them with native VRAM.
 /// </summary>
 internal static partial class PauseEquipmentPageLayout
@@ -20,7 +20,7 @@ internal static partial class PauseEquipmentPageLayout
     internal const int Columns = PauseEquipmentBaseDefinitions.Columns;
 
     /// <summary>The equipment page's tiles, row by row, as the cartridge writes them for <paramref name="page"/>.</summary>
-    internal static BackgroundTile[] LayOut(ImportAreaMapPresentation maps, ShownEquipmentPage page)
+    internal static BackgroundTile[] LayOut(DecodedAreaMapPresentation maps, ShownEquipmentPage page)
     {
         Ensure.NotNull(maps);
         Ensure.NotNull(page);
@@ -75,10 +75,10 @@ internal static partial class PauseEquipmentPageLayout
     /// every beam label it blanks.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The import's equipment artwork places two parts over each other, or a part within another's bounds, in a way the pictures
+    /// The extractor's equipment artwork places two parts over each other, or a part within another's bounds, in a way the pictures
     /// cannot keep apart.
     /// </exception>
-    internal static IEnumerable<ScreenPictureSubject> Subjects(ImportAreaMapPresentation maps)
+    internal static IEnumerable<ScreenPictureSubject> Subjects(DecodedAreaMapPresentation maps)
     {
         PageParts page = PageParts.Of(Ensure.NotNull(maps));
         return Pictures().Select(picture => picture.Picture(page));
@@ -86,7 +86,7 @@ internal static partial class PauseEquipmentPageLayout
 
     /// <summary>
     /// The name of every picture of the equipment page, in <see cref="Subjects"/> order: the names alone, which the game
-    /// needs to check the installed pause sheet and which no installed document holds (#1638).
+    /// needs to check the extracted pause sheet and which no extracted document holds (#1638).
     /// </summary>
     internal static IEnumerable<string> SubjectNames() => Pictures().Select(picture => picture.Name);
 
@@ -145,16 +145,16 @@ internal static partial class PauseEquipmentPageLayout
     }
 
     /// <summary>
-    /// The import's equipment artwork with the cells each part writes, and the cells each part's pictures may cover with the
+    /// The extractor's equipment artwork with the cells each part writes, and the cells each part's pictures may cover with the
     /// template: those only parts placed after it write, whose own pictures, always placed, cover those cells again.
     /// </summary>
-    /// <param name="Maps">The import's map and pause artwork.</param>
+    /// <param name="Maps">The extractor's map and pause artwork.</param>
     /// <param name="Footprints">The cells each part writes.</param>
     /// <param name="AfterReserve">The cells parts placed after the reserve display write.</param>
     /// <param name="AfterWireframe">The cells parts placed after the wireframe write.</param>
     /// <param name="AfterLabels">The cells parts placed after the labels write.</param>
     /// <param name="AfterHyper">The cells parts placed after Hyper's column write.</param>
-    private sealed partial record PageParts(ImportAreaMapPresentation Maps, PageFootprints Footprints, HashSet<int> AfterReserve,
+    private sealed partial record PageParts(DecodedAreaMapPresentation Maps, PageFootprints Footprints, HashSet<int> AfterReserve,
         HashSet<int> AfterWireframe, HashSet<int> AfterLabels, HashSet<int> AfterHyper)
     {
         /// <summary>Every cell any part writes.</summary>
@@ -162,7 +162,7 @@ internal static partial class PauseEquipmentPageLayout
 
         /// <summary>The parts of <paramref name="maps"/>' equipment artwork.</summary>
         /// <exception cref="InvalidDataException">Two parts overlap in a way the pictures cannot keep apart.</exception>
-        internal static PageParts Of(ImportAreaMapPresentation maps)
+        internal static PageParts Of(DecodedAreaMapPresentation maps)
         {
             PageFootprints parts = PageFootprints.Of(maps);
             HashSet<int> afterReserve = [.. parts.Arrow];
@@ -209,7 +209,7 @@ internal static partial class PauseEquipmentPageLayout
     {
         /// <summary>The footprints of <paramref name="maps"/>' equipment artwork.</summary>
         /// <exception cref="InvalidDataException">Two parts overlap in a way the pictures cannot keep apart.</exception>
-        internal static PageFootprints Of(ImportAreaMapPresentation maps)
+        internal static PageFootprints Of(DecodedAreaMapPresentation maps)
         {
             PauseEquipmentLabelPresentation labels = maps.Pause.EquipmentLabels;
             PauseReserveUiPresentation ui = maps.Pause.ReserveUi;

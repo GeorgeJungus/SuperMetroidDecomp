@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
 
 /// <summary>
-/// The shape of the Ceres door's installed visuals (#1415): how many colours and animation steps the door shows.
+/// The shape of the Ceres door's extracted visuals (#1415): how many colours and animation steps the door shows.
 /// The elevator platform's strips are pictures of the room's floor (#1467).
 /// </summary>
 public static partial class CeresDoorVisualDefinitions

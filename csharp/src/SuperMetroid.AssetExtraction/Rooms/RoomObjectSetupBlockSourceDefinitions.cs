@@ -6,8 +6,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// Where the cartridge stores each block a room-object setup or block reaction writes of its own accord (#1580): the level
-/// word each setup substitutes or writes, the import pipeline's private knowledge. A block written by several setups lists
-/// each of their words, which the import requires to agree. Core identifies the blocks only semantically.
+/// word each setup substitutes or writes, the extractor's private knowledge. A block written by several setups lists
+/// each of their words, which the extractor requires to agree. Core identifies the blocks only semantically.
 /// </summary>
 internal static partial class RoomObjectSetupBlockSourceDefinitions
 {

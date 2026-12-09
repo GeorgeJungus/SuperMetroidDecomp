@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
 /// Samus's charge colours (#1464): the suit colours the charged-beam pulse and pseudo Screw Attack show for each suit and
-/// step, and the Hyper-shot glow's cycle. The import pipeline decodes them from the installed document; charge admission,
+/// step, and the Hyper-shot glow's cycle. The extractor decodes them from the extracted document; charge admission,
 /// step advancement and the glow's timer are Samus's.
 /// </summary>
 public sealed partial class SamusChargeColours
@@ -32,7 +32,7 @@ public sealed partial class SamusChargeColours
         this.hyperShot = Ensure.NotNull(hyperShot);
     }
 
-    /// <summary>Every palette the installation holds, which the import pre-colours Samus's sheets in (#1512).</summary>
+    /// <summary>Every palette the assets hold, which the extractor pre-colours Samus's sheets in (#1512).</summary>
     public IEnumerable<SamusChargeShade> Palettes => palettes.Keys;
 
     /// <summary>One colour of Samus's suit under a charge palette.</summary>

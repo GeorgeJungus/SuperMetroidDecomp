@@ -57,10 +57,10 @@ public sealed partial class EngineAssetWriter
     private readonly Dictionary<string, EngineSheetPictures> _shotPictures = new(StringComparer.Ordinal);
 
     /// <summary>Which picture of a sheet each frame of her shots' animations shows.</summary>
-    private InstalledProjectileFrameBindings ShotFrames => _cartridge.Projectiles.FrameBindings;
+    private ProjectileFrameBindings ShotFrames => _cartridge.Projectiles.FrameBindings;
 
     /// <summary>The name of a combination of beams in file names.</summary>
-    private static string BeamsName(SamusBeamCombination beams) => EngineSheets.FileName(SamusBeamCombinationKeys.Installed.Of(beams));
+    private static string BeamsName(SamusBeamCombination beams) => EngineSheets.FileName(SamusBeamCombinationKeys.Written.Of(beams));
 
     /// <summary>The pictures of the shots as one combination of beams colours them, cut once into a folder named for it.</summary>
     private EngineSheetPictures ShotPictures(SamusBeamCombination beams)
@@ -852,7 +852,7 @@ public sealed partial class EngineAssetWriter
         // the fuse runs out until its glow has faded. The step that ends it is its cleanup, not a reach: the bomb ends
         // on that update, the one after its last reach.
         var blast = new PowerBombBlastTimeline();
-        InstalledPowerBombGlowColors colours = _cartridge.Maps.Game.PowerBombGlowColors;
+        PowerBombGlowColorSet colours = _cartridge.Maps.Game.PowerBombGlowColors;
         // What is seen of it on each of those updates: the oval it shows, and the colour it adds inside it.
         static int Glow(RgbColor colour) => (colour.Red << 16) | (colour.Green << 8) | colour.Blue;
         blast.Start();

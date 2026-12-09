@@ -2,7 +2,7 @@ using SuperMetroid.Core.Frontend.Intro;
 
 namespace SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 
-/// <summary>Named Ceres destruction backdrops and bounded blast-frame catalogs the import reads and writes (#1502).</summary>
+/// <summary>Named Ceres destruction backdrops and bounded blast-frame catalogs the extractor reads and writes (#1502).</summary>
 public static partial class CeresDestructionSpriteFrameDefinitions
 {
     /// <summary>

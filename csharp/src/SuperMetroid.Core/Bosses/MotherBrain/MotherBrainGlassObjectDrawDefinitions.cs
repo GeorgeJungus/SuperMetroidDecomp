@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// The block shape of each of the eleven frames of Mother Brain's glass (#1608): the cells each frame covers around the
 /// glass's origin block, which sits at the glass's right edge with the pane reaching up to three blocks left of it and
 /// three below, and how each cell collides. The glass's typed object owns damage thresholds, shards and timing, and what
-/// each frame shows is its installed picture (#1557).
+/// each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class MotherBrainGlassObjectDrawDefinitions
 {

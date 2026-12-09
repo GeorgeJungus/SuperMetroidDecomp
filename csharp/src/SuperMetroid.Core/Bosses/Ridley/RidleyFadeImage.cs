@@ -13,7 +13,7 @@ public readonly partial record struct RidleyFadeImage
     /// <summary>The run the image belongs to.</summary>
     public RidleyFade Fade { get; }
 
-    /// <summary>The image's place in its run, from zero: the step of its installed shade.</summary>
+    /// <summary>The image's place in its run, from zero: the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <inheritdoc/>

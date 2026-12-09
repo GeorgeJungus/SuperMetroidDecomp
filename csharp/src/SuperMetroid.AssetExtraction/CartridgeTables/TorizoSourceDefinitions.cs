@@ -4,8 +4,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the Torizo character pages extraction reads (#1413): the import pipeline's private
-/// knowledge of the cartridge, decoded once into the installed Torizo tile sheets.
+/// Where the cartridge keeps the Torizo character pages extraction reads (#1413): the extractor's private
+/// knowledge of the cartridge, decoded once into the extracted Torizo tile sheets.
 /// </summary>
 internal static partial class TorizoSourceDefinitions
 {
@@ -33,7 +33,7 @@ internal static partial class TorizoSourceDefinitions
     /// <summary>$AD:B200, <c>Tiles_BombTorizosCrumblingChozo</c>, the fragments PLM $84:D376 uploads.</summary>
     private const int ChozoDebris = 0xadb200;
 
-    /// <summary>The cartridge source of each installed Torizo character page.</summary>
+    /// <summary>The cartridge source of each extracted Torizo character page.</summary>
     internal static IReadOnlyDictionary<TorizoTilePage, int> PageSources { get; } = new Dictionary<TorizoTilePage, int>
     {
         [TorizoTilePage.SharedDeath] = SharedDeath,

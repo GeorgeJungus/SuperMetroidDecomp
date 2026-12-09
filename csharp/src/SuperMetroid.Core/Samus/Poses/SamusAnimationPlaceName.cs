@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// <summary>
 /// The named frames of Samus's animations that paths outside an animation set, or compare her animation with, whatever
 /// animation she animates by (#2048). Each names one <see cref="SamusAnimationPlace"/>; where Samus animates by another
-/// animation, the place lands on the frame the import decoded for it in that animation
+/// animation, the place lands on the frame the extractor decoded for it in that animation
 /// (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;.Landing</c>).
 /// </summary>
 internal enum SamusAnimationPlaceName

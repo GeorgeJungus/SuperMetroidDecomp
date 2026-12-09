@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
@@ -101,8 +101,8 @@ public sealed partial class EngineAssetWriter
 
             steps.Add(new JsonObject
             {
-                ["pictures"] = Layouts.ColumnPictures(state, GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName,
-                    RoomObjectRevealAndWallVisualFiles.VisualId(frame.Draw), EscapeAnimalWallDefinitions.HeightInBlocks),
+                ["pictures"] = Layouts.ColumnPictures(state, AssetFamilyNames.RoomObjectRevealAndWallVisualDirectoryName,
+                    RoomObjectRevealAndWallFrames.VisualId(frame.Draw), EscapeAnimalWallDefinitions.HeightInBlocks),
                 ["updates"] = frame.Updates,
             });
         }
@@ -177,7 +177,7 @@ public sealed partial class EngineAssetWriter
                     _ => throw new InvalidDataException($"A Torizo's animation sets the stage {phase.Phase}, which this does not know."),
                 };
             case TorizoCue.ShowArtwork artwork:
-                return "look:" + TorizoLookName(TorizoArtworkLookKeys.Installed.Of(artwork.Look));
+                return "look:" + TorizoLookName(TorizoArtworkLookKeys.Written.Of(artwork.Look));
             case TorizoCue.Stepped stepped:
                 return $"stepped:{Side(stepped.Direction)}:{Side(stepped.Foot)}";
             case TorizoCue.Signal signal:
@@ -191,9 +191,9 @@ public sealed partial class EngineAssetWriter
                     TorizoCueKind.MarkFaceBlownUp => "face_blown_up",
                     TorizoCueKind.MakeVisible => "show",
                     TorizoCueKind.MakeInvisible => "hide",
-                    TorizoCueKind.FadeToBlack => "fade:" + TorizoLookKindKeys.Installed.Of(TorizoLookKind.Black),
-                    TorizoCueKind.FadeToNormalColors => "fade:" + TorizoLookKindKeys.Installed.Of(TorizoLookKind.Normal),
-                    TorizoCueKind.FadeToGoldenColors => "fade:" + TorizoLookKindKeys.Installed.Of(TorizoLookKind.Golden),
+                    TorizoCueKind.FadeToBlack => "fade:" + TorizoLookKindKeys.Written.Of(TorizoLookKind.Black),
+                    TorizoCueKind.FadeToNormalColors => "fade:" + TorizoLookKindKeys.Written.Of(TorizoLookKind.Normal),
+                    TorizoCueKind.FadeToGoldenColors => "fade:" + TorizoLookKindKeys.Written.Of(TorizoLookKind.Golden),
                     TorizoCueKind.AdvanceColourFade => "advance_fade",
                     TorizoCueKind.FinishDeath => "finish_death",
                     TorizoCueKind.StartBombTorizoFight or TorizoCueKind.StartGoldenTorizoFight => "start_fight",
@@ -323,11 +323,11 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes one Torizo: its values, its colours, every animation of its body as a timeline, and its shots.</summary>
     private void WriteTorizo(string file, EnemyDefinitionId id, TorizoVariant variant, bool golden)
     {
-        const string family = GameInstallationLayout.EnemySheetDirectoryName;
+        const string family = AssetFamilyNames.EnemySheetDirectoryName;
         EngineEnemy torizo = Enemy(file, "Torizo", id);
-        string sheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(id));
-        string spawner = EnemyDefinitionIdKeys.Installed.Of(id);
-        string artwork = EncounterArtworkKeys.Installed.Of(variant.Artwork);
+        string sheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(id));
+        string spawner = EnemyDefinitionIdKeys.Written.Of(id);
+        string artwork = EncounterArtworkKeys.Written.Of(variant.Artwork);
 
         // A frame's picture. Most frames are kept once for each look of the body: those are named with the look left
         // open, and every look must name its picture alike.
@@ -431,7 +431,7 @@ public sealed partial class EngineAssetWriter
         JsonObject Colouring(TorizoLook look) => ShadeChange($"{TorizoShades.Shared.Key}+{TorizoShades.Body(look).Key}", family, places);
         var colourings = new JsonObject();
         foreach (TorizoLookKind kind in new[] { variant.StatueColouring.Kind, TorizoLookKind.Normal, TorizoLookKind.Golden, TorizoLookKind.White, TorizoLookKind.Black })
-            colourings[TorizoLookKindKeys.Installed.Of(kind)] = Colouring(new TorizoLook(kind));
+            colourings[TorizoLookKindKeys.Written.Of(kind)] = Colouring(new TorizoLook(kind));
         torizo.Group("colourings", colourings);
         if (golden)
         {
@@ -445,7 +445,7 @@ public sealed partial class EngineAssetWriter
         // Only the colourings his awakenings and his death fade toward have glowing colours of their own.
         var glowingBellies = new JsonObject();
         foreach (TorizoLookKind kind in new[] { TorizoLookKind.Normal, TorizoLookKind.Golden, TorizoLookKind.Black })
-            glowingBellies[TorizoLookKindKeys.Installed.Of(kind)] = ShadeChange(TorizoShades.GlowingBelly(new TorizoLook(kind)).Key, family, places);
+            glowingBellies[TorizoLookKindKeys.Written.Of(kind)] = ShadeChange(TorizoShades.GlowingBelly(new TorizoLook(kind)).Key, family, places);
         torizo.Group("glowing_bellies", glowingBellies);
         torizo.Group("belly_glow", ColourSteps(
             golden ? SuperMetroid.Core.Fx.ColourEffects.ColourEffectId.GoldenTorizoBelly : SuperMetroid.Core.Fx.ColourEffects.ColourEffectId.BombTorizoBelly,
@@ -454,7 +454,7 @@ public sealed partial class EngineAssetWriter
         // The look it starts with: the one its first animation shows, or the one its pictures are loaded in.
         string startLook = TorizoAnimations.Segments.Beats(TorizoAnimations.StartingWith(variant.Start.Animation).Phases[0].Segment)
             .OfType<AnimationBeat<EnemyFrameId, TorizoCue>.Event>().Select(raised => raised.Raised).OfType<TorizoCue.ShowArtwork>()
-            .Select(shown => TorizoArtworkLookKeys.Installed.Of(shown.Look)).FirstOrDefault(EncounterLook.LoadedName);
+            .Select(shown => TorizoArtworkLookKeys.Written.Of(shown.Look)).FirstOrDefault(EncounterLook.LoadedName);
         if (!looks.Contains(TorizoLookName(startLook)))
             throw new InvalidDataException($"The Torizo of {file} starts with the look {startLook}, which its sheet has no pictures of.");
 
@@ -468,7 +468,7 @@ public sealed partial class EngineAssetWriter
             .Value("start_timeline", TorizoTimeline(variant.Start.Animation))
             .Value("awakening_timeline", TorizoTimeline(golden ? TorizoAnimation.GoldenTorizoAwakening : TorizoAnimation.BombTorizoAwakening))
             .Value("start_look", TorizoLookName(startLook))
-            .Value("start_colouring", TorizoLookKindKeys.Installed.Of(variant.StatueColouring.Kind))
+            .Value("start_colouring", TorizoLookKindKeys.Written.Of(variant.StatueColouring.Kind))
             .Value("gut_health", TorizoDecisionDefinitions.GutBlowUpHealth)
             .Value("face_health", TorizoDecisionDefinitions.FaceBlowUpHealth)
             .Value("first_attack_missiles", variant.FirstAttackMissiles)
@@ -694,10 +694,10 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteBombTorizoHand()
     {
-        const string directory = GameInstallationLayout.RoomObjectBombTorizoHandVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectBombTorizoHandVisualDirectoryName;
         const string file = "bosses/bomb_torizo_hand.json";
         string folder = file[..file.LastIndexOf('.')];
-        static string Frame(BombTorizoHandDraw draw) => RoomObjectBombTorizoHandVisualFiles.VisualId(draw);
+        static string Frame(BombTorizoHandDraw draw) => RoomObjectBombTorizoHandFrames.VisualId(draw);
 
         // The picture of one of its two frames; the cleared hand shows nothing at all.
         string Picture(BombTorizoHandDraw draw)
@@ -761,7 +761,7 @@ public sealed partial class EngineAssetWriter
 
         const int block = EngineRoomObjects.Block;
         new EngineObjectFile(_tree, file, "BombTorizoHand")
-            .Value("debris_look", TorizoLookName(TorizoArtworkLookKeys.Installed.Of(TorizoArtworkLook.ChozoCrumbled)))
+            .Value("debris_look", TorizoLookName(TorizoArtworkLookKeys.Written.Of(TorizoArtworkLook.ChozoCrumbled)))
             .Group("picture_offset", new JsonObject { ["x"] = left * block, ["y"] = top * block })
             .Group("crumble", EngineNames.List(BombTorizoHandCrumbleDefinitions.Crumble.Select(step => (JsonNode)new JsonObject
             {

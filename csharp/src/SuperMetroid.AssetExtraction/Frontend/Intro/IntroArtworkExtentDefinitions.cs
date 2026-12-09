@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
-/// <summary>The extents of the installed opening artwork the import composes the opening's pictures from.</summary>
+/// <summary>The extents of the extracted opening artwork the extractor composes the opening's pictures from.</summary>
 internal static partial class IntroArtworkExtentDefinitions
 {
     /// <summary>The scenes' 1024 four-bit background characters, in bytes.</summary>
@@ -8,7 +8,7 @@ internal static partial class IntroArtworkExtentDefinitions
 
     /// <summary>
     /// The cells along each side of one of the opening's tilemap pages: its scene pages, its portrait and its narration
-    /// pages, which the import pictures whole (#2204).
+    /// pages, which the extractor pictures whole (#2204).
     /// </summary>
     internal const int PlaneCells = 32;
 

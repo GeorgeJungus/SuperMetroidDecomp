@@ -122,7 +122,7 @@ internal sealed partial class SetCharacters
         FrameLookChange[] changes = [.. parts.Select(part => part.ShownAs is EncounterArtwork shown
             ? new FrameLookChange(shown, [.. part.Looks.Select(look => look.Name)])
             : null).OfType<FrameLookChange>()
-            .OrderBy(change => Installation.EnemySheetFiles.EncounterOrder.PlaceOf(change.Encounter))];
+            .OrderBy(change => SheetFamilies.EnemySheetFamily.EncounterOrder.PlaceOf(change.Encounter))];
         var sources = new List<SheetFrameSource>();
         var blank = new List<string>();
         var placements = new Dictionary<string, CorpsePicturePlacement>(StringComparer.Ordinal);
@@ -130,7 +130,7 @@ internal sealed partial class SetCharacters
         {
             string picture = EncounterLook.PictureName(name, combination.Select(choice => choice.Part.ShownAs is EncounterArtwork shown
                 ? new EncounterLook(shown, choice.Look.Name) : (EncounterLook?)null)
-                .OfType<EncounterLook>().OrderBy(look => Installation.EnemySheetFiles.EncounterOrder.PlaceOf(look.Encounter)));
+                .OfType<EncounterLook>().OrderBy(look => SheetFamilies.EnemySheetFamily.EncounterOrder.PlaceOf(look.Encounter)));
             byte[] characters = Characters(combination);
             if (ShowsNothing(characters, read))
             {

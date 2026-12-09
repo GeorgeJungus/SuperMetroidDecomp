@@ -13,12 +13,12 @@ public static partial class RoomFxBlockAnimationAtlasExtractor
     /// <returns>New indexed PNG bytes containing the characters in rows with pixel indices 0..3 and a diagnostic palette, not runtime colors.</returns>
     /// <remarks>The shared statue strip is stored once; overlapping transfer windows and all animation timing remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The imported segments do not total the required planar byte count.</exception>
+    /// <exception cref="InvalidDataException">The extracted segments do not total the required planar byte count.</exception>
     internal static RoomFxBlockAnimationAtlas Atlas(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         using var planar = new MemoryStream();
-        foreach (RoomFxAtlasSegment segment in RoomFxBlockAnimationAtlasFile.Segments)
+        foreach (RoomFxAtlasSegment segment in RoomFxBlockAnimationAtlasStrip.Segments)
             planar.Write(RomDataReader.ReadFixedBank(bus,
                 RoomFxBlockAnimationSources.Of(segment), segment.ByteCount));
         if (planar.Length != RoomFxBlockAnimationAtlasFormat.TotalByteCount)

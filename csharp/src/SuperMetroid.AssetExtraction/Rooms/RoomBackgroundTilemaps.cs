@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// <summary>Complete host-selected set of compressed library-background visual tilemaps.</summary>
 public sealed partial class RoomBackgroundTilemaps
 {
-    /// <summary>Copied tilemap lookup; each selected atlas remains the caller's installed compilation.</summary>
+    /// <summary>Copied tilemap lookup; each selected atlas remains the caller's extracted compilation.</summary>
     internal readonly Dictionary<RoomBackgroundTilemap, RoomBackgroundTilemapAtlas> byTilemap;
 
     /// <summary>Installs every background tilemap the library-background programs decompress, copying the lookup while retaining the supplied compiled atlases.</summary>
@@ -24,10 +24,10 @@ public sealed partial class RoomBackgroundTilemaps
         this.byTilemap = new Dictionary<RoomBackgroundTilemap, RoomBackgroundTilemapAtlas>(byTilemap);
     }
 
-    /// <summary>Resolves installed, already compiled tilemap words for a library-background decompression command; performs no cartridge read or decompression.</summary>
+    /// <summary>Resolves extracted, already compiled tilemap words for a library-background decompression command; performs no cartridge read or decompression.</summary>
     /// <param name="tilemap">The background tilemap the command decompresses.</param>
     /// <returns>The retained atlas whose ordered page bytes the command stages before its transfers.</returns>
-    /// <exception cref="InvalidDataException">No tilemap is installed for <paramref name="tilemap"/>.</exception>
+    /// <exception cref="InvalidDataException">No tilemap is extracted for <paramref name="tilemap"/>.</exception>
     public RoomBackgroundTilemapAtlas Get(RoomBackgroundTilemap tilemap) =>
         byTilemap.TryGetValue(tilemap, out RoomBackgroundTilemapAtlas? atlas)
             ? atlas

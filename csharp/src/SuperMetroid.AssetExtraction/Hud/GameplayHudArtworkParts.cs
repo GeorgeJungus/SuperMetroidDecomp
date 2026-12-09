@@ -6,8 +6,8 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>
-/// The installed HUD's tiles and layout as the import decodes them from the editable HUD document (#1466): the tile each
-/// element shows and the cells each sits in. The import validates them and pictures the HUD's images from them.
+/// The extracted HUD's tiles and layout as the extractor decodes them from the editable HUD document (#1466): the tile each
+/// element shows and the cells each sits in. The extractor validates them and pictures the HUD's images from them.
 /// </summary>
 internal sealed partial record GameplayHudArtworkParts
 {

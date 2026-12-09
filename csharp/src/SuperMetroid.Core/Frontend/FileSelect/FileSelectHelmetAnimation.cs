@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Frontend.FileSelect;
 
 /// <summary>
 /// The selected slot's helmet turn (#2359), played by the shared animation player: it turns to face the player and its visor
-/// shines, each picture for the installed hold (#1615), and rests on its last. The turn starts on its first picture, one
+/// shines, each picture for the extracted hold (#1615), and rests on its last. The turn starts on its first picture, one
 /// update from its second.
 /// </summary>
 internal sealed partial class FileSelectHelmetAnimation

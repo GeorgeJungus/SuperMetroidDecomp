@@ -6,7 +6,7 @@ using P = SuperMetroid.Core.Bosses.Phantoon.PhantoonPartSegment;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
-/// <summary>Phantoon's typed body, eye, tentacle and mouth animations (#641, #1600), each beat naming the installed frame it shows (#1885).</summary>
+/// <summary>Phantoon's typed body, eye, tentacle and mouth animations (#641, #1600), each beat naming the extracted frame it shows (#1885).</summary>
 internal static partial class PhantoonAnimations
 {
     /// <summary>The eyelid's dwell on each of its two moving poses.</summary>

@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -84,7 +84,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes the gate and each colour and side of switch.</summary>
     private void WriteGates()
     {
-        const string directory = GameInstallationLayout.RoomObjectDownwardGateVisualDirectoryName, folder = "objects/gate";
+        const string directory = AssetFamilyNames.RoomObjectDownwardGateVisualDirectoryName, folder = "objects/gate";
         const int block = EngineRoomObjects.Block;
 
         // The old game draws the housing with the room's blocks and the column with a sprite that slides a pixel an

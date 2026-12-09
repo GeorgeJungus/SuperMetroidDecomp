@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Torizo;
 
-/// <summary>The installed Torizo character pages: each page's size and file; where it comes from in the cartridge is extraction's knowledge.</summary>
+/// <summary>The extracted Torizo character pages: each page's size and file; where it comes from in the cartridge is extraction's knowledge.</summary>
 internal static partial class TorizoSwapArtworkDefinitions
 {
     /// <summary>Shared death/recovery characters at $AA:B0A5.</summary>
@@ -37,7 +37,7 @@ internal static partial class TorizoSwapArtworkDefinitions
     internal static readonly TorizoTileSheet ChozoDebris =
         new(TorizoTilePage.ChozoDebris, 1024, "torizo-chozo-debris-tiles.png");
 
-    /// <summary>The eight tile pages in stable installed-manifest and hash order.</summary>
+    /// <summary>The eight tile pages in stable extracted-manifest and hash order.</summary>
     internal static readonly ImmutableArray<TorizoTileSheet> All =
     [
         SharedDeath, StatueCrumble, LeftAttack, RightAttack, GoldenAwakening, GoldenLeftAttack, GoldenRightAttack, ChozoDebris,

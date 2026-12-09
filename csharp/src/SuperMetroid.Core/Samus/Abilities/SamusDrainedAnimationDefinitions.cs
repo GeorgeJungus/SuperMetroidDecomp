@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// The animation frames the drained movement and the drain's operations set directly, outside the drained poses' own
 /// animations (#1513, #2048). Each is a named frame of the left-facing drained crouch or stand, which the game sets on
 /// whatever drained pose Samus holds, or, while she cannot stand and after the drain has let her go, on any pose: there it
-/// lands on the frame the import decoded for the place in that pose's animation (<c>SamusAnimationDelays.Land</c>). Several name a
+/// lands on the frame the extractor decoded for the place in that pose's animation (<c>SamusAnimationDelays.Land</c>). Several name a
 /// segment's end, whose next frame is the first of the segment after it.
 /// </summary>
 internal static partial class SamusDrainedAnimationDefinitions

@@ -18,7 +18,7 @@ internal abstract partial record RinkaSpawnSettings : EnemySpawnSettings
 
     /// <summary>
     /// One of Mother Brain's room-wide Rinkas, which share the room's spawn points and start at <paramref name="Start"/>;
-    /// the import resolves it from the point whose centre the Rinka is placed at.
+    /// the extractor resolves it from the point whose centre the Rinka is placed at.
     /// </summary>
     /// <param name="Start">The spawn point the Rinka starts at.</param>
     internal sealed partial record SharingPoints(RinkaSpawnPoint Start) : RinkaSpawnSettings;

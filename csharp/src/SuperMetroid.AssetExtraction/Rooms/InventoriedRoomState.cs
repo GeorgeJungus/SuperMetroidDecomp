@@ -14,7 +14,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// What of one room state decides the blocks it can show (#1636): the tileset whose block sheet pictures them, the blocks
-/// its level data places where the room shows it, and what its installed data holds that starts a writer of blocks: the
+/// its level data places where the room shows it, and what its extracted data holds that starts a writer of blocks: the
 /// reactions its terrain selects, including those a Wave shot's scan past the room's ceiling sets off where it reads
 /// halfway through a block (#1650), the room objects and enemies its populations place, its setup and main routines, the
 /// doors that lead into it and its X-ray overlay. A writer counts for the state only when one of these holds what starts
@@ -26,9 +26,9 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// Every block the state's level data places where the room shows it: in its foreground, and in its background where the
 /// state's background shows its level data.
 /// </param>
-/// <param name="Terrain">How each block of the state's installed terrain collides and the reaction it selects, each once.</param>
+/// <param name="Terrain">How each block of the state's extracted terrain collides and the reaction it selects, each once.</param>
 /// <param name="StraddledShots">
-/// The shootable collision kinds and reactions a Wave shot's scan past the room's ceiling sets off in the state's installed
+/// The shootable collision kinds and reactions a Wave shot's scan past the room's ceiling sets off in the state's extracted
 /// terrain where it reads halfway through a block (<see cref="StraddledShotReactions"/>), each once. The shot is a beam, so
 /// a block among them that rejects a beam starts nothing.
 /// </param>
@@ -195,14 +195,14 @@ internal sealed partial record InventoriedRoomState(TilesetDefinition Tileset, A
 
     /// <summary>
     /// What of <paramref name="state"/> of <paramref name="room"/> decides the blocks it can show: <paramref name="level"/>
-    /// is what its level data shows, <paramref name="terrain"/> its installed terrain, <paramref name="straddledShots"/> the
+    /// is what its level data shows, <paramref name="terrain"/> its extracted terrain, <paramref name="straddledShots"/> the
     /// shootable reactions a Wave shot's straddled read sets off in that terrain (<see cref="StraddledShotReactions"/>) and
     /// <paramref name="entrances"/> the doors that lead into the room. Its background's blocks are shown only where its
     /// background scrolls over its level data, as the room streams it; otherwise the background shows a library background
     /// or nothing of the level.
     /// </summary>
     internal static InventoriedRoomState Of(RoomDefinition room, RoomStateSettings state, RoomLevelArtwork level,
-        InstalledRoomLevel terrain, IReadOnlySet<RoomTerrainReaction> straddledShots, IEnumerable<DoorDefinition> entrances)
+        RoomLevel terrain, IReadOnlySet<RoomTerrainReaction> straddledShots, IEnumerable<DoorDefinition> entrances)
     {
         Ensure.NotNull(room);
         Ensure.NotNull(state);

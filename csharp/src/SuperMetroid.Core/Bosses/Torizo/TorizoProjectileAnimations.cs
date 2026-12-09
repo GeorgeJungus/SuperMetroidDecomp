@@ -7,7 +7,7 @@ using static SuperMetroid.Core.Bosses.Torizo.TorizoProjectileSide;
 namespace SuperMetroid.Core.Bosses.Torizo;
 
 /// <summary>
-/// Bomb and Golden Torizo's projectile animations (#641, #1788, #2011): each animation's steps, each frame the installed
+/// Bomb and Golden Torizo's projectile animations (#641, #1788, #2011): each animation's steps, each frame the extracted
 /// <see cref="EnemyProjectileFrameId"/> it shows and each cue a <see cref="TorizoProjectileCue"/> with the values it acts on;
 /// the segments each animation plays whole, once or a number of times (#2235); and whether it then loops or holds. The runs
 /// several animations play alike (the drool's release and fall, the egg's hatch, the explosions' deletion) are one segment

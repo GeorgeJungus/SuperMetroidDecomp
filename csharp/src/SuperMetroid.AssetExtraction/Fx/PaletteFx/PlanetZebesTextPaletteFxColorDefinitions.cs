@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the cinematic PLANET ZEBES text fade-in and fade-out and the colours each writes, for the import.</summary>
+/// <summary>The records of the cinematic PLANET ZEBES text fade-in and fade-out and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The fade-out shows the fade-in's colours in reverse order.
 /// </remarks>

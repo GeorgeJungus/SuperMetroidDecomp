@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 /// <summary>
 /// The block shape of each of Phantoon's door frames (#1678): the door's column of four transition blocks down from the
 /// door's top block and, for the fight's door, the column beside it, where the grey door's closed cap sits, collides as
-/// that cap does: a shootable block over three vertical extensions. What each frame shows is its installed picture.
+/// that cap does: a shootable block over three vertical extensions. What each frame shows is its extracted picture.
 /// </summary>
 internal static partial class PhantoonDoorObjectDrawDefinitions
 {

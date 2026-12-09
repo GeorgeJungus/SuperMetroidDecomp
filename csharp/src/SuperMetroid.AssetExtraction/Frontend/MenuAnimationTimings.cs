@@ -5,16 +5,16 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 namespace SuperMetroid.AssetExtraction.Frontend;
 
 /// <summary>
-/// The menu missile's and the file-select helmet's frame holds as the import reads them from the cartridge (#1615); the
-/// game reads them only from the installed menu presentations.
+/// The menu missile's and the file-select helmet's frame holds as the extractor reads them from the cartridge (#1615); the
+/// game reads them only from the extracted menu presentations.
 /// </summary>
 internal static partial class MenuAnimationTimings
 {
     /// <summary>The ticks the menu missile holds each frame: the one value every frame's timer reload holds.</summary>
-    /// <exception cref="InvalidDataException">The cartridge's reloads differ, which one installed hold cannot carry.</exception>
+    /// <exception cref="InvalidDataException">The cartridge's reloads differ, which one extracted hold cannot carry.</exception>
     internal static int MissileFrameDuration(ISnesAddressSpace bus)
     {
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         int duration = RomDataReader.ReadWordFixedBank(cartridge, MenuAnimationSourceDefinitions.MissileFrameDurations);
         for (int frame = 1; frame < MenuMissileAnimationDefinitions.Roll.Count; frame++)
         {

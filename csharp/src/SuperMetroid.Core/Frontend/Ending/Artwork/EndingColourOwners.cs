@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 /// <summary>
 /// Which ending actors and scenery a shade the ending's colours show is authored for (#1544), as
 /// <see cref="EndingColourOwnerDefinitions"/> lists them: the screen names only an actor's or a background picture's or
-/// floor's own shades over its pictures, and the import pre-colours each in those alone.
+/// floor's own shades over its pictures, and the extractor pre-colours each in those alone.
 /// </summary>
 internal static partial class EndingColourOwners
 {

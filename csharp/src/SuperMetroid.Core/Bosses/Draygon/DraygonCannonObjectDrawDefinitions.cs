@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>
 /// The block shape of each of the twelve right- and left-facing Draygon wall-cannon frames (#1608): the 2x2 square each
-/// frame covers around the cannon's core block, and how each cell collides. What each frame shows is its installed
+/// frame covers around the cannon's core block, and how each cell collides. What each frame shows is its extracted
 /// picture (#1557).
 /// </summary>
 internal static partial class DraygonCannonObjectDrawDefinitions

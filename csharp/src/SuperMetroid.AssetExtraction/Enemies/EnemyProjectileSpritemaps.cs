@@ -4,7 +4,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The installed enemy-projectile OAM compositions: finding a composition or timed program frame, and their identity.
+/// The extracted enemy-projectile OAM compositions: finding a composition or timed program frame, and their identity.
 /// </summary>
 internal static partial class EnemyProjectileSpritemaps
 {
@@ -14,12 +14,12 @@ internal static partial class EnemyProjectileSpritemaps
         catalog.selection.Frames.TryGetValue(frame, out SpritePart[]? parts)
             ? parts
             : throw new InvalidDataException(
-                $"Installed enemy projectile has no composition {frame}.");
+                $"Decoded enemy projectile has no composition {frame}.");
 
-    /// <summary>Gets the ordered OAM parts of installed timed program frame <paramref name="frame"/>; an uninstalled frame is rejected.</summary>
+    /// <summary>Gets the ordered OAM parts of extracted timed program frame <paramref name="frame"/>; an uninstalled frame is rejected.</summary>
     internal static ReadOnlyMemory<SpritePart> GetProgramFrame(EnemyProjectileSpritemapCatalog catalog, EnemyProjectileFrameId frame) =>
         catalog.selection.ProgramFrames.TryGetValue(frame, out SpritePart[]? parts)
             ? parts
             : throw new InvalidDataException(
-                $"Installed enemy projectile has no program frame {frame}.");
+                $"Decoded enemy projectile has no program frame {frame}.");
 }

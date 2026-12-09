@@ -20,26 +20,26 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>
 /// Decodes the opening cinematic's and the Ceres scenes' pages, layouts, maps, sprite families, colours and actor placements
-/// from the cartridge. The sheets are composed from them in memory; only the actor layouts and the backdrops are installed.
+/// from the cartridge. The sheets are composed from them in memory; only the actor layouts and the backdrops are extracted.
 /// </summary>
 internal static partial class IntroArtworkDecoder
 {
     /// <summary>Everything of the opening and the Ceres scenes the sheets are composed from.</summary>
-    internal static ImportIntroCinematicArtwork Decode(ISnesAddressSpace bus)
+    internal static DecodedIntroCinematicArtwork Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         IntroCinematicPalette palette = Palette(bus);
         CeresFlightPalette flightPalette = FlightPalette(bus);
         CeresFlightSourceArtwork flight = CeresFlightSourceArtwork.Of(flightPalette.Backdrop,
-            CeresFlightActorLayoutFile.Compile(FlightActorsDocument(bus)));
+            FlightActors(bus));
         var parts = new IntroCinematicSceneParts
         {
             Backdrop = palette.Backdrop,
             CeresFlight = flight,
-            CeresDestruction = new CeresDestructionArtwork(CeresRevealActorLayoutFile.Compile(RevealActorsDocument(bus)),
-                CeresDestructionActorLayoutFile.Compile(DestructionActorsDocument(bus))),
+            CeresDestruction = new CeresDestructionArtwork(RevealActors(bus),
+                DestructionActors(bus)),
         };
-        return new ImportIntroCinematicArtwork(parts, Sprites(bus), Layouts(bus), Characters(bus, flight), palette, flightPalette);
+        return new DecodedIntroCinematicArtwork(parts, Sprites(bus), Layouts(bus), Characters(bus, flight), palette, flightPalette);
     }
 
     /// <summary>The opening's 256 colours.</summary>
@@ -61,108 +61,37 @@ internal static partial class IntroArtworkDecoder
     }
 
     /// <summary>The rear-view actors' starts, read from the operands of their five initializers.</summary>
-    internal static CeresFlightActorLayoutDocument FlightActorsDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = CeresFlightActorLayoutFormat.Version,
-        Actors = [.. CeresCinematicSourceDefinitions.RearViewPlacements.Select(source => new CeresFlightActorPlacement
+    internal static CeresFlightActorPlacements FlightActors(ISnesAddressSpace bus) => new(
+        [.. CeresCinematicSourceDefinitions.RearViewPlacements.Select(source => new CeresFlightActorPlacement
         {
             Role = source.Role, X = Operand(bus, source.FirstOperand), Y = Operand(bus, source.SecondOperand),
-        })],
-    };
+        })]);
 
     /// <summary>The Zebes reveal's seven actors' starts; the game keeps no copy of them (#1615).</summary>
-    internal static CeresRevealActorLayoutDocument RevealActorsDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = CeresRevealActorLayoutFormat.Version,
-        Actors = [.. CeresCinematicSourceDefinitions.ZebesPlacements.Select(source => new CeresRevealActorPlacement
+    internal static CeresRevealActorPlacements RevealActors(ISnesAddressSpace bus) => new(
+        [.. CeresCinematicSourceDefinitions.ZebesPlacements.Select(source => new CeresRevealActorPlacement
         {
             Role = source.Role, X = Operand(bus, source.FirstOperand), Y = Operand(bus, source.SecondOperand),
-        })],
-    };
+        })]);
 
     /// <summary>The destruction's three initial actors' starts; their movement and callbacks stay in code.</summary>
-    internal static CeresDestructionActorLayoutDocument DestructionActorsDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = CeresDestructionActorLayoutFormat.Version,
-        Actors = [.. CeresCinematicSourceDefinitions.DestructionPlacements.Select(source => new CeresDestructionActorPlacement
+    internal static CeresDestructionActorPlacements DestructionActors(ISnesAddressSpace bus) => new(
+        [.. CeresCinematicSourceDefinitions.DestructionPlacements.Select(source => new CeresDestructionActorPlacement
         {
             Role = source.Role, X = Operand(bus, source.FirstOperand), Y = Operand(bus, source.SecondOperand),
-        })],
-    };
+        })]);
 
     /// <summary>The opening's nine sprite families and the destruction's.</summary>
     private static IntroCinematicSprites Sprites(ISnesAddressSpace bus) => new(
-        IntroCaretSpritePresentation.Compile(IntroCaretSpriteDocument(bus)),
-        IntroNextPageArrowSpritePresentation.Compile(IntroNextPageArrowSpriteDocument(bus)),
-        IntroMotherBrainSpritePresentation.Compile(IntroMotherBrainSpriteDocument(bus)),
-        IntroMotherBrainExplosionSpritePresentation.Compile(IntroMotherBrainExplosionSpriteDocument(bus)),
-        IntroRinkaSpritePresentation.Compile(IntroRinkaSpriteDocument(bus)),
-        IntroEggEffectSpritePresentation.Compile(IntroEggEffectSpriteDocument(bus)),
-        IntroDiscoveryActorSpritePresentation.Compile(IntroDiscoveryActorSpriteDocument(bus)),
-        IntroScientistSpritePresentation.Compile(IntroScientistSpriteDocument(bus)),
-        CeresDestructionSpritePresentation.Compile(CeresDestructionSpriteDocument(bus)));
-
-    /// <summary>The opening's frames of the caret.</summary>
-    internal static IntroCaretSpriteDocument IntroCaretSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroCaretSpriteVersion.Current.Revision, Frames = Frames(bus, IntroCaretSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the next-page arrow.</summary>
-    internal static IntroNextPageArrowSpriteDocument IntroNextPageArrowSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroNextPageArrowSpriteFormat.Version, Frames = Frames(bus, IntroNextPageArrowSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of Mother Brain.</summary>
-    internal static IntroMotherBrainSpriteDocument IntroMotherBrainSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroMotherBrainSpriteFormat.Version, Frames = Frames(bus, IntroMotherBrainSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of Mother Brain's explosion.</summary>
-    internal static IntroMotherBrainExplosionSpriteDocument IntroMotherBrainExplosionSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroMotherBrainExplosionSpriteFormat.Version, Frames = Frames(bus, IntroMotherBrainExplosionSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the Rinkas.</summary>
-    internal static IntroRinkaSpriteDocument IntroRinkaSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroRinkaSpriteFormat.Version, Frames = Frames(bus, IntroRinkaSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the egg's effects.</summary>
-    internal static IntroEggEffectSpriteDocument IntroEggEffectSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroEggEffectSpriteFormat.Version, Frames = Frames(bus, IntroEggEffectSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the discovery's actors.</summary>
-    internal static IntroDiscoveryActorSpriteDocument IntroDiscoveryActorSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroDiscoveryActorSpriteFormat.Version, Frames = Frames(bus, IntroDiscoveryActorSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The opening's frames of the scientists.</summary>
-    internal static IntroScientistSpriteDocument IntroScientistSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = IntroScientistSpriteFormat.Version, Frames = Frames(bus, IntroScientistSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The Ceres destruction's frames.</summary>
-    internal static CeresDestructionSpriteDocument CeresDestructionSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = CeresDestructionSpriteFormat.Version,
-        Frames = Frames(bus, CeresDestructionSpriteFrameDefinitions.Frames.Select(definition =>
-            (definition.Name, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount))),
-    };
-
-    /// <summary>The Ceres approach's frames.</summary>
-    internal static CeresFlightSpriteDocument CeresFlightSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = CeresFlightSpriteFormat.Version, Frames = Frames(bus, CeresFlightSpriteDefinitions.Frames),
-    };
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroCaret, IntroCaretSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroNextPageArrow, IntroNextPageArrowSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroMotherBrain, IntroMotherBrainSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroMotherBrainExplosion, IntroMotherBrainExplosionSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroRinka, IntroRinkaSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroEggEffect, IntroEggEffectSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroDiscoveryActor, IntroDiscoveryActorSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.IntroScientist, IntroScientistSpriteDefinitions.Frames),
+        CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.CeresDestruction, CeresDestructionSpriteFrameDefinitions.Frames.Select(definition => new CinematicSpriteFrameDefinition(definition.Name, definition.Pose, definition.StockPartCount))));
 
     /// <summary>The opening's BG pages, portrait and narration pages, final line, eyes, the Zebes map and the destruction's maps.</summary>
     private static IntroCinematicLayouts Layouts(ISnesAddressSpace bus)
@@ -182,8 +111,8 @@ internal static partial class IntroArtworkDecoder
                 maximumOutputBytes: IntroCinematicArtworkFormat.BackgroundPageByteCount)),
             Page(RomDataReader.Decompress(bus, IntroCinematicSourceDefinitions.FirstNarrationTilemap,
                 maximumOutputBytes: IntroCinematicArtworkFormat.BackgroundPageByteCount)),
-            IntroFinalLineTilemap.Compile(FinalLineDocument(bus)),
-            IntroEyeTilemapPresentation.Compile(EyeDocument(bus)),
+            FinalLine(bus),
+            Eyes(bus),
             RoomBackgroundTilemapExtractor.Decode(zebesMap.AsSpan(0, ZebesRevealArtworkFormat.MapByteCount)),
             CeresDestructionMaps.Of(CeresMaps(bus).AsSpan(2 * CeresFlightArtworkFileFormat.MapCellsPerView,
                 CeresDestructionMapFormat.MapByteCount).ToArray()));
@@ -197,24 +126,20 @@ internal static partial class IntroArtworkDecoder
     }
 
     /// <summary>The final narration line's cells.</summary>
-    internal static IntroFinalLineTilemapDocument FinalLineDocument(ISnesAddressSpace bus)
+    private static IntroFinalLineTilemap FinalLine(ISnesAddressSpace bus)
     {
-        Ensure.NotNull(bus);
-        var cells = new RoomBackgroundTilemapCell[IntroFinalLineTilemapFormat.CellCount];
-        for (int index = 0; index < cells.Length; index++)
-            cells[index] = RoomBackgroundTilemapCell.Of(
-                bus.ReadCartridgeWord(IntroCinematicSourceDefinitions.FinalTextLine + index * sizeof(ushort)));
-        return new IntroFinalLineTilemapDocument { Version = IntroFinalLineTilemapFormat.Version, Cells = cells };
+        var tiles = new BackgroundTile[IntroFinalLineTilemapFormat.CellCount];
+        for (int index = 0; index < tiles.Length; index++)
+            tiles[index] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord(IntroCinematicSourceDefinitions.FinalTextLine + index * sizeof(ushort)));
+        return new IntroFinalLineTilemap(tiles);
     }
 
     /// <summary>The portrait's four eye drawings, each checked against its native draw shape.</summary>
-    internal static IntroEyeTilemapDocument EyeDocument(ISnesAddressSpace bus)
+    private static IntroEyeTilemapPresentation Eyes(ISnesAddressSpace bus)
     {
-        Ensure.NotNull(bus);
-        var frames = new IntroEyeTilemapFrame[IntroEyeTilemapFormat.FrameCount];
-        for (int place = 0; place < frames.Length; place++)
+        var frames = new Dictionary<IntroEyeFrame, BackgroundTile[]>();
+        foreach (IntroEyeFrame frame in IntroEyeTilemapFormat.Eyes)
         {
-            IntroEyeFrame frame = IntroEyeTilemapFormat.Eyes[place];
             int pointer = FrontendSourceDefinitions.IntroEyeFrameRecords +
                 Ensure.Listed(FrontendSourceDefinitions.IntroEyeFrameRecordOf, frame) * FrontendSourceDefinitions.IntroEyeFrameRecordStride;
             int source = (int)SnesAddress.InBank(IntroCinematicSourceDefinitions.SpritemapBank, pointer);
@@ -222,12 +147,12 @@ internal static partial class IntroArtworkDecoder
                 bus.ReadCartridgeByte(source + 2) != IntroEyeTilemapFormat.Columns ||
                 bus.ReadCartridgeByte(source + 3) != IntroEyeTilemapFormat.Rows)
                 throw new InvalidDataException($"Opening eye frame {frame} changed its native draw shape.");
-            var cells = new RoomBackgroundTilemapCell[IntroEyeTilemapFormat.CellsPerFrame];
-            for (int cellIndex = 0; cellIndex < cells.Length; cellIndex++)
-                cells[cellIndex] = RoomBackgroundTilemapCell.Of(bus.ReadCartridgeWord(source + 4 + cellIndex * sizeof(ushort)));
-            frames[place] = new IntroEyeTilemapFrame { Id = IntroEyeTilemapFormat.FrameId(frame), Cells = cells };
+            var tiles = new BackgroundTile[IntroEyeTilemapFormat.CellsPerFrame];
+            for (int cellIndex = 0; cellIndex < tiles.Length; cellIndex++)
+                tiles[cellIndex] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord(source + 4 + cellIndex * sizeof(ushort)));
+            frames.Add(frame, tiles);
         }
-        return new IntroEyeTilemapDocument { Version = IntroEyeTilemapFormat.Version, Frames = frames };
+        return new IntroEyeTilemapPresentation(frames);
     }
 
     /// <summary>The opening's three character pages, the Zebes reveal's and the Ceres approach's floor and objects.</summary>
@@ -250,7 +175,7 @@ internal static partial class IntroArtworkDecoder
                 Exactly(CeresCinematicSourceDefinitions.FlightFloorCharacters, CeresFlightArtworkFileFormat.FloorByteCount, "Mode-7 characters"),
                 Exactly(CeresCinematicSourceDefinitions.FlightObjectCharacters, CeresFlightArtworkFileFormat.ObjectByteCount, "OBJ characters"),
                 ceresMaps.AsSpan(0, CeresFlightArtworkFileFormat.MapCellCount).ToArray(),
-                CeresFlightSpritePresentation.Compile(CeresFlightSpriteDocument(bus)), flight));
+                CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.CeresFlight, CeresFlightSpriteDefinitions.Frames), flight));
 
         static RoomCharacterAtlas Sheet(byte[] native, int expected, string name)
         {
@@ -297,16 +222,4 @@ internal static partial class IntroArtworkDecoder
         return colours;
     }
 
-    /// <summary>Each of a sprite family's definitions' frames, each read with the stock part count it names.</summary>
-    private static Dictionary<string, SpriteVisualPart[]> Frames(ISnesAddressSpace bus, IEnumerable<CinematicSpriteFrameDefinition> definitions) =>
-        Frames(bus, definitions.Select(definition => (definition.Name, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount)));
-
-    private static Dictionary<string, SpriteVisualPart[]> Frames(ISnesAddressSpace bus,
-        IEnumerable<(string Name, ushort Source, int StockPartCount)> frames)
-    {
-        var compiled = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach ((string name, ushort source, int stockPartCount) in frames)
-            compiled.Add(name, IntroCinematicSpriteFrameExtractor.Extract(bus, source, stockPartCount, name));
-        return compiled;
-    }
 }

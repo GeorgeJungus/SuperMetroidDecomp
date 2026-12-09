@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
@@ -33,9 +33,9 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes each statue's data file and gives its room's layouts the patches it names.</summary>
     private void WriteChozoStatues()
     {
-        const string directory = GameInstallationLayout.RoomObjectChozoStatueVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectChozoStatueVisualDirectoryName;
         static (string, RoomBlockShape) Drawn(ChozoStatueDraw draw) =>
-            (RoomObjectChozoStatueVisualFiles.VisualId(ChozoStatueDraws.Family.Of(draw)), ChozoStatueDraws.Family.Shape(draw));
+            (RoomObjectChozoStatueFrames.VisualId(ChozoStatueDraws.Family.Of(draw)), ChozoStatueDraws.Family.Shape(draw));
 
         static string? Cue(ChozoStatueCue cue)
         {

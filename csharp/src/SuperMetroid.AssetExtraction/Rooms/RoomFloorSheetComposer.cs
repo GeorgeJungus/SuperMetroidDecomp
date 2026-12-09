@@ -24,7 +24,7 @@ internal static partial class RoomFloorSheetComposer
     /// Composes <paramref name="tileset"/>'s floor sheet over the room as it has loaded, shown whole where a room of the
     /// tileset repeats the floor beyond its edges (<see cref="RepeatingFloors"/>, #1646).
     /// </summary>
-    /// <exception cref="InvalidDataException">The installed palettes are invalid, no cell of the floor shows anything, or the floor's pictures overlap.</exception>
+    /// <exception cref="InvalidDataException">The extracted palettes are invalid, no cell of the floor shows anything, or the floor's pictures overlap.</exception>
     internal static ComposedSpriteSheet Compose(RoomBlockSheetInputs inputs, TilesetDefinition tileset)
     {
         Ensure.NotNull(inputs);
@@ -60,7 +60,7 @@ internal static partial class RoomFloorSheetComposer
         if (!FloorSheetComposer.ShowsAnything(RoomFloorSheet.FloorFrameName, map, pixels))
             throw new InvalidDataException($"No cell of floor {RoomFloorSheet.FloorFrameName} shows anything.");
         // The floor holds only the floor (#2573): where an actor rests on it, as the room's map pictures one of the actor's
-        // pictures, it shows nothing, and the actor shows that picture there, installed as its resting picture.
+        // pictures, it shows nothing, and the actor shows that picture there, extracted as its resting picture.
         IReadOnlyDictionary<CeresFloorActor, CeresFloorActorPicture> resting = CeresFloorDrawings.Resting(map);
         FloorSheetComposer.FloorPicture whole = FloorSheetComposer.Whole(RoomFloorSheet.FloorFrameName, map, pixels)
             with { Cleared = resting.Values.SelectMany(CeresFloorDrawings.Covered).ToHashSet() };

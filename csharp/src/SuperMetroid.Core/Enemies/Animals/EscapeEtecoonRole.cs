@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>
-/// The mutually exclusive roles an escape Etecoon's population entry gives it. Its values are arbitrary; the import
+/// The mutually exclusive roles an escape Etecoon's population entry gives it. Its values are arbitrary; the extractor
 /// decodes each entry's role.
 /// </summary>
 public enum EscapeEtecoonRole

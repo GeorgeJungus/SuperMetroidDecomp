@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.NoobTube;
@@ -46,7 +46,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes the glass tube: the patch that opens it, its effects and its data.</summary>
     private void WriteGlassTube()
     {
-        const string directory = GameInstallationLayout.RoomObjectNoobTubeVisualDirectoryName, folder = "objects/glass_tube";
+        const string directory = AssetFamilyNames.RoomObjectNoobTubeVisualDirectoryName, folder = "objects/glass_tube";
         static string Frame(NoobTubeDraw draw) => EngineSheets.FileName(draw.ToString()).Replace('_', '-');
         static (string, RoomBlockShape) Drawn(NoobTubeDraw draw) => (Frame(draw), NoobTubeObjectDraws.Family.Shape(draw));
 

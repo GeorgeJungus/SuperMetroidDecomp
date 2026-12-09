@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Options.Artwork;
 
 /// <summary>
 /// Where the options screen places each menu's heading and cursor rows and how long the cursor holds each frame: the
-/// part of the installed options presentation the game reads (#1502).
+/// part of the extracted options presentation the game reads (#1502).
 /// </summary>
 internal sealed partial record GameOptionsPlacements
 {

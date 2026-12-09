@@ -3,7 +3,7 @@ namespace SuperMetroid.AssetExtraction.Video;
 /// <summary>
 /// The background character artwork a room's load leaves (#1350, #1406, #1466): room tilesets, library backgrounds,
 /// collectibles, animated tiles and the HUD's characters, bound by identity over the characters of the set each layer
-/// reads, as the import pipeline replays what the cartridge copies. A later binding shows over an earlier one where they
+/// reads, as the extractor replays what the cartridge copies. A later binding shows over an earlier one where they
 /// share characters of one set. Gameplay names what it shows over a room's load by appearance inputs instead.
 /// </summary>
 public sealed partial class BgArtworkBindings

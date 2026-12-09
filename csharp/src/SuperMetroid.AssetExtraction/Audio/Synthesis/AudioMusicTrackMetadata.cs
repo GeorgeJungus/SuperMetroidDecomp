@@ -4,7 +4,7 @@ using SuperMetroid.Core.Audio;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
-/// One song's top-level phrase-flow program in its bank (#2556): the song it is, named by its installed key; which slot of
+/// One song's top-level phrase-flow program in its bank (#2556): the song it is, named by its written key; which slot of
 /// the driver's track table plays it is the track-number codec's (<see cref="MusicTrackNumbers"/>), and a slot that plays no
 /// song has no track.
 /// </summary>

@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.Kraid.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours Kraid's pictures in (#1512): his health bands, his death colours and rocks, and what
+/// The shades the extractor pre-colours Kraid's pictures in (#1512): his health bands, his death colours and rocks, and what
 /// his room's backdrop settles on; its fades between them are typed fades the encounter publishes (#2215).
 /// </summary>
 public static partial class KraidShades

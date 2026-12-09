@@ -4,11 +4,11 @@ using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 /// <summary>
-/// The opening cinematic's layouts, from the component's import data (#1638, #1693): the illustrated scene pages, the
+/// The opening cinematic's layouts, from the cartridge (#1638, #1693): the illustrated scene pages, the
 /// portrait, the first narration card, the Japanese subtitle line, the portrait's eye rectangles, the Zebes reveal's map and
-/// the Ceres destruction's Mode 7 maps. Each entry is one of the original's packed tile placements, so the installation
-/// never holds them; the import composes the opening's scene, narration, Zebes reveal and Ceres floor pictures from them,
-/// and the installation holds those pictures.
+/// the Ceres destruction's Mode 7 maps. Each entry is one of the original's packed tile placements, so the assets
+/// never holds them; the extractor composes the opening's scene, narration, Zebes reveal and Ceres floor pictures from them,
+/// and the assets hold those pictures.
 /// </summary>
 /// <param name="BackgroundPages">Exactly four ordered 32x32 tilemap pages of the illustrated scenes.</param>
 /// <param name="PortraitTilemap">One 32x32 Samus-head portrait page.</param>

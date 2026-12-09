@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 
 /// <summary>
 /// The pause screen's reserve-tank strip: how many places it draws a tank at, the pictures its tanks show with the name
-/// each is installed under, and the partial tank each fill step shows.
+/// each is written under, and the partial tank each fill step shows.
 /// </summary>
 public static partial class PauseReserveTankDefinitions
 {
@@ -25,8 +25,8 @@ public static partial class PauseReserveTankDefinitions
         new("Fill7", PauseReserveTankVisual.Fill7),
     ];
 
-    /// <summary>Each reserve visual's installed frame name, one for every visual.</summary>
-    internal static InstalledKeys<PauseReserveTankVisual> InstalledNames { get; } = new(Frames.ToDictionary(frame => frame.Id, frame => frame.Name));
+    /// <summary>Each reserve visual's extracted frame name, one for every visual.</summary>
+    internal static WrittenKeys<PauseReserveTankVisual> WrittenNames { get; } = new(Frames.ToDictionary(frame => frame.Id, frame => frame.Name));
 
     /// <summary>The partial-tank picture identity for each fill-step count, empty (zero steps) through seven steps.</summary>
     internal static readonly PauseReserveTankVisual[] FillLevels =

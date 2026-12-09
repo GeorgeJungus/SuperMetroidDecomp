@@ -2,7 +2,7 @@ using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 namespace SuperMetroid.AssetExtraction.Fx;
 
-/// <summary>Where each palette-FX record and colour lives in bank $8D: the import pipeline's map from keys to the cartridge.</summary>
+/// <summary>Where each palette-FX record and colour lives in bank $8D: the extractor's map from keys to the cartridge.</summary>
 internal static partial class PaletteFxRecordSources
 {
     /// <summary>Each record's timer-word address, by record.</summary>

@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Bosses.Botwoon;
 
 /// <summary>
 /// Botwoon's health bands (#1544, #2266), each shown once his health falls below its threshold, evenly apart from his
-/// full health down; the import pre-colours his head and body in each band's colours.
+/// full health down; the extractor pre-colours his head and body in each band's colours.
 /// </summary>
 public static partial class BotwoonHealthBandDefinitions
 {

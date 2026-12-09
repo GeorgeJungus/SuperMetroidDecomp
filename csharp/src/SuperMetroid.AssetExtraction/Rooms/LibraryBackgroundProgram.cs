@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// The command list that builds one library background (#1466); the terminator is implicit in the command count. Only the
-/// import pipeline runs it, once, and installs the picture it leaves under the background's name, where the player sees
+/// extractor runs it, once, and installs the picture it leaves under the background's name, where the player sees
 /// the background as its own picture (<see cref="PicturedLibraryBackgrounds"/>, #1649).
 /// </summary>
 public sealed partial class LibraryBackgroundProgram

@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
 /// Maps the room-FX atlas's picture identities to where the cartridge stores their characters (#1415): the only place
-/// the import knows the bank-$87 artwork addresses the runtime atlas used to be keyed by.
+/// the extractor knows the bank-$87 artwork addresses the runtime atlas used to be keyed by.
 /// </summary>
 internal static partial class RoomFxBlockAnimationSources
 {

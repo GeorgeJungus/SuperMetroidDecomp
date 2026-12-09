@@ -3,7 +3,7 @@ using SuperMetroid.Core;
 
 namespace SuperMetroid.AssetExtraction.Audio;
 
-/// <summary>Where the cartridge keeps every retail non-PAL SPC upload stream: the import pipeline's sources.</summary>
+/// <summary>Where the cartridge keeps every retail non-PAL SPC upload stream: the extractor's sources.</summary>
 /// <remarks>
 /// Values are cartridge source addresses, not SPC RAM destinations or track selectors.
 /// Each stream contains length/destination block headers and a zero-length terminator; its length is read from that structure,

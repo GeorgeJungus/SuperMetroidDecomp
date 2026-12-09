@@ -28,7 +28,7 @@ public static partial class GrappleSheetDefinitions
     public static IReadOnlyList<GrappleRopeOrientation> RopeOrientations { get; } =
         [GrappleRopeOrientation.Horizontal, GrappleRopeOrientation.Diagonal, GrappleRopeOrientation.Vertical];
 
-    /// <summary>The frame-name word each rope mirroring is installed under; <see cref="GrappleSheets.RopeFrame"/> reads it.</summary>
+    /// <summary>The frame-name word each rope mirroring is written under; <see cref="GrappleSheets.RopeFrame"/> reads it.</summary>
     internal static readonly IdentityTable<SpriteMirror, string> MirrorNames = new(new Dictionary<SpriteMirror, string>
     {
         [SpriteMirror.None] = "Unmirrored",

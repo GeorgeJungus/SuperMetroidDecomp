@@ -14,5 +14,5 @@ public sealed partial record HudIconImage(HudIcon Item, HudIconCover Cover, HudI
 
     /// <inheritdoc/>
     public override string FrameName =>
-        $"Hud.{HudIconKeys.Installed.Of(Item)}.{HudIconCoverKeys.Installed.Of(Cover)}.{(Shade is { } shade ? HudIconShadeKeys.Installed.Of(shade) : "Unshaded")}";
+        $"Hud.{HudIconKeys.Written.Of(Item)}.{HudIconCoverKeys.Written.Of(Cover)}.{(Shade is { } shade ? HudIconShadeKeys.Written.Of(shade) : "Unshaded")}";
 }

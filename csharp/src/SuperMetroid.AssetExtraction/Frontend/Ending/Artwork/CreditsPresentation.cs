@@ -7,10 +7,10 @@ using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
-/// <summary>Editable staff-credit text compiled into the cartridge's fixed row cadence.</summary>
+/// <summary>The staff credits' text, drawn at the cartridge's fixed row cadence.</summary>
 public sealed partial class CreditsPresentation
 {
-    /// <summary>Each roll line with its validated editable text, in roll order, rendered on demand at the fixed cartridge cadence.</summary>
+    /// <summary>Each roll line with its text, in roll order, drawn on demand at the cartridge's fixed cadence.</summary>
     private readonly RollLineText[] lines;
 
     /// <summary>Retains the lines.</summary>
@@ -19,7 +19,7 @@ public sealed partial class CreditsPresentation
         this.lines = lines;
     }
 
-    /// <summary>Compiles one staff-roll tilemap row, including authored blank-row cadence.</summary>
+    /// <summary>Draws one staff-roll tilemap row, blank rows included.</summary>
     /// <param name="index">Zero-based compiled row index.</param>
     /// <returns>Thirty-two tiles.</returns>
     public ReadOnlySpan<BackgroundTile> GetRow(int index)
@@ -42,78 +42,22 @@ public sealed partial class CreditsPresentation
     internal static int RowsOf(int pixels) => pixels % CreditsPresentationDefinitions.RowHeight == 0
         ? pixels / CreditsPresentationDefinitions.RowHeight
         : throw new InvalidDataException($"The credits roll's {pixels}-pixel distance is not whole rows of the cartridge's credits row stream.");
-    /// <summary>Loads and validates the ordered editable staff-credit lines from JSON.</summary>
-    /// <param name="document">The document.</param>
-    /// <returns>The compiled credits presentation.</returns>
-    internal static CreditsPresentation Compile(CreditsPresentationDocument document)
+    /// <summary>The credits of <paramref name="lines"/>, which must be the roll's lines in its order.</summary>
+    /// <exception cref="InvalidDataException">The lines are not the roll's, or do not fill its rows.</exception>
+    internal static CreditsPresentation Create(CreditsLine[] lines)
     {
-        Ensure.NotNull(document);
         ImmutableArray<CreditsRollLine> roll = CreditsRollLines.Lines;
-        if (document.Version != CreditsPresentationDefinitions.Version ||
-            document.Lines is null || document.Lines.Length != roll.Length)
-        {
-            throw new InvalidDataException(
-                $"Credits require version {CreditsPresentationDefinitions.Version} and " +
-                $"exactly {roll.Length} ordered lines.");
-        }
-        // Each line's text is the document's line of its role; the document lists them in roll order.
-        if (!document.Lines.Select(line => line.Id).SequenceEqual(roll.Select(line => line.Role.Role), StringComparer.Ordinal))
-            throw new InvalidDataException("Credits lines must retain each role's id, in roll order.");
-        Dictionary<string, CreditsLineDocument> textOf = document.Lines.ToDictionary(line => line.Id, StringComparer.Ordinal);
-
-        int compiledRows = 0;
-        var lines = new List<RollLineText>(roll.Length);
-        foreach (CreditsRollLine placed in roll)
-        {
-            CreditsLineDefinition definition = placed.Role;
-            string id = definition.Role;
-            CreditsLineDocument line = textOf[id];
-            if (line.Text is null || line.Text.Length == 0)
-                throw new InvalidDataException($"Credits line '{id}' cannot be empty.");
-            if ((uint)line.Palette >= BackgroundTile.ColourVariants)
-                throw new InvalidDataException($"Credits line '{id}' has invalid palette {line.Palette}.");
-            if (line.Column < 0 || line.Column + line.Text.Length >
-                CreditsPresentationDefinitions.TilemapWidth)
-            {
-                throw new InvalidDataException(
-                    $"Credits line '{id}' exceeds the 32-column tilemap.");
-            }
-
-            compiledRows += RowsOf(definition.SpaceBefore) + RowsOf(CreditsRollLines.HeightOf(definition.Style));
-            ValidateLine(definition, id, line);
-            lines.Add(new RollLineText(placed, line));
-        }
-        compiledRows += RowsOf(CreditsRollDefinitions.TrailingSpace);
-        if (compiledRows != CreditsPresentationDefinitions.RowCount)
-        {
-            throw new InvalidDataException(
-                $"Credits compiled to {compiledRows} rows; expected " +
-                $"{CreditsPresentationDefinitions.RowCount}.");
-        }
-        return new([.. lines]);
-    }
-
-    /// <summary>Rejects characters unsupported by the line's small or two-row large font.</summary>
-    private static void ValidateLine(CreditsLineDefinition definition, string id, CreditsLineDocument line)
-    {
-        foreach (char character in line.Text)
-        {
-            try
-            {
-                _ = CreditsGlyphs.CompileGlyph(character, definition.Style);
-                if (definition.Style == CreditsLineStyle.Large)
-                    _ = CreditsGlyphs.CompileGlyph(character, definition.Style, bottom: true);
-            }
-            catch (ArgumentOutOfRangeException error)
-            {
-                throw new InvalidDataException(
-                    $"Credits line '{id}' contains an unsupported glyph.", error);
-            }
-        }
+        if (!lines.Select(line => line.Role).SequenceEqual(roll.Select(line => line.Role)))
+            throw new InvalidDataException("The credits' lines must be the roll's, in its order.");
+        int rows = roll.Sum(placed => RowsOf(placed.Role.SpaceBefore) + RowsOf(CreditsRollLines.HeightOf(placed.Role.Style)))
+            + RowsOf(CreditsRollDefinitions.TrailingSpace);
+        if (rows != CreditsPresentationDefinitions.RowCount)
+            throw new InvalidDataException($"Credits drew {rows} rows; expected {CreditsPresentationDefinitions.RowCount}.");
+        return new([.. roll.Zip(lines, (placed, line) => new RollLineText(placed, line))]);
     }
 
     /// <summary>Places a line's glyphs in its colour variant into one fixed-width row.</summary>
-    private static BackgroundTile[] RenderLine(CreditsLineDefinition definition, CreditsLineDocument line, bool bottom)
+    private static BackgroundTile[] RenderLine(CreditsLineDefinition definition, CreditsLine line, bool bottom)
     {
         BackgroundTile[] row = BlankRow();
         for (int index = 0; index < line.Text.Length; index++)
@@ -127,10 +71,10 @@ public sealed partial class CreditsPresentation
             ? glyph
             : glyph with { ColourVariant = colourVariant };
 
-    /// <summary>One staff line on the roll with its editable text.</summary>
+    /// <summary>One staff line on the roll with its text.</summary>
     /// <param name="Placed">The line's role and where it lies on the roll.</param>
-    /// <param name="Text">The line's validated editable text, column and colour.</param>
-    private sealed partial record RollLineText(CreditsRollLine Placed, CreditsLineDocument Text);
+    /// <param name="Text">The line's text, column and colour.</param>
+    private sealed partial record RollLineText(CreditsRollLine Placed, CreditsLine Text);
 
     /// <summary>Allocates a 32-tile row filled with the credits' compiled blank tile.</summary>
     private static BackgroundTile[] BlankRow() =>

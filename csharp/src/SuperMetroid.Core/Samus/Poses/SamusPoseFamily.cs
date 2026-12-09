@@ -2,7 +2,7 @@ using SuperMetroid.Core.Samus.Movement;
 
 namespace SuperMetroid.Core.Samus.Poses;
 
-/// <summary>A family of Samus's poses that gameplay or the import reads as one (<see cref="SamusPoseFamilyDefinitions.Members"/>).</summary>
+/// <summary>A family of Samus's poses that gameplay or the extractor reads as one (<see cref="SamusPoseFamilyDefinitions.Members"/>).</summary>
 internal enum SamusPoseFamily
 {
     /// <summary>
@@ -252,6 +252,6 @@ internal enum SamusPoseFamily
     /// <summary>The crouching ground turns with the arm cannon forward, either way.</summary>
     PlainCrouchingTurn,
 
-    /// <summary>The posture transitions that hold Samus where her installation put her rather than moving her: Draygon's stand-up.</summary>
+    /// <summary>The posture transitions that hold Samus where her extraction put her rather than moving her: Draygon's stand-up.</summary>
     HeldInPlaceStandUp,
 }

@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Video;
 
 /// <summary>
-/// Artwork the import pipeline composes background pictures from (#1422): what Core binds over background characters,
+/// Artwork the extractor composes background pictures from (#1422): what Core binds over background characters,
 /// with the bytes the artwork holds. Core's bindings name the artwork and count its characters; the bytes stay here.
 /// </summary>
 /// <param name="Identity">The artwork bound.</param>

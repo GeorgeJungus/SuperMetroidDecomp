@@ -1,8 +1,8 @@
 namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 
 /// <summary>
-/// The colour groups the ending fades by level (#1512): each shows its installed colours scaled by its level and rounded
-/// down. Which colours each group holds, and which installed colours it scales, the import alone knows.
+/// The colour groups the ending fades by level (#1512): each shows its extracted colours scaled by its level and rounded
+/// down. Which colours each group holds, and which extracted colours it scales, the extractor alone knows.
 /// </summary>
 public enum EndingFade
 {

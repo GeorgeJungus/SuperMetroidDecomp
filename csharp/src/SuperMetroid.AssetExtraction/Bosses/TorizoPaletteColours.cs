@@ -2,7 +2,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// The colours of the Torizos' colourings (#1512), which the import pre-colours their sheets in: the colours both share,
+/// The colours of the Torizos' colourings (#1512), which the extractor pre-colours their sheets in: the colours both share,
 /// each statue's initial body and belly colours, and the targets their fades reach.
 /// </summary>
 internal static partial class TorizoPaletteColours

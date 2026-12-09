@@ -5,8 +5,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 /// <summary>Presentation-only page identities and fixed map-screen geometry; no navigation state.</summary>
 public static partial class MapScreenDefinitions
 {
-    /// <summary>Required schema revision for the named map-screen tilemap document.</summary>
-    public const int Version = 1;
     /// <summary>The shared world-map foreground page.</summary>
     public static MapScreenPageId WorldForeground => MapScreenPageId.WorldForeground.Instance;
     /// <summary>Number of columns and rows in each complete tilemap page.</summary>

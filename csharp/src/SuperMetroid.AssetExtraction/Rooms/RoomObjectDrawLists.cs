@@ -6,8 +6,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// The cartridge's form of a room-object frame (#1557, #1862): runs of cells, each with how it collides, written in the
-/// cartridge's order. The import checks and pictures frames by it; the game draws each frame's block shape and never these
-/// runs. What a cell shows is the frame's installed picture.
+/// cartridge's order. The extractor checks and pictures frames by it; the game draws each frame's block shape and never these
+/// runs. What a cell shows is the frame's extracted picture.
 /// </summary>
 internal static partial class RoomObjectDrawLists
 {

@@ -4,8 +4,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// One tile of a background tilemap as the import's extracted documents hold it: the character it places by its column and
-/// row on the 32-column character sheet, its colour variant, priority and mirroring. Only the import reads these documents;
+/// One tile of a background tilemap as the extractor's extracted documents hold it: the character it places by its column and
+/// row on the 32-column character sheet, its colour variant, priority and mirroring. Only the extractor reads these documents;
 /// this is the only place a placed tile meets the cell that stores it (#2556).
 /// </summary>
 public sealed partial record RoomBackgroundTilemapCell

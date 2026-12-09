@@ -5,10 +5,10 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Editable four-bit characters of Samus's suit explosion as she dies, from which its pre-coloured sheet is composed.</summary>
 public sealed partial class SamusDeathTileAtlas
 {
-    /// <summary>The installed explosion characters, in atlas order.</summary>
+    /// <summary>The extracted explosion characters, in atlas order.</summary>
     internal readonly byte[] planar;
 
-    /// <summary>Validates the five pages and keeps every installed byte.</summary>
+    /// <summary>Validates the five pages and keeps every extracted byte.</summary>
     internal SamusDeathTileAtlas(byte[] planar)
     {
         if (planar.Length != SamusDeathTileAtlasFormat.TotalByteCount)

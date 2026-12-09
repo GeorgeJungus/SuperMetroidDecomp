@@ -70,7 +70,7 @@ internal sealed partial class BossBodyPainter(BossBodyOwner owner, BossRoomChara
     /// <summary>
     /// The depth <paramref name="frame"/> is drawn at whole (#1634): in front of the sprites where every cell inking a colour
     /// other than colour zero is written in its layer's upper tier, and behind them where none is. The tier is read here,
-    /// once; the installed picture carries none.
+    /// once; the extracted picture carries none.
     /// </summary>
     /// <exception cref="InvalidDataException">The frame's inking cells lie in both tiers, so it cannot be drawn whole at one depth.</exception>
     private BossBodyDepth DepthOf(BossBodyFrameSource frame)

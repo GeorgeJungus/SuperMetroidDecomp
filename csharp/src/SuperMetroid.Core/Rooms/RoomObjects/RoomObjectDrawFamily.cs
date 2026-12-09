@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// One family of room-object frames and its drawing (#1862, #2034): the block shape each frame draws, each cell colliding
-/// as the shape says, and the installed picture (#1557) each frame shows, which the room's drawing holds under the draw
+/// as the shape says, and the extracted picture (#1557) each frame shows, which the room's drawing holds under the draw
 /// (#2571): the family's catalog lists its pictures (<see cref="IRoomObjectFamilyPictures"/>) when World composes the
 /// room's drawing. A family's room objects draw their frames through it, and a draw names the family it belongs to
 /// (<see cref="RoomObjectFrameDraw{TFrame}"/>).

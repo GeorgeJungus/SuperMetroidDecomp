@@ -1,13 +1,13 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// The installed key of each <see cref="SamusSound"/> (#2520), written out so renaming a member never changes a name
-/// the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="SamusSound"/> (#2520), written out so renaming a member never changes a name
+/// the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class SamusSoundKeys
 {
-    /// <summary>Each SamusSound member's installed key.</summary>
-    internal static InstalledKeys<SamusSound> Installed { get; } = new(new Dictionary<SamusSound, string>
+    /// <summary>Each SamusSound member's written key.</summary>
+    internal static WrittenKeys<SamusSound> Written { get; } = new(new Dictionary<SamusSound, string>
     {
         [SamusSound.PowerBombExplosion] = "PowerBombExplosion",
         [SamusSound.Missile] = "Missile",

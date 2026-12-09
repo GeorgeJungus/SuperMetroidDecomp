@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
@@ -55,7 +56,7 @@ internal static partial class EndingArtworkDecoder
     }
 
     /// <summary>The ending's object pages, tilemaps and sprite families.</summary>
-    internal static ImportEndingObjectArtwork Objects(ISnesAddressSpace bus)
+    internal static DecodedEndingObjectArtwork Objects(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var parts = new EndingObjectArtworkParts
@@ -65,13 +66,13 @@ internal static partial class EndingArtworkDecoder
             WaitingTilemap = Map(EndingSourceDefinitions.Artwork.WaitingForCreditsTilemap, EndingObjectArtworkFormat.WaitingTilemapByteCount),
             TransformationMap = Map(EndingSourceDefinitions.Artwork.TransformationTilemap, EndingObjectArtworkFormat.TransformationMapByteCount),
             PostShotLogoMap = Map(EndingSourceDefinitions.Artwork.PostShotLogoMap, EndingObjectArtworkFormat.PostShotLogoMapByteCount),
-            CloudSprites = EndingCloudSpritePresentation.Compile(CloudSpriteDocument(bus)),
-            ExplosionSprites = EndingExplosionSpritePresentation.Compile(ExplosionSpriteDocument(bus)),
-            CompletionTextSprites = EndingCompletionTextSpritePresentation.Compile(CompletionTextSpriteDocument(bus)),
-            RewardSprites = EndingRewardSpritePresentation.Compile(RewardSpriteDocument(bus)),
-            LogoSprites = EndingLogoSpritePresentation.Compile(LogoSpriteDocument(bus)),
+            CloudSprites = CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.EndingCloud, EndingCloudSpriteDefinitions.Frames),
+            ExplosionSprites = CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.EndingExplosion, EndingExplosionSpriteDefinitions.Frames),
+            CompletionTextSprites = EndingCompletionTextSpritePresentation.Read(bus),
+            RewardSprites = CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.EndingReward, EndingRewardSpriteDefinitions.Frames),
+            LogoSprites = CinematicSpriteFamilyFrames.Read(bus, CinematicSpriteFamily.EndingLogo, EndingLogoSpriteDefinitions.Frames),
         };
-        return new ImportEndingObjectArtwork(parts, new EndingObjectCharacters(
+        return new DecodedEndingObjectArtwork(parts, new EndingObjectCharacters(
             Sheet(EndingSourceDefinitions.Artwork.EscapeCloudCharacters, EndingObjectArtworkFormat.CloudByteCount),
             Sheet(EndingSourceDefinitions.Artwork.ExplosionObjectCharacters, EndingObjectArtworkFormat.ExplosionByteCount),
             Sheet(EndingSourceDefinitions.Artwork.WaitingForCreditsCharacters, EndingObjectArtworkFormat.RewardByteCount),
@@ -97,49 +98,4 @@ internal static partial class EndingArtworkDecoder
         }
     }
 
-    /// <summary>The escape clouds' frames.</summary>
-    internal static EndingCloudSpriteDocument CloudSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = EndingCloudSpriteFormat.Version, Frames = Frames(bus, [], EndingCloudSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The planet explosion's frames.</summary>
-    internal static EndingExplosionSpriteDocument ExplosionSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = EndingExplosionSpriteFormat.Version, Frames = Frames(bus, [], EndingExplosionSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The completion text's frames: its typed steps first, then the digits and the colon.</summary>
-    internal static EndingCompletionTextSpriteDocument CompletionTextSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = EndingCompletionTextSpriteFormat.Version,
-        Frames = Frames(bus, EndingCompletionTextSpriteDefinitions.Typings, EndingCompletionTextSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The rewards' frames.</summary>
-    internal static EndingRewardSpriteDocument RewardSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = EndingRewardSpriteFormat.Version, Frames = Frames(bus, [], EndingRewardSpriteDefinitions.Frames),
-    };
-
-    /// <summary>The logo's frames.</summary>
-    internal static EndingLogoSpriteDocument LogoSpriteDocument(ISnesAddressSpace bus) => new()
-    {
-        Version = EndingLogoSpriteFormat.Version, Frames = Frames(bus, [], EndingLogoSpriteDefinitions.Frames),
-    };
-
-    /// <summary>Each typed step's frame, then each other frame of the family, in order, from the spritemaps they name.</summary>
-    private static Dictionary<string, SpriteVisualPart[]> Frames(ISnesAddressSpace bus,
-        IEnumerable<EndingTypedStepDefinition> typings, IEnumerable<CinematicSpriteFrameDefinition> definitions)
-    {
-        Ensure.NotNull(bus);
-        var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (EndingTypedStepDefinition step in typings)
-            frames.Add(step.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, CinematicSpritemapSources.Of(step.Typed), step.StockPartCount, step.Name));
-        foreach (CinematicSpriteFrameDefinition definition in definitions)
-            frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount, definition.Name));
-        return frames;
-    }
 }

@@ -24,17 +24,17 @@ internal static partial class PauseEquipmentPictures
 
     /// <summary>The frame name of the whole of <paramref name="label"/> in <paramref name="state"/> (#1515).</summary>
     internal static string LabelFrame(PauseEquipmentLabelId label, PauseEquipmentLabelState state) =>
-        $"Pause.Equipment.Label.{PauseEquipmentLabelIdKeys.Installed.Of(label)}.{PauseEquipmentLabelStateKeys.Installed.Of(state)}";
+        $"Pause.Equipment.Label.{PauseEquipmentLabelIdKeys.Written.Of(label)}.{PauseEquipmentLabelStateKeys.Written.Of(state)}";
 
     /// <summary>The frame name of wireframe <paramref name="kind"/>.</summary>
     internal static string WireframeFrame(PauseWireframe wireframe) => $"Pause.Equipment.Wireframe.{PauseWireframeKeys.Of(wireframe)}";
 
     /// <summary>The frame name of the MODE label as written for <paramref name="mode"/>.</summary>
-    internal static string ReserveModeFrame(ReserveTankMode mode) => $"Pause.Equipment.Reserve.Mode.{ReserveTankModeKeys.Installed.Of(mode)}";
+    internal static string ReserveModeFrame(ReserveTankMode mode) => $"Pause.Equipment.Reserve.Mode.{ReserveTankModeKeys.Written.Of(mode)}";
 
     /// <summary>The frame name of decimal <paramref name="digit"/> in supply digit place <paramref name="place"/>, hundreds first.</summary>
     internal static string ReserveDigitFrame(int place, int digit) => $"Pause.Equipment.Reserve.Digit{place}.{digit}";
 
     /// <summary>The frame name of the reserve arrow's pictures coloured <paramref name="arrow"/>.</summary>
-    internal static string ReserveArrowFrame(ShownReserveArrow arrow) => $"Pause.Equipment.Reserve.Arrow.{ShownReserveArrowKeys.Installed.Of(arrow)}";
+    internal static string ReserveArrowFrame(ShownReserveArrow arrow) => $"Pause.Equipment.Reserve.Arrow.{ShownReserveArrowKeys.Written.Of(arrow)}";
 }

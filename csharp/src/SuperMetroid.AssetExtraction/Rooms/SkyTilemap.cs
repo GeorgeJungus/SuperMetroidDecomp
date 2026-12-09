@@ -23,7 +23,7 @@ public sealed partial class SkyTilemap
     private readonly BackgroundTile[] tiles = new BackgroundTile[Rows * Columns];
 
     /// <summary>Reads each row from the page its chunk shows in <paramref name="sky"/>.</summary>
-    /// <param name="pages">The installed sky pages.</param>
+    /// <param name="pages">The extracted sky pages.</param>
     /// <param name="sky">The land or ocean sky.</param>
     public SkyTilemap(ReadOnlySpan<BackgroundTile> pages, ScrollingSky sky)
     {

@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Enemies.Corpses.Artwork;
 /// <summary>
 /// The shades the Tourian corpses' pictures are pre-coloured in (#1512): the drained corpses' colours the room's
 /// already-dead Sidehopper, Zoomers, Rippers and Skrees lie in, and each step of the Baby Metroid victim's drain into a
-/// corpse. The import colours them from the installed Baby Metroid target colours and dead-Sidehopper drain colours.
+/// corpse. The extractor colours them from the extracted Baby Metroid target colours and dead-Sidehopper drain colours.
 /// </summary>
 internal static partial class TourianCorpseShades
 {

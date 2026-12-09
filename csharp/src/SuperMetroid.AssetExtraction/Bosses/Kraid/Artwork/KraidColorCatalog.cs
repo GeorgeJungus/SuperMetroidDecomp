@@ -3,18 +3,18 @@ using SuperMetroid.Core.Bosses.Kraid;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Kraid.Artwork;
 
-/// <summary>Kraid's installed RGB5 sources, each kept as installed; boss phase and fade arithmetic stay engine-owned.</summary>
+/// <summary>Kraid's extracted RGB5 sources, each kept as extracted; boss phase and fade arithmetic stay engine-owned.</summary>
 public sealed partial class KraidColorCatalog
 {
     /// <summary>
     /// Each named editable source: the room-backdrop fade targets, the rock sprite targets staged during initial setup,
     /// the white hurt flash and eight body health bands, the independently editable sprite flash and health bands, and
-    /// the arm and body death colours installed before the fade.
+    /// the arm and body death colours extracted before the fade.
     /// </summary>
     internal readonly IReadOnlyDictionary<KraidPaletteSource, IReadOnlyList<RgbColor>> sources;
 
-    /// <summary>Keeps every named source's complete installed colours.</summary>
-    /// <param name="sources">Each of the five named sources' colours, as installed.</param>
+    /// <summary>Keeps every named source's complete extracted colours.</summary>
+    /// <param name="sources">Each of the five named sources' colours, as extracted.</param>
     /// <exception cref="InvalidDataException">A source is missing or holds another number of colours.</exception>
     internal KraidColorCatalog(IReadOnlyDictionary<KraidPaletteSource, RgbColor[]> sources)
     {

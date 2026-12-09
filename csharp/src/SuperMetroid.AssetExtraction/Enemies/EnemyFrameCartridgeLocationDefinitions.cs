@@ -5,12 +5,12 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// Where the cartridge stores each installed enemy frame (#1402): the extraction pipeline's private knowledge, which
+/// Where the cartridge stores each extracted enemy frame (#1402): the extraction pipeline's private knowledge, which
 /// the game never reads. Ordinary and extended compositions share the table; every frame lives in one enemy bank.
 /// </summary>
 internal static partial class EnemyFrameCartridgeLocationDefinitions
 {
-    /// <summary>The bank and bank-local word of each installed frame's record.</summary>
+    /// <summary>The bank and bank-local word of each extracted frame's record.</summary>
     internal static IReadOnlyDictionary<EnemyFrameId, SnesAddress> Locations { get; } = new Dictionary<EnemyFrameId, SnesAddress>
     {
         [EnemyFrameId.BoyonRestingRound] = new(0xa2, 0x88da),

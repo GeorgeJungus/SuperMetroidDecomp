@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.Fx;
 /// </summary>
 /// <remarks>
 /// Each loop is its animation's idle loop, the one a block animation always plays (#2370): its frames are named idle 0,
-/// idle 1 and on, in the order it shows them. What each frame pictures is installed artwork, which asset extraction
+/// idle 1 and on, in the order it shows them. What each frame pictures is extracted artwork, which asset extraction
 /// pictures under the frame's name; this catalog owns only each loop's frames, their durations and its start.
 /// </remarks>
 public static partial class BlockAnimationLoopDefinitions

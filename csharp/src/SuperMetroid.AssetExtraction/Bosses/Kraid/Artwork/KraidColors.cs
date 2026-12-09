@@ -5,7 +5,7 @@ using SuperMetroid.Core.Compatibility;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Kraid.Artwork;
 
-/// <summary>Reads Kraid's installed colour sources: one colour of a named source, and the identity of all five.</summary>
+/// <summary>Reads Kraid's extracted colour sources: one colour of a named source, and the identity of all five.</summary>
 internal static partial class KraidColors
 {
     /// <summary>
@@ -33,7 +33,7 @@ internal static partial class KraidColors
             KraidHealthBandDefinitions.HighestFirst.ToDictionary(band => band, band => (IReadOnlyList<RgbColor>)byShade[KraidShades.Health(band)]));
     }
 
-    /// <summary>The eyes' colours of the installed health colours' band <paramref name="band"/>.</summary>
+    /// <summary>The eyes' colours of the extracted health colours' band <paramref name="band"/>.</summary>
     private static RgbColor[] EyeSet(KraidColorCatalog colors, KraidHealthSequenceBand band) =>
         [.. Enumerable.Range(band.FirstColour + KraidPalettes.FirstEyeColour, KraidEyeGlow.Eyes)
             .Select(colour => Resolve(colors, KraidPaletteSource.Health, colour))];

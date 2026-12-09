@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// Each fragment falls by the curve's step for the number of updates it has fallen until it reaches the floor; the curve
 /// has 38 steps, and the two fragments that start highest are still airborne after them, so the game reads
 /// their next three steps from the data that follows the curve. Those steps decide where the two fragments are drawn on
-/// their last updates and when they land. The import pipeline decodes the three steps once from the player's game data.
+/// their last updates and when they land. The extractor decodes the three steps once from the player's game data.
 /// </summary>
 /// <remarks>
 /// Consulted by a falling shell fragment's update once it has fallen for the whole curve, before the floor test. Evidence:

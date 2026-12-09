@@ -14,14 +14,14 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 /// </summary>
 internal static partial class MotherBrainBeamColourExtractor
 {
-    /// <summary>Imports the beam backdrop's colours, checking the cycle's terminator.</summary>
+    /// <summary>Extracts the beam backdrop's colours, checking the cycle's terminator.</summary>
     /// <param name="bus">Cartridge import source for the beam's colours.</param>
-    /// <returns>The installed document's bytes.</returns>
+    /// <returns>The extracted document's bytes.</returns>
     /// <exception cref="InvalidDataException">The cycle ends early or lacks its terminator.</exception>
     internal static MotherBrainRainbowBeamColours Colours(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         var cycle = new RgbColor[MotherBrainRainbowPaletteGeometry.BeamCycleColorCount];
         for (int index = 0; index < cycle.Length; index++)
         {

@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
 /// <summary>
-/// What each actor of the Zebes reveal shows (#1768): its definition and installed placement key. The Japanese subtitle
+/// What each actor of the Zebes reveal shows (#1768): its definition and extracted placement key. The Japanese subtitle
 /// is not spawned with the others: the title spawns it when Japanese text is selected.
 /// </summary>
 public enum ZebesRevealActorRole

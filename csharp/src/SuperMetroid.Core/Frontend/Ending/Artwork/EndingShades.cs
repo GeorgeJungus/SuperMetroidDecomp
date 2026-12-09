@@ -4,9 +4,9 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours the ending's sheets in (#1512): each colour load, each level of each faded group,
+/// The shades the extractor pre-colours the ending's sheets in (#1512): each colour load, each level of each faded group,
 /// each flash and each logo crossfade step, over every ending picture and floor, and each of those authored for an actor
-/// (#1544) under the colouring it draws in, over its pictures. Which inks each recolours, and to what, is the import's.
+/// (#1544) under the colouring it draws in, over its pictures. Which inks each recolours, and to what, is the extractor's.
 /// </summary>
 public static partial class EndingShades
 {
@@ -14,7 +14,7 @@ public static partial class EndingShades
     public const int FadeLevels = EndingExplosionFadeDefinitions.Steps;
 
     /// <summary>
-    /// The installed name of each colour load's shade (#2511), written out so renaming a load's identity never changes a name
+    /// The written name of each colour load's shade (#2511), written out so renaming a load's identity never changes a name
     /// on disk.
     /// </summary>
     private static readonly IdentityTable<EndingColourLoad, string> LoadKeys =
@@ -31,7 +31,7 @@ public static partial class EndingShades
         });
 
     /// <summary>
-    /// The installed name of each faded group's shades (#2511), written out so renaming a group's identity never changes a
+    /// The written name of each faded group's shades (#2511), written out so renaming a group's identity never changes a
     /// name on disk.
     /// </summary>
     private static readonly IdentityTable<EndingFade, string> FadeKeys =
@@ -48,7 +48,7 @@ public static partial class EndingShades
         });
 
     /// <summary>
-    /// The installed name of each flash's shade (#2511), written out so renaming a flash's identity never changes a name on
+    /// The written name of each flash's shade (#2511), written out so renaming a flash's identity never changes a name on
     /// disk.
     /// </summary>
     private static readonly IdentityTable<EndingFlash, string> FlashKeys =
@@ -62,7 +62,7 @@ public static partial class EndingShades
         });
 
     /// <summary>
-    /// The installed name of each actor colouring's drawn shade (#2511), written out so renaming a colouring's identity never
+    /// The written name of each actor colouring's drawn shade (#2511), written out so renaming a colouring's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly FrozenDictionary<EndingSpriteColouring, string> DrawnKeys =
@@ -85,22 +85,22 @@ public static partial class EndingShades
         }.ToFrozenDictionary();
 
     /// <summary>The colours <paramref name="load"/> shows over those it replaces.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The load has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The load has no written name.</exception>
     public static PictureShade Loaded(EndingColourLoad load) => new(LoadKeys[load], 0);
 
     /// <summary>The colours of <paramref name="colours"/> at fade <paramref name="level"/> of <see cref="FadeLevels"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The group has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The group has no written name.</exception>
     public static PictureShade Faded(EndingFade colours, int level) => new(FadeKeys[colours], level);
 
     /// <summary>The colours <paramref name="flash"/> covers, in its solid colour.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The flash has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The flash has no written name.</exception>
     public static PictureShade Flashed(EndingFlash flash) => new(FlashKeys[flash], 0);
 
     /// <summary>The logo's background and sprite colours at crossfade <paramref name="step"/>.</summary>
     public static PictureShade LogoCrossfade(EndingLogoCrossfadeStep step) => new("EndingLogoCrossfade", step.Step);
 
     /// <summary>An actor's recolourable parts drawn in <paramref name="colouring"/>, in the sheet's own colours.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The colouring has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The colouring has no written name.</exception>
     public static PictureShade Drawn(EndingSpriteColouring colouring) => new(DrawnKeys[colouring], 0);
 
     /// <summary>

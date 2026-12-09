@@ -3,11 +3,9 @@ using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.AssetExtraction.Fx;
 
-/// <summary>The room effects' 32x33 layer-three page geometry and the import-data file holding the pages.</summary>
+/// <summary>The room effects' 32x33 layer-three page geometry and the extractor-data file holding the pages.</summary>
 public static partial class RoomFxLayer3TilemapFormat
 {
-    /// <summary>Required revision of the tile-reference document schema, independent of the native FX type identifiers.</summary>
-    public const int Version = 1;
     /// <summary>Destination cells per transfer row; cell index modulo 32 selects its map column, not its character-sheet column.</summary>
     public const int WidthInTiles = 32;
     /// <summary>Rows retained from each native transfer, including its thirty-third row; these resources exceed a standard 32-by-32 BG page.</summary>

@@ -40,7 +40,7 @@ public abstract partial record MapScreenPageId
         public AreaId Area { get; }
 
         /// <inheritdoc/>
-        public override string Name => "World." + AreaIdKeys.Installed.Of(Area);
+        public override string Name => "World." + AreaIdKeys.Written.Of(Area);
     }
 
     /// <summary>A playable area's room-map frame.</summary>
@@ -54,6 +54,6 @@ public abstract partial record MapScreenPageId
         public AreaId Area { get; }
 
         /// <inheritdoc/>
-        public override string Name => "Room." + AreaIdKeys.Installed.Of(Area);
+        public override string Name => "Room." + AreaIdKeys.Written.Of(Area);
     }
 }

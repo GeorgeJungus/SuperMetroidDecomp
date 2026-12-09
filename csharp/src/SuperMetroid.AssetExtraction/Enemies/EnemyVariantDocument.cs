@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// One variant of an enemy in the enemy sheet manifest (#1599): the enemy it shows, the installed sheet showing it in the
+/// One variant of an enemy in the enemy sheet manifest (#1599): the enemy it shows, the extracted sheet showing it in the
 /// variant's colours, how encounters' looks change its frames and where a rotting corpse lies in its pictures.
 /// </summary>
 internal sealed partial record EnemyVariantDocument
@@ -11,7 +11,7 @@ internal sealed partial record EnemyVariantDocument
     /// <summary>The enemy the variant shows, by definition name.</summary>
     public required string Enemy { get; init; }
 
-    /// <summary>The installed sheet showing the enemy's frames in the variant's colours.</summary>
+    /// <summary>The extracted sheet showing the enemy's frames in the variant's colours.</summary>
     public required string Sheet { get; init; }
 
     /// <summary>

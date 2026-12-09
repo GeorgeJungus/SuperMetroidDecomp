@@ -2,7 +2,7 @@ using SuperMetroid.AssetExtraction.Frontend;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// One picture of a screen sheet by its frame name, which the game knows without the import's artwork, and how the import
+/// One picture of a screen sheet by its frame name, which the game knows without the extractor's artwork, and how the extractor
 /// lays the picture out from <typeparamref name="TSource"/>, so one list yields both the names and the pictures.
 /// </summary>
 /// <typeparam name="TSource">What the picture is laid out from.</typeparam>

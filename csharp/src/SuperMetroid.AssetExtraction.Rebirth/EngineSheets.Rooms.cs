@@ -13,8 +13,8 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The sheet has no such frame or shade, or the frame shows nothing.</exception>
     internal (RgbaPixel[] Pixels, int Width, int Height) FrameShown(string family, string sheet, string frame, params string[] shades)
     {
-        InstalledSheetDocument document = Document(family, sheet);
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
+        ConvertedSheetDocument document = Document(family, sheet);
+        if (!document.Frames.TryGetValue(frame, out ConvertedSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             throw new InvalidDataException($"The sheet {sheet} has no picture for the frame {frame}.");
         SpriteImagePixels image = ImageOf(family, sheet);
         Dictionary<(int Colour, int Region), RgbaPixel>? shown = shades.Length == 0 ? null : ShadesOf(sheet, document, shades);

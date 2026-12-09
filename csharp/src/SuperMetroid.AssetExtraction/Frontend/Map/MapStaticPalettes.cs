@@ -8,9 +8,9 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
 /// The complete colours each map and menu screen loads (#1464, #1512), as whole 256-colour images in the cartridge's
-/// colour order: the pause screen's, the file-select screens' and each Zebes area's world map's. Only the import reads
+/// colour order: the pause screen's, the file-select screens' and each Zebes area's world map's. Only the extractor reads
 /// them: it pre-colours the screens' sheets from them and takes each screen's backdrop from them once, into the scene
-/// colours the game reads (#1544, <see cref="SceneColourFiles"/>); the game loads no palette document.
+/// colours the game reads (#1544, <see cref="SceneColourExtractor"/>); the game loads no palette.
 /// </summary>
 public sealed partial class MapStaticPalettes
 {
@@ -50,7 +50,7 @@ public sealed partial class MapStaticPalettes
     public ReadOnlySpan<RgbColor> World(AreaId selectedArea) => world.TryGetValue(selectedArea, out RgbColor[]? colours)
         ? colours : throw new ArgumentOutOfRangeException(nameof(selectedArea), "World map palettes cover the six Zebes areas.");
 
-    /// <summary>The solid colour each screen shows where nothing is drawn (#1512), which the import records in the scene colours.</summary>
+    /// <summary>The solid colour each screen shows where nothing is drawn (#1512), which the extractor records in the scene colours.</summary>
     public MenuBackdrops Backdrops() => new(pause[BackdropColour], fileSelect[BackdropColour],
         world.ToDictionary(pair => pair.Key, pair => pair.Value[BackdropColour]));
 

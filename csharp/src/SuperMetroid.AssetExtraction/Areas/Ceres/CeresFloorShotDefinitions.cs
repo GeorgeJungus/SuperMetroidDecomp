@@ -3,8 +3,8 @@ using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>
-/// How the cartridge lays out the Ceres cinematics' floor maps (#1467), which the import composes each shot's floor from:
-/// the installed views, one cell per byte, are the flight's front and rear gunship views, the station scene's two views,
+/// How the cartridge lays out the Ceres cinematics' floor maps (#1467), which the extractor composes each shot's floor from:
+/// the extracted views, one cell per byte, are the flight's front and rear gunship views, the station scene's two views,
 /// then the blank view that clears the scene; each is copied over the start of a floor filled with the blank tile.
 /// </summary>
 internal static partial class CeresFloorShotDefinitions
@@ -30,7 +30,7 @@ internal static partial class CeresFloorShotDefinitions
     /// <summary>Where the blank view starts.</summary>
     internal const int BlankViewStart = 4 * ViewCells;
 
-    /// <summary>The cells of every installed view together.</summary>
+    /// <summary>The cells of every extracted view together.</summary>
     internal const int MapCells = 5 * ViewCells;
 
     /// <summary>The floor cell the lower view starts at.</summary>

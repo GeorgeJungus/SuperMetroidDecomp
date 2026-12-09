@@ -3,15 +3,15 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// Validated, named extended-enemy BG2 presentation shared by Phantoon and
-/// Draygon. The native instruction selector still determines the frame identity.
+/// One boss's extended BG2 frames: each frame's ordered tilemap writes (Phantoon, Draygon, Crocomire's fight body and Mother
+/// Brain's body). The cartridge's instruction selector still determines the frame shown.
 /// </summary>
-internal sealed partial class EnemyBg2FrameCatalog
+public sealed partial class EnemyBg2FrameCatalog
 {
-    /// <summary>Validated ordered BG2 writes keyed by the extended frame that selects them.</summary>
+    /// <summary>The ordered BG2 writes keyed by the extended frame that selects them.</summary>
     internal readonly Dictionary<EnemyFrameId, EnemyBg2TilemapWrite[]> frames;
 
-    /// <summary>Owns the validated writes for one enemy frame family.</summary>
+    /// <summary>Keeps the writes of one boss's frames.</summary>
     internal EnemyBg2FrameCatalog(Dictionary<EnemyFrameId, EnemyBg2TilemapWrite[]> frames) =>
         this.frames = frames;
 

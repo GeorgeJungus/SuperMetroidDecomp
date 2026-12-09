@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Drawing;
@@ -9,13 +9,13 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Composes Samus's body sheet (#1392, #1513, #1585): one whole picture for every pose and picture frame the game can
-/// draw, named by that pose and frame, and nothing else. The bodies are the ones the installed
-/// <see cref="SamusShownFrames"/> give, as the import decided them from the frames her animation shows:
+/// draw, named by that pose and frame, and nothing else. The bodies are the ones the extracted
+/// <see cref="SamusShownFrames"/> give, as the extractor decided them from the frames her animation shows:
 /// each picture frame of each pose, the frames its own animation shows a picture on, which every frame the body shows
 /// draws. Each picture is composed of the cartridge's halves its own frame selects: the frame's top half, the chest cover
 /// the forward-facing Power Suit body shows, and its bottom half unless the pose's own movement type makes the top half
 /// the complete body, in that drawing order (<see cref="SamusBodyCompositions"/>), so every frame is a whole Samus and
-/// nothing an earlier frame showed carries into it. A picture that inks nothing is installed as an empty frame, which
+/// nothing an earlier frame showed carries into it. A picture that inks nothing is extracted as an empty frame, which
 /// draws nothing. Bodies that show the same picture share it on the sheet. Frames are coloured in the Power Suit with the
 /// power beam, and a frame a pose always drawn in another colouring shows in that colouring's first shades over the rows
 /// it inks (<see cref="SamusBodyColouringDefinitions"/>); the other suits, like palette effects, draw through the sheet's
@@ -54,7 +54,7 @@ internal static partial class SamusBodySheetComposer
     internal static IReadOnlyDictionary<string, (int Pose, int Frame)> CartridgeFrames(SamusSheetInputs inputs)
     {
         SamusBodyCharacterArtwork characters = Ensure.NotNull(inputs).SamusBody;
-        return Bodies(characters.Body, characters.Body.InstalledBody(inputs.ShownFrames))
+        return Bodies(characters.Body, characters.Body.BodyBinding(inputs.ShownFrames))
             .ToDictionary(body => body.Name, body => ((int)SamusPoseNumbers.Number(body.Read.Pose), body.Read.AnimationFrame), StringComparer.Ordinal);
     }
 
@@ -69,7 +69,7 @@ internal static partial class SamusBodySheetComposer
         var blank = new List<string>();
         var overlaid = new Dictionary<SpriteArtwork, SpriteArtwork>(ReferenceEqualityComparer.Instance);
         var colourings = new Dictionary<string, PictureShade[]>(StringComparer.Ordinal);
-        foreach (SheetBody body in Bodies(characters.Body, characters.Body.InstalledBody(inputs.ShownFrames)))
+        foreach (SheetBody body in Bodies(characters.Body, characters.Body.BodyBinding(inputs.ShownFrames)))
         {
             if (body.Picture is not { } picture)
             {
@@ -161,7 +161,7 @@ internal static partial class SamusBodySheetComposer
     /// alike share with the colouring <see cref="SamusBodyColouringDefinitions"/> names for any pose that shows it.
     /// </summary>
     /// <exception cref="InvalidDataException">Poses with two different colourings show one picture.</exception>
-    private static List<SheetBody> Bodies(SamusBodySources body, InstalledSamusBody installed)
+    private static List<SheetBody> Bodies(SamusBodySources body, SamusBodyBinding installed)
     {
         SamusSpritemapSources spritemaps = body.Spritemaps;
         var bodies = new List<SheetBody>();

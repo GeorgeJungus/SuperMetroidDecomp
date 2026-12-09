@@ -3,6 +3,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
@@ -14,31 +15,19 @@ public static partial class GrappleSpriteExtractor
     /// <returns>A new UTF-8 JSON buffer with one endpoint style and four segment styles; tile coordinates use the shared sixteen-column OBJ character grid.</returns>
     /// <remarks>Adjacent duration words, rope layout, connection state, and animation control flow remain compiled and are not serialized.</remarks>
     /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    internal static GrappleSpriteDocument Document(ISnesAddressSpace bus)
+    internal static GrappleSprites Decode(ISnesAddressSpace bus)
     {
-        GrappleSpriteStyle Read(int address)
+        SpritePart Read(int address)
         {
             var attributes = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(bus, address));
-            return new()
-            {
-                TileColumn = attributes.TileNumber % ProjectileSpriteDefinitions.TileColumns,
-                TileRow = attributes.TileNumber / ProjectileSpriteDefinitions.TileColumns,
-                Palette = attributes.PaletteIndex, Depth = attributes.Depth,
-                FlipX = attributes.FlipHorizontally, FlipY = attributes.FlipVertically,
-            };
+            return SpritePart.Single(attributes.TileNumber, attributes.PaletteIndex, attributes.Depth,
+                (attributes.FlipHorizontally ? PictureFlip.Horizontal : 0) | (attributes.FlipVertically ? PictureFlip.Vertical : 0));
         }
-        return new()
-        {
-            Version = GrappleSpriteDefinitions.Version,
-            Endpoint = Read(SamusSourceDefinitions.GrappleEndpointAttributes.Value),
-            // The rope's timed records hold its pictures' appearances in the order its animation shows them.
-            Segments = GrappleSheetDefinitions.RopePattern.Select((picture, frame) => KeyValuePair.Create(picture.ToString(),
-                Read(SegmentAttributeAddress(frame)))).ToDictionary(StringComparer.Ordinal),
-        };
+        // The rope's timed records hold its pictures' appearances in the order its animation shows them.
+        return new(Read(SamusSourceDefinitions.GrappleEndpointAttributes.Value),
+            GrappleSheetDefinitions.RopePattern.Select((picture, frame) => (picture, frame)).ToDictionary(entry => entry.picture,
+                entry => Read(SegmentAttributeAddress(entry.frame))));
     }
-
-    /// <summary>The grapple's endpoint and rope appearances, decoded from the cartridge.</summary>
-    internal static InstalledGrappleSprites Decode(ISnesAddressSpace bus) => InstalledGrappleSprites.Compile(Document(bus));
 
     /// <summary>
     /// The cartridge address of rope frame <paramref name="frame"/>'s attribute word, past the duration word of its timed

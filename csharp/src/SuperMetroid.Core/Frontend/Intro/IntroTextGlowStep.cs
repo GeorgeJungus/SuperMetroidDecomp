@@ -12,7 +12,7 @@ public readonly partial record struct IntroTextGlowStep
     /// <summary>The step at <paramref name="step"/> of the glow.</summary>
     private IntroTextGlowStep(int step) => Step = step;
 
-    /// <summary>The step's place in the glow, from zero: the step of its installed shade.</summary>
+    /// <summary>The step's place in the glow, from zero: the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <summary>Every step of the glow, in the order it shows them.</summary>

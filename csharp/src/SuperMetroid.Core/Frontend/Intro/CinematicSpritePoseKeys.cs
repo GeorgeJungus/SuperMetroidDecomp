@@ -1,13 +1,13 @@
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// The installed key of each <see cref="CinematicSpritePose"/> (#2520), written out so renaming a member never changes
-/// a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="CinematicSpritePose"/> (#2520), written out so renaming a member never changes
+/// a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class CinematicSpritePoseKeys
 {
-    /// <summary>Each CinematicSpritePose member's installed key.</summary>
-    internal static InstalledKeys<CinematicSpritePose> Installed { get; } = new(new Dictionary<CinematicSpritePose, string>
+    /// <summary>Each CinematicSpritePose member's written key.</summary>
+    internal static WrittenKeys<CinematicSpritePose> Written { get; } = new(new Dictionary<CinematicSpritePose, string>
     {
         [CinematicSpritePose.MotherBrainPulseLow] = "MotherBrainPulseLow",
         [CinematicSpritePose.MotherBrainPulseMiddle] = "MotherBrainPulseMiddle",

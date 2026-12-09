@@ -9,15 +9,16 @@ namespace SuperMetroid.AssetExtraction.Hud;
 /// <summary>Decodes the gameplay messages' one-row titles.</summary>
 public static partial class GameplayMessageTitleExtractor
 {
-    /// <summary>Decodes the fifteen editable one-row item/status titles and preserves their common 32-cell border as tiles.</summary>
-    /// <param name="bus">Cartridge source for the bank-$85 message definitions, small title rows, and border artwork.</param>
-    /// <remarks>Requires small-message setup/draw routines, one-row source spans, transparent outer columns, and a uniform palette across each nineteen-cell title. No message timing or input behavior is exported.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">Native layout, transparency, palette consistency, or glyphs do not fit the editable title format.</exception>
-    internal static GameplayMessageTitleDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The fifteen one-row item and status messages' titles and their shared 32-cell border, checking each message is a
+    /// small one-row message whose outer columns are transparent and whose title shows one colour set.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A message's routines, size, transparency, colour sets or glyphs are not as the definitions give.</exception>
+    internal static GameplayMessageTitlePresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var titles = new Dictionary<string, GameplayMessageTitle>(StringComparer.Ordinal);
+        var titles = new Dictionary<GameplayMessageId, GameplayMessageTitle>();
         foreach (GameplayMessageId id in GameplayMessageTitleDefinitions.MessageIds)
         {
             int definition = HudSourceDefinitions.Messages.DefinitionTable +
@@ -60,18 +61,13 @@ public static partial class GameplayMessageTitleExtractor
                         $"Gameplay message {id} mixes palettes inside its editable title at visible column {column}: {cell} versus palette {palette}.");
                 return GameplayMessageTitlePresentation.DecodeGlyph(cell);
             }).ToArray());
-            titles.Add(GameplayMessageIdKeys.Installed.Of(id), new() { Text = text.Trim(), Palette = palette });
+            titles.Add(id, new() { Text = text.Trim(), Palette = palette });
         }
 
         var border = new BackgroundTile[GameplayMessageTilemapDefinitions.TilemapWidth];
         for (int column = 0; column < border.Length; column++)
             border[column] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((HudSourceDefinitions.Messages.SmallBorder + column * sizeof(ushort))));
 
-        return new()
-        {
-            Version = GameplayMessageTitleDefinitions.Version,
-            Border = border,
-            Titles = titles,
-        };
+        return GameplayMessageTitlePresentation.Create(border, titles);
     }
 }

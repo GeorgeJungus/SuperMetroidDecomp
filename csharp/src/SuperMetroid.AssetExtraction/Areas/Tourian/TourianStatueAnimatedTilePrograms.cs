@@ -5,7 +5,7 @@ using SuperMetroid.Core.Fx;
 namespace SuperMetroid.AssetExtraction.Areas.Tourian;
 
 /// <summary>
-/// The four Tourian entrance statues' animations, which the import walks to picture each statue's frames and the room
+/// The four Tourian entrance statues' animations, which the extractor walks to picture each statue's frames and the room
 /// uploads its unlocking animations paint (#1502), and the animated-tile objects whose headers copy their pictures
 /// (<see cref="TourianStatueTileStripDefinitions"/>).
 /// </summary>

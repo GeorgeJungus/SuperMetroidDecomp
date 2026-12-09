@@ -5,8 +5,8 @@ namespace SuperMetroid.AssetExtraction.Video;
 
 /// <summary>
 /// Decodes a cartridge-ordered 256-colour image into the owners of gameplay's colours (#1464, #1512): the one place the
-/// colour order of the cartridge's starting image (<see cref="GameplayBasePaletteDecoder"/>) is read. Only the import reads
-/// it, to pre-colour the sheets that show those colours; the installation holds none of it (#1637).
+/// colour order of the cartridge's starting image (<see cref="GameplayBasePaletteDecoder"/>) is read. Only the extractor reads
+/// it, to pre-colour the sheets that show those colours; the assets hold none of it (#1637).
 /// </summary>
 public static partial class GameplayColourImage
 {

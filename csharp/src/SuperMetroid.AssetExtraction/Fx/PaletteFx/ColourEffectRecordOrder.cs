@@ -5,7 +5,7 @@ using L = SuperMetroid.AssetExtraction.Fx.PaletteFxRecordDefinitions;
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 /// <summary>
-/// Where the cartridge keeps the colour effects' records (#1598, #1739): the import's private knowledge of their order.
+/// Where the cartridge keeps the colour effects' records (#1598, #1739): the extractor's private knowledge of their order.
 /// The records lie in runs, each run some consecutive frames of one animation, in the order <see cref="Runs"/> lists them;
 /// an animation whose frames are another's (<see cref="ShowsRecordsOf"/>) shows that animation's records, frame for frame.
 /// The palette-FX program checks compare each record's place with its cartridge address.

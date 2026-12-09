@@ -28,7 +28,7 @@ public static partial class CartridgeWordReads
     public static int SignedWord(int word) => unchecked((short)word);
 
     /// <summary>Adds cartridge byte-combination operations to import sources; fixed-bank variants wrap at $FFFF.</summary>
-    extension(IImportCartridgeSource cartridge)
+    extension(ICartridgeSource cartridge)
     {
         /// <summary>Reads the little-endian cartridge word at <paramref name="cpuAddress"/> on the linear 24-bit bus.</summary>
         public ushort ReadCartridgeWord(int cpuAddress)

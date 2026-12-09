@@ -248,7 +248,7 @@ public sealed partial class EngineAssetWriter
                 },
             };
 
-            // The frame of the area's map lies as far up the screen as the old game scrolls it; one the installation
+            // The frame of the area's map lies as far up the screen as the old game scrolls it; one the assets
             // lists as showing nothing has no picture.
             string roomFrame = AreaMapPictures.RoomFrameName(area);
             frames[name] = new JsonObject

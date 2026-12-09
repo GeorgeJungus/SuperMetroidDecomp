@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
 /// <summary>
-/// What each persistent actor behind Ceres's explosion shows (#1768): its definition and installed placement key.
+/// What each persistent actor behind Ceres's explosion shows (#1768): its definition and extracted placement key.
 /// </summary>
 public enum CeresDestructionActorRole
 {

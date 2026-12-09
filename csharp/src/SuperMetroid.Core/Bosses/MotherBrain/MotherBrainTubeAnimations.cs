@@ -4,7 +4,7 @@ using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>The falling tubes' typed animations (#641, #1600), each beat naming the installed frame it shows (#2249).</summary>
+/// <summary>The falling tubes' typed animations (#641, #1600), each beat naming the extracted frame it shows (#2249).</summary>
 internal static partial class MotherBrainTubeAnimations
 {
     /// <summary>Every piece's segment: its picture, held.</summary>

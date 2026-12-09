@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Samus.Death;
 
 /// <summary>
 /// One of the shades Samus's suit and her body without it show as she dies (#2387): the flash alternates the first two,
-/// and each frame of the suit's explosion shows the one the installation names for it. Her colours under each are
+/// and each frame of the suit's explosion shows the one the assets name for it. Her colours under each are
 /// <see cref="SamusShades.DeathSuit"/> and <see cref="SamusShades.DeathSuitless"/>.
 /// </summary>
 public readonly partial record struct SamusDeathShade
@@ -24,6 +24,6 @@ public readonly partial record struct SamusDeathShade
     public static IReadOnlyList<SamusDeathShade> All { get; } =
         [.. Enumerable.Range(0, SamusShadeDefinitions.Death.ExplosionShadeCount).Select(step => new SamusDeathShade(step))];
 
-    /// <summary>The shade's step, from zero, which its installed key carries.</summary>
+    /// <summary>The shade's step, from zero, which its written key carries.</summary>
     public int Step { get; }
 }

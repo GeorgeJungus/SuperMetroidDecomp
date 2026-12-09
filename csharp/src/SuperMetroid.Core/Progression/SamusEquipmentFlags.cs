@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Progression;
 
 /// <summary>
 /// Samus's independent items, one flag each. The values are arbitrary and nothing reads them: the saved equipment
-/// encoding belongs to the import's equipment codec, and the item value an animation cue carries to
+/// encoding belongs to the extractor's equipment codec, and the item value an animation cue carries to
 /// the Samus animation's cue-value decoding. The order a save lists the items is written out beside their keys
 /// (<see cref="SamusEquipmentFlagsKeys.ListedOrder"/>), so the members' declaration order carries nothing (#2567).
 /// </summary>

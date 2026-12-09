@@ -4,7 +4,7 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>
-/// The key each enemy projectile frame's picture has in the installed spawned-object sheets (#2370): its document name
+/// The key each enemy projectile frame's picture has in the extracted spawned-object sheets (#2370): its document name
 /// (<see cref="EnemyProjectileFrameNameDefinitions"/>) in Pascal case, as an enemy frame's is (<see cref="EnemyFrameSheetKeys"/>).
 /// The key stays derived from the document name, so renaming a frame's identity never changes a key on disk.
 /// </summary>
@@ -24,6 +24,6 @@ internal static partial class EnemyProjectileFrameSheetKeys
         ? frame
         : throw new InvalidDataException($"No enemy projectile frame is named {documentName}.");
 
-    /// <summary>The installed sheet key of <paramref name="frame"/>.</summary>
+    /// <summary>The extracted sheet key of <paramref name="frame"/>.</summary>
     internal static string Of(EnemyProjectileFrameId frame) => Keys[frame];
 }

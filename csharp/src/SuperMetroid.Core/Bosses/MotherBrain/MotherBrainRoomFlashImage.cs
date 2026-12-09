@@ -10,7 +10,7 @@ public readonly partial record struct MotherBrainRoomFlashImage
     /// <summary>The image at <paramref name="step"/> of the cycle.</summary>
     private MotherBrainRoomFlashImage(int step) => Step = step;
 
-    /// <summary>The image's place in the cycle, from zero: the step of its installed shade.</summary>
+    /// <summary>The image's place in the cycle, from zero: the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <summary>Every image of the cycle, in order: the ones the flash loops through.</summary>

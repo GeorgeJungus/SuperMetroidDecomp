@@ -17,5 +17,5 @@ internal static partial class SpawnedObjectOwnerNames
 
     /// <summary>The manifest name of <paramref name="owner"/>.</summary>
     internal static string Name(SpawnedObjectOwner owner) => owner.IsMotherBrainTankGlass ? TankGlassName
-        : owner.Spawner is { } spawner ? EnemyDefinitionIdKeys.Installed.Of(spawner) : SharedName;
+        : owner.Spawner is { } spawner ? EnemyDefinitionIdKeys.Written.Of(spawner) : SharedName;
 }

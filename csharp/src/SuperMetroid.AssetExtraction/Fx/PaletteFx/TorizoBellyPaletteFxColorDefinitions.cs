@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the Bomb and Golden Torizo bellies' glows and the colours each writes, for the import.</summary>
+/// <summary>The records of the Bomb and Golden Torizo bellies' glows and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The two bellies show the same records in different colours.
 /// </remarks>

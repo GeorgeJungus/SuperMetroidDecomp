@@ -47,6 +47,6 @@ internal static partial class EndingPaletteSources
         };
     }
 
-    /// <summary>The logo's layers in the order the installed crossfade lists each step's palettes: the background's, then the sprites'.</summary>
+    /// <summary>The logo's layers in the order the extracted crossfade lists each step's palettes: the background's, then the sprites'.</summary>
     internal static IReadOnlyList<EndingLogoLayer> CrossfadeLayers { get; } = [EndingLogoLayer.Background, EndingLogoLayer.Sprites];
 }

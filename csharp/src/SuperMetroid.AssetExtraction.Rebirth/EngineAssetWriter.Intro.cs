@@ -30,12 +30,12 @@ public sealed partial class EngineAssetWriter
     /// <summary>What the opening and Ceres's destruction bind (#1616), decoded from the cartridge: their backdrops and the Ceres scenes' actor placements.</summary>
     private IntroCinematicArtwork IntroCinematic()
     {
-        ImportIntroCinematicArtwork intro = _cartridge.Intro;
-        IntroBackdrops backdrops = IntroBackdropFiles.Decode(intro.Palette, intro.FlightPalette);
+        DecodedIntroCinematicArtwork intro = _cartridge.Intro;
+        IntroBackdrops backdrops = IntroBackdropDecoder.Decode(intro.Palette, intro.FlightPalette);
         return new IntroCinematicArtwork(backdrops.Opening,
-            new CeresFlightArtwork(backdrops.CeresFlight, CeresFlightActorLayoutFile.Compile(IntroArtworkDecoder.FlightActorsDocument(_cartridge.Cartridge))),
-            new CeresDestructionArtwork(CeresRevealActorLayoutFile.Compile(IntroArtworkDecoder.RevealActorsDocument(_cartridge.Cartridge)),
-                CeresDestructionActorLayoutFile.Compile(IntroArtworkDecoder.DestructionActorsDocument(_cartridge.Cartridge))));
+            new CeresFlightArtwork(backdrops.CeresFlight, IntroArtworkDecoder.FlightActors(_cartridge.Cartridge)),
+            new CeresDestructionArtwork(IntroArtworkDecoder.RevealActors(_cartridge.Cartridge),
+                IntroArtworkDecoder.DestructionActors(_cartridge.Cartridge)));
     }
 
     /// <summary>Writes the opening's data file and everything it names.</summary>

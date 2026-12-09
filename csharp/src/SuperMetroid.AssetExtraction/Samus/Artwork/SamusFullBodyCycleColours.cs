@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
 /// Samus's full-body cycle colours by cycle palette (#1464): for each family's shade and suit, the colours her suit shows.
-/// The import pipeline decodes them from the installed document, whose palette order is its own knowledge; the cycles that
+/// The extractor decodes them from the extracted document, whose palette order is its own knowledge; the cycles that
 /// choose a palette are Samus's.
 /// </summary>
 public sealed partial class SamusFullBodyCycleColours
@@ -26,7 +26,7 @@ public sealed partial class SamusFullBodyCycleColours
         this.palettes = new(palettes);
     }
 
-    /// <summary>Every palette the installation holds, which the import pre-colours Samus's sheets in (#1512).</summary>
+    /// <summary>Every palette the assets hold, which the extractor pre-colours Samus's sheets in (#1512).</summary>
     public IEnumerable<SamusFullBodyCycleShade> Palettes => palettes.Keys;
 
     /// <summary>One colour of Samus's suit under a cycle palette.</summary>

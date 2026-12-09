@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// The cartridge's menu spritemap ordinals naming each <see cref="MapSpriteId"/> (#1416): indices into the $82:C569
-/// pointer table, which the map sprite, arrow and landmark extractors translate once at import.
+/// pointer table, which the map sprite, arrow and landmark extractors translate once at extraction.
 /// </summary>
 internal static partial class MapSpriteOrdinals
 {

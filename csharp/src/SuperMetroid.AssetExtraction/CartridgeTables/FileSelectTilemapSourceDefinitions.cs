@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where bank $81 keeps the file-select screens' authored tilemap text streams (#1416): the import pipeline's private
-/// knowledge, decoded once into the installed file-select presentation.
+/// Where bank $81 keeps the file-select screens' authored tilemap text streams (#1416): the extractor's private
+/// knowledge, decoded once into the extracted file-select presentation.
 /// </summary>
 internal static partial class FileSelectTilemapSourceDefinitions
 {

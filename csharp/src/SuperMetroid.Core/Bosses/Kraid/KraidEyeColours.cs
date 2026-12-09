@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.Kraid;
 
 /// <summary>
-/// Kraid's installed eye colours (#1512): his three eyes' colours under the hurt flash and under each of his eight health
+/// Kraid's extracted eye colours (#1512): his three eyes' colours under the hurt flash and under each of his eight health
 /// bands (#2297). Gameplay reads them back through <see cref="KraidEyeGlow"/>, which shows a band's eyes, starts each glow from
 /// them and fades back to them, and times his roar from the eyes reaching them; the rest of his colours belong to the
 /// import, which pre-colours his pictures.

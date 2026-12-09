@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// One block a collectible that shows its own picture writes into the room's terrain under its picture (#1538, #2354):
 /// the block its block pair (<see cref="CollectibleBlockPairs"/>) writes while the picture shows a look. It is named by
 /// its pair and look, not numbered among the tileset's blocks: the room never shows it, since the collectible's own
-/// picture covers it, but a Wave shot's straddled read sees it, as the installed straddled terrain says
+/// picture covers it, but a Wave shot's straddled read sees it, as the extracted straddled terrain says
 /// (<see cref="StraddledTerrain{TTerrain}"/>).
 /// </summary>
 /// <param name="Pair">The block pair the collectible took.</param>

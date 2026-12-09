@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Each station frame the import pictures (#1557, #1862): the stations whose kind draws it, and its block shape written as
+/// Each station frame the extractor pictures (#1557, #1862): the stations whose kind draws it, and its block shape written as
 /// rows, the object's block first.
 /// </summary>
 internal static partial class StationFrameDefinitions

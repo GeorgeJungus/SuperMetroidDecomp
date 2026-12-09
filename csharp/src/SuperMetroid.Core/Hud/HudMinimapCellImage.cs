@@ -11,5 +11,5 @@ public sealed partial record HudMinimapCellImage(MapCell Cell, MinimapShade Shad
     public static HudMinimapCellImage Of(MinimapMapCell cell) => new(Ensure.NotNull(cell).Cell, cell.Shade);
 
     /// <inheritdoc/>
-    public override string FrameName => $"Hud.Minimap.{Cell.Name}.{MinimapShadeKeys.Installed.Of(Shade)}";
+    public override string FrameName => $"Hud.Minimap.{Cell.Name}.{MinimapShadeKeys.Written.Of(Shade)}";
 }

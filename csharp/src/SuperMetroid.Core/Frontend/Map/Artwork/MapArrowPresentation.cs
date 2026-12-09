@@ -8,7 +8,7 @@ public sealed partial class MapArrowPresentation
     /// <summary>The four validated direction entries, with no neutral arrow selection.</summary>
     private readonly FrozenDictionary<MapScrollDirection, MapArrowVisual> visuals;
 
-    /// <summary>Retains the directional visuals the import validated.</summary>
+    /// <summary>Retains the directional visuals the extractor validated.</summary>
     internal MapArrowPresentation(MapArrowVisual left, MapArrowVisual right, MapArrowVisual up, MapArrowVisual down) =>
         visuals = new Dictionary<MapScrollDirection, MapArrowVisual>
         {

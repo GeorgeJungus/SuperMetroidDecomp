@@ -1,58 +1,34 @@
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Bosses.Crocomire;
 
 namespace SuperMetroid.AssetExtraction.Bosses;
 
-/// <summary>Extracts Crocomire's five native RGB5 transfer images, including boundary words.</summary>
+/// <summary>Reads Crocomire's five palette transfers from the cartridge.</summary>
 public static partial class CrocomireColorExtractor
 {
-    /// <summary>Exports Crocomire's fight-body restoration, initial wall/projectile transfers, skeleton-arm palette, and wall-spike palette with their exact native extents.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for bank-$A4 color bands at $B89D, $B8BD, $B8DD, $B8FD, and $B91D respectively.</param>
-    /// <returns>A new UTF-8 JSON buffer with five named arrays of 8, 17, 17, 16, and 16 RGB5 colors; each channel is 0..31.</returns>
-    /// <remarks>The seventeen-word initial transfers include the next source palette's first word rather than truncating at sixteen. CGRAM destinations, hurt-flash restoration, wall-break conditions, and encounter timing remain compiled.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    /// <exception cref="InvalidDataException">A source color sets bit 15, which the RGB5 document cannot represent.</exception>
-    internal static CrocomireColorDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// Crocomire's fight-body restoration, initial wall and projectile transfers, skeleton-arm palette and wall-spike
+    /// palette, from bank $A4 at $B89D, $B8BD, $B8DD, $B8FD and $B91D, each its whole native length.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <remarks>
+    /// The seventeen-word initial transfers include the next palette's first word rather than stopping at sixteen.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
+    internal static CrocomireColorCatalog Decode(ISnesAddressSpace bus) => new(new()
     {
-        Ensure.NotNull(bus);
-        return new CrocomireColorDocument
-        {
-            Version = CrocomireColorFormat.Version,
-            FightBody = Read(CrocomireSourceDefinitions.FightBodyColors,
-                CrocomireColorDefinitions.FightBodyCount),
-            InitialWall = Read(CrocomireSourceDefinitions.InitialWallColors,
-                CrocomireColorDefinitions.InitialWallCount),
-            InitialProjectile = Read(CrocomireSourceDefinitions.InitialProjectileColors,
-                CrocomireColorDefinitions.InitialProjectileCount),
-            SkeletonArm = Read(CrocomireSourceDefinitions.SkeletonArmColors,
-                CrocomireColorDefinitions.SkeletonArmCount),
-            WallSpikes = Read(CrocomireSourceDefinitions.WallSpikesColors,
-                CrocomireColorDefinitions.WallSpikesCount),
-        };
-
-        PaletteRgb5[] Read(int source, int count)
-        {
-            var colors = new PaletteRgb5[count];
-            for (int index = 0; index < count; index++)
-            {
-                int address = source + index * sizeof(ushort);
-                int native = RomDataReader.ReadWordFixedBank(bus, address);
-                if (!RgbColor.IsColorWord(checked((ushort)native)))
-                    throw new InvalidDataException(
-                        $"Crocomire color ${address:X6} has an unrepresentable high bit.");
-                colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
-            }
-            return colors;
-        }
-    }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static CrocomireColorCatalog Decode(ISnesAddressSpace bus) => CrocomireColorFile.Compile(Document(bus));
+        [CrocomireColorCatalog.Band.FightBody] =
+            CartridgeColours.Row(bus, CrocomireSourceDefinitions.FightBodyColors, CrocomireColorDefinitions.FightBodyCount, "Crocomire"),
+        [CrocomireColorCatalog.Band.InitialWall] =
+            CartridgeColours.Row(bus, CrocomireSourceDefinitions.InitialWallColors, CrocomireColorDefinitions.InitialWallCount, "Crocomire"),
+        [CrocomireColorCatalog.Band.InitialProjectile] =
+            CartridgeColours.Row(bus, CrocomireSourceDefinitions.InitialProjectileColors, CrocomireColorDefinitions.InitialProjectileCount, "Crocomire"),
+        [CrocomireColorCatalog.Band.SkeletonArm] =
+            CartridgeColours.Row(bus, CrocomireSourceDefinitions.SkeletonArmColors, CrocomireColorDefinitions.SkeletonArmCount, "Crocomire"),
+        [CrocomireColorCatalog.Band.WallSpikes] =
+            CartridgeColours.Row(bus, CrocomireSourceDefinitions.WallSpikesColors, CrocomireColorDefinitions.WallSpikesCount, "Crocomire"),
+    });
 }

@@ -10,137 +10,103 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Menus;
 using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.Core.Progression;
+using System.Security.Cryptography;
 
 namespace SuperMetroid.AssetExtraction.Frontend;
 
-/// <summary>Decodes the options menu.</summary>
+/// <summary>Reads the options menu from the cartridge.</summary>
 public static partial class GameOptionsPresentationExtractor
 {
-    /// <summary>Imports the five options pages, shared background, controller labels, highlight regions, headings, and animated menu cursor.</summary>
-    /// <param name="bus">Non-null cartridge import address space supplying compressed options tilemaps and menu artwork.</param>
-    /// <remarks>Visual language and toggle regions are exported; input handling, binding swaps, and option semantics remain compiled.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">A page does not decompress to the required tilemap size or the imported presentation is invalid.</exception>
-    internal static GameOptionsPresentationDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The options pages and their common backdrop, the controller labels and where each action's label sits, the language
+    /// and special-setting cells the menu recolours, the headings' and cursor's compositions, and the heading and cursor
+    /// places and timing the game is given.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A page does not expand to a whole page.</exception>
+    internal static GameOptionsSourcePresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-
-        var pages = new Dictionary<string, MapPresentationCell[]>(StringComparer.Ordinal)
+        BackgroundTile[] background = Tiles(RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.Background, GameOptionsSourceDefinitions.TilemapByteCount));
+        Dictionary<GameOptionsScreen, BackgroundTile[]> pages = GameOptionsPresentationFormat.Tilemaps.ToDictionary(screen => screen,
+            screen => Page(GameOptionsSourceDefinitions.Pages[screen]));
+        Dictionary<ControllerButton, BackgroundTile[]> labels = GameOptionsPresentationDefinitions.ControllerLabelButtons.ToDictionary(button => button,
+            button => Tiles(RomDataReader.ReadFixedBank(bus, GameOptionsSourceDefinitions.MenuBank | GameOptionsSourceDefinitions.ControllerLabelSources[button],
+                GameOptionsPageDefinitions.ControllerLabelCellCount * sizeof(ushort))));
+        Dictionary<ControllerAction, Position16<CharacterCells>> controllerAnchors = GameOptionsPageRows.ControllerActions
+            .ToDictionary(action => action, GameOptionsPageCells.ControllerLabelAnchor);
+        GameOptionsLanguageCells[] languageRegions = [.. GameOptionsPageCells.LanguagePaletteRegions
+            .Select(region => new GameOptionsLanguageCells(CellRange(region.ByteOffset, region.ByteCount), region.Language))];
+        var toggles = new Dictionary<GameOptionsToggle, GameOptionsToggleCells>
         {
-            [GameOptionsPresentationFormat.BackgroundPageName] = Cells(
-                RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.Background,
-                    GameOptionsSourceDefinitions.TilemapByteCount)),
+            [GameOptionsToggle.IconCancel] = Toggle(GameOptionsPageCells.IconCancel),
+            [GameOptionsToggle.Moonwalk] = Toggle(GameOptionsPageCells.Moonwalk),
         };
-        foreach (GameOptionsScreen screen in GameOptionsPresentationFormat.Tilemaps)
-            pages.Add(GameOptionsNames.PageName(screen), Page(GameOptionsSourceDefinitions.Pages[screen]));
-
-        var labels = new Dictionary<string, MapPresentationCell[]>(StringComparer.Ordinal);
-        foreach (ControllerButton button in GameOptionsPresentationDefinitions.ControllerLabelButtons)
-        {
-            labels.Add(GameOptionsNames.ControllerLabelName(button), Cells(
-                RomDataReader.ReadFixedBank(bus,
-                    GameOptionsSourceDefinitions.MenuBank | GameOptionsSourceDefinitions.ControllerLabelSources[button],
-                    GameOptionsPageDefinitions.ControllerLabelCellCount * sizeof(ushort))));
-        }
-
-        Dictionary<string, Position16<CharacterCells>> controllerAnchors = GameOptionsPageRows.ControllerActions
-            .ToDictionary(action => ControllerActionKeys.Installed.Of(action), GameOptionsPageCells.ControllerLabelAnchor, StringComparer.Ordinal);
-        GameOptionsLanguageRegionDocument[] languageRegions =
-            GameOptionsPageCells.LanguagePaletteRegions
-                .Select(region => new GameOptionsLanguageRegionDocument
-                {
-                    Cells = CellRange(region.ByteOffset, region.ByteCount),
-                    Language = region.Language,
-                })
-                .ToArray();
-        var toggles = new Dictionary<string, GameOptionsToggleVisualDocument>(StringComparer.Ordinal)
-        {
-            [GameOptionsNames.ToggleName(GameOptionsToggle.IconCancel)] = Toggle(GameOptionsPageCells.IconCancel),
-            [GameOptionsNames.ToggleName(GameOptionsToggle.Moonwalk)] = Toggle(GameOptionsPageCells.Moonwalk),
-        };
-
-        var sprites = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (GameOptionsPage page in GameOptionsPresentationFormat.MenuPages)
-            sprites.Add(GameOptionsNames.HeadingSpriteName(page), MenuSpriteExtractor.Read(bus, GameOptionsSourceDefinitions.HeadingSpritemaps[page]));
-        foreach (MenuMissileFrame frame in MenuMissileAnimationDefinitions.Roll)
-        {
-            sprites.Add(MenuMissileFrames.Name(frame),
-                MenuSpriteExtractor.Read(bus, MenuMissileSpritemaps.SpritemapId(frame)));
-        }
+        Dictionary<GameOptionsPage, SpriteComposition> headingSprites = GameOptionsPresentationFormat.MenuPages.ToDictionary(page => page,
+            page => MenuSpriteCompiler.Compile(MenuSpriteExtractor.Read(bus, GameOptionsSourceDefinitions.HeadingSpritemaps[page]),
+                $"options {GameOptionsNames.HeadingSpriteName(page)}"));
+        Dictionary<MenuMissileFrame, SpriteComposition> cursorSprites = MenuMissileAnimationDefinitions.Roll.ToDictionary(frame => frame,
+            frame => MenuSpriteCompiler.Compile(MenuSpriteExtractor.Read(bus, MenuMissileSpritemaps.SpritemapId(frame)), $"options {MenuMissileFrames.Name(frame)}"));
 
         // The headings' and cursor's anchors are read from the cartridge's page setups and cursor tables; the game keeps no
-        // copy of them (#1615).
+        // copy of them (#1615). The cartridge's cursor table holds one entry per row, from the top.
         int headingRow = Word(GameOptionsSourceDefinitions.HeadingRowOperand);
-        var headings = new Dictionary<string, Offset16<ScreenPixels>>(StringComparer.Ordinal);
-        var cursors = new Dictionary<string, Dictionary<string, Offset16<ScreenPixels>>>(StringComparer.Ordinal);
+        var cursorAnchors = new Dictionary<GameOptionsRow, Offset16<ScreenPixels>>();
         foreach (GameOptionsPage page in GameOptionsPresentationFormat.MenuPages)
         {
-            headings.Add(GameOptionsPresentationFormat.MenuName(page), Heading(page));
-            cursors.Add(GameOptionsPresentationFormat.MenuName(page), Cursor(page));
+            int entry = 0;
+            foreach (GameOptionsRow row in CursorRowsOn(page))
+            {
+                cursorAnchors.Add(row, Offset16<ScreenPixels>.Of(GameOptionsSourceDefinitions.CursorColumns[page],
+                    Word(GameOptionsSourceDefinitions.CursorRowTables[page] + GameOptionsSourceDefinitions.CursorRowStride * entry)));
+                entry++;
+            }
         }
-
-        return new()
+        var presentation = new GameOptionsPresentation(new GameOptionsPlacements
         {
-            Version = GameOptionsPresentationFormat.Version,
-            Pages = pages,
-            ControllerLabels = labels,
-            ControllerLabelAnchors = controllerAnchors,
-            LanguageRegions = languageRegions,
-            SpecialToggles = toggles,
-            Sprites = sprites,
-            HeadingAnchors = headings,
-            CursorAnchors = cursors,
-            SelectedPalette = GameOptionsPageDefinitions.TilePalettes.Selected,
-            UnselectedPalette = GameOptionsPageDefinitions.TilePalettes.Unselected,
-            CursorPalette = MenuRenderDefinitions.ObjectPalette,
+            HeadingAnchors = GameOptionsPresentationFormat.MenuPages.ToDictionary(page => page,
+                page => Offset16<ScreenPixels>.Of(Word(GameOptionsSourceDefinitions.HeadingColumnOperands[page]), headingRow)),
+            CursorAnchors = cursorAnchors,
             CursorFrameDuration = MenuAnimationTimings.MissileFrameDuration(bus),
-        };
+        });
+        return new GameOptionsSourcePresentation(presentation, MenuRenderDefinitions.ObjectPalette, pages, background, labels, controllerAnchors,
+            languageRegions, toggles, GameOptionsPageDefinitions.TilePalettes.Selected, GameOptionsPageDefinitions.TilePalettes.Unselected,
+            headingSprites, cursorSprites);
 
-        MapPresentationCell[] Page(GameOptionsPageResource resource)
+        BackgroundTile[] Page(GameOptionsPageResource resource)
         {
-            byte[] bytes = RomDataReader.Decompress(bus, resource.Address,
-                maximumOutputBytes: GameOptionsSourceDefinitions.TilemapByteCount);
+            byte[] bytes = RomDataReader.Decompress(bus, resource.Address, maximumOutputBytes: GameOptionsSourceDefinitions.TilemapByteCount);
             if (bytes.Length != GameOptionsSourceDefinitions.TilemapByteCount)
             {
                 throw new InvalidDataException(
                     $"The {resource.Description} options screen expanded to " +
                     $"${bytes.Length:X} bytes, expected ${GameOptionsSourceDefinitions.TilemapByteCount:X}.");
             }
-            return Cells(bytes);
+            return Tiles(bytes);
         }
 
         int Word(int address) => RomDataReader.ReadWordFixedBank(bus, address);
-
-        Offset16<ScreenPixels> Heading(GameOptionsPage page) =>
-            Offset16<ScreenPixels>.Of(Word(GameOptionsSourceDefinitions.HeadingColumnOperands[page]), headingRow);
-
-        // The cartridge's cursor table holds one entry per row, from the top.
-        Dictionary<string, Offset16<ScreenPixels>> Cursor(GameOptionsPage page)
-        {
-            var result = new Dictionary<string, Offset16<ScreenPixels>>(StringComparer.Ordinal);
-            int entry = 0;
-            foreach (GameOptionsCursorRow row in GameOptionsLayoutFile.CursorRowsOn(page))
-            {
-                result.Add(row.Name, Offset16<ScreenPixels>.Of(GameOptionsSourceDefinitions.CursorColumns[page],
-                    Word(GameOptionsSourceDefinitions.CursorRowTables[page] + GameOptionsSourceDefinitions.CursorRowStride * entry)));
-                entry++;
-            }
-            return result;
-        }
     }
 
-    /// <summary>Decodes native BG tile words into editable character, palette, priority, and flip cells.</summary>
-    private static MapPresentationCell[] Cells(ReadOnlySpan<byte> bytes)
+    /// <summary>The rows the cursor can point at on <paramref name="page"/>, from the top.</summary>
+    private static IEnumerable<GameOptionsRow> CursorRowsOn(GameOptionsPage page) => page switch
+    {
+        GameOptionsPage.Primary => GameOptionsPageRows.Primary.Select(GameOptionsRow (row) => new GameOptionsRow.OnPrimaryPage(row)),
+        GameOptionsPage.Controller => GameOptionsPageRows.Controller.Select(GameOptionsRow (row) => new GameOptionsRow.OnControllerPage(row)),
+        GameOptionsPage.Special => GameOptionsPageRows.Special.Select(GameOptionsRow (row) => new GameOptionsRow.OnSpecialPage(row)),
+        _ => throw new ArgumentOutOfRangeException(nameof(page), page, "Options rows exist only on the three menu pages."),
+    };
+
+    /// <summary>The tiles of a span of tilemap words.</summary>
+    private static BackgroundTile[] Tiles(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length % sizeof(ushort) != 0)
             throw new InvalidDataException("Options tilemap content must contain whole words.");
-        var cells = new MapPresentationCell[bytes.Length / sizeof(ushort)];
-        for (int index = 0; index < cells.Length; index++)
-        {
-            cells[index] = MapPresentationCell.Of(BackgroundTileWords.ToTile(
-                LittleEndianBytes.Word(bytes[index * 2], bytes[index * 2 + 1])), MapTileAtlasFormat.TileColumns);
-        }
-        return cells;
+        var tiles = new BackgroundTile[bytes.Length / sizeof(ushort)];
+        for (int index = 0; index < tiles.Length; index++)
+            tiles[index] = BackgroundTileWords.ToTile(LittleEndianBytes.Word(bytes[index * 2], bytes[index * 2 + 1]));
+        return tiles;
     }
 
     /// <summary>Expands a native byte span into consecutive tile-cell indices.</summary>
@@ -148,15 +114,9 @@ public static partial class GameOptionsPresentationExtractor
         Enumerable.Range(byteOffset / sizeof(ushort), byteCount / sizeof(ushort)).ToArray();
 
     /// <summary>Combines the top and bottom palette regions for each special-option toggle state.</summary>
-    private static GameOptionsToggleVisualDocument Toggle(GameOptionsToggleLayout layout) => new()
-    {
-        EnabledCells = CellRange(layout.EnabledTop,
-            GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount)
-            .Concat(CellRange(layout.EnabledBottom,
-                GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount)).ToArray(),
-        DisabledCells = CellRange(layout.DisabledTop,
-            GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount)
-            .Concat(CellRange(layout.DisabledBottom,
-                GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount)).ToArray(),
-    };
+    private static GameOptionsToggleCells Toggle(GameOptionsToggleLayout layout) => new(
+        [.. CellRange(layout.EnabledTop, GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount),
+            .. CellRange(layout.EnabledBottom, GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount)],
+        [.. CellRange(layout.DisabledTop, GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount),
+            .. CellRange(layout.DisabledBottom, GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount)]);
 }

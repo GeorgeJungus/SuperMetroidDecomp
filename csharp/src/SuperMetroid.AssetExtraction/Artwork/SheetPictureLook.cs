@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// What a draw of a painted picture shows in its sheet's colouring (#1544): its rectangle, origin and depth, each pixel's
 /// colour and marks, the colours its pixels show, in the order the picture first shows them, each pixel naming its colour
 /// by that order, and what each shade shows of those colours. The palette indices, colour groups and palette bits the
-/// picture was composed with are left out: the installed image names its own colours, so two pictures drawn alike from
+/// picture was composed with are left out: the extracted image names its own colours, so two pictures drawn alike from
 /// different rows or palette bits look the same.
 /// </summary>
 internal sealed partial class SheetPictureLook

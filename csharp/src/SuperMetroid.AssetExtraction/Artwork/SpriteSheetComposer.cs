@@ -12,7 +12,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 internal static partial class SpriteSheetComposer
 {
     /// <summary>Composes a sheet's distinct frame images in order onto one sheet.</summary>
-    /// <param name="sources">Each frame's installed name, parts and characters, and the eight sprite palette rows as the
+    /// <param name="sources">Each frame's written name, parts and characters, and the eight sprite palette rows as the
     /// family is drawn with them, sixteen colours each.</param>
     /// <param name="palette">The row of parts that do not choose their own.</param>
     /// <param name="depth">The depth of parts that do not choose their own, from which each frame's depth is decided.</param>

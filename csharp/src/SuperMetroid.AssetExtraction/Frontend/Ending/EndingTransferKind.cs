@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
-/// <summary>The ending's fixed sheet transfers the import executes to compose its sprite pages (#1467).</summary>
+/// <summary>The ending's fixed sheet transfers the extractor executes to compose its sprite pages (#1467).</summary>
 internal enum EndingTransferKind
 {
     /// <summary>The escape cloud OBJ sheet.</summary>

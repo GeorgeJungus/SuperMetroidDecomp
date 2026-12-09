@@ -1,13 +1,13 @@
 namespace SuperMetroid.Core.Map;
 
 /// <summary>
-/// The installed key of each <see cref="MapCellShade"/> (#2520), written out so renaming a member never changes a name
-/// the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="MapCellShade"/> (#2520), written out so renaming a member never changes a name
+/// the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class MapCellShadeKeys
 {
-    /// <summary>Each MapCellShade member's installed key.</summary>
-    internal static InstalledKeys<MapCellShade> Installed { get; } = new(new Dictionary<MapCellShade, string>
+    /// <summary>Each MapCellShade member's written key.</summary>
+    internal static WrittenKeys<MapCellShade> Written { get; } = new(new Dictionary<MapCellShade, string>
     {
         [MapCellShade.Unexplored] = "Unexplored",
         [MapCellShade.Explored] = "Explored",

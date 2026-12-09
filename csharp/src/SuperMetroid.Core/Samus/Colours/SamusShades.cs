@@ -6,13 +6,13 @@ using SuperMetroid.Core.Samus.Death;
 namespace SuperMetroid.Core.Samus.Colours;
 
 /// <summary>
-/// The shades the import pre-colours Samus's sheets in (#1512), one for each colouring her suit, visor, beams and
-/// suitless body take. Her colour state names them; which inks each recolours, and to what, is the import's.
+/// The shades the extractor pre-colours Samus's sheets in (#1512), one for each colouring her suit, visor, beams and
+/// suitless body take. Her colour state names them; which inks each recolours, and to what, is the extractor's.
 /// </summary>
 public static partial class SamusShades
 {
     /// <summary>
-    /// Each suit's name in its shades' installed names (#2511), written out so renaming a suit's identity never changes a
+    /// Each suit's name in its shades' written names (#2511), written out so renaming a suit's identity never changes a
     /// name on disk.
     /// </summary>
     private static readonly IdentityTable<SamusSuit, string> SuitKeys = new(new Dictionary<SamusSuit, string>
@@ -23,7 +23,7 @@ public static partial class SamusShades
         });
 
     /// <summary>
-    /// Each charge's name in its pulse shades' installed names (#2511), written out so renaming a charge's identity never
+    /// Each charge's name in its pulse shades' written names (#2511), written out so renaming a charge's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<SamusChargeKind, string> ChargeKeys = new(new Dictionary<SamusChargeKind, string>
@@ -33,7 +33,7 @@ public static partial class SamusShades
         });
 
     /// <summary>
-    /// Each full-body cycle's name in its shades' installed names (#2511), written out so renaming a cycle's identity never
+    /// Each full-body cycle's name in its shades' written names (#2511), written out so renaming a cycle's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<SamusFullBodyCycleFamily, string> FullBodyCycleKeys = new(new Dictionary<SamusFullBodyCycleFamily, string>
@@ -45,7 +45,7 @@ public static partial class SamusShades
         });
 
     /// <summary>
-    /// The installed name of each hurt colouring's shade (#2511), written out so renaming a colouring's identity never
+    /// The written name of each hurt colouring's shade (#2511), written out so renaming a colouring's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<SamusHurtColorVariant, string> HurtKeys = new(new Dictionary<SamusHurtColorVariant, string>
@@ -55,7 +55,7 @@ public static partial class SamusShades
         });
 
     /// <summary>
-    /// The installed name of each beam combination's shade (#2511), written out so renaming a combination's identity never
+    /// The written name of each beam combination's shade (#2511), written out so renaming a combination's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<SamusBeamCombination, string> BeamKeys = new(new Dictionary<SamusBeamCombination, string>

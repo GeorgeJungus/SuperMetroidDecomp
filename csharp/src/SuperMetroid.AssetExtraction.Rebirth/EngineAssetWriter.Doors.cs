@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Progression;
@@ -254,7 +254,7 @@ public sealed partial class EngineAssetWriter
         if (shown.Look == DoorCapLook.Cleared)
         {
             return colour == "grey"
-                ? RoomObjects.Picture(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", DoorCapFolder)
+                ? RoomObjects.Picture(AssetFamilyNames.RoomObjectGreyDoorVisualDirectoryName, $"clear-{side}", DoorCapFolder)
                 : throw new InvalidDataException($"A cleared doorway is shown in {colour}, where the installation keeps it only in grey.");
         }
 
@@ -268,17 +268,17 @@ public sealed partial class EngineAssetWriter
         };
         (string directory, string frame) = colour switch
         {
-            "blue" => (GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName, $"{side}-{look}"),
-            "grey" => (GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, $"grey-{side}-{look}"),
-            _ => (GameInstallationLayout.RoomObjectColoredDoorVisualDirectoryName, $"{colour}-{side}-{look}"),
+            "blue" => (AssetFamilyNames.RoomObjectBlueDoorVisualDirectoryName, $"{side}-{look}"),
+            "grey" => (AssetFamilyNames.RoomObjectGreyDoorVisualDirectoryName, $"grey-{side}-{look}"),
+            _ => (AssetFamilyNames.RoomObjectColoredDoorVisualDirectoryName, $"{colour}-{side}-{look}"),
         };
         string picture = RoomObjects.Picture(directory, frame, DoorCapFolder);
 
         // A cap gives off light from its surface, its shell and not the metal band behind it: what of it is not as the
         // cap in another colour in the same pose is, the grey cap for a coloured one and the blue cap for the grey.
         (string otherDirectory, string otherFrame) = colour == "grey"
-            ? (GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName, $"{side}-{look}")
-            : (GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName, $"grey-{side}-{look}");
+            ? (AssetFamilyNames.RoomObjectBlueDoorVisualDirectoryName, $"{side}-{look}")
+            : (AssetFamilyNames.RoomObjectGreyDoorVisualDirectoryName, $"grey-{side}-{look}");
         RoomObjects.WriteEmission(directory, frame, otherDirectory, otherFrame, DoorCapFolder);
         return picture;
     }

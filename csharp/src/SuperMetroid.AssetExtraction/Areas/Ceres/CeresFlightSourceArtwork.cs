@@ -7,10 +7,10 @@ using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>
-/// The installed approach to Ceres (#1409, #1616, #1636): what the game binds of it (<see cref="Flight"/>), read from the
-/// installed documents. Its characters, its Mode 7 floor maps (#1693) and its compositions, whose parts are the original's
-/// packed sprite placements (#1638), are import data the installation never holds (<see cref="CeresFlightCharacters"/>);
-/// its colours are a palette document only the import reads (<see cref="ImportIntroCinematicArtwork.FlightPalette"/>).
+/// The extracted approach to Ceres (#1409, #1616, #1636): what the game binds of it (<see cref="Flight"/>), read from the
+/// extracted documents. Its characters, its Mode 7 floor maps (#1693) and its compositions, whose parts are the original's
+/// packed sprite placements (#1638), are cartridge data the assets never hold (<see cref="CeresFlightCharacters"/>);
+/// its colours are a palette document only the extractor reads (<see cref="DecodedIntroCinematicArtwork.FlightPalette"/>).
 /// </summary>
 public partial class CeresFlightSourceArtwork
 {

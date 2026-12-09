@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>
 /// The order the pause sheet holds the pictures of each kind (#2567), written out so reordering a kind's members never
-/// reorders the installed sheet: the pictures and the names the game checks the sheet by both follow these lists.
+/// reorders the extracted sheet: the pictures and the names the game checks the sheet by both follow these lists.
 /// </summary>
 internal static partial class PauseSheetFrameOrder
 {

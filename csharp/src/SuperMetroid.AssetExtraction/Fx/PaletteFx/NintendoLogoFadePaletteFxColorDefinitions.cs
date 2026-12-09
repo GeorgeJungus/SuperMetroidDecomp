@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the Nintendo copyright's fade and the colours each writes, for the import.</summary>
+/// <summary>The records of the Nintendo copyright's fade and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The fade shares its records with the cartridge's boot logo, an effect no screen starts (#1686). Each record
 /// brightens the copyright's grey and its blue by the same step; this describes the authored colours, not arithmetic

@@ -1,53 +1,24 @@
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies.WorkRobots;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
-/// <summary>Extracts the four RGB5 words preceding each compiled Work Robot timer.</summary>
+/// <summary>Reads the Work Robot's glow cycle from the cartridge.</summary>
 public static partial class WorkRobotPaletteCycleExtractor
 {
-    /// <summary>The bytes of one of the cartridge's cycle records: four colour words, then the record's timer word.</summary>
+    /// <summary>The bytes of one cycle record: four colour words, then the record's timer word.</summary>
     private const int CycleRecordBytes = 10;
 
-    /// <summary>Exports the four color operands of each of the six Work Robot palette records at $A8:CCC1, excluding their timer words and terminator.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for six ten-byte color/timer records.</param>
-    /// <returns>A new UTF-8 JSON buffer with six ordered four-color RGB5 frames for OBJ-row colors nine through twelve, with channels 0..31.</returns>
-    /// <remarks>The other twelve OBJ colors, compiled 64/16/16-update cadence, and wrap at the separate terminator are not imported into this artwork document.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    /// <exception cref="InvalidDataException">A source color sets unrepresentable bit 15.</exception>
-    internal static WorkRobotPaletteCycleDocument Document(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        var frames = new PaletteRgb5[WorkRobotGlowAnimations.Cycle.Count][];
-        for (int frame = 0; frame < frames.Length; frame++)
-        {
-            frames[frame] = new PaletteRgb5[WorkRobotPaletteDefinitions.ColorCount];
-            for (int color = 0; color < frames[frame].Length; color++)
-            {
-                int source = EnemySourceDefinitions.WorkRobotPaletteCycleRecords +
-                    frame * CycleRecordBytes +
-                    color * sizeof(ushort);
-                int native = RomDataReader.ReadWordFixedBank(bus, source);
-                if (!RgbColor.IsColorWord(checked((ushort)native)))
-                    throw new InvalidDataException(
-                        $"Work Robot color ${source:X6} has an unrepresentable high bit.");
-                frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
-            }
-        }
-        return new WorkRobotPaletteCycleDocument
-        {
-            Version = WorkRobotPaletteCycleFormat.Version,
-            Frames = frames,
-        };
-    }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static WorkRobotPaletteCycle Decode(ISnesAddressSpace bus) => WorkRobotPaletteCycleFile.Compile(Document(bus));
+    /// <summary>The four colours of each of the cycle's six records.</summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
+    internal static WorkRobotPaletteCycle Decode(ISnesAddressSpace bus) => new(new ColourRows(
+        [.. Enumerable.Range(0, WorkRobotGlowAnimations.Cycle.Count).Select(frame => CartridgeColours.Row(bus,
+            EnemySourceDefinitions.WorkRobotPaletteCycleRecords + frame * CycleRecordBytes, WorkRobotPaletteDefinitions.ColorCount,
+            "Work Robot"))],
+        WorkRobotGlowAnimations.Cycle.Count, WorkRobotPaletteDefinitions.ColorCount, "Work Robot palette cycle"));
 }

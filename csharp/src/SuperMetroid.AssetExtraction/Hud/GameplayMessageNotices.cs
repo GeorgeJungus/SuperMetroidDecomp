@@ -21,7 +21,7 @@ public static partial class GameplayMessageNotices
     public static int ContentRows(GameplayMessageId messageId) => Ensure.Listed(GameplayMessageNoticeDefinitions.ContentRows, messageId);
 
     /// <summary>
-    /// Derives stock notice rectangles from the imported tilemap's visible glyph runs.
+    /// Derives stock notice rectangles from the extracted tilemap's visible glyph runs.
     /// Single interword spaces belong to a phrase; wider gaps and nontext glyphs separate
     /// regions, including the independent YES/NO choices. Source text remains artwork.
     /// </summary>

@@ -9,15 +9,16 @@ namespace SuperMetroid.AssetExtraction.Hud;
 /// <summary>Decodes the gameplay messages' notices.</summary>
 public static partial class GameplayMessageNoticeExtractor
 {
-    /// <summary>Imports completion and save-confirmation notice templates, editable text regions, borders, and save-selection rows.</summary>
-    /// <param name="bus">Non-null cartridge address space supplying the native message definitions and tilemap words.</param>
-    /// <remarks>Verifies the expected notice setup and draw routines; confirmation input and message behavior remain compiled.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">A message uses unexpected routines, has incompatible glyph or palette data, or fails notice-schema validation.</exception>
-    internal static GameplayMessageNoticeDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The completion and save-confirmation notices: each its tiles, text regions and, for a save confirmation, its YES
+    /// and NO rows, and their shared border, checking each uses the notice routines.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A notice's routines, glyphs or colour sets are not as the definitions give.</exception>
+    internal static GameplayMessageNoticePresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var notices = new Dictionary<string, GameplayMessageNotice>(StringComparer.Ordinal);
+        var notices = new Dictionary<GameplayMessageId, GameplayMessageNotice>();
         foreach (GameplayMessageId id in GameplayMessageNoticeDefinitions.MessageIds)
         {
             int definition = HudSourceDefinitions.Messages.DefinitionTable +
@@ -78,7 +79,7 @@ public static partial class GameplayMessageNoticeExtractor
                 yes = ReadSelection(bus, HudSourceDefinitions.Messages.SaveSelectionYesSourceWord);
                 no = ReadSelection(bus, HudSourceDefinitions.Messages.SaveSelectionNoSourceWord);
             }
-            notices.Add(GameplayMessageIdKeys.Installed.Of(id), new()
+            notices.Add(id, new()
             {
                 RowCount = rowCount,
                 Template = template,
@@ -92,12 +93,7 @@ public static partial class GameplayMessageNoticeExtractor
         for (int column = 0; column < border.Length; column++)
             border[column] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((HudSourceDefinitions.Messages.SmallBorder + column * sizeof(ushort))));
 
-        return new()
-        {
-            Version = GameplayMessageNoticeDefinitions.Version,
-            Border = border,
-            Notices = notices,
-        };
+        return GameplayMessageNoticePresentation.Create(border, notices);
     }
 
     /// <summary>Copies one native save-confirmation choice row as tiles so YES and NO selection graphics remain distinct

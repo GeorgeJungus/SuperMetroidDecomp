@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Enemies.Animals.Artwork;
 
 /// <summary>
 /// The shades a Dachora's pictures are pre-coloured in (#1512): its normal colours, and each frame of its speed and
-/// stored-shine glows. The import colours each from Dachora's installed colours.
+/// stored-shine glows. The extractor colours each from Dachora's extracted colours.
 /// </summary>
 internal static partial class DachoraShades
 {

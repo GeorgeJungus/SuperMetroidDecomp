@@ -9,7 +9,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// Composes Samus's projectile sheets (#1392) from the installed stock artwork: each projectile and bomb composition the
+/// Composes Samus's projectile sheets (#1392) from the extracted stock artwork: each projectile and bomb composition the
 /// context's beam combination shows (#1513), each flare composition, trail pose and the unshown trail, and in gameplay the
 /// burst her hit shows at an enemy (#1713), over the OBJ page the context's beam combination binds, coloured from
 /// the sprite rows as that context leaves them: a room load and the combination's beam palette in gameplay, the intro's
@@ -60,7 +60,7 @@ internal static partial class ProjectileSheetComposer
     /// The compositions <paramref name="beams"/>'s projectiles show, in storage order: those of every record the
     /// combination's programs reach, as <paramref name="bindings"/> bind them; an unpictured record draws none.
     /// </summary>
-    internal static IEnumerable<ProjectileSpriteId> Compositions(SamusBeamCombination beams, InstalledProjectileFrameBindings bindings)
+    internal static IEnumerable<ProjectileSpriteId> Compositions(SamusBeamCombination beams, ProjectileFrameBindings bindings)
     {
         Ensure.NotNull(bindings);
         HashSet<ProjectileSpriteId> shown = [.. EquippedBeamProjectilePrograms.Records(beams).Select(bindings.Resolve).OfType<ProjectileSpriteId>()];
@@ -68,12 +68,12 @@ internal static partial class ProjectileSheetComposer
     }
 
     /// <summary>What one projectile sheet composes: its named frames over the context's OBJ page, and the sprite rows' colours.</summary>
-    /// <param name="inputs">The installed stock artwork the sheet composes from.</param>
+    /// <param name="inputs">The extracted stock artwork the sheet composes from.</param>
     /// <param name="sheet">A projectile sheet.</param>
     internal static SpriteSheetSources Sources(SamusSheetInputs inputs, SpriteSheetId sheet)
     {
         Ensure.NotNull(inputs);
-        ImportProjectileArtwork artwork = inputs.Projectiles;
+        DecodedProjectileArtwork artwork = inputs.Projectiles;
         ProjectileSheetContext context = Contexts[sheet];
         SamusBeamCombination beams = context.Beams;
         RgbColor[] colours = context.Colours(inputs);

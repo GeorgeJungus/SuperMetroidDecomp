@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// The setup a placement's family runs as the room's population places it (#2288, #2383), with the typed argument the
-/// placement gives it, decoded at import. Each family's setup is its own type, so a placement cannot carry an argument its
+/// placement gives it, decoded at extraction. Each family's setup is its own type, so a placement cannot carry an argument its
 /// family does not read, nor lack one its family requires; the population loader hands it the room's family setups.
 /// </summary>
 internal abstract partial record RoomObjectPlacementSetup

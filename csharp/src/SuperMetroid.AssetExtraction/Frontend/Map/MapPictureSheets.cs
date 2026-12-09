@@ -59,7 +59,7 @@ internal static partial class MapPictureSheets
     /// cell a retail map stores explored to show alike in either shade under <paramref name="palette"/> (#1513).
     /// </summary>
     /// <exception cref="InvalidDataException">A cell's sources paint different pixels, or a stored-explored cell shows differently by shade.</exception>
-    internal static void RequireCellsPicturedOnce(ImportAreaMapPresentation maps, ReadOnlySpan<RgbColor> palette)
+    internal static void RequireCellsPicturedOnce(DecodedAreaMapPresentation maps, ReadOnlySpan<RgbColor> palette)
     {
         ScreenCharacters characters = MapCharacters(maps);
         MapCellCharacters.RequireOnePicturePerCell(characters);
@@ -67,7 +67,7 @@ internal static partial class MapPictureSheets
     }
 
     /// <summary>The map characters, from tile zero, as the room maps and the pause map name them.</summary>
-    internal static ScreenCharacters MapCharacters(ImportAreaMapPresentation maps)
+    internal static ScreenCharacters MapCharacters(DecodedAreaMapPresentation maps)
     {
         int bytes = MapScreenDefinitions.MapTileCount * RoomTileCanvas.CharacterBytes;
         return new ScreenCharacters(TileInkDepth.SixteenColours).Place(0, Ensure.NotNull(maps).Characters.Map.Characters[..bytes].ToArray());
@@ -77,7 +77,7 @@ internal static partial class MapPictureSheets
     /// The room maps' sheet under the file-select palette: every map cell and each Zebes area's room frame, a picture
     /// painting no pixel, such as the empty map cell, held without a picture as showing nothing (#1513).
     /// </summary>
-    internal static ComposedSpriteSheet ComposeRoomMap(ImportAreaMapPresentation maps)
+    internal static ComposedSpriteSheet ComposeRoomMap(DecodedAreaMapPresentation maps)
     {
         ReadOnlySpan<RgbColor> palette = maps.Palettes.FileSelect;
         RequireCellsPicturedOnce(maps, palette);
@@ -85,7 +85,7 @@ internal static partial class MapPictureSheets
     }
 
     /// <summary>The room maps' pictures: every map cell, then each Zebes area's room frame.</summary>
-    internal static IEnumerable<ScreenPictureSubject> RoomMapSubjects(ImportAreaMapPresentation maps)
+    internal static IEnumerable<ScreenPictureSubject> RoomMapSubjects(DecodedAreaMapPresentation maps)
     {
         MapScreenPresentation screens = maps.Screens;
         foreach (ScreenPictureSubject cell in CellSubjects(maps.Game))
@@ -97,7 +97,7 @@ internal static partial class MapPictureSheets
     /// <summary>
     /// <paramref name="area"/>'s world-map foreground sheet under its world-map palette: the world map's foreground page.
     /// </summary>
-    internal static ComposedSpriteSheet ComposeWorldForeground(ImportAreaMapPresentation maps, AreaId area) =>
+    internal static ComposedSpriteSheet ComposeWorldForeground(DecodedAreaMapPresentation maps, AreaId area) =>
         ScreenPictureSheetComposer.Compose(
             [ScreenPictureSubject.Page(AreaMapPictures.WorldForegroundFrame, maps.Screens.Page(MapScreenDefinitions.WorldForeground),
                 MapScreenDefinitions.PageColumns)],
@@ -105,7 +105,7 @@ internal static partial class MapPictureSheets
             maps.Palettes.World(area));
 
     /// <summary><paramref name="area"/>'s world-map background sheet under its world-map palette: its background page.</summary>
-    internal static ComposedSpriteSheet ComposeWorldBackground(ImportAreaMapPresentation maps, AreaId area) =>
+    internal static ComposedSpriteSheet ComposeWorldBackground(DecodedAreaMapPresentation maps, AreaId area) =>
         ScreenPictureSheetComposer.Compose(
             [ScreenPictureSubject.Page(AreaMapPictures.WorldBackgroundFrame, maps.Screens.Page(MapScreenDefinitions.WorldBackground(area)),
                 MapScreenDefinitions.PageColumns)],

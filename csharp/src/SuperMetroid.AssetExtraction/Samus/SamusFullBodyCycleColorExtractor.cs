@@ -2,51 +2,35 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Exports the four cartridge-authored full-body palette cycles without their timing rules.</summary>
+/// <summary>Reads Samus's four full-body palette cycles from the cartridge, not their timing.</summary>
 public static partial class SamusFullBodyCycleColorExtractor
 {
-    /// <summary>Exports Speed Booster, Screw Attack, stored-shine, and active-Shinespark full-body color families without their state/timing rules.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for bank-$9B palette rows selected by compiled family/suit/shade pointers.</param>
-    /// <returns>A new UTF-8 JSON buffer with four families, three suits per family, four shades per suit, and sixteen RGB5 colors per shade.</returns>
-    /// <remarks>Suits are ordered Power, Varia, Gravity; colors retain complete row order including transparent color zero, with channels 0..31 and bit 15 omitted. Extracted shades are artwork selections, not a replacement for native playback cadence.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    internal static SamusFullBodyCycleColorDocument Document(ISnesAddressSpace bus)
+    /// <summary>Each family's four shades for each suit: the speed booster's, the Screw Attack's, a stored shine's and a shinespark's.</summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static SamusFullBodyCycleColors Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return new SamusFullBodyCycleColorDocument
+        var palettes = new Dictionary<SamusFullBodyCycleShade, RgbColor[]>();
+        foreach (SamusFullBodyCycleFamily family in (SamusFullBodyCycleFamily[])[SamusFullBodyCycleFamily.SpeedBooster,
+                     SamusFullBodyCycleFamily.ScrewAttack, SamusFullBodyCycleFamily.StoredShine, SamusFullBodyCycleFamily.ActiveShinespark])
         {
-            Version = SamusFullBodyCycleColorFormat.Version,
-            SpeedBooster = ReadFamily(SamusFullBodyCycleFamily.SpeedBooster),
-            ScrewAttack = ReadFamily(SamusFullBodyCycleFamily.ScrewAttack),
-            StoredShine = ReadFamily(SamusFullBodyCycleFamily.StoredShine),
-            ActiveShinespark = ReadFamily(SamusFullBodyCycleFamily.ActiveShinespark),
-        };
-
-        Dictionary<string, PaletteRgb5[][]> ReadFamily(SamusFullBodyCycleFamily family) => SamusSuitListLayout.BySuit(suit =>
+            foreach (SamusSuit suit in SamusSuitListLayout.Order)
             {
-                var shades = new PaletteRgb5[SamusFullBodyCycleColorFormat.ShadesPerSuit][];
-                for (int shade = 0; shade < shades.Length; shade++)
+                for (int shade = 0; shade < SamusFullBodyCycleColorFormat.ShadesPerSuit; shade++)
                 {
-                    byte[] source = RomDataReader.ReadFixedBank(bus,
-                        Address(new SamusFullBodyCycleShade(family, SamusSuitListLayout.Order[suit], shade)),
-                        SamusFullBodyCycleColorFormat.ColorsPerPalette * sizeof(ushort));
-                    var colors = new PaletteRgb5[SamusFullBodyCycleColorFormat.ColorsPerPalette];
-                    for (int index = 0; index < colors.Length; index++)
-                    {
-                        int word = LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]);
-                        colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
-                    }
-                    shades[shade] = colors;
+                    SamusFullBodyCycleShade palette = new(family, suit, shade);
+                    palettes.Add(palette, CartridgeColours.RowAsShown(bus, Address(palette), SamusFullBodyCycleColorFormat.ColorsPerPalette));
                 }
-                return shades;
-            });
+            }
+        }
+        return new(palettes);
     }
 
     /// <summary>

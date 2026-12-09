@@ -1,5 +1,5 @@
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -11,7 +11,7 @@ internal sealed partial class EngineSheets
     /// What each colour of a sheet shows as under several of its shades laid one over another: a later shade's word
     /// on a colour stands over an earlier one's, as the old game lays a fade over the dark it fades out of.
     /// </summary>
-    private static Dictionary<(int Colour, int Region), RgbaPixel> ShadesOf(string sheet, InstalledSheetDocument document, IReadOnlyList<string> shades)
+    private static Dictionary<(int Colour, int Region), RgbaPixel> ShadesOf(string sheet, ConvertedSheetDocument document, IReadOnlyList<string> shades)
     {
         var shown = new Dictionary<(int Colour, int Region), RgbaPixel>();
         foreach (string shade in shades)
@@ -27,10 +27,10 @@ internal sealed partial class EngineSheets
     /// Cuts every frame of one sheet as several of its shades laid one over another show it. The pictures are of the
     /// size, and lie where, the sheet's own do.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet, or the sheet lacks one of the shades.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet, or the sheet lacks one of the shades.</exception>
     internal EngineSheetPictures CutShades(EngineAssetTree tree, string family, string folder, string sheet, params string[] shades)
     {
-        InstalledSheetDocument document = _composed.TryGetValue((family, sheet), out InstalledSheetDocument? found)
+        ConvertedSheetDocument document = _composed.TryGetValue((family, sheet), out ConvertedSheetDocument? found)
             ? found
             : throw new InvalidDataException($"The installation has no sheet {sheet} in {family}.");
         return CutFrames(tree, family, folder, [.. document.Frames.Keys.Select(name => (name, sheet))], shades);

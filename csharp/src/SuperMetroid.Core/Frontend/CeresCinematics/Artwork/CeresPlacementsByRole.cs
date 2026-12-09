@@ -1,13 +1,13 @@
 namespace SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 
-/// <summary>Keys a Ceres scene's installed actor placements by the role each places (#1768).</summary>
+/// <summary>Keys a Ceres scene's extracted actor placements by the role each places (#1768).</summary>
 internal static partial class CeresPlacementsByRole
 {
     /// <summary>
     /// The placements keyed by role, requiring exactly one placement for every role of <typeparamref name="TRole"/> and
     /// no other.
     /// </summary>
-    /// <param name="placements">The installed placements, in any order.</param>
+    /// <param name="placements">The extracted placements, in any order.</param>
     /// <param name="roleOf">The role a placement places.</param>
     /// <param name="scene">The scene the layout belongs to, named in the failure.</param>
     /// <exception cref="InvalidDataException">A placement is missing, names a role twice or names no role of the scene.</exception>

@@ -9,7 +9,7 @@ public static partial class IntroCinematicArtworkFormat
     /// <summary>Four ordered BG tilemap pages in the opening illustrated-page transfer.</summary>
     public const int BackgroundPageCount = 4;
     /// <summary>
-    /// The installed background page each scene page is (#2567): the pages are stored in the transfer's order, so each scene
+    /// The extracted background page each scene page is (#2567): the pages are stored in the transfer's order, so each scene
     /// page names its own and the scene pages' declaration order carries nothing.
     /// </summary>
     internal static IReadOnlyDictionary<IntroScenePage, int> BackgroundPageOf { get; } = new Dictionary<IntroScenePage, int>

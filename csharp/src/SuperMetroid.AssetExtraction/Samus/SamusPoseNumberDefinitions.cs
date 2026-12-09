@@ -248,7 +248,7 @@ internal static partial class SamusPoseNumberDefinitions
 
     /// <summary>
     /// The records no gameplay path gives Samus whose animation a frame read past an earlier animation still reaches, by
-    /// number, with the animation each plays (#2048): the import lays these animations out among the others, though no
+    /// number, with the animation each plays (#2048): the extractor lays these animations out among the others, though no
     /// pose names their records.
     /// </summary>
     internal static readonly IReadOnlyDictionary<int, SamusAnimationName> AnimationsOfRecordsWithoutPose = new Dictionary<int, SamusAnimationName>

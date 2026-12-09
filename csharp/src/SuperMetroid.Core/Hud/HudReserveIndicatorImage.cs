@@ -8,5 +8,5 @@ public sealed partial record HudReserveIndicatorImage(HudReserveIndicator Indica
     public HudReserveIndicator Indicator { get; } = Indicator;
 
     /// <inheritdoc/>
-    public override string FrameName => $"Hud.Auto.{HudReserveIndicatorKeys.Installed.Of(Indicator)}";
+    public override string FrameName => $"Hud.Auto.{HudReserveIndicatorKeys.Written.Of(Indicator)}";
 }

@@ -13,7 +13,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>
 /// Composes the opening cinematic's scene pictures once (#1467): each scene page, Samus's portrait and each eye frame, over
-/// the scene characters under the cinematic's palette, each installed whole (#1634). A tile naming a
+/// the scene characters under the cinematic's palette, each extracted whole (#1634). A tile naming a
 /// character past those the cinematic loads shows nothing, as the scene planes showed nothing there. The sheet holds a shade
 /// for every cross-fade level of each faded colour group (#1512) and for every record the old Mother Brain fight's background
 /// lights show (#1733).
@@ -41,9 +41,9 @@ internal static partial class IntroScenePictureSheetComposer
     /// <summary>Pixels along each side of a character.</summary>
     private const int CharacterPixels = RoomTileCanvas.CharacterPixels;
 
-    /// <summary>Composes the sheet from the installed intro artwork, the fight lights' records coloured from <paramref name="paletteFx"/>.</summary>
-    /// <exception cref="InvalidDataException">A fight lights record has no installed colour, or writes past the lights' set.</exception>
-    internal static ComposedSpriteSheet Compose(ImportIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx)
+    /// <summary>Composes the sheet from the extracted intro artwork, the fight lights' records coloured from <paramref name="paletteFx"/>.</summary>
+    /// <exception cref="InvalidDataException">A fight lights record has no extracted colour, or writes past the lights' set.</exception>
+    internal static ComposedSpriteSheet Compose(DecodedIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx)
     {
         Ensure.NotNull(intro);
         Ensure.NotNull(paletteFx);
@@ -56,7 +56,7 @@ internal static partial class IntroScenePictureSheetComposer
         int height = ((Pages.Count + 1) * cells + eye.Y) * CharacterPixels;
         var canvas = new RoomTileCanvas(new Extent16<ImagePixels>(checked((ushort)width), checked((ushort)height)));
         var frames = new Dictionary<string, SpriteSheetFrameDocument>(StringComparer.Ordinal);
-        ImportIntroCinematicArtwork sources = intro;
+        DecodedIntroCinematicArtwork sources = intro;
         ReadOnlySpan<BackgroundTile> pageTiles = sources.BackgroundPages.Span;
         for (int place = 0; place < Pages.Count; place++)
         {

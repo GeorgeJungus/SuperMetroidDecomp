@@ -4,12 +4,12 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.Core.Bosses.Kraid;
 
 /// <summary>
-/// What one beat of a Kraid part's animation shows (#2210): an installed picture, placed where the beat puts it, at the
+/// What one beat of a Kraid part's animation shows (#2210): an extracted picture, placed where the beat puts it, at the
 /// depth the beat draws it. The foot's walk shows each of its five pictures at a run of placements as the foot slides
 /// along the floor and lifts, and its collision moves with the picture; the parts Kraid shows while he rises from below
 /// the floor sit behind the room's front tiles.
 /// </summary>
-/// <param name="Picture">The installed picture the part shows.</param>
+/// <param name="Picture">The extracted picture the part shows.</param>
 internal readonly partial record struct KraidPartPose(EnemyFrameId Picture)
 {
     /// <summary>

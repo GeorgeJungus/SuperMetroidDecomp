@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Decides, once, the animation frames Samus's body can show in each pose and the picture each of them draws (#1513,
-/// #2048): the body sheet holds a whole-body picture for exactly the picture frames, and the installation holds every shown
+/// #2048): the body sheet holds a whole-body picture for exactly the picture frames, and the assets hold every shown
 /// frame with its picture frame (<see cref="SamusShownFrames"/>). A pose some path of the game gives Samus shows the frames
 /// the paths that start her animation put it on and the frames the paths that set her animation frame from outside the
 /// animation publish for it while she can hold it, each followed on through the animation as her animation advances it. A
@@ -144,10 +144,10 @@ internal sealed partial class SamusShownFrameAnalysis
     internal static IReadOnlyList<SamusPoseId> Poses { get; } = Ensure.EveryMemberOnce(SamusPoseIdKeys.ListedOrder);
 
     /// <summary>
-    /// What the installation holds of the analysis, for every pose with a record: every frame the pose shows, with the
+    /// What the assets hold of the analysis, for every pose with a record: every frame the pose shows, with the
     /// picture frame it draws, each named in the pose's animation. A pose no path gives Samus shows none.
     /// </summary>
-    internal SamusShownFrames Installed() => new(SamusPoseNumbers.RecordedPoses.ToDictionary(pose => pose, pose =>
+    internal SamusShownFrames ShownFrames() => new(SamusPoseNumbers.RecordedPoses.ToDictionary(pose => pose, pose =>
     {
         SamusPoseAnimation animation = SamusAnimationDelays.AnimationForPose(pose);
         IEnumerable<KeyValuePair<int, int>> frames = pictureFrames.TryGetValue(pose, out SortedDictionary<int, int>? shownFrames) ? shownFrames : [];
@@ -329,7 +329,7 @@ internal sealed partial class SamusShownFrameAnalysis
             publications.Add(new(Number(SamusDrainedAnimationDefinitions.HyperBeamAcquisitionFrame), PublishedFrameDrawing.AsWritten));
             publications.Add(new(Number(SamusDrainedAnimationDefinitions.RainbowStopFrame), PublishedFrameDrawing.AsWritten));
         }
-        // The drained fall a pose's animation installed by reading into a drained crouch's animation lands it on the
+        // The drained fall a pose's animation extracted by reading into a drained crouch's animation lands it on the
         // landing frame, during movement and with the landing's timer, so the draw shows it as written.
         if (fallingWithoutDrain.Contains(pose))
             publications.Add(new(Number(SamusDrainedAnimationDefinitions.LandingFrame), PublishedFrameDrawing.AsWritten));

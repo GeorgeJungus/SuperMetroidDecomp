@@ -20,7 +20,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// is pictured over a collectible's graphics. Each picture is coloured with the tileset's standard background palette and
 /// named by <see cref="RoomBlockPictureNames"/> from the block's index and the inputs' values, or from the collectible's
 /// kind and frame, or from a background cell's image and place in it (#1717); with the inputs each block depends on, which the room reads to choose among them. Each block, cell and
-/// background picture is installed as its two parts (#1634): the pixels of its back tiles under its own name and those of its
+/// background picture is extracted as its two parts (#1634): the pixels of its back tiles under its own name and those of its
 /// front tiles under <see cref="PictureParts.InFront"/>'s, so the room's passes choose pictures rather than pixels.
 /// </summary>
 internal static partial class RoomBlockSheetComposer
@@ -42,7 +42,7 @@ internal static partial class RoomBlockSheetComposer
         // Only the tilesets whose rooms show a turning floor picture one (#1649).
         HashSet<TilesetDefinition> floored = [.. RoomBlockUploads.FloorTilesets()];
         var composedTilesets = new TilesetPictures[order.Length];
-        InstallationWork.For(0, order.Length, index =>
+        ExtractionWork.For(0, order.Length, index =>
         {
             (TilesetDefinition tileset, RoomBlockUploads.TilesetUploads uploads) = order[index];
             IReadOnlyList<SheetShade> shades = RoomSheetShades.Room(inputs, tileset);
@@ -247,7 +247,7 @@ internal static partial class RoomBlockSheetComposer
         // Adds a picture of block `block` for each assignment of values to the inputs `candidates` give the runs of characters
         // `runs` it reads, over what `over` shows where an input shows the load; returns those inputs. A block one of whose
         // runs shows nothing for an assignment is not pictured for it.
-        // A block's number is its place in the tileset's own authored block list, which every installed level document
+        // A block's number is its place in the tileset's own authored block list, which every extracted level document
         // references the block by, as an animation frame's place in its own animation names the frame (owner ruling on
         // #2556): the block's pictures are named by it.
         ImmutableArray<AppearanceInput> AddBlock(int block, ImmutableArray<RoomBlockCharacterRun> runs, BackgroundTile[] tiles,
@@ -347,7 +347,7 @@ internal static partial class RoomBlockSheetComposer
     /// <summary>One tileset's composed sheet, the inputs each block depends on, and each background's changing cells.</summary>
     /// <param name="Sheet">The sheet.</param>
     /// <param name="Appearances">The inputs each block depends on.</param>
-    /// <param name="Cells">Each background's changing cells, by its installed name.</param>
+    /// <param name="Cells">Each background's changing cells, by its written name.</param>
     private sealed partial record ComposedBlocks(ComposedSpriteSheet Sheet, RoomBlockAppearances Appearances, IReadOnlyDictionary<string, IReadOnlyList<RoomBackgroundCell>> Cells);
 
     /// <summary>One tileset's composed pictures.</summary>

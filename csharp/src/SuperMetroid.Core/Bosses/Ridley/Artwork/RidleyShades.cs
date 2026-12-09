@@ -4,7 +4,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.Ridley.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours the Ridleys' sheets and rooms in (#1512): the look of each encounter's door,
+/// The shades the extractor pre-colours the Ridleys' sheets and rooms in (#1512): the look of each encounter's door,
 /// container and Baby, the eye and body fades, health bands, the retreat, the getaway floor's zoom, Norfair Ridley's
 /// blacked-out arrival and his arena's reveal, and the self-destruct warning's alarm, which only the warning's own
 /// written pictures show (#1544).
@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Bosses.Ridley.Artwork;
 public static partial class RidleyShades
 {
     /// <summary>
-    /// The installed name of each of the Ceres Baby's shades (#2409), written out so renaming a shade's identity never
+    /// The written name of each of the Ceres Baby's shades (#2409), written out so renaming a shade's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<CeresBabyShade, string> BabyKeys =
@@ -46,7 +46,7 @@ public static partial class RidleyShades
     public static PictureShade RetreatRoom { get; } = new("ridley-retreat-room", 0);
 
     /// <summary>The Baby's and its container's <paramref name="shade"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The shade has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The shade has no written name.</exception>
     public static PictureShade Baby(CeresBabyShade shade) => new(BabyKeys[shade], 0);
 
     /// <summary>The look of Norfair Ridley's arena as his fight starts.</summary>

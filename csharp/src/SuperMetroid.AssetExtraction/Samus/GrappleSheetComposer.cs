@@ -8,7 +8,7 @@ using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// Composes the grapple sheet (#1392) from the installed stock artwork: the endpoint in each animation frame over the
+/// Composes the grapple sheet (#1392) from the extracted stock artwork: the endpoint in each animation frame over the
 /// characters that frame uploads, and every rope segment frame in each orientation and rope-direction mirroring over
 /// the orientation's characters, coloured as a room load leaves the sprite rows but for the rope's colour, which firing
 /// the grapple sets (<see cref="FiredRopeColour"/>). Each picture is centred on its frame's
@@ -48,7 +48,7 @@ internal static partial class GrappleSheetComposer
         Ensure.NotNull(inputs);
         GrappleTileAtlas tiles = inputs.Projectiles.GrappleTiles;
         var frames = new List<SheetFrameSource>();
-        InstalledGrappleSprites sprites = inputs.Projectiles.Compositions.Grapple;
+        GrappleSprites sprites = inputs.Projectiles.Compositions.Grapple;
         SpritePart endpoint = sprites.Endpoint;
         if (endpoint.Character is >= FirstRopeCharacter and <= LastRopeCharacter)
             throw new InvalidDataException($"The grapple endpoint names rope character ${endpoint.Character:X3}, which its orientation selects.");

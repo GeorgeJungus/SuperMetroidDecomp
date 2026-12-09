@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>
 /// How the four cells of the grey door caps and the four shared clear-cap frames collide. What each frame shows is its
-/// installed picture (#1557). Bomb Torizo's special resident door uses the ordinary right-facing frames.
+/// extracted picture (#1557). Bomb Torizo's special resident door uses the ordinary right-facing frames.
 /// </summary>
 internal static partial class GreyDoorObjectDrawDefinitions
 {

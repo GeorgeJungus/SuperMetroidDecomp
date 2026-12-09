@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// Pre-assembles and pre-colours each tileset's gameplay message boxes (#1392, #1466): one image of each form the message
-/// box shows (<see cref="GameplayMessageArtwork.Forms"/>), named by the form, painted from the installed messages' words
+/// box shows (<see cref="GameplayMessageArtwork.Forms"/>), named by the form, painted from the extracted messages' words
 /// over the HUD's characters in the tileset's standard BG3 colours with the two colours a message box installs.
 /// </summary>
 internal static partial class MessageBoxSheetComposer

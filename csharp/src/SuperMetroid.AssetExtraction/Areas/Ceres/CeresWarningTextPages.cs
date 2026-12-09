@@ -3,12 +3,12 @@ using static SuperMetroid.AssetExtraction.Areas.Ceres.CeresWarningTextPageDefini
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>
-/// The installed characters each Ceres warning page shows (#1406, #1463, #1513): consecutive full pages of the installed
+/// The extracted characters each Ceres warning page shows (#1406, #1463, #1513): consecutive full pages of the extracted
 /// warning text from its first byte, the last a half page.
 /// </summary>
 internal static partial class CeresWarningTextPages
 {
-    /// <summary>The byte of the installed warning text warning page <paramref name="page"/> starts at.</summary>
+    /// <summary>The byte of the extracted warning text warning page <paramref name="page"/> starts at.</summary>
     internal static int ByteOffset(int page) => page * PageCharacters * CharacterBytes;
 
     /// <summary>The bytes warning page <paramref name="page"/> shows: a full page, or half of one for the last.</summary>

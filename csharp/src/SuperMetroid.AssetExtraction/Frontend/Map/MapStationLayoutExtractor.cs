@@ -4,22 +4,28 @@ using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Frontend.Map.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>Decodes the map stations' label positions.</summary>
 public static partial class MapStationLayoutExtractor
 {
-    /// <summary>Exports every missile, energy, and map station's drawing anchor while checking its native area-map discovery cell and record count.</summary>
-    /// <param name="bus">Import-capable cartridge source for bank-$82 per-area station-list pointers and mixed coordinate/discovery records.</param>
-    /// <remarks>Each native coordinate divided by eight must match the corresponding compiled discovery-cell coordinate. Drawing positions are exported; station kind, discovery rules, and list membership remain compiled.</remarks>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    /// <exception cref="InvalidDataException">Station records are missing/extra, discovery cells differ, or the generated layout fails format validation.</exception>
-    internal static MapStationLayoutDocument Document(ISnesAddressSpace bus)
+    /// <summary>The kinds of station, in the order their positions are read.</summary>
+    private static readonly MapStationKind[] KindOrder = [MapStationKind.Missile, MapStationKind.Energy, MapStationKind.Map];
+
+    /// <summary>
+    /// Every missile, energy and map station's drawing position, each checked against its discovery cell: a position
+    /// divided by eight is the cell.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A station's record is missing or extra, or its cell differs from its discovery rule's.</exception>
+    internal static MapStationPositions Decode(ISnesAddressSpace bus)
     {
         var markers = new Dictionary<string, Position16<MapPixels>>();
         foreach (AreaId area in AreaIds.All)
-        foreach (MapStationKind kind in MapStationLayoutFile.KindOrder)
+        foreach (MapStationKind kind in KindOrder)
         {
             int table = kind switch
             {
@@ -47,6 +53,6 @@ public static partial class MapStationLayoutExtractor
                 }
             if (count != rules.Length) throw new InvalidDataException($"Missing {area}/{kind} station records.");
         }
-        return new() { Version = MapStationLayoutFormat.Version, Markers = markers };
+        return new(new(markers, StringComparer.Ordinal));
     }
 }

@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Enemies.WreckedShip;
 
 /// <summary>
 /// The shade the Wrecked Ship ghost shows for its fading colours (#1512, #1552): the effect that last changed them and how
-/// many of its steps did. The ghost shows it, and the import pre-colours every one the ghost passes through.
+/// many of its steps did. The ghost shows it, and the extractor pre-colours every one the ghost passes through.
 /// </summary>
 internal static partial class WreckedShipGhostFadeShade
 {
@@ -21,6 +21,6 @@ internal static partial class WreckedShipGhostFadeShade
         [WreckedShipGhostFade.Effect.Vanishing] = WreckedShipGhostShades.VanishingEffect,
     });
 
-    /// <summary>The name the import gives <paramref name="change"/>'s shades.</summary>
+    /// <summary>The name the extractor gives <paramref name="change"/>'s shades.</summary>
     private static string EffectName(WreckedShipGhostFade.Effect change) => EffectNameByChange[change];
 }

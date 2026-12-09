@@ -11,7 +11,7 @@ public static partial class EndingObjectArtworkFormat
     public const int ExplosionByteCount = 768 * 32;
     /// <summary>Exact compiled length of each waiting, shooting, or suitless sheet, 16384 bytes or 512 4-bpp characters.</summary>
     public const int RewardByteCount = 512 * 32;
-    /// <summary>Cells in each installed ending tilemap: one ordered 32-by-32 page.</summary>
+    /// <summary>Cells in each extracted ending tilemap: one ordered 32-by-32 page.</summary>
     public const int MapCellCount = 1024;
     /// <summary>Exact waiting-map length, 2048 bytes containing 1024 sixteen-bit cells in one ordered 32-by-32 page.</summary>
     public const int WaitingTilemapByteCount = MapCellCount * sizeof(ushort);
@@ -45,7 +45,7 @@ public static partial class EndingObjectArtworkFormat
     /// <summary>Number of required explosion fragments, ordered by the four map pages they fill.</summary>
     public const int FragmentCount = 4;
     /// <summary>
-    /// The explosion pictures in the installation's order (#2567): the order the fragments are exported in and the sheets
+    /// The explosion pictures in the assets' order (#2567): the order the fragments are exported in and the sheets
     /// hold their pictures in.
     /// </summary>
     internal static IReadOnlyList<EndingExplosionPicture> ExplosionPictures { get; } =

@@ -19,10 +19,10 @@ namespace SuperMetroid.AssetExtraction;
 /// seven top to bottom;</item>
 /// <item>an extension: the whole byte, two's complement, is the signed offset;</item>
 /// <item>a door: the low seven bits are the position in the room's door list where the door block leads
-/// (<see cref="DoorLinkOf"/>), which the import resolves through the room's list (#2090), so no kept behaviour holds it.</item>
+/// (<see cref="DoorLinkOf"/>), which the extractor resolves through the room's list (#2090), so no kept behaviour holds it.</item>
 /// </list>
-/// Only the import, the generator of the kept behaviours and checks that compare the game's own bytes convert through it:
-/// the installation holds each block's behaviour as the reading its collision kind takes, and the X-ray reveals' rules by
+/// Only the extractor, the generator of the kept behaviours and checks that compare the game's own bytes convert through it:
+/// the assets hold each block's behaviour as the reading its collision kind takes, and the X-ray reveals' rules by
 /// their reactions' names (#1709, #1722), so nothing the game loads holds the byte.
 /// </summary>
 public static partial class RoomBlockBehaviorCodec
@@ -132,7 +132,7 @@ public static partial class RoomBlockBehaviorCodec
     /// <summary>
     /// Whether a shootable block with behaviour byte <paramref name="value"/> reads its reaction past its area's shootable
     /// table, into the other areas' tables and the code after them (#2553): an area entry of 8 or more, bytes $88 and up.
-    /// That reading is outside the emulation's scope, so the import refuses such a block (no retail block holds one).
+    /// That reading is outside the emulation's scope, so the extractor refuses such a block (no retail block holds one).
     /// </summary>
     /// <param name="value">The byte, 0 through 255.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is not a byte.</exception>

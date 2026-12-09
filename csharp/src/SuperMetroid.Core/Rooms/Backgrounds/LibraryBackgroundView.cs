@@ -2,12 +2,12 @@ namespace SuperMetroid.Core.Rooms.Backgrounds;
 
 /// <summary>
 /// What the player sees on the background of a room state that loads a library background (#1649): the background's own
-/// picture, or something its picture would not show. Only a background the player sees as its own picture is installed
+/// picture, or something its picture would not show. Only a background the player sees as its own picture is extracted
 /// as one; every other room draws its background from what the view names.
 /// </summary>
 public enum LibraryBackgroundView
 {
-    /// <summary>The background's own picture, which the room draws from its installed image.</summary>
+    /// <summary>The background's own picture, which the room draws from its extracted image.</summary>
     Picture,
 
     /// <summary>

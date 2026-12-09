@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Bosses.SporeSpawn;
 using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
@@ -31,8 +31,8 @@ public sealed partial class EngineAssetWriter
 
         // Its other colours, how hurt it is and each step of its hardening, are changes of the colours of its body's
         // pictures and of its stalk's, each cut from sheets of its own.
-        const string enemyFamily = GameInstallationLayout.EnemySheetDirectoryName;
-        string sporeSpawnKey = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.SporeSpawn);
+        const string enemyFamily = AssetFamilyNames.EnemySheetDirectoryName;
+        string sporeSpawnKey = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.SporeSpawn);
         IReadOnlyList<string> bodySheets = [_sheets.EnemySheet(sporeSpawnKey)];
         IReadOnlyList<string> stalkSheets = [_sheets.SheetHolding(sporeSpawnKey, EnemySheetDefinitions.ProjectileFrameName(EnemyProjectileFrameId.SporeSpawnStalk))];
         JsonObject BodyColours(string shade) =>
@@ -45,9 +45,9 @@ public sealed partial class EngineAssetWriter
         JsonObject ceiling = TerrainChangeAt(
             StatesHolding(EnemyDefinitionId.SporeSpawn), "ceiling_crumbles", SporeSpawnCeilingMutationDefinitions.Block,
             SporeSpawnCeilingMutationDefinitions.Changes[SporeSpawnCeilingMutation.Crumble],
-            GameInstallationLayout.RoomObjectSporeSpawnCeilingVisualDirectoryName,
+            AssetFamilyNames.RoomObjectSporeSpawnCeilingVisualDirectoryName,
             static draw => draw is RoomObjectFrameDraw<SporeSpawnCeilingDraw> framed
-                ? (SporeSpawnCeilingDrawKeys.Installed.Of(framed.Frame), SporeSpawnCeilingDraws.Family.Shape(framed.Frame))
+                ? (SporeSpawnCeilingDrawKeys.Written.Of(framed.Frame), SporeSpawnCeilingDraws.Family.Shape(framed.Frame))
                 : throw new InvalidDataException("Spore Spawn's ceiling shows something that is not one of its own frames."),
             leaves: SporeSpawnCeilingOpenPatch);
 

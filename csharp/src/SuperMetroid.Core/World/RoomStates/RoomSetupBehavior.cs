@@ -93,7 +93,7 @@ public abstract partial class RoomSetupBehavior
 
     /// <summary>
     /// Spawns the Ceres room haze during setup. Ceres Ridley's arena runs this setup too: its walls show the artwork its
-    /// room loads for his fight, which the import pictures for the arena's states, and nothing the simulation does tells it
+    /// room loads for his fight, which the extractor pictures for the arena's states, and nothing the simulation does tells it
     /// from this one (#1791, #2485).
     /// </summary>
     public static RoomSetupBehavior SpawnCeresHaze { get; } = new CeresHazeSetup();

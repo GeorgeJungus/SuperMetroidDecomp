@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// A block a room-object setup or a block reaction writes of its own accord rather than drawing a frame (#1580): what it
-/// shows is an installed picture (<see cref="InstalledRoomObjectSetupBlocks"/>), and how it collides stays the game's.
+/// shows is an extracted picture (<see cref="RoomObjectSetupBlocks"/>), and how it collides stays the game's.
 /// </summary>
 public enum RoomObjectSetupBlock
 {

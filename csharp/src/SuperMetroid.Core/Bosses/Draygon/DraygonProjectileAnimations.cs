@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>
 /// Draygon's typed projectile animations (#641, #1600, #2011): the goop's and wall-turret shot's segments, each beat the
-/// installed <see cref="EnemyProjectileFrameId"/> it shows, and the animation starting at each.
+/// extracted <see cref="EnemyProjectileFrameId"/> it shows, and the animation starting at each.
 /// </summary>
 internal static partial class DraygonProjectileAnimations
 {

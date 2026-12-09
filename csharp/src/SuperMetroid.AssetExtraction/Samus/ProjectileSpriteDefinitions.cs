@@ -6,18 +6,8 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>The Samus projectile compositions timed projectile records draw, by family.</summary>
 public static partial class ProjectileSpriteDefinitions
 {
-    /// <summary>
-    /// Supported projectile-composition JSON schema revision, four, naming every composition by family and pose (#1762), each
-    /// pose for the stage it shows, with a composition the cartridge stores again byte for byte held once (#2295).
-    /// </summary>
-    public const int Version = 4;
     /// <summary>Maximum sprite parts allowed in one authored composition, 128, matching the screen's sprite capacity rather than an animation-frame count.</summary>
     public const int MaximumParts = 128;
-    /// <summary>Sixteen columns and thirty-two rows in the logical OBJ character grid; row times sixteen plus column forms the nine-bit tile index, with large-part neighbors wrapping natively.</summary>
-    public const int TileColumns = 16;
-    /// <summary>Sixteen columns and thirty-two rows in the logical OBJ character grid; row times sixteen plus column forms the nine-bit tile index, with large-part neighbors wrapping natively.</summary>
-    public const int TileRows = 32;
-
     /// <summary>The Power beam fired left: one character, which the Wave beam's centre, Ice's star and the Spazer and Plasma startups' first strip also show.</summary>
     private static readonly ProjectileSpriteId PowerLeft = new(ProjectileSpriteGroup.Power, "Left");
     /// <summary>The Power beam fired up left, which Ice's cross also shows.</summary>
@@ -300,8 +290,8 @@ public static partial class ProjectileSpriteDefinitions
     /// widening from its seed (Splitting, Parting, Spreading, NearlySpread, Spread), and a charged shot's flicker the
     /// picture it trades on alternate updates: Charged Power's orb, Charged Wave's starburst core and lobes with the orb
     /// moved (OrbBelow, OrbRight), and the Spazer and Plasma beams' thick beam. A record that stores, byte for byte, a composition stored earlier holds that composition:
-    /// it is one picture, named once, for the family that stores it first, and the import maps both records to it. The
-    /// groups are listed in their storage order; where each group's records lie is the import's layout of it
+    /// it is one picture, named once, for the family that stores it first, and the extractor maps both records to it. The
+    /// groups are listed in their storage order; where each group's records lie is the extractor's layout of it
     /// (<see cref="ProjectileSpriteLocations"/>).
     /// </summary>
     internal static IReadOnlyList<ProjectileSpriteId> Stored { get; } =

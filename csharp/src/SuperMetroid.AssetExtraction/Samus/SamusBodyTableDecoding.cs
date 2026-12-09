@@ -58,7 +58,7 @@ internal static partial class SamusBodyTableDecoding
     {
         Ensure.NotNull(bus);
         Ensure.NotNull(shown);
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         int[] topStarts = [.. ReadPointers(cartridge, SamusSourceDefinitions.TopDefinitionListPointers.Value, TopSetCount).Select(BodyRecord)];
         int[] bottomStarts = [.. ReadPointers(cartridge, SamusSourceDefinitions.BottomDefinitionListPointers.Value, BottomSetCount).Select(BodyRecord)];
         int firstRecord = topStarts.Concat(bottomStarts).Min();
@@ -107,7 +107,7 @@ internal static partial class SamusBodyTableDecoding
             int firstFrame = BodyFrame(posePointers[number]);
             SamusPoseAnimation animation = SamusAnimationDelays.AnimationForPose(pose);
             var decoded = new Dictionary<int, SamusBodyDecodedFrame>();
-            string poseKey = SamusPoseIdKeys.Installed.Of(pose);
+            string poseKey = SamusPoseIdKeys.Written.Of(pose);
             IEnumerable<SamusAnimationFrame> pictured = shown.PictureFrames.ContainsKey(pose) ? shown.Pictures(pose) : [];
             foreach (SamusAnimationFrame picture in pictured.Distinct().Order(animation.FrameOrder))
             {
@@ -185,7 +185,7 @@ internal static partial class SamusBodyTableDecoding
     /// <exception cref="InvalidDataException">The definition's source or sizes are invalid.</exception>
     private static SamusBodyTileTransfer ReadDefinition(ISnesAddressSpace bus, int record)
     {
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         int definitionAddress = CartridgeBankWindow.At(SamusSourceDefinitions.AnimationBank,
             SamusSourceDefinitions.FirstBodyDefinition + record * SamusSourceDefinitions.BodyDefinitionBytes);
         int sourceOffset = cartridge.ReadCartridgeWord(definitionAddress);
@@ -203,10 +203,10 @@ internal static partial class SamusBodyTableDecoding
         return new SamusBodyTileTransfer(firstSize, secondSize, planar);
     }
 
-    /// <summary>Imports a bounded bank-$92 Samus map, decoding its five-byte records into stored sprite parts.</summary>
+    /// <summary>Extracts a bounded bank-$92 Samus map, decoding its five-byte records into stored sprite parts.</summary>
     private static SpriteVisualPiece[] ReadSpritemap(ISnesAddressSpace bus, int pointer)
     {
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         int address = CartridgeBankWindow.At(SamusSourceDefinitions.AnimationBank, pointer);
         int count = cartridge.ReadCartridgeWord(address);
         if (pointer < SamusSourceDefinitions.FirstSpritemap || count > MaxParts || pointer + 2 + count * 5 > CartridgeFormatDefinitions.BankByteCount)
@@ -223,11 +223,11 @@ internal static partial class SamusBodyTableDecoding
     }
 
     /// <summary>Reads a contiguous little-endian pointer table from the cartridge.</summary>
-    private static ushort[] ReadPointers(IImportCartridgeSource cartridge, int start, int count) =>
+    private static ushort[] ReadPointers(ICartridgeSource cartridge, int start, int count) =>
         [.. Enumerable.Range(0, count).Select(i => cartridge.ReadCartridgeWord(start + i * 2))];
 
     /// <summary>Reads <paramref name="count"/> placement bytes from <paramref name="start"/>, signed or not.</summary>
-    private static int[] ReadBytes(IImportCartridgeSource bus, int start, int count, bool signed) =>
+    private static int[] ReadBytes(ICartridgeSource bus, int start, int count, bool signed) =>
         [.. Enumerable.Range(0, count).Select(index => bus.ReadCartridgeByte(start + index))
             .Select(value => signed ? (int)unchecked((sbyte)value) : value)];
 

@@ -8,8 +8,8 @@ using SuperMetroid.Core.World.RoomStates;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Which room states' library backgrounds the import pictures (#1649): only those the player sees as their own pictures.
-/// Every other background's view is confirmed against the state that loads it, so the import never leaves a background
+/// Which room states' library backgrounds the extractor pictures (#1649): only those the player sees as their own pictures.
+/// Every other background's view is confirmed against the state that loads it, so the extractor never leaves a background
 /// unpictured where nothing else draws what the player sees there:
 /// <list type="bullet">
 /// <item>The boss rooms' lists copy the boss's own layer, which the boss's initialisation has just cleared to its empty

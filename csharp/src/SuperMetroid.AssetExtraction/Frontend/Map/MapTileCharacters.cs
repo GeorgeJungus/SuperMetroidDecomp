@@ -3,7 +3,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// The installed map-screen or pause-interface characters as the import pipeline reads them (#1409, #1466): a 256-by-64
+/// The extracted map-screen or pause-interface characters as the extractor reads them (#1409, #1466): a 256-by-64
 /// indexed PNG compiled to 256 row-major 8-by-8 SNES 4-bpp characters, which the screen tile sheets compose from. The
 /// game never reads them.
 /// </summary>

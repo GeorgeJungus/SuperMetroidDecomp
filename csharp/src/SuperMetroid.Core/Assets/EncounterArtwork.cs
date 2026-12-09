@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Assets;
 /// An encounter whose artwork changes its authored look as it plays out after its room loads (#1513, #1538): the gunship's
 /// engines fire up for its takeoff, Crocomire's death bares his skeleton, a Torizo's eyes light up and its gut, face or
 /// chest changes, the Ceres elevator room's blocked door shows its own look, and Ceres Ridley's getaway brings up the escape timer and warning. The
-/// encounter names the look it shows; every frame the look changes is a finished picture of that look, which the import
+/// encounter names the look it shows; every frame the look changes is a finished picture of that look, which the extractor
 /// composes. The values are arbitrary identities.
 /// </summary>
 public enum EncounterArtwork

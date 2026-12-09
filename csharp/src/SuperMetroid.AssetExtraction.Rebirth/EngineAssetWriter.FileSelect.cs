@@ -34,17 +34,11 @@ public sealed partial class EngineAssetWriter
             pages[Named(page)] = Picture(FileSelectParts.PageFrame(page), "page_" + Named(page));
 
         // The headings are sprites, kept about their middles; the Godot game draws each from its corner.
-        // Where they and the helmets stand is in the installed layout alone.
-        FileSelectLayoutDocument layout = _cartridge.MapDocuments.FileSelect.Layout;
-        static Offset16<ScreenPixels> Listed(Dictionary<string, Offset16<ScreenPixels>> group, string groupName, string name) =>
-            group.TryGetValue(name, out Offset16<ScreenPixels> anchor)
-                ? anchor
-                : throw new InvalidDataException($"The layout of the choice of saved game places no \"{name}\" under \"{groupName}\".");
         var borders = new JsonObject();
         foreach (FileSelectBorder border in Enum.GetValues<FileSelectBorder>())
         {
             string frame = FileSelectParts.BorderSpriteName(border);
-            Offset16<ScreenPixels> anchor = Listed(layout.BorderAnchors, "borderAnchors", FileSelectPresentationFormat.BorderName(border));
+            Offset16<ScreenPixels> anchor = placed.BorderPosition(border);
             (int _, int _, int originX, int originY) = _sheets.SpriteSize(SpriteSheetId.FileSelect, frame);
             borders[Named(border)] = new JsonObject
             {
@@ -68,7 +62,7 @@ public sealed partial class EngineAssetWriter
             };
             if (page == FileSelectCursorPage.Main)
             {
-                Offset16<ScreenPixels> helmet = Listed(layout.HelmetAnchors, "helmetAnchors", slot.ToString());
+                Offset16<ScreenPixels> helmet = placed.HelmetPosition(slot);
                 written["helmet"] = At(helmet.X, helmet.Y);
             }
 

@@ -34,7 +34,7 @@ public readonly partial record struct SignedEightEight : IComparable<SignedEight
     /// <summary>The fractions of a pixel the speed counts: 256 to the pixel.</summary>
     private const int FractionsPerPixel = 256;
 
-    /// <summary>The speed in pixels an update, its fraction kept exactly: the amount an installed file states (#2555).</summary>
+    /// <summary>The speed in pixels an update, its fraction kept exactly: the amount an extracted file states (#2555).</summary>
     public decimal Pixels => InTwoHundredFiftySixthsOfPixel / (decimal)FractionsPerPixel;
 
     /// <summary>A speed of <paramref name="pixels"/> whole pixels an update, -128 through 127, with no fraction.</summary>

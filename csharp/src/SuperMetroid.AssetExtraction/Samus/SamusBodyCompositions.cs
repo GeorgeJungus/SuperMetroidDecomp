@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Which halves of the cartridge's split body a pose's picture frame is composed of, and the chest cover the
-/// forward-facing Power Suit body shows: the decisions the import makes, once, to compose the whole picture Samus's body
+/// forward-facing Power Suit body shows: the decisions the extractor makes, once, to compose the whole picture Samus's body
 /// draws for each pose and picture frame (#1513, #1585).
 /// </summary>
 /// <remarks>
@@ -25,7 +25,7 @@ internal static partial class SamusBodyCompositions
     /// of: its top half, its bottom half unless the pose's own movement type makes the top half the complete body, and the
     /// chest cover between them for the forward-facing Power Suit body.
     /// </summary>
-    /// <exception cref="InvalidDataException">The pose has no movement type, or the forward-facing Power Suit frame is not installed.</exception>
+    /// <exception cref="InvalidDataException">The pose has no movement type, or the forward-facing Power Suit frame is not extracted.</exception>
     internal static SamusBodyComposition Of(SamusPoseId pose, int pictureFrame, SamusBodySources artwork)
     {
         Ensure.NotNull(artwork);

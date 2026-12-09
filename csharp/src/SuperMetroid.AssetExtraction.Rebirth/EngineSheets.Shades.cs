@@ -1,6 +1,6 @@
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 
 namespace SuperMetroid.AssetExtraction.Engine;
 
@@ -9,16 +9,16 @@ internal sealed partial class EngineSheets
 {
     /// <summary>
     /// Cuts the frames of a big boss's body, each a picture of its own size, under <paramref name="folder"/>, in the
-    /// body sheet's own colours. The installation says where each frame lies from the boss's place, and each picture
+    /// body sheet's own colours. The assets say where each frame lies from the boss's place, and each picture
     /// comes back with that.
     /// </summary>
     /// <param name="tree">The tree the pictures are written to.</param>
     /// <param name="folder">The folder the pictures are written under.</param>
-    /// <param name="owner">The boss, as the installation names its body.</param>
-    /// <exception cref="InvalidDataException">The installation has no such body.</exception>
+    /// <param name="owner">The boss, as the assets name its body.</param>
+    /// <exception cref="InvalidDataException">The assets have no such body.</exception>
     internal IReadOnlyDictionary<string, EngineBodyFrame> CutBossBody(EngineAssetTree tree, string folder, string owner)
     {
-        const string family = GameInstallationLayout.BossBodySheetDirectoryName;
+        const string family = AssetFamilyNames.BossBodySheetDirectoryName;
         IReadOnlyList<(string Frame, string Picture, int X, int Y)> frames = BossBodyFrames(owner);
         string sheet = SheetNamed(family, "BossBody." + owner);
         var cut = new Dictionary<string, EngineBodyFrame>(StringComparer.Ordinal);
@@ -38,10 +38,10 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The list has no body of <paramref name="owner"/>, or a frame of it no picture or corner.</exception>
     internal IReadOnlyList<(string Frame, string Picture, int X, int Y)> BossBodyFrames(string owner)
     {
-        if (!_cartridge.BossBodySheets.Manifest.Sheets.TryGetValue(owner, out BossBodySheetFiles.SheetDocument? body))
+        if (!_cartridge.BossBodySheets.Manifest.Sheets.TryGetValue(owner, out BossBodySheetFamily.SheetDocument? body))
             throw new InvalidDataException($"The list of the bosses' bodies has no body of {owner}.");
         var frames = new List<(string Frame, string Picture, int X, int Y)>();
-        foreach ((string frame, BossBodySheetFiles.FrameDocument placed) in body.Frames)
+        foreach ((string frame, BossBodySheetFamily.FrameDocument placed) in body.Frames)
         {
             if (placed.Picture is not { } picture)
                 throw new InvalidDataException($"The frame {frame} of the body of {owner} names no picture.");
@@ -65,10 +65,10 @@ internal sealed partial class EngineSheets
     /// </summary>
     /// <param name="tree">The tree the pictures are written to.</param>
     /// <param name="folder">The folder the pictures are written under.</param>
-    /// <param name="owner">The boss, as the installation names its body.</param>
+    /// <param name="owner">The boss, as the assets name its body.</param>
     /// <param name="spriteShade">The shade of the enemy's sheets its sprites are shown in.</param>
     /// <param name="sheets">The enemy's sheets.</param>
-    /// <exception cref="InvalidDataException">The installation has no such body or sheet, or a sheet lacks the shade.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such body or sheet, or a sheet lacks the shade.</exception>
     internal EngineSheetPictures CutWithBossBody(
         EngineAssetTree tree, string folder, string owner, string spriteShade, params ReadOnlySpan<string> sheets) =>
         CutBossBodyLayers(tree, folder, owner, null, spriteShade, sheets.ToArray());
@@ -86,32 +86,32 @@ internal sealed partial class EngineSheets
     private EngineSheetPictures CutBossBodyLayers(
         EngineAssetTree tree, string folder, string owner, string? behind, string? spriteShade, string[] sheets)
     {
-        const string bodyFamily = GameInstallationLayout.BossBodySheetDirectoryName;
+        const string bodyFamily = AssetFamilyNames.BossBodySheetDirectoryName;
         Dictionary<string, (string Frame, string Picture, int X, int Y)> bodyFrames = BossBodyFrames(owner).ToDictionary(frame => frame.Frame, StringComparer.Ordinal);
         string bodySheet = SheetNamed(bodyFamily, "BossBody." + owner);
-        InstalledSheetDocument bodyDocument = _composed[(bodyFamily, bodySheet)];
-        var documents = new List<(string Sheet, InstalledSheetDocument Document)>();
+        ConvertedSheetDocument bodyDocument = _composed[(bodyFamily, bodySheet)];
+        var documents = new List<(string Sheet, ConvertedSheetDocument Document)>();
         foreach (string sheet in sheets)
         {
-            documents.Add((sheet, _composed.TryGetValue((EnemyFamily, sheet), out InstalledSheetDocument? found)
+            documents.Add((sheet, _composed.TryGetValue((EnemyFamily, sheet), out ConvertedSheetDocument? found)
                 ? found
                 : throw new InvalidDataException($"The installation has no sheet {sheet} in {EnemyFamily}.")));
         }
 
         // Where the body's frame of a name lies from the boss's place, and its frame on the body's sheet.
-        (int X, int Y, InstalledSheetFrameDocument Frame)? BodyOf(string name)
+        (int X, int Y, ConvertedSheetFrameDocument Frame)? BodyOf(string name)
         {
             if (!bodyFrames.TryGetValue(name, out (string Frame, string Picture, int X, int Y) listed))
                 return null;
             string picture = listed.Picture;
-            InstalledSheetFrameDocument frame = bodyDocument.Frames.TryGetValue(picture, out InstalledSheetFrameDocument? found)
+            ConvertedSheetFrameDocument frame = bodyDocument.Frames.TryGetValue(picture, out ConvertedSheetFrameDocument? found)
                 ? found
                 : throw new InvalidDataException($"The sheet {bodySheet} has no frame {picture}.");
             return (listed.X - frame.Origin.X, listed.Y - frame.Origin.Y, frame);
         }
 
         int left = 0, top = 0, right = 1, bottom = 1;
-        foreach ((string name, InstalledSheetFrameDocument frame) in documents.SelectMany(sheet => sheet.Document.Frames))
+        foreach ((string name, ConvertedSheetFrameDocument frame) in documents.SelectMany(sheet => sheet.Document.Frames))
         {
             left = Math.Min(left, -frame.Origin.X);
             top = Math.Min(top, -frame.Origin.Y);
@@ -131,19 +131,19 @@ internal sealed partial class EngineSheets
         var canvas = new RgbaPixel[width * height];
         var regions = new int[width * height];
         SpriteImagePixels bodyImage = _composed.Image(bodyFamily, bodySheet);
-        foreach ((string sheet, InstalledSheetDocument document) in documents)
+        foreach ((string sheet, ConvertedSheetDocument document) in documents)
         {
             SpriteImagePixels image = _composed.Image(EnemyFamily, sheet);
             Dictionary<(int Colour, int Region), RgbaPixel>? shaded = spriteShade is null ? null : ShadeOf(sheet, document, spriteShade);
-            foreach ((string name, InstalledSheetFrameDocument frame) in document.Frames)
+            foreach ((string name, ConvertedSheetFrameDocument frame) in document.Frames)
             {
                 if (paths.ContainsKey(name))
                     continue;
                 // A part kept apart to lie behind a frame is no frame of its own.
                 if (behind is not null && name.StartsWith(behind, StringComparison.Ordinal))
                     continue;
-                (int X, int Y, InstalledSheetFrameDocument Frame)? over = BodyOf(name);
-                InstalledSheetFrameDocument? under = behind is not null && document.Frames.TryGetValue(behind + name, out InstalledSheetFrameDocument? kept)
+                (int X, int Y, ConvertedSheetFrameDocument Frame)? over = BodyOf(name);
+                ConvertedSheetFrameDocument? under = behind is not null && document.Frames.TryGetValue(behind + name, out ConvertedSheetFrameDocument? kept)
                     ? kept
                     : null;
                 if (!_composed.Shows(EnemyFamily, sheet, frame) && !(under is not null && _composed.Shows(EnemyFamily, sheet, under))
@@ -156,7 +156,7 @@ internal sealed partial class EngineSheets
                 Array.Clear(canvas);
                 Array.Clear(regions);
                 // Lays one of the sheet's frames on the canvas: only where it shows something does it cover what is there.
-                void Lay(InstalledSheetFrameDocument laid)
+                void Lay(ConvertedSheetFrameDocument laid)
                 {
                     if (!_composed.Shows(EnemyFamily, sheet, laid))
                         return;

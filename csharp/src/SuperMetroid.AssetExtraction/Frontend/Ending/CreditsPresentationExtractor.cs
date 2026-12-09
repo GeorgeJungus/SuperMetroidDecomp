@@ -22,12 +22,12 @@ public static partial class CreditsPresentationExtractor
         [0x99fe] = CreditsInstruction.Delete,
     };
 
-    /// <summary>Decodes the staff credits.</summary>
-    /// <param name="bus">Supported-cartridge address space containing the compressed credits tilemap and row instruction program.</param>
-    internal static CreditsPresentationDocument Document(ISnesAddressSpace bus)
+    /// <summary>The staff credits: each line's text, column and colour, in the roll's order.</summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static CreditsPresentation Decode(ISnesAddressSpace bus)
     {
         ushort[][] nativeRows = ReadNativeRows(bus);
-        var lines = new CreditsLineDocument[CreditsRoles.Lines.Count];
+        var lines = new CreditsLine[CreditsRoles.Lines.Count];
         int row = 0;
         for (int index = 0; index < lines.Length; index++)
         {
@@ -35,7 +35,7 @@ public static partial class CreditsPresentationExtractor
             int blankRows = CreditsPresentation.RowsOf(definition.SpaceBefore);
             RequireBlankRows(nativeRows, row, blankRows, definition.Role);
             row += blankRows;
-            lines[index] = DecodeLine(nativeRows, ref row, definition, definition.Role);
+            lines[index] = DecodeLine(nativeRows, ref row, definition);
         }
         int trailingRows = CreditsPresentation.RowsOf(CreditsRollDefinitions.TrailingSpace);
         RequireBlankRows(nativeRows, row, trailingRows, "trailing credits gap");
@@ -43,11 +43,7 @@ public static partial class CreditsPresentationExtractor
         if (row != nativeRows.Length)
             throw new InvalidDataException($"Credits decoding consumed {row} of {nativeRows.Length} rows.");
 
-        return new()
-        {
-            Version = CreditsPresentationDefinitions.Version,
-            Lines = lines,
-        };
+        return CreditsPresentation.Create(lines);
     }
 
     /// <summary>Interprets bank 8C row instructions into bounded 32-word tilemap rows.</summary>
@@ -119,10 +115,10 @@ public static partial class CreditsPresentationExtractor
         throw new InvalidDataException("Native credits did not terminate within the bounded operation count.");
     }
 
-    /// <summary>Decodes one line's tile bounds, palette, and matching halves into editable text.</summary>
-    private static CreditsLineDocument DecodeLine(
-        ushort[][] rows, ref int rowIndex, CreditsLineDefinition definition, string id)
+    /// <summary>Decodes one line's tile bounds, palette, and matching halves into its text.</summary>
+    private static CreditsLine DecodeLine(ushort[][] rows, ref int rowIndex, CreditsLineDefinition definition)
     {
+        string id = definition.Role;
         ushort[] top = rows[rowIndex++];
         ushort[]? bottom = definition.Style == CreditsLineStyle.Large
             ? rows[rowIndex++]
@@ -160,13 +156,7 @@ public static partial class CreditsPresentationExtractor
             }
             text[column - first] = glyph;
         }
-        return new CreditsLineDocument
-        {
-            Id = id,
-            Text = new string(text),
-            Column = first,
-            Palette = palette,
-        };
+        return new CreditsLine(definition, new string(text), first, palette);
     }
 
     /// <summary>Rejects tile content outside the decoded horizontal bounds of a credits line.</summary>

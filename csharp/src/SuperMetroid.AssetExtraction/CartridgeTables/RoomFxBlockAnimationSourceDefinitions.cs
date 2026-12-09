@@ -5,8 +5,8 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the characters of the room-FX atlas's pictures (#1415): each object's first picture, the
-/// rest following one frame transfer apart, and the shared Tourian statue strip. The import pipeline's private
-/// knowledge, decoded once into the installed atlas.
+/// rest following one frame transfer apart, and the shared Tourian statue strip. The extractor's private
+/// knowledge, decoded once into the extracted atlas.
 /// </summary>
 internal static partial class RoomFxBlockAnimationSourceDefinitions
 {

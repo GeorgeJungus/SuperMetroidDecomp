@@ -3,13 +3,13 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 /// <summary>
-/// The installed key of each <see cref="CommonSpawner"/> (#2548), written out so renaming the code a spawner is named for
-/// never changes the name the installed spawned-object sheets' common lists spell it by.
+/// The written key of each <see cref="CommonSpawner"/> (#2548), written out so renaming the code a spawner is named for
+/// never changes the name the extracted spawned-object sheets' common lists spell it by.
 /// </summary>
 internal static partial class CommonSpawnerKeys
 {
-    /// <summary>Each CommonSpawner member's installed key.</summary>
-    internal static InstalledKeys<CommonSpawner> Installed { get; } = new(new Dictionary<CommonSpawner, string>
+    /// <summary>Each CommonSpawner member's written key.</summary>
+    internal static WrittenKeys<CommonSpawner> Written { get; } = new(new Dictionary<CommonSpawner, string>
     {
         [CommonSpawner.EscapeExplosionsBehavior] = "EscapeExplosionsBehavior",
         [CommonSpawner.ZebesEscapeExplosionDefinitions] = "ZebesEscapeExplosionDefinitions",

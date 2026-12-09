@@ -14,7 +14,7 @@ public static partial class AreaNumberCodec
         AreaId.Crateria, AreaId.Brinstar, AreaId.Norfair, AreaId.WreckedShip, AreaId.Maridia, AreaId.Tourian, AreaId.Ceres,
     ];
 
-    /// <summary>The area at <paramref name="number"/> of a per-area table the import or export walks.</summary>
+    /// <summary>The area at <paramref name="number"/> of a per-area table the extractor or export walks.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> numbers no area.</exception>
     public static AreaId At(int number) =>
         (uint)number < (uint)Numbered.Length

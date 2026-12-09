@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Frontend.FileSelect.Artwork;
 
 /// <summary>
 /// Where file select places its slot fields and actors and how long its looping actors hold each frame: the part of the
-/// installed file-select presentation the game reads (#1502).
+/// extracted file-select presentation the game reads (#1502).
 /// </summary>
 internal sealed partial record FileSelectPlacements
 {

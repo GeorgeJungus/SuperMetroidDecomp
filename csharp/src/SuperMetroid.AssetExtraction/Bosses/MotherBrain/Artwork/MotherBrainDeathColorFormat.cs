@@ -1,13 +1,13 @@
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
-/// <summary>Installed-resource identity and schema revision for Mother Brain's death colors.</summary>
+/// <summary>The shape of Mother Brain's death colours.</summary>
 public static partial class MotherBrainDeathColorFormat
 {
-    /// <summary>
-    /// Supported RGB5 document schema revision; it fixes the sixteen-stage body/leg and eight-stage corpse dimensions.
-    /// Revision 2 (#1544) holds the fades alone: the exploded door's colours, which no draw showed, are deleted.
-    /// </summary>
-    public const int Version = 3;
+    /// <summary>The stages of the body's and back legs' fade.</summary>
+    public const int BodyFadeFrameCount = 16;
+
+    /// <summary>The stages of the corpse's fade.</summary>
+    public const int CorpseFadeFrameCount = 8;
 
     /// <summary>The colours each body or leg fade image rewrites.</summary>
     public const int BodyColorCount = 14;

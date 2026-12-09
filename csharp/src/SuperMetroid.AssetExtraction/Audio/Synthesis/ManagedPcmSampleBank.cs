@@ -1,10 +1,10 @@
 using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
-/// <summary>Source-number mappings installed by one common or music-bank upload.</summary>
+/// <summary>Source-number mappings extracted by one common or music-bank upload.</summary>
 public sealed partial class ManagedPcmSampleBank
 {
-    /// <summary>Installed PCM keyed by the source numbers written into S-DSP voices.</summary>
+    /// <summary>Extracted PCM keyed by the source numbers written into S-DSP voices.</summary>
     private readonly Dictionary<int, ManagedPcmSample> samples;
     /// <summary>DIR loop entries that point to another sample's start instead of their own loop cursor.</summary>
     private readonly Dictionary<int, int> loopEntrySources;
@@ -34,10 +34,10 @@ public sealed partial class ManagedPcmSampleBank
     /// <summary>Gets the upload that installs this sample map.</summary>
     public AudioBank Bank { get; }
 
-    /// <summary>Gets the installed managed samples keyed by S-DSP source number.</summary>
+    /// <summary>Gets the extracted managed samples keyed by S-DSP source number.</summary>
     public IReadOnlyDictionary<int, ManagedPcmSample> Samples => samples;
 
-    /// <summary>Resolves a key-on source number to its installed managed sample.</summary>
+    /// <summary>Resolves a key-on source number to its extracted managed sample.</summary>
     /// <param name="sourceNumber">S-DSP source number selected by the voice.</param>
     /// <returns>The mapped PCM sample.</returns>
     public ManagedPcmSample Resolve(int sourceNumber) =>

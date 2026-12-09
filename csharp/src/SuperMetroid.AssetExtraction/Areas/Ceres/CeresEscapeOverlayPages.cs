@@ -5,8 +5,8 @@ using static SuperMetroid.Core.Areas.Ceres.Artwork.CeresEscapeWarningPictures;
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>
-/// The import's knowledge of the Ceres warning overlays (#1502, #2425): the authored wording each page spells, so its
-/// width, the rows of words it spans, and the three pages in the order the import exports them. The game only writes each
+/// The extractor's knowledge of the Ceres warning overlays (#1502, #2425): the authored wording each page spells, so its
+/// width, the rows of words it spans, and the three pages in the order the extractor exports them. The game only writes each
 /// page's picture at its room pixel.
 /// </summary>
 internal static partial class CeresEscapeOverlayPages

@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// The block shapes of the eight floor and ceiling plant draws (#1862): the plant's mouth, its object's block and the one
 /// right of it and the two left of those, and the four-wide foliage one row toward the plant's body, up for a floor plant
 /// and down for a ceiling one. The mouth's outer halves are solid; while idle its inner halves hold the special-air parent
-/// and its horizontal extension, and chewing opens them. The foliage is spiked air. What each frame shows is its installed
+/// and its horizontal extension, and chewing opens them. The foliage is spiked air. What each frame shows is its extracted
 /// picture (#1557).
 /// </summary>
 internal static partial class SamusEaterObjectDrawDefinitions

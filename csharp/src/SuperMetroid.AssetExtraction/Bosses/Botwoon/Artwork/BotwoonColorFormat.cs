@@ -1,11 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
 
-/// <summary>Names and versions the editable Botwoon health-color asset.</summary>
+/// <summary>The shape of Botwoon's health colours.</summary>
 public static partial class BotwoonColorFormat
 {
-    /// <summary>The supported Botwoon color JSON schema version.</summary>
-    public const int Version = 2;
-
     /// <summary>Each Botwoon health-band image occupies one sixteen-color sprite palette.</summary>
     public const int ColorsPerPalette = 16;
 }

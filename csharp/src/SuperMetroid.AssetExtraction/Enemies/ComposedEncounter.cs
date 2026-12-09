@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// An encounter whose artwork the import composes in looks (#1538): the authored looks it shows as it plays out, each
+/// An encounter whose artwork the extractor composes in looks (#1538): the authored looks it shows as it plays out, each
 /// what it copies over the characters its room's load leaves. Gameplay shows the looks of the encounters it names
 /// (<see cref="SuperMetroid.Core.Assets.EncounterArtwork"/>); every frame of the others is drawn in one look, which is its
 /// one finished picture. The values are arbitrary identities; the order a graphics set lists the looks in is

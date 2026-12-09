@@ -18,7 +18,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// and carries the others through <see cref="BlockParameterCarryOver{TBehavior, TReading}"/>. The default behaviour is
 /// <see cref="None"/>.
 /// <para>
-/// A few behaviours mean what the room's area makes of them to special blocks and special air (#1805): the import resolves
+/// A few behaviours mean what the room's area makes of them to special blocks and special air (#1805): the extractor resolves
 /// each area's meaning into its own reaction, and such a behaviour is kept once unresolved, holding neither reading, and
 /// once for each meaning the areas give it (<see cref="RoomBlockReadingDefinitions.InAreas"/>). A room holds its behaviours
 /// as its area resolves them (<see cref="In"/>).
@@ -186,7 +186,7 @@ public readonly partial struct RoomBlockBehavior : IEquatable<RoomBlockBehavior>
 
     /// <summary>
     /// This behaviour as a room of <paramref name="area"/> holds it (#1805): a behaviour with the special-block and
-    /// special-air reactions it has in that area, and any other behaviour unchanged. The installation and the room
+    /// special-air reactions it has in that area, and any other behaviour unchanged. The assets and the room
     /// objects' changes hold such a behaviour unresolved, and a room's load resolves it.
     /// </summary>
     /// <param name="area">The room's area, one of the game's areas.</param>

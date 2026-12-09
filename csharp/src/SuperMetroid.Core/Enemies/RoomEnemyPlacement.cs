@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Enemies;
 /// <param name="Processing">What the room's enemy passes start out running for the enemy.</param>
 /// <param name="Presence">Whether the enemy starts hidden or deleted, and whether it returns after a kill.</param>
 /// <param name="CollidesByFrameHitboxes">Whether the enemy collides by its frames' hitboxes rather than by its radius.</param>
-/// <param name="SpawnSettings">What the entry tells its species about how to start, decoded by the import (#1471, #1472).</param>
+/// <param name="SpawnSettings">What the entry tells its species about how to start, decoded by the extractor (#1471, #1472).</param>
 public sealed partial record RoomEnemyPlacement(
     EnemyDefinitionId DefinitionId,
     EnemyPlacing Placing,

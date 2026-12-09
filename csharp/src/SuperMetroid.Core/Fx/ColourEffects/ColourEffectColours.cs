@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>
 /// The colours a colour effect animates (#1464, #1982): what its definition (<see cref="ColourEffectDefinition"/>) makes
-/// every frame of the effect colour. Each frame a group shows is a shade the import pre-colours on the pictures that
+/// every frame of the effect colour. Each frame a group shows is a shade the extractor pre-colours on the pictures that
 /// show the group (#1512).
 /// </summary>
 public enum ColourEffectColours

@@ -6,7 +6,7 @@ using S = SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnSporeSegment;
 namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
 /// <summary>
-/// Spore Spawn's typed projectile animations (#641, #2011), each beat the installed <see cref="EnemyProjectileFrameId"/> it
+/// Spore Spawn's typed projectile animations (#641, #2011), each beat the extracted <see cref="EnemyProjectileFrameId"/> it
 /// shows, in two families (#2553): the ceiling's, whose only cue is a spawner's release of a spore, and a spore's, whose
 /// cues are its burst's, so each family's owner answers only the cues its animations publish.
 /// </summary>

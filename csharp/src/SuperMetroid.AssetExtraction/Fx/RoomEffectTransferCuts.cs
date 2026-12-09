@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Fx;
 /// Cuts a room effect's tilemap transfer (<see cref="RoomFxLayer3Pages"/>) into the pictures the effect overlay shows
 /// (#1706). The cartridge scrolls its overlay so that a liquid's surface lies on the bottom line of the transfer's first
 /// row and the rows below repeat down without end, and so that an atmosphere never shows the transfer's first row. A
-/// liquid is therefore installed as its surface strip, the rows above the shortest run the rest of the transfer repeats
+/// liquid is therefore extracted as its surface strip, the rows above the shortest run the rest of the transfer repeats
 /// to its end, and its body, one such run; an atmosphere as the transfer below its first row, which repeats down. Rows are
 /// <see cref="RoomFxLayer3TilemapFormat.WidthInTiles"/> words each.
 /// </summary>

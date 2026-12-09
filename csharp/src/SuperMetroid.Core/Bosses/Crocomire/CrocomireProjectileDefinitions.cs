@@ -10,7 +10,7 @@ public static partial class CrocomireProjectileDefinitions
 
     /// <summary>
     /// The gradients the volley's shots are fired along, in firing order, every shot but the last (#2303); the last shot is
-    /// fired along the installed <see cref="CrocomireLastShotGradient"/> (#1500).
+    /// fired along the extracted <see cref="CrocomireLastShotGradient"/> (#1500).
     /// </summary>
     public static ImmutableArray<int> AuthoredGradients { get; } = [0, 32, -16, 0, 32, -16, 0, 32];
 

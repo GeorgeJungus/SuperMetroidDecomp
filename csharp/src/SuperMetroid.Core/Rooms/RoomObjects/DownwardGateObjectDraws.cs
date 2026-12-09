@@ -4,14 +4,14 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// How each downward gate draw is described (#1862, #1994): the column open, lowering a row at a time and closed, five
-/// blocks tall, and four trigger colours on either side. What each frame shows is its installed picture (#1557).
+/// blocks tall, and four trigger colours on either side. What each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class DownwardGateObjectDraws
 {
     /// <summary>The part and shape of one of the column's draws or one of the eight trigger draws.</summary>
     internal static Draw Describe(DownwardGateDraw gate) => Draws[gate];
 
-    /// <summary>The gate's column and trigger frames (#2034), pictured by the installed downward gate frames.</summary>
+    /// <summary>The gate's column and trigger frames (#2034), pictured by the extracted downward gate frames.</summary>
     internal static RoomObjectDrawFamily<DownwardGateDraw> Family { get; } =
         new RoomObjectDrawFamily<DownwardGateDraw>("downward gate",
             gate => Describe(gate).Blocks);

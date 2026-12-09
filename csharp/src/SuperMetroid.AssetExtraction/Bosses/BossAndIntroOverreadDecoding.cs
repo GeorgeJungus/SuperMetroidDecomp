@@ -1,6 +1,7 @@
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Bosses.Crocomire;
+using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Spatial;
@@ -14,24 +15,27 @@ namespace SuperMetroid.AssetExtraction.Bosses;
 /// </summary>
 internal static partial class BossAndIntroOverreadDecoding
 {
-    /// <summary>Decodes every read into the installed document.</summary>
-    internal static BossAndIntroOverreadDocument Decode(IImportCartridgeSource cartridge)
+    /// <summary>Every read, as the boss and intro over-read services.</summary>
+    /// <exception cref="InvalidDataException">No shell fragment reads past its curve.</exception>
+    internal static BossAndIntroOverreadServices Decode(ICartridgeSource cartridge)
     {
         Ensure.NotNull(cartridge);
-        return new BossAndIntroOverreadDocument(
-            BossAndIntroOverreadFormat.Version,
+        List<SignedSixteenSixteen> fall = ShellFragmentFallPastCurve(cartridge);
+        if (fall.Count == 0)
+            throw new InvalidDataException("No shell fragment reads a step past its curve.");
+        return new BossAndIntroOverreadServices(
             KraidNailPastLedges(cartridge),
-            CartridgeWordReads.SignedWord(cartridge.ReadCartridgeWord(
-                BossAndIntroOverreadSourceDefinitions.CrocomireVolleyGradients + CrocomireProjectileDefinitions.VolleyShotCount * sizeof(ushort))),
-            ShellFragmentFallPastCurve(cartridge));
+            new CrocomireLastShotGradient(CartridgeWordReads.SignedWord(cartridge.ReadCartridgeWord(
+                BossAndIntroOverreadSourceDefinitions.CrocomireVolleyGradients + CrocomireProjectileDefinitions.VolleyShotCount * sizeof(ushort)))),
+            new ShellFragmentFallPastCurve(fall));
     }
 
     /// <summary>The nail contour record the walk reads once a nail lies above all four ledges: the one that follows them.</summary>
-    private static BossAndIntroOverreadDocument.ContourRecord KraidNailPastLedges(IImportCartridgeSource cartridge)
+    private static KraidNailPastLedges KraidNailPastLedges(ICartridgeSource cartridge)
     {
         int record = BossAndIntroOverreadSourceDefinitions.KraidNailContour +
             KraidNailContourDefinitions.Ledges.Count * BossAndIntroOverreadSourceDefinitions.KraidNailContourRecordBytes;
-        return new BossAndIntroOverreadDocument.ContourRecord(
+        return new KraidNailPastLedges(
             CartridgeWordReads.SignedWord(cartridge.ReadCartridgeWord(record)),
             CartridgeWordReads.SignedWord(cartridge.ReadCartridgeWord(record + BossAndIntroOverreadSourceDefinitions.KraidNailContourBoundOffset)));
     }
@@ -42,7 +46,7 @@ internal static partial class BossAndIntroOverreadDecoding
     /// reads are kept.
     /// </summary>
     /// <exception cref="InvalidDataException">A fragment would still be airborne when its fall count wraps.</exception>
-    private static List<BossAndIntroOverreadDocument.FallStep> ShellFragmentFallPastCurve(IImportCartridgeSource cartridge)
+    private static List<SignedSixteenSixteen> ShellFragmentFallPastCurve(ICartridgeSource cartridge)
     {
         int framesRead = 0;
         foreach (IntroEggShellFragment fragment in IntroEggEffectDefinitions.ShellFragments)
@@ -61,12 +65,11 @@ internal static partial class BossAndIntroOverreadDecoding
             framesRead = Math.Max(framesRead, frame);
         }
         return [.. Enumerable.Range(IntroEggMotionDefinitions.FragmentCurveFrames, Math.Max(0, framesRead - IntroEggMotionDefinitions.FragmentCurveFrames))
-            .Select(frame => GravityStep(cartridge, frame))
-            .Select(step => new BossAndIntroOverreadDocument.FallStep(step.Pixels))];
+            .Select(frame => GravityStep(cartridge, frame))];
     }
 
     /// <summary>The gravity step a fragment falls by on <paramref name="frame"/>, read from the cartridge.</summary>
-    private static SignedSixteenSixteen GravityStep(IImportCartridgeSource cartridge, int frame)
+    private static SignedSixteenSixteen GravityStep(ICartridgeSource cartridge, int frame)
     {
         int step = BossAndIntroOverreadSourceDefinitions.ShellFragmentGravity + frame * BossAndIntroOverreadSourceDefinitions.ShellFragmentGravityStepBytes;
         return SignedSixteenSixteen.FromParts(

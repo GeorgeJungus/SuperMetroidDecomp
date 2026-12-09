@@ -5,8 +5,8 @@ namespace SuperMetroid.AssetExtraction;
 
 /// <summary>
 /// The gameplay base palette (#1464, #1502, #1512): the starting colours and the common sprite colours a room load
-/// restores. Only the import pipeline reads it, from its import data (#1637), to pre-colour the sheets that show these
-/// colours; the runtime never holds it (#1544) and the installation never holds it.
+/// restores. Only the extractor reads it, from its cartridge data (#1637), to pre-colour the sheets that show these
+/// colours; the runtime never holds it (#1544) and the assets never hold it.
 /// </summary>
 public sealed partial class GameplayBasePalette
 {

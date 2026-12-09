@@ -58,7 +58,7 @@ internal static partial class WrittenPictureSheetComposer
     private const int TilePixels = RoomTileCanvas.CharacterPixels;
 
     /// <summary>
-    /// Pixels across and down the largest sheet the installation can hold, which pictures are packed into: an effect overlay
+    /// Pixels across and down the largest sheet the assets can hold, which pictures are packed into: an effect overlay
     /// sheet pictures each room effect's artwork again for each frame its effects animate, more than a screen-wide sheet
     /// could hold.
     /// </summary>
@@ -263,8 +263,8 @@ internal static partial class WrittenPictureSheetComposer
             pictures.Add(fixedPicture);
         }
         var inputsOf = new Dictionary<string, ImmutableArray<AppearanceInput>>(StringComparer.Ordinal);
-        // Each subject's pictures are installed as their two parts (#1634); the fixed parts and the frames cut from them, the
-        // HUD's images, are installed whole.
+        // Each subject's pictures are extracted as their two parts (#1634); the fixed parts and the frames cut from them, the
+        // HUD's images, are extracted whole.
         var split = new HashSet<string>(StringComparer.Ordinal);
         foreach (WrittenSubject subject in subjects)
         {
@@ -319,7 +319,7 @@ internal static partial class WrittenPictureSheetComposer
         }
         foreach (PartFrame frame in partFrames)
             frames.Add(frame.Name, Frame(canvas, partCorners[frame.Part] + (frame.Corner - Position16<ImagePixels>.Zero), frame.Size, kind));
-        // A written picture covers its layer wherever it lies, so one that inks nothing is still installed (#1634).
+        // A written picture covers its layer wherever it lies, so one that inks nothing is still extracted (#1634).
         return new ComposedPictures(canvas.ToSplitRoomSheet(colours, frames, split, kind, keepsEmpty: true), inputsOf);
 
         // `subject`'s words as they show while its inputs take the values of `assignment`, named `name`, laid from its
@@ -383,7 +383,7 @@ internal static partial class WrittenPictureSheetComposer
     }
 
     /// <summary>The pictures <paramref name="writer"/> writes, each named as gameplay writes it, in a stable order.</summary>
-    /// <exception cref="InvalidDataException">The writer's installed artwork is missing.</exception>
+    /// <exception cref="InvalidDataException">The writer's extracted artwork is missing.</exception>
     private static IEnumerable<WrittenSubject> Subjects(RoomBlockSheetInputs inputs, TileWordWriter writer) => writer switch
     {
         TileWordWriter.ZebesEscapeText => Typed(inputs.EscapeTypewriter.Get(EscapeTypewriterMessageId.Zebes)),
@@ -396,7 +396,7 @@ internal static partial class WrittenPictureSheetComposer
     /// The pages of the warning Ceres Ridley's getaway writes over BG1: its EMERGENCY title, a row of words, and the Japanese
     /// subtitle's two lines, each two rows of words (#2425).
     /// </summary>
-    /// <exception cref="InvalidDataException">The installed area artwork has no Ceres warning pages, or a page runs past its row.</exception>
+    /// <exception cref="InvalidDataException">The extracted area artwork has no Ceres warning pages, or a page runs past its row.</exception>
     private static IEnumerable<WrittenSubject> CeresWarningPages(RoomBlockSheetInputs inputs)
     {
         CeresEscapeOverlays overlays = inputs.Objects.Areas.CeresEscapeOverlayTilemaps

@@ -31,14 +31,14 @@ internal static partial class TitleSheetComposer
 
 
     /// <summary>What the title sheet composes.</summary>
-    internal static SpriteSheetSources Sources(ImportAreaMapPresentation maps) =>
+    internal static SpriteSheetSources Sources(DecodedAreaMapPresentation maps) =>
         Sources(Ensure.NotNull(maps).TitleGraphics, maps.TitlePalette, maps.RoomPaletteFx);
 
     /// <summary>
     /// What the title sheet composes from <paramref name="graphics"/>, coloured with <paramref name="palette"/>, its fades'
     /// records coloured from <paramref name="paletteFx"/>.
     /// </summary>
-    /// <exception cref="InvalidDataException">A fade's record has no colour in the import's palette-effect colours, or writes past its colours.</exception>
+    /// <exception cref="InvalidDataException">A fade's record has no colour in the extractor's palette-effect colours, or writes past its colours.</exception>
     internal static SpriteSheetSources Sources(TitleGraphicsCharacters graphics, TitlePalettePresentation palette, IPaletteFxColorSource paletteFx)
     {
         TitleGraphicsCharacters characters = Ensure.NotNull(graphics);

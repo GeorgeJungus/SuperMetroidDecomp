@@ -4,8 +4,8 @@ using SuperMetroid.Core.Compatibility;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// The colours the import pre-colours a fade's shades in (#2563): the opening's crossfade and the ending's screen fades are
-/// installed as a shade at each level, each colour's steps (<see cref="FadeLevelColour"/>) scaled by the level and rounded
+/// The colours the extractor pre-colours a fade's shades in (#2563): the opening's crossfade and the ending's screen fades are
+/// extracted as a shade at each level, each colour's steps (<see cref="FadeLevelColour"/>) scaled by the level and rounded
 /// down, as the cartridge's fades show them.
 /// </summary>
 internal static partial class PreColouredFade

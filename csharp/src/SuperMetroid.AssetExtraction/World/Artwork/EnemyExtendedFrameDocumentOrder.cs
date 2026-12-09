@@ -4,7 +4,7 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.AssetExtraction.World.Artwork;
 
 /// <summary>
-/// The frames the cartridge composes from several placed spritemaps, as the installed extended enemy frames document lists
+/// The frames the cartridge composes from several placed spritemaps, as the extracted extended enemy frames document lists
 /// them (#1402), run by run of one enemy family each (<see cref="EnemyExtendedFrameDefinitions.FamilyRuns"/>): each run
 /// names its own frames, so no position assigns a frame its family (#2565).
 /// </summary>

@@ -12,7 +12,7 @@ internal static partial class CinematicSpritemapSourceDefinitions
 
     /// <summary>
     /// The spritemap of each step of the ending's typed texts (#2195), which shows its text typed as far as one more letter:
-    /// the import pictures each letter as the parts its step adds.
+    /// the extractor pictures each letter as the parts its step adds.
     /// </summary>
     internal static readonly CinematicTypedSpritemapSource[] TypedTextSpritemaps =
     [
@@ -64,7 +64,7 @@ internal static partial class CinematicSpritemapSourceDefinitions
     ];
 
     /// <summary>
-    /// Every pose in the cartridge's order of its spritemap pointers, which the import composes and identifies the
+    /// Every pose in the cartridge's order of its spritemap pointers, which the extractor composes and identifies the
     /// families' frames in, with its spritemap; the blank pose shows none.
     /// </summary>
     internal static readonly CinematicSpritemapSource[] Spritemaps =

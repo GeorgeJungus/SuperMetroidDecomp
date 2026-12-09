@@ -37,7 +37,7 @@ internal sealed partial class SheetPictureColouring
     }
 
     /// <summary>
-    /// The palette bits the sheet's draws OR into each ink's own row: where its colours came from, which the import's source
+    /// The palette bits the sheet's draws OR into each ink's own row: where its colours came from, which the extractor's source
     /// record keeps, not what they show.
     /// </summary>
     internal int PaletteBits { get; }
@@ -186,7 +186,7 @@ internal sealed partial class SheetPictureColouring
     /// names as well, <paramref name="other"/> being the colouring of a picture that looks the same and whose shown inks are
     /// <paramref name="otherShown"/>, place for place (#1544). A shade only <paramref name="other"/> names is added over this
     /// picture's inks, recolouring each of its shown inks as it recolours the other picture's ink of the same place, so every
-    /// shade either picture can be drawn in stays installed beside it.
+    /// shade either picture can be drawn in stays extracted beside it.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// The pictures' shown inks do not correspond place for place, or a shade both name shows them differently, which their

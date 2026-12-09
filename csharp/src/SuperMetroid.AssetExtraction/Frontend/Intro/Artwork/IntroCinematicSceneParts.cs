@@ -5,8 +5,8 @@ using SuperMetroid.AssetExtraction.Areas.Ceres;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 /// <summary>
-/// The opening cinematic's installed documents (#633, #1463, #1636): its backdrop and Ceres artwork, of which the game binds
-/// the backdrops and placements (#1616). Its tilemaps and Mode 7 maps are the import's (#1467, #1693), and so are its
+/// The opening cinematic's extracted documents (#633, #1463, #1636): its backdrop and Ceres artwork, of which the game binds
+/// the backdrops and placements (#1616). Its tilemaps and Mode 7 maps are the extractor's (#1467, #1693), and so are its
 /// colours (#1544), its characters, layouts and sprite compositions (<see cref="IntroCinematicCharacters"/>,
 /// <see cref="IntroCinematicLayouts"/>, <see cref="IntroCinematicSprites"/>, #1638).
 /// </summary>

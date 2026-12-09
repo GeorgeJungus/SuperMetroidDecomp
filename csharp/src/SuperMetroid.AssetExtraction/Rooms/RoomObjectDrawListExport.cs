@@ -7,7 +7,7 @@ using static SuperMetroid.AssetExtraction.Rooms.RoomObjectDrawLists;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Builds the run-by-run draw lists the import lays room-object frames out from (#1557), from the shapes and collision
+/// Builds the run-by-run draw lists the extractor lays room-object frames out from (#1557), from the shapes and collision
 /// the game draws by. The game draws from the shapes directly and never builds these lists; what each cell shows is
 /// pictured from the cartridge.
 /// </summary>

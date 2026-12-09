@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
 /// <summary>
 /// The SPACE COLONY caption: its non-space letters appear left to right, one letter's width apart, and with Japanese text
-/// the katakana caption shows below it. The import pictures each letter and the katakana caption.
+/// the katakana caption shows below it. The extractor pictures each letter and the katakana caption.
 /// </summary>
 public static partial class SpaceColonyCaptionDefinitions
 {

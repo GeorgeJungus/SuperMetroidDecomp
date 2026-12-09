@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
 /// <summary>
 /// The block shape of each of Spore Spawn's four ceiling frames (#1608): the two-by-two square from the ceiling's
-/// top-left block, which the three crumble frames and the clear all leave open. What each frame shows is its installed
+/// top-left block, which the three crumble frames and the clear all leave open. What each frame shows is its extracted
 /// picture (#1557).
 /// </summary>
 internal static partial class SporeSpawnCeilingObjectDrawDefinitions

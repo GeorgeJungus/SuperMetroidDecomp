@@ -86,7 +86,7 @@ public sealed partial class PowerBombBlastTimeline
     /// The fade steps the afterglow has still to take (#2529), one each update: the white explosion's last update primes
     /// the Power Bomb's (<see cref="PowerBombExplosionDefinitions.AfterglowFades"/>), and Crystal Flash's explosion its own
     /// for the band it reached (<see cref="PowerBombExplosionAfterglow.CrystalFlashAfterglowSteps"/>). The update after the
-    /// last fade ends the blast. The count is kept apart from the installed colours, so rebinding them never moves that end.
+    /// last fade ends the blast. The count is kept apart from the extracted colours, so rebinding them never moves that end.
     /// </summary>
     private readonly UpdateCountdown _afterglowFades = UpdateCountdown.Ended();
 
@@ -128,11 +128,11 @@ public sealed partial class PowerBombBlastTimeline
     }
 
     /// <summary>
-    /// Runs one update of the blast's active stage step, its glow shown in <paramref name="colors"/>: the installed glow
-    /// colours, installed content its owner holds rather than blast state (#2397).
+    /// Runs one update of the blast's active stage step, its glow shown in <paramref name="colors"/>: the extracted glow
+    /// colours, extracted content its owner holds rather than blast state (#2397).
     /// </summary>
     /// <remarks>The update after the afterglow's last fade ends the blast: it stops running (<see cref="IsRunning"/>).</remarks>
-    public void StepFrame(InstalledPowerBombGlowColors colors)
+    public void StepFrame(PowerBombGlowColorSet colors)
     {
         Ensure.NotNull(colors);
         if (Phase is not PowerBombExplosionPhase.Running running)
@@ -182,7 +182,7 @@ public sealed partial class PowerBombBlastTimeline
     }
 
     /// <summary>Displays the current white flash radius, then slows expansion until the yellow pre-explosion takes over.</summary>
-    private void StepPreExplosionWhite(InstalledPowerBombGlowColors colors)
+    private void StepPreExplosionWhite(PowerBombGlowColorSet colors)
     {
         RenderedPreExplosionRadius = PreExplosionRadius;
         SelectGlowColor(
@@ -238,7 +238,7 @@ public sealed partial class PowerBombBlastTimeline
     }
 
     /// <summary>Shows each yellow oval in turn and primes the damaging radius after the stage's last update.</summary>
-    private void StepPreExplosionYellow(InstalledPowerBombGlowColors colors)
+    private void StepPreExplosionYellow(PowerBombGlowColorSet colors)
     {
         RenderedPreExplosionRadius = PreExplosionRadius;
         SelectGlowColor(
@@ -269,7 +269,7 @@ public sealed partial class PowerBombBlastTimeline
     }
 
     /// <summary>Expands the damaging yellow radius with acceleration, then starts the white explosion's ovals.</summary>
-    private void StepExplosionYellow(InstalledPowerBombGlowColors colors)
+    private void StepExplosionYellow(PowerBombGlowColorSet colors)
     {
         RenderedExplosionRadius = ExplosionRadius;
         SelectGlowColor(
@@ -291,7 +291,7 @@ public sealed partial class PowerBombBlastTimeline
     }
 
     /// <summary>Shows the white ovals (<see cref="PowerBombExplosionDefinitions.WhiteOvalRadii"/>) and primes the afterglow that fades the glow.</summary>
-    private void StepExplosionWhite(InstalledPowerBombGlowColors colors)
+    private void StepExplosionWhite(PowerBombGlowColorSet colors)
     {
         RenderedExplosionRadius = ExplosionRadius;
         SelectGlowColor(
@@ -327,7 +327,7 @@ public sealed partial class PowerBombBlastTimeline
     }
 
     /// <summary>Uses the explosion curve to expand Crystal Flash only to its smaller radius limit.</summary>
-    private void StepCrystalFlashExplosion(InstalledPowerBombGlowColors colors)
+    private void StepCrystalFlashExplosion(PowerBombGlowColorSet colors)
     {
         // Crystal Flash's explosion is a deliberately shorter clone of the yellow Power Bomb expansion.
         // It uses the same curve and glow colours, but stops at PowerBombExplosionDefinitions.CrystalFlashRadiusLimit.
@@ -353,13 +353,13 @@ public sealed partial class PowerBombBlastTimeline
     private void StepCrystalFlashAfterglow()
     {
         // Crystal Flash's afterglow fades a step every update, as the ordinary afterglow does, for the length its
-        // explosion set (PowerBombExplosionAfterglow); the installed colours only change what each step shows.
+        // explosion set (PowerBombExplosionAfterglow); the extracted colours only change what each step shows.
         if (TakeAfterglowFade())
             return;
 
         // The update after the afterglow's last fade ends the blast and clears every blast value, its speed included.
         Clear(new PowerBombExplosionPhase.Inactive(), PowerBombRadius.Zero);
-        // The blast's end turns its glow off, however bright the installed colours left it.
+        // The blast's end turns its glow off, however bright the extracted colours left it.
         GlowColor = RgbColor.Black;
     }
 
@@ -386,6 +386,6 @@ public sealed partial class PowerBombBlastTimeline
         radius.GlowColorBand % PowerBombGlowColorFormat.Count(PowerBombGlowSequence.PreExplosion);
 
     /// <summary>Selects the glow colour of <paramref name="colors"/> a sequence shows at a radius-derived step.</summary>
-    private void SelectGlowColor(InstalledPowerBombGlowColors colors, PowerBombGlowSequence sequence, int glowStep) =>
+    private void SelectGlowColor(PowerBombGlowColorSet colors, PowerBombGlowSequence sequence, int glowStep) =>
         GlowColor = colors.Resolve(sequence, glowStep);
 }

@@ -2,7 +2,7 @@ using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Compatibility;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Assets;

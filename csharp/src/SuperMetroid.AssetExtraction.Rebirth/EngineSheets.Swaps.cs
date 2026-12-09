@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -31,10 +31,10 @@ internal sealed partial class EngineSheets
     /// it is left in, or <see cref="ShadeSwap.Everywhere"/> where the shade leaves it in every region that draws it.
     /// Black is left out: a shade that darkens leaves it as it is, and it shows as nothing either way.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet or shade.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet or shade.</exception>
     internal IReadOnlyList<(int Colour, int Region)> ShadeKeeps(string family, string sheet, string shade)
     {
-        InstalledSheetDocument document = Document(family, sheet);
+        ConvertedSheetDocument document = Document(family, sheet);
         Dictionary<int, SortedSet<int>> drawn = RegionsDrawn(family, sheet, document);
         var changed = new HashSet<(int Colour, int Region)>();
         foreach (((int colour, int region), RgbaPixel shown) in ShadeOf(sheet, document, shade))
@@ -64,13 +64,13 @@ internal sealed partial class EngineSheets
     /// every frame of <paramref name="shownAs"/>. A colour the two have alike is left out.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The installation has no such sheet; a frame of <paramref name="shownAs"/> is not in <paramref name="sheet"/>
+    /// The assets have no such sheet; a frame of <paramref name="shownAs"/> is not in <paramref name="sheet"/>
     /// or is of another shape there; or one colour of <paramref name="sheet"/> is two colours of the other.
     /// </exception>
     internal IReadOnlyList<ShadeSwap> SwapsBetween(string family, string sheet, string shownAs)
     {
         var shown = new SortedDictionary<int, int>();
-        foreach ((string frame, InstalledSheetFrameDocument placed) in Document(family, shownAs).Frames)
+        foreach ((string frame, ConvertedSheetFrameDocument placed) in Document(family, shownAs).Frames)
         {
             if (!_composed.Shows(family, shownAs, placed))
                 continue;
@@ -102,10 +102,10 @@ internal sealed partial class EngineSheets
     /// left out, and so is one the shade leaves as it is, unless <paramref name="keepsUnchanged"/>: a shade laid over
     /// others says every colour it sets, those it sets as they are pictured too, or what lies under it shows through.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet or shade.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet or shade.</exception>
     internal IReadOnlyList<ShadeSwap> ShadeSwaps(string family, string sheet, string shade, bool keepsUnchanged = false)
     {
-        InstalledSheetDocument document = Document(family, sheet);
+        ConvertedSheetDocument document = Document(family, sheet);
         Dictionary<int, SortedSet<int>> drawn = RegionsDrawn(family, sheet, document);
         var changed = new SortedDictionary<int, SortedDictionary<int, int>>();
         foreach (((int colour, int region), RgbaPixel shown) in ShadeOf(sheet, document, shade))
@@ -136,7 +136,7 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The sheet's region lies past those such a picture tells apart.</exception>
     private static int LaidTogetherRegion(string family, string sheet, int region)
     {
-        bool body = family == GameInstallationLayout.BossBodySheetDirectoryName;
+        bool body = family == AssetFamilyNames.BossBodySheetDirectoryName;
         int laid = body ? BossBodyRegions + region : region;
         if (region < 0 || laid >= (body ? EngineAssetTree.MostRegions : BossBodyRegions))
             throw new InvalidDataException($"The sheet {sheet} draws in the region {region}, past those a picture laid together from a boss's body and its sprites tells apart.");
@@ -154,7 +154,7 @@ internal sealed partial class EngineSheets
     /// <param name="shade">The shade.</param>
     /// <param name="keepsUnchanged">As <see cref="ShadeSwaps"/> takes it.</param>
     /// <exception cref="InvalidDataException">
-    /// The installation has no such sheet, a sheet of <paramref name="shaded"/> lacks the shade or is not one of
+    /// The assets have no such sheet, a sheet of <paramref name="shaded"/> lacks the shade or is not one of
     /// <paramref name="laid"/>, or two sheets show one colour of one region differently.
     /// </exception>
     internal IReadOnlyList<ShadeSwap> LaidTogetherShadeSwaps(
@@ -177,7 +177,7 @@ internal sealed partial class EngineSheets
         {
             if (!laid.Contains((family, sheet)))
                 throw new InvalidDataException($"The shade {shade} is of the sheet {sheet}, which the pictures were not laid together from.");
-            InstalledSheetDocument document = Document(family, sheet);
+            ConvertedSheetDocument document = Document(family, sheet);
             Dictionary<int, SortedSet<int>> own = RegionsDrawn(family, sheet, document);
             foreach (((int colour, int region), RgbaPixel shown) in ShadeOf(sheet, document, shade))
             {
@@ -223,7 +223,7 @@ internal sealed partial class EngineSheets
     /// The colour a sheet's scene shows where nothing is drawn, as six hexadecimal digits; null for a sheet whose scene
     /// has no such colour of its own. A room's block sheet has one.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet, or names the colour otherwise than as #rrggbb.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet, or names the colour otherwise than as #rrggbb.</exception>
     internal string? BackdropOf(string family, string sheet)
     {
         if (Document(family, sheet).Backdrop is not { } backdrop)
@@ -235,7 +235,7 @@ internal sealed partial class EngineSheets
     }
 
     /// <summary>Whether a sheet tells any of its pixels apart by region: some pixel lies in a region other than the first.</summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet.</exception>
     internal bool HasRegions(string family, string sheet) =>
         RegionsDrawn(family, sheet, Document(family, sheet)).Values.Any(regions => regions.Max > 0);
 
@@ -246,8 +246,8 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The family has no such sheet, or the frame is of another size.</exception>
     internal int[]? FrameRegions(string family, string sheet, string frame, int width, int height)
     {
-        InstalledSheetDocument document = Document(family, sheet);
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
+        ConvertedSheetDocument document = Document(family, sheet);
+        if (!document.Frames.TryGetValue(frame, out ConvertedSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             return null;
         if (placed.Size.X != width || placed.Size.Y != height)
             throw new InvalidDataException($"The frame {frame} of the sheet {sheet} is {placed.Size.X} by {placed.Size.Y}, not {width} by {height}.");
@@ -265,18 +265,18 @@ internal sealed partial class EngineSheets
     /// <exception cref="InvalidDataException">The sheet has no such frame, or the frame shows nothing.</exception>
     internal int[] FrameRegions(string family, string sheet, string frame)
     {
-        InstalledSheetDocument document = Document(family, sheet);
-        if (!document.Frames.TryGetValue(frame, out InstalledSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
+        ConvertedSheetDocument document = Document(family, sheet);
+        if (!document.Frames.TryGetValue(frame, out ConvertedSheetFrameDocument? placed) || !_composed.Shows(family, sheet, placed))
             throw new InvalidDataException($"The sheet {sheet} has no picture for the frame {frame}.");
         return FrameRegions(family, sheet, frame, placed.Size.X, placed.Size.Y)!;
     }
 
     /// <summary>The regions each colour of a sheet is drawn in, over all of the sheet's pixels.</summary>
-    private Dictionary<int, SortedSet<int>> RegionsDrawn(string family, string sheet, InstalledSheetDocument document) =>
+    private Dictionary<int, SortedSet<int>> RegionsDrawn(string family, string sheet, ConvertedSheetDocument document) =>
         _regionsDrawn.GetOrAdd((family, sheet), _ => new Lazy<Dictionary<int, SortedSet<int>>>(() => FindRegionsDrawn(family, sheet, document))).Value;
 
     /// <summary>The regions each colour of a sheet is drawn in (<see cref="RegionsDrawn"/>), found.</summary>
-    private Dictionary<int, SortedSet<int>> FindRegionsDrawn(string family, string sheet, InstalledSheetDocument document)
+    private Dictionary<int, SortedSet<int>> FindRegionsDrawn(string family, string sheet, ConvertedSheetDocument document)
     {
         SpriteImagePixels image = ImageOf(family, sheet);
         var drawn = new Dictionary<int, SortedSet<int>>();

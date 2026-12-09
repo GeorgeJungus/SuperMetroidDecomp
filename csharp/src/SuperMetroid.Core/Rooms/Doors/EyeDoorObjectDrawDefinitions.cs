@@ -4,7 +4,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>
-/// The geometry and collision of both mirrored, three-component eye doors' draws; what each frame shows is its installed
+/// The geometry and collision of both mirrored, three-component eye doors' draws; what each frame shows is its extracted
 /// picture (#1557). The eye and its parts' objects control timing, attacks, hits, persistence and the conversion to a blue door.
 /// </summary>
 internal static partial class EyeDoorObjectDrawDefinitions

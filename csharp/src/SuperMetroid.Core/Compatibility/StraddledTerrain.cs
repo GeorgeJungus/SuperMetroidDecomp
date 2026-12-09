@@ -12,19 +12,19 @@ namespace SuperMetroid.Core.Compatibility;
 /// <remarks>
 /// <para>
 /// Consulted by the horizontal Wave-shot reaction scan during the projectile pass, for each step of its scan that
-/// straddles two blocks (<see cref="WaveScanRead"/>). Every lookup is a pure table lookup: the import decodes, for every
+/// straddles two blocks (<see cref="WaveScanRead"/>). Every lookup is a pure table lookup: the extractor decodes, for every
 /// first block, the class of what its end contributes (its lead), for every block number the class of what the start of
 /// the next block contributes (its tail), and the terrain each lead class makes with each tail class, keyed by the tail
-/// class, once at installation; nothing here derives one block from another. The import supplies a lead and a tail for
+/// class, once at extraction; nothing here derives one block from another. The extractor supplies a lead and a tail for
 /// every terrain block the room can hold.
-/// Created once from the installed table with the installation's other Samus
+/// Created once from the extracted table with the assets' other Samus
 /// projectile services and injected into each projectile system's terrain collision, which hands it to the scan.
-/// Lifetime: the installation's, shared by every runtime; it holds no state that changes.
+/// Lifetime: the assets', shared by every runtime; it holds no state that changes.
 /// </para>
 /// <para>
 /// Evidence: the original scan reads the terrain at a place halfway through a block as the second half of that block's
-/// stored terrain followed by the first half of the next block's; the installed table is the import's decoding of every
-/// such pair, and the straddled terrain check compares it with the import's own decoding of stored terrain for every
+/// stored terrain followed by the first half of the next block's; the extracted table is the extractor's decoding of every
+/// such pair, and the straddled terrain check compares it with the extractor's own decoding of stored terrain for every
 /// first and every second block.
 /// </para>
 /// </remarks>
@@ -37,7 +37,7 @@ public sealed partial class StraddledTerrain<TTerrain>
     /// <summary>The class of what the start of each second block contributes, by the block as the room holds it.</summary>
     private readonly Dictionary<TTerrain, StraddledTerrainTail> tails;
 
-    /// <summary>Keeps the installed table, requiring a lead and a tail for the same blocks.</summary>
+    /// <summary>Keeps the extracted table, requiring a lead and a tail for the same blocks.</summary>
     /// <param name="leads">The class of what the end of each first block contributes, with the terrain it makes with each tail class.</param>
     /// <param name="tails">The class of what the start of each second block contributes, for the same blocks as <paramref name="leads"/>.</param>
     /// <exception cref="ArgumentException">

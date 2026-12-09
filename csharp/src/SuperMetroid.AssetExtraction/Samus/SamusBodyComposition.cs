@@ -3,7 +3,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// What the import composes one whole Samus body picture of (#1513, #1585): a pose's top half at a picture frame, its
+/// What the extractor composes one whole Samus body picture of (#1513, #1585): a pose's top half at a picture frame, its
 /// bottom half unless the frame's top half is the complete body, and the chest cover the forward-facing Power Suit body
 /// shows between them, in that drawing order.
 /// </summary>

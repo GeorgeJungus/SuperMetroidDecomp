@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -7,14 +7,14 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
-/// The bodies of the big bosses. The old game drew each on a layer of the room's background, so the installation
+/// The bodies of the big bosses. The old game drew each on a layer of the room's background, so the assets
 /// keeps it on a sheet of its own, with a list that says for each of the boss's frames which picture of the sheet it
 /// is and where that picture's corner lies from the boss's place.
 /// </summary>
 public sealed partial class EngineAssetWriter
 {
     /// <summary>A boss's body cut for the Godot game.</summary>
-    /// <param name="Boss">The boss, as the installation names its body.</param>
+    /// <param name="Boss">The boss, as the assets name its body.</param>
     /// <param name="Pictures">The pictures of its sheet.</param>
     /// <param name="Frames">Each of its frames: the picture it shows, and where the picture's corner lies from the boss's place.</param>
     private sealed partial record BossBody(string Boss, EngineSheetPictures Pictures, IReadOnlyDictionary<string, (string Picture, int X, int Y)> Frames)
@@ -37,14 +37,14 @@ public sealed partial class EngineAssetWriter
         }
     }
 
-    /// <summary>The sheet of a boss's body, as the installation names it.</summary>
+    /// <summary>The sheet of a boss's body, as the assets name it.</summary>
     private const string BossBodySheetPrefix = "BossBody.";
 
     /// <summary>Cuts the body of <paramref name="boss"/> into <paramref name="folder"/>.</summary>
-    /// <exception cref="InvalidDataException">The installation keeps no body of that boss.</exception>
+    /// <exception cref="InvalidDataException">The assets keep no body of that boss.</exception>
     private BossBody CutBossBody(string boss, string folder)
     {
-        const string family = GameInstallationLayout.BossBodySheetDirectoryName;
+        const string family = AssetFamilyNames.BossBodySheetDirectoryName;
         var frames = new Dictionary<string, (string Picture, int X, int Y)>(StringComparer.Ordinal);
         foreach ((string frame, string picture, int x, int y) in _sheets.BossBodyFrames(boss))
             frames[frame] = (picture, x, y);

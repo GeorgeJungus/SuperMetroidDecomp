@@ -11,20 +11,9 @@ namespace SuperMetroid.AssetExtraction.Fx;
 internal static partial class PaletteFxColorExtraction
 {
     /// <summary>Every colour of <paramref name="colorFrames"/>, read from its bank-$8D colour word.</summary>
-    internal static PaletteRgb5[][] ReadFrames(ISnesAddressSpace bus, PaletteFxColorFrames colorFrames)
-    {
-        var frames = new PaletteRgb5[colorFrames.FrameCount][];
-        for (int frame = 0; frame < colorFrames.FrameCount; frame++)
-        {
-            frames[frame] = new PaletteRgb5[colorFrames.ColorsPerFrame];
-            for (int color = 0; color < colorFrames.ColorsPerFrame; color++)
-            {
-                int bgr555 = RomDataReader.ReadWordFixedBank(
-                    bus,
-                    RoomFxBankSourceDefinitions.PaletteFx | PaletteFxRecordSources.ColorAddress(colorFrames.Color(frame, color)));
-                frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(bgr555));
-            }
-        }
-        return frames;
-    }
+    internal static RgbColor[][] ReadFrames(ISnesAddressSpace bus, PaletteFxColorFrames colorFrames) =>
+        [.. Enumerable.Range(0, colorFrames.FrameCount).Select(frame => Enumerable.Range(0, colorFrames.ColorsPerFrame)
+            .Select(color => RgbColor.FromWordIgnoringTopBit(RomDataReader.ReadWordFixedBank(bus,
+                RoomFxBankSourceDefinitions.PaletteFx | PaletteFxRecordSources.ColorAddress(colorFrames.Color(frame, color)))))
+            .ToArray())];
 }

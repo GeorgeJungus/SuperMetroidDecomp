@@ -5,8 +5,8 @@ using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the library backgrounds' sources and where their transfers write (#1414): the import
-/// pipeline's private knowledge of the cartridge, decoded once into the installed background tilemaps and images.
+/// Where the cartridge keeps the library backgrounds' sources and where their transfers write (#1414): the extractor
+/// pipeline's private knowledge of the cartridge, decoded once into the extracted background tilemaps and images.
 /// </summary>
 internal static partial class RoomBackgroundSourceDefinitions
 {

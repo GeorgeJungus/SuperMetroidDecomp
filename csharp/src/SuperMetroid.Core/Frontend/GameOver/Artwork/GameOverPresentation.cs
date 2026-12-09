@@ -4,14 +4,14 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Frontend.GameOver.Artwork;
 
 /// <summary>
-/// Immutable game-over screen anchors the game binds (#1616); the Baby's colourings are shades the import pre-colours (#1512).
-/// The page is a picture the import composes once (#1467); the actors are drawn from the installed game-over sheet, whose
-/// compositions, page layout and colourings belong to the import pipeline that reads the installed presentation
+/// Immutable game-over screen anchors the game binds (#1616); the Baby's colourings are shades the extractor pre-colours (#1512).
+/// The page is a picture the extractor composes once (#1467); the actors are drawn from the extracted game-over sheet, whose
+/// compositions, page layout and colourings belong to the extractor that reads the extracted presentation
 /// (#1463). Menu control, answer semantics, music and the Baby sequence are the game's own.
 /// </summary>
 public sealed partial class GameOverPresentation
 {
-    /// <summary>Retains the screen anchors and cursor duration; the page's composition is the import's, which pictures the page (#1467).</summary>
+    /// <summary>Retains the screen anchors and cursor duration; the page's composition is the extractor's, which pictures the page (#1467).</summary>
     /// <param name="placements">The validated anchors and cursor duration.</param>
     internal GameOverPresentation(GameOverPlacements placements)
     {

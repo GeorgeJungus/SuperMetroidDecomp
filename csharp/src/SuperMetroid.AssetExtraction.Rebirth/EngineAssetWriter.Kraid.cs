@@ -1,6 +1,6 @@
 using SuperMetroid.AssetExtraction.Bosses;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Audio;
@@ -46,10 +46,10 @@ public sealed partial class EngineAssetWriter
         return change;
     }
 
-    /// <summary>The installed frame, and the kinds of block it makes, of something the old Kraid draws into its room.</summary>
+    /// <summary>The extracted frame, and the kinds of block it makes, of something the old Kraid draws into its room.</summary>
     private static (string Frame, RoomBlockShape Shape) KraidDrawn(RoomObjectDraw draw) => draw switch
     {
-        RoomObjectFrameDraw<KraidRoomDraw> framed => (RoomObjectKraidVisualFiles.VisualId(framed.Frame), KraidRoomObjectDraws.Family.Shape(framed.Frame)),
+        RoomObjectFrameDraw<KraidRoomDraw> framed => (RoomObjectKraidFrames.VisualId(framed.Frame), KraidRoomObjectDraws.Family.Shape(framed.Frame)),
         RoomObjectFrameDraw<KraidRoomObjectDraws.CrumbleDraw> crumbling => (crumbling.Frame.Stage switch
         {
             BlockBreakupStage.Rock => "crumble-rock",
@@ -126,8 +126,8 @@ public sealed partial class EngineAssetWriter
     private void WriteKraid()
     {
         const string rockScene = "res://game/bosses/kraid/kraid_rock.tscn", ceilingRockScene = "res://game/bosses/kraid/kraid_ceiling_rock.tscn";
-        const string directory = GameInstallationLayout.RoomObjectKraidVisualDirectoryName;
-        string armKey = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.KraidArm), footKey = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.KraidFoot);
+        const string directory = AssetFamilyNames.RoomObjectKraidVisualDirectoryName;
+        string armKey = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.KraidArm), footKey = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.KraidFoot);
         EngineEnemy kraid = Enemy("bosses/kraid.json", "Kraid", EnemyDefinitionId.Kraid, armKey, footKey);
         // What a shot that does it no harm leaves is its own class's, part by part.
         kraid.Data.Remove("dud");
@@ -184,8 +184,8 @@ public sealed partial class EngineAssetWriter
         }
 
         // The spikes of its belly and its nails. Both nails are drawn from the first one's sheet.
-        string lintKey = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.KraidLintTop);
-        string nailKey = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.KraidFirstNail);
+        string lintKey = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.KraidLintTop);
+        string nailKey = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.KraidFirstNail);
         EngineEnemy lint = Enemy("bosses/kraid_lint.json", "KraidLint", EnemyDefinitionId.KraidLintTop);
         (string File, EnemyDefinitionId Id)[] nailFiles =
         [
@@ -337,7 +337,7 @@ public sealed partial class EngineAssetWriter
         // Its other colours, how hurt it is, the flash of a hit in its mouth and its dying, are changes of the colours
         // of its one set of pictures: of its body and head, cut from the sheet of its body, and of its parts, its arm,
         // its foot, its spikes and its nails, each cut from sheets of their own.
-        const string bodyFamily = GameInstallationLayout.BossBodySheetDirectoryName, partFamily = GameInstallationLayout.EnemySheetDirectoryName;
+        const string bodyFamily = AssetFamilyNames.BossBodySheetDirectoryName, partFamily = AssetFamilyNames.EnemySheetDirectoryName;
         var bodyPlaces = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
         {
             [$"{kraid.Folder}/{bodyFolder}"] = [_sheets.SheetNamed(bodyFamily, BossBodySheetPrefix + "Kraid")],
@@ -477,7 +477,7 @@ public sealed partial class EngineAssetWriter
         lint.Write();
 
         // Its nails, which show the colours of its parts; only the first leaves anything when it is shot.
-        int pastLedges = BossAndIntroOverreadFiles.Decode(_cartridge.Cartridge).KraidNailPastLedges.LeftOffset;
+        int pastLedges = BossAndIntroOverreadDecoding.Decode(_cartridge.Cartridge).KraidNailPastLedges.LeftOffset;
         foreach ((EngineEnemy nail, EnemyDefinitionId id) in nails)
         {
             nail.BodyColliders("Body", "Hurtbox")

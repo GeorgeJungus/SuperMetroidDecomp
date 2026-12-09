@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 
-/// <summary>The world map's installed character atlases: their file names and geometry.</summary>
+/// <summary>The world map's extracted character atlases: their file names and geometry.</summary>
 public static partial class WorldMapArtworkFormat
 {
     /// <summary>Number of eight-pixel character columns in each exported atlas.</summary>

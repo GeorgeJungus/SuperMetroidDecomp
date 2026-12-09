@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 
 /// <summary>
-/// What the equipment selector shows at one step of its installed animation (#1596, #2359): the frame of the installed
+/// What the equipment selector shows at one step of its extracted animation (#1596, #2359): the frame of the extracted
 /// pause sheet each equipment column's selector shows, the suits and boots sharing one.
 /// </summary>
 /// <param name="Reserve">The reserve column's frame.</param>

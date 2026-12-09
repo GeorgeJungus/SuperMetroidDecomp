@@ -3,7 +3,7 @@ using System.Collections.Frozen;
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>
-/// The name each enemy projectile frame has in the installed spawned-object sheets (#2370), which gives its installed
+/// The name each enemy projectile frame has in the extracted spawned-object sheets (#2370), which gives its extracted
 /// sheet key (<see cref="EnemyProjectileFrameSheetKeys"/>).
 /// </summary>
 internal static partial class EnemyProjectileFrameNameDefinitions

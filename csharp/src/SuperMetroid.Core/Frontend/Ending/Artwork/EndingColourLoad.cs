@@ -1,9 +1,9 @@
 namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 
 /// <summary>
-/// The installed colours the ending's scenes show as they load them (#1512, #1544). A scene's colours are its own: each
+/// The extracted colours the ending's scenes show as they load them (#1512, #1544). A scene's colours are its own: each
 /// scene starts in its whole screen of colours, and nothing an earlier scene showed shows in it. The other loads change
-/// some of the running scene's own colours. Which colours each load writes, the import alone knows.
+/// some of the running scene's own colours. Which colours each load writes, the extractor alone knows.
 /// </summary>
 public enum EndingColourLoad
 {

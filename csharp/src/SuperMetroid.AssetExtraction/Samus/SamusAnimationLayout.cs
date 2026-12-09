@@ -5,11 +5,11 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The game's layout of Samus's animations (#1473, #1535, #2048), which only the import knows. The game numbers an
+/// The game's layout of Samus's animations (#1473, #1535, #2048), which only the extractor knows. The game numbers an
 /// animation's frames from its start, one after another through its segments, each as long as its frames, its cue and the
 /// values the cue carries; it lays the animations' programs out one after another in the cartridge; and it reads a frame
 /// as a byte of that layout, so a frame on a value a cue carries reads the value as a step and a frame past an animation's
-/// end reads a later animation. The import decodes that reading once into the named outcomes the game holds, each keyed
+/// end reads a later animation. The extractor decodes that reading once into the named outcomes the game holds, each keyed
 /// by the animation's own name,
 /// and the analysis of the frames Samus's body can show follows it here.
 /// </summary>
@@ -25,7 +25,7 @@ internal sealed partial class SamusAnimationLayout
     /// <summary>A program laid out after another: its animation and how many frames later it starts.</summary>
     private readonly partial record struct Successor(SamusPoseAnimation Animation, int Shift);
 
-    /// <summary>Every program's animation, in the order of their names: the installation holds each animation's outcomes once, under its name.</summary>
+    /// <summary>Every program's animation, in the order of their names: the assets hold each animation's outcomes once, under its name.</summary>
     internal readonly SamusPoseAnimation[] programs;
 
     /// <summary>Each animation's program's successor, or none for the last program laid out.</summary>
@@ -37,7 +37,7 @@ internal sealed partial class SamusAnimationLayout
     /// <summary>The step each cue value's frame of each animation reads, by frame counted from the program's start.</summary>
     private readonly Dictionary<SamusPoseAnimation, IReadOnlyDictionary<int, SamusPoseAnimationStep>> cueValueSteps;
 
-    /// <summary>The installed form of each animation's cue-value steps, by the frame's name.</summary>
+    /// <summary>The extracted form of each animation's cue-value steps, by the frame's name.</summary>
     internal readonly Dictionary<SamusPoseAnimation, IReadOnlyDictionary<string, SamusOverreadDocument.CueValueStep>> documentCueValueSteps;
 
     /// <summary>Keeps the layout read from the cartridge.</summary>
@@ -55,7 +55,7 @@ internal sealed partial class SamusAnimationLayout
 
     /// <summary>Reads the layout of every program and decodes the step every cue value's frame reads.</summary>
     /// <exception cref="InvalidDataException">Two records of one program start apart, two programs start together, or a cue value names no frame.</exception>
-    internal static SamusAnimationLayout Read(IImportCartridgeSource cartridge)
+    internal static SamusAnimationLayout Read(ICartridgeSource cartridge)
     {
         Ensure.NotNull(cartridge);
         SamusAnimationProgramLayout.LaidOutProgram[] laidOut = SamusAnimationProgramLayout.Read(cartridge);
@@ -205,9 +205,9 @@ internal sealed partial class SamusAnimationLayout
         OwnStepAt(animation, frame) ??
         (cueValueSteps[animation].TryGetValue(frame, out SamusPoseAnimationStep? step) ? step : null);
 
-    /// <summary>A decoded cue value's step as the installation holds it, the frames it selects named in <paramref name="animation"/>.</summary>
+    /// <summary>A decoded cue value's step as the assets hold it, the frames it selects named in <paramref name="animation"/>.</summary>
     private static SamusOverreadDocument.CueValueStep Named(SamusPoseAnimation animation, SamusAnimationCueValueDecoding.DecodedStep step) =>
-        new(CueValueStepKindKeys.Installed.Of(step.Kind), step.Ticks,
+        new(CueValueStepKindKeys.Written.Of(step.Kind), step.Ticks,
             step.Frames is { } frames
                 ? [.. frames.Select(frame => frame >= 0
                     ? animation.NameOf(FrameAt(animation, frame))

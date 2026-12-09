@@ -5,14 +5,14 @@ using SuperMetroid.Core.Enemies.Projectiles;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// Where each installed enemy-projectile program frame is stored: the bank-$86 instruction-list operand holding the
-/// bank-$8D spritemap pointer the frame draws, sorted by operand. The import reads each frame's spritemap through its
-/// operand once, and the installed artwork file keys the frame by its name.
+/// Where each extracted enemy-projectile program frame is stored: the bank-$86 instruction-list operand holding the
+/// bank-$8D spritemap pointer the frame draws, sorted by operand. The extractor reads each frame's spritemap through its
+/// operand once, and the extracted artwork file keys the frame by its name.
 /// </summary>
 internal static partial class EnemyProjectileProgramFrameDefinitions
 {
     /// <summary>
-    /// The bank-$86 operand of every installed program frame. Two frames share one: the waiting Kago bug plays the list
+    /// The bank-$86 operand of every extracted program frame. Two frames share one: the waiting Kago bug plays the list
     /// Kraid's resting rocks play, but drawn from its Kago's sheet it is its own picture (#2045).
     /// </summary>
     internal static readonly FrozenDictionary<EnemyProjectileFrameId, ushort> Operands = new Dictionary<EnemyProjectileFrameId, ushort>

@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// A block shape a room object's frame changes the room by: a set of cells around the object's origin block, each with
-/// how it collides once drawn (#1608). What each cell shows is the frame's installed picture at that cell (#1557), so a
+/// how it collides once drawn (#1608). What each cell shows is the frame's extracted picture at that cell (#1557), so a
 /// shape carries no appearance.
 /// </summary>
 /// <remarks>

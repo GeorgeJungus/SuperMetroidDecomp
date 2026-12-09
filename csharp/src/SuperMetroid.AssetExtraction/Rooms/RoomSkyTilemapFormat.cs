@@ -2,7 +2,7 @@ using SuperMetroid.Core;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The scrolling sky's seven tilemap pages and their installed file names.</summary>
+/// <summary>The scrolling sky's seven tilemap pages and their extracted file names.</summary>
 public static partial class RoomSkyTilemapFormat
 {
     /// <summary>One native 32x32 page of 16-bit BG tile words.</summary>

@@ -20,7 +20,7 @@ internal static partial class SamusAnimationProgramLayout
     internal readonly partial record struct RecordAnimation(int Number, SamusPoseAnimation Animation);
 
     /// <summary>
-    /// The animation each record the import lays out plays, by record number: the animation of the pose the record names,
+    /// The animation each record the extractor lays out plays, by record number: the animation of the pose the record names,
     /// or, for a record no pose names, the animation a read past an earlier animation still reaches (#2048).
     /// </summary>
     internal static IEnumerable<RecordAnimation> RecordAnimations()
@@ -38,7 +38,7 @@ internal static partial class SamusAnimationProgramLayout
     /// <exception cref="InvalidDataException">
     /// Two records of one program start apart, two programs start together, or an animation of Samus's is not laid out.
     /// </exception>
-    internal static LaidOutProgram[] Read(IImportCartridgeSource cartridge)
+    internal static LaidOutProgram[] Read(ICartridgeSource cartridge)
     {
         var starts = new Dictionary<SamusPoseAnimation, int>();
         foreach ((int number, SamusPoseAnimation program) in RecordAnimations())

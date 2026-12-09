@@ -41,7 +41,7 @@ public static partial class GameOptionsNames
 
     /// <summary>
     /// The menus' picture of the primary page's English and Japanese labels with the Japanese one or the English one
-    /// highlighted, which the import composes whole (#1467, #1780).
+    /// highlighted, which the extractor composes whole (#1467, #1780).
     /// </summary>
     public static string LanguageFrame(TextLanguage language) => $"Options.Language.{LanguageName(language)}";
 

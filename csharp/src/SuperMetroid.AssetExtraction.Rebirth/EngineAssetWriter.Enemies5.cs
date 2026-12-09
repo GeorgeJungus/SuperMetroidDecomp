@@ -260,10 +260,10 @@ public sealed partial class EngineAssetWriter
 
         // The glow a powered robot shows, as its setup starts it: resting a step on its last place, then its steps from
         // the first, over and over. Each step is a change of the robot's colours.
-        const string robotFamily = Installation.GameInstallationLayout.EnemySheetDirectoryName;
+        const string robotFamily = SheetFamilies.AssetFamilyNames.EnemySheetDirectoryName;
         var robotPlaces = new Dictionary<string, IReadOnlyList<string>>
         {
-            [robot.Folder] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.WorkRobot))],
+            [robot.Folder] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.WorkRobot))],
         };
         var glowSteps = new JsonArray();
         foreach (WorkRobotGlowSegment segment in new[] { WorkRobotGlowSegment.Restarting, WorkRobotGlowSegment.Glowing })

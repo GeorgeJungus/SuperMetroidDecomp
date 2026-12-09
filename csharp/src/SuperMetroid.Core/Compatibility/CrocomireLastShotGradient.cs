@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// <summary>
 /// The gradient Crocomire's last spit shot is fired along (#1500, #2464). A volley fires nine shots; the first eight are
 /// aimed by the gradients authored for them (<see cref="Bosses.Crocomire.CrocomireProjectileDefinitions.AuthoredGradients"/>),
-/// and the game reads the last shot's gradient from the data that follows them. The import pipeline decodes that gradient
+/// and the game reads the last shot's gradient from the data that follows them. The extractor decodes that gradient
 /// once from the player's game data; it aims the volley's last shot steeply, unlike any authored gradient.
 /// </summary>
 /// <remarks>

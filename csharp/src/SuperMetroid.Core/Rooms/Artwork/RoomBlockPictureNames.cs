@@ -24,24 +24,24 @@ public static partial class RoomBlockPictureNames
 
     /// <summary>
     /// The name block <paramref name="block"/>'s pictures begin with, before the values of the inputs it depends on: the
-    /// block, by its number among those its room loads, which keys the block's installed appearance inputs (#2565).
+    /// block, by its number among those its room loads, which keys the block's extracted appearance inputs (#2565).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The block index is negative.</exception>
     public static string OfBlock(int block) => string.Create(CultureInfo.InvariantCulture, $"block {Ensure.AtLeastZero(block)}");
 
     /// <summary>
     /// The name of the picture of <paramref name="collectible"/>'s look (#1538, #1994), which depends on no input: its kind
-    /// and its look spelled by their installed keys (#2544).
+    /// and its look spelled by their written keys (#2544).
     /// </summary>
     public static string OfCollectible(CollectiblePicture collectible) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"collectible {InWorldCollectibleKindKeys.Installed.Of(collectible.Kind)} {CollectibleLookKeys.Installed.Of(collectible.Look)}");
+            $"collectible {InWorldCollectibleKindKeys.Written.Of(collectible.Kind)} {CollectibleLookKeys.Written.Of(collectible.Look)}");
 
     /// <summary>
     /// The name the pictures of cell <paramref name="cell"/> of background image <paramref name="background"/> begin with
     /// (#1717), before the values of the inputs the cell depends on.
     /// </summary>
-    /// <param name="background">The background image's installed name.</param>
+    /// <param name="background">The background image's written name.</param>
     /// <param name="cell">The cell's index in the image, row by row.</param>
     /// <exception cref="ArgumentException">The image's name is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The cell index is negative.</exception>

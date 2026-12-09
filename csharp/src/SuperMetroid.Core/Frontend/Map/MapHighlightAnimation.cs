@@ -6,9 +6,9 @@ namespace SuperMetroid.Core.Frontend.Map;
 
 /// <summary>
 /// The map highlight cycle shared by the pause and file-select maps (#1512, #1597, #2359), played by the shared animation
-/// player: each installed step shows for its installed hold, and past the last the cycle starts again from the first,
+/// player: each extracted step shows for its extracted hold, and past the last the cycle starts again from the first,
 /// which requests the map's highlight-loop sound. The highlighted sprites always show the shade of the step shown, which
-/// the import pre-colours the map sprite sheet in. Only the highlighted sprites show the cycle (#1544): the pause screen's
+/// the extractor pre-colours the map sprite sheet in. Only the highlighted sprites show the cycle (#1544): the pause screen's
 /// other sprites show their own colours.
 /// </summary>
 public sealed partial class MapHighlightAnimation
@@ -16,8 +16,8 @@ public sealed partial class MapHighlightAnimation
     /// <summary>The cycle as it plays.</summary>
     internal readonly ShowingAnimationPlayer<MapHighlightSegment, MapHighlightFrame, MapHighlightCue> player;
 
-    /// <summary>Starts the highlight cycle at its first step, one update from its next, over the installed cycle's timing.</summary>
-    /// <param name="cycle">The installed cycle's timing.</param>
+    /// <summary>Starts the highlight cycle at its first step, one update from its next, over the extracted cycle's timing.</summary>
+    /// <param name="cycle">The extracted cycle's timing.</param>
     public MapHighlightAnimation(MapHighlightCycle cycle)
     {
         AnimationSegments<MapHighlightSegment, MapHighlightFrame, MapHighlightCue> segments = Segments(cycle);

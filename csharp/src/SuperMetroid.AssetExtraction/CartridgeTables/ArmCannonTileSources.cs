@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 /// <summary>
 /// Where the cartridge keeps the arm cannon's twelve cover pictures (#1411, #2556): each orientation's opening in turn, one
 /// character every $200 bytes of bank $9A from <see cref="ArmCannonTileSourceDefinitions.FirstTileSource"/>. This is the
-/// only place a cover picture meets the bank-$9A source a queued transfer names it by, and the order the import's cover
+/// only place a cover picture meets the bank-$9A source a queued transfer names it by, and the order the extractor's cover
 /// page holds the pictures in.
 /// </summary>
 internal static partial class ArmCannonTileSources

@@ -57,6 +57,6 @@ internal static partial class FileSelectCursorPositions
     /// </remarks>
     public static int HelmetY(SaveSlot slot) => MainSelectionY(FileSelectItemRows.ForSaveSlot(slot)) - 1;
 
-    /// <summary>The save slots, in the order the installed helmet anchors list them.</summary>
+    /// <summary>The save slots, in the order the extracted helmet anchors list them.</summary>
     internal static IReadOnlyList<SaveSlot> Slots { get; } = [SaveSlot.A, SaveSlot.B, SaveSlot.C];
 }

@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Enemies.Powamp;
 
 /// <summary>
-/// Powamp's body pulses (#641), each showing installed frames. Their steps are <see cref="PowampAnimations.BodySegments"/>.
+/// Powamp's body pulses (#641), each showing extracted frames. Their steps are <see cref="PowampAnimations.BodySegments"/>.
 /// </summary>
 internal enum PowampBodySegment
 {

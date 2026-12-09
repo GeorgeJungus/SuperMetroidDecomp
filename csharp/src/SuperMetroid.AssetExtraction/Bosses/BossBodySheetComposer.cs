@@ -71,7 +71,7 @@ internal static partial class BossBodySheetComposer
     /// <summary>Whether <paramref name="enemy"/> is a boss whose body a body sheet pictures, drawn on its room's background.</summary>
     internal static bool DrawsBodyOf(EnemyDefinitionId enemy) => Enemies.ContainsValue(enemy);
 
-    /// <summary>Composes every boss's body sheet from the installed stock artwork.</summary>
+    /// <summary>Composes every boss's body sheet from the extracted stock artwork.</summary>
     /// <exception cref="InvalidDataException">
     /// A boss's artwork is missing, no room shows the boss, or a frame reads a character its room rebinds after loading.
     /// </exception>
@@ -83,7 +83,7 @@ internal static partial class BossBodySheetComposer
         var sheets = new ComposedBossBodySheet[owners.Length];
         try
         {
-            InstallationWork.For(0, owners.Length, index => sheets[index] = Compose(inputs, owners[index]));
+            ExtractionWork.For(0, owners.Length, index => sheets[index] = Compose(inputs, owners[index]));
         }
         catch (AggregateException failure) when (failure.InnerExceptions.Count == 1)
         {
@@ -129,8 +129,8 @@ internal static partial class BossBodySheetComposer
                 .. DoorFadeBackgroundShades.Of()]) };
     }
 
-    /// <summary>The installed sheet name of <paramref name="owner"/>'s body sheet.</summary>
-    internal static string SheetNameOf(BossBodyOwner owner) => $"BossBody.{BossBodyOwnerKeys.Installed.Of(owner)}";
+    /// <summary>The extracted sheet name of <paramref name="owner"/>'s body sheet.</summary>
+    internal static string SheetNameOf(BossBodyOwner owner) => $"BossBody.{BossBodyOwnerKeys.Written.Of(owner)}";
 
     /// <summary>The tile <paramref name="owner"/> clears its body layer with.</summary>
     internal static BackgroundTile BlankOf(BossBodyOwner owner) => owner switch
@@ -141,7 +141,7 @@ internal static partial class BossBodySheetComposer
     };
 
     /// <summary>Every frame <paramref name="owner"/> shows, whole, at the layer cells it covers.</summary>
-    /// <exception cref="InvalidDataException">The boss's installed artwork is missing.</exception>
+    /// <exception cref="InvalidDataException">The boss's extracted artwork is missing.</exception>
     internal static IEnumerable<BossBodyFrameSource> Frames(BossSourceArtwork bosses, BossBodyOwner owner)
     {
         switch (owner)
@@ -149,15 +149,15 @@ internal static partial class BossBodySheetComposer
             case BossBodyOwner.Kraid:
                 return KraidFrames(bosses.KraidBackground);
             case BossBodyOwner.Phantoon:
-                return EnemyFrames(bosses.PhantoonBg2Frames.Writes);
+                return EnemyFrames(bosses.PhantoonBg2Frames);
             case BossBodyOwner.Draygon:
-                return EnemyFrames(bosses.DraygonBg2Frames.Writes);
+                return EnemyFrames(bosses.DraygonBg2Frames);
             case BossBodyOwner.Crocomire:
                 CrocomireMeltingArtwork melting = bosses.CrocomireMelting;
-                return [.. EnemyFrames(bosses.CrocomireBg2Frames.Writes),
+                return [.. EnemyFrames(bosses.CrocomireBg2Frames),
                     .. MeltingOrder.SelectMany(image => CrocomireMeltStates(melting, image))];
             case BossBodyOwner.MotherBrain:
-                return EnemyFrames(bosses.MotherBrainBodyBg2Frames.Writes);
+                return EnemyFrames(bosses.MotherBrainBodyBg2Frames);
             default:
                 throw new InvalidDataException($"Undefined boss body owner {owner}.");
         }
@@ -245,7 +245,7 @@ internal static partial class BossBodySheetComposer
         for (int index = 0; index < lower.Length; index++)
             body.Cells[lowerCell + index] = lower[index];
         yield return body;
-        // Each installed head pose holds exactly the head's rows (KraidHeadTilemapAtlas), so it shows there alone.
+        // Each extracted head pose holds exactly the head's rows (KraidHeadTilemapAtlas), so it shows there alone.
         foreach (KraidHeadFrame head in KraidHeadTilemapFormat.HeadsByMouthStage)
             yield return BossBodyFrameSource.Written(head.FrameName, 0, art.HeadTiles(head));
     }
@@ -269,7 +269,7 @@ internal static partial class BossBodySheetComposer
             }
             written.Add(frame.Key, cells);
         }
-        // Each frame takes its installed sheet key (#2283), the key the enemy sheets give it.
+        // Each frame takes its extracted sheet key (#2283), the key the enemy sheets give it.
         return written.Keys.OrderBy(EnemyFrameSheetKeys.Of, StringComparer.Ordinal)
             .Select(frame => new BossBodyFrameSource(EnemyFrameSheetKeys.Of(frame), Whole(frame))
             {

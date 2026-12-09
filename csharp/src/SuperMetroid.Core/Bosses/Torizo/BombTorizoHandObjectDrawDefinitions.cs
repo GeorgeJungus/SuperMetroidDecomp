@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 
 /// <summary>
 /// The block shape of each of the Bomb Torizo statue hand's two frames (#1608), around the hand's block. What each frame
-/// shows is its installed picture (#1557).
+/// shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class BombTorizoHandObjectDrawDefinitions
 {

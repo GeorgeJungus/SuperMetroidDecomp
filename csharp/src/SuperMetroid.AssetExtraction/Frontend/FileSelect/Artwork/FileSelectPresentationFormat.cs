@@ -7,19 +7,12 @@ using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
 
-/// <summary>File identities, schema names and fixed dimensions of the installed <c>file-select.json</c> and its import-data artwork.</summary>
+/// <summary>File select's page dimensions, and its pages, patches, borders and slot-letter anchors in order.</summary>
 public static partial class FileSelectPresentationFormat
 {
-    /// <summary>
-    /// Supported file-select layout JSON schema version: 2 holds each slot field's and slot letter's anchor as the page pixel
-    /// the game shows it at, and 3 holds only the layout the game binds, the artwork being import data (#1638).
-    /// </summary>
-    public const int Version = 4;
-    /// <summary>Supported file-select artwork JSON schema version.</summary>
-    public const int ArtworkVersion = 1;
-    /// <summary>The width in pixels of each menu page the import pictures.</summary>
+    /// <summary>The width in pixels of each menu page the extractor pictures.</summary>
     public const int PageWidthPixels = 256;
-    /// <summary>The height in pixels of each menu page the import pictures.</summary>
+    /// <summary>The height in pixels of each menu page the extractor pictures.</summary>
     public const int PageHeightPixels = 256;
     /// <summary>Cells across each menu page.</summary>
     public const int PageColumns = PageWidthPixels / CharacterCellConversions.CellPixels;
@@ -29,12 +22,6 @@ public static partial class FileSelectPresentationFormat
     public const int CellCount = PageColumns * PageRows;
     /// <summary>Size of each menu tilemap page in tile cells.</summary>
     public static Extent16<CharacterCells> PageSize => new(PageColumns, PageRows);
-    /// <summary>Width in characters of the sheet addressed by authored background tile cells.</summary>
-    public const int CharacterColumns = 32;
-    /// <summary>Height in characters of the sheet addressed by authored background tile cells.</summary>
-    public const int CharacterRows = 32;
-    /// <summary>The JSON name of the common background tilemap, separate from the foreground menu pages.</summary>
-    public const string BackgroundPageName = "Background";
     /// <summary>The foreground pages, in document order (#2567).</summary>
     public static IReadOnlyList<FileSelectPage> Pages { get; } = Ensure.EveryMemberOnce<FileSelectPage>(
     [
@@ -62,42 +49,4 @@ public static partial class FileSelectPresentationFormat
         FileSelectBorder.Copy,
         FileSelectBorder.Clear,
     ]);
-    /// <summary>The copy and clear pages' slot-letter anchors, in document order (#2567).</summary>
-    public static IReadOnlyList<FileSelectAnchor> Anchors { get; } = Ensure.EveryMemberOnce<FileSelectAnchor>(
-    [
-        FileSelectAnchor.CopyDestinationSource,
-        FileSelectAnchor.CopyConfirmSource,
-        FileSelectAnchor.CopyConfirmDestination,
-        FileSelectAnchor.ClearConfirmSource,
-    ]);
-
-    /// <summary>The JSON name of a bordered heading, which keys its anchor.</summary>
-    private static readonly IReadOnlyDictionary<FileSelectBorder, string> BorderNames =
-        new Dictionary<FileSelectBorder, string>
-        {
-            [FileSelectBorder.Main] = "Main",
-            [FileSelectBorder.Copy] = "Copy",
-            [FileSelectBorder.Clear] = "Clear",
-        };
-
-    /// <summary>The JSON name of a copy or clear page's slot-letter anchor.</summary>
-    private static readonly IReadOnlyDictionary<FileSelectAnchor, string> AnchorNames =
-        new Dictionary<FileSelectAnchor, string>
-        {
-            [FileSelectAnchor.CopyDestinationSource] = "Copy.Destination.Source",
-            [FileSelectAnchor.CopyConfirmSource] = "Copy.Confirm.Source",
-            [FileSelectAnchor.CopyConfirmDestination] = "Copy.Confirm.Destination",
-            [FileSelectAnchor.ClearConfirmSource] = "Clear.Confirm.Source",
-        };
-
-    /// <summary>The JSON name of a bordered heading, which keys its anchor.</summary>
-    public static string BorderName(FileSelectBorder border) => Ensure.Listed(BorderNames, border);
-
-    /// <summary>The JSON name of a copy or clear page's slot-letter anchor.</summary>
-    public static string AnchorName(FileSelectAnchor anchor) => Ensure.Listed(AnchorNames, anchor);
-
-    /// <summary>Every sprite the document names: the three borders, the missile's pictures and the helmet's pictures.</summary>
-    public static IEnumerable<string> SpriteNames =>
-        [.. Borders.Select(FileSelectParts.BorderSpriteName), .. MenuMissileFrames.Names,
-            .. FileSelectHelmetAnimation.Turn.Select(FileSelectParts.HelmetSpriteName)];
 }

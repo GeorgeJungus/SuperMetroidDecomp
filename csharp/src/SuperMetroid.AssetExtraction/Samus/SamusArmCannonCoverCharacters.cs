@@ -9,8 +9,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The arm cannon's twelve 8×8 cover characters as the import reads them from its import data (#1636), bound to the
-/// extracted arm cannon whose tile selections name them (#1638). The overlay sheet is composed from them; the installation
+/// The arm cannon's twelve 8×8 cover characters as the extractor reads them from its cartridge data (#1636), bound to the
+/// extracted arm cannon whose tile selections name them (#1638). The overlay sheet is composed from them; the assets
 /// never holds them, and gameplay reads only the layout (<see cref="SamusArmCannonLayout"/>).
 /// </summary>
 public sealed partial class SamusArmCannonCoverCharacters

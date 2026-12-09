@@ -28,7 +28,7 @@ internal sealed partial class LoadedSetColours
     /// <summary>The eight sprite rows' colours, sixteen each, as the set's load leaves them.</summary>
     internal RgbColor[] SpriteColours { get; }
 
-    /// <summary>The colours set <paramref name="set"/>'s load leaves, from the installed palettes in <paramref name="inputs"/>.</summary>
+    /// <summary>The colours set <paramref name="set"/>'s load leaves, from the extracted palettes in <paramref name="inputs"/>.</summary>
     /// <exception cref="InvalidDataException">A member has no palette.</exception>
     internal static LoadedSetColours Of(EnemySheetInputs inputs, RoomEnemyGraphicsSetMembers set)
     {

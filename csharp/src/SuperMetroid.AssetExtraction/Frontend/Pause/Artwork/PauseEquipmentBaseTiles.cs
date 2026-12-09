@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 /// <summary>
 /// Which cells of the equipment screen's base page (<see cref="PauseEquipmentBaseDefinitions"/>) the live labels, reserves
-/// and wireframe own; the page's pictures are installed whole (#1615).
+/// and wireframe own; the page's pictures are extracted whole (#1615).
 /// </summary>
 public static partial class PauseEquipmentBaseTiles
 {

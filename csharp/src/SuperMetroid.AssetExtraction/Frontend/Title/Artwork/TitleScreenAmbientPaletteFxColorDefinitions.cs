@@ -20,7 +20,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 /// title palette's material paint through named bindings and calculated shading.
 /// The initial palette's independent paint values remain separately required
 /// under <see cref="TitlePalettePresentation.colours"/>; each supplied initial or animated
-/// edit preserves every other colour the import reads. Missing inputs report an error
+/// edit preserves every other colour the extractor reads. Missing inputs report an error
 /// rather than falling back to reading the original game data.
 /// </remarks>
 public static partial class TitleScreenAmbientPaletteFxColorDefinitions

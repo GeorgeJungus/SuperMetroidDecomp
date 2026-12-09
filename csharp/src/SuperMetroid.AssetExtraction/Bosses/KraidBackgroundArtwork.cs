@@ -14,7 +14,7 @@ public sealed partial class KraidBackgroundArtwork
     /// <summary>Immutable head tilemaps keyed by the head pose each shows.</summary>
     private readonly Dictionary<KraidHeadFrame, KraidHeadTilemapAtlas> heads;
 
-    /// <summary>Groups installed Kraid BG2 maps, head frames, and revealed room characters without composing or uploading the boss's mutable working tilemap.</summary>
+    /// <summary>Groups extracted Kraid BG2 maps, head frames, and revealed room characters without composing or uploading the boss's mutable working tilemap.</summary>
     /// <param name="upper">Upper-body source atlas with the native $1000-byte decompressed layout.</param>
     /// <param name="lower">Lower-body source atlas with the native $1000-byte decompressed layout.</param>
     /// <param name="heads">Head-frame atlases keyed by the head pose each shows. The dictionary is copied; immutable atlas objects are shared.</param>
@@ -39,7 +39,7 @@ public sealed partial class KraidBackgroundArtwork
     /// <summary>Characters revealed behind Kraid after growth or defeat.</summary>
     public RoomCharacterAtlas RoomBackgroundTiles { get; }
 
-    /// <summary>The installed head image <paramref name="frame"/> shows, without changing its timing or hitboxes.</summary>
+    /// <summary>The extracted head image <paramref name="frame"/> shows, without changing its timing or hitboxes.</summary>
     internal ReadOnlySpan<BackgroundTile> HeadTiles(KraidHeadFrame frame) =>
         heads.TryGetValue(frame, out KraidHeadTilemapAtlas? image)
             ? image.Tiles.Span

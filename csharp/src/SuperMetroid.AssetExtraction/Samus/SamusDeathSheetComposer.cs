@@ -26,7 +26,7 @@ internal static partial class SamusDeathSheetComposer
             foreach (SamusDeathExplosionFrame frame in SamusDeathSheetDefinitions.Explosion)
             {
                 string name = SamusDeathSheetDefinitions.ExplosionFrame(facing, frame);
-                // A frame the import decoded no composition for names direct-page scratch the port does not model and
+                // A frame the extractor decoded no composition for names direct-page scratch the port does not model and
                 // draws nothing (owner decision on #1318), so its frame is empty.
                 frames.Add(new(name, body.Spritemaps.TryGetExplosionFrame(name, out SpriteFrame? spritemap)
                     ? spritemap : new SpriteFrame(name, []), inputs.DeathTiles.Explosion));

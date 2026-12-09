@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Audio;
 /// The single catalog mapping each <see cref="AudioBank"/> to the <see cref="MusicDataSet"/> it holds, its cartridge
 /// address, room-header data index and stable asset name for every retail SPC upload stream.
 /// The data-index values are byte offsets into the ROM's three-byte pointer table, matching
-/// the values stored in room headers; they are deliberately not renumbered host indexes. They are the import
+/// the values stored in room headers; they are deliberately not renumbered host indexes. They are the extractor
 /// pipeline's knowledge (#1410): the game names a data set, and only this catalog knows the index a room header or an
 /// override's song identity stores for it.
 /// </summary>

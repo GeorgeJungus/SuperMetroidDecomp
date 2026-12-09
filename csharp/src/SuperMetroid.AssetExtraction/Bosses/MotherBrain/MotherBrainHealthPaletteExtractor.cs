@@ -1,6 +1,7 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
@@ -11,33 +12,22 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 /// <summary>Decodes Mother Brain's colours for each health band.</summary>
 internal static partial class MotherBrainHealthPaletteExtractor
 {
-    /// <summary>Follows body and back-leg state pointers, decodes each BGR555 color, and writes the installed JSON document.</summary>
-    internal static MotherBrainHealthPaletteDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// Her body's and rear legs' colours in each health band, highest band first, followed from the cartridge's body and
+    /// rear-leg pointer tables.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static MotherBrainHealthPalettePresentation Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return new MotherBrainHealthPaletteDocument
-        {
-            Version = MotherBrainHealthPaletteFile.Version,
-            HealthBands = MotherBrainSourceDefinitions.Palettes.HealthTableOrder.Select((band, state) => KeyValuePair.Create(band.Key,
-                new MotherBrainBodyColoursDocument
-                {
-                    Body = ReadState(MotherBrainSourceDefinitions.Palettes.HealthBodyPointerTable, state),
-                    BackLegs = ReadState(MotherBrainSourceDefinitions.Palettes.HealthRearLegPointerTable, state),
-                })).ToDictionary(StringComparer.Ordinal),
-        };
+        IReadOnlyList<MotherBrainHealthBand> bands = MotherBrainHealthBandDefinitions.HighestFirst;
+        return new(Rows(MotherBrainSourceDefinitions.Palettes.HealthBodyPointerTable, "body"),
+            Rows(MotherBrainSourceDefinitions.Palettes.HealthRearLegPointerTable, "rear legs"));
 
-        PaletteRgb5[] ReadState(int table, int state)
-        {
-            int pointer = table + state * sizeof(ushort);
-            int source = (MotherBrainSourceDefinitions.Palettes.PaletteBank|bus.ReadCartridgeWord(pointer));
-            var colours = new PaletteRgb5[MotherBrainRainbowPaletteGeometry.ColorCount];
-            for (int color = 0; color < colours.Length; color++)
-            {
-                int address = source + color * sizeof(ushort);
-                int word = bus.ReadCartridgeWord(address);
-                colours[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
-            }
-            return colours;
-        }
+        KeyedColourRows<MotherBrainHealthBand> Rows(int table, string name) => new(
+            CartridgeColours.TableRows(MotherBrainSourceDefinitions.Palettes.HealthTableOrder, bands, state => CartridgeColours.RowAsShown(bus,
+                MotherBrainSourceDefinitions.Palettes.PaletteBank | bus.ReadCartridgeWord(table + state * sizeof(ushort)),
+                MotherBrainRainbowPaletteGeometry.ColorCount)),
+            bands, MotherBrainRainbowPaletteGeometry.ColorCount, $"Mother Brain {name}");
     }
 }

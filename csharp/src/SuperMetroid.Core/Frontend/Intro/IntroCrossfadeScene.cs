@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
 /// What the opening's crossfades fade between (#1512, #1597): the narration and each flashback scene. Each fades as one,
-/// at its own level, and no two hold the same colours. Which colours each is, the import alone knows.
+/// at its own level, and no two hold the same colours. Which colours each is, the extractor alone knows.
 /// </summary>
 public enum IntroCrossfadeScene
 {

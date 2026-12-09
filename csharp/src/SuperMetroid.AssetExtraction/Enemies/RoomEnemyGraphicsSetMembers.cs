@@ -3,7 +3,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The members one enemy graphics set loads, in record order (#1527): the enemies whose sheets the import composes for
+/// The members one enemy graphics set loads, in record order (#1527): the enemies whose sheets the extractor composes for
 /// the rooms that name the set (<see cref="RoomEnemyGraphicsSetDefinition"/>). The game knows no set (#1599).
 /// </summary>
 /// <param name="set">The set whose members these are.</param>

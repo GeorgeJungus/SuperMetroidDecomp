@@ -1,22 +1,18 @@
 using SuperMetroid.Core.Escape.Artwork;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
-/// <summary>Imports the timer's visual compositions without exposing its countdown mechanics.</summary>
-/// <summary>Writes the escape timer's stock layout: its anchors and digit spacing. Its frames are the installed sheet.</summary>
+/// <summary>The escape timer's layout: its anchors and digit spacing, the cartridge renderer's immediates.</summary>
 public static partial class EscapeTimerPresentationExtractor
 {
-    /// <summary>Writes the stock timer layout as JSON: the cartridge renderer's anchor immediates and eight-pixel digit spacing.</summary>
-    internal static EscapeTimerPresentationDocument Document() => new()
-        {
-            Version = EscapeTimerLayoutDefinitions.Version,
-            DigitSpacing = 8,
-            Anchors = new(StringComparer.Ordinal)
-            {
-                [EscapeTimerLayoutNames.AnchorName(EscapeTimerAnchor.Label)] = new(0, 0),
-                [EscapeTimerLayoutNames.AnchorName(EscapeTimerAnchor.Minutes)] = new(-28, 0),
-                [EscapeTimerLayoutNames.AnchorName(EscapeTimerAnchor.Seconds)] = new(-4, 0),
-                [EscapeTimerLayoutNames.AnchorName(EscapeTimerAnchor.Centiseconds)] = new(20, 0),
-            },
-        };
+    /// <summary>The label's and each digit pair's place from the timer's origin, and the eight pixels from a pair's tens to its ones.</summary>
+    internal static EscapeTimerPresentation Layout() => new(new Dictionary<EscapeTimerAnchor, Offset16<ScreenPixels>>
+    {
+        [EscapeTimerAnchor.Label] = new(0, 0),
+        [EscapeTimerAnchor.Minutes] = new(-28, 0),
+        [EscapeTimerAnchor.Seconds] = new(-4, 0),
+        [EscapeTimerAnchor.Centiseconds] = new(20, 0),
+    }, 8);
 }

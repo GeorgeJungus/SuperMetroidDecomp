@@ -6,8 +6,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// <summary>Schema, layout, and native extraction identities for post-credit text.</summary>
 public static partial class EndingTextDefinitions
 {
-    /// <summary>Current ending-text asset schema version.</summary>
-    public const int Version = 2;
     /// <summary>Width of each ending tilemap in cells.</summary>
     public const int TilemapWidth = 32;
     /// <summary>Height of the result panel in rows.</summary>
@@ -20,8 +18,8 @@ public static partial class EndingTextDefinitions
     public static BackgroundTile ResultBlankTile { get; } = new(79, 0, highPriority: false);
     /// <summary>The blank tile of large copyright glyphs, in colour variant zero and the lower priority tier.</summary>
     public static BackgroundTile LargeBlankTile { get; } = new(127, 0, highPriority: false);
-    /// <summary>The blank tile of installed large text, in the upper priority tier.</summary>
-    public static BackgroundTile InstalledLargeBlankTile { get; } = new(127, 0, highPriority: true);
+    /// <summary>The blank tile of extracted large text, in the upper priority tier.</summary>
+    public static BackgroundTile FinalLargeBlankTile { get; } = new(127, 0, highPriority: true);
     /// <summary>The blank tile of the item-percentage typewriter.</summary>
     public static BackgroundTile PercentageBlankTile { get; } = new(127, 0, highPriority: true);
     /// <summary>The colour variant of the item-percentage small alphabet, which is drawn in the upper priority tier.</summary>

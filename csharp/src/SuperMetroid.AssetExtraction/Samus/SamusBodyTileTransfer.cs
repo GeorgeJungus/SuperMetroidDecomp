@@ -2,13 +2,13 @@ using SuperMetroid.Core;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>One native seven-byte transfer compiled from palette-indexed PNG tiles, held as installed.</summary>
+/// <summary>One native seven-byte transfer compiled from palette-indexed PNG tiles, held as extracted.</summary>
 public sealed partial class SamusBodyTileTransfer
 {
-    /// <summary>The installed planar character bytes of both transfers.</summary>
+    /// <summary>The extracted planar character bytes of both transfers.</summary>
     private readonly byte[] planar;
 
-    /// <summary>Holds one installed body-transfer definition.</summary>
+    /// <summary>Holds one extracted body-transfer definition.</summary>
     /// <param name="firstSize">Byte count of the first VRAM transfer.</param>
     /// <param name="secondSize">Byte count of the optional second VRAM transfer.</param>
     /// <param name="planar">Combined SNES planar character bytes.</param>
@@ -20,10 +20,10 @@ public sealed partial class SamusBodyTileTransfer
         SecondSize = secondSize;
         this.planar = (byte[])planar.Clone();
     }
-    /// <summary>Gets the installed byte count of the first VRAM transfer.</summary>
+    /// <summary>Gets the extracted byte count of the first VRAM transfer.</summary>
     public int FirstSize { get; }
-    /// <summary>Gets the installed byte count of the optional second VRAM transfer.</summary>
+    /// <summary>Gets the extracted byte count of the optional second VRAM transfer.</summary>
     public int SecondSize { get; }
-    /// <summary>The installed planar characters.</summary>
+    /// <summary>The extracted planar characters.</summary>
     public ReadOnlyMemory<byte> Planar => planar;
 }

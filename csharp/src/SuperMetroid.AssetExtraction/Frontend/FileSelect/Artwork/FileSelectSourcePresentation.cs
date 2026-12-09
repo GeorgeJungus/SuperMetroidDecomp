@@ -13,97 +13,62 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
 
 /// <summary>
-/// The file-select presentation as the import pipeline reads it (#1463, #1638): the layout the game binds
-/// (<see cref="Presentation"/>), read from the installed layout document, and the pages, fields and the border, cursor and
-/// helmet compositions the file-select sheets are composed from, read from the import-data artwork document, which the game
-/// never receives (#1616).
+/// File select as the extractor reads it (#1463, #1638): the layout the game is given (<see cref="Presentation"/>), and
+/// the pages, fields and the border, cursor and helmet compositions the file-select sheets are composed from, which the
+/// game never receives (#1616).
 /// </summary>
 public sealed partial class FileSelectSourcePresentation
 {
     /// <summary>Each bordered heading's sprite.</summary>
     internal readonly Dictionary<FileSelectBorder, SpriteComposition> borderSprites;
+
     /// <summary>The missile cursor's sprite by animation frame.</summary>
     internal readonly Dictionary<MenuMissileFrame, SpriteComposition> cursorSprites;
+
     /// <summary>The selected slot's helmet sprite by animation frame.</summary>
     internal readonly Dictionary<FileSelectHelmetFrame, SpriteComposition> helmetSprites;
 
-    /// <summary>Stores the compiled presentation and its sprite compositions.</summary>
-    private FileSelectSourcePresentation(FileSelectPresentation presentation, int objectPalette, FileSelectPages pages,
-        FileSelectGlyphs glyphs, FileSelectSprites sprites)
+    /// <summary>Stores the layout, the pages and field pictures and the sprite compositions.</summary>
+    internal FileSelectSourcePresentation(FileSelectPresentation presentation, int objectPalette, Dictionary<FileSelectPage, BackgroundTile[]> pages,
+        BackgroundTile[] background, Dictionary<FileSelectPatch, FileSelectCompiledPatch> patches, BackgroundTile[] digits,
+        IReadOnlyDictionary<SaveSlot, BackgroundTile> slotLetters, Dictionary<FileSelectBorder, SpriteComposition> borderSprites,
+        Dictionary<MenuMissileFrame, SpriteComposition> cursorSprites, Dictionary<FileSelectHelmetFrame, SpriteComposition> helmetSprites)
     {
         Presentation = presentation;
         ObjectPalette = objectPalette;
-        this.pages = pages.Foreground;
-        background = pages.Background;
-        patches = pages.Patches;
-        digits = glyphs.Digits;
-        slotLetters = glyphs.SlotLetters;
-        borderSprites = sprites.Borders;
-        cursorSprites = sprites.Cursors;
-        helmetSprites = sprites.Helmets;
+        this.pages = pages;
+        this.background = background;
+        this.patches = patches;
+        this.digits = digits;
+        this.slotLetters = slotLetters;
+        this.borderSprites = borderSprites;
+        this.cursorSprites = cursorSprites;
+        this.helmetSprites = helmetSprites;
     }
+
     /// <summary>The slot fields, anchors and durations the game places its actors by.</summary>
     public FileSelectPresentation Presentation { get; }
 
     /// <summary>The OBJ palette the borders, cursor and helmets are composed in.</summary>
     internal int ObjectPalette { get; }
 
-    /// <summary>The slot fields, anchors and durations of a validated document, which the game places its actors by.</summary>
-    /// <remarks>
-    /// The document lists each page's cursor anchors in its rows' order from the top, which keys them by row (#2359).
-    /// </remarks>
-    internal static FileSelectPlacements Placements(FileSelectLayoutDocument document) => new()
-    {
-        MainSlots = Keyed(SaveSlotKeys.Installed, SaveSlots.All, document.MainSlots, "main slot fields"),
-        DataSlots = Keyed(SaveSlotKeys.Installed, SaveSlots.All, document.DataSlots, "data slot fields"),
-        BorderAnchors = FileSelectPresentationFormat.Borders.ToDictionary(border => border,
-            border => document.BorderAnchors[FileSelectPresentationFormat.BorderName(border)]),
-        MainCursorAnchors = Keyed(FileSelectItemKeys.Installed, FileSelectItemRows.MainWithData, document.MainCursorAnchors, "main cursor anchors"),
-        DataCursorAnchors = Keyed(FileSelectItemKeys.Installed, FileSelectItemRows.Data, document.DataCursorAnchors, "data cursor anchors"),
-        ConfirmationCursorAnchors = Keyed(YesNoChoiceKeys.Installed, FileSelectItemRows.Confirmation, document.ConfirmationCursorAnchors,
-            "confirmation cursor anchors"),
-        HelmetAnchors = Keyed(SaveSlotKeys.Installed, SaveSlots.All, document.HelmetAnchors, "helmet anchors"),
-        DynamicAnchors = FileSelectPresentationFormat.Anchors.ToDictionary(anchor => anchor,
-            anchor => document.DynamicAnchors[FileSelectPresentationFormat.AnchorName(anchor)]),
-        CursorFrameDuration = document.CursorFrameDuration,
-        HelmetFrameDuration = document.HelmetFrameDuration,
-    };
-
-    /// <summary>
-    /// Each of <paramref name="keys"/>' entries of a document table that keys one entry by each one's installed key in
-    /// <paramref name="names"/>.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The table does not hold exactly one entry for each key.</exception>
-    private static Dictionary<TKey, T> Keyed<TKey, T>(InstalledKeys<TKey> names, IReadOnlyList<TKey> keys, Dictionary<string, T>? byName, string what)
-        where TKey : struct, Enum
-    {
-        if (byName is null || byName.Count != keys.Count)
-            throw new InvalidDataException($"File select lists {byName?.Count ?? 0} {what}, not one for each of its {keys.Count}.");
-        return keys.ToDictionary(key => key, key => byName.TryGetValue(names.Of(key), out T? entry) && entry is not null
-            ? entry
-            : throw new InvalidDataException($"File select lists no {what} entry for {key}."));
-    }
-
-    /// <summary>Each row's entry of a document list that holds one per row of a page, top to bottom (#2359).</summary>
-    /// <exception cref="InvalidDataException">The list does not hold one entry per row.</exception>
-
-    /// <summary>Named, compiled 32-by-32 tilemaps for the menu pages.</summary>
+    /// <summary>The 32-by-32 tilemaps of the menu pages.</summary>
     internal readonly Dictionary<FileSelectPage, BackgroundTile[]> pages;
     /// <summary>The common backdrop tilemap.</summary>
     private readonly BackgroundTile[] background;
     /// <summary>Each slot-field patch.</summary>
     internal readonly Dictionary<FileSelectPatch, FileSelectCompiledPatch> patches;
-    /// <summary>The installed digit glyphs, zero to nine.</summary>
+    /// <summary>The digit glyphs, zero to nine.</summary>
     private readonly BackgroundTile[] digits;
-    /// <summary>The installed slot-letter glyphs, one per save slot.</summary>
+    /// <summary>The slot-letter glyphs, one per save slot.</summary>
     private readonly IReadOnlyDictionary<SaveSlot, BackgroundTile> slotLetters;
 
-    /// <summary>The installed tile of decimal digit <paramref name="digit"/>.</summary>
+    /// <summary>The tile of decimal digit <paramref name="digit"/>.</summary>
     internal BackgroundTile Digit(int digit) => (uint)digit < FileSelectPresentationDefinitions.DigitCount
         ? digits[digit]
         : throw new ArgumentOutOfRangeException(nameof(digit));
 
-    /// <summary>The installed tile of save slot <paramref name="slot"/>'s letter.</summary>
+    /// <summary>The tile of save slot <paramref name="slot"/>'s letter.</summary>
     internal BackgroundTile SlotLetter(SaveSlot slot) => Ensure.Listed(slotLetters, slot);
 
     /// <summary>
@@ -162,7 +127,7 @@ public sealed partial class FileSelectSourcePresentation
 
     /// <summary>
     /// The name of every picture of file select the menus' sheet holds (#1467), in <see cref="Subjects"/> order: the names
-    /// alone, which the game needs to check the installed sheet and which no installed document holds (#1638).
+    /// alone (#1638).
     /// </summary>
     internal static IEnumerable<string> SubjectNames()
     {
@@ -181,235 +146,4 @@ public sealed partial class FileSelectSourcePresentation
             yield return frame;
     }
 
-    /// <summary>
-    /// Validates the layout document and the artwork document, compiling the layout, the
-    /// tilemaps, patches, glyphs and sprite compositions.
-    /// </summary>
-    /// <param name="layout">The layout document.</param>
-    /// <param name="document">The artwork document.</param>
-    /// <returns>A presentation compiled from the two documents.</returns>
-    /// <exception cref="InvalidDataException">The JSON, schema versions, required names, artwork, anchors, durations, or patch placements are invalid.</exception>
-    internal static FileSelectSourcePresentation Compile(FileSelectLayoutDocument layout, FileSelectArtworkDocument document)
-    {
-        ValidatedLayout(Ensure.NotNull(layout));
-        Ensure.NotNull(document);
-        if (document.Version != FileSelectPresentationFormat.ArtworkVersion)
-            throw new InvalidDataException(
-                $"File-select artwork version must be {FileSelectPresentationFormat.ArtworkVersion}.");
-        ValidateExactKeys(document.Pages,
-            [FileSelectPresentationFormat.BackgroundPageName, .. FileSelectPresentationFormat.Pages.Select(FileSelectParts.PageName)],
-            "file-select pages");
-        ValidateExactKeys(document.Patches, FileSelectPresentationFormat.Patches.Select(FileSelectParts.PatchName),
-            "file-select patches");
-        ValidateExactKeys(document.Sprites, FileSelectPresentationFormat.SpriteNames,
-            "file-select sprites");
-        if (document.Digits is null || document.Digits.Length != FileSelectPresentationDefinitions.DigitCount)
-            throw new InvalidDataException("File select requires ten digit cells.");
-        if (document.SlotLetters is null || document.SlotLetters.Count != SaveSlots.All.Count)
-            throw new InvalidDataException("File select requires one slot-letter cell for each save slot.");
-        if ((uint)document.ObjectPalette > SpritePart.MaximumPalette)
-            throw new InvalidDataException("File-select object palette must be 0..7.");
-
-        var pages = FileSelectPresentationFormat.Pages.ToDictionary(page => page,
-            page => CompilePage(document, FileSelectParts.PageName(page)));
-        BackgroundTile[] background = CompilePage(document, FileSelectPresentationFormat.BackgroundPageName);
-        var patches = new Dictionary<FileSelectPatch, FileSelectCompiledPatch>();
-        foreach (FileSelectPatch kind in FileSelectPresentationFormat.Patches)
-        {
-            string name = FileSelectParts.PatchName(kind);
-            FileSelectPatchDocument patch = document.Patches[name] ??
-                throw new InvalidDataException($"File-select patch {name} is null.");
-            if (patch.Cells is null || patch.Cells.Length == 0)
-                throw new InvalidDataException($"File-select patch {name} is empty.");
-            var claimed = new HashSet<Position16<CharacterCells>>();
-            var compiled = new FileSelectCompiledPatchCell[patch.Cells.Length];
-            for (int index = 0; index < compiled.Length; index++)
-            {
-                FileSelectPatchCellDocument cell = patch.Cells[index] ??
-                    throw new InvalidDataException($"File-select patch {name} cell {index} is null.");
-                if (cell.X < 0 || cell.Y < 0 ||
-                    !claimed.Add(cell.Offset))
-                    throw new InvalidDataException(
-                        $"File-select patch {name} contains an invalid or duplicate coordinate.");
-                compiled[index] = new(cell.Offset - Position16<CharacterCells>.Zero,
-                    CompileCell(cell.Cell, $"file-select patch {name} cell {index}"));
-            }
-            patches.Add(kind, new(compiled));
-        }
-
-        BackgroundTile[] digits = document.Digits.Select((cell, index) =>
-            CompileCell(cell, $"file-select digit {index}")).ToArray();
-        Dictionary<SaveSlot, BackgroundTile> letters = Keyed(SaveSlotKeys.Installed, SaveSlots.All, document.SlotLetters, "slot letters").ToDictionary(
-            entry => entry.Key, entry => CompileCell(entry.Value, $"file-select slot letter {entry.Key}"));
-        var borderSprites = FileSelectPresentationFormat.Borders.ToDictionary(border => border,
-            border => CompileSprite(document, FileSelectParts.BorderSpriteName(border)));
-        Dictionary<MenuMissileFrame, SpriteComposition> cursorSprites = MenuMissileAnimationDefinitions.Roll.ToDictionary(frame => frame, frame =>
-            CompileSprite(document, MenuMissileFrames.Name(frame)));
-        Dictionary<FileSelectHelmetFrame, SpriteComposition> helmetSprites = FileSelectHelmetAnimation.Turn.ToDictionary(frame => frame, frame =>
-            CompileSprite(document, FileSelectParts.HelmetSpriteName(frame)));
-
-        ValidatePatchPlacements(layout, patches);
-        return new(new FileSelectPresentation(Placements(layout)), document.ObjectPalette, new(pages, background, patches),
-            new(digits, letters), new(borderSprites, cursorSprites, helmetSprites));
-    }
-
-    /// <summary>Compiles a layout document.</summary>
-    internal static FileSelectPresentation CompileLayout(FileSelectLayoutDocument document) =>
-        new(Placements(ValidatedLayout(Ensure.NotNull(document))));
-
-    /// <summary>Validates a layout document.</summary>
-    /// <exception cref="InvalidDataException">The schema version, required names, anchors or durations are invalid.</exception>
-    internal static FileSelectLayoutDocument ValidatedLayout(FileSelectLayoutDocument document)
-    {
-        if (document.Version != FileSelectPresentationFormat.Version)
-            throw new InvalidDataException(
-                $"File-select presentation version must be {FileSelectPresentationFormat.Version}.");
-        ValidateExactKeys(document.BorderAnchors,
-            FileSelectPresentationFormat.Borders.Select(FileSelectPresentationFormat.BorderName), "file-select borders");
-        ValidateExactKeys(document.DynamicAnchors,
-            FileSelectPresentationFormat.Anchors.Select(FileSelectPresentationFormat.AnchorName),
-            "file-select dynamic anchors");
-        if (document.MainSlots is null || document.MainSlots.Count != SaveSlots.All.Count ||
-            document.DataSlots is null || document.DataSlots.Count != SaveSlots.All.Count)
-            throw new InvalidDataException("File select requires three main and three data slot layouts.");
-        ValidatePoints(document.MainCursorAnchors?.Values.ToArray(), FileSelectItemRows.MainWithData.Count, "main cursor");
-        ValidatePoints(document.DataCursorAnchors?.Values.ToArray(), FileSelectItemRows.Data.Count, "data cursor");
-        ValidatePoints(document.ConfirmationCursorAnchors?.Values.ToArray(), FileSelectItemRows.Confirmation.Count, "confirmation cursor");
-        ValidatePoints(document.HelmetAnchors?.Values.ToArray(), SaveSlots.All.Count, "helmet");
-        foreach (string name in FileSelectPresentationFormat.Borders.Select(FileSelectPresentationFormat.BorderName))
-            ValidatePoint(document.BorderAnchors[name], $"{name} border");
-        foreach (string name in FileSelectPresentationFormat.Anchors.Select(FileSelectPresentationFormat.AnchorName))
-            ValidatePagePoint(document.DynamicAnchors[name], $"{name} dynamic anchor");
-        if (document.CursorFrameDuration < 1 || document.HelmetFrameDuration < 1)
-            throw new InvalidDataException("File-select actor durations must be at least one update.");
-        foreach (FileSelectSlotFieldDocument slot in document.MainSlots.Values.Concat(document.DataSlots.Values))
-            ValidateSlot(slot);
-        return document;
-    }
-
-    /// <summary>Rejects authored field patches or time digits that would escape the page.</summary>
-    private static void ValidatePatchPlacements(
-        FileSelectLayoutDocument document,
-        Dictionary<FileSelectPatch, FileSelectCompiledPatch> patches)
-    {
-        foreach (FileSelectSlotFieldDocument slot in document.MainSlots.Values.Concat(document.DataSlots.Values))
-        {
-            ValidatePatch(slot.EnergyAnchor, patches[FileSelectPatch.Energy]);
-            ValidatePatch(slot.NoDataAnchor, patches[FileSelectPatch.NoData]);
-            const int glyph = FileSelectFieldDefinitions.GlyphWidthPixels;
-            ValidatePatch(slot.TimeValueAnchor + new Offset16<PlanePixels>(FileSelectFieldDefinitions.ColonColumn * glyph, 0),
-                patches[FileSelectPatch.TimeColon]);
-            if (slot.TimeValueAnchor.X + TimeGlyphs * glyph > FileSelectPresentationFormat.PageWidthPixels)
-                throw new InvalidDataException("File-select time field escapes its page.");
-        }
-
-        static void ValidatePatch(Position16<PlanePixels> anchor, FileSelectCompiledPatch patch)
-        {
-            for (int index = 0; index < patch.Count; index++)
-            {
-                Position16<PlanePixels> placed = anchor + patch.Cell(index).Offset.PixelOffset<PlanePixels>();
-                if (placed.X >= FileSelectPresentationFormat.PageWidthPixels ||
-                    placed.Y >= FileSelectPresentationFormat.PageHeightPixels)
-                    throw new InvalidDataException("File-select patch placement escapes its page.");
-            }
-        }
-    }
-    /// <summary>Compiles the 1024-cell page the document names <paramref name="name"/>.</summary>
-    private static BackgroundTile[] CompilePage(FileSelectArtworkDocument document, string name)
-    {
-        MapPresentationCell[] cells = document.Pages[name];
-        if (cells is null || cells.Length != FileSelectPresentationFormat.CellCount)
-            throw new InvalidDataException($"File-select page {name} requires 1024 cells.");
-        return CompileCells(cells, $"file-select page {name}");
-    }
-
-    /// <summary>Compiles the sprite the document names <paramref name="name"/>.</summary>
-    private static SpriteComposition CompileSprite(FileSelectArtworkDocument document, string name) =>
-        MenuSpriteCompiler.Compile(document.Sprites[name], $"file-select {name}");
-
-    /// <summary>Compiles each authored cell of <paramref name="owner"/> to the tile it places.</summary>
-    private static BackgroundTile[] CompileCells(MapPresentationCell[] cells, string owner)
-    {
-        var tiles = new BackgroundTile[cells.Length];
-        for (int index = 0; index < tiles.Length; index++)
-            tiles[index] = CompileCell(cells[index], $"{owner} cell {index}");
-        return tiles;
-    }
-
-    /// <summary>Validates an authored cell's tile coordinates and palette and places its tile.</summary>
-    private static BackgroundTile CompileCell(MapPresentationCell cell, string owner) =>
-        cell.Placement(FileSelectPresentationFormat.CharacterColumns, FileSelectPresentationFormat.CharacterRows, owner);
-
-    /// <summary>Requires every save-slot field anchor to remain within a menu page.</summary>
-    private static void ValidateSlot([NotNull] FileSelectSlotFieldDocument? slot)
-    {
-        if (slot is null)
-            throw new InvalidDataException("File-select slot layout is null.");
-        ValidatePagePoint(slot.EnergyAnchor, "slot energy");
-        ValidatePagePoint(slot.HealthAnchor, "slot health");
-        ValidatePagePoint(slot.NoDataAnchor, "slot no-data");
-        ValidatePagePoint(slot.TimeValueAnchor, "slot time");
-    }
-
-    /// <summary>Requires an exact number of valid OAM pixel anchors for a menu layout.</summary>
-    private static void ValidatePoints(Offset16<ScreenPixels>[]? points, int count, string owner)
-    {
-        if (points is null || points.Length != count)
-            throw new InvalidDataException($"File-select {owner} requires {count} points.");
-        foreach (Offset16<ScreenPixels> point in points)
-            ValidatePoint(point, owner);
-    }
-
-    /// <summary>Restricts a sprite anchor to the sprite plane: X 0..511 and Y 0..255.</summary>
-    private static void ValidatePoint(Offset16<ScreenPixels> point, string owner)
-    {
-        if (point.X < 0 || point.X > SpritePart.PlaneWidth - 1 ||
-            (uint)point.Y > byte.MaxValue)
-            throw new InvalidDataException(
-                $"File-select {owner} requires X=0..511 and Y=0..255.");
-    }
-
-    /// <summary>The glyphs of a slot's HH:MM time: two hour digits, the colon and two minute digits.</summary>
-    private const int TimeGlyphs = 5;
-
-    /// <summary>Restricts a dynamic field anchor to a pixel of the page.</summary>
-    private static void ValidatePagePoint(Position16<PlanePixels> point, string owner)
-    {
-        if (point.X >= FileSelectPresentationFormat.PageWidthPixels || point.Y >= FileSelectPresentationFormat.PageHeightPixels)
-            throw new InvalidDataException(
-                $"File-select {owner} requires a pixel inside the {FileSelectPresentationFormat.PageWidthPixels}x{FileSelectPresentationFormat.PageHeightPixels} page.");
-    }
-
-    /// <summary>Requires the authored dictionary to contain precisely the schema's named entries.</summary>
-    private static void ValidateExactKeys<T>(Dictionary<string, T>? values,
-        IEnumerable<string> expected, string owner)
-    {
-        int count = expected.Count();
-        if (values is null || values.Count != count)
-            throw new InvalidDataException($"{owner} requires exactly {count} entries.");
-        foreach (string name in expected)
-            if (!values.ContainsKey(name))
-                throw new InvalidDataException($"{owner} is missing {name}.");
-    }
-
-    /// <summary>The compiled foreground menu pages, the common background page and the slot-field patches.</summary>
-    /// <param name="Foreground">Each foreground page's tiles.</param>
-    /// <param name="Background">The common BG2 background's tiles.</param>
-    /// <param name="Patches">Each slot-field patch.</param>
-    private sealed partial record FileSelectPages(Dictionary<FileSelectPage, BackgroundTile[]> Foreground, BackgroundTile[] Background,
-        Dictionary<FileSelectPatch, FileSelectCompiledPatch> Patches);
-
-    /// <summary>The compiled digit and slot-letter glyphs.</summary>
-    /// <param name="Digits">The ten digit glyphs.</param>
-    /// <param name="SlotLetters">The three slot-letter glyphs.</param>
-    private sealed partial record FileSelectGlyphs(BackgroundTile[] Digits, IReadOnlyDictionary<SaveSlot, BackgroundTile> SlotLetters);
-
-    /// <summary>The compiled bordered headings, cursor frames and helmet frames.</summary>
-    /// <param name="Borders">Each bordered heading's composition.</param>
-    /// <param name="Cursors">The missile cursor's composition of each of its pictures.</param>
-    /// <param name="Helmets">The helmet's composition of each of its pictures.</param>
-    private sealed partial record FileSelectSprites(
-        Dictionary<FileSelectBorder, SpriteComposition> Borders,
-        Dictionary<MenuMissileFrame, SpriteComposition> Cursors,
-        Dictionary<FileSelectHelmetFrame, SpriteComposition> Helmets);
 }

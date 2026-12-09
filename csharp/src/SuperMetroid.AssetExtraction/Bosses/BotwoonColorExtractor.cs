@@ -1,46 +1,19 @@
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
+using SuperMetroid.Core.Bosses.Botwoon;
 
 namespace SuperMetroid.AssetExtraction.Bosses;
 
-/// <summary>Exports Botwoon's eight complete health-band sprite palettes.</summary>
+/// <summary>Reads Botwoon's eight health-band sprite palettes from the cartridge.</summary>
 public static partial class BotwoonColorExtractor
 {
-    /// <summary>Reads all complete native Botwoon health-band palettes, rejects colors with the high bit set, and serializes their RGB5 components.</summary>
-    /// <param name="bus">Supported-cartridge address space containing Botwoon's contiguous health palette table.</param>
-    /// <returns>UTF-8 JSON bytes for the versioned Botwoon color catalog.</returns>
-    internal static BotwoonColorDocument Document(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        return new BotwoonColorDocument
-        {
-            Version = BotwoonColorFormat.Version,
-            Health = Rgb5Rows.KeyedInTableOrder(BotwoonSourceDefinitions.HealthTableOrder, band => band.Key, Row),
-        };
-
-        PaletteRgb5[] Row(int row)
-        {
-            var colours = new PaletteRgb5[BotwoonColorFormat.ColorsPerPalette];
-            for (int color = 0; color < colours.Length; color++)
-            {
-                int address = BotwoonSourceDefinitions.HealthColors +
-                    (row * BotwoonColorFormat.ColorsPerPalette + color) *
-                    sizeof(ushort);
-                int native = RomDataReader.ReadWordFixedBank(bus, address);
-                if (!RgbColor.IsColorWord(checked((ushort)native)))
-                    throw new InvalidDataException(
-                        $"Botwoon color ${address:X6} has an unrepresentable high bit.");
-                colours[color] = PaletteRgb5.From(RgbColor.FromWord(checked((ushort)native)));
-            }
-            return colours;
-        }
-    }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static BotwoonColorCatalog Decode(ISnesAddressSpace bus) => BotwoonColorFile.Compile(Document(bus));
+    /// <summary>Botwoon's health-band palettes, read from its contiguous table (<c>$B3:971B-$981A</c>).</summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
+    internal static BotwoonColorCatalog Decode(ISnesAddressSpace bus) =>
+        new(CartridgeColours.TableRows(BotwoonSourceDefinitions.HealthTableOrder, BotwoonHealthBandDefinitions.InOrderShown,
+            row => CartridgeColours.Row(bus, BotwoonSourceDefinitions.HealthColors + row * BotwoonColorFormat.ColorsPerPalette * sizeof(ushort),
+                BotwoonColorFormat.ColorsPerPalette, "Botwoon")));
 }

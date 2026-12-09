@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the menu missile's and the file-select helmet's frame timers (#1615): the import pipeline's
-/// private knowledge of the cartridge, decoded once into the installed menu presentations.
+/// Where the cartridge keeps the menu missile's and the file-select helmet's frame timers (#1615): the extractor's
+/// private knowledge of the cartridge, decoded once into the extracted menu presentations.
 /// </summary>
 internal static partial class MenuAnimationSourceDefinitions
 {

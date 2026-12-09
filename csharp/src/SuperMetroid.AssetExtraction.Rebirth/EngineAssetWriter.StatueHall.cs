@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Animation;
@@ -72,16 +72,16 @@ public sealed partial class EngineAssetWriter
         TilesetDefinition tileset = RoomTilesets.Get(hall.GraphicsSet);
         string imageSheet = BackdropSheet(hall) ?? throw new InvalidDataException("The statue hall has no background picture of its own.");
         string blockSheet = RoomBlockSheet.NameOf(tileset);
-        string spawner = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.TourianStatue);
+        string spawner = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.TourianStatue);
         string entrance = TourianStatueShades.Entrance.Key;
 
         // The floor: clear when the way was opened before; crumbling away row by row as it opens.
-        const string access = GameInstallationLayout.RoomObjectTourianAccessVisualDirectoryName;
+        const string access = AssetFamilyNames.RoomObjectTourianAccessVisualDirectoryName;
         static (string Frame, RoomBlockShape Shape) FloorDrawn(RoomObjectDraw draw) => draw switch
         {
             RoomObjectFrameDraw<TourianAccessDraws.CrumbleDraw> crumbling =>
-                (RoomObjectTourianAccessVisualFiles.VisualId(draw), TourianAccessDraws.CrumbleFamily.Shape(crumbling.Frame)),
-            RoomObjectFrameDraw<TourianAccessDraw> floor => (RoomObjectTourianAccessVisualFiles.VisualId(draw), TourianAccessDraws.Family.Shape(floor.Frame)),
+                (RoomObjectTourianAccessFrames.VisualId(draw), TourianAccessDraws.CrumbleFamily.Shape(crumbling.Frame)),
+            RoomObjectFrameDraw<TourianAccessDraw> floor => (RoomObjectTourianAccessFrames.VisualId(draw), TourianAccessDraws.Family.Shape(floor.Frame)),
             _ => throw new InvalidDataException("The floor of the statue hall draws something that is not one of its own frames."),
         };
         TerrainChangeAt(states, "floor_clear", TourianAccessObjectDefinitions.FloorBlock, TourianAccessFloors.ForState(TourianAccessFloor.Clear),
@@ -107,7 +107,7 @@ public sealed partial class EngineAssetWriter
             // As it is let go it greys in steps, each held so many updates and the last left in place. The cartridge
             // steps its colours through colourings that are the straight blend from its own colours to its grey: the
             // first is its own, the last its grey, and each between a step further, to within the cartridge's
-            // rounding of a colour (read from the installation's sheets, 2026-11-26). So the Godot hall shows the
+            // rounding of a colour (read from the assets' sheets, 2026-11-26). So the Godot hall shows the
             // grey picture over it so much the more opaque at each step.
             var greyingUpdates = new JsonArray();
             foreach (AnimationBeat<int, SuperMetroid.Core.Fx.ColourEffects.ColourEffectCue>.Frame step in
@@ -130,7 +130,7 @@ public sealed partial class EngineAssetWriter
                     _ => throw new InvalidDataException($"The statue has a sprite figure this does not know: {sprite}."),
                 });
                 EnemyProjectileFrameId figure = sprite == TourianSpriteStatue.Phantoon ? EnemyProjectileFrameId.TourianStatuePhantoon : EnemyProjectileFrameId.TourianStatueRidley;
-                string artwork = EncounterArtworkKeys.Installed.Of(TourianSpriteStatueEyeLookDefinitions.Encounters[sprite]);
+                string artwork = EncounterArtworkKeys.Written.Of(TourianSpriteStatueEyeLookDefinitions.Encounters[sprite]);
                 string Frame(Look look) => $"{EnemySheetDefinitions.ProjectileFrameName(figure)}|{artwork}={TourianSpriteStatueEyeLookDefinitions.LookNames[look]}";
                 string[] looks = [.. Enum.GetValues<Look>().Select(Frame)];
 

@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// <summary>
 /// The cartridge's shared linear enemy speed table, whose rows population entries select (#1821): row <c>n</c> moves an
 /// enemy <c>n</c> sixteenths of a pixel per frame, stored with its exact negation. The game holds the selected speed;
-/// the table's extent is the import's knowledge.
+/// the table's extent is the extractor's knowledge.
 /// </summary>
 /// <remarks>
 /// Reviewed for #1165 against the Japanese and North American v1.0 release; the European release authors a different

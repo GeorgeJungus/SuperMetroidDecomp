@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>
 /// The draws of both mirrored, three-component eye doors: the draw each typed eye-door frame shows, the block shape each
-/// draws from <see cref="EyeDoorObjectDrawDefinitions"/> (#1862, #1994), and the installed picture the mirrored clear shows.
+/// draws from <see cref="EyeDoorObjectDrawDefinitions"/> (#1862, #1994), and the extracted picture the mirrored clear shows.
 /// </summary>
 internal static partial class EyeDoorDraws
 {
@@ -76,7 +76,7 @@ internal static partial class EyeDoorDraws
     }
 
     /// <summary>
-    /// Both eye doors' frames (#2034), pictured by the installed eye-door frames; the mirrored opening clear shows the
+    /// Both eye doors' frames (#2034), pictured by the extracted eye-door frames; the mirrored opening clear shows the
     /// shared clear mirrored.
     /// </summary>
     internal static RoomObjectDrawFamily<Draw> Family { get; } =

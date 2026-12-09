@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Progression;
 /// <summary>
 /// The numbers each area's load-station list gives its load stations, which the cartridge's save image keeps a checkpoint
 /// and the used-station table by, which schemas before nine of the game's own save listed them by, and which room data
-/// names a save station's load station with. The import, the save-image codec and the legacy save upgrade number stations
+/// names a save station's load station with. The extractor, the save-image codec and the legacy save upgrade number stations
 /// here; the game and its save name stations and never see the number.
 /// </summary>
 public static partial class LoadStationNumberCodec

@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Frontend;
 /// <summary>
 /// Where bank $81's file-select routines write each label, prompt and save-slot field into the menu's BG1 tilemap, as
 /// byte offsets into its 32-word rows, and the native spritemaps of its borders and of the selected slot's helmet.
-/// Extraction places the cartridge's text patches by these offsets once; the installed presentation carries the resulting
+/// Extraction places the cartridge's text patches by these offsets once; the extracted presentation carries the resulting
 /// cells and anchors.
 /// </summary>
 internal static partial class FileSelectNativeLayout

@@ -80,7 +80,7 @@ public sealed partial class EngineAssetWriter
             }
         }
 
-        InstallationWork.For(0, glows.Count, index => WriteHeatGlow(glows[index].State, glows[index].Layout, glows[index].Effect));
+        ExtractionWork.For(0, glows.Count, index => WriteHeatGlow(glows[index].State, glows[index].Layout, glows[index].Effect));
     }
 
     /// <summary>Writes what of one layout glows in one heat effect's colours.</summary>

@@ -3,13 +3,13 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 /// <summary>
-/// The installed key of each <see cref="PauseReserveLabel"/> (#2548): the name the installed pause reserve UI document
+/// The written key of each <see cref="PauseReserveLabel"/> (#2548): the name the extracted pause reserve UI document
 /// keys the label by, written out so renaming a member never changes it.
 /// </summary>
 internal static partial class PauseReserveLabelKeys
 {
-    /// <summary>Each PauseReserveLabel member's installed key.</summary>
-    internal static InstalledKeys<PauseReserveLabel> Installed { get; } = new(new Dictionary<PauseReserveLabel, string>
+    /// <summary>Each PauseReserveLabel member's written key.</summary>
+    internal static WrittenKeys<PauseReserveLabel> Written { get; } = new(new Dictionary<PauseReserveLabel, string>
     {
         [PauseReserveLabel.Mode] = "Mode",
         [PauseReserveLabel.ReserveTank] = "ReserveTank",

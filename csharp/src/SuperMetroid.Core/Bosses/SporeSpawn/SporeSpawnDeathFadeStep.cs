@@ -7,10 +7,10 @@ namespace SuperMetroid.Core.Bosses.SporeSpawn;
 /// </summary>
 public readonly partial record struct SporeSpawnDeathFadeStep
 {
-    /// <summary>The step whose installed shades are <paramref name="installedShade"/>.</summary>
+    /// <summary>The step whose extracted shades are <paramref name="installedShade"/>.</summary>
     private SporeSpawnDeathFadeStep(int installedShade) => Step = installedShade;
 
-    /// <summary>The number its installed shades take in their shades' names.</summary>
+    /// <summary>The number its extracted shades take in their shades' names.</summary>
     public int Step { get; }
 
     /// <summary>The fade's first step, none of the way to the husk's colours: his body in his most hurt colours.</summary>

@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The three suits' loading records and the colours each writes, for the import.</summary>
+/// <summary>The three suits' loading records and the colours each writes, for the extractor.</summary>
 public static partial class SamusLoadingSuitPaletteFxColorDefinitions
 {
     /// <summary>Each record writes sixteen live colours.</summary>

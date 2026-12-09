@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the options screen's pages, button labels, heading spritemaps and the headings' and cursor's
-/// anchors (#1416, #1615): the import pipeline's private knowledge of the cartridge, decoded once into the installed
+/// anchors (#1416, #1615): the extractor's private knowledge of the cartridge, decoded once into the extracted
 /// options presentation.
 /// </summary>
 internal static partial class GameOptionsSourceDefinitions

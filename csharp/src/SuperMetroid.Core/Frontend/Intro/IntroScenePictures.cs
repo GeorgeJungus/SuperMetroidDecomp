@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
 /// The opening cinematic's scene pictures (#1467): each scene page, Samus's portrait and each eye frame drawn over it,
-/// which the import composes once in the cinematic's colours. The cinematic places the pictures its scene state shows
+/// which the extractor composes once in the cinematic's colours. The cinematic places the pictures its scene state shows
 /// on a plane the size of the cinematic's pictures.
 /// </summary>
 public static partial class IntroScenePictures
@@ -15,8 +15,8 @@ public static partial class IntroScenePictures
     public const string Portrait = "portrait";
 
     /// <summary>The name of scene page <paramref name="page"/>'s picture.</summary>
-    internal static string Page(IntroScenePage page) => $"page-{IntroScenePageKeys.Installed.Of(page)}";
+    internal static string Page(IntroScenePage page) => $"page-{IntroScenePageKeys.Written.Of(page)}";
 
     /// <summary>The name of eye frame <paramref name="frame"/>'s picture.</summary>
-    internal static string Eye(IntroEyeFrame frame) => $"eye-{IntroEyeFrameKeys.Installed.Of(frame)}";
+    internal static string Eye(IntroEyeFrame frame) => $"eye-{IntroEyeFrameKeys.Written.Of(frame)}";
 }

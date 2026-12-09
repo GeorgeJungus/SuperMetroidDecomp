@@ -15,5 +15,5 @@ public sealed partial record EncounterLookAppearance(EncounterLook Look) : Appea
 
     /// <inheritdoc />
     public override string Token { get; } =
-        $"{AppearanceInputTokens.EncounterLookPrefix}{EncounterArtworkKeys.Installed.Of(Look.Encounter)} {Look.Name}";
+        $"{AppearanceInputTokens.EncounterLookPrefix}{EncounterArtworkKeys.Written.Of(Look.Encounter)} {Look.Name}";
 }

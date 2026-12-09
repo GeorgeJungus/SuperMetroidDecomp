@@ -5,11 +5,11 @@ namespace SuperMetroid.Core.Escape.Artwork;
 /// <summary>The escape timer's editable layout: where its label and digit pairs sit and how far apart a pair's digits are.</summary>
 public sealed partial class EscapeTimerPresentation
 {
-    /// <summary>Every anchor's installed screen-relative offset from the timer's origin.</summary>
+    /// <summary>Every anchor's extracted screen-relative offset from the timer's origin.</summary>
     internal readonly Dictionary<EscapeTimerAnchor, Offset16<ScreenPixels>> anchors;
 
-    /// <summary>Holds every installed anchor and the digit spacing the import pipeline validated.</summary>
-    /// <exception cref="InvalidDataException">An anchor has no installed offset.</exception>
+    /// <summary>Holds every extracted anchor and the digit spacing the extractor validated.</summary>
+    /// <exception cref="InvalidDataException">An anchor has no extracted offset.</exception>
     internal EscapeTimerPresentation(Dictionary<EscapeTimerAnchor, Offset16<ScreenPixels>> anchors, int digitSpacing)
     {
         foreach (EscapeTimerAnchor anchor in Enum.GetValues<EscapeTimerAnchor>())

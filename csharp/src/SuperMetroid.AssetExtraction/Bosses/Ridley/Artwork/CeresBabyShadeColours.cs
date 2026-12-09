@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
-/// <summary>The Ceres Baby's installed colours: fifteen colours for each shade it glows with.</summary>
+/// <summary>The Ceres Baby's extracted colours: fifteen colours for each shade it glows with.</summary>
 internal sealed partial record CeresBabyShadeColours
 {
     /// <summary>The resting colours.</summary>

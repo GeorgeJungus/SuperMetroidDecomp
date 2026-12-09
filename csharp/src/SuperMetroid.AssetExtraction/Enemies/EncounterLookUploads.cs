@@ -22,8 +22,8 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
 /// The authored looks each encounter shows as it plays out, and what each copies over the cartridge's sprite characters
-/// (#1392, #1406, #1463, #1538), which only the import knows. A look shows every copy of the looks before it and its own,
-/// in order, over the characters its room's load leaves: the import composes each frame's finished picture of a look from
+/// (#1392, #1406, #1463, #1538), which only the extractor knows. A look shows every copy of the looks before it and its own,
+/// in order, over the characters its room's load leaves: the extractor composes each frame's finished picture of a look from
 /// them, and gameplay names only the look.
 /// </summary>
 internal static partial class EncounterLookUploads
@@ -186,7 +186,7 @@ internal static partial class EncounterLookUploads
     /// The encounter gameplay shows <paramref name="encounter"/>'s looks as, or none for an encounter whose looks gameplay
     /// never shows: each of its frames is drawn in one look only, which is its one finished picture.
     /// </summary>
-    /// <exception cref="InvalidDataException">The encounter is not one the import composes.</exception>
+    /// <exception cref="InvalidDataException">The encounter is not one the extractor composes.</exception>
     internal static EncounterArtwork? ShownAs(ComposedEncounter encounter) => encounter switch
     {
         ComposedEncounter.DraygonEvirs or ComposedEncounter.MotherBrain => null,
@@ -201,7 +201,7 @@ internal static partial class EncounterLookUploads
     };
 
     /// <summary><paramref name="encounter"/>'s looks in the order it shows them, its room's load first.</summary>
-    /// <exception cref="InvalidDataException">The encounter is not one the import composes.</exception>
+    /// <exception cref="InvalidDataException">The encounter is not one the extractor composes.</exception>
     internal static IReadOnlyList<ComposedLook> Looks(ComposedEncounter encounter) =>
         [ComposedLook.Loaded(encounter), .. Authored(encounter).Select(look => look.Look)];
 
@@ -209,7 +209,7 @@ internal static partial class EncounterLookUploads
     /// <paramref name="encounter"/>'s looks after its room's load, in the order it shows them, each with what it copies: a
     /// Torizo's look is the authored artwork look it shows, and Mother Brain's the sheet whose pages it copies.
     /// </summary>
-    /// <exception cref="InvalidDataException">The encounter is not one the import composes.</exception>
+    /// <exception cref="InvalidDataException">The encounter is not one the extractor composes.</exception>
     private static IReadOnlyList<AuthoredLook> Authored(ComposedEncounter encounter) => encounter switch
     {
         ComposedEncounter.DraygonEvirs => [new(DraygonEvirsLook, installed => [new(EncounterCharacterPlacementDefinitions.EvirFirstCharacter,
@@ -224,7 +224,7 @@ internal static partial class EncounterLookUploads
             [.. Enumerable.Range(0, CrocomireSkeletonCharacterDefinitions.ChunkCount).Select(chunk =>
                 new EncounterArtworkUpload(SkeletonFirstCharacter(chunk),
                     Whole((installed.BossTiles.CrocomireSkeleton ?? throw new InvalidDataException(
-                        "Installed Crocomire artwork is missing its skeleton characters.")).Chunk(chunk), CrocomireSkeletonCharacterDefinitions.ChunkByteCount,
+                        "Decoded Crocomire artwork is missing its skeleton characters.")).Chunk(chunk), CrocomireSkeletonCharacterDefinitions.ChunkByteCount,
                         $"Crocomire skeleton chunk {chunk}")))])],
         ComposedEncounter.BombTorizo => [.. TorizoLookUploadDefinitions.BombEncounterLooks.Select(look => new AuthoredLook(
             ComposedLook.Of(encounter, look.Of(EncounterArtwork.BombTorizo)), installed => Torizo(look, installed)))],
@@ -235,7 +235,7 @@ internal static partial class EncounterLookUploads
                 .. Enumerable.Range(0, CeresWarningTextPageDefinitions.PageCount).Select(page => Warning(page, installed))])],
         ComposedEncounter.CeresElevatorDoor => [new(ComposedLook.Of(encounter, CeresElevatorDoorLookDefinitions.OverlayLook), installed =>
             [new(EncounterCharacterPlacementDefinitions.CeresDoorFirstCharacter,
-                Whole((installed.AreaTiles.CeresDoor ?? throw new InvalidDataException("Installed area artwork has no Ceres door visuals.")).Characters,
+                Whole((installed.AreaTiles.CeresDoor ?? throw new InvalidDataException("Decoded area artwork has no Ceres door visuals.")).Characters,
                     CeresDoorVisualFormat.CharacterBytes, "the Ceres door characters"))])],
         ComposedEncounter.MotherBrain => [.. MotherBrainLooks.Select(look => new AuthoredLook(look.Look, installed => MotherBrainPages(look.Sheet, installed)))],
         ComposedEncounter.RidleyStatue or ComposedEncounter.PhantoonStatue => [.. StatueEyeLooks(StatueEyes[encounter])],
@@ -263,9 +263,9 @@ internal static partial class EncounterLookUploads
         return index >= 0 ? index : throw new InvalidDataException($"{encounter} has no look {look}.");
     }
 
-    /// <summary>What each of <paramref name="encounter"/>'s looks copies, resolved against <paramref name="installed"/>: nothing for the room's load.</summary>
-    /// <exception cref="InvalidDataException">The installed artwork lacks a look's characters.</exception>
-    internal static EncounterLookSteps Steps(ComposedEncounter encounter, IInstalledEncounterArtwork installed)
+    /// <summary>What each of <paramref name="encounter"/>'s looks copies, resolved against <paramref name="extracted"/>: nothing for the room's load.</summary>
+    /// <exception cref="InvalidDataException">The extracted artwork lacks a look's characters.</exception>
+    internal static EncounterLookSteps Steps(ComposedEncounter encounter, IEncounterArtwork installed)
     {
         Ensure.NotNull(installed);
         return new(encounter, [new EncounterLookStep(ComposedLook.Loaded(encounter), []),
@@ -273,7 +273,7 @@ internal static partial class EncounterLookUploads
     }
 
     /// <summary>What Torizo artwork look <paramref name="look"/> copies, in the order its copies land, each where the cartridge copies it.</summary>
-    private static EncounterArtworkUpload[] Torizo(TorizoArtworkLook look, IInstalledBossSpriteCharacterArtwork installed)
+    private static EncounterArtworkUpload[] Torizo(TorizoArtworkLook look, IBossSpriteCharacterArtwork installed)
     {
         TorizoSwapArtwork artwork = installed.BossTiles.TorizoSwaps;
         return [.. TorizoLookUploadDefinitions.Uploads[look].Select(upload => new EncounterArtworkUpload(upload.FirstCharacter,
@@ -281,22 +281,22 @@ internal static partial class EncounterLookUploads
     }
 
     /// <summary>Escape timer page <paramref name="page"/>, where the cartridge copies it.</summary>
-    private static EncounterArtworkUpload Timer(EscapeTimerTilePage page, IInstalledArtworkContent installed) =>
+    private static EncounterArtworkUpload Timer(EscapeTimerTilePage page, IArtworkContent installed) =>
         new(EscapeTimerTilePageTransfers.FirstCharacterOf(page),
             Whole(installed.Resolve(EscapeTimerTilePages.AssetOf(page)), EscapeTimerTilePageTransfers.ByteCountOf(page), $"escape timer page {page}"));
 
     /// <summary>Ceres warning page <paramref name="page"/>, where the cartridge copies it.</summary>
-    private static EncounterArtworkUpload Warning(int page, IInstalledAreaSpriteCharacterArtwork installed) =>
+    private static EncounterArtworkUpload Warning(int page, IAreaSpriteCharacterArtwork installed) =>
         new(CeresWarningGlyphDefinitions.WarningFirstCharacter + CeresWarningTextPages.ByteOffset(page) / SpriteCharacterTableLayout.CharacterByteCount,
             installed.AreaTiles.CeresEscapeTiles
                 .TryResolve(CeresEscapeTileArtworkDefinitions.WarningText, CeresWarningTextPages.ByteOffset(page), CeresWarningTextPages.ByteCount(page),
                     out ReadOnlyMemory<byte> characters)
                 ? characters
-                : throw new InvalidDataException($"Installed Ceres escape warning text has no characters for warning page {page}."));
+                : throw new InvalidDataException($"Decoded Ceres escape warning text has no characters for warning page {page}."));
 
     /// <summary>Every page of Mother Brain's <paramref name="sheet"/>, in order, each where the cartridge copies it.</summary>
-    /// <exception cref="InvalidDataException">The installed artwork lacks the sheet.</exception>
-    private static IReadOnlyList<EncounterArtworkUpload> MotherBrainPages(MotherBrainSpriteSheet sheet, IInstalledEncounterArtwork installed)
+    /// <exception cref="InvalidDataException">The extracted artwork lacks the sheet.</exception>
+    private static IReadOnlyList<EncounterArtworkUpload> MotherBrainPages(MotherBrainSpriteSheet sheet, IEncounterArtwork installed)
     {
         switch (sheet)
         {
@@ -325,10 +325,10 @@ internal static partial class EncounterLookUploads
     }
 
     /// <summary>The first <paramref name="byteCount"/> bytes of <paramref name="characters"/>, which the cartridge copies.</summary>
-    /// <exception cref="InvalidDataException">The installed characters are fewer.</exception>
+    /// <exception cref="InvalidDataException">The extracted characters are fewer.</exception>
     private static ReadOnlyMemory<byte> Whole(ReadOnlyMemory<byte> characters, int byteCount, string what) =>
         characters.Length >= byteCount ? characters[..byteCount]
-            : throw new InvalidDataException($"Installed {what} hold {characters.Length} bytes; the cartridge copies {byteCount}.");
+            : throw new InvalidDataException($"Decoded {what} hold {characters.Length} bytes; the cartridge copies {byteCount}.");
 
     /// <summary>The character skeleton chunk <paramref name="chunk"/> begins at: rows of the first region, then of the second.</summary>
     private static int SkeletonFirstCharacter(int chunk) => chunk < EncounterCharacterPlacementDefinitions.SkeletonFirstRegionRows
@@ -337,8 +337,8 @@ internal static partial class EncounterLookUploads
 
     /// <summary>One of an encounter's looks after its room's load, with what it copies.</summary>
     /// <param name="Look">The look.</param>
-    /// <param name="Copies">What the look copies, in the order its copies land, resolved against the installed artwork.</param>
-    private readonly partial record struct AuthoredLook(ComposedLook Look, Func<IInstalledEncounterArtwork, IReadOnlyList<EncounterArtworkUpload>> Copies);
+    /// <param name="Copies">What the look copies, in the order its copies land, resolved against the extracted artwork.</param>
+    private readonly partial record struct AuthoredLook(ComposedLook Look, Func<IEncounterArtwork, IReadOnlyList<EncounterArtworkUpload>> Copies);
 
     /// <summary>One of Mother Brain's looks after her room's load.</summary>
     /// <param name="Look">The look.</param>

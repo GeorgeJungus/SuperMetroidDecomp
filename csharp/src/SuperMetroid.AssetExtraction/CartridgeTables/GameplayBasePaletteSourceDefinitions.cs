@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the gameplay base palettes (#1420): the import pipeline's private knowledge, decoded once
-/// into the installed base-palette document.
+/// Where the cartridge keeps the gameplay base palettes (#1420): the extractor's private knowledge, decoded once
+/// into the extracted base-palette document.
 /// </summary>
 internal static partial class GameplayBasePaletteSourceDefinitions
 {

@@ -3,16 +3,16 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// The shapes of the tilemaps Kraid's body sheet is composed from (#1413, #1466): his two installed body tilemaps, the
+/// The shapes of the tilemaps Kraid's body sheet is composed from (#1413, #1466): his two extracted body tilemaps, the
 /// working map of two 32-by-32 pages the cartridge builds from them, and the head images drawn over its upper page.
 /// Where each source sits in the cartridge is <c>CartridgeTables/KraidSourceDefinitions</c>.
 /// </summary>
 internal static partial class KraidWorkingMapDefinitions
 {
-    /// <summary>The installed length of either body tilemap (upper or lower): 2048 two-byte cells.</summary>
+    /// <summary>The extracted length of either body tilemap (upper or lower): 2048 two-byte cells.</summary>
     internal const int SourceTilemapBytes = 4096;
 
-    /// <summary>The cells of either installed body tilemap (upper or lower).</summary>
+    /// <summary>The cells of either extracted body tilemap (upper or lower).</summary>
     internal const int SourceTilemapCells = 2048;
 
     /// <summary>The cells of Kraid's working body map: the upper page followed by the lower page.</summary>

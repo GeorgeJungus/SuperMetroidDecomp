@@ -2,7 +2,7 @@ using SuperMetroid.Core;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The cartridge's room level space, which the import reads past each room's grid (#1469).</summary>
+/// <summary>The cartridge's room level space, which the extractor reads past each room's grid (#1469).</summary>
 internal static partial class RoomLevelSpaceDefinitions
 {
     /// <summary>

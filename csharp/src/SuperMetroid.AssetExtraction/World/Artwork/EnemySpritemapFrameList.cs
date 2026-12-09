@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.World.Artwork;
 /// <summary>Exposes every composed frame with its document name, in the authored listing the document is written in.</summary>
 internal sealed partial class EnemySpritemapFrameList : IReadOnlyCollection<EnemyFrameName>
 {
-    /// <summary>The installed compositions, each with its document name.</summary>
+    /// <summary>The extracted compositions, each with its document name.</summary>
     private readonly ImmutableArray<EnemyFrameName> frames =
         [.. EnemySpritemapComposedFrames.Frames.Select(frame => new EnemyFrameName(frame, EnemyFrameNameDefinitions.Names[frame]))];
     /// <summary>The number of compositions the document holds.</summary>

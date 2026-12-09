@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// One installed ending backdrop as the import pipeline reads it (#1409): its Mode 7 characters as chunky 8-bit pixels,
+/// One extracted ending backdrop as the extractor reads it (#1409): its Mode 7 characters as chunky 8-bit pixels,
 /// the high-byte lane the ending floor sheets compose from. The discarded odd bytes of the native packed map source never
 /// reach visible VRAM because the subsequent high-byte-only transfer overwrites them.
 /// </summary>

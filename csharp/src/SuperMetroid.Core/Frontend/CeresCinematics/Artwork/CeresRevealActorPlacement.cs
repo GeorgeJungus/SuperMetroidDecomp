@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 /// <summary>One named cinematic actor's initial whole-pixel screen position; animation, colouring, sliding, and deletion are the game's own.</summary>
 public sealed partial record CeresRevealActorPlacement
 {
-    /// <summary>The actor the placement places, by what it shows (#1768): its installed key.</summary>
+    /// <summary>The actor the placement places, by what it shows (#1768): its written key.</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(ZebesRevealActorRoleJsonConverter))]
     public required ZebesRevealActorRole Role { get; init; }
     /// <summary>The actor's starting screen X, in whole pixels: negative lies left of the screen (#1627).</summary>

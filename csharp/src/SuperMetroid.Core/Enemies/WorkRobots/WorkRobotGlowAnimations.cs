@@ -33,7 +33,7 @@ internal static partial class WorkRobotGlowAnimations
         Segments.FramesShownBy(WorkRobotGlowSegment.Glowing);
 
     /// <summary>
-    /// Each place the glow shows, once, in the order its cycle first shows them (#2393): the import installs one shade for
+    /// Each place the glow shows, once, in the order its cycle first shows them (#2393): the extractor writes one shade for
     /// each, named by the place (<see cref="Artwork.WorkRobotShades.Glow"/>).
     /// </summary>
     internal static IReadOnlyList<WorkRobotGlowPlace> Places { get; } = [.. Cycle.Distinct()];

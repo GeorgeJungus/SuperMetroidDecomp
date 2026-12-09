@@ -12,5 +12,5 @@ public static partial class EndingTypedTextDrawing
 {
     /// <summary>The sheet's frame for the letter <paramref name="typed"/> types: the last of its text's letters it shows.</summary>
     public static string LetterFrameName(EndingTextTyping typed) =>
-        $"{CinematicSpriteFamilyKeys.Installed.Of(EndingSpriteSheets.Cinematic(EndingTextAnimations.Family))}.{EndingTypedTextKeys.Installed.Of(typed.Text)}.Letter{typed.Letters}";
+        $"{CinematicSpriteFamilyKeys.Written.Of(EndingSpriteSheets.Cinematic(EndingTextAnimations.Family))}.{EndingTypedTextKeys.Written.Of(typed.Text)}.Letter{typed.Letters}";
 }

@@ -19,7 +19,7 @@ internal static partial class PauseSheetComposer
     private const int SpriteColours = 128;
 
     /// <summary>What the pause sheet composes.</summary>
-    internal static SpriteSheetSources Sources(ImportAreaMapPresentation maps) =>
+    internal static SpriteSheetSources Sources(DecodedAreaMapPresentation maps) =>
         Sources(Ensure.NotNull(maps).PauseSelectors, maps.PauseReserveTanks, maps);
 
     /// <summary>
@@ -27,7 +27,7 @@ internal static partial class PauseSheetComposer
     /// <paramref name="maps"/>.
     /// </summary>
     internal static SpriteSheetSources Sources(PauseSelectorSourcePresentation selectors, PauseReserveTankSourcePresentation tanks,
-        ImportAreaMapPresentation maps)
+        DecodedAreaMapPresentation maps)
     {
         Ensure.NotNull(selectors);
         Ensure.NotNull(tanks);

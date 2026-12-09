@@ -4,15 +4,12 @@ using SuperMetroid.Core.Escape.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>
-/// The escape timer's installed layout document as the import reads and writes it (#1502): its revision and file name,
+/// The escape timer's extracted layout document as the extractor reads and writes it (#1502): its revision and file name,
 /// the glyphs and anchors it names, each anchor's JSON key and the decimal value each digit glyph draws.
 /// </summary>
 public static partial class EscapeTimerLayoutDefinitions
 {
-    /// <summary>Supported JSON revision for the timer's pixel anchors and digit spacing; its frames are the installed sheet.</summary>
-    public const int Version = 2;
-
-    /// <summary>Every composition in the installed sheet's order (#2567): the TIME label, then the digits 0 through 9.</summary>
+    /// <summary>Every composition in the extracted sheet's order (#2567): the TIME label, then the digits 0 through 9.</summary>
     public static IReadOnlyList<EscapeTimerGlyph> Glyphs { get; } = Ensure.EveryMemberOnce<EscapeTimerGlyph>(
     [
         EscapeTimerGlyph.Label,
@@ -27,15 +24,6 @@ public static partial class EscapeTimerLayoutDefinitions
         EscapeTimerGlyph.Digit8,
         EscapeTimerGlyph.Digit9,
     ]);
-    /// <summary>Every anchor in the document's order (#2567): the label origin, then the tens-digit origins of the three time pairs.</summary>
-    public static IReadOnlyList<EscapeTimerAnchor> Anchors { get; } = Ensure.EveryMemberOnce<EscapeTimerAnchor>(
-    [
-        EscapeTimerAnchor.Label,
-        EscapeTimerAnchor.Minutes,
-        EscapeTimerAnchor.Seconds,
-        EscapeTimerAnchor.Centiseconds,
-    ]);
-
     /// <summary>The decimal value each digit glyph draws; the label draws none.</summary>
     internal static readonly IReadOnlyDictionary<EscapeTimerGlyph, int> DigitValues = new Dictionary<EscapeTimerGlyph, int>
     {
@@ -51,12 +39,4 @@ public static partial class EscapeTimerLayoutDefinitions
         [EscapeTimerGlyph.Digit9] = 9,
     };
 
-    /// <summary>The JSON key of each anchor, whose coordinates are pixel offsets from the live timer origin.</summary>
-    internal static readonly IReadOnlyDictionary<EscapeTimerAnchor, string> AnchorNames = new Dictionary<EscapeTimerAnchor, string>
-    {
-        [EscapeTimerAnchor.Label] = "Label",
-        [EscapeTimerAnchor.Minutes] = "Minutes",
-        [EscapeTimerAnchor.Seconds] = "Seconds",
-        [EscapeTimerAnchor.Centiseconds] = "Centiseconds",
-    };
 }

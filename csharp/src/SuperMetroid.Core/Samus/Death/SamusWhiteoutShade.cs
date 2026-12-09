@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Samus.Death;
 
 /// <summary>
 /// One shade of the whiteout Samus's death explosion washes everything but her body in (#2387): the room and every other
-/// sprite whiten to the shade's installed colour (<see cref="SamusDeathSteps.WhiteoutColour"/>), and her beams and grapple
+/// sprite whiten to the shade's extracted colour (<see cref="SamusDeathSteps.WhiteoutColour"/>), and her beams and grapple
 /// flare show <see cref="SamusShades.DeathWhiteout"/>. The explosion brightens through them to
 /// <see cref="Brightest"/>, and its last update shows <see cref="Final"/>.
 /// </summary>
@@ -26,6 +26,6 @@ public readonly partial record struct SamusWhiteoutShade
     public static IReadOnlyList<SamusWhiteoutShade> All { get; } =
         [.. Enumerable.Range(0, SamusShadeDefinitions.Death.WhiteoutShadeCount).Select(step => new SamusWhiteoutShade(step))];
 
-    /// <summary>The shade's step, from zero, which its installed key and colour carry.</summary>
+    /// <summary>The shade's step, from zero, which its written key and colour carry.</summary>
     public int Step { get; }
 }

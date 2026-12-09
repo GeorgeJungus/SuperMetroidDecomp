@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Frontend;
 /// <summary>
 /// Pre-assembles and pre-colours a frontend screen's pictures (#1467): each subject's tiles painted once from the screen's
 /// characters under the screen's standard palette, in each tile's colour variant and mirroring, packed onto shelves across
-/// one sheet. Each picture is installed whole: a screen draws every tile of it in one pass, so no tile lies in front of
+/// one sheet. Each picture is extracted whole: a screen draws every tile of it in one pass, so no tile lies in front of
 /// another (#1634). Each frame's origin is the page's corner, so the game places a page's pictures at the page's
 /// corner and each lands where the cartridge's page shows it.
 /// </summary>
@@ -18,7 +18,7 @@ internal static partial class ScreenPictureSheetComposer
     /// <summary>Pixels along a tile's side.</summary>
     private const int TilePixels = RoomTileCanvas.CharacterPixels;
 
-    /// <summary>The tiles across the widest sheet the installation holds.</summary>
+    /// <summary>The tiles across the widest sheet the assets hold.</summary>
     private const int PackedTiles = RgbaPng.MaximumDimension / TilePixels;
 
     /// <summary>Composes the sheet picturing <paramref name="subjects"/> over <paramref name="characters"/> under <paramref name="palette"/>.</summary>
@@ -32,8 +32,8 @@ internal static partial class ScreenPictureSheetComposer
     /// <summary>
     /// Composes the sheet picturing <paramref name="subjects"/> as <see cref="Compose"/> does, except that a subject painting
     /// no pixel over <paramref name="characters"/> shows nothing: the sheet holds it without a picture, and the screen draws
-    /// nothing for it (#1513). Whether a subject shows anything follows from the installed page data and characters, so
-    /// the import decides it here.
+    /// nothing for it (#1513). Whether a subject shows anything follows from the extracted page data and characters, so
+    /// the extractor decides it here.
     /// </summary>
     /// <exception cref="InvalidDataException">Two subjects share a name, or the pictures need more than one sheet.</exception>
     internal static ComposedSpriteSheet ComposeHoldingBlanks(IReadOnlyList<ScreenPictureSubject> subjects, ScreenCharacters characters,

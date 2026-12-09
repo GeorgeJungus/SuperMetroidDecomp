@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Enemies.WreckedShip;
 
 /// <summary>
 /// The Wrecked Ship entrance treadmill's row of blocks: where it lies and how its blocks collide. What they show is the
-/// row's installed picture (<see cref="Rooms.RoomObjects.RoomObjectSetupBlock.TreadmillIdle"/>,
+/// row's extracted picture (<see cref="Rooms.RoomObjects.RoomObjectSetupBlock.TreadmillIdle"/>,
 /// <see cref="Rooms.RoomObjects.RoomObjectSetupBlock.TreadmillRunning"/>, #1580).
 /// </summary>
 internal static partial class WreckedShipTreadmillBlockDefinitions

@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Cartridge;
 
 /// <summary>
-/// The cartridge words that name the members of one closed identity (#1411): the import pipeline's private knowledge,
+/// The cartridge words that name the members of one closed identity (#1411): the extractor's private knowledge,
 /// decoded once. The identity's own values are arbitrary. An identity is what a thing does, so several words name one
 /// identity when the cartridge has several routines or records doing the same thing (#1624). An identity is an enum member
 /// or a definition instance, such as a door setup (#1721), compared as itself.

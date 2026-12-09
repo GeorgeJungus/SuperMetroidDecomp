@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// The elevator platform's complete animation loop and its three layouts (#1554). Timing, layout selection, collision
-/// kinds and offsets are authored; what each frame shows is its installed picture (#1557).
+/// kinds and offsets are authored; what each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class ElevatorPlatformObjectDefinitions
 {

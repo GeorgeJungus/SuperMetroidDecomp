@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms;
 
 /// <summary>
 /// Replaceable initial appearances of one room level's foreground and background blocks. Terrain, collision and
-/// behaviours stay in the room's installed level and are not part of the artwork.
+/// behaviours stay in the room's extracted level and are not part of the artwork.
 /// </summary>
 public sealed partial class RoomLevelArtwork
 {

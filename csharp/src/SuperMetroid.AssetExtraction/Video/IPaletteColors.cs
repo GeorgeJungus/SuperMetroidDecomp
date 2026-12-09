@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Video;
 
 /// <summary>
-/// The 256 colours the import pipeline's palette views read and write (#1358, #1422): an import scratch CGRAM, or a
+/// The 256 colours the extractor's palette views read and write (#1358, #1422): an import scratch CGRAM, or a
 /// frontend screen's own colours viewed by palette position.
 /// </summary>
 public interface IPaletteColors

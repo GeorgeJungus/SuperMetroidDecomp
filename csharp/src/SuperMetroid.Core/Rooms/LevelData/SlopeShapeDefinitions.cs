@@ -166,7 +166,7 @@ public static partial class SlopeShapeDefinitions
         [16, 13, 10, 7, 4, 1, .. Repeated(0, 10)],
         SlopeSpeedDefinitions.TripleRise, SlopeSpeedDefinitions.TripleRise);
 
-    /// <summary>Every slope shape, in the order the installation names them.</summary>
+    /// <summary>Every slope shape, in the order the assets name them.</summary>
     public static IReadOnlyList<SlopeShape> All { get; } =
     [
         SquareBottomHalf,

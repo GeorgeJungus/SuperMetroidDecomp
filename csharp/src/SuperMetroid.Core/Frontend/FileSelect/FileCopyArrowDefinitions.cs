@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
-/// <summary>File-copy arrow placement, glow rotation and sheet frames; the arrows' compositions belong to the import pipeline (#1463).</summary>
+/// <summary>File-copy arrow placement, glow rotation and sheet frames; the arrows' compositions belong to the extractor (#1463).</summary>
 public static partial class FileCopyArrowDefinitions
 {
     /// <summary>The delay before the arrows' glow first moves on a colour.</summary>
@@ -26,5 +26,5 @@ public static partial class FileCopyArrowDefinitions
         [FileCopyArrowShape.ShortDown, FileCopyArrowShape.ShortUp, FileCopyArrowShape.LongDown, FileCopyArrowShape.LongUp];
 
     /// <summary>The sheet frame showing arrow shape <paramref name="shape"/>.</summary>
-    public static string FrameName(FileCopyArrowShape shape) => $"CopyArrow.{FileCopyArrowShapeKeys.Installed.Of(shape)}";
+    public static string FrameName(FileCopyArrowShape shape) => $"CopyArrow.{FileCopyArrowShapeKeys.Written.Of(shape)}";
 }

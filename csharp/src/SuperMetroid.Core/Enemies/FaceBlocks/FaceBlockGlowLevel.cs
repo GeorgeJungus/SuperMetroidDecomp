@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Enemies.FaceBlocks;
 /// <summary>
 /// How brightly the Blue Brinstar face blocks' eyes glow (#2477): from a dim red up to a bright yellow. The room-wide glow
 /// brightens through each level and dims back through them again, so each level shows twice in a cycle, in the same colours.
-/// Each level's colours are the installed shade the import pre-colours for it (<see cref="Artwork.FaceBlockShades"/>); the
+/// Each level's colours are the extracted shade the extractor pre-colours for it (<see cref="Artwork.FaceBlockShades"/>); the
 /// order and holds of the cycle's steps are <see cref="FaceBlockGlowAnimations"/>.
 /// </summary>
 internal enum FaceBlockGlowLevel

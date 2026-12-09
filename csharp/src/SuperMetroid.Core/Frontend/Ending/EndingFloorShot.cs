@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>
 /// What the ending's turning floor shows (#1467, #1515): each escape and explosion scene, the gunship flying away, and the
-/// post-credits reward icon, each one picture of the whole floor the import composes once. A phase that shows no floor
+/// post-credits reward icon, each one picture of the whole floor the extractor composes once. A phase that shows no floor
 /// has no shot.
 /// </summary>
 public enum EndingFloorShot

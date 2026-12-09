@@ -3,8 +3,8 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours the reserve-tank arrow's pictures in (#1512): its solid bevel colours and each phase
-/// of its pulse. Which inks each recolours, and to what, is the import's.
+/// The shades the extractor pre-colours the reserve-tank arrow's pictures in (#1512): its solid bevel colours and each phase
+/// of its pulse. Which inks each recolours, and to what, is the extractor's.
 /// </summary>
 public static partial class PauseReserveArrowShades
 {

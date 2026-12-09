@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.Torizo.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours the Torizos' sheets in (#1512, #2236): the orb, flame and statue-shading colours both
+/// The shades the extractor pre-colours the Torizos' sheets in (#1512, #2236): the orb, flame and statue-shading colours both
 /// load, each settled colouring of a Torizo's body and belly, and the glowing belly colours in each colouring a fade runs
 /// toward; a fade between them is a typed fade.
 /// </summary>

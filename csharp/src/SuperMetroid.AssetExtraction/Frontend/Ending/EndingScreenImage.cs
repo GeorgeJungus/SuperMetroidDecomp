@@ -7,7 +7,7 @@ using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// Executes the ending's transfers once over the installed artwork into the memory image its sprite pages are cut from
+/// Executes the ending's transfers once over the extracted artwork into the memory image its sprite pages are cut from
 /// (#1358, #1467), each at the native words, lanes and order its transfer wrote.
 /// </summary>
 internal static partial class EndingScreenImage
@@ -75,7 +75,7 @@ internal static partial class EndingScreenImage
     /// <summary>The waiting and shooting characters with the post-credits map fragments; a reward page loads its reward's after.</summary>
     private static void ExecuteCreditsCharacterArt(EndingVram ending, EndingTransferArtwork artwork)
     {
-        ImportEndingObjectArtwork objects = artwork.Objects;
+        DecodedEndingObjectArtwork objects = artwork.Objects;
         ReadOnlySpan<byte> waiting = objects.WaitingSamus.Characters.Span;
         ending.WaitingCharacters.Load(waiting[..EndingTransferExtentDefinitions.WaitingCharacterBytes]);
         ending.PostCreditsObjects.Load(objects.ShootingScreen.Characters.Span[..EndingTransferExtentDefinitions.ShootingCharacterBytes]);
@@ -99,6 +99,6 @@ internal static partial class EndingScreenImage
         vram.LoadBytes(EndingVramDestinations.PostShotWordOf(transfer) * sizeof(ushort), bytes);
     }
 
-    /// <summary>An installed map's tiles as the little-endian tilemap words a transfer writes.</summary>
+    /// <summary>An extracted map's tiles as the little-endian tilemap words a transfer writes.</summary>
     internal static byte[] MapBytes(RoomBackgroundTilemapAtlas map) => BackgroundTileWords.ToBytes(map.Tiles.Span);
 }

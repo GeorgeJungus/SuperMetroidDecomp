@@ -206,7 +206,7 @@ internal static partial class SpawnedObjectSheetComposer
 
     /// <summary>
     /// The frames the encounters of <paramref name="spawners"/> draw themselves at character zero, which the character-zero
-    /// shared sheet holds, each once in the order of their installed names (#2567).
+    /// shared sheet holds, each once in the order of their written names (#2567).
     /// </summary>
     internal static IEnumerable<EnemyFrameId> EncounterFrames(IEnumerable<EnemyDefinitionId> spawners, bool shared) =>
         shared ? spawners.Where(EncounterFrameDefinitions.ByEnemy.ContainsKey).SelectMany(enemy => EncounterFrameDefinitions.ByEnemy[enemy])
@@ -226,7 +226,7 @@ internal static partial class SpawnedObjectSheetComposer
     }
 
     /// <summary>
-    /// Every object that draws from a plan's sheet, each once: the projectiles in the order of their installed names and the
+    /// Every object that draws from a plan's sheet, each once: the projectiles in the order of their written names and the
     /// effect actors in their written-out order (#2567): a sheet-specific owner's own objects; a
     /// spawner's own-graphics spawns; on the shared sheet, the room-graphics spawns of the set's enemies and the objects of
     /// the common spawners its rooms run.
@@ -281,7 +281,7 @@ internal static partial class SpawnedObjectSheetComposer
     }
 
     /// <summary>
-    /// The enemy frames the room effect actors of <paramref name="kinds"/> show, each once in the order of their installed names
+    /// The enemy frames the room effect actors of <paramref name="kinds"/> show, each once in the order of their written names
     /// (#2567); the empty frame draws nothing.
     /// </summary>
     internal static IEnumerable<EnemyFrameId> EffectActorFrames(IEnumerable<RoomEffectActorKind> kinds) =>

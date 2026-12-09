@@ -3,9 +3,9 @@ using SuperMetroid.Core.World.RoomStates;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The enemy graphics set each retail room state's header names (#1599), by the state (#2548): the import's knowledge,
+/// The enemy graphics set each retail room state's header names (#1599), by the state (#2548): the extractor's knowledge,
 /// decoded once, of which tiles and colours each room loads for its enemies. The game knows none of it; it draws each
-/// enemy its population places in the variant the import names for that population.
+/// enemy its population places in the variant the extractor names for that population.
 /// </summary>
 internal static partial class RoomStateEnemyGraphicsSetDefinitions
 {

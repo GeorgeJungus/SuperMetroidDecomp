@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// The runs of Samus's animation programs that no segment of her animations names (#2395). The cartridge lays them out
-/// between two named segments, so the import counts their frames in the layout it decodes; no read reaches them, so the
+/// between two named segments, so the extractor counts their frames in the layout it decodes; no read reaches them, so the
 /// game holds nothing of them.
 /// </summary>
 internal static partial class SamusAnimationUnnamedRunDefinitions

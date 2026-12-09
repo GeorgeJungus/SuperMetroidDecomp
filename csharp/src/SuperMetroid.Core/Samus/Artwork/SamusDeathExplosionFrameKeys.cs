@@ -1,13 +1,13 @@
 namespace SuperMetroid.Core.Samus.Artwork;
 
 /// <summary>
-/// The installed key of each <see cref="SamusDeathExplosionFrame"/> (#2520), written out so renaming a member never
-/// changes a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="SamusDeathExplosionFrame"/> (#2520), written out so renaming a member never
+/// changes a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class SamusDeathExplosionFrameKeys
 {
-    /// <summary>Each SamusDeathExplosionFrame member's installed key.</summary>
-    internal static InstalledKeys<SamusDeathExplosionFrame> Installed { get; } = new(new Dictionary<SamusDeathExplosionFrame, string>
+    /// <summary>Each SamusDeathExplosionFrame member's written key.</summary>
+    internal static WrittenKeys<SamusDeathExplosionFrame> Written { get; } = new(new Dictionary<SamusDeathExplosionFrame, string>
     {
         [SamusDeathExplosionFrame.SuitGlowing] = "SuitGlowing",
         [SamusDeathExplosionFrame.SuitCracking] = "SuitCracking",

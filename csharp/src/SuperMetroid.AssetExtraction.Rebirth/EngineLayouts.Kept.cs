@@ -21,7 +21,7 @@ internal sealed partial class EngineLayouts
     /// <exception cref="InvalidDataException">The block lies outside the level.</exception>
     internal PatchCell Kept(RoomStateSettings state, Position16<RoomBlocks> origin, int across, int down, RoomCollisionType collision)
     {
-        InstalledRoomLevelBlock block = BlockAt(state, origin.X + across, origin.Y + down);
+        RoomLevelBlock block = BlockAt(state, origin.X + across, origin.Y + down);
         RoomBlockAppearance shown = block.Terrain.Appearance;
         return shown.Shows == RoomBlockShown.Block
             ? new PatchCell(across, down, collision, shown.Block, shown.Mirroring)
@@ -100,26 +100,26 @@ internal sealed partial class EngineLayouts
     }
 
     /// <summary>A block of a level: what it is and where it lies.</summary>
-    internal readonly partial record struct InstalledRoomLevelBlock(Position16<RoomBlocks> At, RoomTerrainBlock Terrain);
+    internal readonly partial record struct RoomLevelBlock(Position16<RoomBlocks> At, RoomTerrainBlock Terrain);
 
     /// <summary>Every block of the level of one state of a room, row by row.</summary>
-    internal IEnumerable<InstalledRoomLevelBlock> Blocks(RoomStateSettings state)
+    internal IEnumerable<RoomLevelBlock> Blocks(RoomStateSettings state)
     {
         var level = _levels.Get(state.Level);
         for (int y = 0; y < level.Size.Y; y++)
         {
             for (int x = 0; x < level.Size.X; x++)
-                yield return new InstalledRoomLevelBlock(new Position16<RoomBlocks>(x, y), level.Foreground[y * level.Size.X + x]);
+                yield return new RoomLevelBlock(new Position16<RoomBlocks>(x, y), level.Foreground[y * level.Size.X + x]);
         }
     }
 
     /// <summary>The block of a level at a place.</summary>
     /// <exception cref="InvalidDataException">The place lies outside the level.</exception>
-    internal InstalledRoomLevelBlock BlockAt(RoomStateSettings state, int x, int y)
+    internal RoomLevelBlock BlockAt(RoomStateSettings state, int x, int y)
     {
         var level = _levels.Get(state.Level);
         if (x < 0 || y < 0 || x >= level.Size.X || y >= level.Size.Y)
             throw new InvalidDataException($"The level {state.Level.Name} has no block {x} across and {y} down.");
-        return new InstalledRoomLevelBlock(new Position16<RoomBlocks>(x, y), level.Foreground[y * level.Size.X + x]);
+        return new RoomLevelBlock(new Position16<RoomBlocks>(x, y), level.Foreground[y * level.Size.X + x]);
     }
 }

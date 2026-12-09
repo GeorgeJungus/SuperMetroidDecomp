@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// <summary>
 /// The complete revealed-block check: the reveal shape each collision kind and reaction selects. The
 /// shapes keep the game's copy dimensions, extension traversal and Brinstar-only behaviour; the blocks each copy shows
-/// are installed pictures (#1596).
+/// are extracted pictures (#1596).
 /// </summary>
 internal static partial class XrayRevealDefinitions
 {

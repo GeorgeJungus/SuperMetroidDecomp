@@ -1,40 +1,22 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 
-/// <summary>Extracts only Zebetite's eight authored pulse images from the pinned cartridge.</summary>
+/// <summary>Reads the Zebetites' pulse colours from the cartridge.</summary>
 public static partial class ZebetiteColorExtractor
 {
-    /// <summary>Exports the eight two-color Zebetite pulse images from $A6:FD87 in native frame order.</summary>
-    /// <param name="bus">Cartridge source for the sixteen consecutive packed color words, selected at runtime for OBJ palette two colors C and D.</param>
-    /// <returns>A new UTF-8 JSON buffer with eight two-color RGB5 frames, each channel in 0..31.</returns>
-    /// <remarks>Only lower-fifteen-bit channels are represented. Pulse cadence, Zebetite health/destruction, palette-slot selection, and collision behavior are not exported or changed.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    internal static ZebetiteColorDocument Document(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        var frames = new PaletteRgb5[ZebetiteColorFormat.FrameCount][];
-        for (int frame = 0; frame < frames.Length; frame++)
-        {
-            frames[frame] = new PaletteRgb5[ZebetiteColorFormat.ColorsPerFrame];
-            for (int color = 0; color < frames[frame].Length; color++)
-            {
-                int address = MotherBrainSourceDefinitions.Zebetite.PulseColors +
-                    (frame * ZebetiteColorFormat.ColorsPerFrame + color) * MotherBrainSourceDefinitions.ColorWordBytes;
-                int word = bus.ReadCartridgeWord(address);
-                frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
-            }
-        }
-        return new() { Version = ZebetiteColorFile.Version,
-            Frames = frames };
-    }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static ZebetiteColorCatalog Decode(ISnesAddressSpace bus) => ZebetiteColorFile.Compile(Document(bus));
+    /// <summary>
+    /// The eight pulse frames' two barrier-core colours. Each word is read as the palette hardware shows it, its top bit
+    /// dropped.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static ZebetiteColorCatalog Decode(ISnesAddressSpace bus) => new(
+        [.. Enumerable.Range(0, ZebetiteColorFormat.FrameCount).Select(frame =>
+            Enumerable.Range(0, ZebetiteColorFormat.ColorsPerFrame).Select(color => RgbColor.FromWordIgnoringTopBit(bus.ReadCartridgeWord(
+                MotherBrainSourceDefinitions.Zebetite.PulseColors +
+                (frame * ZebetiteColorFormat.ColorsPerFrame + color) * MotherBrainSourceDefinitions.ColorWordBytes))).ToArray())]);
 }

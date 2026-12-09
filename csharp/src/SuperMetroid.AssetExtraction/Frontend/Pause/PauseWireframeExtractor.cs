@@ -4,15 +4,19 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Frontend.Map;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
+using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>Decodes the pause screen's four wireframes.</summary>
 public static partial class PauseWireframeExtractor
 {
-    /// <summary>Resolves every native suit wireframe pointer and converts its tile words to bounded semantic atlas cells.</summary>
+    /// <summary>Each of the four wireframes' cells, read through the cartridge's suit wireframe pointers.</summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A word names a character neither page loads.</exception>
     /// <param name="bus">Supported-cartridge address space containing wireframe pointers and fixed-size tilemaps.</param>
-    internal static PauseWireframeDocument Document(ISnesAddressSpace bus)
+    internal static PauseWireframePresentation Decode(ISnesAddressSpace bus)
     {
         static int TablePlace(PauseWireframe wireframe) => wireframe switch
         {
@@ -22,30 +26,14 @@ public static partial class PauseWireframeExtractor
             { Suit: PauseWireframeSuit.VariaSuit, Boots: PauseWireframeBoots.HiJumpBoots } => 3,
             _ => throw new ArgumentOutOfRangeException(nameof(wireframe), wireframe, "Undefined pause wireframe."),
         };
-
-        var frames = new Dictionary<string, PauseBackdropCell[]>();
+        var frames = new Dictionary<PauseWireframe, BackgroundTile[]>();
         foreach (PauseWireframe kind in PauseWireframe.All)
         {
             int pointer = RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.PauseWireframePointers.AddWithinBank(TablePlace(kind) * 2));
-            var cells = new PauseBackdropCell[PauseWireframeDefinitions.Cells];
-            for (int index = 0; index < cells.Length; index++)
-            {
-                var word = new MapTileWord(RomDataReader.ReadWordFixedBank(bus, new SnesAddress(PauseMenuSourceDefinitions.PauseWireframeBank.Bank, (ushort)(pointer + index * 2))));
-                int character = word.CharacterIndex;
-                if (character >= PauseBackdropDefinitions.AtlasTileCount * 2)
-                    throw new InvalidDataException($"Wireframe {kind} cell {index} references an unloaded character {character}.");
-                cells[index] = new()
-                {
-                    Atlas = character < PauseBackdropDefinitions.AtlasTileCount ? PauseAtlas.Map : PauseAtlas.Interface,
-                    TileColumn = character % PauseBackdropDefinitions.AtlasColumns,
-                    TileRow = character % PauseBackdropDefinitions.AtlasTileCount / PauseBackdropDefinitions.AtlasColumns,
-                    Palette = word.PaletteIndex, Priority = word.HasPriority,
-                    FlipX = (word.Mirroring & PictureFlip.Horizontal) != PictureFlip.None,
-                    FlipY = (word.Mirroring & PictureFlip.Vertical) != PictureFlip.None,
-                };
-            }
-            frames.Add(PauseWireframeKeys.Of(kind), cells);
+            frames.Add(kind, [.. Enumerable.Range(0, PauseWireframeDefinitions.Cells).Select(index => PauseTileWords.Tile(RomDataReader.ReadWordFixedBank(bus,
+                new SnesAddress(PauseMenuSourceDefinitions.PauseWireframeBank.Bank, (ushort)(pointer + index * 2))), $"Wireframe {kind} cell {index}"))]);
         }
-        return new() { Version = PauseWireframeDefinitions.Version, Frames = frames };
+        return new PauseWireframePresentation(frames);
+
     }
 }

@@ -1,10 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
-/// <summary>Installed resource identity and JSON schema version for the Mother Brain cutscene Baby's initial and death-fade artwork, separate from health and pulse palettes.</summary>
+/// <summary>The shape of the cutscene baby Metroid's first image and death fade, apart from its health and pulse palettes.</summary>
 public static partial class BabyMetroidCutsceneColorFormat
 {
-    /// <summary>Supported schema version, requiring a fifteen-color initial image and six fourteen-color fade rows.</summary>
-    public const int Version = 1;
 
     /// <summary>The colours of the initial image, filling the Baby's colour set after its transparent first colour.</summary>
     public const int InitialColorCount = 15;

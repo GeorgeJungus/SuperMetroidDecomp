@@ -38,7 +38,7 @@ internal static partial class CinematicSpritemapSources
             : throw new ArgumentOutOfRangeException(nameof(typed), typed, "The step shows no cinematic spritemap.");
 
     /// <summary>
-    /// The place of <paramref name="pose"/> in the cartridge's order of the pose spritemaps, which the import lays out and
+    /// The place of <paramref name="pose"/> in the cartridge's order of the pose spritemaps, which the extractor lays out and
     /// identifies a family's frames in.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="pose"/> is undefined.</exception>

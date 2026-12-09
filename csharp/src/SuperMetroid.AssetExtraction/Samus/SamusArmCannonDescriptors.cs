@@ -7,10 +7,10 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The arm cannon's drawing descriptors as the import reads them (#1638): each pose's descriptor within the extracted
-/// drawing window, the cartridge's direction, drawing-mode and displacement bytes. Only the import decodes them, into each
+/// The arm cannon's drawing descriptors as the extractor reads them (#1638): each pose's descriptor within the extracted
+/// drawing window, the cartridge's direction, drawing-mode and displacement bytes. Only the extractor decodes them, into each
 /// pose's typed placement (<see cref="Gameplay"/>), and installs the placements the game draws with
-/// (<see cref="Installed"/>).
+/// (<see cref="ShownLayout"/>).
 /// </summary>
 public sealed partial class SamusArmCannonDescriptors
 {
@@ -39,14 +39,14 @@ public sealed partial class SamusArmCannonDescriptors
     {
         this.poseDescriptors = poseDescriptors.ToDictionary();
         this.drawingData = [.. drawingData];
-        Gameplay = new InstalledSamusArmCannonArtwork(WindowPlacements());
+        Gameplay = new SamusArmCannonArtwork(WindowPlacements());
     }
 
     /// <summary>
     /// Each pose's placement as its descriptor reads it: the displacement of every animation frame the drawing window holds,
     /// continuing through the descriptors stored after the pose's own as the game's per-frame read does.
     /// </summary>
-    public InstalledSamusArmCannonArtwork Gameplay { get; }
+    public SamusArmCannonArtwork Gameplay { get; }
 
     /// <summary>Validates and holds <paramref name="poseDescriptors"/> over <paramref name="drawingData"/>.</summary>
     /// <exception cref="InvalidDataException">
@@ -69,19 +69,19 @@ public sealed partial class SamusArmCannonDescriptors
     }
 
     /// <summary>
-    /// The placements the installation holds (#1638): each pose's drawing order and directions, and the displacement of
+    /// The placements the assets hold (#1638): each pose's drawing order and directions, and the displacement of
     /// every animation frame <paramref name="shown"/> says the pose shows, which are the frames the cover is drawn at, each by
     /// its named frame of the pose's animation. A displacement read past the pose's own descriptor is the value the game
     /// reads there.
     /// </summary>
     /// <exception cref="InvalidDataException">A shown frame's displacement lies past the drawing window.</exception>
-    internal SamusArmCannonLayout Installed(SamusShownFrames shown)
+    internal SamusArmCannonLayout ShownLayout(SamusShownFrames shown)
     {
         Ensure.NotNull(shown);
         return new SamusArmCannonLayout(SamusPoseNumbers.RecordedPoses.ToDictionary(pose => pose, pose =>
         {
             SamusPoseAnimation animation = SamusAnimationDelays.AnimationForPose(pose);
-            return Decode(poseDescriptors[pose], animation, Enumerable.Range(0, InstalledSamusBody.AnimationFrames)
+            return Decode(poseDescriptors[pose], animation, Enumerable.Range(0, SamusBodyBinding.AnimationFrames)
                 .Where(frame => shown.TryPictureFrame(pose, SamusAnimationLayout.FrameAt(animation, frame), out _)));
         }));
     }
@@ -111,7 +111,7 @@ public sealed partial class SamusArmCannonDescriptors
     /// Decodes <paramref name="descriptor"/> into a typed placement over <paramref name="frames"/>, counted in the game's
     /// layout of <paramref name="animation"/>, the pose's: the descriptor's direction byte, whose top bit makes the byte after
     /// the drawing mode the direction of every later animation frame, then the drawing mode, then one signed X and Y
-    /// displacement per animation frame, each installed by its named frame of the animation.
+    /// displacement per animation frame, each extracted by its named frame of the animation.
     /// </summary>
     /// <exception cref="InvalidDataException">A frame's displacement lies past the drawing window.</exception>
     private SamusArmCannonPlacement Decode(int descriptor, SamusPoseAnimation animation, IEnumerable<int> frames)

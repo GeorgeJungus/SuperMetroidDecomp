@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Hud;
@@ -25,7 +25,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>Writes every item's type and looks, and the shell.</summary>
     private void WriteItems()
     {
-        const string directory = GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectCollectibleVisualDirectoryName;
         static string Frame(CollectibleDraw draw) => EngineSheets.FileName(draw.ToString()).Replace('_', '-');
 
         foreach ((InWorldCollectibleKind kind, CollectibleDefinition item) in CollectibleDefinitions.Items)

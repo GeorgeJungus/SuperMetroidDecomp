@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the enemy species tables extraction reads (#1412): the import pipeline's private knowledge
-/// of the cartridge, decoded once into the installed colour documents and definitions.
+/// Where the cartridge keeps the enemy species tables extraction reads (#1412): the extractor's private knowledge
+/// of the cartridge, decoded once into the extracted colour documents and definitions.
 /// </summary>
 internal static partial class EnemySpeciesSourceDefinitions
 {

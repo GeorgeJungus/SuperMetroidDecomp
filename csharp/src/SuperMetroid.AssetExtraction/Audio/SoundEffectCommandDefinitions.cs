@@ -5,10 +5,10 @@ using SuperMetroid.Core.Audio;
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// The request number each sound and each stop has in its library of the installed sound program: the import pipeline's
+/// The request number each sound and each stop has in its library of the extracted sound program: the extractor's
 /// private knowledge of the cartridge's sound numbering, read only by <see cref="SoundEffectCommands"/>. A stop's program
 /// plays one note at zero volume (#2580). A library's other requests name nothing the game asks for (#1686), among them
-/// the 27 whose sound is identical to another request's, which the game asks for under that one name (#2580): the import
+/// the 27 whose sound is identical to another request's, which the game asks for under that one name (#2580): the extractor
 /// keeps their programs in its catalog but exports no clip of them. Eleven unnamed requests are silent as the stops are, and stay
 /// unnamed because nothing asks for them: library one's 0x2b to 0x2d and 0x3a, library two's 0x41 and 0x44, and library
 /// three's 0x12, 0x18, 0x1a, 0x20 and 0x2f.

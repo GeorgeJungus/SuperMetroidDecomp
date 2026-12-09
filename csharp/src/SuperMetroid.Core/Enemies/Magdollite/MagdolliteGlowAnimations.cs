@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Enemies.Magdollite;
 internal static partial class MagdolliteGlowAnimations
 {
     /// <summary>
-    /// The glow's frames in the order it shows them, from its first (#2474): the import installs one shade per frame, named
+    /// The glow's frames in the order it shows them, from its first (#2474): the extractor writes one shade per frame, named
     /// by the frame (<see cref="Artwork.MagdolliteShades.Glow"/>).
     /// </summary>
     internal static IReadOnlyList<MagdolliteGlow> Cycle { get; } =

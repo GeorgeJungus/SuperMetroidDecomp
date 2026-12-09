@@ -16,7 +16,7 @@ using SuperMetroid.AssetExtraction.Fx.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>The installed colour tables Samus's sheets are pre-coloured from (#1512), loaded once for all her sheets.</summary>
+/// <summary>The extracted colour tables Samus's sheets are pre-coloured from (#1512), loaded once for all her sheets.</summary>
 /// <param name="Starting">Gameplay's starting colours, which hold her suit's and beams' before any is loaded.</param>
 /// <param name="IntroSprites">
 /// The opening's own sprite colours, at the inks her sheets colour them at: her suit's and beams' in the opening, which its
@@ -35,11 +35,11 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <param name="PaletteFx">The palette-FX records' colours, whose heat glow and loading suit recolour her suit (#1512).</param>
 /// <param name="Cartridge">The cartridge, where <see cref="Readings"/> finds where each of her palettes lies.</param>
 internal sealed partial record SamusShadeSources(GameplayStartingColours Starting, IReadOnlyList<RgbColor> IntroSprites,
-    InstalledSamusSuitColors Suits, SamusChargeColours Charge, SamusHyperBeamColours HyperBeamSuit,
+    SamusSuitColors Suits, SamusChargeColours Charge, SamusHyperBeamColours HyperBeamSuit,
     SamusFullBodyCycleColours FullBodyCycles,
-    InstalledSamusHurtColors Hurt, InstalledSamusVisorColors Visor, InstalledBeamPalettes BeamPalettes,
-    InstalledCrystalFlashColors CrystalFlash, HyperBeamFxColours HyperBeamCycle,
-    InstalledSamusDeathPalettes Death, IPaletteFxColorSource PaletteFx, ISnesAddressSpace Cartridge)
+    SamusHurtColors Hurt, SamusVisorColors Visor, BeamPaletteSet BeamPalettes,
+    CrystalFlashColors CrystalFlash, HyperBeamFxColours HyperBeamCycle,
+    SamusDeathPalettes Death, IPaletteFxColorSource PaletteFx, ISnesAddressSpace Cartridge)
 {
     /// <summary>The suits in the order the sheet lists their shades (#2567): Power, Varia, Gravity.</summary>
     private static readonly IReadOnlyList<SamusSuit> SuitShadeOrder = Ensure.EveryMemberOnce<SamusSuit>(
@@ -68,8 +68,8 @@ internal sealed partial record SamusShadeSources(GameplayStartingColours Startin
     /// <summary>
     /// Every shade Samus's sheets are pre-coloured in (#1512): one per colouring her colour state can name, each recolouring
     /// the inks of the colours it changes with the cartridge's colours for it. Her draws name the shades through
-    /// <see cref="SamusShades"/>; where each colouring lies among her inks is the import's alone, and the installation keeps
-    /// each shade as colour substitutions (<see cref="SuperMetroid.AssetExtraction.Artwork.InstalledSheetConversion"/>).
+    /// <see cref="SamusShades"/>; where each colouring lies among her inks is the extractor's alone, and the assets keep
+    /// each shade as colour substitutions (<see cref="SuperMetroid.AssetExtraction.Artwork.SheetConversion"/>).
     /// Each comes with where the cartridge holds the colours it reads from one of Samus's palettes (#4757), so that a sprite
     /// sheet that rewrites those palettes can be coloured as the cartridge would show it; a colour the game gives as it is,
     /// or works out from others, has no place.
@@ -147,18 +147,18 @@ internal sealed partial record SamusShadeSources(GameplayStartingColours Startin
             foreach (SamusSuit suit in SuitShadeOrder)
             {
                 shades.Add(Suit(SamusShades.DeathSuit(suit, shown), Colours(colour => Death.SuitedColor(suit, shown.Step, colour)),
-                    SamusDeathPaletteArtworkFiles.SuitedAddress(Cartridge, suit, shown.Step)));
+                    SamusDeathPaletteExtractor.SuitedAddress(Cartridge, suit, shown.Step)));
             }
             shades.Add(Run(SheetShade.Run(SamusShades.DeathSuitless(shown), SamusSheetInks.Suitless,
                 Colours(colour => Death.SuitlessColor(shown.Step, colour))),
-                SamusSheetInks.Suitless, SamusDeathPaletteArtworkFiles.SuitlessAddress(Cartridge, shown.Step)));
+                SamusSheetInks.Suitless, SamusDeathPaletteExtractor.SuitlessAddress(Cartridge, shown.Step)));
         }
         foreach (SamusWhiteoutShade whiteout in SamusWhiteoutShade.All)
         {
             // The whiteout fills her beams' colours and her grapple flare's.
             RgbColor white = Death.WhiteoutColor(whiteout.Step);
             int[] inks = [SamusSheetInks.GrappleFlare, .. Enumerable.Range(SamusSheetInks.Beams, SamusColourSets.ColoursPerSet)];
-            int address = SamusDeathPaletteArtworkFiles.WhiteoutAddress(whiteout.Step);
+            int address = SamusDeathPaletteExtractor.WhiteoutAddress(whiteout.Step);
             shades.Add(Placed(SheetShade.Of(SamusShades.DeathWhiteout(whiteout), inks, _ => white), inks.ToDictionary(ink => ink, _ => address)));
         }
         // The opening's crossfade fades her colours where each scene owns them (#2616).

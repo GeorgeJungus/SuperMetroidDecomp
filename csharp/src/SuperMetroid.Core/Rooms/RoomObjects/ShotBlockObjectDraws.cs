@@ -4,16 +4,16 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// The breakup and restoration draws of the ordinary shot blocks (#1557, #1862, #1994, #2034): the block shape each draws,
-/// by its arrangement (#2484), and the installed picture each shows at each <see cref="BlockBreakupStage"/> of the breakup.
+/// by its arrangement (#2484), and the extracted picture each shows at each <see cref="BlockBreakupStage"/> of the breakup.
 /// </summary>
 internal static partial class ShotBlockObjectDraws
 {
-    /// <summary>The shot blocks' breakup frames, pictured by the installed shot-block frames.</summary>
+    /// <summary>The shot blocks' breakup frames, pictured by the extracted shot-block frames.</summary>
     internal static RoomObjectDrawFamily<BreakupDraw> BreakupFamily { get; } =
         new RoomObjectDrawFamily<BreakupDraw>("shot-block",
             frame => frame.Blocks);
 
-    /// <summary>The shot blocks' restoration frames, pictured by the installed shot-block frames.</summary>
+    /// <summary>The shot blocks' restoration frames, pictured by the extracted shot-block frames.</summary>
     internal static RoomObjectDrawFamily<RestorationDraw> RestorationFamily { get; } =
         new RoomObjectDrawFamily<RestorationDraw>("shot-block",
             frame => frame.Blocks);
@@ -38,7 +38,7 @@ internal static partial class ShotBlockObjectDraws
 
     /// <summary>
     /// A shot block of one shape at one stage of its breakup. Every breakup draw opens its blocks to air; what it shows is its
-    /// installed picture (#1557).
+    /// extracted picture (#1557).
     /// </summary>
     /// <param name="Layout">The blocks' arrangement.</param>
     /// <param name="Stage">What the breaking blocks show.</param>
@@ -50,7 +50,7 @@ internal static partial class ShotBlockObjectDraws
 
     /// <summary>
     /// A broken shot block of one shape growing back: its children linked to its shootable parent. What it shows is its
-    /// installed picture (#1557).
+    /// extracted picture (#1557).
     /// </summary>
     /// <param name="Layout">The blocks' arrangement, never a single block.</param>
     internal readonly partial record struct RestorationDraw(BlockArrangement Layout)

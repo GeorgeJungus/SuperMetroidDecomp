@@ -70,7 +70,7 @@ internal static partial class ProjectileSpriteLocations
     /// <returns>The frames that draw a composition, each with it; a frame whose records select the empty record draws none and is left out.</returns>
     internal static Dictionary<SamusProjectileFrameId, ProjectileSpriteId> RecordSprites(ISnesAddressSpace bus)
     {
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         SamusProjectileListLayout lists = SamusProjectileListEntries.Read(cartridge);
         Dictionary<int, ProjectileSpriteId> stored = StoredProjectiles().ToDictionary(entry => entry.Key, entry => entry.Value);
         int AddressAt(int record) => RomDataReader.ReadWordFixedBank(cartridge,
@@ -208,7 +208,7 @@ internal static partial class ProjectileSpriteLocations
     private static ushort PlasmaWavePointer(PlasmaWaveShape shape, int phase)
     {
         // Core part counts describe the native chosen footprints. Their full
-        // independent OAM design remains required under InstalledProjectileSprites.frames.
+        // independent OAM design remains required under ProjectileSprites.frames.
         (int start, int coreParts) = shape switch
         {
             PlasmaWaveShape.HorizontalShort => new PlasmaWaveParts(PlasmaWaveHorizontalShort, 4),

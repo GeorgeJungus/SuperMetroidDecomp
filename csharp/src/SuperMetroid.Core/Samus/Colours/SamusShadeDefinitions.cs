@@ -58,7 +58,7 @@ public static partial class SamusShadeDefinitions
     /// <remarks>
     /// Samus's body brightens through its grey shades and dims back again (<see cref="BodyStepCount"/>); the bubble around her cycles
     /// its own shades (<see cref="BubbleShadeCount"/>) on a separate timer, wrapping independently of the body. Both cycles stay live while Crystal
-    /// Flash runs. The shades themselves are installed colours (#625, #902, #903).
+    /// Flash runs. The shades themselves are extracted colours (#625, #902, #903).
     /// </remarks>
     public static partial class CrystalFlash
     {

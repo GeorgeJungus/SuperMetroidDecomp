@@ -1062,6 +1062,6 @@ public static partial class RoomScrollDefinitions
         UpperTourianSave,
     ];
 
-    /// <summary>Every explicit table, in authored order, which the import decodes each one's cells past its screens for.</summary>
+    /// <summary>Every explicit table, in authored order, which the extractor decodes each one's cells past its screens for.</summary>
     internal static IReadOnlyList<RoomScrollDefinition.ExplicitLayout> Explicit => Definitions;
 }

@@ -3,15 +3,15 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Video;
 
 /// <summary>
-/// Where each owner of gameplay's colours lies in the cartridge's 256-colour image (#1464): the import pipeline's private
-/// knowledge, which decodes the installed starting image and native colour images into owners. Core never addresses a
+/// Where each owner of gameplay's colours lies in the cartridge's 256-colour image (#1464): the extractor's private
+/// knowledge, which decodes the extracted starting image and native colour images into owners. Core never addresses a
 /// colour by these positions.
 /// </summary>
 internal static partial class GameplayColourPositionDefinitions
 {
     /// <summary>
     /// The colour a room shows where nothing is drawn: the background half's first, which the room's colour effects change
-    /// as they change its tiles' colours (#1544). The import turns it into the colour a block sheet's manifest names as its
+    /// as they change its tiles' colours (#1544). The extractor turns it into the colour a block sheet's manifest names as its
     /// rooms' backdrop.
     /// </summary>
     internal const int RoomBackdrop = 0;

@@ -24,7 +24,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// all of the ghost's colours; the Wrecked Ship ghost replays confirm their end conditions.
 /// </para>
 /// <para>
-/// A value the ghost's state owns; each operation gives the colours after it. The import pre-colours the ghost's shades by
+/// A value the ghost's state owns; each operation gives the colours after it. The extractor pre-colours the ghost's shades by
 /// running the same value along the ghost's one path, so each step's colours are named by the effect that last changed
 /// them and the steps it took (<see cref="ChangedBy"/>, <see cref="StepsChanged"/>).
 /// </para>

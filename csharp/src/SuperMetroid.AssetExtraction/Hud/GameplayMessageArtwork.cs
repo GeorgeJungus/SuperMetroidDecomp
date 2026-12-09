@@ -7,13 +7,13 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>
-/// The installed editable gameplay messages (#1466): the one-row titles, the large item panels and the station and save
-/// notices, from which the import lays out the tile words of each form a message box shows. The game names the form it
-/// shows (<see cref="ShownMessage"/>) and the backend draws the image the import composed of these words.
+/// The extracted editable gameplay messages (#1466): the one-row titles, the large item panels and the station and save
+/// notices, from which the extractor lays out the tile words of each form a message box shows. The game names the form it
+/// shows (<see cref="ShownMessage"/>) and the backend draws the image the extractor composed of these words.
 /// </summary>
-/// <param name="titles">The one-row titles, or null when none are installed.</param>
-/// <param name="panels">The large item panels, or null when none are installed.</param>
-/// <param name="notices">The station and save notices, or null when none are installed.</param>
+/// <param name="titles">The one-row titles, or null when none are extracted.</param>
+/// <param name="panels">The large item panels, or null when none are extracted.</param>
+/// <param name="notices">The station and save notices, or null when none are extracted.</param>
 public sealed partial class GameplayMessageArtwork(
     GameplayMessageTitlePresentation? titles,
     GameplayMessagePanelPresentation? panels = null,
@@ -64,7 +64,7 @@ public sealed partial class GameplayMessageArtwork(
     /// The tile words of <paramref name="shown"/>, 32 per row: a notice with its save choice's selection row, a panel with
     /// the glyph of the button it names, or a title.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No installed presentation shows the message.</exception>
+    /// <exception cref="InvalidOperationException">No extracted presentation shows the message.</exception>
     /// <exception cref="InvalidDataException">A panel is shown with no button, or its glyph falls outside its words.</exception>
     public BackgroundTile[] Tiles(ShownMessage shown)
     {

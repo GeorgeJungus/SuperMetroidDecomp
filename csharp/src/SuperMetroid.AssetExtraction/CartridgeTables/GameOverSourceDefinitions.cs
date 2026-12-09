@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the game-over screen's text streams, Baby records and sprite placement (#1416): the
-/// import pipeline's private knowledge of the cartridge, decoded once into the installed game-over presentation.
+/// extractor's private knowledge of the cartridge, decoded once into the extracted game-over presentation.
 /// </summary>
 internal static partial class GameOverSourceDefinitions
 {

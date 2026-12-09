@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// <summary>
 /// The shared selection shades (<see cref="EnemySheetShades.Shared"/>) an enemy's draws never select, by enemy (#1643): an
 /// enemy sheet installs only the looks its enemy is drawn in (#1513), so a look no draw of the enemy selects is not
-/// installed on its sheets. A look such an enemy's sheets would take from its graphics set's colours, which differ from set
+/// extracted on its sheets. A look such an enemy's sheets would take from its graphics set's colours, which differ from set
 /// to set, would otherwise keep apart sheets whose pictures and shown looks are the same.
 /// </summary>
 internal static partial class EnemyUnselectedShadeDefinitions

@@ -2,7 +2,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
 /// Crocomire's melt dissolve as the cartridge erases his melt images' characters (#1652, #2478): which pixel column each
-/// step erases, and how much of the image it erases. The import turns it into each melt picture's dissolve, which Core
+/// step erases, and how much of the image it erases. The extractor turns it into each melt picture's dissolve, which Core
 /// shows; Core holds none of it.
 /// </summary>
 internal static partial class CrocomireMeltDissolveDefinitions

@@ -4,16 +4,16 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>
-/// The installed escape-timer typeface as the import pipeline reads it (#1409): the installed PNG's pixels compiled to the
-/// timer's four-bit planar characters, which only the import reads (#1513).
+/// The extracted escape-timer typeface as the extractor reads it (#1409): the extracted PNG's pixels compiled to the
+/// timer's four-bit planar characters, which only the extractor reads (#1513).
 /// </summary>
 public sealed partial class EscapeTimerCharacters
 {
     /// <summary>The 25 timer characters in four-bit planar load order.</summary>
     internal readonly byte[] characters;
 
-    /// <summary>Retains the installed characters.</summary>
-    /// <param name="characters">The 25 timer characters the installed pixels compile to, in transfer order.</param>
+    /// <summary>Retains the extracted characters.</summary>
+    /// <param name="characters">The 25 timer characters the extracted pixels compile to, in transfer order.</param>
     private EscapeTimerCharacters(byte[] characters)
     {
         this.characters = characters;

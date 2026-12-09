@@ -2,12 +2,12 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>
 /// The steps Ceres Ridley's colours pass through and the rules that select them (#1413). The colours themselves, and
-/// their shapes, are the import's.
+/// their shapes, are the extractor's.
 /// </summary>
 /// <remarks>
 /// The counts stay in Core (#2471): the getaway floor's zoom fade and the self-destruct alarm's fade are made of their
 /// steps (<see cref="RidleyFadeDefinitions"/>), and the alarm's animation shows each colouring for its steps, as well as
-/// the import reading them.
+/// the extractor reading them.
 /// </remarks>
 public static partial class CeresRidleyShadeDefinitions
 {

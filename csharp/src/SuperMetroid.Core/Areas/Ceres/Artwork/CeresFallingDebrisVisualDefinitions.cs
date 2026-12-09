@@ -3,7 +3,7 @@ using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Areas.Ceres.Artwork;
 
-/// <summary>The Ceres falling tiles' installed frames and their projectile definitions' animation identities.</summary>
+/// <summary>The Ceres falling tiles' extracted frames and their projectile definitions' animation identities.</summary>
 internal static partial class CeresFallingDebrisVisualDefinitions
 {
     /// <summary>The projectile frame each piece's look shows.</summary>

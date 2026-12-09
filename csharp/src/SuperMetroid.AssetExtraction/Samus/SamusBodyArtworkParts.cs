@@ -3,7 +3,7 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// Samus's body as the import reads it (#633, #1465, #2556): each pose's art origin and what each of its picture frames
+/// Samus's body as the extractor reads it (#633, #1465, #2556): each pose's art origin and what each of its picture frames
 /// shows, decoded once from the cartridge's tables, with the compositions and the dependent artwork catalogs.
 /// </summary>
 public sealed partial record SamusBodyArtworkParts

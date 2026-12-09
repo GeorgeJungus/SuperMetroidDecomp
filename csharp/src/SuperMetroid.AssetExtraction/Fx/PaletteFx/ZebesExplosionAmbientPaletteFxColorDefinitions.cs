@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the Zebes explosion's afterglow and lava and the colours each writes, for the import.</summary>
+/// <summary>The records of the Zebes explosion's afterglow and lava and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The afterglow's colours rise and fall back through the same authored rows; the lava's single red colour dims and
 /// brightens again. Both describe the authored colours, not arithmetic the game performs.

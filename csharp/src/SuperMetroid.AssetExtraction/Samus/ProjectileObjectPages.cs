@@ -13,17 +13,17 @@ public sealed partial class ProjectileObjectPages
 {
     /// <summary>The page the beam and trail characters are placed over.</summary>
     private readonly SpriteArtwork basePage;
-    /// <summary>Installed beam characters by combination.</summary>
+    /// <summary>Extracted beam characters by combination.</summary>
     private readonly BeamTileCatalog beams;
-    /// <summary>Installed ice/wave and missile trail characters.</summary>
+    /// <summary>Extracted ice/wave and missile trail characters.</summary>
     private readonly ProjectileTrailAtlas trails;
     /// <summary>Pages already composed, by beam combination.</summary>
     private readonly ConcurrentDictionary<SamusBeamCombination, SpriteArtwork> pages = new();
 
-    /// <summary>Binds the base page and the installed beam and trail characters.</summary>
+    /// <summary>Binds the base page and the extracted beam and trail characters.</summary>
     /// <param name="basePage">The context's OBJ page: the standard sheet in gameplay, the intro's sheets in the intro.</param>
-    /// <param name="beams">Installed beam characters.</param>
-    /// <param name="trails">Installed trail characters.</param>
+    /// <param name="beams">Extracted beam characters.</param>
+    /// <param name="trails">Extracted trail characters.</param>
     public ProjectileObjectPages(SpriteArtwork basePage, BeamTileCatalog beams, ProjectileTrailAtlas trails)
     {
         this.basePage = Ensure.NotNull(basePage);

@@ -9,7 +9,7 @@ public readonly partial record struct PauseReserveArrowPulseFrame
     /// <summary>The frame at <paramref name="frame"/> of the pulse.</summary>
     private PauseReserveArrowPulseFrame(int frame) => Frame = frame;
 
-    /// <summary>The frame's place in the pulse, from zero: the step of its installed shade.</summary>
+    /// <summary>The frame's place in the pulse, from zero: the step of its extracted shade.</summary>
     public int Frame { get; }
 
     /// <summary>Every frame of the pulse, in the order the arrow shows them.</summary>

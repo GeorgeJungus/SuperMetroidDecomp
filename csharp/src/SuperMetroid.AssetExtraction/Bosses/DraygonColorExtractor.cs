@@ -1,57 +1,24 @@
 using SuperMetroid.AssetExtraction.Video;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Bosses.Draygon.Artwork;
 using SuperMetroid.AssetExtraction.Bosses.Draygon;
+using SuperMetroid.Core.Bosses.Draygon;
 
 namespace SuperMetroid.AssetExtraction.Bosses;
 
-/// <summary>Extracts Draygon's four transfer images and eight health-band color records.</summary>
+/// <summary>Reads Draygon's four palette transfers and its eight health bands' colours from the cartridge.</summary>
 public static partial class DraygonColorExtractor
 {
-    /// <summary>Imports Draygon's intro, background, sprite, and white-flash palettes and eight ordered health-band color records.</summary>
-    /// <param name="bus">Non-null cartridge import address space containing the native Draygon palette sources.</param>
-    /// <returns>New UTF-8 JSON bytes containing the four palette roles and health bands as RGB5 channels in the range 0..31.</returns>
-    /// <remarks>The document supplies colors; the runtime retains health-band selection and palette-transfer timing.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">A native color uses bit 15, which the RGB5 document cannot represent.</exception>
-    internal static DraygonColorDocument Document(ISnesAddressSpace bus)
-    {
-        Ensure.NotNull(bus);
-        return new DraygonColorDocument
-        {
-            Version = DraygonColorFormat.Version,
-            Intro = Read(DraygonSourceDefinitions.IntroColors, DraygonColorDefinitions.IntroCount),
-            Background = Read(DraygonSourceDefinitions.BackgroundColors,
-                DraygonColorDefinitions.BackgroundCount),
-            Sprite = Read(DraygonSourceDefinitions.SpriteColors,
-                DraygonColorDefinitions.SpriteCount),
-            WhiteFlash = Read(DraygonSourceDefinitions.WhiteFlashColors,
-                DraygonColorDefinitions.WhiteFlashCount),
-            HealthBands = Rgb5Rows.KeyedInTableOrder(DraygonSourceDefinitions.HealthTableOrder, band => band.Key,
-                row => Read(DraygonSourceDefinitions.HealthBandColors + row * DraygonColorDefinitions.HealthBandColorCount * sizeof(ushort),
-                    DraygonColorDefinitions.HealthBandColorCount)),
-        };
-
-        PaletteRgb5[] Read(int source, int count)
-        {
-            var colors = new PaletteRgb5[count];
-            for (int index = 0; index < count; index++)
-            {
-                int address = source + index * sizeof(ushort);
-                int native = RomDataReader.ReadWordFixedBank(bus, address);
-                if (!RgbColor.IsColorWord(checked((ushort)native)))
-                    throw new InvalidDataException(
-                        $"Draygon color ${address:X6} has an unrepresentable high bit.");
-                colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
-            }
-            return colors;
-        }
-    }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static DraygonColorCatalog Decode(ISnesAddressSpace bus) => DraygonColorFile.Compile(Document(bus));
+    /// <summary>Draygon's intro, background, sprite and white-flash palettes, and each health band's colours, highest band first.</summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
+    internal static DraygonColorCatalog Decode(ISnesAddressSpace bus) => new(
+        CartridgeColours.Row(bus, DraygonSourceDefinitions.IntroColors, DraygonColorDefinitions.IntroCount, "Draygon"),
+        CartridgeColours.Row(bus, DraygonSourceDefinitions.BackgroundColors, DraygonColorDefinitions.BackgroundCount, "Draygon"),
+        CartridgeColours.Row(bus, DraygonSourceDefinitions.SpriteColors, DraygonColorDefinitions.SpriteCount, "Draygon"),
+        CartridgeColours.Row(bus, DraygonSourceDefinitions.WhiteFlashColors, DraygonColorDefinitions.WhiteFlashCount, "Draygon"),
+        CartridgeColours.TableRows(DraygonSourceDefinitions.HealthTableOrder, DraygonHealthBandDefinitions.HighestFirst,
+            row => CartridgeColours.Row(bus, DraygonSourceDefinitions.HealthBandColors + row * DraygonColorDefinitions.HealthBandColorCount * sizeof(ushort),
+                DraygonColorDefinitions.HealthBandColorCount, "Draygon")));
 }

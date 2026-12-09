@@ -10,12 +10,14 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 /// <summary>Decodes the ending's text.</summary>
 public static partial class EndingTextExtractor
 {
-    /// <summary>Imports post-credit labels, item-percentage wording, Japanese subtitle cells, and the final message while checking native text-stream mechanics.</summary>
-    /// <param name="bus">Non-null cartridge import address space containing ending tilemap panels, glyphs, and instruction streams.</param>
-    /// <remarks>Instruction opcodes, delays, and panel geometry are validated against compiled definitions rather than exported as editable behavior.</remarks>
+    /// <summary>
+    /// The ending's panels (the result credits, the copyright and the Japanese subtitle) and the text it types (the item
+    /// percentage and the final message), checking the cartridge's text streams.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A stream command, delay, placement, glyph, character count, or termination differs from the supported layout.</exception>
-    internal static EndingTextDocument Document(ISnesAddressSpace bus)
+    internal static EndingTextParts Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         BackgroundTile[] result = ReadCells(bus, EndingSourceDefinitions.EndingResultPanel,
@@ -33,18 +35,10 @@ public static partial class EndingTextExtractor
         string final = ReadStream(bus, EndingSourceDefinitions.EndingFinalMessage,
             EndingTextSequence.FinalMessage, out _);
 
-        return new()
-        {
-            Version = EndingTextDefinitions.Version,
-            ResultPanel = new() { Template = result, Text = producedBy },
-            CopyrightYear = year,
-            CopyrightCompany = company,
-            PercentageHeading = percentage[..firstLineLength],
-            PercentageDetail = percentage[firstLineLength..],
-            JapaneseSubtitle = ReadCells(bus, EndingSourceDefinitions.EndingJapaneseSubtitle,
-                EndingTextDefinitions.JapaneseSubtitleRows * EndingTextDefinitions.TilemapWidth),
-            FinalMessage = final,
-        };
+        BackgroundTile[] subtitle = ReadCells(bus, EndingSourceDefinitions.EndingJapaneseSubtitle,
+            EndingTextDefinitions.JapaneseSubtitleRows * EndingTextDefinitions.TilemapWidth);
+        return new(EndingTextPresentation.Create(result, producedBy, year, company, subtitle),
+            EndingTextPresentation.Typewriter(percentage[..firstLineLength], percentage[firstLineLength..], final));
     }
 
     /// <summary>Decodes a bounded timed glyph stream while validating command order, positions, and glyph dimensions.</summary>
@@ -154,10 +148,10 @@ public static partial class EndingTextExtractor
             $"Native {identity} is ${actual:X4}, expected ${expected:X4}.");
     }
 
-    /// <summary>Reads one bank-local glyph or stream byte from the import cartridge.</summary>
-    private static byte ReadByte(IImportCartridgeSource bus, int pointer) =>
+    /// <summary>Reads one bank-local glyph or stream byte from the extractor cartridge.</summary>
+    private static byte ReadByte(ICartridgeSource bus, int pointer) =>
         bus.ReadCartridgeByte((int)SnesAddress.InBank(EndingSourceDefinitions.EndingBank, pointer));
-    /// <summary>Reads one little-endian bank-local ending-text word from the import cartridge.</summary>
+    /// <summary>Reads one little-endian bank-local ending-text word from the extractor cartridge.</summary>
     private static ushort ReadWord(ISnesAddressSpace bus, int pointer) =>
         bus.ReadCartridgeWordFixedBank((int)SnesAddress.InBank(EndingSourceDefinitions.EndingBank, pointer));
     /// <summary>Advances a native 16-bit stream pointer by a byte count with cartridge wrap semantics.</summary>

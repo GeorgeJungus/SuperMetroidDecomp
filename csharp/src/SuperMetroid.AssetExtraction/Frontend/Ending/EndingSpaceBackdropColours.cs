@@ -8,15 +8,15 @@ using SuperMetroid.Core.Fx.ColourEffects;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// The backdrops of the space behind the exploding planet (#1583), by frame of the space's colour effect. The import takes
-/// them from the palette-effect colours, which are its import data (#1637): the space's records are the shared whiteout
-/// ramp's, and each record's first colour is the backdrop it shows. The installed ending backdrops hold them in frame order,
+/// The backdrops of the space behind the exploding planet (#1583), by frame of the space's colour effect. The extractor takes
+/// them from the palette-effect colours, which are its cartridge data (#1637): the space's records are the shared whiteout
+/// ramp's, and each record's first colour is the backdrop it shows. The extracted ending backdrops hold them in frame order,
 /// and the game reads these backdrops and no other palette-effect colour.
 /// </summary>
 internal static partial class EndingSpaceBackdropColours
 {
     /// <summary>The backdrop each record of the space's colours shows, read from <paramref name="colours"/>.</summary>
-    /// <param name="colours">The import's palette-effect colours.</param>
+    /// <param name="colours">The extractor's palette-effect colours.</param>
     /// <exception cref="InvalidDataException">A record's first colour is not defined.</exception>
     internal static EndingSpaceBackdrops From(IPaletteFxColorSource colours)
     {

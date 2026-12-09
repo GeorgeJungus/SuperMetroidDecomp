@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// <summary>
 /// The sideways drift a falling spark takes when its random launch choice lies past the seven authored launches
 /// (#1500). The choice is one of eight, so one choice in eight reads the entry after the last launch: the start
-/// of the spark's own code, which makes a fast leftward drift. The import pipeline decodes that drift once.
+/// of the spark's own code, which makes a fast leftward drift. The extractor decodes that drift once.
 /// </summary>
 /// <remarks>
 /// Consulted when a spark is spawned, after it takes its random number, on the one choice of eight past the authored

@@ -30,8 +30,8 @@ public sealed partial class WorldMapLabelPositions
         this.tourian = tourian;
     }
 
-    /// <summary>The installed place of a Zebes area's label.</summary>
-    /// <remarks>Each of the six Zebes areas' labels is drawn at its own installed place; only they have
+    /// <summary>The extracted place of a Zebes area's label.</summary>
+    /// <remarks>Each of the six Zebes areas' labels is drawn at its own extracted place; only they have
     /// labels.</remarks>
     public Offset16<ScreenPixels> Get(ZebesArea area) => Labels[area];
 

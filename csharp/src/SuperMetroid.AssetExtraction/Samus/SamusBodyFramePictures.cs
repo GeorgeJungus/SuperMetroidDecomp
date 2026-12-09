@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The half pictures one installed animation frame of a pose's body selects (#1517, #1585), which the import composes its
+/// The half pictures one extracted animation frame of a pose's body selects (#1517, #1585), which the extractor composes its
 /// whole picture from: always a top picture, and a bottom picture unless the frame names none. A frame that names no
 /// bottom picture is composed with no bottom-half characters; nothing an earlier frame selected carries into it.
 /// </summary>

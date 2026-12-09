@@ -8,7 +8,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// The import's translation between the cartridge's area-map words and the cells the game shows (#1513), by
+/// The extractor's translation between the cartridge's area-map words and the cells the game shows (#1513), by
 /// <see cref="MapCellCharacterDefinitions"/>: a map word decodes to the cell its character and mirroring picture, and a
 /// cell is pictured from the first character and mirroring that pictures it, in the colour row of the shade it is shown
 /// in. The game never sees a character, a mirroring or a colour row.
@@ -18,7 +18,7 @@ internal static partial class MapCellCharacters
     /// <summary>Each classified character and mirroring's cell.</summary>
     private static readonly Dictionary<MapCellSource, MapCell> CellsBySource = IndexSources();
 
-    /// <summary>Each cell's first classified character and mirroring, which the import pictures it from.</summary>
+    /// <summary>Each cell's first classified character and mirroring, which the extractor pictures it from.</summary>
     private static readonly Dictionary<MapCell, MapCellSource> SourcesByCell = IndexCells();
 
     /// <summary>The shade each shade's colour row shows a cell in.</summary>
@@ -63,7 +63,7 @@ internal static partial class MapCellCharacters
             ? cell
             : throw new InvalidDataException($"Map character {character} mirrored {mirroring} is not one the retail maps draw a cell with.");
 
-    /// <summary>The character and mirroring the import pictures <paramref name="cell"/> from.</summary>
+    /// <summary>The character and mirroring the extractor pictures <paramref name="cell"/> from.</summary>
     /// <exception cref="InvalidDataException">No map character pictures the cell.</exception>
     internal static MapCellSource Source(MapCell cell) => SourcesByCell.TryGetValue(cell, out MapCellSource source)
         ? source

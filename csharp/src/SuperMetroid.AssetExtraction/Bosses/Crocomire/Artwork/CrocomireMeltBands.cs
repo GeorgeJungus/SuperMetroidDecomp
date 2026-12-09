@@ -14,7 +14,7 @@ namespace SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
 internal static partial class CrocomireMeltBands
 {
     /// <summary>
-    /// The installed name of each melt image's undissolved frame in a band's animation (#2511), written out so renaming an
+    /// The written name of each melt image's undissolved frame in a band's animation (#2511), written out so renaming an
     /// image's identity never changes a name on disk.
     /// </summary>
     private static readonly FrozenDictionary<CrocomireMeltingIllustration, string> UndissolvedKeys =
@@ -25,7 +25,7 @@ internal static partial class CrocomireMeltBands
         }.ToFrozenDictionary();
 
     /// <summary>
-    /// The installed key of each melt band's animation, from the melt images' top band down, written out so the installed
+    /// The written key of each melt band's animation, from the melt images' top band down, written out so the extracted
     /// names never follow a change to how the bands are counted.
     /// </summary>
     private static readonly string[] BandAnimationKeys =
@@ -46,7 +46,7 @@ internal static partial class CrocomireMeltBands
 
     /// <summary>
     /// The frame of <paramref name="band"/>'s animation that shows melt image <paramref name="illustration"/> before its
-    /// dissolve erases a column, named, as installed, for the dissolve's first step.
+    /// dissolve erases a column, named, as extracted, for the dissolve's first step.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="band"/> is not a band of either melt image, or
     /// <paramref name="illustration"/> is no melt image.</exception>

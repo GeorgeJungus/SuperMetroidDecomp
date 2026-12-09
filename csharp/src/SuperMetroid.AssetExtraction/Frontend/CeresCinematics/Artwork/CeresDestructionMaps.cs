@@ -4,8 +4,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 
 /// <summary>
-/// The destruction's editable Mode 7 maps (#1467): two destruction views and the native clear-map slice, which the import
-/// composes the Ceres floor's shots from; the game draws those installed floor pictures and reads none of these cells.
+/// The destruction's editable Mode 7 maps (#1467): two destruction views and the native clear-map slice, which the extractor
+/// composes the Ceres floor's shots from; the game draws those extracted floor pictures and reads none of these cells.
 /// </summary>
 public sealed partial class CeresDestructionMaps
 {

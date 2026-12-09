@@ -4,11 +4,9 @@ using SuperMetroid.AssetExtraction.Assets;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Installed-resource identity and row geometry for the full-body Hyper Beam RGB5 cycle.</summary>
+/// <summary>The shape of the Hyper Beam's full-body palette cycle.</summary>
 public static partial class SamusHyperBeamColorFormat
 {
-    /// <summary>Supported schema revision, one, requiring all ten complete RGB5 palette rows.</summary>
-    public const int Version = 1;
     /// <summary>Ten authored palette phases; this count does not specify the number of gameplay updates between phases.</summary>
     public const int FrameCount = SamusShadeDefinitions.FullBodyCycles.HyperBeamShadeCount;
     /// <summary>Sixteen colors in each complete OBJ palette, including transparent index zero and fifteen opaque ink slots.</summary>

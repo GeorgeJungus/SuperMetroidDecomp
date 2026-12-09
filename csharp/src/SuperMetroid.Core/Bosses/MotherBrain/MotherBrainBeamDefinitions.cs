@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
 /// The definition data of Mother Brain's rainbow beam: where it leaves her mouth and how long it holds Samus's shots
-/// off. Its colours are installed (#1557).
+/// off. Its colours are extracted (#1557).
 /// </summary>
 public static partial class MotherBrainBeamDefinitions
 {

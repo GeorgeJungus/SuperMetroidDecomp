@@ -4,20 +4,20 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
 
 /// <summary>
-/// Editable Ceres-door colours, which the import pre-colours the doors' and the elevator room's shades from (#1512);
+/// Editable Ceres-door colours, which the extractor pre-colours the doors' and the elevator room's shades from (#1512);
 /// actor timing remains engine-owned, and the elevator platform's strips are pictures of the room's floor (#1467).
-/// Every colour is kept as installed.
+/// Every colour is kept as extracted.
 /// </summary>
 public sealed partial class CeresDoorVisuals
 {
-    /// <summary>The fifteen installed normal setup colours.</summary>
+    /// <summary>The fifteen extracted normal setup colours.</summary>
     private readonly RgbColor[] normal;
-    /// <summary>The fifteen installed escape setup colours.</summary>
+    /// <summary>The fifteen extracted escape setup colours.</summary>
     private readonly RgbColor[] escape;
-    /// <summary>The installed elevator-room glow: eight steps of six colours.</summary>
+    /// <summary>The extracted elevator-room glow: eight steps of six colours.</summary>
     private readonly RgbColor[][] animation;
 
-    /// <summary>Retains the door's complete installed colours.</summary>
+    /// <summary>Retains the door's complete extracted colours.</summary>
     /// <param name="normal">The fifteen normal setup colours.</param>
     /// <param name="escape">The fifteen escape setup colours.</param>
     /// <param name="animation">The glow's eight steps of six colours.</param>

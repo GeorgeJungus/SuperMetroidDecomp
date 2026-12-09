@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 /// <summary>
 /// The cartridge's one-based message numbers naming each <see cref="GameplayMessageId"/> (#1481): the number a message
 /// box is opened with and, less one, the message's entry in the bank-$85 definition table, which the message extractors
-/// translate once at import. The gunship's confirmation lies past the table's terminator. Core's values are arbitrary.
+/// translate once at extraction. The gunship's confirmation lies past the table's terminator. Core's values are arbitrary.
 /// </summary>
 internal static partial class GameplayMessageNumbers
 {

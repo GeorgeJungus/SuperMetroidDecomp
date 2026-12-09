@@ -62,7 +62,7 @@ public sealed partial class EngineAssetWriter
             .Looks(DeadTourianAnimations.Segments, DeadTourianAnimations.StartingWith, CorpseCue,
                 ("idle", DeadTourianSegment.SidehopperIdle), ("hopping", DeadTourianSegment.SidehopperHopping),
                 ("corpse", DeadTourianSegment.SidehopperCorpse), ("initially_dead", DeadTourianSegment.SidehopperInitiallyDead));
-        const string family = Installation.GameInstallationLayout.EnemySheetDirectoryName;
+        const string family = SheetFamilies.AssetFamilyNames.EnemySheetDirectoryName;
         sidehopper.Data["drain"] = EngineNames.List(SidehopperDrainStage.Shaded.Select(stage =>
             (JsonNode)ShadeChange(TourianCorpseShades.SidehopperDrain(stage).Key, family, sidehopper.Places)));
         sidehopper.Data["drained"] = ShadeChange(TourianCorpseShades.Drained.Key, family, sidehopper.Places);
@@ -80,10 +80,10 @@ public sealed partial class EngineAssetWriter
         // its fade to white, in the old game's own shades of it, each a change of its pictures' colours. How many steps
         // each takes is what the old game's colours take, along the one way they go: brightening from dark to white,
         // then into its own colours, then to white.
-        const string ghostFamily = Installation.GameInstallationLayout.EnemySheetDirectoryName;
+        const string ghostFamily = SheetFamilies.AssetFamilyNames.EnemySheetDirectoryName;
         var ghostPlaces = new Dictionary<string, IReadOnlyList<string>>
         {
-            ["enemies/covern"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Coven))],
+            ["enemies/covern"] = [_sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.Coven))],
         };
         JsonArray GhostSteps(string effect, int steps) =>
             EngineNames.List(Enumerable.Range(1, steps).Select(step => (JsonNode)ShadeChange($"{effect}/{step}", ghostFamily, ghostPlaces)));
@@ -141,7 +141,7 @@ public sealed partial class EngineAssetWriter
             .Looks(BlueBrinstarFaceBlockAnimations.Segments, BlueBrinstarFaceBlockAnimations.StartingWith,
                 ("looking_ahead", BlueBrinstarFaceBlockSegment.LookingAhead), ("samus_left", BlueBrinstarFaceBlockSegment.SamusLeft),
                 ("samus_right", BlueBrinstarFaceBlockSegment.SamusRight));
-        const string glowFamily = Installation.GameInstallationLayout.EnemySheetDirectoryName;
+        const string glowFamily = SheetFamilies.AssetFamilyNames.EnemySheetDirectoryName;
         var glow = new JsonArray();
         foreach (FaceBlockGlowLevel level in FaceBlockGlowAnimations.Cycle)
             glow.Add(ShadeChange($"face-block-glow-{level}/0", glowFamily, face.Places));

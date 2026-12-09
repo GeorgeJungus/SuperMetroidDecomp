@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// Where on the cartridge each explicit room scroll layout is stored (#2356): extraction's private knowledge, from which it
-/// decodes once what each layout's load writes past the room's screens (<see cref="RoomScrollOverreadFiles"/>).
+/// decodes once what each layout's load writes past the room's screens (<see cref="RoomScrollOverreadDecoding"/>).
 /// </summary>
 internal static partial class RoomScrollTableSourceDefinitions
 {

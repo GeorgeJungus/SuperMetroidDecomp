@@ -34,7 +34,7 @@ internal static partial class FrontendSourceDefinitions
     internal const ushort IntroEyeFrameRecords = 0xd781;
 
     /// <summary>
-    /// The record each portrait eye frame draws, counted from <see cref="IntroEyeFrameRecords"/> (#2567); the installed eye
+    /// The record each portrait eye frame draws, counted from <see cref="IntroEyeFrameRecords"/> (#2567); the extracted eye
     /// frames are stored in this record order.
     /// </summary>
     internal static readonly IReadOnlyDictionary<IntroEyeFrame, int> IntroEyeFrameRecordOf = new Dictionary<IntroEyeFrame, int>

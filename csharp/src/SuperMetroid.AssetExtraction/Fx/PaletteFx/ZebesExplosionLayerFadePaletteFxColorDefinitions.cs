@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the exploding-Zebes crust and cloud fades and the colours each writes, for the import.</summary>
+/// <summary>The records of the exploding-Zebes crust and cloud fades and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// Each layer's records dim its first row's colours towards black in equal steps on each channel; this describes the
 /// authored colours, not arithmetic the game performs.

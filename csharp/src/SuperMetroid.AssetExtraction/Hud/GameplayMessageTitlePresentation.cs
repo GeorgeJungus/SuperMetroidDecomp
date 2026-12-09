@@ -16,7 +16,7 @@ public sealed partial class GameplayMessageTitlePresentation
     /// <summary>Validated one-row text and palette keyed by the supported gameplay message identities.</summary>
     private readonly Dictionary<GameplayMessageId, CompiledTitle> titles;
 
-    /// <summary>Retains copied title and border data plus the source document's byte identity.</summary>
+    /// <summary>Retains the titles and the border.</summary>
     private GameplayMessageTitlePresentation(
         Dictionary<GameplayMessageId, CompiledTitle> titles,
         BackgroundTile[] border)
@@ -34,7 +34,7 @@ public sealed partial class GameplayMessageTitlePresentation
     public bool Contains(GameplayMessageId messageId) => titles.ContainsKey(messageId);
 
     /// <summary>Builds the complete three-row message tilemap without cartridge reads.</summary>
-    /// <param name="messageId">Supported one-row message whose installed title and palette are selected.</param>
+    /// <param name="messageId">Supported one-row message whose title and palette are selected.</param>
     /// <returns>A new caller-owned 96-tile message in 32-column row-major order, with the same supplied border above and below its title row.</returns>
     /// <remarks>The title is centered within columns 6..24, rounding its starting column down when padding is uneven. Six left and seven right outer cells remain transparent.</remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="messageId"/> is not owned by this title catalog.</exception>
@@ -64,36 +64,18 @@ public sealed partial class GameplayMessageTitlePresentation
         return result;
     }
 
-    /// <summary>Validates the complete one-row message set and retains independent border tiles and title data for later tilemap construction.</summary>
-    /// <param name="document">The document.</param>
-    /// <returns>An immutable presentation that does not retain the document's mutable title dictionary or border-cell array.</returns>
-    /// <exception cref="InvalidDataException">JSON is invalid or ambiguous, its version, message set or border width is wrong, or a title is empty, too wide, uses unsupported glyphs or has an invalid palette.</exception>
-    internal static GameplayMessageTitlePresentation Compile(GameplayMessageTitleDocument document)
+    /// <summary>Builds the titles from each one-row message's text and colour set, and the border both outer rows copy.</summary>
+    /// <param name="border">The border's 32 tiles.</param>
+    /// <param name="titles">Each one-row message's title.</param>
+    /// <exception cref="InvalidDataException">The border is not 32 tiles, or a title is empty, too wide, shows an unsupported glyph or names an invalid colour set.</exception>
+    internal static GameplayMessageTitlePresentation Create(BackgroundTile[] border, IReadOnlyDictionary<GameplayMessageId, GameplayMessageTitle> titles)
     {
-        Ensure.NotNull(document);
-        if (document.Version != GameplayMessageTitleDefinitions.Version ||
-            document.Border is null ||
-            document.Border.Length != GameplayMessageTilemapDefinitions.TilemapWidth ||
-            document.Titles is null)
-        {
-            throw new InvalidDataException(
-                $"Gameplay-message titles require version {GameplayMessageTitleDefinitions.Version}, one 32-cell border and every named one-row title.");
-        }
-
-        string[] expected = GameplayMessageTitleDefinitions.MessageIds
-            .SelectToArray(static id => GameplayMessageIdKeys.Installed.Of(id));
-        if (document.Titles.Count != expected.Length ||
-            expected.Any(name => !document.Titles.ContainsKey(name)))
-        {
-            throw new InvalidDataException(
-                "Gameplay-message title JSON must contain the exact supported message-name set.");
-        }
-
+        if (border.Length != GameplayMessageTilemapDefinitions.TilemapWidth)
+            throw new InvalidDataException("Gameplay-message titles require one 32-cell border.");
         var compiled = new Dictionary<GameplayMessageId, CompiledTitle>();
         foreach (GameplayMessageId id in GameplayMessageTitleDefinitions.MessageIds)
         {
-            GameplayMessageTitle value = document.Titles[GameplayMessageIdKeys.Installed.Of(id)]
-                ?? throw new InvalidDataException($"Gameplay-message title {id} is null.");
+            GameplayMessageTitle value = titles[id];
             if (string.IsNullOrEmpty(value.Text) ||
                 value.Text.Length > GameplayMessageTitleDefinitions.VisibleColumns ||
                 value.Text.Any(static character => !GameplayMessageGlyphs.IsSupportedGlyph(character)) ||
@@ -104,10 +86,8 @@ public sealed partial class GameplayMessageTitlePresentation
             }
             compiled.Add(id, new(value.Text, value.Palette));
         }
-
-        return new(compiled, [.. document.Border]);
+        return new(compiled, border);
     }
-
     /// <summary>The tile showing a supported title character in <paramref name="palette"/>, in the upper priority tier.</summary>
     internal static BackgroundTile CompileGlyph(char character, int palette) =>
         new(GlyphTile(character), palette, highPriority: true);
@@ -131,6 +111,6 @@ public sealed partial class GameplayMessageTitlePresentation
     private static readonly FrozenDictionary<int, char> GlyphsByTile =
         TitleAlphabet.ToFrozenDictionary(GlyphTile, character => character);
 
-    /// <summary>Validated title text and palette retained independently of the mutable JSON document.</summary>
+    /// <summary>A title's text and colour set.</summary>
     private sealed partial record CompiledTitle(string Text, int Palette);
 }

@@ -19,7 +19,7 @@ public sealed partial class GameplayMessageNoticePresentation
     /// <summary>The 32-cell row copied above and below every notice's content.</summary>
     private readonly BackgroundTile[] border;
 
-    /// <summary>Captures compiled notice data together with the hash of its original JSON bytes.</summary>
+    /// <summary>Retains the notices, the save confirmations' rows and the border.</summary>
     private GameplayMessageNoticePresentation(
         Dictionary<GameplayMessageId, CompiledNotice> notices,
         Dictionary<GameplayMessageId, SaveSelectionRows> selections,
@@ -89,36 +89,20 @@ public sealed partial class GameplayMessageNoticePresentation
         source.CopyTo(tilemap.Slice(firstCell, GameplayMessageTilemapDefinitions.SaveSelectionRowWords));
     }
 
-    /// <summary>Requires the exact supported notice set and dimensions, nonoverlapping bounded text regions, valid glyphs, and selection rows only for save confirmations.</summary>
-    /// <param name="document">The document.</param>
-    /// <returns>The compiled notice presentation.</returns>
-    internal static GameplayMessageNoticePresentation Compile(GameplayMessageNoticeDocument document)
+    /// <summary>Builds the notices from each notice's tiles, text regions and selection rows, and the border both outer rows copy.</summary>
+    /// <param name="border">The border's 32 tiles.</param>
+    /// <param name="notices">Each notice.</param>
+    /// <exception cref="InvalidDataException">The border is not 32 tiles, or a notice's size, text regions or selection rows are invalid.</exception>
+    internal static GameplayMessageNoticePresentation Create(BackgroundTile[] border, IReadOnlyDictionary<GameplayMessageId, GameplayMessageNotice> notices)
     {
-        Ensure.NotNull(document);
-        if (document.Version != GameplayMessageNoticeDefinitions.Version ||
-            document.Border is null ||
-            document.Border.Length != GameplayMessageTilemapDefinitions.TilemapWidth ||
-            document.Notices is null)
-        {
-            throw new InvalidDataException(
-                $"Gameplay-message notices require version {GameplayMessageNoticeDefinitions.Version}, one 32-cell border and every named notice.");
-        }
-
-        string[] expected = GameplayMessageNoticeDefinitions.MessageIds
-            .SelectToArray(static id => GameplayMessageIdKeys.Installed.Of(id));
-        if (document.Notices.Count != expected.Length ||
-            expected.Any(name => !document.Notices.ContainsKey(name)))
-        {
-            throw new InvalidDataException(
-                "Gameplay-message notice JSON must contain the exact supported message-name set.");
-        }
+        if (border.Length != GameplayMessageTilemapDefinitions.TilemapWidth)
+            throw new InvalidDataException("Gameplay-message notices require one 32-cell border.");
 
         var compiled = new Dictionary<GameplayMessageId, CompiledNotice>();
         var selections = new Dictionary<GameplayMessageId, SaveSelectionRows>();
         foreach (GameplayMessageId id in GameplayMessageNoticeDefinitions.MessageIds)
         {
-            GameplayMessageNotice value = document.Notices[GameplayMessageIdKeys.Installed.Of(id)]
-                ?? throw new InvalidDataException($"Gameplay-message notice {id} is null.");
+            GameplayMessageNotice value = notices[id];
             int rowCount = GameplayMessageNotices.ContentRows(id);
             int expectedWords = rowCount * GameplayMessageTilemapDefinitions.TilemapWidth;
             bool save = GameplayMessageNotices.IsSaveConfirmation(id);
@@ -166,7 +150,7 @@ public sealed partial class GameplayMessageNoticePresentation
                 selections.Add(id, new([.. yes], [.. no]));
         }
 
-        return new(compiled, selections, [.. document.Border]);
+        return new(compiled, selections, border);
     }
 
     /// <summary>Returns the owned message or rejects an unsupported ID before modifying its tilemap.</summary>

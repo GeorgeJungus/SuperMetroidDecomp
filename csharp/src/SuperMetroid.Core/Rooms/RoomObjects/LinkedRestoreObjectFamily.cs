@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// The linked block restorations of bomb blocks and Samus-contact crumble blocks. Each kind has a restoration for each
 /// arrangement but a single block, side by side, stacked and square, that rebuilds a parent block and its linked
 /// children. The kinds differ only in the parent's collision kind; the children and their links are the same. What each
-/// restoration shows is its installed picture (#1557); what it changes is its block shape (#1862), which its draw's
+/// restoration shows is its extracted picture (#1557); what it changes is its block shape (#1862), which its draw's
 /// arrangement selects (#2484). Each kind's restorations are drawn by their own draw family (#2034).
 /// </summary>
 internal static partial class LinkedRestoreObjectFamily
@@ -23,12 +23,12 @@ internal static partial class LinkedRestoreObjectFamily
     /// <summary>The blocks a contact crumble restoration of each arrangement rebuilds: a special-block parent with its children linked to it.</summary>
     internal static IReadOnlyDictionary<BlockArrangement, RoomBlockShape> ContactCrumbleRestored { get; } = Linked(ContactCrumbleParent);
 
-    /// <summary>The bomb blocks' restorations, pictured by the installed linked restorations.</summary>
+    /// <summary>The bomb blocks' restorations, pictured by the extracted linked restorations.</summary>
     internal static RoomObjectDrawFamily<BombBlockRestoreDraw> BombBlockDraws { get; } =
         new RoomObjectDrawFamily<BombBlockRestoreDraw>("linked restoration",
             frame => frame.Blocks);
 
-    /// <summary>The contact crumble blocks' restorations, pictured by the installed linked restorations.</summary>
+    /// <summary>The contact crumble blocks' restorations, pictured by the extracted linked restorations.</summary>
     internal static RoomObjectDrawFamily<ContactCrumbleRestoreDraw> ContactCrumbleDraws { get; } =
         new RoomObjectDrawFamily<ContactCrumbleRestoreDraw>("linked restoration",
             frame => frame.Blocks);

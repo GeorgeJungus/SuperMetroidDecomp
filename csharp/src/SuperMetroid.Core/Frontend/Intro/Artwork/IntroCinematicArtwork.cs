@@ -4,10 +4,10 @@ using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 namespace SuperMetroid.Core.Frontend.Intro.Artwork;
 
 /// <summary>
-/// What the game reads of the installed opening cinematic (#1616): its backdrop and the Ceres scenes' backdrop and actor
-/// placements. Its scenes, portrait, narration cards and sprites are drawn from the installed sheets, which the import
+/// What the game reads of the extracted opening cinematic (#1616): its backdrop and the Ceres scenes' backdrop and actor
+/// placements. Its scenes, portrait, narration cards and sprites are drawn from the extracted sheets, which the extractor
 /// pre-colours in the opening's colours (#1512); the colours, picture layouts, source artwork and compositions those sheets are
-/// composed from are the import pipeline's, which also names the content's identity (#1463, #1467). Scene timing is
+/// composed from are the extractor's, which also names the content's identity (#1463, #1467). Scene timing is
 /// the game's own.
 /// </summary>
 public sealed partial class IntroCinematicArtwork

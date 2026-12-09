@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 /// <summary>
-/// The installed rainbow palette document's fade and beam geometry, which the import reads and writes (#1502); the game
+/// The extracted rainbow palette document's fade and beam geometry, which the extractor reads and writes (#1502); the game
 /// only plays the compiled colours.
 /// </summary>
 public static partial class MotherBrainRainbowPaletteGeometry

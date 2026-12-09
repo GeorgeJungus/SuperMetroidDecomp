@@ -8,17 +8,16 @@ using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// Extracts the audio's import data (#1693): the game's exact SPC upload streams (<c>.spcu</c>), the music and sound
+/// Extracts the audio's cartridge data (#1693): the game's exact SPC upload streams (<c>.spcu</c>), the music and sound
 /// programs and instrument records decoded from them, and a deduplicated stable-ID WAV catalog of the instruments'
-/// samples, with the manifest naming them. Only the clip export, which renders every song and sound from them, and its
-/// checks read them: they go to the audio component's import-data directory, the installation holds the rendered clips
-/// alone, and audio is replaced by clip.
+/// samples, with the manifest naming them. Only the clip renderer, which renders every song and sound from them, reads
+/// them: they stay in memory, the assets hold the rendered clips alone, and audio is replaced by clip.
 /// </summary>
 public static partial class SpcAudioAssetExtractor
 {
-    /// <summary>Decodes the audio's import data from a user's cartridge, in memory.</summary>
+    /// <summary>Decodes the audio's cartridge data from a user's cartridge, in memory.</summary>
     /// <param name="cartridge">The cartridge the upload streams are read from.</param>
-    internal static ExtractedAudioAssets Decode(CartridgeImportAddressSpace cartridge)
+    internal static ExtractedAudioAssets Decode(CartridgeAddressSpace cartridge)
     {
         Ensure.NotNull(cartridge);
         return Decode(definition => SpcUploadStreamReader.Read(cartridge, definition.SnesAddress, includeExecutionAddress: true));

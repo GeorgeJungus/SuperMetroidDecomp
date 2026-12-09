@@ -93,7 +93,7 @@ internal sealed partial class EngineEnemy
     {
         IEnumerable<string> frames = lead.Concat(cycle ?? []).Select(beat => beat.ShownFrame).Where(frame => frame.HasValue)
             .Select(frame => frameName(frame!.Value));
-        string folder = pictureFolder ?? file[..file.LastIndexOf('.')], spawner = EnemyDefinitionIdKeys.Installed.Of(_id);
+        string folder = pictureFolder ?? file[..file.LastIndexOf('.')], spawner = EnemyDefinitionIdKeys.Written.Of(_id);
         EngineSheetPictures pictures = shade is null
             ? _sheets.CutSpawned(_tree, folder, spawner, frames)
             : _sheets.CutSpawnedShade(_tree, folder, spawner, frames, shade);
@@ -114,7 +114,7 @@ internal sealed partial class EngineEnemy
         return SpawnedTimelineAt($"{Folder}/{name}.json", lead, cycle, EffectFrame, static (NoAnimationCue _) => null);
     }
 
-    /// <summary>The name of the picture of a lesser effect's frame on the installed sheets.</summary>
+    /// <summary>The name of the picture of a lesser effect's frame on the extracted sheets.</summary>
     internal static string EffectFrame(RoomEffectActorPicture picture) => picture.EnemyFrame is { } frame
         ? EnemySheetDefinitions.EffectActorFrameName(frame)
         : throw new InvalidDataException("A lesser effect shows a picture that is not on the enemies' sheets.");
@@ -159,7 +159,7 @@ internal sealed partial class EngineEnemy
         where TEvent : notnull
     {
         IEnumerable<string> frames = lead.Concat(cycle ?? []).Select(beat => beat.ShownFrame).Where(frame => frame.HasValue).Select(frame => frameName(frame!.Value));
-        EngineSheetPictures pictures = _sheets.CutSpawned(_tree, $"{Folder}/{name}", EnemyDefinitionIdKeys.Installed.Of(_id), frames);
+        EngineSheetPictures pictures = _sheets.CutSpawned(_tree, $"{Folder}/{name}", EnemyDefinitionIdKeys.Written.Of(_id), frames);
         JsonObject timeline = EngineTimelines.Of(lead, cycle, frame => pictures.Of(frameName(frame)), cue);
         timeline["offset"] = new JsonObject { ["x"] = pictures.OffsetX - Pictures.OffsetX, ["y"] = pictures.OffsetY - Pictures.OffsetY };
         return Timeline(name, timeline);

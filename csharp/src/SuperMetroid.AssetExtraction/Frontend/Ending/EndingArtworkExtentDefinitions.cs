@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
-/// <summary>The byte extents of the installed artwork the ending's floor loads (#1416).</summary>
+/// <summary>The byte extents of the extracted artwork the ending's floor loads (#1416).</summary>
 public static partial class EndingArtworkExtentDefinitions
 {
     /// <summary>The bytes of one complete Mode 7 floor lane, also the full reward character sheet.</summary>

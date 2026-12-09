@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Rooms.Scrolling;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.AssetExtraction.World.RoomStates;
 using SuperMetroid.Core;
@@ -23,7 +23,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 public sealed partial class EngineAssetWriter
 {
     /// <summary>The family of sheets the rooms' blocks and backgrounds are on.</summary>
-    private const string RoomBlockFamily = GameInstallationLayout.RoomBlockSheetDirectoryName;
+    private const string RoomBlockFamily = AssetFamilyNames.RoomBlockSheetDirectoryName;
 
     /// <summary>Every state of every room that has a state <paramref name="chosen"/> picks.</summary>
     /// <exception cref="InvalidDataException">No room has such a state.</exception>
@@ -48,7 +48,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteRoomPatches()
     {
-        const string walls = GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName;
+        const string walls = AssetFamilyNames.RoomObjectRevealAndWallVisualDirectoryName;
 
         // A patch a room's scene names must be in the layout of every state of the room.
         foreach ((RoomDefinition room, RoomStateSettings state) in StatesOfRoomsWith(
@@ -61,7 +61,7 @@ public sealed partial class EngineAssetWriter
             foreach (TerrainChangeFrame frame in ScriptedTerrainChangeDefinitions.CrateriaEscapePassage.Frames)
             {
                 at += frame.MoveBefore;
-                cells.AddRange(Layouts.PatchCells(walls, (RoomObjectRevealAndWallVisualFiles.VisualId(CrateriaMainstreetEscapePassageObjectDefinitions.ClearPairDraw),
+                cells.AddRange(Layouts.PatchCells(walls, (RoomObjectRevealAndWallFrames.VisualId(CrateriaMainstreetEscapePassageObjectDefinitions.ClearPairDraw),
                     CrateriaMainstreetEscapePassageObjectDefinitions.OpenPassage)).Select(cell => cell with { Across = cell.Across + at.X, Down = cell.Down + at.Y }));
             }
 
@@ -75,7 +75,7 @@ public sealed partial class EngineAssetWriter
         {
             Layouts.Patch(room, state, "escape_wall_destroyed",
                 new Position16<RoomBlocks>(OldTourianEscapeShaftWallObjectDefinitions.BlockX, OldTourianEscapeShaftWallObjectDefinitions.BlockY),
-                Layouts.PatchCells(walls, (RoomObjectRevealAndWallVisualFiles.VisualId(OldTourianEscapeShaftWallObjectDefinitions.OpenWallDraw),
+                Layouts.PatchCells(walls, (RoomObjectRevealAndWallFrames.VisualId(OldTourianEscapeShaftWallObjectDefinitions.OpenWallDraw),
                     OldTourianEscapeShaftWallObjectDefinitions.OpenedWall)));
         }
 
@@ -97,8 +97,8 @@ public sealed partial class EngineAssetWriter
             Layouts.Patch(room, state, FightDoorHeldPatch, PhantoonDoorChangeDefinitions.Block,
                 [Layouts.Kept(state, PhantoonDoorChangeDefinitions.Block, 0, 0, RoomCollisionType.SolidBlock)]);
             Layouts.Patch(room, state, FightDoorPatch, PhantoonDoorChangeDefinitions.Block,
-                Layouts.PatchCells(GameInstallationLayout.RoomObjectPhantoonDoorVisualDirectoryName,
-                    (PhantoonDoorDrawKeys.Installed.Of(PhantoonDoorDraw.FightDoor), PhantoonDoorObjectDrawDefinitions.Shapes[PhantoonDoorDraw.FightDoor]))
+                Layouts.PatchCells(AssetFamilyNames.RoomObjectPhantoonDoorVisualDirectoryName,
+                    (PhantoonDoorDrawKeys.Written.Of(PhantoonDoorDraw.FightDoor), PhantoonDoorObjectDrawDefinitions.Shapes[PhantoonDoorDraw.FightDoor]))
                     .Select(cell => cell with
                     {
                         Collision = cell.Collision switch
@@ -122,7 +122,7 @@ public sealed partial class EngineAssetWriter
         $"backdrops/{GraphicsFolder(state)}/{EngineSheets.FileName(background.Name)}.png";
 
     /// <summary>
-    /// The installed sheet that holds the picture behind one state of a room; null for a state with none of its own:
+    /// The extracted sheet that holds the picture behind one state of a room; null for a state with none of its own:
     /// one whose level draws it, one a boss draws on, or one whose floor turns.
     /// </summary>
     private static string? BackdropSheet(RoomStateSettings state)

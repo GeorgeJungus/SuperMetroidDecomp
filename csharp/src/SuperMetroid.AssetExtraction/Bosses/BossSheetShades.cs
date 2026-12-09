@@ -22,7 +22,7 @@ using SuperMetroid.Core.Compatibility;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// The shades the import pre-colours the bosses' sheets in (#1512), from the cartridge's colour tables for each boss's
+/// The shades the extractor pre-colours the bosses' sheets in (#1512), from the cartridge's colour tables for each boss's
 /// colour effects: their body sheets on layer 2, their sprite sheets over the row each draws in, and the sheets of the
 /// objects they spawn. Gameplay names each shade by the boss's typed colour state; where each lies among the inks is the
 /// import's.
@@ -78,7 +78,7 @@ internal static partial class BossSheetShades
     ];
 
     /// <summary>
-    /// How one boss's body sheet is shaded from his installed colours and the places in its colour list of the colours its
+    /// How one boss's body sheet is shaded from his extracted colours and the places in its colour list of the colours its
     /// picture uses.
     /// </summary>
     private delegate IReadOnlyList<SheetShade> BodyShading(BossSourceArtwork bosses, HashSet<int> used, ReadOnlySpan<RgbColor> standard);
@@ -146,7 +146,7 @@ internal static partial class BossSheetShades
     /// <paramref name="inks"/> of a sheet composed in <paramref name="palette"/> name.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The boss's colours are not installed, or a colour gameplay substitutes is not unique on the body's picture.
+    /// The boss's colours are not extracted, or a colour gameplay substitutes is not unique on the body's picture.
     /// </exception>
     internal static IReadOnlyList<SheetShade> Body(BossBodyOwner owner, BossSourceArtwork bosses, ReadOnlySpan<ComposedInk> inks,
         SpriteImageColours palette, ReadOnlySpan<RgbColor> standard)
@@ -157,7 +157,7 @@ internal static partial class BossSheetShades
     }
 
     /// <summary>The shades of Crocomire's body sheet: his fight colours and their white hurt flash.</summary>
-    /// <exception cref="InvalidDataException">His colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">His colours are not extracted.</exception>
     private static IReadOnlyList<SheetShade> CrocomireBody(BossSourceArtwork bosses)
     {
         CrocomireColorCatalog crocomire = bosses.CrocomireColors;
@@ -170,7 +170,7 @@ internal static partial class BossSheetShades
     /// The shades of Kraid's body sheet: each health band, with his eyes in the colours gameplay's eye glow replaces, and
     /// his death arm.
     /// </summary>
-    /// <exception cref="InvalidDataException">His colours are not installed, or an eye colour is not unique on his picture.</exception>
+    /// <exception cref="InvalidDataException">His colours are not extracted, or an eye colour is not unique on his picture.</exception>
     private static List<SheetShade> KraidBody(BossSourceArtwork bosses, HashSet<int> used, ReadOnlySpan<RgbColor> standard)
     {
         KraidColorCatalog kraid = bosses.KraidColors;
@@ -201,7 +201,7 @@ internal static partial class BossSheetShades
     /// shows only on his skeleton, which he draws with palette index zero ($A4:999B, as its instruction list starts), so
     /// each of its parts in its own row: the arm's in the arm's row (#2643).
     /// </summary>
-    /// <exception cref="InvalidDataException">His colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">His colours are not extracted.</exception>
     private static IReadOnlyList<SheetShade> CrocomireSprites(BossSourceArtwork bosses)
     {
         CrocomireColorCatalog crocomire = bosses.CrocomireColors;
@@ -211,7 +211,7 @@ internal static partial class BossSheetShades
     }
 
     /// <summary>The shades of one of Kraid's sprite parts over the row from <paramref name="firstInk"/>: each health band.</summary>
-    /// <exception cref="InvalidDataException">His colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">His colours are not extracted.</exception>
     private static IReadOnlyList<SheetShade> KraidSprites(BossSourceArtwork bosses, int firstInk)
     {
         KraidColorCatalog kraid = bosses.KraidColors;
@@ -255,7 +255,7 @@ internal static partial class BossSheetShades
     }
 
     /// <summary>Crocomire's projectiles' row shade: the projectiles' row with his colours in it over <paramref name="colours"/>.</summary>
-    /// <exception cref="InvalidDataException">His colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">His colours are not extracted.</exception>
     private static IReadOnlyList<SheetRowShade> CrocomireProjectiles(BossSourceArtwork bosses, LoadedSetColours colours)
     {
         RgbColor[] projectiles = Crocomire(bosses.CrocomireColors, CrocomireBand.InitialProjectile);

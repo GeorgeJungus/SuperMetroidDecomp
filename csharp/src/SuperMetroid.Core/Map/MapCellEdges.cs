@@ -18,5 +18,5 @@ public readonly partial record struct MapCellEdges(MapCellEdge Top, MapCellEdge 
 
     /// <summary>The name segment of the edge on <paramref name="side"/>; empty for an open edge.</summary>
     private static string Segment(string side, MapCellEdge edge) =>
-        edge == MapCellEdge.Open ? "" : $".{side}{MapCellEdgeKeys.Installed.Of(edge)}";
+        edge == MapCellEdge.Open ? "" : $".{side}{MapCellEdgeKeys.Written.Of(edge)}";
 }

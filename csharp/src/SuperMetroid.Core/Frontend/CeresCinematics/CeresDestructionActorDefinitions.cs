@@ -21,7 +21,7 @@ internal static partial class CeresDestructionActorDefinitions
         ZebesRevealActorRole.StarsLowerLeft, ZebesRevealActorRole.StarsLowerRight, ZebesRevealActorRole.Title,
     ];
 
-    /// <summary>The Zebes planet actor, in Zebes's colours and playing the planet's animation; where it starts is installed.
+    /// <summary>The Zebes planet actor, in Zebes's colours and playing the planet's animation; where it starts is extracted.
     /// It holds still, then slides away, its speed growing by a quarter pixel each update.</summary>
     internal static CeresDestructionActorDefinition ZebesPlanet =>
         new(CeresAnimation.ZebesPlanet,

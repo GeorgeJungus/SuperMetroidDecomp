@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
-/// <summary>The byte extents of the ending's character and map transfers the import executes to compose its pictures and sheets (#1467).</summary>
+/// <summary>The byte extents of the ending's character and map transfers the extractor executes to compose its pictures and sheets (#1467).</summary>
 internal static partial class EndingTransferExtentDefinitions
 {
     /// <summary>The bytes of the explosion and flyaway sprite sheet.</summary>

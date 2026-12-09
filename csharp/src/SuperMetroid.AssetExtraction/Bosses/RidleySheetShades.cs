@@ -11,8 +11,8 @@ using SuperMetroid.Core.Bosses.Ridley.Artwork;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// The shades of the Ridley encounters (#1512), which the import pre-colours their sprite sheets and their rooms'
-/// pictures in, from each encounter's installed colours over the rows and colour groups its loads write: the door's,
+/// The shades of the Ridley encounters (#1512), which the extractor pre-colours their sprite sheets and their rooms'
+/// pictures in, from each encounter's extracted colours over the rows and colour groups its loads write: the door's,
 /// container's and Baby's rows, Ridley's own row, and the room's tile groups the retreat, floor zoom and Norfair's reveal
 /// recolour; and the colours and alarm of the self-destruct warning's own written pictures (#1544).
 /// </summary>
@@ -69,7 +69,7 @@ internal static partial class RidleySheetShades
     }
 
     /// <summary>The shades of both encounters' rooms' pictures.</summary>
-    internal static IReadOnlyList<SheetShade> Room(ImportAreaMapPresentation maps, BossSourceArtwork bosses)
+    internal static IReadOnlyList<SheetShade> Room(DecodedAreaMapPresentation maps, BossSourceArtwork bosses)
     {
         Ensure.NotNull(maps);
         Ensure.NotNull(bosses);

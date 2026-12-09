@@ -2,7 +2,7 @@ using SuperMetroid.AssetExtraction.Frontend.Map;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
-/// <summary>Installed HUD atlas identity and geometry.</summary>
+/// <summary>Extracted HUD atlas identity and geometry.</summary>
 public static partial class HudTileAtlasFormat
 {
     /// <summary>$1000 bytes: 256 8-by-8 2-bpp characters, sixteen planar bytes each.</summary>

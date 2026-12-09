@@ -4,7 +4,7 @@ using SuperMetroid.Core.Rooms.Doors;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Each retail room's door list (#2090): where each position a door block's behaviour selects leads. The import resolves
+/// Each retail room's door list (#2090): where each position a door block's behaviour selects leads. The extractor resolves
 /// every door block through its room's list once and installs where it leads by name, so nothing the game loads holds a
 /// list or a position in one.
 /// </summary>

@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -85,7 +85,7 @@ public sealed partial class EngineAssetWriter
         {
             EngineEnemy ninja = Enemy($"enemies/ninja_pirate_{colour.ToLowerInvariant()}.json", "NinjaPirate", Enum.Parse<EnemyDefinitionId>($"Pirate{colour}Ninja"));
             // The colours its dive-kick flashes in: the gold wall Pirates', over its own pictures.
-            ninja.Group("gold_colours", ShadeChange(NinjaSpacePirateShades.GoldWall.Key, GameInstallationLayout.EnemySheetDirectoryName, ninja.Places));
+            ninja.Group("gold_colours", ShadeChange(NinjaSpacePirateShades.GoldWall.Key, AssetFamilyNames.EnemySheetDirectoryName, ninja.Places));
             ninja
                 .BodyColliders("Body")
                 .Value("activation_distance", SpacePirateMotionDefinitions.NinjaActivationDistance)

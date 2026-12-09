@@ -3,6 +3,7 @@ using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
@@ -20,7 +21,7 @@ public static partial class ProjectileSpriteExtractor
     /// A native frame exceeds the OAM part limit, a record held as another composition's copy stores other bytes, or two
     /// compositions store the same bytes.
     /// </exception>
-    internal static ProjectileSpriteDocument Document(ISnesAddressSpace bus)
+    internal static ProjectileSprites Decode(ISnesAddressSpace bus)
     {
         Dictionary<ProjectileSpriteId, ushort> first = ProjectileSpriteLocations.Projectiles();
         foreach ((int address, ProjectileSpriteId sprite) in ProjectileSpriteLocations.StoredProjectiles())
@@ -32,10 +33,6 @@ public static partial class ProjectileSpriteExtractor
         }
         return Frames(bus, ProjectileSpriteDefinitions.All, first);
     }
-
-    /// <summary>The projectile compositions decoded from the cartridge, compiled as the sheets compose from them.</summary>
-    internal static InstalledProjectileSprites Decode(ISnesAddressSpace bus) =>
-        InstalledProjectileSprites.Compile(Document(bus), ProjectileSpriteDefinitions.All);
 
     /// <summary>The bus address of bank-$93 composition record <paramref name="address"/>.</summary>
     private static SnesAddress Bank(int address) =>
@@ -51,7 +48,7 @@ public static partial class ProjectileSpriteExtractor
     }
 
     /// <summary>Decodes the <paramref name="required"/> compositions, each from the bank-$93 record <paramref name="locations"/> places it at, into named OAM parts.</summary>
-    internal static ProjectileSpriteDocument Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
+    internal static ProjectileSprites Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
         IReadOnlyDictionary<ProjectileSpriteId, ushort> locations)
     {
         Ensure.NotNull(locations);
@@ -64,11 +61,11 @@ public static partial class ProjectileSpriteExtractor
     /// one picture.
     /// </summary>
     /// <exception cref="InvalidDataException">A record exceeds the OAM part limit, or two records store the same bytes.</exception>
-    internal static ProjectileSpriteDocument Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
+    internal static ProjectileSprites Frames(ISnesAddressSpace bus, IReadOnlyList<ProjectileSpriteId> required,
         IReadOnlyDictionary<ProjectileSpriteId, SnesAddress> locations)
     {
         Ensure.NotNull(locations);
-        var frames = new Dictionary<string, SpriteVisualPart[]>();
+        var frames = new Dictionary<ProjectileSpriteId, SpriteComposition>();
         var written = new Dictionary<string, ProjectileSpriteId>(StringComparer.Ordinal);
         foreach (ProjectileSpriteId id in required)
         {
@@ -80,18 +77,18 @@ public static partial class ProjectileSpriteExtractor
                     "written once (#1635, #2295): a record storing one again holds the composition it copies.");
             int count = RomDataReader.ReadWordFixedBank(bus, address);
             if (count > ProjectileSpriteDefinitions.MaximumParts) throw new InvalidDataException($"Projectile sprite {id.Name} exceeds OAM capacity.");
-            var parts = new SpriteVisualPart[count];
+            var parts = new CompiledSpritePart[count];
             for (int i = 0; i < count; i++)
             {
                 int part = address + 2 + i * 5;
                 var x = new SnesSpritemapXWord(RomDataReader.ReadWordFixedBank(bus, part));
                 var a = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(bus, part + 3));
-                parts[i] = new() { OffsetX = x.SignedOffset, OffsetY = unchecked((sbyte)bus.ReadCartridgeByte(part + 2)),
-                    TileColumn = a.TileNumber % ProjectileSpriteDefinitions.TileColumns, TileRow = a.TileNumber / ProjectileSpriteDefinitions.TileColumns,
-                    Size = x.IsLarge ? 16 : 8, Palette = a.PaletteIndex, Depth = a.Depth, FlipX = a.FlipHorizontally, FlipY = a.FlipVertically };
+                // Hardware wraps a large part's adjacent tile at row and sheet boundaries; no contiguous rectangle is imposed.
+                parts[i] = new(SpritePart.Create(Offset16<ScreenPixels>.Of(x.SignedOffset, unchecked((sbyte)bus.ReadCartridgeByte(part + 2))), x.IsLarge,
+                    a.TileNumber, a.PaletteIndex, a.Depth, (a.FlipHorizontally ? PictureFlip.Horizontal : 0) | (a.FlipVertically ? PictureFlip.Vertical : 0)), false);
             }
-            frames.Add(id.Name, parts);
+            frames.Add(id, new SpriteComposition(parts));
         }
-        return new ProjectileSpriteDocument { Version = ProjectileSpriteDefinitions.Version, Frames = frames };
+        return new ProjectileSprites(frames);
     }
 }

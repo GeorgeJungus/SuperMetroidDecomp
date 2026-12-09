@@ -13,7 +13,7 @@ public readonly partial record struct MotherBrainFadeImage
     /// <summary>The fade the image belongs to.</summary>
     public MotherBrainFade Fade { get; }
 
-    /// <summary>The image's place in its fade, from zero: the step of its installed shade.</summary>
+    /// <summary>The image's place in its fade, from zero: the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <inheritdoc/>

@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the Super Metroid title logo's fade-in and the colours each writes, for the import.</summary>
+/// <summary>The records of the Super Metroid title logo's fade-in and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The records brighten from black to the logo's final colours in equal steps on each channel; this describes the
 /// authored colours, not arithmetic the game performs.

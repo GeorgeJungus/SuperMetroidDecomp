@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 
-/// <summary>File identities and exact geometry of the installed Ceres approach artwork.</summary>
+/// <summary>File identities and exact geometry of the extracted Ceres approach artwork.</summary>
 public static partial class CeresFlightArtworkFileFormat
 {
     /// <summary>The chunky 8-bpp pixels of one Mode 7 floor character.</summary>

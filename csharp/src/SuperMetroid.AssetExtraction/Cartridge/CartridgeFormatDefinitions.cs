@@ -17,7 +17,7 @@ internal static partial class CartridgeFormatDefinitions
     /// <summary>$300000: the retail cartridge's unheadered size (3 MiB).</summary>
     internal const int RetailRomByteCount = 0x300000;
 
-    /// <summary>$400000: the largest LoROM image the importer maps (4 MiB).</summary>
+    /// <summary>$400000: the largest LoROM image the reader maps (4 MiB).</summary>
     internal const int MaximumRomByteCount = 0x400000;
 
     /// <summary>$FFFFFF: the highest 24-bit CPU address.</summary>

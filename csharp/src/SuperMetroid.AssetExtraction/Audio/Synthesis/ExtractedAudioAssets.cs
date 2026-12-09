@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
-/// The audio's import data decoded from the cartridge (#1693), in memory: the manifest, and the upload streams and PCM
+/// The audio's cartridge data decoded from the cartridge (#1693), in memory: the manifest, and the upload streams and PCM
 /// samples it names, each by the path the manifest gives it. The Godot game's sounds are rendered
 /// from it.
 /// </summary>

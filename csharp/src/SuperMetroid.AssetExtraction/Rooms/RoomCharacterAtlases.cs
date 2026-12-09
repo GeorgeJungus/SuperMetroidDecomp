@@ -5,7 +5,7 @@ using SuperMetroid.AssetExtraction.Rooms.Artwork;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The installed room background character sheets, which the import pipeline composes the rooms' pre-coloured pictures
+/// The extracted room background character sheets, which the extractor composes the rooms' pre-coloured pictures
 /// from (#1392, #1466); gameplay reads none.
 /// </summary>
 public sealed partial class RoomCharacterAtlases
@@ -33,8 +33,8 @@ public sealed partial class RoomCharacterAtlases
     /// <summary>The common room elements, shared by every graphics set.</summary>
     public RoomCharacterAtlas Cre { get; }
 
-    /// <summary>The installed RoomCharacterAtlas for <paramref name="set"/>.</summary>
-    /// <exception cref="InvalidDataException">None is installed for <paramref name="set"/>.</exception>
+    /// <summary>The extracted RoomCharacterAtlas for <paramref name="set"/>.</summary>
+    /// <exception cref="InvalidDataException">None is extracted for <paramref name="set"/>.</exception>
     public RoomCharacterAtlas Get(RoomCharacterSet set) =>
         byRoomCharacterSet.TryGetValue(set, out RoomCharacterAtlas? value)
             ? value

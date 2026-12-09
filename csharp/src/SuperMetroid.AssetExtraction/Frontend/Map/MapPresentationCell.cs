@@ -4,8 +4,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// One tile of a menu or map page as the import's extracted documents hold it (#2556): the character a page's character
-/// sheet places there by its column and row on the sheet, its colour variant, priority and mirroring. Only the import reads
+/// One tile of a menu or map page as the extractor's extracted documents hold it (#2556): the character a page's character
+/// sheet places there by its column and row on the sheet, its colour variant, priority and mirroring. Only the extractor reads
 /// these documents, to picture each page once (#1467); this is the only place a placed tile meets the cell that stores it.
 /// </summary>
 public sealed partial record MapPresentationCell

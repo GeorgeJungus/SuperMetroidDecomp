@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>What each of Samus's sheets composes from the installed stock artwork (#1392).</summary>
+/// <summary>What each of Samus's sheets composes from the extracted stock artwork (#1392).</summary>
 internal static partial class SamusSheetSources
 {
     /// <summary>

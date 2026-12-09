@@ -4,7 +4,7 @@ using SuperMetroid.Core.Rooms.Doors;
 namespace SuperMetroid.Core.Rooms.Backgrounds;
 
 /// <summary>
-/// One library background a room state shows behind its blocks (#1466): a named, pre-coloured picture the import pipeline
+/// One library background a room state shows behind its blocks (#1466): a named, pre-coloured picture the extractor
 /// composed by running the background's drawing script once, where the player sees it as such (<see cref="View"/>, #1649).
 /// A few backgrounds, the scrolling skies', show another picture when the room is entered through particular doors; the
 /// room selects that picture by the door, and every other door shows the background's ordinary picture.
@@ -26,12 +26,12 @@ public sealed partial class LibraryBackground
             throw new ArgumentException($"Library background {name} names an entry door twice.", nameof(pictureDoors));
     }
 
-    /// <summary>The background's name, which its installed pictures are named for.</summary>
+    /// <summary>The background's name, which its extracted pictures are named for.</summary>
     public string Name { get; }
 
     /// <summary>
     /// What the player sees on the background of a room that loads it (#1649): only a background seen as its own picture
-    /// has installed pictures.
+    /// has extracted pictures.
     /// </summary>
     public LibraryBackgroundView View { get; }
 

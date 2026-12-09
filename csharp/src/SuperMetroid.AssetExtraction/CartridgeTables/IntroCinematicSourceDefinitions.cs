@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the opening cinematic's artwork (#1416): the import pipeline's private knowledge of the
-/// cartridge, decoded once into the installed opening documents.
+/// Where the cartridge keeps the opening cinematic's artwork (#1416): the extractor's private knowledge of the
+/// cartridge, decoded once into the extracted opening documents.
 /// </summary>
 internal static partial class IntroCinematicSourceDefinitions
 {

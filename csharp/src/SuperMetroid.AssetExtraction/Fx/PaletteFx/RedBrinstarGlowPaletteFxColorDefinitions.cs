@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of Red Brinstar's background glow and the colours each writes, for the import.</summary>
+/// <summary>The records of Red Brinstar's background glow and the colours each writes, for the extractor.</summary>
 public static partial class RedBrinstarGlowPaletteFxColorDefinitions
 {
     /// <summary>Eight BGR555 colors are presentation-owned by each timed record.</summary>

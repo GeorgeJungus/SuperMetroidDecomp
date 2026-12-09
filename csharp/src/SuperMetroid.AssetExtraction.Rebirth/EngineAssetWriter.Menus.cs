@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
 using SuperMetroid.Core.Assets;
@@ -67,7 +67,7 @@ public sealed partial class EngineAssetWriter
     /// </summary>
     private void WriteTypedWarnings()
     {
-        const string family = GameInstallationLayout.RoomBlockSheetDirectoryName, folder = "text/typed";
+        const string family = AssetFamilyNames.RoomBlockSheetDirectoryName, folder = "text/typed";
         const string front = "^front";
         EscapeTypewriterPresentation typed = _cartridge.Maps.Game.EscapeTypewriter;
         IReadOnlyList<string> written = _sheets.SheetsBeginning(family, "Written.");

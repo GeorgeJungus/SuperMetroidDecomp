@@ -3,13 +3,13 @@ using SuperMetroid.Core.Frontend.Ending.Artwork;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Where the ending's turning floors are installed (#1467).</summary>
+/// <summary>Where the ending's turning floors are extracted (#1467).</summary>
 public static partial class EndingFloorDefinitions
 {
     /// <summary>The name of the whole floor's picture in each ending floor sheet.</summary>
     public const string FrameName = "floor";
 
-    /// <summary>The installed sheet of each shot's floor, coloured with the colours its scene loads.</summary>
+    /// <summary>The extracted sheet of each shot's floor, coloured with the colours its scene loads.</summary>
     public static IReadOnlyDictionary<EndingFloorShot, SpriteSheetId> Sheets { get; } = new Dictionary<EndingFloorShot, SpriteSheetId>
     {
         [EndingFloorShot.SideCloudEscape] = SpriteSheetId.EndingSideCloudEscapeFloor,

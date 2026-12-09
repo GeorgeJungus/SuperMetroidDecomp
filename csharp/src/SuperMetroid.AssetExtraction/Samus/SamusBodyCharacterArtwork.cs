@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Samus's body characters: the tile transfers each named half picture makes visible, bound to the body catalog whose
-/// frames select them. The body sheets are composed from these at installation; gameplay draws the sheets and never reads
+/// frames select them. The body sheets are composed from these at extraction; gameplay draws the sheets and never reads
 /// these characters.
 /// </summary>
 public sealed partial class SamusBodyCharacterArtwork
@@ -82,7 +82,7 @@ public sealed partial class SamusBodyCharacterArtwork
         });
 
     /// <summary>The tile transfers <paramref name="picture"/> makes.</summary>
-    /// <exception cref="InvalidDataException">The picture is absent from installed art.</exception>
+    /// <exception cref="InvalidDataException">The picture is absent from extracted art.</exception>
     internal SamusBodyTileTransfer Transfer(SamusBodyPicture picture) =>
         pictures.TryGetValue(picture, out SamusBodyTileTransfer? transfer)
             ? transfer

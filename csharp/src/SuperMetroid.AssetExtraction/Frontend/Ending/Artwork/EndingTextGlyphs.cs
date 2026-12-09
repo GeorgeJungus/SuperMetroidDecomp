@@ -28,7 +28,7 @@ public static partial class EndingTextGlyphs
                 EndingTextStyle.ResultSmall => ResultBlankTile,
                 EndingTextStyle.CopyrightLarge => LargeBlankTile,
                 EndingTextStyle.PercentageSmall => PercentageBlankTile,
-                EndingTextStyle.FinalLarge => InstalledLargeBlankTile,
+                EndingTextStyle.FinalLarge => FinalLargeBlankTile,
                 _ => throw new ArgumentOutOfRangeException(nameof(style), style, null),
             };
         }

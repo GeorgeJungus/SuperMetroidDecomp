@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of upper Crateria's escape red flash and the colours each writes, for the import.</summary>
+/// <summary>The records of upper Crateria's escape red flash and the colours each writes, for the extractor.</summary>
 public static partial class UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions
 {
     /// <summary>Each record writes seven live BGR555 colors.</summary>

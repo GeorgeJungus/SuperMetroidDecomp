@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The cartridge's numbering of the room graphics sets, decoded once at import: a room state's graphics-set byte and
+/// The cartridge's numbering of the room graphics sets, decoded once at extraction: a room state's graphics-set byte and
 /// the position of each set's entry in the cartridge's tileset table. The game names a room state's graphics set and
 /// never sees the number.
 /// </summary>

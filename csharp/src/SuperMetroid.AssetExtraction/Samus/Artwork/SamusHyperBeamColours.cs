@@ -6,8 +6,8 @@ using SuperMetroid.Core.Samus.Colours;
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
-/// The Hyper Beam's full-body colour cycle (#1464): for each of its frames, the colours Samus's suit shows. The import
-/// pipeline decodes them from an installed document; the timer that steps through the frames is Samus's.
+/// The Hyper Beam's full-body colour cycle (#1464): for each of its frames, the colours Samus's suit shows. The extractor
+/// pipeline decodes them from an extracted document; the timer that steps through the frames is Samus's.
 /// </summary>
 public sealed partial class SamusHyperBeamColours
 {

@@ -10,9 +10,9 @@ namespace SuperMetroid.Core.Samus.Artwork;
 /// cover picture it shows, and the cover's displacement from Samus at each animation frame it is drawn at.
 /// </summary>
 /// <remarks>
-/// The import pipeline decodes each pose's placement once (#1638). The installation holds the displacement of the
-/// animation frames the pose shows, which are the frames the cover is drawn at, wherever the import's data holds one, each
-/// by its named frame of the pose's animation (#2048); an animation frame without one has no installed placement.
+/// The extractor decodes each pose's placement once (#1638). The assets hold the displacement of the
+/// animation frames the pose shows, which are the frames the cover is drawn at, wherever the extractor's data holds one, each
+/// by its named frame of the pose's animation (#2048); an animation frame without one has no extracted placement.
 /// </remarks>
 public sealed partial class SamusArmCannonPlacement
 {

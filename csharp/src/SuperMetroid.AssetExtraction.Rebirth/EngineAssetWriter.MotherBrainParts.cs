@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Bosses.MotherBrain;
@@ -16,7 +16,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// <summary>What stands in Mother Brain's room besides her: the turrets in its ceiling and the glass of her tank.</summary>
 public sealed partial class EngineAssetWriter
 {
-    /// <summary>The name the installation keeps the pieces of her tank's glass under.</summary>
+    /// <summary>The name the assets keep the pieces of her tank's glass under.</summary>
     private const string TankGlassSpawner = "MotherBrainTankGlass";
 
     /// <summary>
@@ -132,7 +132,7 @@ public sealed partial class EngineAssetWriter
         // nothing puts back what they drew, so each patch is its picture laid over those of the stages before it: the
         // pane broken out on the right stays broken while the left one cracks, as the cartridge has it. The picture of
         // the glass already gone is drawn into a room just entered, over nothing of the glass, and so is its own patch.
-        const string directory = GameInstallationLayout.RoomObjectMotherBrainGlassVisualDirectoryName;
+        const string directory = AssetFamilyNames.RoomObjectMotherBrainGlassVisualDirectoryName;
         MotherBrainGlassDraw[][] drawOrders =
         [
             [.. Stages().Select(stage => stage.Image), MotherBrainGlassStageDefinitions.ShatteredImage],
@@ -149,7 +149,7 @@ public sealed partial class EngineAssetWriter
                 foreach (MotherBrainGlassDraw draw in drawOrder)
                 {
                     drawnBefore.AddRange(Layouts
-                        .PatchCells(directory, (MotherBrainGlassDrawKeys.Installed.Of(draw), MotherBrainGlassObjectDrawDefinitions.Shapes[draw]))
+                        .PatchCells(directory, (MotherBrainGlassDrawKeys.Written.Of(draw), MotherBrainGlassObjectDrawDefinitions.Shapes[draw]))
                         .Select(cell => cell with
                         {
                             Collision = cell.Collision switch

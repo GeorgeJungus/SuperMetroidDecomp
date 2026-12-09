@@ -7,9 +7,9 @@ using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 /// <summary>
-/// The installed ending object artwork, which only the import pipeline reads (#1463, #1616, #1636): the tilemaps and sprite
+/// The extracted ending object artwork, which only the extractor reads (#1463, #1616, #1636): the tilemaps and sprite
 /// compositions the ending's sheets and pictures are composed from and named by. The game draws those sheets and binds none
-/// of this artwork. Its characters are import data the installation never holds (<see cref="ImportEndingObjectArtwork"/>).
+/// of this artwork. Its characters are cartridge data the assets never hold (<see cref="DecodedEndingObjectArtwork"/>).
 /// </summary>
 public partial class EndingObjectSourceArtwork
 {
@@ -47,7 +47,7 @@ public partial class EndingObjectSourceArtwork
 
     /// <summary>The waiting scene's 32x32 backdrop map.</summary>
     public RoomBackgroundTilemapAtlas WaitingTilemap { get; }
-    /// <summary>The transformation's 32x32 map, imported from <c>$99:DAB1</c>.</summary>
+    /// <summary>The transformation's 32x32 map, extracted from <c>$99:DAB1</c>.</summary>
     public RoomBackgroundTilemapAtlas TransformationMap { get; }
     /// <summary>The post-shot logo's 32x32 map.</summary>
     public RoomBackgroundTilemapAtlas PostShotLogoMap { get; }
@@ -57,15 +57,15 @@ public partial class EndingObjectSourceArtwork
     public RoomBackgroundTilemapAtlas Fragment(EndingExplosionPicture id) => Ensure.Listed(fragmentsById, id);
 
     /// <summary>Six editable atmospheric-cloud compositions.</summary>
-    internal EndingCloudSpritePresentation CloudSprites { get; }
+    internal CinematicSpriteFamilyFrames CloudSprites { get; }
     /// <summary>Sixteen editable Zebes-explosion compositions.</summary>
-    internal EndingExplosionSpritePresentation ExplosionSprites { get; }
+    internal CinematicSpriteFamilyFrames ExplosionSprites { get; }
     /// <summary>Fifty-six editable completion-message and clear-time compositions.</summary>
     public EndingCompletionTextSpritePresentation CompletionTextSprites { get; }
     /// <summary>Thirty-seven editable post-credits Samus reward compositions.</summary>
-    internal EndingRewardSpritePresentation RewardSprites { get; }
+    internal CinematicSpriteFamilyFrames RewardSprites { get; }
     /// <summary>Eight editable compositions for the final assembling logo.</summary>
-    internal EndingLogoSpritePresentation LogoSprites { get; }
+    internal CinematicSpriteFamilyFrames LogoSprites { get; }
 
     /// <summary>The compositions of <paramref name="family"/>: the ending's own, or the escaping animals' compiled pods.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The family is not an ending family.</exception>

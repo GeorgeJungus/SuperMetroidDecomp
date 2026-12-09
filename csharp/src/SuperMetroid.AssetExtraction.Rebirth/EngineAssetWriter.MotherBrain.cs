@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Audio;
@@ -61,9 +61,9 @@ public sealed partial class EngineAssetWriter
     {
         const string file = "bosses/mother_brain.json", folder = "bosses/mother_brain";
         const string scenes = "res://game/bosses/mother_brain/";
-        const string family = GameInstallationLayout.EnemySheetDirectoryName;
+        const string family = AssetFamilyNames.EnemySheetDirectoryName;
 
-        // A frame of her body is her far leg, which the installed sheet keeps apart, the rest of the old game's
+        // A frame of her body is her far leg, which the extracted sheet keeps apart, the rest of the old game's
         // sprites over it, and the frame of her body's sheet of the same name over both. She is hurt as her head is,
         // which is the part of her that can be.
         string standing = EnemySheetDefinitions.FrameName(EnemyFrameId.MotherBrainBodyStanding);
@@ -72,9 +72,9 @@ public sealed partial class EngineAssetWriter
             throw new InvalidDataException($"Mother Brain's far leg is kept as {farLegOfStanding}, which is not her frame's name with something before it.");
         // Her body's pictures are a folder of their own, so a change of colours of her body is of them alone.
         EngineSheetPictures pictures = _sheets.CutWithBossBodyAndBehind(_tree, $"{folder}/body", "MotherBrain",
-            farLegOfStanding[..^standing.Length], _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MotherBrainBody)));
+            farLegOfStanding[..^standing.Length], _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.MotherBrainBody)));
         var mother = new EngineEnemy(_tree, _sheets, file, "MotherBrain", EnemyDefinitionId.MotherBrainHead, pictures, EngineEnemy.NoPlaces);
-        string headSheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MotherBrainHead));
+        string headSheet = _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.MotherBrainHead));
         EngineSheetPictures head = _sheets.Cut(_tree, family, $"{folder}/head", headSheet);
         JsonObject HeadOffset() => new() { ["x"] = head.OffsetX - pictures.OffsetX, ["y"] = head.OffsetY - pictures.OffsetY };
 
@@ -336,11 +336,11 @@ public sealed partial class EngineAssetWriter
         }
 
         // ---- What her fight and her death do to her room ----
-        const string fakeDeath = GameInstallationLayout.RoomObjectMotherBrainFakeDeathVisualDirectoryName;
+        const string fakeDeath = AssetFamilyNames.RoomObjectMotherBrainFakeDeathVisualDirectoryName;
         static (string Frame, RoomBlockShape Shape) Drawn(RoomObjectDraw draw) => draw switch
         {
             RoomObjectFrameDraw<MotherBrainFakeDeathDraw> change => (
-                MotherBrainFakeDeathDrawKeys.Installed.Of(change.Frame), MotherBrainFakeDeathObjectDrawDefinitions.Shapes[change.Frame]),
+                MotherBrainFakeDeathDrawKeys.Written.Of(change.Frame), MotherBrainFakeDeathObjectDrawDefinitions.Shapes[change.Frame]),
             RoomObjectFrameDraw<MotherBrainFakeDeathDraws.MuralRowDraw> row => (
                 $"mural-row-{row.Frame.Row + 1}",
                 row.Frame.Shape == MotherBrainMuralRowShape.Border
@@ -371,7 +371,7 @@ public sealed partial class EngineAssetWriter
         // The pipes of her tank, which fall in turn: those that stand about it are the old game's falling pieces, and
         // those that hang above it the old game's thrown things.
         EngineSheetPictures tubes = _sheets.Cut(_tree, family, $"{folder}/tubes",
-            _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MotherBrainTubes)));
+            _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.MotherBrainTubes)));
         string Piece(MotherBrainTubePiece piece)
         {
             string path = $"{folder}/tube_{EngineSheets.FileName(piece.ToString())}.json";
@@ -557,10 +557,10 @@ public sealed partial class EngineAssetWriter
     /// <exception cref="InvalidDataException">A shade changes a colour of one region of her body, whose pictures have no map of regions.</exception>
     private JsonObject MotherBrainColours(string folder, string headSheet)
     {
-        const string sprites = GameInstallationLayout.EnemySheetDirectoryName, bodyLayer = GameInstallationLayout.BossBodySheetDirectoryName;
+        const string sprites = AssetFamilyNames.EnemySheetDirectoryName, bodyLayer = AssetFamilyNames.BossBodySheetDirectoryName;
         string head = $"{folder}/head", body = $"{folder}/body";
         IReadOnlyList<(string Family, string Sheet)> headSheets = [(sprites, headSheet)],
-            bodySprites = [(sprites, _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.MotherBrainBody)))],
+            bodySprites = [(sprites, _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.MotherBrainBody)))],
             bodySheets = [.. bodySprites, (bodyLayer, _sheets.SheetNamed(bodyLayer, "BossBody.MotherBrain"))];
         // Her body's pictures lay its sprites and the room's layer it is drawn in together; a shade the old game shows in
         // the sprites' colours alone leaves the layer's as they are.
@@ -648,9 +648,9 @@ public sealed partial class EngineAssetWriter
             // sets, even as pictured, as the fade is laid over the arrival's.
             .Group("colours", new JsonObject
             {
-                ["arrived"] = ShadeChange(MotherBrainShades.BabyArrives.Key, GameInstallationLayout.EnemySheetDirectoryName, baby.Places, keepsUnchanged: true),
+                ["arrived"] = ShadeChange(MotherBrainShades.BabyArrives.Key, AssetFamilyNames.EnemySheetDirectoryName, baby.Places, keepsUnchanged: true),
                 ["fade"] = EngineNames.List(MotherBrainFadeDefinitions.BabyFade.Images.Select(image => (JsonNode)ShadeChange(
-                    MotherBrainShades.Fade(image).Key, GameInstallationLayout.EnemySheetDirectoryName, baby.Places, keepsUnchanged: true))),
+                    MotherBrainShades.Fade(image).Key, AssetFamilyNames.EnemySheetDirectoryName, baby.Places, keepsUnchanged: true))),
             })
             .Write();
     }

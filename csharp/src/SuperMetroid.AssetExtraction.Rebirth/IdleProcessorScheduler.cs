@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// Runs work that fills the processors the rest of the writing leaves idle: its tasks run on threads of its own, one for
 /// each of the processor's, below normal priority, so whatever the writing waits on is not held up by them. Work started in
 /// one of its tasks that schedules on the current scheduler (<see cref="Parallel"/>'s loops given
-/// <see cref="InstallationWork.WhereCalled"/>) runs here too. Disposing it ends its threads once every task given has run.
+/// <see cref="ExtractionWork.WhereCalled"/>) runs here too. Disposing it ends its threads once every task given has run.
 /// </summary>
 internal sealed partial class IdleProcessorScheduler : TaskScheduler, IDisposable
 {

@@ -13,92 +13,60 @@ namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 /// <summary>Decodes Mother Brain's rainbow, grey and normal colour frames.</summary>
 internal static partial class MotherBrainRainbowPaletteExtractor
 {
-    /// <summary>Imports rainbow, drained, revival, fake-death and restoration colors
-    /// into RGB5 sequences while checking native table terminators.</summary>
-    internal static MotherBrainRainbowPaletteDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// Her rainbow cycle, her fades to grey as she is drained and back from it as she revives, her fake death's fade to
+    /// grey, and her normal colours, each table followed to its zero terminator.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A table ends early or lacks its terminator.</exception>
+    internal static MotherBrainRainbowPalette Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return new MotherBrainRainbowPaletteDocument
-        {
-            Version = MotherBrainRainbowPaletteFile.Version,
-            Rainbow = ReadTable(MotherBrainSourceDefinitions.Palettes.RainbowPointerTable,
-                MotherBrainRainbowColourFormat.RainbowFrameCount,
-                MotherBrainRainbowPaletteGeometry.ColorCount,
-                MotherBrainRainbowPaletteGeometry.ColorCount),
-            ToGrey = ReadTable(MotherBrainSourceDefinitions.Palettes.DrainedToGreyPointerTable,
-                MotherBrainRainbowPaletteGeometry.GreyFrameCount,
-                MotherBrainRainbowPaletteGeometry.DrainedColors,
-                MotherBrainRainbowPaletteGeometry.BackLegCount),
-            FromGrey = ReadTable(MotherBrainSourceDefinitions.Palettes.RevivalFromGreyPointerTable,
-                MotherBrainRainbowPaletteGeometry.GreyFrameCount,
-                MotherBrainRainbowPaletteGeometry.RevivalColors,
-                MotherBrainRainbowPaletteGeometry.BackLegCount),
-            FakeDeathToGrey = ReadFakeDeathToGrey(),
-            Normal = ReadFrame(MotherBrainSourceDefinitions.Palettes.NormalBrainColors,
-                MotherBrainRainbowPaletteGeometry.ColorCount,
-                MotherBrainRainbowPaletteGeometry.ColorCount,
-                legSource: MotherBrainSourceDefinitions.Palettes.NormalRearLegColors),
-        };
+        return new MotherBrainRainbowPalette(
+            ReadTable(MotherBrainSourceDefinitions.Palettes.RainbowPointerTable, MotherBrainRainbowColourFormat.RainbowFrameCount,
+                MotherBrainRainbowPaletteGeometry.ColorCount, MotherBrainRainbowPaletteGeometry.ColorCount),
+            new(ReadTable(MotherBrainSourceDefinitions.Palettes.DrainedToGreyPointerTable, MotherBrainRainbowPaletteGeometry.GreyFrameCount,
+                MotherBrainRainbowPaletteGeometry.DrainedColors, MotherBrainRainbowPaletteGeometry.BackLegCount)),
+            new(ReadTable(MotherBrainSourceDefinitions.Palettes.RevivalFromGreyPointerTable, MotherBrainRainbowPaletteGeometry.GreyFrameCount,
+                MotherBrainRainbowPaletteGeometry.RevivalColors, MotherBrainRainbowPaletteGeometry.BackLegCount)),
+            new(ReadFakeDeathToGrey()),
+            ReadFrame(MotherBrainSourceDefinitions.Palettes.NormalBrainColors, MotherBrainRainbowPaletteGeometry.ColorCount,
+                MotherBrainRainbowPaletteGeometry.ColorCount, legSource: MotherBrainSourceDefinitions.Palettes.NormalRearLegColors));
 
-        MotherBrainRainbowPaletteFrameDocument[] ReadTable(int table, int frames,
-            int bodyCount, int legCount)
+        MotherBrainRainbowPalette.PaletteFrame[] ReadTable(int table, int frames, int bodyCount, int legCount)
         {
-            var values = new MotherBrainRainbowPaletteFrameDocument[frames];
+            var values = new MotherBrainRainbowPalette.PaletteFrame[frames];
             for (int frame = 0; frame < frames; frame++)
             {
-                int pointerAddress = table + frame * sizeof(ushort);
-                int pointer = bus.ReadCartridgeWord(pointerAddress);
+                int pointer = bus.ReadCartridgeWord(table + frame * sizeof(ushort));
                 if (pointer == 0)
                     throw new InvalidDataException($"Mother Brain palette table ${table:X6} ends before frame {frame}.");
                 int source = MotherBrainSourceDefinitions.Palettes.PaletteBank | pointer;
                 // A table frame lays its back legs' colours right after its body's.
                 values[frame] = ReadFrame(source, bodyCount, legCount, legSource: source + bodyCount * sizeof(ushort));
             }
-            if (bus.ReadCartridgeWord((table + frames * sizeof(ushort))) != 0)
+            if (bus.ReadCartridgeWord(table + frames * sizeof(ushort)) != 0)
                 throw new InvalidDataException($"Mother Brain palette table ${table:X6} lacks its native terminator.");
             return values;
         }
 
-        PaletteRgb5[][] ReadFakeDeathToGrey()
+        MotherBrainRainbowPalette.PaletteFrame[] ReadFakeDeathToGrey()
         {
-            var frames = new PaletteRgb5[MotherBrainFakeDeathFadeDefinitions.FrameCount][];
+            var frames = new MotherBrainRainbowPalette.PaletteFrame[MotherBrainFakeDeathFadeDefinitions.FrameCount];
             for (int frame = 0; frame < frames.Length; frame++)
             {
-                int address = MotherBrainSourceDefinitions.Palettes.FakeDeathToGreyPointerTable +
-                    frame * sizeof(ushort);
-                int pointer = bus.ReadCartridgeWord(address);
+                int pointer = bus.ReadCartridgeWord(MotherBrainSourceDefinitions.Palettes.FakeDeathToGreyPointerTable + frame * sizeof(ushort));
                 if (pointer == 0)
                     throw new InvalidDataException($"Mother Brain fake-death fade ends before frame {frame}.");
-                frames[frame] = ReadColors(MotherBrainSourceDefinitions.Palettes.PaletteBank | pointer,
-                    MotherBrainRainbowPaletteGeometry.FakeDeathColors);
+                frames[frame] = new(CartridgeColours.RowAsShown(bus, MotherBrainSourceDefinitions.Palettes.PaletteBank | pointer,
+                    MotherBrainRainbowPaletteGeometry.FakeDeathColors), []);
             }
-            if (bus.ReadCartridgeWord((MotherBrainSourceDefinitions.Palettes.FakeDeathToGreyPointerTable +
-                frames.Length * sizeof(ushort))) != 0)
+            if (bus.ReadCartridgeWord(MotherBrainSourceDefinitions.Palettes.FakeDeathToGreyPointerTable + frames.Length * sizeof(ushort)) != 0)
                 throw new InvalidDataException("Mother Brain fake-death fade lacks its native terminator.");
             return frames;
         }
 
-        MotherBrainRainbowPaletteFrameDocument ReadFrame(int source, int bodyCount,
-            int legCount, int legSource) => new()
-        {
-            Body = ReadColors(source, bodyCount),
-            BackLegs = ReadColors(legSource, legCount),
-        };
-
-        PaletteRgb5[] ReadColors(int source, int count)
-        {
-            var values = new PaletteRgb5[count];
-            for (int color = 0; color < count; color++)
-                values[color] = ReadColor(source + color * sizeof(ushort));
-            return values;
-        }
-
-        PaletteRgb5 ReadColor(int address)
-        {
-            int word = bus.ReadCartridgeWord(address);
-            return ToColor(word);
-        }
-
-        static PaletteRgb5 ToColor(int word) => PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
+        MotherBrainRainbowPalette.PaletteFrame ReadFrame(int source, int bodyCount, int legCount, int legSource) =>
+            new(CartridgeColours.RowAsShown(bus, source, bodyCount), CartridgeColours.RowAsShown(bus, legSource, legCount));
     }
 }

@@ -44,8 +44,8 @@ public sealed partial class EngineAssetWriter
     /// <param name="name">The name the patches are numbered under.</param>
     /// <param name="block">The block the change is made at.</param>
     /// <param name="change">The old game's change.</param>
-    /// <param name="directory">The installed directory that holds its frames.</param>
-    /// <param name="drawn">The installed frame, and the kinds of block it makes, of what one of its frames draws.</param>
+    /// <param name="directory">The extracted directory that holds its frames.</param>
+    /// <param name="drawn">The extracted frame, and the kinds of block it makes, of what one of its frames draws.</param>
     /// <param name="leaves">The name of the patch its last frame is, where the Godot project asks for it by a name of its own.</param>
     private JsonObject TerrainChangeAt(
         IReadOnlyList<(RoomDefinition Room, RoomStateSettings State)> states, string name, Position16<RoomBlocks> block, TerrainChange change,
@@ -53,7 +53,7 @@ public sealed partial class EngineAssetWriter
         TerrainChangeAt(states, name, block, change, draw => (directory, drawn(draw).Frame, drawn(draw).Shape), leaves);
 
     /// <summary>
-    /// As the other <c>TerrainChangeAt</c>, for a change whose frames are not all kept in one installed directory:
+    /// As the other <c>TerrainChangeAt</c>, for a change whose frames are not all kept in one extracted directory:
     /// <paramref name="drawn"/> says, for what a frame draws, the directory as well.
     /// </summary>
     private JsonObject TerrainChangeAt(

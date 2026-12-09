@@ -4,17 +4,17 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 
 /// <summary>
-/// The installed equipment-selector anchors, visual animation and timing; selection rules are the game's own. The installation
+/// The extracted equipment-selector anchors, visual animation and timing; selection rules are the game's own. The assets
 /// is the anchors', frames' and timing's only source (#1596, #1615): each step of the animation names, for each category,
-/// the frame of the installed pause sheet it shows, and how long it holds (#2359). The frames' compositions belong to the
-/// import pipeline that reads the installed presentation and never reach the game (#1463, #1616).
+/// the frame of the extracted pause sheet it shows, and how long it holds (#2359). The frames' compositions belong to the
+/// extractor that reads the extracted presentation and never reach the game (#1463, #1616).
 /// </summary>
 public sealed partial class PauseSelectorPresentation
 {
-    /// <summary>The installed anchor of each equipment control, by its stable anchor name.</summary>
+    /// <summary>The extracted anchor of each equipment control, by its stable anchor name.</summary>
     internal readonly Dictionary<string, Offset16<ScreenPixels>> anchors;
 
-    /// <summary>Keeps the complete installed anchors, looks and timing.</summary>
+    /// <summary>Keeps the complete extracted anchors, looks and timing.</summary>
     /// <param name="parts">The validated selector anchors, frame sequences and timing.</param>
     internal PauseSelectorPresentation(PauseSelectorParts parts)
     {
@@ -33,7 +33,7 @@ public sealed partial class PauseSelectorPresentation
     /// <summary>The selector's look at each step of its animation, in order.</summary>
     internal IReadOnlyList<PauseSelectorLook> Looks { get; }
 
-    /// <summary>The selector animation's one segment: each step's look for its installed hold.</summary>
+    /// <summary>The selector animation's one segment: each step's look for its extracted hold.</summary>
     internal AnimationSegments<PauseSelectorSegment, PauseSelectorLook, NoAnimationCue> Segments { get; }
 
     /// <summary>The selector's animation: its steps over and over.</summary>
@@ -42,8 +42,8 @@ public sealed partial class PauseSelectorPresentation
     /// <summary>How long the selector shows its first look on entering the equipment page, before its animation moves on.</summary>
     public int InitialDurationTicks { get; }
 
-    /// <summary>The installed screen-pixel anchor of <paramref name="control"/>.</summary>
-    /// <exception cref="InvalidDataException">The installation has no anchor for the control.</exception>
+    /// <summary>The extracted screen-pixel anchor of <paramref name="control"/>.</summary>
+    /// <exception cref="InvalidDataException">The assets have no anchor for the control.</exception>
     internal Offset16<ScreenPixels> Anchor(PauseEquipmentControl control)
     {
         string name = Ensure.NotNull(control).Anchor;
@@ -51,10 +51,10 @@ public sealed partial class PauseSelectorPresentation
             : throw new InvalidDataException($"The installed pause selector has no anchor {name}.");
     }
 
-    /// <summary>Validated selector parts passed into the installed representation.</summary>
+    /// <summary>Validated selector parts passed into the extracted representation.</summary>
     internal sealed partial record PauseSelectorParts
     {
-        /// <summary>The installed anchor of each equipment control, by its stable anchor name.</summary>
+        /// <summary>The extracted anchor of each equipment control, by its stable anchor name.</summary>
         public required IReadOnlyDictionary<string, Offset16<ScreenPixels>> Anchors { get; init; }
 
         /// <summary>The animation's steps in order, each with its look and its hold.</summary>

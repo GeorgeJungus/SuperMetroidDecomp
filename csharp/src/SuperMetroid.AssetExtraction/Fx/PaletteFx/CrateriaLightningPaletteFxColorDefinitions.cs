@@ -3,7 +3,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 /// <summary>
-/// The records of the Landing Site's lightning and the colours each writes, for the import.
+/// The records of the Landing Site's lightning and the colours each writes, for the extractor.
 /// </summary>
 public static partial class CrateriaLightningPaletteFxColorDefinitions
 {

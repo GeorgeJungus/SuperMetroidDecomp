@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the Tourian encounter's tables extraction reads (#1413): Mother Brain, the Baby Metroid and
-/// the Baby Metroid. The import pipeline's private knowledge of the cartridge, decoded once into the installed colour
+/// the Baby Metroid. The extractor's private knowledge of the cartridge, decoded once into the extracted colour
 /// documents and definitions.
 /// </summary>
 internal static partial class MotherBrainSourceDefinitions
@@ -142,7 +142,7 @@ internal static partial class MotherBrainSourceDefinitions
     {
         /// <summary>
         /// Where each sheet's characters begin: $B7:9000 (legs, eight pages), $B1:8800 (Baby Metroid, four), $B7:A000
-        /// (attack, four) and $AB:F400 (exploded door, two). The import reads each sheet from its source; its manifest names
+        /// (attack, four) and $AB:F400 (exploded door, two). The extractor reads each sheet from its source; its manifest names
         /// each sheet's hash by the sheet's file name (#2548).
         /// </summary>
         internal static readonly IReadOnlyDictionary<MotherBrainSpriteSheet, int> Sources =

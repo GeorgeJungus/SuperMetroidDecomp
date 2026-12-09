@@ -10,7 +10,7 @@ using SuperMetroid.Core.Samus.Poses;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Validates an installed overread document and builds the Samus overread services from it (#1474).</summary>
+/// <summary>Validates an extracted overread document and builds the Samus overread services from it (#1474).</summary>
 internal static partial class SamusOverreadServicesReader
 {
     /// <summary>
@@ -22,10 +22,10 @@ internal static partial class SamusOverreadServicesReader
     {
         Ensure.NotNull(animation);
         Ensure.NotNull(step);
-        SamusOverreadDocument.CueValueStepKind kind = Parse(CueValueStepKindKeys.Installed, step.Kind, "cue-value step kind");
+        SamusOverreadDocument.CueValueStepKind kind = Parse(CueValueStepKindKeys.Written, step.Kind, "cue-value step kind");
         SamusPoseId Pose(int index, int count) =>
             step.Poses is { } poses && poses.Count == count
-                ? Parse(SamusPoseIdKeys.Installed, poses[index], $"{kind} pose")
+                ? Parse(SamusPoseIdKeys.Written, poses[index], $"{kind} pose")
                 : throw new InvalidDataException($"Samus overread file's {kind} cue-value step names {step.Poses?.Count} poses, not {count}.");
         SamusAnimationFrame Frame(int index, int count) =>
             step.Frames is { } frames && frames.Count == count
@@ -33,7 +33,7 @@ internal static partial class SamusOverreadServicesReader
                 : throw new InvalidDataException($"Samus overread file's {kind} cue-value step names no valid frame {index} of {count}.");
         SamusEquipmentFlags Items() => (step.Items is { } items && items.Count >= 0 ? items
                 : throw new InvalidDataException($"Samus overread file's {kind} cue-value step names no items."))
-            .Aggregate(SamusEquipmentFlags.None, (items, name) => items | Parse(SamusEquipmentFlagsKeys.Installed, name, "cue-value step item"));
+            .Aggregate(SamusEquipmentFlags.None, (items, name) => items | Parse(SamusEquipmentFlagsKeys.Written, name, "cue-value step item"));
         return kind switch
         {
             SamusOverreadDocument.CueValueStepKind.Delay => step.Ticks is >= 0 and <= SamusAnimationDelay.LongestTicks
@@ -56,7 +56,7 @@ internal static partial class SamusOverreadServicesReader
     }
 
     /// <summary>Parses the member <paramref name="keys"/> spells <paramref name="name"/> by.</summary>
-    internal static T Parse<T>(InstalledKeys<T> keys, string? name, string what) where T : struct, Enum =>
+    internal static T Parse<T>(WrittenKeys<T> keys, string? name, string what) where T : struct, Enum =>
         keys.TryParse(name, out T value)
             ? value
             : throw new InvalidDataException($"Samus overread file names no {what} '{name}'.");

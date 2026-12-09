@@ -5,92 +5,68 @@ using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
+using System.Collections.Immutable;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
-/// <summary>Decodes the gameplay HUD's cells.</summary>
+/// <summary>Reads the gameplay HUD's artwork from the cartridge.</summary>
 public static partial class GameplayHudPresentationExtractor
 {
-    /// <summary>Imports HUD tilemap templates, item icons, digit cells, energy-tank artwork, and automatic-reserve indicators.</summary>
-    /// <param name="bus">Non-null cartridge import address space supplying native HUD BG-cell tables.</param>
-    /// <remarks>Includes selected and deselected visual palettes and the minimap anchor, but not counters, inventory state, or minimap-generation mechanics.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    internal static GameplayHudPresentationDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The HUD's top row, template, item icons, digits and AUTO indicator from the cartridge's HUD tilemaps, and the tiles,
+    /// colour sets and places its HUD routines hold as immediates.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static GameplayHudArtwork Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var icons = new Dictionary<string, GameplayHudIconDocument>(StringComparer.Ordinal);
+        var icons = ImmutableDictionary.CreateBuilder<HudIcon, GameplayHudIcon>();
         int sourceWord = 0;
         for (int item = 0; item < GameplayHudStockDefinitions.IconSourceOrder.Count; item++)
         {
             HudIcon icon = GameplayHudStockDefinitions.IconSourceOrder[item];
-            int count = GameplayHudStockDefinitions.IconWidths[icon] * GameplayHudIcon.Height;
-            icons.Add(HudIconKeys.Installed.Of(icon), new()
-            {
-                Anchor = Point(GameplayHudStockCells.ItemCell(item)),
-                Cells = ReadCells(bus, HudSourceDefinitions.Icons + sourceWord * sizeof(ushort), count),
-            });
+            int width = GameplayHudStockDefinitions.IconWidths[icon];
+            int count = width * GameplayHudIcon.Height;
+            icons.Add(icon, new GameplayHudIcon(Point(GameplayHudStockCells.ItemCell(item)), width,
+                ReadTiles(bus, HudSourceDefinitions.Icons + sourceWord * sizeof(ushort), count)));
             sourceWord += count;
         }
-
-        return new()
+        var minimapHidden = MapTileWords.HudBlank;
+        return new GameplayHudArtwork(new GameplayHudArtworkParts
         {
-            Version = GameplayHudStockDefinitions.Version,
-            TopRow = ReadCells(bus, HudSourceDefinitions.TopRow,
-                GameplayHudDocumentDefinitions.TopRowCellCount),
-            Template = ReadCells(bus, HudSourceDefinitions.Template, GameplayHudDocumentDefinitions.CellCount),
-            Blank = Cell(BackgroundTileWords.ToWord(GameplayHudStockDefinitions.Blank)),
+            TopRow = ReadTiles(bus, HudSourceDefinitions.TopRow, GameplayHudExtents.TopRowCellCount),
+            Template = ReadTiles(bus, HudSourceDefinitions.Template, GameplayHudExtents.CellCount),
+            Blank = GameplayHudStockDefinitions.Blank,
+            FilledEnergyTank = GameplayHudStockDefinitions.FilledEnergyTank,
+            EmptyEnergyTank = GameplayHudStockDefinitions.EmptyEnergyTank,
+            EnergyTankCells = [.. Enumerable.Range(0, GameplayHudDefinitions.EnergyTankCount).Select(tank => Point(GameplayHudStockCells.EnergyTankCell(tank)))],
+            HealthDigits = ReadTiles(bus, HudSourceDefinitions.HealthDigits, GameplayHudDefinitions.Numerals),
+            AmmoDigits = ReadTiles(bus, HudSourceDefinitions.AmmoDigits, GameplayHudDefinitions.Numerals),
+            HealthAnchor = Point(GameplayHudStockDefinitions.HealthAnchorByteOffset / sizeof(ushort)),
+            MissileAmmoAnchor = Point(GameplayHudStockDefinitions.MissileAnchorByteOffset / sizeof(ushort)),
+            SuperMissileAmmoAnchor = Point(GameplayHudStockDefinitions.SuperMissileAnchorByteOffset / sizeof(ushort)),
+            PowerBombAmmoAnchor = Point(GameplayHudStockDefinitions.PowerBombAnchorByteOffset / sizeof(ushort)),
+            AutoReserveFilled = ReadTiles(bus, HudSourceDefinitions.AutoReserve, GameplayHudExtents.AutoReserveCellCount),
+            AutoReserveEmpty = ReadTiles(bus, HudSourceDefinitions.AutoReserve + HudSourceDefinitions.AutoReserveEmptyOffset,
+                GameplayHudExtents.AutoReserveCellCount),
+            AutoReserveCells = [.. Enumerable.Range(0, GameplayHudExtents.AutoReserveCellCount).Select(cell => Point(GameplayHudStockCells.AutoReserveCellIndex(cell)))],
             SelectedPalette = GameplayHudStockDefinitions.SelectedPalette,
             DeselectedPalette = GameplayHudStockDefinitions.DeselectedPalette,
+            Icons = icons.ToImmutable(),
             MinimapAnchor = GameplayHudStockDefinitions.MinimapAnchor,
-            EnergyTanks = new()
-            {
-                Anchors = Enumerable.Range(0, GameplayHudDefinitions.EnergyTankCount)
-                    .Select(tank => Point(GameplayHudStockCells.EnergyTankCell(tank))).ToArray(),
-                Filled = Cell(BackgroundTileWords.ToWord(GameplayHudStockDefinitions.FilledEnergyTank)),
-                Empty = Cell(BackgroundTileWords.ToWord(GameplayHudStockDefinitions.EmptyEnergyTank)),
-            },
-            Digits = new()
-            {
-                Health = ReadCells(bus, HudSourceDefinitions.HealthDigits, 10),
-                Ammo = ReadCells(bus, HudSourceDefinitions.AmmoDigits, 10),
-                HealthAnchor = Point(GameplayHudStockDefinitions.HealthAnchorByteOffset / sizeof(ushort)),
-                MissileAnchor = Point(GameplayHudStockDefinitions.MissileAnchorByteOffset / sizeof(ushort)),
-                SuperMissileAnchor = Point(GameplayHudStockDefinitions.SuperMissileAnchorByteOffset / sizeof(ushort)),
-                PowerBombAnchor = Point(GameplayHudStockDefinitions.PowerBombAnchorByteOffset / sizeof(ushort)),
-            },
-            AutoReserve = new()
-            {
-                Anchors = Enumerable.Range(0, GameplayHudDocumentDefinitions.AutoReserveCellCount)
-                    .Select(cell => Point(GameplayHudStockCells.AutoReserveCellIndex(cell))).ToArray(),
-                ContainsEnergy = ReadCells(bus, HudSourceDefinitions.AutoReserve, GameplayHudDocumentDefinitions.AutoReserveCellCount),
-                Empty = ReadCells(bus, HudSourceDefinitions.AutoReserve + HudSourceDefinitions.AutoReserveEmptyOffset, GameplayHudDocumentDefinitions.AutoReserveCellCount),
-            },
-            Icons = icons,
-        };
+            MinimapHidden = minimapHidden.ToTile(),
+            MinimapUnexploredColourVariant = minimapHidden.ForHud(explored: false).PaletteIndex,
+            MinimapExploredColourVariant = minimapHidden.ForHud(explored: true).PaletteIndex,
+            MinimapLocationColourVariant = minimapHidden.ForHud(explored: true).WithLocationBlink().PaletteIndex,
+        });
     }
 
-    /// <summary>Reads consecutive fixed-bank HUD tilemap words and decodes their presentation attributes.</summary>
-    private static GameplayHudCell[] ReadCells(ISnesAddressSpace bus, int address, int count) =>
-        Enumerable.Range(0, count)
-            .Select(index => Cell(RomDataReader.ReadWordFixedBank(bus, address + index * sizeof(ushort))))
-            .ToArray();
+    /// <summary>The tiles of <paramref name="count"/> consecutive HUD tilemap words.</summary>
+    private static ImmutableArray<BackgroundTile> ReadTiles(ISnesAddressSpace bus, int address, int count) =>
+        [.. Enumerable.Range(0, count).Select(index => BackgroundTileWords.ToTile(RomDataReader.ReadWordFixedBank(bus, address + index * sizeof(ushort))))];
 
-    /// <summary>Splits a native BG tilemap word into atlas coordinates, palette, priority, and flips.</summary>
-    private static GameplayHudCell Cell(int raw)
-    {
-        var word = new SnesBgTilemapWord(checked((ushort)raw));
-        return new()
-        {
-            TileColumn = word.CharacterIndex % 32,
-            TileRow = word.CharacterIndex / 32,
-            Palette = word.PaletteIndex,
-            Priority = word.HasPriority,
-            FlipX = word.FlipHorizontally,
-            FlipY = word.FlipVertically,
-        };
-    }
-
-    /// <summary>Converts a linear HUD tilemap index into its two-dimensional cell anchor.</summary>
+    /// <summary>The cell a word index of the HUD's drawn rows names.</summary>
     private static Position16<CharacterCells> Point(int index) =>
-        new(checked((ushort)(index % GameplayHudDocumentDefinitions.Columns)), checked((ushort)(index / GameplayHudDocumentDefinitions.Columns)));
+        new(checked((ushort)(index % GameplayHudExtents.Columns)), checked((ushort)(index / GameplayHudExtents.Columns)));
 }

@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// The five one-block draws used by breakable-Grapple-block room objects: the intact block installs Grapple collision and
-/// the breaking and cleared blocks install air collision. What each shows is its installed picture (#1557).
+/// the breaking and cleared blocks install air collision. What each shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class RoomObjectGrappleBlockDrawDefinitions
 {

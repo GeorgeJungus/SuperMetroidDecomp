@@ -24,18 +24,18 @@ internal sealed partial class SpcAudioClipRenderer
     /// <summary>Requests applied at the next frame's start, in order.</summary>
     private readonly List<AudioRequest> pending = [];
 
-    /// <summary>How every installed clip's voices read their samples (see the constructor).</summary>
+    /// <summary>How every extracted clip's voices read their samples (see the constructor).</summary>
     internal const VoiceInterpolation ClipInterpolation = VoiceInterpolation.BandLimited;
 
     /// <summary>The render at another rate, when the clips are not at the DSP's own.</summary>
     private readonly RateVoiceRender? atRate;
 
     /// <summary>Creates a renderer over <paramref name="catalog"/> from the driver's power-on state, rendering at <paramref name="rate"/>.</summary>
-    /// <param name="catalog">Extracted uploads, definitions and samples installed by bank loads.</param>
+    /// <param name="catalog">Extracted uploads, definitions and samples loaded by bank loads.</param>
     /// <param name="rate">The rate the clips are cut at (<see cref="Cut"/>).</param>
     /// <remarks>
     /// Clips read the cartridge's samples band-limited (<see cref="VoiceInterpolation.BandLimited"/>) rather than through
-    /// the hardware's Gaussian filter: the installed sound is the cartridge's without that filter's dulling, with every
+    /// the hardware's Gaussian filter: the extracted sound is the cartridge's without that filter's dulling, with every
     /// note, envelope, echo and sample position as the hardware has them. At a rate other than the DSP's own, every frame
     /// is synthesized and the sample voices are rendered at the rate as well (<see cref="RateVoiceRender"/>).
     /// </remarks>

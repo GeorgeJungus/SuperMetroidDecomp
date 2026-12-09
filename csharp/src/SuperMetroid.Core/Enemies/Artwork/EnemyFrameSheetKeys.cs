@@ -3,10 +3,10 @@ using System.Collections.Frozen;
 namespace SuperMetroid.Core.Enemies.Artwork;
 
 /// <summary>
-/// The key each enemy frame's picture has in the installed enemy sheets and in the
-/// installed artwork's content identity (#1412): its document name (<see cref="EnemyFrameNameDefinitions"/>), which names
+/// The key each enemy frame's picture has in the extracted enemy sheets and in the
+/// extracted artwork's content identity (#1412): its document name (<see cref="EnemyFrameNameDefinitions"/>), which names
 /// the frame for its owner and meaning (#1465), in Pascal case (<c>draygon_arms_facing_left_forward</c> is keyed
-/// <c>"DraygonArmsFacingLeftForward"</c>). The key stays derived from the document name, the installed artwork document's own key, so renaming a frame's identity
+/// <c>"DraygonArmsFacingLeftForward"</c>). The key stays derived from the document name, the extracted artwork document's own key, so renaming a frame's identity
 /// never changes a key on disk.
 /// </summary>
 internal static partial class EnemyFrameSheetKeys
@@ -14,13 +14,13 @@ internal static partial class EnemyFrameSheetKeys
     /// <summary>Each frame's key.</summary>
     private static readonly FrozenDictionary<EnemyFrameId, string> Keys = Build();
 
-    /// <summary>The installed sheet key of <paramref name="frame"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is not an installed frame.</exception>
+    /// <summary>The extracted sheet key of <paramref name="frame"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is not an extracted frame.</exception>
     internal static string Of(EnemyFrameId frame) => Keys.TryGetValue(frame, out string? key)
         ? key
         : throw new ArgumentOutOfRangeException(nameof(frame), frame, "The frame is not installed.");
 
-    /// <summary>Keys every installed frame by its document name, and the shared origin-point frame by its own name.</summary>
+    /// <summary>Keys every extracted frame by its document name, and the shared origin-point frame by its own name.</summary>
     private static FrozenDictionary<EnemyFrameId, string> Build()
     {
         var keys = new Dictionary<EnemyFrameId, string>

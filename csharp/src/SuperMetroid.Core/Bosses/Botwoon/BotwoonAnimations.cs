@@ -76,7 +76,7 @@ internal static partial class BotwoonAnimations
             [HeadSegments.Whole(segment)], AnimationEnd.Holds));
 
     /// <summary>
-    /// The segments a body segment plays, each beat the installed <see cref="EnemyProjectileFrameId"/> it shows (#2036): a
+    /// The segments a body segment plays, each beat the extracted <see cref="EnemyProjectileFrameId"/> it shows (#2036): a
     /// body link cycles its facing's frames at <see cref="BodyFrameDuration"/> apiece, and a tail cap and the hidden segment show their
     /// one frame.
     /// </summary>
@@ -94,7 +94,7 @@ internal static partial class BotwoonAnimations
     internal static IReadOnlyDictionary<BotwoonBodyAnimationSegment, Animation<BotwoonBodyAnimationSegment>> BodyStartingAt { get; } =
         BodyAnimationKeys.ToDictionary(segment => segment, BodyAnimation);
 
-    /// <summary>The spit's run, each beat the installed <see cref="EnemyProjectileFrameId"/> it shows: its frames at <see cref="SpitFrameDuration"/> apiece.</summary>
+    /// <summary>The spit's run, each beat the extracted <see cref="EnemyProjectileFrameId"/> it shows: its frames at <see cref="SpitFrameDuration"/> apiece.</summary>
     internal static UnpausedAnimationSegments<BotwoonSpitSegment, EnemyProjectileFrameId, NoAnimationCue> SpitSegments { get; } = new(
         new Dictionary<BotwoonSpitSegment, AnimationBeat<EnemyProjectileFrameId, NoAnimationCue>.Unpaused[]>
         {

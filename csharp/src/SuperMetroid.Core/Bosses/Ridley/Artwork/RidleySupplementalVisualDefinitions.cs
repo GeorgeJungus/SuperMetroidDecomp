@@ -37,7 +37,7 @@ internal static partial class RidleySupplementalVisualDefinitions
     ];
 
     /// <summary>
-    /// The installed frame the drawn tail tip shows for each sixteenth of the turn its direction can point into, in turn
+    /// The extracted frame the drawn tail tip shows for each sixteenth of the turn its direction can point into, in turn
     /// order: each frame's sixteenth is centred on it, so the first opens half a frame before straight down.
     /// </summary>
     internal static TurnArcs<EnemyFrameId> TailTipFrames { get; } = new(TrigonometryAngle.Wrapped(-8),
@@ -48,15 +48,15 @@ internal static partial class RidleySupplementalVisualDefinitions
         EnemyFrameId.RidleyTailTipPointingToward270, EnemyFrameId.RidleyTailTipPointingToward247, EnemyFrameId.RidleyTailTipPointingToward225,
         EnemyFrameId.RidleyTailTipPointingToward202);
 
-    /// <summary>The installed frame of the two tail links nearest Ridley's body.</summary>
+    /// <summary>The extracted frame of the two tail links nearest Ridley's body.</summary>
     internal static EnemyFrameId BaseLink => EnemyFrameId.RidleyTailBaseLink;
 
-    /// <summary>The installed frame of the two middle tail links.</summary>
+    /// <summary>The extracted frame of the two middle tail links.</summary>
     internal static EnemyFrameId MiddleLink => EnemyFrameId.RidleyTailMiddleLink;
 
-    /// <summary>The installed frame of the two tail links nearest the tip.</summary>
+    /// <summary>The extracted frame of the two tail links nearest the tip.</summary>
     internal static EnemyFrameId OuterLink => EnemyFrameId.RidleyTailOuterLink;
 
-    /// <summary>The installed frames the drawn tail links show (#1935); each link's definition names its own.</summary>
+    /// <summary>The extracted frames the drawn tail links show (#1935); each link's definition names its own.</summary>
     internal static IReadOnlyList<EnemyFrameId> LinkFrames { get; } = [BaseLink, MiddleLink, OuterLink];
 }

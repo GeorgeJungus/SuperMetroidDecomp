@@ -1,13 +1,13 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// The installed key of each <see cref="EnemySound"/> (#2520), written out so renaming a member never changes a name
-/// the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="EnemySound"/> (#2520), written out so renaming a member never changes a name
+/// the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class EnemySoundKeys
 {
-    /// <summary>Each EnemySound member's installed key.</summary>
-    internal static InstalledKeys<EnemySound> Installed { get; } = new(new Dictionary<EnemySound, string>
+    /// <summary>Each EnemySound member's written key.</summary>
+    internal static WrittenKeys<EnemySound> Written { get; } = new(new Dictionary<EnemySound, string>
     {
         [EnemySound.SmallEnergyPickup] = "SmallEnergyPickup",
         [EnemySound.BigEnergyPickup] = "BigEnergyPickup",

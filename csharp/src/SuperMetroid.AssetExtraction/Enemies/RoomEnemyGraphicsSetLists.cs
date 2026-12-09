@@ -5,9 +5,9 @@ using SuperMetroid.Core.World.RoomStates;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The enemy graphics sets the import walks (#1502) and the members each loads (#1527): every retail set to source each
+/// The enemy graphics sets the extractor walks (#1502) and the members each loads (#1527): every retail set to source each
 /// enemy's tiles from, every set rooms draw under to compose the variants of, and the set each room state and population
-/// draws under (#1599). The game knows no set: it draws each population's enemies in the variants the import names for it.
+/// draws under (#1599). The game knows no set: it draws each population's enemies in the variants the extractor names for it.
 /// </summary>
 internal static partial class RoomEnemyGraphicsSetLists
 {
@@ -85,7 +85,7 @@ internal static partial class RoomEnemyGraphicsSetLists
 
     /// <summary>
     /// The members <paramref name="set"/> loads, as <paramref name="catalogue"/> holds them by set: the retail
-    /// catalogue for an installation's sets, or a fixture's own for the set it seeds.
+    /// catalogue for an extraction's sets, or a fixture's own for the set it seeds.
     /// </summary>
     /// <exception cref="InvalidDataException">The catalogue holds no members for the set.</exception>
     internal static RoomEnemyGraphicsSetMembers MembersOf(RoomEnemyGraphicsSetDefinition set,

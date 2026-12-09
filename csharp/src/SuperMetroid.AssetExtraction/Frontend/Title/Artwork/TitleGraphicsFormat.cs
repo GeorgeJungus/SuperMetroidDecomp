@@ -24,13 +24,13 @@ public static partial class TitleGraphicsFormat
     public const int MapHeight = 64;
     /// <summary>The title sprites' 512 four-bit characters.</summary>
     public const int ObjectCharacterByteCount = 512 * 32;
-    /// <summary>Every <see cref="TitleSprite"/>, each exactly once: the logo and the copyright, which the import's title artwork must provide.</summary>
+    /// <summary>Every <see cref="TitleSprite"/>, each exactly once: the logo and the copyright, which the extractor's title artwork must provide.</summary>
     public static readonly IReadOnlyList<TitleSprite> Sprites =
     [
         TitleSprite.SuperMetroidLogo, TitleSprite.NintendoCopyright,
     ];
     /// <summary>
-    /// Every typing step of the four cards, each exactly once, in typing order (#1979): the import's title artwork must
+    /// Every typing step of the four cards, each exactly once, in typing order (#1979): the extractor's title artwork must
     /// provide each as the whole of what it shows.
     /// </summary>
     public static readonly IReadOnlyList<TitleCardTyping> Typings =

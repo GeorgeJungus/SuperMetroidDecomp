@@ -3,7 +3,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The installed Samus overread file (#1474): what each of Samus's glitch reads yields, decoded from the player's
+/// The extracted Samus overread file (#1474): what each of Samus's glitch reads yields, decoded from the player's
 /// cartridge and keyed by the game situation that reaches it, never by a cartridge place.
 /// </summary>
 /// <param name="Version">The schema revision.</param>

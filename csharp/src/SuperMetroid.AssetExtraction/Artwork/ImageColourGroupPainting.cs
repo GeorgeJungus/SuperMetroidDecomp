@@ -4,7 +4,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// How the import pipeline records the colour groups it composes a sheet with (#1464): the group each palette index was
+/// How the extractor records the colour groups it composes a sheet with (#1464): the group each palette index was
 /// coloured from and the groups a frame's pixels use.
 /// </summary>
 internal static partial class ImageColourGroupPainting

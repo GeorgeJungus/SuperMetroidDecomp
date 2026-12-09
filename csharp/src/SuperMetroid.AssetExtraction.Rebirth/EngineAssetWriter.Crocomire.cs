@@ -1,6 +1,6 @@
 using SuperMetroid.AssetExtraction.Bosses;
 using System.Text.Json.Nodes;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Bosses.Crocomire;
@@ -32,8 +32,8 @@ public sealed partial class EngineAssetWriter
         // but under those drawn in front of every tile, as its arm is. Its skeleton draws its arm in the arm's own row,
         // whose colours are its bones' (#3752); the rest of its sprites lie in no region that shade changes.
         EngineSheetPictures pictures = _sheets.CutWithBossBody(_tree, folder, "Crocomire", CrocomireShades.SkeletonArm.Key,
-            _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Crocomire)),
-            _sheets.EnemySheet(EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.CrocomireTongue)));
+            _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.Crocomire)),
+            _sheets.EnemySheet(EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.CrocomireTongue)));
         var crocomire = new EngineEnemy(_tree, _sheets, file, "Crocomire", EnemyDefinitionId.Crocomire, pictures, EngineEnemy.NoPlaces);
         // What a shot that does it no harm leaves is its own class's, part by part.
         crocomire.Data.Remove("dud");
@@ -47,8 +47,8 @@ public sealed partial class EngineAssetWriter
             var cells = new List<EngineLayouts.PatchCell>();
             foreach ((Position16<RoomBlocks> block, CrocomireArenaMutation change) in changes)
             {
-                foreach (EngineLayouts.PatchCell cell in Layouts.PatchCells(GameInstallationLayout.RoomObjectCrocomireVisualDirectoryName,
-                             (CrocomireArenaDrawKeys.Installed.Of(change), CrocomireArenaDraws.Family.Shape(change))))
+                foreach (EngineLayouts.PatchCell cell in Layouts.PatchCells(AssetFamilyNames.RoomObjectCrocomireVisualDirectoryName,
+                             (CrocomireArenaDrawKeys.Written.Of(change), CrocomireArenaDraws.Family.Shape(change))))
                 {
                     cells.Add(cell with { Across = cell.Across + block.X - origin.X, Down = cell.Down + block.Y - origin.Y });
                 }
@@ -315,9 +315,9 @@ public sealed partial class EngineAssetWriter
             .Group("volley", new JsonObject
             {
                 ["reach"] = CrocomireProjectileDefinitions.AimReachLeft,
-                // Its last shot is aimed as the installation says the old one read past its list.
+                // Its last shot is aimed as the assets say the old one read past its list.
                 ["gradients"] = EngineNames.List(CrocomireProjectileDefinitions.AuthoredGradients
-                    .Append(BossAndIntroOverreadFiles.Decode(_cartridge.Cartridge).CrocomireLastShotGradient.Gradient)),
+                    .Append(BossAndIntroOverreadDecoding.Decode(_cartridge.Cartridge).CrocomireLastShotGradient.Gradient)),
             })
             .Group("spit", new JsonObject
             {

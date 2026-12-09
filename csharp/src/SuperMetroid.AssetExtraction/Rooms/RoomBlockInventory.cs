@@ -1,4 +1,4 @@
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.SheetFamilies;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.AssetExtraction.World.RoomStates;
 using SuperMetroid.Core;
@@ -14,11 +14,11 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// The blocks each tileset's rooms can show (#1636): every block some room state of the tileset places in its level data
-/// where the room shows it, and every block a writer (<see cref="RoomBlockWriters"/>) writes in a state whose installed data
+/// where the room shows it, and every block a writer (<see cref="RoomBlockWriters"/>) writes in a state whose extracted data
 /// holds what starts that writer. A tileset's block sheet pictures these and no other, so tile graphics a room loads among
 /// its blocks only for another actor (Ridley's in the Ceres Ridley arena, whose blocks show what the arena loads for his fight) are not pictured
 /// as blocks. Ceres's rooms load no common room elements and place no room objects, so nothing writes blocks there. The
-/// inventory is the import's private knowledge, read once from the installed stock the sheets compose from: nothing installs
+/// inventory is the extractor's private knowledge, read once from the extracted stock the sheets compose from: nothing installs
 /// it and nothing at run time recomputes it; a room that shows a block its sheet does not picture fails there, naming it.
 /// </summary>
 internal sealed partial class RoomBlockInventory
@@ -43,15 +43,15 @@ internal sealed partial class RoomBlockInventory
     internal static RoomBlockInventory Decode(DecodedCartridge cartridge)
     {
         Ensure.NotNull(cartridge);
-        // The import's own decoding of the straddled terrain the game installs, which is not presentation the player edits.
-        StraddledTerrain<RoomTerrainBlock> straddled = StraddledTerrainFiles.Read(StraddledTerrainFiles.Decode());
+        // The extractor's own decoding of the straddled terrain the game installs, which is not presentation the player edits.
+        StraddledTerrain<RoomTerrainBlock> straddled = StraddledTerrainDecoder.Decode();
         return Of(RetailStates(cartridge.RoomLayouts, cartridge.RoomTerrain, straddled),
             RoomBlockWriters.Of(cartridge.RoomObjectPictures, cartridge.XrayReveals));
     }
 
     /// <summary>
     /// The inventory of <paramref name="states"/>, each showing what its level places and what <paramref name="writers"/> its
-    /// installed data starts write; a Ceres state shows only what its level places.
+    /// extracted data starts write; a Ceres state shows only what its level places.
     /// </summary>
     internal static RoomBlockInventory Of(IEnumerable<InventoriedRoomState> states, IReadOnlyList<RoomBlockWriter> writers)
     {
@@ -79,11 +79,11 @@ internal sealed partial class RoomBlockInventory
     }
 
     /// <summary>
-    /// Every retail room state, with the level layout it shows, its installed terrain, the shootable reactions a Wave
+    /// Every retail room state, with the level layout it shows, its extracted terrain, the shootable reactions a Wave
     /// shot's straddled read sets off there through <paramref name="straddled"/> (read once for each level the states
     /// share), and the doors into its room.
     /// </summary>
-    private static IEnumerable<InventoriedRoomState> RetailStates(RoomLevelArtworks levels, InstalledRoomLevelStreams terrain,
+    private static IEnumerable<InventoriedRoomState> RetailStates(RoomLevelArtworks levels, RoomLevelStreams terrain,
         StraddledTerrain<RoomTerrainBlock> straddled)
     {
         ILookup<RoomDefinition, DoorDefinition> entrances = RoomDoorListDefinitions.ByRoom.Values
@@ -91,12 +91,12 @@ internal sealed partial class RoomBlockInventory
             .OfType<DoorBlockExit.ThroughDoor>()
             .Select(exit => exit.Door)
             .ToLookup(door => door.DestinationRoom);
-        var straddledShots = new Dictionary<InstalledRoomLevel, IReadOnlySet<RoomTerrainReaction>>();
+        var straddledShots = new Dictionary<RoomLevel, IReadOnlySet<RoomTerrainReaction>>();
         foreach (RoomDefinition room in RetailRooms.All)
         {
             foreach (RoomStateSettings state in RoomStateLists.GetStates(room))
             {
-                InstalledRoomLevel installed = terrain.Get(state.Level);
+                RoomLevel installed = terrain.Get(state.Level);
                 if (!straddledShots.TryGetValue(installed, out IReadOnlySet<RoomTerrainReaction>? shots))
                     straddledShots.Add(installed, shots = StraddledShotReactions.Of(installed, straddled));
                 yield return InventoriedRoomState.Of(room, state, levels.Get(state.Level), installed, shots, entrances[room]);

@@ -3,14 +3,14 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.Core.Bosses.Botwoon.Artwork;
 
 /// <summary>
-/// Botwoon's head presentation (#641): the installed artwork identity of every typed head frame. Gameplay animates
+/// Botwoon's head presentation (#641): the extracted artwork identity of every typed head frame. Gameplay animates
 /// <see cref="BotwoonHeadFrame"/> values; only this catalog knows the frames that draw them. His body segments' and
-/// spit's beats name their installed projectile frames themselves (<c>BotwoonAnimations.ProjectileFrames</c>).
+/// spit's beats name their extracted projectile frames themselves (<c>BotwoonAnimations.ProjectileFrames</c>).
 /// </summary>
 internal static partial class BotwoonVisualDefinitions
 {
     /// <summary>
-    /// The installed frame each head pose shows: his closed mouth, then his open mouth, facing each way in turn; the hidden
+    /// The extracted frame each head pose shows: his closed mouth, then his open mouth, facing each way in turn; the hidden
     /// head shows the shared empty frame.
     /// </summary>
     internal static EnemyFrameTable<BotwoonHeadFrame> HeadFrames { get; } = new()

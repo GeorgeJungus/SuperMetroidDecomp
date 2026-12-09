@@ -62,7 +62,7 @@ public sealed partial class EngineAssetWriter
         if (setup.Phase.BodyAnimation != pillars[0] || setup.Phase.OverlayYOffset != MagdolliteRiseStage.OneSegment.Phase.OverlayYOffset)
             throw new InvalidDataException("The Magdollite's pillar does not wait as its shortest length.");
 
-        MagdolliteApexGrowth growth = EnemyOverreadFiles.Decode(_cartridge.Cartridge).MagdolliteApexGrowth;
+        MagdolliteApexGrowth growth = EnemyOverreadDecoding.Decode(_cartridge.Cartridge).MagdolliteApexGrowth;
         EngineEnemy magdollite = Enemy("enemies/magdollite.json", "Magdollite", EnemyDefinitionId.Magdollite).BodyColliders("Hurtbox")
             .Value("hidden_depth", MagdolliteMotionDefinitions.HiddenDepth)
             .Value("sunk_depth", MagdolliteMotionDefinitions.SunkDepth)
@@ -91,8 +91,8 @@ public sealed partial class EngineAssetWriter
 
         // Its glow: each step a change of the colours of all of it, and of the lava it has thrown, which the old game
         // draws in its thrower's colours. The lava's pictures lie in folders of their own under its own.
-        const string family = Installation.GameInstallationLayout.EnemySheetDirectoryName;
-        string spawner = EnemyDefinitionIdKeys.Installed.Of(EnemyDefinitionId.Magdollite);
+        const string family = SheetFamilies.AssetFamilyNames.EnemySheetDirectoryName;
+        string spawner = EnemyDefinitionIdKeys.Written.Of(EnemyDefinitionId.Magdollite);
         var bodyPlaces = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
         {
             [magdollite.Folder] = [_sheets.EnemySheet(spawner)],

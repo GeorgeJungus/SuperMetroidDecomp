@@ -3,10 +3,10 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>Each installed sprite sheet's file name.</summary>
+/// <summary>Each extracted sprite sheet's file name.</summary>
 public static partial class SpriteSheetDefinitions
 {
-    /// <summary>Every installed sprite sheet in the order the installation composes and lists them (#2567).</summary>
+    /// <summary>Every extracted sprite sheet in the order the assets compose and lists them (#2567).</summary>
     private static readonly IReadOnlyList<SpriteSheetId> SheetOrder = Ensure.EveryMemberOnce<SpriteSheetId>(
     [
         SpriteSheetId.EscapeTimer,
@@ -77,10 +77,10 @@ public static partial class SpriteSheetDefinitions
         SpriteSheetId.EndingRewardIconFloor,
     ]);
 
-    /// <summary>Every installed sprite sheet.</summary>
+    /// <summary>Every extracted sprite sheet.</summary>
     public static IReadOnlyList<SpriteSheetId> Sheets { get; } = SheetOrder;
 
-    /// <summary>The installed name of each sheet's image and manifest, without extension.</summary>
+    /// <summary>The written name of each sheet's image and manifest, without extension.</summary>
     public static IReadOnlyDictionary<SpriteSheetId, string> FileNames { get; } = new Dictionary<SpriteSheetId, string>
     {
         [SpriteSheetId.EscapeTimer] = "escape-timer",

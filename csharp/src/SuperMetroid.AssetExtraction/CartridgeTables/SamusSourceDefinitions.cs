@@ -4,7 +4,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps each table Samus's codecs read (#1411): the import pipeline's private knowledge of the
+/// Where the cartridge keeps each table Samus's codecs read (#1411): the extractor's private knowledge of the
 /// cartridge, decoded once, as typed source addresses with their meaning named.
 /// </summary>
 internal static partial class SamusSourceDefinitions
@@ -57,7 +57,7 @@ internal static partial class SamusSourceDefinitions
     /// <c>q(hurt[c]) = floor((2*q(intro[c]) + 5*31)/7)</c>, where
     /// <c>intro</c> is the adjacent palette at <c>$9B:A3A0</c>.
     /// This bounded 5/7 blend toward white matches all sixteen ROM words
-    /// exactly. The corresponding installed color payload still requires
+    /// exactly. The corresponding extracted color payload still requires
     /// conversion; this address member grants no retention disposition.
     /// </remarks>
     internal static readonly SnesAddress HurtFlashColors = new(0x9b, 0xa380);
@@ -113,7 +113,7 @@ internal static partial class SamusSourceDefinitions
     /// only for indices below nine, and terminates without a tenth
     /// explosion frame. Odd-offset palette-selector bytes are a
     /// separate mapping, calculated by the death artwork catalog under1165
-    /// with independently supplied installed colours.
+    /// with independently supplied extracted colours.
     ///
     /// Issue #892 / #625: the nine odd-offset selector bytes
     /// match the pinned ROM/native listing and are exactly
@@ -149,7 +149,7 @@ internal static partial class SamusSourceDefinitions
     /// The stock bank-$9B pointers at four-byte record offsets are exactly
     /// <c>$96C0 + $20 * (i &lt;= 5 ? i : 10 - i)</c> for record index
     /// <c>i = 0..9</c>; all ten match the pinned NTSC J/U v1.0 ROM.
-    /// Keep the pointer words as live presentation data so installed
+    /// Keep the pointer words as live presentation data so extracted
     /// palette content can select its authored colours. The adjacent
     /// duration words are compiled separately. Investigation: #625 / #669.
     /// </remarks>
@@ -176,7 +176,7 @@ internal static partial class SamusSourceDefinitions
     /// listing. For yellow-phase index <c>i = 0..13</c>, red and green
     /// are <c>min(14+i,26)</c> and blue is <c>max(10-i,0)</c>.
     /// White-crest indices 14..18 use equal channels 26+(i-14)/2;
-    /// indices 19..20 use 46-i. The installed color catalog calculates
+    /// indices 19..20 use 46-i. The extracted color catalog calculates
     /// both phases on demand and preserves independent supplied edits.
     /// Indices 21..31 still require their own conversion or concrete
     /// impossible/nonsense evidence; they have no retention disposition.
@@ -395,7 +395,7 @@ internal static partial class SamusSourceDefinitions
     /// <c>floor((b*(8-f)+31*f)/8)</c>. Direct comparison found
     /// zero mismatches across all 128 words. Pointer index zero
     /// selects frame zero and indices two through eight select
-    /// frames one through seven. The installed charge and death colours keep every row as installed (#1596).
+    /// frames one through seven. The extracted charge and death colours keep every row as extracted (#1596).
     ///
     /// Issue #895 / #625: all 128 Varia Suit BGR555 words in
     /// eight death/beam-charge rows at <c>$9B:9920..9A1F</c>
@@ -479,7 +479,7 @@ internal static partial class SamusSourceDefinitions
     /// <c>i = 0..5</c>; all match the pinned NTSC J/U v1.0 ROM.
     /// The next word at <c>$91:DC34</c> is instruction bytes, not a
     /// seventh pointer. Keep the six words as live presentation data for
-    /// installed palettes; the bubble cursor wraps at byte offset 12.
+    /// extracted palettes; the bubble cursor wraps at byte offset 12.
     /// Investigation: #625 / #670.
     /// </remarks>
     internal static readonly SnesAddress BubblePointers = new(0x91, 0xdc28);
@@ -510,7 +510,7 @@ internal static partial class SamusSourceDefinitions
     /// adjacent physical data, including the Chainsaw path, rather than
     /// extending this rule. Keep the words available to ROM-backed
     /// consumers and the intentional adjacent-data overread. Selected ordinary
-    /// beam colors are supplied by <see cref="SuperMetroid.AssetExtraction.Samus.Artwork.InstalledBeamPalettes"/>.
+    /// beam colors are supplied by <see cref="SuperMetroid.AssetExtraction.Samus.Artwork.BeamPaletteSet"/>.
     /// Investigation: #625 / #900.
     /// </remarks>
     internal static readonly SnesAddress PalettePointers = new(0x90, 0xc3c9);

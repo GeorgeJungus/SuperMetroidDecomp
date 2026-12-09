@@ -1,57 +1,31 @@
 using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
-using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Tourian.Artwork;
 
 namespace SuperMetroid.AssetExtraction;
 
-/// <summary>Extracts only the authored palette images, not statue unlock conditions or animation programs.</summary>
+/// <summary>Reads the Tourian statues' palettes from the cartridge, not their unlock conditions or animation.</summary>
 public static partial class TourianStatueColorExtractor
 {
-    /// <summary>Exports Tourian entrance base/statue palettes, the four boss-specific eye-glow rows, and the grey-transition target band.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for base $AA:D785, statue $AA:D765, eyes $86:B91E, and grey colors $87:839C.</param>
-    /// <returns>A new UTF-8 JSON buffer containing two complete sixteen-color rows, four four-color eye rows, and eight grey colors, expressed as RGB5 channels 0..31.</returns>
-    /// <remarks>Each eye glow is keyed by its statue. Complete rows include color zero; the grey band's destination remains an animated-tile operand. Boss unlock conditions, soul/eye state, palette destinations, and timing are not exported.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> lacks cartridge import access.</exception>
-    /// <exception cref="InvalidDataException">A source color sets bit 15.</exception>
-    internal static TourianStatueColorDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The entrance's base and statue palettes ($AA:D785, $AA:D765), the four bosses' eye glows ($86:B91E) keyed by
+    /// statue, and the grey-transition band ($87:839C). The two whole palettes include colour zero.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A colour sets bit 15.</exception>
+    internal static TourianStatuePalettes Decode(ISnesAddressSpace bus)
     {
-        Ensure.NotNull(bus);
-        Dictionary<string, PaletteRgb5[]> eye = Rgb5Rows.KeyedInTableOrder(EnemySourceDefinitions.TourianStatueEyeRowOrder, statue => statue.ToString(),
-            row => Read(bus, EnemySourceDefinitions.TourianStatueEyeColors + row * TourianStatueColorDefinitions.EyeColorCount * sizeof(ushort),
-                TourianStatueColorDefinitions.EyeColorCount));
-        return new TourianStatueColorDocument
-        {
-            Version = TourianStatueColorFormat.Version,
-            Base = Read(bus, EnemySourceDefinitions.TourianStatueBaseColors,
-                TourianStatueColorFormat.BaseColorCount),
-            Statue = Read(bus, EnemySourceDefinitions.TourianStatueColors,
-                TourianStatueColorFormat.StatueColorCount),
-            Eye = eye,
-            Grey = Read(bus, EnemySourceDefinitions.TourianStatueGreyColors,
-                TourianStatueColorDefinitions.GreyColorCount),
-        };
-    }
+        return new(
+            new(Row(EnemySourceDefinitions.TourianStatueBaseColors, TourianStatueColorFormat.BaseColorCount)),
+            new(Row(EnemySourceDefinitions.TourianStatueColors, TourianStatueColorFormat.StatueColorCount)),
+            CartridgeColours.TableRows(EnemySourceDefinitions.TourianStatueEyeRowOrder, [.. TourianStatueColorDefinitions.EyeGlows.Keys],
+                    row => Row(EnemySourceDefinitions.TourianStatueEyeColors + row * TourianStatueColorDefinitions.EyeColorCount * sizeof(ushort),
+                        TourianStatueColorDefinitions.EyeColorCount))
+                .ToDictionary(glow => glow.Key, glow => new TourianStatuePalettes.PaletteBand(glow.Value)),
+            new(Row(EnemySourceDefinitions.TourianStatueGreyColors, TourianStatueColorDefinitions.GreyColorCount)));
 
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static TourianStatuePalettes Decode(ISnesAddressSpace bus) => TourianStatueColorFile.Compile(Document(bus));
-
-    /// <summary>Reads fixed-bank BGR555 words into RGB5 channels and rejects invalid high bits.</summary>
-    private static PaletteRgb5[] Read(ISnesAddressSpace bus, int source, int count)
-    {
-        var result = new PaletteRgb5[count];
-        for (int color = 0; color < count; color++)
-        {
-            int address = source + color * sizeof(ushort);
-            int word = RomDataReader.ReadWordFixedBank(bus, address);
-            if (!RgbColor.IsColorWord(checked((ushort)word)))
-                throw new InvalidDataException($"Tourian statue palette word ${address:X6} has bit 15 set.");
-            result[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
-        }
-        return result;
+        RgbColor[] Row(int source, int count) => CartridgeColours.Row(bus, source, count, "Tourian statue");
     }
 }

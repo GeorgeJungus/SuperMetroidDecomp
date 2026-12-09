@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// The order the cartridge's beam tables index beam combinations by: a combination's place is its components' equipment
-/// bits, Wave lowest, then Ice, Spazer and Plasma. Only the import pipeline reads the tables, so only it knows the order.
+/// bits, Wave lowest, then Ice, Spazer and Plasma. Only the extractor reads the tables, so only it knows the order.
 /// </summary>
 internal static partial class SamusBeamCombinationTableOrder
 {

@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the Draygon tables extraction reads (#1413): the import pipeline's private knowledge of the
-/// cartridge, decoded once into the installed Draygon colour document.
+/// Where the cartridge keeps the Draygon tables extraction reads (#1413): the extractor's private knowledge of the
+/// cartridge, decoded once into the extracted Draygon colour document.
 /// </summary>
 internal static partial class DraygonSourceDefinitions
 {
