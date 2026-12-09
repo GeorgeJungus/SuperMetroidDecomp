@@ -54,7 +54,7 @@ public partial class DifficultyMode : GameMode
         _layer = layer;
         // Its heading wrapped in the cartridge's frame over its choices in the large white lettering, as the options' (#4458).
         layer.AddChild(OptionsMenuLook.Heading(Session, data, "DIFFICULTY", 0, OptionsMenuLook.ScreenWidth));
-        _rows = new MenuRows([.. Choices.Select(choice => new MenuRows.Row(choice))], OptionsMenuLook.NameX, valueX: null);
+        _rows = new MenuRows([.. Choices.Select(choice => new MenuRows.Row(choice))], OptionsMenuLook.NameX, values: null);
         layer.AddChild(_rows);
 
         PlaceCursor();

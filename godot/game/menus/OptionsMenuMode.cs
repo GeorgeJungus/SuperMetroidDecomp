@@ -274,7 +274,7 @@ public partial class OptionsMenuMode : GameMode
                     Sub: true, Level: () => LightsOff() ? 0 : PlayerSettings.Darkness.Share(settings)),
                 Toggle("3D EFFECTS", () => !LightsOff() && PlayerSettings.Effects3D.In(settings), on => PlayerSettings.Effects3D.Set(_writes, on)) with { Locked = LightsOff, Blasts = true, Sub = true },
                 new("FILTER", () => PlayerSettings.Filter.In(settings) is null ? "OFF" : "ON", Opens: "FILTER"),
-                new("SPRITE", () => Fitted((PlayerSettings.Sprite.In(settings) ?? "DEFAULT").ToUpperInvariant()), Opens: "SPRITE"),
+                new("SPRITES", () => "", Opens: "SPRITES"),
                 .. WindowRows(),
             ], Previews: true),
             new("CONTROLS",
@@ -353,13 +353,7 @@ public partial class OptionsMenuMode : GameMode
                     by => StepPreset(presets.Value, by)),
                 new("STATUS", FilterStatus),
             ], Within: "GRAPHICS", Values: FilterValueX),
-            new("SPRITE",
-            [
-                // The sprites imported, above the assets' own and the import of another (#4757).
-                .. SamusSprites.All().Select(sprite => SpriteRow(sprite.ToUpperInvariant(), sprite)),
-                SpriteRow("DEFAULT", null),
-                new("IMPORT", () => _import is null ? "" : Waiting, OnConfirm: ChooseSheet),
-            ], Within: "GRAPHICS", Values: FilterValueX, Notice: _importFailure),
+            SpritesPage(),
         ];
     }
 
@@ -440,7 +434,18 @@ public partial class OptionsMenuMode : GameMode
         return shown.FilterFailure is null ? "OFF" : "CAN'T USE";
     }
 
-    /// <summary>A row of the Sprite page that chooses <paramref name="sprite"/>, or the assets' own with none.</summary>
+    /// <summary>
+    /// The Sprites page (#4757): the sprites imported, above the assets' own and the import of another, the one chosen
+    /// saying so after its name.
+    /// </summary>
+    private OptionsPage SpritesPage() => new("SPRITES",
+    [
+        .. SamusSprites.All().Select(sprite => SpriteRow(sprite.Replace('_', ' ').ToUpperInvariant(), sprite)),
+        SpriteRow("DEFAULT", null),
+        new("IMPORT", () => _import is null ? "" : Waiting, OnConfirm: ChooseSheet),
+    ], Within: "GRAPHICS", ValuesFollowNames: true, Notice: _importFailure);
+
+    /// <summary>A row of the Sprites page that chooses <paramref name="sprite"/>, or the assets' own with none.</summary>
     private OptionsRow SpriteRow(string name, string? sprite) =>
         new(name, () => PlayerSettings.Sprite.In(Session.Settings) == sprite ? "ON" : "", OnConfirm: () =>
         {
@@ -502,7 +507,7 @@ public partial class OptionsMenuMode : GameMode
         ShowPage(_page, _row);
     }
 
-    /// <summary>Shows why a sprite sheet was not imported on the Sprite page.</summary>
+    /// <summary>Shows why a sprite sheet was not imported on the Sprites page.</summary>
     private void FailImport(string why)
     {
         _importFailure = why.ToUpperInvariant();

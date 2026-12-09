@@ -34,7 +34,7 @@ public partial class MenuRows : Control
     private readonly int _nameX;
     private readonly Label[] _names;
     private readonly Label?[] _values;
-    private readonly int? _valueX;
+    private readonly Values? _valuesAt;
     private readonly int _firstRowY;
     private readonly int _bottom;
 
@@ -43,16 +43,16 @@ public partial class MenuRows : Control
 
     /// <summary>
     /// The rows, their names standing across at <paramref name="nameX"/> (a sub-item's a character further), and what each
-    /// is set to at <paramref name="valueX"/>, or nothing where the page has no settings; the first row shown, its slot at
+    /// is set to where <paramref name="values"/> stands it, or nothing where the page has no settings; the first row shown, its slot at
     /// <paramref name="firstRowY"/> down, under a page's heading unless another is given; the slots shown all above the
     /// line <paramref name="bottom"/>, the page's foot unless something stands below them.
     /// </summary>
-    public MenuRows(IReadOnlyList<Row> rows, int nameX, int? valueX, int firstRowY = PageFirstRowY, int bottom = PageBottom)
+    public MenuRows(IReadOnlyList<Row> rows, int nameX, Values? values, int firstRowY = PageFirstRowY, int bottom = PageBottom)
     {
         ArgumentNullException.ThrowIfNull(rows);
         _rows = [.. rows];
         _nameX = nameX;
-        _valueX = valueX;
+        _valuesAt = values;
         _firstRowY = firstRowY;
         _bottom = bottom;
         Name = "Rows";
@@ -64,9 +64,9 @@ public partial class MenuRows : Control
             OptionsMenuLook.Lettering lettering = LetteringOf(index);
             _names[index] = OptionsMenuLook.Words($"Name{index + 1}", _rows[index].Name, lettering, NameXOf(index), 0);
             AddChild(_names[index]);
-            if (valueX is { } x)
+            if (values is not null)
             {
-                _values[index] = OptionsMenuLook.Words($"Value{index + 1}", "", OptionsMenuLook.Lettering.Large, x, 0);
+                _values[index] = OptionsMenuLook.Words($"Value{index + 1}", "", OptionsMenuLook.Lettering.Large, ValueXOf(index), 0);
                 AddChild(_values[index]);
             }
         }
@@ -111,7 +111,7 @@ public partial class MenuRows : Control
             bool shown = index >= _top && index < _top + Fitting;
             Stand(_names[index], LetteringOf(index), NameXOf(index), index, shown);
             if (_values[index] is { } value)
-                Stand(value, OptionsMenuLook.Lettering.Large, _valueX ?? throw new InvalidOperationException("A row has a setting and the page no column for it."), index, shown);
+                Stand(value, OptionsMenuLook.Lettering.Large, ValueXOf(index), index, shown);
         }
     }
 
@@ -127,4 +127,21 @@ public partial class MenuRows : Control
     private OptionsMenuLook.Lettering LetteringOf(int row) => _rows[row].Sub ? OptionsMenuLook.Lettering.Small : OptionsMenuLook.Lettering.Large;
 
     private int NameXOf(int row) => _nameX + (_rows[row].Sub ? OptionsMenuLook.CellWidth : 0);
+
+    /// <summary>Where row <paramref name="row"/>'s setting stands across: in the page's column, or a letter after its name.</summary>
+    private int ValueXOf(int row) => _valuesAt switch
+    {
+        Column column => column.X,
+        AfterNames => NameXOf(row) + (_rows[row].Name.Length + 1) * OptionsMenuLook.CellWidth,
+        _ => throw new InvalidOperationException("A row has a setting and the page no place for it."),
+    };
+
+    /// <summary>Where the rows' settings stand across.</summary>
+    public abstract record Values;
+
+    /// <summary>All in one column, <paramref name="X"/> across.</summary>
+    public sealed record Column(int X) : Values;
+
+    /// <summary>Each a letter after its own row's name.</summary>
+    public sealed record AfterNames : Values;
 }

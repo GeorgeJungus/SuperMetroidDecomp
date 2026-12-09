@@ -1744,7 +1744,7 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   the cartridge rewrites those palettes from its own colours, and from these the game colours the sheet's pictures
   as the cartridge, so rewritten, would show them.
 - **Her imported sprites** (`game/sprites/`, #4757): the player imports a sprite sheet made for the cartridge from
-  Options, Graphics, Sprite, IMPORT. `SamusSpriteImport` cuts it by SpriteSomething's layout (`SpriteSheetLayout`,
+  Options, Graphics, Sprites, IMPORT. `SamusSpriteImport` cuts it by SpriteSomething's layout (`SpriteSheetLayout`,
   the layout shipped unchanged with its licence) into each body picture the sheet draws, as the cartridge's poses
   draw it, and writes them, with her colours file coloured by the words the sheet writes into her palettes
   (`SpriteSheetPalettes`, SpriteSomething's rules), into a folder of the player's files named for the sheet

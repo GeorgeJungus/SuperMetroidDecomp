@@ -86,7 +86,8 @@ public sealed class ListedOptionsLook : IOptionsLook
             Add(Centred($"Notice{line}", notice[line], MenuRows.PageFirstRowY + line * NoticeStep));
         int firstRowY = MenuRows.PageFirstRowY + (notice.Count > 0 ? (notice.Count + 1) * NoticeStep : 0);
 
-        int values = _previews ? PreviewValueX : page.Values ?? ValueX;
+        MenuRows.Values values = page.ValuesFollowNames ? new MenuRows.AfterNames()
+            : new MenuRows.Column(_previews ? PreviewValueX : page.Values ?? ValueX);
         _rows = Add(new MenuRows([.. rows.Select(each => new MenuRows.Row(each.Name, each.Sub))], _previews ? PreviewNameX : OptionsMenuLook.NameX, values, firstRowY));
         ShowValues();
         Choose(row);
