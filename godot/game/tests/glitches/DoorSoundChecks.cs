@@ -168,6 +168,23 @@ public sealed class DoorSoundChecks
         Expect.Equal(0, failures.Count, string.Join("; ", failures));
     }
 
+    /// <summary>
+    /// With the Screw Attack on too, a space jump asks for no sound: the cartridge's setting up of the spin from a spin
+    /// asks for the Space Jump's sound only, and the Screw Attack's looping one goes on ($91:F624).
+    /// </summary>
+    [Check]
+    public void AScrewAttacksSpaceJumpAsksForNoSound()
+    {
+        GlitchRoom room = GlitchRoom.Open("processing", 40, 20, (_, row) => row == 16);
+        using var assets = new GlitchAssets();
+        using var play = new GlitchPlay(room, PixelPosition.FromWhole(200, 235), Facing.Right, assets: assets);
+        play.Samus.Inventory.Grant(Equipment.ScrewAttack);
+
+        IReadOnlyList<AcceptedSound> heard = Act(play, play.Samus, "space-jump-check");
+
+        Expect.Equal(0, heard.Count, string.Join(" ", heard.Select(sound => sound.Sound)));
+    }
+
     /// <summary>Plays up to <paramref name="action"/> and then its update, returning what was asked for on that update.</summary>
     private static IReadOnlyList<AcceptedSound> Act(GlitchPlay play, Samus samus, string action)
     {
