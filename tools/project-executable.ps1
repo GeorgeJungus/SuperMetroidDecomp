@@ -1,9 +1,11 @@
 # The application host a .NET project builds, as MSBuild evaluates it: its output directory under its own target
 # framework (#1690). Dot-source this file; godot/assets.ps1 uses it.
 
-# Evaluates the project as the build just did and returns the full path of the application host it builds.
-function Resolve-ProjectExecutable([string] $ProjectFile) {
-    $evaluation = & dotnet msbuild $ProjectFile -nologo `
+# Evaluates the project as the build just did, in the configuration it built, and returns the full path of the
+# application host it builds.
+function Resolve-ProjectExecutable([string] $ProjectFile, [string] $Configuration) {
+    if ([string]::IsNullOrEmpty($Configuration)) { throw 'Resolve-ProjectExecutable needs the configuration the project was built in.' }
+    $evaluation = & dotnet msbuild $ProjectFile -nologo "-property:Configuration=$Configuration" `
         -getProperty:TargetFramework -getProperty:TargetDir -getProperty:AssemblyName `
         -getProperty:UseAppHost -getProperty:_NativeExecutableExtension
     if ($LASTEXITCODE -ne 0) {

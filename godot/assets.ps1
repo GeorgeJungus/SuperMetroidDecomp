@@ -59,10 +59,12 @@ try {
     }
 
     $project = Join-Path $root 'csharp\src\SuperMetroid.RebirthAssets\SuperMetroid.RebirthAssets.csproj'
+    # Built in Release, as the game ships it (.github/workflows/release.yml): a Debug build writes the same files in
+    # about four times as long, its sound rendering and encoding unoptimised (#4775).
     Write-Output 'Building the extractor...'
-    & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'tools\build.ps1') $project
+    & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'tools\build.ps1') $project -c Release
     if ($LASTEXITCODE -ne 0) { throw 'The extractor did not build.' }
-    $runner = Resolve-ProjectExecutable $project
+    $runner = Resolve-ProjectExecutable $project 'Release'
     if (-not (Test-Path $runner)) { throw "The build left no extractor at $runner." }
 
     New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
