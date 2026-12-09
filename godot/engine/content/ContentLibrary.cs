@@ -298,15 +298,29 @@ public sealed class ContentLibrary
         PictureSurfaces read = ReadSurfaces(path);
 
         // The specular texture is the map of regions, read by whatever changes a picture's colours region by region; it
-        // gives no shine.
+        // gives no shine. Each is drawn at the picture's size in the game's pixels, whatever size its file is (#4759).
+        Vector2I? size = _pictures.SizeOf(path);
         Texture2D texture = new CanvasTexture
         {
-            DiffuseTexture = ImageTexture.CreateFromImage(read.Picture),
-            NormalTexture = ImageTexture.CreateFromImage(read.Surface),
-            SpecularTexture = read.Regions is { } regions ? ImageTexture.CreateFromImage(regions) : null,
+            DiffuseTexture = Sized(read.Picture, size),
+            NormalTexture = Sized(read.Surface, size),
+            SpecularTexture = read.Regions is { } regions ? Sized(regions, size) : null,
             SpecularColor = Colors.Black,
         };
         _textures.ByPath[key] = (texture, _textures.Stretch);
+        return texture;
+    }
+
+    /// <summary>
+    /// <paramref name="image"/> as a texture drawn at <paramref name="size"/>, in the game's pixels, where that is not
+    /// its own: a picture redrawn at a higher resolution shows its finer detail at the size it is drawn at in the game,
+    /// the window being drawn at its own resolution (#4759). Drawn at its own size where it has none given.
+    /// </summary>
+    private static ImageTexture Sized(Image image, Vector2I? size)
+    {
+        ImageTexture texture = ImageTexture.CreateFromImage(image);
+        if (size is { } drawn && drawn != image.GetSize())
+            texture.SetSizeOverride(drawn);
         return texture;
     }
 

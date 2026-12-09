@@ -76,6 +76,12 @@ internal sealed partial class EngineAssetTree : IDisposable
     /// </summary>
     private readonly Dictionary<string, Task<(string Id, PictureTurn Turn)>> _pictureNames = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Each picture's size as its name shows it, in the game's pixels (#4759): what the game draws it at, whatever size
+    /// its file comes to be.
+    /// </summary>
+    private readonly Dictionary<string, (int Width, int Height)> _pictureSizes = new(StringComparer.Ordinal);
+
     /// <summary>Each picture stored, with every flip and rotation of it, by its id (<see cref="StoredPicture"/>).</summary>
     private readonly ConcurrentDictionary<string, StoredPicture> _stored = new(StringComparer.Ordinal);
 
@@ -83,7 +89,7 @@ internal sealed partial class EngineAssetTree : IDisposable
     private int _files;
 
     /// <summary>
-    /// The data file of the pictures' names, at the root of the tree: <c>{ "pictures": { name: { "id": id, "turn": turn } } }</c>.
+    /// The data file of the pictures' names, at the root of the tree: <c>{ "pictures": { name: { "id": id, "turn": turn, "size": [width, height] } } }</c>.
     /// The game asks for a picture by its name, reads the file of its id (<see cref="PictureFile"/>) and turns it by the
     /// name's turn (<see cref="PictureTurn"/>, as its number).
     /// </summary>
@@ -366,7 +372,10 @@ internal sealed partial class EngineAssetTree : IDisposable
         {
             first = _pictureNames.GetValueOrDefault(path);
             if (first is null)
+            {
                 _pictureNames[path] = named.Task;
+                _pictureSizes[path] = (width, height);
+            }
             _writings.Add(named.Task);
         }
 
@@ -436,14 +445,16 @@ internal sealed partial class EngineAssetTree : IDisposable
 
     /// <summary>
     /// Writes the pictures' names, each with the id of the file that holds what it shows and the turn that makes it from
-    /// the file, as its number (<see cref="PictureNamesPath"/>), once every picture and map has been given:
-    /// <c>{ "pictures": { name: { "id": id, "turn": turn } } }</c>, in order of name, without spaces, as only the game
-    /// reads it.
+    /// the file, as its number, and its size as the name shows it, in the game's pixels (<see cref="PictureNamesPath"/>),
+    /// once every picture and map has been given: <c>{ "pictures": { name: { "id": id, "turn": turn, "size": [width,
+    /// height] } } }</c>, in order of name, without spaces, as only the game reads it. The game draws a picture at its
+    /// size, so one whose file is redrawn at a higher resolution shows the finer detail at the size of the old (#4759).
     /// </summary>
     /// <exception cref="InvalidDataException">The tree refuses a picture drawn twice, and a name was drawn more than once.</exception>
     internal void WritePictureNames()
     {
         (string Name, Task<(string Id, PictureTurn Turn)> Shown)[] names;
+        Dictionary<string, (int Width, int Height)> sizes;
         lock (_writtenGate)
         {
             if (_redrawn.Count > 0)
@@ -455,6 +466,7 @@ internal sealed partial class EngineAssetTree : IDisposable
             }
 
             names = [.. _pictureNames.Select(each => (each.Key, each.Value))];
+            sizes = new Dictionary<string, (int Width, int Height)>(_pictureSizes, StringComparer.Ordinal);
         }
 
         // Every name is stored once its making is done: each stored picture is now kept the way round it is written.
@@ -473,7 +485,8 @@ internal sealed partial class EngineAssetTree : IDisposable
         {
             // The name shows its picture turned from the least turn; the file holds it turned another way: undone, then turned.
             PictureTurn fromFile = PictureTurns.After(turn, PictureTurns.Undoing(_stored[id].Kept));
-            pictures[name] = new JsonObject { ["id"] = id, ["turn"] = (int)fromFile };
+            (int width, int height) = sizes[name];
+            pictures[name] = new JsonObject { ["id"] = id, ["turn"] = (int)fromFile, ["size"] = new JsonArray(width, height) };
         }
 
         using var stream = new MemoryStream();
