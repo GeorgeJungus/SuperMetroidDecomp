@@ -185,7 +185,7 @@ internal static partial class XrayRevealExtractor
             if (decoded.Collision != RoomCollisionType.Air)
                 throw new InvalidDataException(
                     $"X-ray room overlay ${pointer:X4} carries collision {decoded.Collision} in ${word:X4}.");
-            tiles.Add(new XrayRoomOverlayVisual(new Position16<RoomBlocks>(checked((ushort)(byte)coordinate), checked((ushort)LittleEndianBytes.HighByte(coordinate))),
+            tiles.Add(new XrayRoomOverlayVisual(new Position16<RoomBlocks>(LittleEndianBytes.LowByte(coordinate), LittleEndianBytes.HighByte(coordinate)),
                 decoded.Appearance));
         }
         throw new InvalidDataException($"X-ray room overlay ${pointer:X4} has no terminator.");
