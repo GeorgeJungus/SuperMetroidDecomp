@@ -1,11 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
-/// <summary>Filename and schema version of the installed Ridley/Baby RGB5 palette asset.</summary>
+/// <summary>The shape of Ceres Ridley's and the Baby's colour tables.</summary>
 public static partial class CeresRidleyColorFormat
 {
-    /// <summary>Schema version five, requiring the complete startup, fade, health, retreat, alarm and Baby palette families, the Baby's colours named by shade, with no step-ordered Baby field.</summary>
-    public const int Version = 6;
-
     /// <summary>The colours Ceres Ridley's initialization loads: the door and Baby container colours and the Baby's initial colours.</summary>
     public const int StartColorCount = 32;
 

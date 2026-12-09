@@ -73,15 +73,15 @@ internal static partial class MapPresentationDecoder
                 SamusChargeColorExtractor.Decode(bus).ToColours(),
                 SamusHyperBeamColorExtractor.Decode(bus).ToColours(),
                 CrystalFlashColorExtractor.Decode(bus)),
-            TitlePaletteFile.Compile(documents.TitlePalette),
+            documents.TitlePalette,
             MapStaticPalettesFile.Compile(documents.StaticPalettes),
-            CeresRidleyColorFile.Compile(documents.CeresRidley),
-            CeresRidleyMode7ColorFile.Compile(documents.CeresRidleyFloor),
-            MotherBrainHealthPaletteFile.Compile(documents.MotherBrainHealth),
-            MotherBrainRoomColorFile.Compile(documents.MotherBrainRoom),
-            RoomFxPaletteBlendFile.Compile(documents.RoomFxBlends),
-            RoomPaletteFxPresentationFile.Compile(documents.RoomPaletteFx),
-            MotherBrainRainbowPaletteFile.Compile(documents.MotherBrainRainbow),
+            CeresRidleyColorExtractor.Decode(bus),
+            CeresRidleyMode7ColorExtractor.Decode(bus),
+            MotherBrainHealthPaletteExtractor.Decode(bus),
+            MotherBrainRoomColorExtractor.Decode(bus),
+            RoomFxPaletteBlendExtractor.Decode(bus),
+            RoomPaletteFxPresentationExtractor.Decode(bus),
+            MotherBrainRainbowPaletteExtractor.Decode(bus),
             MapPaletteCycleFile.Compile(documents.HighlightColours));
         var imported = new ImportPresentationDocuments(
             FileSelectSourcePresentation.Compile(documents.FileSelect.Layout, documents.FileSelect.Artwork),
@@ -136,10 +136,10 @@ internal static partial class MapPresentationDecoder
             EndingText = EndingTextPresentation.CompileTypewriter(documents.EndingTypewriter),
             TitleBackdrop = scene.TitleBackdrop,
             TitleGradient = TitleGradientFile.Compile(documents.TitleGradient),
-            MotherBrainRainbowBeamColours = MotherBrainBeamColourFile.Compile(documents.MotherBrainBeam),
+            MotherBrainRainbowBeamColours = MotherBrainBeamColourExtractor.Colours(bus),
             CeresHaze = scene.CeresHaze,
             PowerBombGlowColors = PowerBombGlowColorExtractor.Decode(bus),
-            CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Compile(documents.CeresRidleyGetawayBoostDelays),
+            CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayExtractor.Decode(bus),
         };
     }
 

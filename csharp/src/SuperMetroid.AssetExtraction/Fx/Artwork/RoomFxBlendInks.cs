@@ -17,10 +17,10 @@ public sealed partial class RoomFxBlendInks
     /// <exception cref="InvalidDataException">A selection is missing, or holds other than three inks.</exception>
     internal RoomFxBlendInks(Dictionary<RoomEffectTint, RgbColor[]> inks)
     {
-        foreach (RoomEffectTint selection in RoomFxPaletteBlendDocumentRules.Ids)
+        foreach (RoomEffectTint selection in RoomFxPaletteBlendTints.All)
             if (!inks.TryGetValue(selection, out RgbColor[]? colours) || colours.Length != RoomFxPaletteBlendDefinitions.ColorCount)
                 throw new InvalidDataException($"Room-FX blend {selection} requires {RoomFxPaletteBlendDefinitions.ColorCount} inks.");
-        if (inks.Count != RoomFxPaletteBlendDocumentRules.Ids.Count())
+        if (inks.Count != RoomFxPaletteBlendTints.All.Count())
             throw new InvalidDataException("Room-FX blends hold only the eight authored selections.");
         this.inks = inks.ToDictionary(pair => pair.Key, pair => (RgbColor[])pair.Value.Clone());
     }

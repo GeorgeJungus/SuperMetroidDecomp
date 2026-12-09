@@ -15,7 +15,6 @@ namespace SuperMetroid.AssetExtraction;
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Enemies.SpawnedObjectSheetDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Enemies_SpawnedObjectSheetDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Samus.GrappleSpriteDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Samus_GrappleSpriteDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Samus.GrappleSpriteStyle), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Samus_GrappleSpriteStyle")]
-[JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Samus.HyperBeamFxColorDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Samus_HyperBeamFxColorDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Samus.ProjectileTrailAppearance), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Samus_ProjectileTrailAppearance")]
 [JsonSerializable(typeof(global::SuperMetroid.AssetExtraction.Samus.ProjectileTrailDocument), TypeInfoPropertyName = "SuperMetroid_AssetExtraction_Samus_ProjectileTrailDocument")]
 [JsonSerializable(typeof(global::SuperMetroid.Core.Audio.MusicTrack), TypeInfoPropertyName = "SuperMetroid_Core_Audio_MusicTrack")]

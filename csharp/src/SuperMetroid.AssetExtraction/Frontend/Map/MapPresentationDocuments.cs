@@ -23,6 +23,7 @@ using SuperMetroid.AssetExtraction.Hud;
 using SuperMetroid.AssetExtraction.Progression;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Spatial;
@@ -51,7 +52,7 @@ internal sealed partial record MapPresentationDocuments
     internal required MapStaticPalettesDocument StaticPalettes { get; init; }
 
     /// <summary>The title screen's colours.</summary>
-    internal required TitlePaletteDocument TitlePalette { get; init; }
+    internal required TitlePalettePresentation TitlePalette { get; init; }
 
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColourDocument SceneColours { get; init; }
@@ -155,35 +156,8 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The title screen's gradient.</summary>
     internal required TitleGradientDocument TitleGradient { get; init; }
 
-    /// <summary>The room palette effects' colours.</summary>
-    internal required RoomPaletteFxPresentationDocument RoomPaletteFx { get; init; }
-
-    /// <summary>Mother Brain's colours for each health band.</summary>
-    internal required MotherBrainHealthPaletteDocument MotherBrainHealth { get; init; }
-
-    /// <summary>Mother Brain's rainbow, grey and normal colour frames.</summary>
-    internal required MotherBrainRainbowPaletteDocument MotherBrainRainbow { get; init; }
-
-    /// <summary>Mother Brain's great beam's colours.</summary>
-    internal required MotherBrainBeamColourDocument MotherBrainBeam { get; init; }
-
-    /// <summary>Mother Brain's room colours.</summary>
-    internal required MotherBrainRoomColorDocument MotherBrainRoom { get; init; }
-
     /// <summary>The room effects' BG3 tilemap pages.</summary>
     internal required RoomFxLayer3TilemapDocument RoomFxLayer3 { get; init; }
-
-    /// <summary>The room effects' colour blends.</summary>
-    internal required RoomFxPaletteBlendDocument RoomFxBlends { get; init; }
-
-    /// <summary>Ceres Ridley's colours.</summary>
-    internal required CeresRidleyColorDocument CeresRidley { get; init; }
-
-    /// <summary>Ceres Ridley's Mode 7 floor colours.</summary>
-    internal required CeresRidleyMode7ColorDocument CeresRidleyFloor { get; init; }
-
-    /// <summary>Ceres Ridley's getaway boost delays.</summary>
-    internal required CeresRidleyGetawayBoostDelayDocument CeresRidleyGetawayBoostDelays { get; init; }
 
     /// <summary>Decodes every document from the cartridge.</summary>
     /// <exception cref="InvalidDataException">The cartridge does not hold the presentation as expected.</exception>
@@ -202,7 +176,7 @@ internal sealed partial record MapPresentationDocuments
         }
         MapPaletteCycleDocument highlightColours = MapPaletteCycleExtractor.Document(bus);
         MapStaticPalettesDocument staticPalettes = MapStaticPalettesExtractor.Document(bus);
-        TitlePaletteDocument titlePalette = TitlePaletteExtractor.Document(bus);
+        TitlePalettePresentation titlePalette = TitlePaletteExtractor.Decode(bus);
         PauseSelectorDocument pauseSelectors = PauseSelectorExtractor.Document(bus);
         PauseReserveTankDocument pauseReserveTanks = PauseReserveTankExtractor.Document(bus);
         GameplayHudPresentationDocument gameplayHud = GameplayHudPresentationExtractor.Document(bus);
@@ -224,7 +198,7 @@ internal sealed partial record MapPresentationDocuments
             HighlightTiming = MapHighlightTimingFile.Document(MapPaletteCycleFile.Compile(highlightColours)),
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
-            SceneColours = SceneColourFiles.Document(TitlePaletteFile.Compile(titlePalette), MapStaticPalettesFile.Compile(staticPalettes)),
+            SceneColours = SceneColourFiles.Document(titlePalette, MapStaticPalettesFile.Compile(staticPalettes)),
             Labels = new() { Version = WorldMapLabelFormat.Version, Areas = labels },
             Stations = MapStationLayoutExtractor.Document(bus),
             Landmarks = MapLandmarkExtractor.Document(bus),
@@ -258,16 +232,7 @@ internal sealed partial record MapPresentationDocuments
             EndingTypewriter = EndingTextPresentation.TypewriterDocument(endingText),
             Credits = CreditsPresentationExtractor.Document(bus),
             TitleGradient = TitleGradientExtractor.Document(bus),
-            RoomPaletteFx = RoomPaletteFxPresentationExtractor.Document(bus),
-            MotherBrainHealth = MotherBrainHealthPaletteExtractor.Document(bus),
-            MotherBrainRainbow = MotherBrainRainbowPaletteExtractor.Document(bus),
-            MotherBrainBeam = MotherBrainBeamColourFile.Document(MotherBrainBeamColourExtractor.Colours(bus)),
-            MotherBrainRoom = MotherBrainRoomColorExtractor.Document(bus),
             RoomFxLayer3 = RoomFxLayer3TilemapExtractor.Document(bus),
-            RoomFxBlends = RoomFxPaletteBlendExtractor.Document(bus),
-            CeresRidley = CeresRidleyColorExtractor.Document(bus),
-            CeresRidleyFloor = CeresRidleyMode7ColorExtractor.Document(bus),
-            CeresRidleyGetawayBoostDelays = CeresRidleyGetawayBoostDelayFiles.Document(bus),
         };
     }
 }

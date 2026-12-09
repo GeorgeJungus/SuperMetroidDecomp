@@ -23,7 +23,7 @@ public static partial class EndingBackdropFiles
         Ensure.NotNull(bus);
         EndingPaletteSet colours = EndingPaletteImport.Read(bus);
         EndingSpaceBackdrops space = EndingSpaceBackdropColours.From(
-            RoomPaletteFxPresentationFile.Compile(RoomPaletteFxPresentationExtractor.Document(bus)));
+            RoomPaletteFxPresentationExtractor.Decode(bus));
         return new EndingBackdrops(colours[EndingPaletteId.Escape].Backdrop, colours[EndingPaletteId.Explosion].Backdrop,
             colours[EndingPaletteId.Credits].Backdrop, colours[EndingPaletteId.PostCredits].Backdrop, space);
     }

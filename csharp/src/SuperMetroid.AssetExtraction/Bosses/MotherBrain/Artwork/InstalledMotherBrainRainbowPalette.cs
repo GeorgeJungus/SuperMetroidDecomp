@@ -3,9 +3,9 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 /// <summary>
-/// Mother Brain's rainbow, drain, revival, fake-death and normal-restoration colors, every phase kept as the import data
-/// holds it (#1637). Only the import reads them, to pre-colour her pictures (#1512); the game works with her beam backdrop's
-/// colours alone, which are installed by purpose (<see cref="MotherBrainBeamColourFile"/>).
+/// Mother Brain's rainbow, drain, revival, fake-death and normal-restoration colours, every phase as the cartridge
+/// holds it (#1637). Only the extractor reads them, to pre-colour her pictures (#1512); the game works with her beam
+/// backdrop's colours alone, which are written by purpose (<see cref="MotherBrainBeamColourExtractor"/>).
 /// </summary>
 public sealed partial class InstalledMotherBrainRainbowPalette
 {
