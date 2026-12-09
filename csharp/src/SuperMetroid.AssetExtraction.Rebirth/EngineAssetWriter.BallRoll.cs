@@ -40,32 +40,6 @@ public sealed partial class EngineAssetWriter
         return new JsonObject { ["look"] = BallLook, ["radius"] = radius!.Value };
     }
 
-    /// <summary>
-    /// For each of the ball's timelines, the body pictures of its roll on the ground, step by step, that the ball turned
-    /// as it rolls is made from: a sprite sheet that draws them anew makes its turned ball from its own (#4757).
-    /// </summary>
-    private JsonObject BallRolledFrom()
-    {
-        var rolled = new JsonObject();
-        foreach ((string side, P pose) in (ReadOnlySpan<(string, P)>)[("right", P.MorphBallGroundRightPose), ("left", P.MorphBallGroundLeftPose)])
-        {
-            var pictures = new JsonArray();
-            foreach (SamusStep step in SamusPlayed(pose).Steps)
-            {
-                if (!SamusBody.ShownFrames.TryPictureFrame(step.Pose, step.Frame, out SamusAnimationFrame picture))
-                    throw new InvalidDataException($"The installation has no picture for Samus's pose {step.Pose} at its frame {step.Frame}.");
-                string path = SamusPicture(new SamusBodyFrame(step.Pose, picture).Name);
-                if (path.Length == 0)
-                    throw new InvalidDataException($"The morph ball's pose {step.Pose} shows nothing at its frame {step.Frame}.");
-                pictures.Add(path);
-            }
-
-            rolled[$"{BallLook}_{side}"] = pictures;
-        }
-
-        return rolled;
-    }
-
     /// <summary>Writes the ball facing <paramref name="side"/> turned through a whole turn, and its timeline; returns its radius.</summary>
     private int WriteBallRolled(string side, P pose, JsonObject timelines)
     {

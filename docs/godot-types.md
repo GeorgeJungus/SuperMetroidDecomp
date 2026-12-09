@@ -1740,9 +1740,18 @@ This game's player: `Samus : Player`, in `game/samus/`. She is the engine's play
   her sheets it colours, its colour and, where the cartridge reads it as it is from one of her palettes, that
   colour's address; the body pictures stored already coloured, with the colourings they show, and the colouring
   every other is stored in; and for every body picture the cartridge's pose and animation frames that draw it, by
-  which such a sheet names its images; and the pictures of the ball's roll its turned ball is made from. A sheet made for
+  which such a sheet names its images. A sheet made for
   the cartridge rewrites those palettes from its own colours, and from these the game colours the sheet's pictures
   as the cartridge, so rewritten, would show them.
+- **Her imported sprites** (`game/sprites/`, #4757): the player imports a sprite sheet made for the cartridge from
+  Options, Graphics, Sprite, IMPORT. `SamusSpriteImport` cuts it by SpriteSomething's layout (`SpriteSheetLayout`,
+  the layout shipped unchanged with its licence) into each body picture the sheet draws, as the cartridge's poses
+  draw it, and writes them, with her colours file coloured by the words the sheet writes into her palettes
+  (`SpriteSheetPalettes`, SpriteSomething's rules), into a folder of the player's files named for the sheet
+  (`SamusSprites`). Each picture carries a map of regions numbering every pixel by its ink, and her colourings give
+  her body's colours ink by ink. The sprite chosen (`PlayerSettings.Sprite`) is laid over the assets
+  (`ContentLibrary.ReplaceFrom`, in `ShownSettings.Apply`), and Samus takes it up at once (`Samus.TakeUpSprite`); a
+  picture the sheet does not draw is the assets' own.
 - **What colours her is chosen once an update** (`Samus.StepColours`), after she has moved and just before she
   is shown, from what she is doing, and set nowhere else while she is played. Each of her glows moves on while
   what makes it glow holds, and her suit shows the first that holds of: a drained Samus's glow in the hyper

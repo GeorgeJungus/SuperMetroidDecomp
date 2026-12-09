@@ -6,6 +6,7 @@ using Game.Assists;
 using Game.Data;
 using Game.Filters;
 using Game.Settings;
+using Game.Sprites;
 
 namespace Game.Menus;
 
@@ -102,6 +103,12 @@ public partial class OptionsMenuMode : GameMode
     /// <summary>The folder of presets the Filter page shows, "" for the filters folder itself; null until it is first shown.</summary>
     private string? _filterFolder;
     private bool _grantedAtEntry;
+
+    /// <summary>The import of a sprite sheet under way, and the name of the sprite it makes; null while none is (#4757).</summary>
+    private (System.Threading.Tasks.Task Making, string Name)? _import;
+
+    /// <summary>Why the last import of a sprite sheet failed; null while none has.</summary>
+    private string? _importFailure;
 
     /// <summary>Whether a setting of the window was changed, which over play keeps the options as they are at home.</summary>
     private bool _windowChanged;
@@ -267,6 +274,7 @@ public partial class OptionsMenuMode : GameMode
                     Sub: true, Level: () => LightsOff() ? 0 : PlayerSettings.Darkness.Share(settings)),
                 Toggle("3D EFFECTS", () => !LightsOff() && PlayerSettings.Effects3D.In(settings), on => PlayerSettings.Effects3D.Set(_writes, on)) with { Locked = LightsOff, Blasts = true, Sub = true },
                 new("FILTER", () => PlayerSettings.Filter.In(settings) is null ? "OFF" : "ON", Opens: "FILTER"),
+                new("SPRITE", () => Fitted((PlayerSettings.Sprite.In(settings) ?? "DEFAULT").ToUpperInvariant()), Opens: "SPRITE"),
                 .. WindowRows(),
             ], Previews: true),
             new("CONTROLS",
@@ -345,6 +353,13 @@ public partial class OptionsMenuMode : GameMode
                     by => StepPreset(presets.Value, by)),
                 new("STATUS", FilterStatus),
             ], Within: "GRAPHICS", Values: FilterValueX),
+            new("SPRITE",
+            [
+                // The sprites imported, above the assets' own and the import of another (#4757).
+                .. SamusSprites.All().Select(sprite => SpriteRow(sprite.ToUpperInvariant(), sprite)),
+                SpriteRow("DEFAULT", null),
+                new("IMPORT", () => _import is null ? "" : Waiting, OnConfirm: ChooseSheet),
+            ], Within: "GRAPHICS", Values: FilterValueX, Notice: _importFailure),
         ];
     }
 
@@ -423,6 +438,75 @@ public partial class OptionsMenuMode : GameMode
         if (shown.Filter(Session) is not null)
             return "ON";
         return shown.FilterFailure is null ? "OFF" : "CAN'T USE";
+    }
+
+    /// <summary>A row of the Sprite page that chooses <paramref name="sprite"/>, or the assets' own with none.</summary>
+    private OptionsRow SpriteRow(string name, string? sprite) =>
+        new(name, () => PlayerSettings.Sprite.In(Session.Settings) == sprite ? "ON" : "", OnConfirm: () =>
+        {
+            PlayerSettings.Sprite.Set(_writes, sprite);
+            ShownSettings.Apply(Session);
+        });
+
+    /// <summary>Opens the system's file chooser for a sprite sheet to import; one import at a time.</summary>
+    private void ChooseSheet()
+    {
+        if (_import is not null)
+            return;
+        Godot.Error shown = Godot.DisplayServer.FileDialogShow(
+            "Choose a sprite sheet", "", "", false, Godot.DisplayServer.FileDialogMode.OpenFile, ["*.png"], Godot.Callable.From<bool, string[], int>(SheetChosen));
+        if (shown != Godot.Error.Ok)
+            FailImport($"The file chooser could not be shown: {shown}.");
+    }
+
+    /// <summary>Imports the sheet the player chose, apart from play, into the sprite named for it, which is not chosen while it is made anew.</summary>
+    private void SheetChosen(bool chose, string[] files, int filter)
+    {
+        if (!chose || files.Length == 0)
+            return;
+        byte[] sheet = Godot.FileAccess.GetFileAsBytes(files[0]);
+        if (sheet.Length == 0)
+        {
+            FailImport($"The sheet {files[0]} could not be read: {Godot.FileAccess.GetOpenError()}.");
+            return;
+        }
+
+        string name = SamusSprites.NameOf(files[0]);
+        if (PlayerSettings.Sprite.In(Session.Settings) == name)
+        {
+            PlayerSettings.Sprite.Set(_writes, null);
+            ShownSettings.Apply(Session);
+        }
+
+        _importFailure = null;
+        string folder = SamusSprites.FolderOf(name);
+        _import = (System.Threading.Tasks.Task.Run(() => SamusSpriteImport.Make(sheet, new ContentLibrary(ContentLibrary.ProjectFolder), folder)), name);
+        ShowPage(_page, _row);
+    }
+
+    /// <summary>Chooses the sprite an import made once it is made, or says why it was not.</summary>
+    private void StepImport()
+    {
+        if (_import is not { Making.IsCompleted: true } import)
+            return;
+        _import = null;
+        if (import.Making.Exception is { } failed)
+        {
+            FailImport(failed.InnerException?.Message ?? failed.Message);
+            Godot.GD.PushError($"The sprite sheet could not be imported: {failed}");
+            return;
+        }
+
+        PlayerSettings.Sprite.Set(_writes, import.Name);
+        ShownSettings.Apply(Session);
+        ShowPage(_page, _row);
+    }
+
+    /// <summary>Shows why a sprite sheet was not imported on the Sprite page.</summary>
+    private void FailImport(string why)
+    {
+        _importFailure = why.ToUpperInvariant();
+        ShowPage(_page, _row);
     }
 
     /// <summary>As much of a name as fits on the Filter page.</summary>
@@ -515,6 +599,7 @@ public partial class OptionsMenuMode : GameMode
             Session.Player.NoteHeld(input);
         IOptionsLook look = _look ?? throw NotShown();
         look.Step(_row);
+        StepImport();
         if (_fade is { } fade && !fade.IsDone)
         {
             fade.Step();

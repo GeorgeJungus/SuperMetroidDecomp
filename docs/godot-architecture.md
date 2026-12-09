@@ -421,7 +421,9 @@ placed from the `ShownView` and fills the display, not the standard screen.
   build and the capture scenes read their assets from that folder in place of the project's or the installed one
   (`ContentLibrary.FolderArgument`, `ContentLibrary.ProjectFolder`), so assets made from another ROM, or edited, are
   tried without being copied over those; an exported game makes nothing into a folder named so, and a folder that is
-  not there fails the start.
+  not there fails the start. A folder of replacements may be laid over the assets while the game runs
+  (`ContentLibrary.ReplaceFrom`): a file in it is read in place of the assets' file or picture of the same name, and
+  one it lacks is read from the assets. The player's imported sprites are laid over them so (#4757).
 - The player's own files (saves, options, filter presets, the tester's assists) are kept in one folder, named in
   one place (`Engine.Core.PlayerFiles`): Godot's user folder, or the data folder RecompLauncher names in
   `RECOMPLAUNCHER_DATA` when it starts the game, so that the launcher moves, backs up and uninstalls the game with
