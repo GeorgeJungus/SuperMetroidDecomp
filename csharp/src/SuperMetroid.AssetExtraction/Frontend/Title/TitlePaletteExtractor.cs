@@ -20,7 +20,7 @@ internal static partial class TitlePaletteExtractor
     {
         Ensure.NotNull(bus);
         var source = new SnesCgram();
-        CartridgePaletteImporter.LoadToCgram(source, bus, TitleSourceDefinitions.Palette);
+        CartridgePaletteReader.LoadToCgram(source, bus, TitleSourceDefinitions.Palette);
         ImmutableArray<RgbColor> screen = [.. new CgramPalettes(source).Image];
         if (screen.Length != ScreenColourImage.ColorCount)
             throw new InvalidDataException($"The title's colours number {screen.Length}, not {ScreenColourImage.ColorCount}.");

@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the two Brinstar blue-spore effects and the colours each writes, for the import.</summary>
+/// <summary>The records of the two Brinstar blue-spore effects and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// Both effects show the same colours; the Spore Spawn room's deletes itself once the area's mini-boss dies.
 /// </remarks>

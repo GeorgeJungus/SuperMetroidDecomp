@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 public static partial class RoomObjectSamusEaterFrames
 {
 
-    /// <summary>The plant's eight layouts in the installed file's order (#2567): the floor plant's four, then the ceiling plant's.</summary>
+    /// <summary>The plant's eight layouts in the extracted file's order (#2567): the floor plant's four, then the ceiling plant's.</summary>
     private static readonly IReadOnlyList<SamusEaterDraw> FrameOrder = Ensure.EveryMemberOnce<SamusEaterDraw>(
     [
         SamusEaterDraw.FloorIdle,
@@ -38,7 +38,7 @@ public static partial class RoomObjectSamusEaterFrames
         [SamusEaterDraw.CeilingFangsOut] = new(-2, 1),
     };
 
-    /// <summary>The Samus Eater plant as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Samus Eater plant as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Samus Eater plant", All, VisualId);
 

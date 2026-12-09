@@ -4,15 +4,15 @@ using SuperMetroid.Core.Bosses.Ridley;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
-/// <summary>Lower Norfair Ridley's installed initial and arena-reveal colours, kept as installed.</summary>
+/// <summary>Lower Norfair Ridley's extracted initial and arena-reveal colours, kept as extracted.</summary>
 public sealed partial class NorfairRidleyColorCatalog
 {
-    /// <summary>The installed initial colours.</summary>
+    /// <summary>The extracted initial colours.</summary>
     private readonly ColourRows initial;
-    /// <summary>The installed reveal steps.</summary>
+    /// <summary>The extracted reveal steps.</summary>
     private readonly ColourRows reveal;
 
-    /// <summary>Keeps the complete installed initial palette and reveal steps.</summary>
+    /// <summary>Keeps the complete extracted initial palette and reveal steps.</summary>
     /// <param name="initial">The initial palette's colours.</param>
     /// <param name="reveal">Each reveal step's colours.</param>
     /// <exception cref="InvalidDataException">A step or a colour is missing.</exception>
@@ -23,9 +23,9 @@ public sealed partial class NorfairRidleyColorCatalog
             NorfairRidleyColorFormat.RevealColorCount, "Norfair Ridley reveal");
     }
 
-    /// <summary>One of Ridley's installed initial colours.</summary>
+    /// <summary>One of Ridley's extracted initial colours.</summary>
     internal RgbColor ResolveInitial(int color) => initial.Colour(color);
 
-    /// <summary>One installed colour of a reveal step.</summary>
+    /// <summary>One extracted colour of a reveal step.</summary>
     internal RgbColor ResolveReveal(int step, int color) => reveal.Colour(step, color);
 }

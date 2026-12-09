@@ -13,7 +13,7 @@ namespace SuperMetroid.Core.Assets;
 public sealed partial record PictureShading
 {
     /// <summary>Keeps a draw's shades and effects.</summary>
-    /// <param name="shades">The installed shades laid over the standard colours, in order; a later one wins where they overlap.</param>
+    /// <param name="shades">The extracted shades laid over the standard colours, in order; a later one wins where they overlap.</param>
     /// <param name="effects">The colour effects applied after the shades, in order.</param>
     public PictureShading(ImmutableArray<PictureShade> shades, ImmutableArray<ColourEffect> effects)
         : this(shades, effects, [])
@@ -21,19 +21,19 @@ public sealed partial record PictureShading
     }
 
     /// <summary>Keeps a draw's shades, effects and the shades laid over its effects.</summary>
-    /// <param name="shades">The installed shades laid over the standard colours, in order; a later one wins where they overlap.</param>
+    /// <param name="shades">The extracted shades laid over the standard colours, in order; a later one wins where they overlap.</param>
     /// <param name="effects">The colour effects applied after the shades, in order.</param>
-    /// <param name="overEffects">The installed shades laid over what the effects show, in order.</param>
+    /// <param name="overEffects">The extracted shades laid over what the effects show, in order.</param>
     public PictureShading(ImmutableArray<PictureShade> shades, ImmutableArray<ColourEffect> effects, ImmutableArray<PictureShade> overEffects)
         : this(shades, [], effects, overEffects)
     {
     }
 
     /// <summary>Keeps a draw's shades, the fades shown over them, its effects and the shades laid over its effects.</summary>
-    /// <param name="shades">The installed shades laid over the standard colours, in order; a later one wins where they overlap.</param>
+    /// <param name="shades">The extracted shades laid over the standard colours, in order; a later one wins where they overlap.</param>
     /// <param name="fades">The fades shown over the shades, in order (#2215).</param>
     /// <param name="effects">The colour effects applied after the fades, in order.</param>
-    /// <param name="overEffects">The installed shades laid over what the effects show, in order.</param>
+    /// <param name="overEffects">The extracted shades laid over what the effects show, in order.</param>
     public PictureShading(ImmutableArray<PictureShade> shades, ImmutableArray<PictureShadeFade> fades, ImmutableArray<ColourEffect> effects,
         ImmutableArray<PictureShade> overEffects)
     {
@@ -49,7 +49,7 @@ public sealed partial record PictureShading
     /// <summary>The picture under one shade.</summary>
     public static PictureShading Shaded(PictureShade shade) => new([shade], []);
 
-    /// <summary>The installed shades laid over the standard colours, in order.</summary>
+    /// <summary>The extracted shades laid over the standard colours, in order.</summary>
     public ImmutableArray<PictureShade> Shades { get; }
 
     /// <summary>The fades shown over the shades, in order (#2215).</summary>
@@ -58,7 +58,7 @@ public sealed partial record PictureShading
     /// <summary>The colour effects applied after the fades, in order.</summary>
     public ImmutableArray<ColourEffect> Effects { get; }
 
-    /// <summary>The installed shades laid over what the effects show, in order.</summary>
+    /// <summary>The extracted shades laid over what the effects show, in order.</summary>
     internal ImmutableArray<PictureShade> OverEffects { get; }
 
     /// <summary>Whether both name the same shades and effects in the same order, so show a picture alike.</summary>

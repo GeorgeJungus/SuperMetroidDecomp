@@ -36,13 +36,13 @@ public sealed partial class MotherBrainRainbowPalette
         this.normal = normal;
     }
 
-    /// <summary>One installed body and rear-leg phase.</summary>
+    /// <summary>One extracted body and rear-leg phase.</summary>
     internal sealed partial class PaletteFrame
     {
-        /// <summary>The installed rear-leg inks.</summary>
+        /// <summary>The extracted rear-leg inks.</summary>
         private readonly RgbColor[] legs;
 
-        /// <summary>Keeps copies of a phase's installed body and rear-leg inks.</summary>
+        /// <summary>Keeps copies of a phase's extracted body and rear-leg inks.</summary>
         /// <param name="body">The body inks.</param>
         /// <param name="legs">The rear-leg inks.</param>
         internal PaletteFrame(RgbColor[] body, RgbColor[] legs)
@@ -51,21 +51,21 @@ public sealed partial class MotherBrainRainbowPalette
             this.legs = (RgbColor[])legs.Clone();
         }
 
-        /// <summary>The installed body inks.</summary>
+        /// <summary>The extracted body inks.</summary>
         public RgbColor[] Body { get; }
         /// <summary>Number of rear-leg colors this phase publishes.</summary>
         public int LegCount => legs.Length;
-        /// <summary>The installed rear-leg ink <paramref name="color"/>.</summary>
+        /// <summary>The extracted rear-leg ink <paramref name="color"/>.</summary>
         public RgbColor Leg(int color) => legs[color];
     }
 
-    /// <summary>An installed fade: every phase of it, kept as installed.</summary>
+    /// <summary>An extracted fade: every phase of it, kept as extracted.</summary>
     internal sealed partial class PaletteFade
     {
-        /// <summary>The installed phases, first to last.</summary>
+        /// <summary>The extracted phases, first to last.</summary>
         private readonly PaletteFrame[] frames;
 
-        /// <summary>Keeps the installed phases.</summary>
+        /// <summary>Keeps the extracted phases.</summary>
         /// <param name="frames">Every phase, first to last.</param>
         internal PaletteFade(PaletteFrame[] frames) => this.frames = frames;
 
@@ -75,9 +75,9 @@ public sealed partial class MotherBrainRainbowPalette
         public int BodyCount => frames[0].Body.Length;
         /// <summary>Rear-leg ink count of each phase.</summary>
         public int LegCount => frames[0].LegCount;
-        /// <summary>The installed body colour <paramref name="color"/> of phase <paramref name="frame"/>.</summary>
+        /// <summary>The extracted body colour <paramref name="color"/> of phase <paramref name="frame"/>.</summary>
         public RgbColor Body(int frame, int color) => frames[frame].Body[color];
-        /// <summary>The installed rear-leg colour <paramref name="color"/> of phase <paramref name="frame"/>.</summary>
+        /// <summary>The extracted rear-leg colour <paramref name="color"/> of phase <paramref name="frame"/>.</summary>
         public RgbColor Leg(int frame, int color) => frames[frame].Leg(color);
     }
 }

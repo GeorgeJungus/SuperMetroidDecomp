@@ -12,7 +12,7 @@ internal static partial class ShaktoolOrbitDefinitions
     /// </summary>
     internal const int ConvergenceShares = 64;
 
-    /// <summary>The curl progress installed when the centre reaches its target angle: 120 whole steps.</summary>
+    /// <summary>The curl progress extracted when the centre reaches its target angle: 120 whole steps.</summary>
     internal static RotationAngle StraighteningStart { get; } = RotationAngle.FromSteps(120);
 
     /// <summary>Once the curl progress reaches 240 whole steps, the chain starts straightening.</summary>

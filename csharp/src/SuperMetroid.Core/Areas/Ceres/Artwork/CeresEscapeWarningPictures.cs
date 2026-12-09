@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Areas.Ceres.Artwork;
 
 /// <summary>
 /// The English and Japanese Ceres escape warning's pictures (#1466, #1555, #2425): each picture's name and the pixel of the
-/// room's foreground its top-left corner shows at (#1514, #1601). The wording and glyphs that spell them are the import's.
+/// room's foreground its top-left corner shows at (#1514, #1601). The wording and glyphs that spell them are the extractor's.
 /// </summary>
 internal static partial class CeresEscapeWarningPictures
 {

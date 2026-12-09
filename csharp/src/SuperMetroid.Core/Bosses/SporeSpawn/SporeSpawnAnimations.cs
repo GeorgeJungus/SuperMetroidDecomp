@@ -6,7 +6,7 @@ using P = SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnBodySegment;
 
 namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
-/// <summary>Spore Spawn's typed body animations (#641), each beat naming the installed frame it shows (#1885).</summary>
+/// <summary>Spore Spawn's typed body animations (#641), each beat naming the extracted frame it shows (#1885).</summary>
 internal static partial class SporeSpawnAnimations
 {
     /// <summary>How long the living room waits before the descent.</summary>

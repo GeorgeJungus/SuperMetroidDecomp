@@ -11,11 +11,11 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// Decodes the ending's colours from the cartridge (#1544), which the import pre-colours the ending's sheets in and takes
+/// Decodes the ending's colours from the cartridge (#1544), which the extractor pre-colours the ending's sheets in and takes
 /// each scene's backdrop from. Nothing installs them as a colour table: the game draws the pre-coloured sheets and shows
-/// the installed backdrops.
+/// the extracted backdrops.
 /// </summary>
-internal static partial class EndingPaletteImport
+internal static partial class EndingPaletteReader
 {
     /// <summary>Decodes all seven ending colour resources, recognising the logo's calculated crossfade.</summary>
     /// <param name="bus">Cartridge import source for the colour words and the logo crossfade's pointer-selected backward copies.</param>

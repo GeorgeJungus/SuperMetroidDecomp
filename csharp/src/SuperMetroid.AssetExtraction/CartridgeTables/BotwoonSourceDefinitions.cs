@@ -4,8 +4,8 @@ using SuperMetroid.Core.Bosses.Botwoon;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the Botwoon data extraction reads (#1413): the import pipeline's private knowledge of the
-/// cartridge, decoded once into the installed colour document.
+/// Where the cartridge keeps the Botwoon data extraction reads (#1413): the extractor's private knowledge of the
+/// cartridge, decoded once into the extracted colour document.
 /// </summary>
 internal static partial class BotwoonSourceDefinitions
 {

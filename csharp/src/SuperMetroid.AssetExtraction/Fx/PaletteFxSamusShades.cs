@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
 /// The shades of the palette-FX colour groups that recolour Samus's suit in gameplay (#1512): her heat glow in a heated
-/// room and her suit materializing as she loads, which the import pre-colours every one of her sheets in. Each group starts
+/// room and her suit materializing as she loads, which the extractor pre-colours every one of her sheets in. Each group starts
 /// at one colour of her suit and runs to the suit's last, as the palette-FX handler writes a record over her suit's
 /// colours; she lays the record's shade over her suit through her colour state.
 /// </summary>
@@ -44,7 +44,7 @@ internal static partial class PaletteFxSamusShades
     /// Every record of her suit's groups, shaded from <paramref name="colours"/> over her sheets' suit inks, with where the
     /// cartridge holds each colour it writes.
     /// </summary>
-    /// <exception cref="InvalidDataException">A record has no colour in the import's palette-effect colours, or writes past her suit's colours.</exception>
+    /// <exception cref="InvalidDataException">A record has no colour in the extractor's palette-effect colours, or writes past her suit's colours.</exception>
     internal static IReadOnlyList<SamusShadeReading> Of(IPaletteFxColorSource colours)
     {
         Ensure.NotNull(colours);

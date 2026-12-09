@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 
 /// <summary>
-/// The installed key of each <see cref="PauseEquipmentLabelId"/> (#2520), written out so renaming a member never
-/// changes a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="PauseEquipmentLabelId"/> (#2520), written out so renaming a member never
+/// changes a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class PauseEquipmentLabelIdKeys
 {
-    /// <summary>Each PauseEquipmentLabelId member's installed key.</summary>
+    /// <summary>Each PauseEquipmentLabelId member's written key.</summary>
     internal static WrittenKeys<PauseEquipmentLabelId> Written { get; } = new(new Dictionary<PauseEquipmentLabelId, string>
     {
         [PauseEquipmentLabelId.Charge] = "Charge",

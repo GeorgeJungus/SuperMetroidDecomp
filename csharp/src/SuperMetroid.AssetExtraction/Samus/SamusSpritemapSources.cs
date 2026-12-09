@@ -6,10 +6,10 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// Samus's compositions as the import pipeline holds them (#1463, #1465, #2556): the composition each pose half shows at
+/// Samus's compositions as the extractor holds them (#1463, #1465, #2556): the composition each pose half shows at
 /// each of its decoded picture frames, the compositions the suit explosion and the diving splash and bubbles show, and
 /// each composition's editable sprite parts, which the body, death and atmosphere sheets are composed from and which
-/// decide the body halves each composition's picture shows. The import decoded them once from the cartridge's tables; the
+/// decide the body halves each composition's picture shows. The extractor decoded them once from the cartridge's tables; the
 /// body sheet holds one whole picture per pose and picture frame, composed from them (#1585).
 /// </summary>
 public sealed partial class SamusSpritemapSources

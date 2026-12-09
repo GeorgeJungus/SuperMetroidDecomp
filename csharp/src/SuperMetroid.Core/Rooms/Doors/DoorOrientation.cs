@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>
-/// How a door is passed: the direction Samus travels through it and what closes behind her on arrival. The import
+/// How a door is passed: the direction Samus travels through it and what closes behind her on arrival. The extractor
 /// pipeline decodes the door data's orientation into these two fields.
 /// </summary>
 public readonly partial record struct DoorOrientation

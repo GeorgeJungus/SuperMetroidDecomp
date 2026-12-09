@@ -14,16 +14,16 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 public sealed partial class CrocomireMeltingArtwork
 {
-    /// <summary>The import data's planar character data for the flesh's overlapping melt pass.</summary>
+    /// <summary>The cartridge data's planar character data for the flesh's overlapping melt pass.</summary>
     internal readonly RoomCharacterAtlas flesh;
-    /// <summary>The import data's planar character data for the bare skull's eroded melt pass.</summary>
+    /// <summary>The cartridge data's planar character data for the bare skull's eroded melt pass.</summary>
     internal readonly RoomCharacterAtlas bareSkull;
-    /// <summary>The import data's tile placements for the flesh illustration.</summary>
+    /// <summary>The cartridge data's tile placements for the flesh illustration.</summary>
     internal readonly BackgroundTile[] fleshTilemap;
-    /// <summary>The import data's tile placements for the bare skull illustration.</summary>
+    /// <summary>The cartridge data's tile placements for the bare skull illustration.</summary>
     internal readonly BackgroundTile[] bareSkullTilemap;
 
-    /// <summary>Keeps both character sheets and both complete layouts the import composes the melt pictures from.</summary>
+    /// <summary>Keeps both character sheets and both complete layouts the extractor composes the melt pictures from.</summary>
     private CrocomireMeltingArtwork(RoomCharacterAtlas flesh, RoomCharacterAtlas bareSkull,
         BackgroundTile[] fleshTilemap, BackgroundTile[] bareSkullTilemap)
     {
@@ -93,14 +93,14 @@ public sealed partial class CrocomireMeltingArtwork
     private const int RowByteCount = CrocomireMeltDissolve.BandRowCharacters * RoomCharacterAtlasFormat.BytesPerTile;
 
     /// <summary>
-    /// The bytes of <paramref name="illustration"/>'s image the import assembles: a row per band of the image, and the row
+    /// The bytes of <paramref name="illustration"/>'s image the extractor assembles: a row per band of the image, and the row
     /// and word after the last, which the last band's copy carries past the image (#2573).
     /// </summary>
     internal static int UsedByteCount(CrocomireMeltingIllustration illustration) =>
         Enum.IsDefined(illustration) ? (CrocomireMeltingDefinitions.MeltImageBandCount + 1) * RowByteCount + sizeof(ushort)
             : throw new ArgumentOutOfRangeException(nameof(illustration), illustration, "Crocomire has two melt images.");
 
-    /// <summary>Rejects a sheet that is not <paramref name="illustration"/>'s installed length.</summary>
+    /// <summary>Rejects a sheet that is not <paramref name="illustration"/>'s extracted length.</summary>
     private static void RequireLength(RoomCharacterAtlas atlas, int byteCount, CrocomireMeltingIllustration illustration)
     {
         if (atlas.Characters.Length != byteCount)

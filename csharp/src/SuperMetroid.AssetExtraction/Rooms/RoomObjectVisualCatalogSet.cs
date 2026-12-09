@@ -99,7 +99,7 @@ public sealed partial record RoomObjectVisualCatalogSet
     public required RoomObjectSetupBlocks SetupBlocks { get; init; }
 
     /// <summary>
-    /// Every catalog, decoded from the cartridge as the installation holds it, from which the import learns the blocks the
+    /// Every catalog, decoded from the cartridge as the assets hold it, from which the extractor learns the blocks the
     /// room objects write (#1636).
     /// </summary>
     /// <exception cref="InvalidDataException">A draw list or a setup's level word differs from what the game draws.</exception>

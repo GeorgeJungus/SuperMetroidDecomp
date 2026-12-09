@@ -2,7 +2,7 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>A colour key in an installed sheet manifest (#1633): a colour the image's pixels hold and its recolour region.</summary>
+/// <summary>A colour key in an extracted sheet manifest (#1633): a colour the image's pixels hold and its recolour region.</summary>
 public sealed partial record ColourKeyDocument
 {
     /// <summary>The colour, as <c>#rrggbb</c>.</summary>

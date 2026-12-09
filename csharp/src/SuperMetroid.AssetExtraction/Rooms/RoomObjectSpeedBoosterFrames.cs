@@ -3,11 +3,11 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Installed, replaceable Speed Booster bomb-reveal visual block, and the editable identity that names it.</summary>
+/// <summary>Extracted, replaceable Speed Booster bomb-reveal visual block, and the editable identity that names it.</summary>
 public static partial class RoomObjectSpeedBoosterFrames
 {
 
-    /// <summary>The Speed Booster reveal as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Speed Booster reveal as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Speed Booster", All, VisualId);
 

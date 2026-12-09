@@ -14,7 +14,7 @@ internal static partial class WreckedShipGhostFadeDefinitions
     /// a blue, is never drawn, but the fade moves it with the others, so it takes part in deciding when the fade ends. The
     /// next eight are olive paint whose red and green share a level, with a blue seven lower except the highlight, the
     /// first of them, and the middle tint, the sixth; the last seven are warm paint: orange, three pure reds, ochre with its
-    /// faint blue, and two brown bug shades whose green is three below their red. The ghost's pictures show its installed
+    /// faint blue, and two brown bug shades whose green is three below their red. The ghost's pictures show its extracted
     /// shades.
     /// </summary>
     internal static ImmutableArray<RgbColor> GhostColours { get; } =

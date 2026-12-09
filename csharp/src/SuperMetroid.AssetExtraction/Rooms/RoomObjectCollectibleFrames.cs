@@ -11,9 +11,9 @@ using static SuperMetroid.Core.Rooms.RoomObjects.RoomObjectCollectibleDrawDefini
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The installed pictures of the collectibles' frames (#1557), and the published names that key them. The installed file
+/// The extracted pictures of the collectibles' frames (#1557), and the published names that key them. The extracted file
 /// holds the 16 frames whose picture is seen: the eight block-pair frames lie under the item's own picture (#1538) and
-/// write only their terrain, which the import checks against the cartridge with the block pairs' selectors.
+/// write only their terrain, which the extractor checks against the cartridge with the block pairs' selectors.
 /// </summary>
 public static partial class RoomObjectCollectibleFrames
 {
@@ -46,7 +46,7 @@ public static partial class RoomObjectCollectibleFrames
         CollectibleDraw.ShotBlockCracking,
         CollectibleDraw.ShotBlockDust,
     ]);
-    /// <summary>The collectibles as the import pictures them: every installed frame's geometry and published name.</summary>
+    /// <summary>The collectibles as the extractor pictures them: every extracted frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Collectible", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<CollectibleDraw>(draw, "collectible")));
 
@@ -55,7 +55,7 @@ public static partial class RoomObjectCollectibleFrames
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
-    /// The artwork identifier of a draw: the installed file's name for an editable frame, and for a block-pair frame, which
+    /// The artwork identifier of a draw: the extracted file's name for an editable frame, and for a block-pair frame, which
     /// the file does not hold, the name its native checks report.
     /// </summary>
     /// <exception cref="InvalidOperationException">The draw is no collectible's frame.</exception>
@@ -63,10 +63,10 @@ public static partial class RoomObjectCollectibleFrames
         ? JsonNamingPolicy.KebabCaseLower.ConvertName(CollectibleDrawKeys.Written.Of(draw))
         : throw new InvalidOperationException($"Undefined {nameof(CollectibleDraw)} {draw}.");
 
-    /// <summary>Whether the installed file holds <paramref name="draw"/>: every frame but a block pair's, which lies under the item's own picture (#1538).</summary>
+    /// <summary>Whether the extracted file holds <paramref name="draw"/>: every frame but a block pair's, which lies under the item's own picture (#1538).</summary>
     internal static bool IsEditable(CollectibleDraw draw) => CollectibleObjectDraws.GroupOf(draw) != DrawGroup.OwnPicture;
 
-    /// <summary>The sixteen frames the installed file holds, in their published order.</summary>
+    /// <summary>The sixteen frames the extracted file holds, in their published order.</summary>
     internal static IEnumerable<RoomObjectCollectibleDrawFrame> Editable => All.Where(frame => IsEditable(frame.Draw));
 
     /// <summary>Enumerates all 24 collectible one-cell draws in their published order.</summary>
@@ -79,14 +79,14 @@ public static partial class RoomObjectCollectibleFrames
         }
     }
 
-    /// <summary>Every installed frame's one-cell draw list, built from the collision the game writes.</summary>
+    /// <summary>Every extracted frame's one-cell draw list, built from the collision the game writes.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> Frames =>
         Editable.Select(frame => RoomObjectDrawListExport.SingleRun(CollectibleObjectDraws.Family.Of(frame.Draw), RoomObjectRunDirection.Horizontal, [frame.Collision]));
 
     /// <summary>
     /// Checks the eight selectors of the frames each block pair's collectible writes (<see cref="CollectibleBlockPairs"/>),
     /// and that each frame lying under the item's own picture is one horizontal cell writing the terrain the game writes
-    /// there, its pair's block stored as the number the import gives it (<see cref="CollectiblePairBlockNumbers"/>).
+    /// there, its pair's block stored as the number the extractor gives it (<see cref="CollectiblePairBlockNumbers"/>).
     /// </summary>
     /// <exception cref="InvalidDataException">A selector or a block pair's frame differs from the cartridge.</exception>
     internal static void VerifyBlockPairs(ISnesAddressSpace bus)

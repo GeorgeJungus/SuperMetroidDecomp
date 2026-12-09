@@ -4,24 +4,24 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.Core.Samus.Abilities.Artwork;
 
 /// <summary>
-/// The installed blocks every X-ray copy reveal shows, and the installed item and special-room overlays. The game's
+/// The extracted blocks every X-ray copy reveal shows, and the extracted item and special-room overlays. The game's
 /// collision and behaviour lookup, copy dimensions, extension traversal and Brinstar-only condition are the game's own; there
 /// is no other copy of the blocks (#1596). An extension chain leaving the room shows no block of its own (#1792).
 /// </summary>
 public sealed partial class XrayRevealBlocks
 {
-    /// <summary>Installed reveal blocks keyed by collision kind and reaction.</summary>
+    /// <summary>Extracted reveal blocks keyed by collision kind and reaction.</summary>
     /// <remarks>
     /// Of every collision kind and each reaction it reads (#1722), the constructor requires exactly the pairs whose
     /// reveal draws blocks and rejects duplicates. The player edits the blocks in reveals.json while
-    /// the shape and copy dimensions remain fixed, so no single formula can reproduce every valid installation: retain
-    /// this bounded indexed store for the installed visual data.
+    /// the shape and copy dimensions remain fixed, so no single formula can reproduce every valid extraction: retain
+    /// this bounded indexed store for the extracted visual data.
     /// </remarks>
     internal readonly Dictionary<XrayRevealVisualKey, XrayRevealVisualBlocks> blocks = [];
 
-    /// <summary>Creates the complete installed reveal blocks for every drawable reveal rule.</summary>
+    /// <summary>Creates the complete extracted reveal blocks for every drawable reveal rule.</summary>
     /// <param name="entries">Exactly one set of blocks for each drawable collision kind and behaviour; shape selection and copy geometry remain fixed.</param>
-    /// <param name="overlays">The installed item and special-room overlays.</param>
+    /// <param name="overlays">The extracted item and special-room overlays.</param>
     /// <exception cref="ArgumentNullException">The entry sequence or the overlays are null.</exception>
     /// <exception cref="InvalidDataException">An entry has no drawable rule, shows other blocks than its rule's shape copies, duplicates another pair, or leaves drawable coverage incomplete.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An entry names a block outside the tileset's block set.</exception>
@@ -63,7 +63,7 @@ public sealed partial class XrayRevealBlocks
         }
     }
 
-    /// <summary>The installed item and special-room overlays.</summary>
+    /// <summary>The extracted item and special-room overlays.</summary>
     public XrayOverlays Overlays { get; }
 
     /// <summary>Whether <paramref name="reaction"/> is a reaction <paramref name="type"/> reads, or null for a kind that reads none.</summary>

@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// A trail sparkle's frame (#2348), named for what it shows, which selects its installed appearance. Both ice sparkles show
+/// A trail sparkle's frame (#2348), named for what it shows, which selects its extracted appearance. Both ice sparkles show
 /// the same frames, and a frame a sparkle shows again is the same frame.
 /// </summary>
 public enum ProjectileTrailFrame

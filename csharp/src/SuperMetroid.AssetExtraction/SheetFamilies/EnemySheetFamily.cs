@@ -12,15 +12,15 @@ namespace SuperMetroid.AssetExtraction.SheetFamilies;
 
 /// <summary>
 /// Installs the pre-coloured enemy sheets (#1392, #1599, #1633, #1635): each distinct sheet's manifest, its pictures held in
-/// the installation's picture store, the manifest
+/// the assets' picture store, the manifest
 /// naming every variant of each enemy and of each owner's spawned objects and the variants each population draws, which
-/// names the sheets (#1693). A player edits a sheet's installed files in place.
+/// names the sheets (#1693). A player edits a sheet's extracted files in place.
 /// </summary>
 public static partial class EnemySheetFamily
 {
     /// <summary>
     /// The manifest revision this build reads: 26 no longer records where a variant composed a picture held once from, as
-    /// nothing installed names a palette index (#1633); 27 pictures the Ceres doors' rotating overlay once, over the
+    /// nothing written names a palette index (#1633); 27 pictures the Ceres doors' rotating overlay once, over the
     /// overlay's own characters, as the only door that draws it shows them before its first draw (#1641); 28 installs no
     /// look an enemy's draws never select, so variants the player cannot tell apart, as the Chozo statue's of one site and
     /// the elevator's, are one variant drawing one sheet (#1643); 29 installs no frame no animation shows, as the room sprite
@@ -34,14 +34,14 @@ public static partial class EnemySheetFamily
     /// for an enemy no room places, the Reflec, the second dead Sidehopper and the Tourian statue ghost (#1686); 38 names the
     /// Torizos' artwork looks for what each shows, not by swap numbers (#1761); 39 keys every enemy frame by what its
     /// picture shows (#2069); 40 keys every enemy projectile frame by what its picture shows (#2154); 41 lists a spawned-object
-    /// sheet's projectile, encounter and effect-actor frames in the order of their installed names, not their declarations (#2567).
+    /// sheet's projectile, encounter and effect-actor frames in the order of their written names, not their declarations (#2567).
     /// </summary>
     public const int ManifestVersion = 41;
 
     /// <summary>The encounters in the written-out order the manifest's look changes follow (#2567).</summary>
     internal static WrittenOrder<EncounterArtwork> EncounterOrder { get; } = new(Ensure.EveryMemberOnce(EncounterArtworkKeys.ListedOrder));
 
-    /// <summary>The installation directory holding the sheets and their manifest.</summary>
+    /// <summary>The assets directory holding the sheets and their manifest.</summary>
     public const string DirectoryName = "enemy-sheets";
 
     /// <summary>Composes every enemy sheet from the cartridge's decoded parts, with the variant manifest.</summary>

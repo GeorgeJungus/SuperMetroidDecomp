@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed room block compositions; no collision or block behaviour.</summary>
+/// <summary>The extracted room block compositions; no collision or block behaviour.</summary>
 public sealed partial class RoomMetatileCatalog
 {
     /// <summary>Copied lookup by block table; the RoomMetatileAtlas instances are shared and immutable.</summary>
@@ -29,8 +29,8 @@ public sealed partial class RoomMetatileCatalog
     /// <summary>The common room elements, shared by every graphics set.</summary>
     public RoomMetatileAtlas Cre { get; }
 
-    /// <summary>The installed RoomMetatileAtlas for <paramref name="set"/>.</summary>
-    /// <exception cref="InvalidDataException">None is installed for <paramref name="set"/>.</exception>
+    /// <summary>The extracted RoomMetatileAtlas for <paramref name="set"/>.</summary>
+    /// <exception cref="InvalidDataException">None is extracted for <paramref name="set"/>.</exception>
     public RoomMetatileAtlas Get(RoomBlockSet set) =>
         byRoomBlockSet.TryGetValue(set, out RoomMetatileAtlas? value)
             ? value

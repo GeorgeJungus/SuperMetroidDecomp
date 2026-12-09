@@ -45,7 +45,7 @@ internal static partial class MenuPictureSheet
 
     /// <summary>
     /// The frames the sheet must hold: one per picture, in <see cref="Subjects"/> order. The pictures' names are their own, as
-    /// their artwork is import data the installation never holds (#1638).
+    /// their artwork is cartridge data the assets never hold (#1638).
     /// </summary>
     internal static IEnumerable<string> FrameNames() =>
         [GameOverPresentationDefinitions.PageFrame, .. GameOptionsSourcePresentation.SubjectNames(), .. FileSelectSourcePresentation.SubjectNames()];

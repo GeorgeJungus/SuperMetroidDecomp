@@ -4,7 +4,7 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// Each pose's number in the cartridge's pose tables (#1527): the import reads and lays out the pose tables by these
+/// Each pose's number in the cartridge's pose tables (#1527): the extractor reads and lays out the pose tables by these
 /// numbers, and installs what it reads keyed by each pose's name (#1595). The numbering itself, and the pose each number
 /// names, is <see cref="SamusPoseNumbering"/>'s.
 /// </summary>
@@ -23,7 +23,7 @@ internal static partial class SamusPoseNumbers
         : throw new ArgumentOutOfRangeException(nameof(pose), pose, "Undefined pose.");
 
     /// <summary>
-    /// Every pose with a record in the pose tables, in the cartridge's order: the poses each installed per-pose table
+    /// Every pose with a record in the pose tables, in the cartridge's order: the poses each extracted per-pose table
     /// holds an entry for. A record no pose names has no entry.
     /// </summary>
     internal static IReadOnlyList<SamusPoseId> RecordedPoses { get; } =

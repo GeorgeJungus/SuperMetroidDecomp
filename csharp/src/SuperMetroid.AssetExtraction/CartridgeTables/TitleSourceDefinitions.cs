@@ -5,8 +5,8 @@ using SuperMetroid.Core.Frontend.Title;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the title sequence's artwork and card lists (#1416): the import pipeline's private knowledge
-/// of the cartridge, decoded once into the installed title documents.
+/// Where the cartridge keeps the title sequence's artwork and card lists (#1416): the extractor's private knowledge
+/// of the cartridge, decoded once into the extracted title documents.
 /// </summary>
 internal static partial class TitleSourceDefinitions
 {

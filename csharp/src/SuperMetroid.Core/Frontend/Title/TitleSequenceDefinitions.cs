@@ -5,7 +5,7 @@ using SuperMetroid.Core.Frontend.Title.Artwork;
 
 namespace SuperMetroid.Core.Frontend.Title;
 
-/// <summary>The title sequence's definitions: its console lights, music, cards, floor scenes, sprite placement, installed graphics extents and timing.</summary>
+/// <summary>The title sequence's definitions: its console lights, music, cards, floor scenes, sprite placement, extracted graphics extents and timing.</summary>
 public static partial class TitleSequenceDefinitions
 {
     /// <summary>The console lights title setup and the skip path start.</summary>

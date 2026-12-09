@@ -3,17 +3,17 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// One variant of an owner's spawned-object pictures in the enemy sheet manifest (#1392, #1513, #1599): the installed sheet
+/// One variant of an owner's spawned-object pictures in the enemy sheet manifest (#1392, #1513, #1599): the extracted sheet
 /// of the pictures particular to it, and the common sheets holding its other pictures, each of which every variant that
 /// draws it reads.
 /// </summary>
 internal sealed partial record SpawnedObjectSheetDocument
 {
-    /// <summary>The installed sheet of the pictures no other spawned-object sheet holds; null when every picture is common.</summary>
+    /// <summary>The extracted sheet of the pictures no other spawned-object sheet holds; null when every picture is common.</summary>
     public required string? Sheet { get; init; }
 
     /// <summary>
-    /// The installed common sheets the owner's other pictures are held on, by sheet name, each with the names of the
+    /// The extracted common sheets the owner's other pictures are held on, by sheet name, each with the names of the
     /// pictures drawn from it (#1513). A picture is held on one sheet only.
     /// </summary>
     public required Dictionary<string, List<string>> CommonPictures { get; init; }

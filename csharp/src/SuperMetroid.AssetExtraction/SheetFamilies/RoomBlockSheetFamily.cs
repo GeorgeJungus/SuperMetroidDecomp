@@ -14,11 +14,11 @@ namespace SuperMetroid.AssetExtraction.SheetFamilies;
 
 /// <summary>
 /// Installs the pre-coloured room artwork (#1392, #1466): each tileset's block sheet, the appearance inputs each tileset's
-/// blocks depend on, and each library background's image, each as a sheet manifest whose pictures the installation's picture
+/// blocks depend on, and each library background's image, each as a sheet manifest whose pictures the assets' picture
 /// store holds (#1635), each background's size with the inputs its changing cells depend on (#1708), the written
 /// picture sheets with the inputs each picture depends on, each tileset's sheet of the HUD's pictures (#1731), the turning
 /// floor of each tileset whose rooms show one (#1467, #1649); the tilesets and those manifests name the sheets (#1693). A
-/// player edits a sheet's or image's installed file in place.
+/// player edits a sheet's or image's extracted file in place.
 /// </summary>
 public static partial class RoomBlockSheetFamily
 {
@@ -27,7 +27,7 @@ public static partial class RoomBlockSheetFamily
     /// from.
     /// </summary>
     /// <param name="Composition">The sheets as composed, with what each pictures.</param>
-    /// <param name="Sheets">The sheets as the installation holds them.</param>
+    /// <param name="Sheets">The sheets as the assets hold them.</param>
     internal sealed partial record ComposedFamily(RoomSheetComposition Composition, IReadOnlyList<NamedConvertedSheet> Sheets);
 
     /// <summary>Composes every tileset's block sheet and background image from the cartridge's decoded parts.</summary>

@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Decodes, once, the cartridge's Samus body placement tables into each pose's placement and each of its animation
-/// frames' own placement (#1517), so that the installed frames carry where they place the body and drawing places it by
+/// frames' own placement (#1517), so that the extracted frames carry where they place the body and drawing places it by
 /// pose and frame alone.
 /// </summary>
 /// <remarks>
@@ -21,7 +21,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </para>
 /// <para>
 /// A frame index that runs into the next pose's row reads that row, as the game does. An index past a table's end has no
-/// placement, and the frame is not installed: the game's draw of it is rejected. The drained table's later bytes, which
+/// placement, and the frame is not extracted: the game's draw of it is rejected. The drained table's later bytes, which
 /// the game lays out among the commands its drained controllers publish, are each a frame's placement like any other;
 /// drawing reads only the placements of the frames a pose shows.
 /// </para>

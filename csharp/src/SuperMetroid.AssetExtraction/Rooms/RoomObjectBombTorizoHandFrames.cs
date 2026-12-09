@@ -5,7 +5,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of Bomb Torizo's intact and cleared hand frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of Bomb Torizo's intact and cleared hand frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectBombTorizoHandFrames
 {
     /// <summary>
@@ -29,7 +29,7 @@ public static partial class RoomObjectBombTorizoHandFrames
         };
 
 
-    /// <summary>The Bomb Torizo hand as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Bomb Torizo hand as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Bomb Torizo hand", All, VisualId);
 

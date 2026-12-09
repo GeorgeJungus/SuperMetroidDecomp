@@ -13,8 +13,8 @@ internal static partial class EnemyFrameCartridgeLookup
         : throw new ArgumentOutOfRangeException(nameof(frame), frame, "The cartridge stores no composition for this enemy frame.");
 
     /// <summary>
-    /// Rejects a binding of the import's compositions <paramref name="catalog"/> that selects a frame from another enemy bank:
-    /// the cartridge draws an enemy's frames from its own bank, so a composition the import decodes may only stand in for one
+    /// Rejects a binding of the extractor's compositions <paramref name="catalog"/> that selects a frame from another enemy bank:
+    /// the cartridge draws an enemy's frames from its own bank, so a composition the extractor decodes may only stand in for one
     /// stored alongside it. The display bindings keep the rules of the enemies showing each frame instead (#1710).
     /// </summary>
     /// <exception cref="InvalidDataException">A binding selects a frame stored in another bank.</exception>

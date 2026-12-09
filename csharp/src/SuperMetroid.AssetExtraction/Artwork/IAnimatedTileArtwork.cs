@@ -3,7 +3,7 @@ using SuperMetroid.AssetExtraction.Fx;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// The installed room-FX animated-tile pictures an encounter's looks can copy (#2625): the Tourian sprite statues' eye
+/// The extracted room-FX animated-tile pictures an encounter's looks can copy (#2625): the Tourian sprite statues' eye
 /// pictures, which their animations copy over the statues' sprite characters.
 /// </summary>
 internal interface IAnimatedTileArtwork

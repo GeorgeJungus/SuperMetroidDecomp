@@ -30,7 +30,7 @@ internal static partial class PaletteFxSpriteShades
     /// row whose first ink is <paramref name="rowFirstInk"/>, coloured from <paramref name="colours"/>.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The group recolours no sprite row, the program shows another group, a colour is missing from the import's
+    /// The group recolours no sprite row, the program shows another group, a colour is missing from the extractor's
     /// palette-effect colours, or a record writes
     /// past the row.
     /// </exception>

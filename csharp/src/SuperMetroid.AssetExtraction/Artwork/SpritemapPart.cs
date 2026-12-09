@@ -3,7 +3,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// One five-byte spritemap record as the cartridge stores it: an X word, a Y byte and an attribute word. The import
+/// One five-byte spritemap record as the cartridge stores it: an X word, a Y byte and an attribute word. The extractor
 /// pipeline decodes it into the game's <see cref="SpritePart"/> once; nothing past extraction reads the record.
 /// </summary>
 /// <param name="X">The encoded X offset and size selector.</param>

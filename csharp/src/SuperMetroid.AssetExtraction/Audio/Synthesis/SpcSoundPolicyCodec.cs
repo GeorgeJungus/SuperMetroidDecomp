@@ -4,13 +4,13 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
-/// The sound libraries' voice-allocation policies as the cartridge numbers them and as the installed audio manifest names
-/// them (#2556): each policy's number in its library's handler table, and the written-out installed key the manifest
+/// The sound libraries' voice-allocation policies as the cartridge numbers them and as the extracted audio manifest names
+/// them (#2556): each policy's number in its library's handler table, and the written-out written key the manifest
 /// spells it by. The policies themselves are identities whose backing values nothing reads.
 /// </summary>
 internal static partial class SpcSoundPolicyCodec
 {
-    /// <summary>Each library-1 policy's installed key, which the audio manifest names it by.</summary>
+    /// <summary>Each library-1 policy's written key, which the audio manifest names it by.</summary>
     internal static WrittenKeys<SpcLibrary1Policy> Library1Keys { get; } = new(new Dictionary<SpcLibrary1Policy, string>
     {
         [SpcLibrary1Policy.OneVoiceLowPriority] = "OneVoiceLowPriority",
@@ -21,7 +21,7 @@ internal static partial class SpcSoundPolicyCodec
         [SpcLibrary1Policy.PowerBombFourVoices] = "PowerBombFourVoices",
     });
 
-    /// <summary>Each library-2 policy's installed key, which the audio manifest names it by.</summary>
+    /// <summary>Each library-2 policy's written key, which the audio manifest names it by.</summary>
     internal static WrittenKeys<SpcLibrary2Policy> Library2Keys { get; } = new(new Dictionary<SpcLibrary2Policy, string>
     {
         [SpcLibrary2Policy.OneVoiceLowPriority] = "OneVoiceLowPriority",
@@ -30,7 +30,7 @@ internal static partial class SpcSoundPolicyCodec
         [SpcLibrary2Policy.TwoVoicesHighPriority] = "TwoVoicesHighPriority",
     });
 
-    /// <summary>Each library-3 policy's installed key, which the audio manifest names it by.</summary>
+    /// <summary>Each library-3 policy's written key, which the audio manifest names it by.</summary>
     internal static WrittenKeys<SpcLibrary3Policy> Library3Keys { get; } = new(new Dictionary<SpcLibrary3Policy, string>
     {
         [SpcLibrary3Policy.CancelAndClearLowHealthMode] = "CancelAndClearLowHealthMode",

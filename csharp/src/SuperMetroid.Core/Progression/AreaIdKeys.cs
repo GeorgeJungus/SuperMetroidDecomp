@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Progression;
 
 /// <summary>
-/// The installed key of each <see cref="AreaId"/> (#2520), written out so renaming a member never changes a name the
-/// installation, an installed document or a save spells it by.
+/// The written key of each <see cref="AreaId"/> (#2520), written out so renaming a member never changes a name the
+/// extraction, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class AreaIdKeys
 {
-    /// <summary>Each AreaId member's installed key.</summary>
+    /// <summary>Each AreaId member's written key.</summary>
     internal static WrittenKeys<AreaId> Written { get; } = new(new Dictionary<AreaId, string>
     {
         [AreaId.Crateria] = "Crateria",

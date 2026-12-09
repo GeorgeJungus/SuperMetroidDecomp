@@ -7,6 +7,6 @@ public enum CpuBusRegion
     WorkRam,
 
 
-    /// <summary>Cartridge ROM, read only by the asset importer.</summary>
+    /// <summary>Cartridge ROM, read only by the asset reader.</summary>
     Cartridge,
 }

@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Areas.Ceres;
 
 /// <summary>
 /// Where the Ceres steam scalds, in all four directions (#1954): each of the 28 steam frames maps to its plume's
-/// rectangle about the vent, or to none while the plume is hidden. The rectangles are fixed: installed sprite edits
+/// rectangle about the vent, or to none while the plume is hidden. The rectangles are fixed: extracted sprite edits
 /// cannot change the damaging plume.
 /// </summary>
 internal static partial class CeresSteamCollisionDefinitions

@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
 /// <summary>
 /// The colours of Mother Brain's rainbow beam backdrop, which the game reads while the beam fires: its first colour and
-/// every colour of its hue cycle, as installed (#1557). Her rainbow, drain, revival and restoration colours are the
+/// every colour of its hue cycle, as extracted (#1557). Her rainbow, drain, revival and restoration colours are the
 /// import's, which pre-colours her pictures in them (#1512, #1527, #1616).
 /// </summary>
 public sealed partial class MotherBrainRainbowBeamColours
@@ -44,7 +44,7 @@ public sealed partial class MotherBrainRainbowBeamColours
 
     /// <summary>
     /// Every colour of the backdrop's hue cycle, in the order the beam shows them (#2471); after its last, the beam starts
-    /// the cycle again. The installed document lists them so.
+    /// the cycle again. The extracted document lists them so.
     /// </summary>
     public IReadOnlyList<RgbColor> BeamCycle { get; }
 }

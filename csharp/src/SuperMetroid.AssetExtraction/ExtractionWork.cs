@@ -24,7 +24,7 @@ internal static partial class ExtractionWork
         Parallel.ForEach(OneAtATime(from, to), WhereCalled, local, body, finished);
 
     /// <summary>
-    /// Has a loop run on the scheduler of the work that runs it: the thread pool for an installation's, and the
+    /// Has a loop run on the scheduler of the work that runs it: the thread pool for an extraction's, and the
     /// processors left idle for the Godot game's sounds and music, written alongside everything else
     /// (<c>Engine.IdleProcessorScheduler</c>). A loop given no options runs on the thread pool, whatever its caller runs on.
     /// </summary>
@@ -32,7 +32,7 @@ internal static partial class ExtractionWork
 
     /// <summary>
     /// The indices from <paramref name="from"/> to before <paramref name="to"/>, each taken by the next thread free, in
-    /// order. An installation's pieces are few and long (a song, a sheet of pictures): handed out in growing runs, as
+    /// order. An extraction's pieces are few and long (a song, a sheet of pictures): handed out in growing runs, as
     /// <c>Parallel.For</c> hands out a range, one thread can take several of the longest together while the others run out
     /// of work.
     /// </summary>

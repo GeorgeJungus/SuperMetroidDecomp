@@ -2796,7 +2796,7 @@ internal static partial class SpawnedObjectFrameDefinitions
         };
 
     /// <summary>
-    /// What each common spawner, code outside the enemy behaviours, spawns onto the shared sheet, by the spawner the import
+    /// What each common spawner, code outside the enemy behaviours, spawns onto the shared sheet, by the spawner the extractor
     /// places in the rooms whose data runs it, named for a type, or for a type and member where a type's members serve unrelated rooms.
     /// </summary>
     internal static IReadOnlyList<CommonSpawnedObjects> Common { get; } =

@@ -6,8 +6,8 @@ namespace SuperMetroid.Core.Audio;
 /// not a sound. It waits in the library's queue and holds the library until its end, as a sound does.
 /// </summary>
 /// <remarks>
-/// Members are identities. Their values are arbitrary and nothing reads them; the import pipeline alone knows which
-/// installed request each member is.
+/// Members are identities. Their values are arbitrary and nothing reads them; the extractor alone knows which
+/// extracted request each member is.
 /// </remarks>
 public enum EnemySoundStop
 {

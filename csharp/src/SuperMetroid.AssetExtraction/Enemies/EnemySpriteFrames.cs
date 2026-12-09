@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
 /// Whole frames for enemy-format spritemaps (enemies, enemy projectiles, room effect actors and the Ceres elevator)
-/// over the gameplay OBJ character page, as the import pipeline composes the enemy sheets. Each part's attribute word
+/// over the gameplay OBJ character page, as the extractor composes the enemy sheets. Each part's attribute word
 /// is formed exactly as the cartridge's enemy spritemap writer forms it: the packed tile base is added to the whole
 /// word and the palette bits are ORed in. Frames are shared per composition, tile base and palette, so a steady
 /// animation publishes the same frames.
@@ -18,7 +18,7 @@ internal static partial class EnemySpriteFrames
     /// <summary>Frames per composition owner, keyed by the composition's range, tile base and palette bits.</summary>
     private static readonly ConditionalWeakTable<object, ConcurrentDictionary<EnemySpriteFrameRange, SpriteFrame>> Frames = new();
 
-    /// <summary>The frame an installed composition shows with the given tile base and palette row.</summary>
+    /// <summary>The frame an extracted composition shows with the given tile base and palette row.</summary>
     /// <param name="parts">The composition, frontmost part first.</param>
     /// <param name="baseTileIndex">Packed tile base added to every part's attribute word.</param>
     /// <param name="palette">Palette row ORed into every part's attribute word.</param>

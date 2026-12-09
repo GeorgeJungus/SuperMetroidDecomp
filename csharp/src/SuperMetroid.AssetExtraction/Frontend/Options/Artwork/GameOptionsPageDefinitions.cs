@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 
 /// <summary>
 /// The options pages as the cartridge lays them out (#1467): their cells, the controller labels' boxes, the
-/// language-label rows and toggle choice boxes the cartridge recolours, and the palettes it recolours them with. Only the import reads them; it pictures each page, label, language highlight and toggle choice once, and the
+/// language-label rows and toggle choice boxes the cartridge recolours, and the palettes it recolours them with. Only the extractor reads them; it pictures each page, label, language highlight and toggle choice once, and the
 /// game places those pictures.
 /// </summary>
 public static partial class GameOptionsPageDefinitions

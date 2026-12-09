@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// The installed key of each <see cref="SamusProjectileFrameId"/> (#2520), written out so renaming a member never
-/// changes a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="SamusProjectileFrameId"/> (#2520), written out so renaming a member never
+/// changes a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class SamusProjectileFrameIdKeys
 {
-    /// <summary>Each SamusProjectileFrameId member's installed key.</summary>
+    /// <summary>Each SamusProjectileFrameId member's written key.</summary>
     internal static WrittenKeys<SamusProjectileFrameId> Written { get; } = new(new Dictionary<SamusProjectileFrameId, string>
     {
         [SamusProjectileFrameId.PowerUp] = "PowerUp",

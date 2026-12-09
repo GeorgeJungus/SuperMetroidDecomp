@@ -5,7 +5,7 @@ using SuperMetroid.AssetExtraction.Rooms.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>
-/// The Ceres door's installed artwork as the import pipeline holds it (#1484): the door's characters, which only its
+/// The Ceres door's extracted artwork as the extractor holds it (#1484): the door's characters, which only its
 /// pre-coloured sprite sheet is composed from, beside the colours gameplay reads.
 /// </summary>
 public sealed partial class CeresDoorSourceArtwork
@@ -14,7 +14,7 @@ public sealed partial class CeresDoorSourceArtwork
     internal readonly RoomCharacterAtlas tiles;
 
     /// <summary>Retains the door's characters, validating their count, beside its colours.</summary>
-    /// <param name="tiles">The installed <c>ceres-door-tiles.png</c> characters, 32 of them.</param>
+    /// <param name="tiles">The extracted <c>ceres-door-tiles.png</c> characters, 32 of them.</param>
     /// <param name="visuals">The door's colours.</param>
     /// <exception cref="InvalidDataException">The characters are not the door's 32.</exception>
     public CeresDoorSourceArtwork(RoomCharacterAtlas tiles, CeresDoorVisuals visuals)

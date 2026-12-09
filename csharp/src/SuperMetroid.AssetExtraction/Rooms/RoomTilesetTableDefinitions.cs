@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The block table and background palette each retail graphics set's rooms are built from (#1616): the import's
+/// The block table and background palette each retail graphics set's rooms are built from (#1616): the extractor's
 /// knowledge, which the rooms' pictures are composed from. Gameplay names a tileset by its graphics set alone.
 /// </summary>
 internal static partial class RoomTilesetTableDefinitions

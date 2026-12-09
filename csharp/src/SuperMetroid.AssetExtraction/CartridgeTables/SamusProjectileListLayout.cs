@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 /// <summary>
 /// Where each Samus projectile segment's places stand in the cartridge's bank-$93 lists (#1301, #1411, #1474, #1600):
 /// extraction's private knowledge of the instruction pointer each animation place stands for, which the glitch paths'
-/// list arithmetic and fresh trails read. The import pipeline decodes those reads into the Samus overread services; the
+/// list arithmetic and fresh trails read. The extractor decodes those reads into the Samus overread services; the
 /// game never sees a list position. A list stores one timed record per beat of its segment, except a list that repeats one
 /// still picture, whose records are all the segment's one held beat (#2347): the place before its first record is the
 /// segment's start, and every later place is the held picture's.

@@ -10,5 +10,5 @@ namespace SuperMetroid.Core.Frontend.Map;
 /// <param name="RightEdge">The right arrow scrolls while the revealed map's rightmost column lies at or right of this screen column.</param>
 /// <param name="TopEdge">The up arrow scrolls while the revealed map's top row lies above this screen line.</param>
 /// <param name="BottomEdge">The down arrow scrolls while the revealed map's bottom row lies at or below this screen line.</param>
-/// <param name="ArrowDrop">Screen pixels the screen draws its scroll arrows below their installed places.</param>
+/// <param name="ArrowDrop">Screen pixels the screen draws its scroll arrows below their extracted places.</param>
 public sealed partial record MapFraming(int CentreLine, int LeftEdge, int RightEdge, int TopEdge, int BottomEdge, int ArrowDrop);

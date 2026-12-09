@@ -4,8 +4,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps Spore Spawn's colour images (#1413): the import pipeline's private knowledge of the
-/// cartridge, decoded once into the installed Spore Spawn colour document.
+/// Where the cartridge keeps Spore Spawn's colour images (#1413): the extractor's private knowledge of the
+/// cartridge, decoded once into the extracted Spore Spawn colour document.
 /// </summary>
 internal static partial class SporeSpawnSourceDefinitions
 {

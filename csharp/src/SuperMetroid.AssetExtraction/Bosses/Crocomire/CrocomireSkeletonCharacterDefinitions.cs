@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Bosses.Crocomire;
 
 /// <summary>
-/// The installed skeleton characters Crocomire's death shows, chunk by chunk (#1463): the import pipeline's knowledge of
+/// The extracted skeleton characters Crocomire's death shows, chunk by chunk (#1463): the extractor's knowledge of
 /// the bytes each skeleton chunk holds, which the skeleton look's finished pictures are composed from (#1538).
 /// </summary>
 internal static partial class CrocomireSkeletonCharacterDefinitions

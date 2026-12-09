@@ -5,17 +5,17 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <summary>
 /// Mother Brain's fake-death room block draws (#2034): the wall fill, the escape door and the six tube clears, and the one
 /// draw of a row of the mural behind her tank (#2258), the block shape each draws, from
-/// <see cref="MotherBrainFakeDeathObjectDrawDefinitions"/>, and the installed picture (#1557) each shows.
+/// <see cref="MotherBrainFakeDeathObjectDrawDefinitions"/>, and the extracted picture (#1557) each shows.
 /// </summary>
 internal static partial class MotherBrainFakeDeathDraws
 {
-    /// <summary>The fake-death room's frames other than the mural's rows, pictured by the installed fake-death room frames.</summary>
+    /// <summary>The fake-death room's frames other than the mural's rows, pictured by the extracted fake-death room frames.</summary>
     internal static RoomObjectDrawFamily<MotherBrainFakeDeathDraw> Family { get; } =
         new RoomObjectDrawFamily<MotherBrainFakeDeathDraw>("Mother Brain fake-death room",
             frame => RoomObjectDrawFamily<MotherBrainFakeDeathDraw>.Defined(MotherBrainFakeDeathObjectDrawDefinitions.Shapes, frame));
 
     /// <summary>
-    /// The rows of the mural behind her tank, pictured by the installed fake-death room frames: its top and bottom rows are
+    /// The rows of the mural behind her tank, pictured by the extracted fake-death room frames: its top and bottom rows are
     /// its slope border, every row between is open.
     /// </summary>
     internal static RoomObjectDrawFamily<MuralRowDraw> MuralRowFamily { get; } =

@@ -6,7 +6,7 @@ using P = SuperMetroid.Core.Bosses.Ridley.RidleyFireballSegment;
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>
-/// Ridley's typed fireball and afterburn animations (#641, #1600, #2011), each beat the installed
+/// Ridley's typed fireball and afterburn animations (#641, #1600, #2011), each beat the extracted
 /// <see cref="EnemyProjectileFrameId"/> it shows.
 /// </summary>
 internal static partial class RidleyFireballAnimations

@@ -138,7 +138,7 @@ public static partial class IntroNarrationExtractor
     }
 
     /// <summary>Reads one script byte from the fixed narration bank.</summary>
-    private static byte ReadByte(IImportCartridgeSource bus, int pointer) =>
+    private static byte ReadByte(ICartridgeSource bus, int pointer) =>
         bus.ReadCartridgeByte((int)SnesAddress.InBank(
             IntroNarrationScriptDefinitions.ScriptBank, pointer));
 

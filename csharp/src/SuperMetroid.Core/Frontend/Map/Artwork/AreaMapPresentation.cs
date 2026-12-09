@@ -4,7 +4,7 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Frontend.Map.Artwork;
 
 /// <summary>
-/// The installed area maps and the content the pause and file-select map screens draw them with (#2203): each area's map
+/// The extracted area maps and the content the pause and file-select map screens draw them with (#2203): each area's map
 /// with its exploration rules, the highlight cycle, the world-map labels, the station, landmark and save-marker positions
 /// and the scroll arrows. Edits in place never alter exploration rules.
 /// </summary>
@@ -13,7 +13,7 @@ public sealed partial class AreaMapPresentation : IAreaMapSource
     /// <summary>One validated map view per area.</summary>
     private readonly IReadOnlyDictionary<AreaId, IAreaMapView> areas;
 
-    /// <summary>Takes each area's installed map and the map screens' installed content.</summary>
+    /// <summary>Takes each area's extracted map and the map screens' extracted content.</summary>
     internal AreaMapPresentation(IReadOnlyDictionary<AreaId, IAreaMapView> areas, MapHighlightCycle highlightCycle,
         WorldMapLabelPositions labels, MapStationPositions stations, MapLandmarkPositions landmarks,
         MapSaveMarkerPositions saveMarkers, MapArrowPresentation arrows)
@@ -35,7 +35,7 @@ public sealed partial class AreaMapPresentation : IAreaMapSource
     public MapStationPositions Stations { get; }
     /// <summary>Boss, elevator, and gunship drawing anchors, independent of progression and destination rules.</summary>
     public MapLandmarkPositions Landmarks { get; }
-    /// <summary>The installed file-select save-marker drawing anchors, independent of load targets and scrolling.</summary>
+    /// <summary>The extracted file-select save-marker drawing anchors, independent of load targets and scrolling.</summary>
     public MapSaveMarkerPositions SaveMarkers { get; }
     /// <summary>Map-arrow artwork and presentation frames for scrolling indicators.</summary>
     public MapArrowPresentation Arrows { get; }

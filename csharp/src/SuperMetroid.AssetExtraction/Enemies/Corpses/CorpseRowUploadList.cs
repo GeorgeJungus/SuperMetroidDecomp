@@ -3,7 +3,7 @@ namespace SuperMetroid.AssetExtraction.Enemies.Corpses;
 /// <summary>
 /// One of the cartridge's dead-monster row upload lists (#1406, #1539), named by the corpse whose rows it uploads (#2556),
 /// which the extraction decodes to find the characters the corpse's rows show in. Each corpse rots its own rows in the game;
-/// the list is only the import's way to find where they lie in its pictures. Corpses that look alike have their rows staged
+/// the list is only the extractor's way to find where they lie in its pictures. Corpses that look alike have their rows staged
 /// apart, so each has its own list; which species variant names a list is its codec's
 /// (<see cref="DeadMonsterRowUploadDefinitions"/>).
 /// </summary>

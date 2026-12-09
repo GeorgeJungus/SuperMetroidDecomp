@@ -3,9 +3,9 @@ using System.Collections.Immutable;
 namespace SuperMetroid.Core.Hud.Artwork;
 
 /// <summary>
-/// The installed HUD's layout as the import pipeline decodes it from the editable HUD document (#1466): the screen pixel
+/// The extracted HUD's layout as the extractor decodes it from the editable HUD document (#1466): the screen pixel
 /// each element's upper-left corner shows at, below the static top row, and which icons the template leaves room for.
-/// The import validates it; the presentation only places images.
+/// The extractor validates it; the presentation only places images.
 /// </summary>
 internal sealed partial record GameplayHudPresentationParts
 {

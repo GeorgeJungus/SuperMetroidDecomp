@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// The rescue walls' block shapes (#1862): solid columns the wall's height down from its top block. What each frame shows
-/// is its installed picture (#1557).
+/// is its extracted picture (#1557).
 /// </summary>
 internal static partial class EscapeAnimalObjectDrawDefinitions
 {

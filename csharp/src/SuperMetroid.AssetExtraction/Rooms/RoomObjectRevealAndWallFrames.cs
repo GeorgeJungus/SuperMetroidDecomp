@@ -5,14 +5,14 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The installed pictures of the small reveals and walls room objects draw (#1557): the three bombed reveals, the cleared
+/// The extracted pictures of the small reveals and walls room objects draw (#1557): the three bombed reveals, the cleared
 /// passage of Crateria's main street escape, the opened wall of the old Tourian escape shaft and the four rescue-wall
 /// frames of the escape animals, and the identities that name them.
 /// </summary>
 public static partial class RoomObjectRevealAndWallFrames
 {
 
-    /// <summary>The bombed reveals in the installed file's order (#2567), which lists them first.</summary>
+    /// <summary>The bombed reveals in the extracted file's order (#2567), which lists them first.</summary>
     private static readonly IReadOnlyList<RoomObjectBombedRevealDraw> Reveals = Ensure.EveryMemberOnce<RoomObjectBombedRevealDraw>(
     [
         RoomObjectBombedRevealDraw.CrumbleSingle,
@@ -20,7 +20,7 @@ public static partial class RoomObjectRevealAndWallFrames
         RoomObjectBombedRevealDraw.SuperMissile,
     ]);
 
-    /// <summary>The rescue wall's frames in the installed file's order (#2567), which lists them last: cracking, breaking, crumbling, blank.</summary>
+    /// <summary>The rescue wall's frames in the extracted file's order (#2567), which lists them last: cracking, breaking, crumbling, blank.</summary>
     private static readonly IReadOnlyList<EscapeAnimalDraw> RescueWallFrames = Ensure.EveryMemberOnce<EscapeAnimalDraw>(
     [
         EscapeAnimalDraw.Cracking,
@@ -29,7 +29,7 @@ public static partial class RoomObjectRevealAndWallFrames
         EscapeAnimalDraw.Blank,
     ]);
 
-    /// <summary>The reveal and wall as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The reveal and wall as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Reveal and wall", All, VisualId);
 
@@ -67,7 +67,7 @@ public static partial class RoomObjectRevealAndWallFrames
         }
     }
 
-    /// <summary>The installed identity of a reveal or wall frame.</summary>
+    /// <summary>The extracted identity of a reveal or wall frame.</summary>
     /// <exception cref="InvalidDataException">The draw is not a reveal or wall frame.</exception>
     internal static string VisualId(RoomObjectDraw draw) => draw switch
     {

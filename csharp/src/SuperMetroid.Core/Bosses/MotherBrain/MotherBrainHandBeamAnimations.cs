@@ -5,7 +5,7 @@ using Beat = SuperMetroid.Core.Animation.AnimationBeat<SuperMetroid.Core.Enemies
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// The red hand beam's typed animation (#641, #1600, #2011), each beat the installed <see cref="EnemyProjectileFrameId"/> it
+/// The red hand beam's typed animation (#641, #1600, #2011), each beat the extracted <see cref="EnemyProjectileFrameId"/> it
 /// shows.
 /// </summary>
 internal static partial class MotherBrainHandBeamAnimations

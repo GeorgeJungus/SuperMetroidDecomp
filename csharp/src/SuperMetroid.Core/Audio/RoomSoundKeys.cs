@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// The installed key of each <see cref="RoomSound"/> (#2520), written out so renaming a member never changes a name the
-/// installation, an installed document or a save spells it by.
+/// The written key of each <see cref="RoomSound"/> (#2520), written out so renaming a member never changes a name the
+/// extraction, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class RoomSoundKeys
 {
-    /// <summary>Each RoomSound member's installed key.</summary>
+    /// <summary>Each RoomSound member's written key.</summary>
     internal static WrittenKeys<RoomSound> Written { get; } = new(new Dictionary<RoomSound, string>
     {
         [RoomSound.LowHealthBeep] = "LowHealthBeep",

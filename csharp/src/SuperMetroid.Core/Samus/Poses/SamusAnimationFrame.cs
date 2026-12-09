@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// </summary>
 /// <remarks>
 /// A frame past a segment's end cue is no step of the animation: the game reads it, and a frame past the last segment's
-/// end, as it reads any frame, and what each such frame reads is a named outcome the import decoded once
+/// end, as it reads any frame, and what each such frame reads is a named outcome the extractor decoded once
 /// (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
 /// </remarks>
 /// <param name="Segment">The named segment.</param>

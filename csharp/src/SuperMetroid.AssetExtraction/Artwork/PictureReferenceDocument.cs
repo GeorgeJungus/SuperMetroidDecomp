@@ -4,7 +4,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// Where the installation's picture store holds one frame's picture (#1635), the maps the frame shows it with (#1644), and
+/// Where the assets' picture store holds one frame's picture (#1635), the maps the frame shows it with (#1644), and
 /// where it lies in the frame's rectangle (#1646): its tag, the page, the top-left pixel and the size of its rectangle there,
 /// its place in the frame's rectangle, and the tags of its recolour-region and blend maps where it has them. A stored picture
 /// is the box of what its frame shows, and the frame's rectangle is clear outside it, so the frame keeps where the box lies
@@ -15,7 +15,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 public sealed partial record PictureReferenceDocument
 {
     /// <summary>
-    /// The picture's tag, unique in the installation (#1639): <c>P</c>, its page, a hyphen and its place in the page's write
+    /// The picture's tag, unique in the assets (#1639): <c>P</c>, its page, a hyphen and its place in the page's write
     /// order, such as <c>P3-0412</c>. The store's provenance lists every tag with the picture's place, and a developer names a
     /// picture by it.
     /// </summary>

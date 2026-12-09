@@ -264,7 +264,7 @@ public sealed partial class EngineAssetWriter
         JsonObject BlastSteps(SuperMetroid.Core.Fx.ColourEffects.ColourEffectId effect) => ColourSteps(effect, shade => ShadeChange(shade, SpriteFamily, blastPlaces));
         JsonArray SpaceBackdrops()
         {
-            EndingSpaceBackdrops space = EndingBackdropFiles.Decode(_cartridge.Cartridge).Space;
+            EndingSpaceBackdrops space = EndingBackdropDecoder.Decode(_cartridge.Cartridge).Space;
             var backdrops = new JsonArray();
             foreach (PlayedColourStep step in PlayedColourSteps(EndingColourEffectDefinitions.Explosion).Steps)
             {

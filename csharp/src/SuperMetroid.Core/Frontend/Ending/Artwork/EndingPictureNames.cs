@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 
 /// <summary>
-/// The names of the ending's pre-assembled background pictures (#1467), which the import composes into the ending's
+/// The names of the ending's pre-assembled background pictures (#1467), which the extractor composes into the ending's
 /// picture sheets and the scenes select by what they show.
 /// </summary>
 public static partial class EndingPictureNames

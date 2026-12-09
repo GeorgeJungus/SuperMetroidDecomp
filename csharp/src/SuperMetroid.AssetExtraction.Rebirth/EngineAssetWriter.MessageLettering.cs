@@ -102,7 +102,7 @@ public sealed partial class EngineAssetWriter
 
         RgbaPixel wordInk = OnlyOtherColour([.. line.Where(pixel => pixel.A != 0)], box, "the speed booster's words");
 
-        CartridgeImportAddressSpace cartridge = _cartridge.Cartridge;
+        CartridgeAddressSpace cartridge = _cartridge.Cartridge;
         IReadOnlyList<(char Character, int Tile, int Ink)> characters = LetteringCharacters();
         string WriteLetteringFont(string name, RgbaPixel ink)
         {

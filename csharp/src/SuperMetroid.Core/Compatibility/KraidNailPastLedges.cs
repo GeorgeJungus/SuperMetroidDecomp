@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// Kraid's body and takes the first ledge whose bound lies above the nail. A nail 128 or more pixels above the body passes
 /// all four ledges, and the game goes on to read the record that follows them, so such a nail is pushed back
 /// at that record's offset, which lies far beyond Kraid's right side, as long as it lies below that record's bound. The
-/// import pipeline decodes the record's offset and bound once from the player's game data.
+/// extractor decodes the record's offset and bound once from the player's game data.
 /// </summary>
 /// <remarks>
 /// Consulted by a flying nail's update, after its terrain moves and only when no wall reflected it, each time the nail

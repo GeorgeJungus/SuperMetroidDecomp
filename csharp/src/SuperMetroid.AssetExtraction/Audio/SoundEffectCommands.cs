@@ -4,7 +4,7 @@ using SuperMetroid.Core.Audio;
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// Decodes a sound library's request number from cartridge data or the installed clips into the sound or stop it names,
+/// Decodes a sound library's request number from cartridge data or the extracted clips into the sound or stop it names,
 /// and encodes a sound or stop back to its request for the sound program and the clip and override identities (#1410,
 /// #2580). This is the only place the game's sounds and stops meet their cartridge numbering.
 /// </summary>

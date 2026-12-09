@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// One shade in an installed sheet manifest (#1633): the colours it shows in place of the image's own, each named by the
+/// One shade in an extracted sheet manifest (#1633): the colours it shows in place of the image's own, each named by the
 /// colour key of the pixels it recolours, and whether a draw in it blends.
 /// </summary>
 public sealed partial record ConvertedSheetShadeDocument

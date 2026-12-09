@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
-/// The installed key of each <see cref="CollectibleDraw"/> (#2520), written out so renaming a member never changes a
-/// name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="CollectibleDraw"/> (#2520), written out so renaming a member never changes a
+/// name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class CollectibleDrawKeys
 {
-    /// <summary>Each CollectibleDraw member's installed key.</summary>
+    /// <summary>Each CollectibleDraw member's written key.</summary>
     internal static WrittenKeys<CollectibleDraw> Written { get; } = new(new Dictionary<CollectibleDraw, string>
     {
         [CollectibleDraw.Empty] = "Empty",

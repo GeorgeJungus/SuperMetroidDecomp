@@ -6,7 +6,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// The codec of one cartridge area-map cell word (#1466): the import's single reader and writer of a map cell's
+/// The codec of one cartridge area-map cell word (#1466): the extractor's single reader and writer of a map cell's
 /// character, palette, priority and flip fields, and of the cartridge's explored-palette and HUD attribute operations.
 /// The game sees a cell only as the <see cref="MapCell"/> <see cref="MapCellCharacters.Decode"/> decodes (#1513).
 /// </summary>

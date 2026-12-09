@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// The shape of the cartridge's Samus body placement tables and the fixed placements its draw selects (#1517), which
-/// <see cref="SamusBodyPlacementDecoding"/> decodes once into each installed frame's placement.
+/// <see cref="SamusBodyPlacementDecoding"/> decodes once into each extracted frame's placement.
 /// </summary>
 internal static partial class SamusBodyPlacementSourceDefinitions
 {

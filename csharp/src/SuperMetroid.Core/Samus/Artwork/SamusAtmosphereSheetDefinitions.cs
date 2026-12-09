@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 /// <summary>
 /// The pre-coloured sheet of Samus's atmospheric effects (#1392): the footstep splash and the shared lava-spray and dust
 /// sprite, the diving splash and the bubbles. Each effect's pictures are typed frames (#2388), listed in the order its
-/// animation shows them, and each is installed under the name of what it shows (#2285).
+/// animation shows them, and each is written under the name of what it shows (#2285).
 /// </summary>
 public static partial class SamusAtmosphereSheetDefinitions
 {
@@ -35,7 +35,7 @@ public static partial class SamusAtmosphereSheetDefinitions
         F.BubblesScattered, F.BubblesDispersed, F.BubblesFading,
     ];
 
-    /// <summary>The installed name of each picture.</summary>
+    /// <summary>The written name of each picture.</summary>
     private static readonly Dictionary<F, string> Names = new()
     {
         [F.FootstepSplashing] = "Footstep.Splashing",
@@ -65,6 +65,6 @@ public static partial class SamusAtmosphereSheetDefinitions
         [F.BubblesFading] = "Bubbles.Fading",
     };
 
-    /// <summary>The sheet frame <paramref name="frame"/> is installed under.</summary>
+    /// <summary>The sheet frame <paramref name="frame"/> is written under.</summary>
     public static string FrameName(F frame) => Names[frame];
 }

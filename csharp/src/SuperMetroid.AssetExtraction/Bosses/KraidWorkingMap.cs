@@ -4,7 +4,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// Kraid's body as the cartridge assembles it from his two installed body tilemaps (#1352, #1466), which his body sheet's
+/// Kraid's body as the cartridge assembles it from his two extracted body tilemaps (#1352, #1466), which his body sheet's
 /// upper and lower pages picture.
 /// </summary>
 internal static partial class KraidWorkingMap
@@ -12,7 +12,7 @@ internal static partial class KraidWorkingMap
     /// <summary>
     /// The working map <c>$A7:AAC6</c> builds: the body's upper page over its lower page, as every body upload copies them.
     /// </summary>
-    /// <exception cref="InvalidDataException">An installed source does not hold the native number of cells.</exception>
+    /// <exception cref="InvalidDataException">An extracted source does not hold the native number of cells.</exception>
     internal static BackgroundTile[] Compose(KraidBackgroundArtwork art)
     {
         Ensure.NotNull(art);

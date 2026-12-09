@@ -3,7 +3,7 @@ using SuperMetroid.Core.Frontend.Intro;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
-/// <summary>Stable identities and rectangle shape of the four portrait eye drawings. The installed cells are the drawings; timing and pixels are outside this retained scope.</summary>
+/// <summary>Stable identities and rectangle shape of the four portrait eye drawings. The extracted cells are the drawings; timing and pixels are outside this retained scope.</summary>
 public static partial class IntroEyeTilemapFormat
 {
     /// <summary>Supported eye-frame document schema revision.</summary>
@@ -21,6 +21,6 @@ public static partial class IntroEyeTilemapFormat
     internal static IReadOnlyList<IntroEyeFrame> Eyes { get; } =
         [IntroEyeFrame.Open, IntroEyeFrame.HalfOpen, IntroEyeFrame.Closed, IntroEyeFrame.Deadpan];
 
-    /// <summary>The document's identity of the drawing of <paramref name="eye"/>, spelled from its installed key.</summary>
+    /// <summary>The document's identity of the drawing of <paramref name="eye"/>, spelled from its written key.</summary>
     internal static string FrameId(IntroEyeFrame eye) => $"eye-{IntroEyeFrameKeys.Written.Of(eye)}";
 }

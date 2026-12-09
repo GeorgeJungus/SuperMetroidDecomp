@@ -7,15 +7,15 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The installed Samus full-body cycle colours, every palette's colours kept as installed. The catalog never chooses
+/// The extracted Samus full-body cycle colours, every palette's colours kept as extracted. The catalog never chooses
 /// a suit, cycle phase, or animation delay.
 /// </summary>
 public sealed partial class SamusFullBodyCycleColors
 {
-    /// <summary>Every installed cycle palette's colours, by the shade they show.</summary>
+    /// <summary>Every extracted cycle palette's colours, by the shade they show.</summary>
     internal readonly Dictionary<SamusFullBodyCycleShade, RgbColor[]> palettes;
 
-    /// <summary>Keeps copies of the complete installed cycle palettes.</summary>
+    /// <summary>Keeps copies of the complete extracted cycle palettes.</summary>
     /// <param name="palettes">All <see cref="SamusFullBodyCycleColorFormat.PaletteCount"/> palettes of <see cref="SamusFullBodyCycleColorFormat.ColorsPerPalette"/> colours, by shade.</param>
     /// <exception cref="InvalidDataException">A palette or a colour is missing.</exception>
     internal SamusFullBodyCycleColors(IReadOnlyDictionary<SamusFullBodyCycleShade, RgbColor[]> palettes)
@@ -33,7 +33,7 @@ public sealed partial class SamusFullBodyCycleColors
     }
 
     /// <summary>
-    /// The installed colours keyed by what they show (#1464): every cycle palette's suit colours, by family, suit and
+    /// The extracted colours keyed by what they show (#1464): every cycle palette's suit colours, by family, suit and
     /// shade. The document's row order ends here.
     /// </summary>
     public SamusFullBodyCycleColours ToColours()

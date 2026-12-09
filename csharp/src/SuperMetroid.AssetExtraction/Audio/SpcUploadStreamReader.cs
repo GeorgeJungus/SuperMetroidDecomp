@@ -13,7 +13,7 @@ public static partial class SpcUploadStreamReader
     private const int MaximumStreamBytes = 69_632;
 
     /// <summary>Copies one terminated upload stream from contiguous LoROM file order.</summary>
-    public static byte[] Read(IImportCartridgeSource cartridge, int sourceAddress,
+    public static byte[] Read(ICartridgeSource cartridge, int sourceAddress,
         bool includeExecutionAddress = false)
     {
         Ensure.NotNull(cartridge);
@@ -52,13 +52,13 @@ public static partial class SpcUploadStreamReader
     }
 
     /// <summary>Copies the next two stream bytes and interprets their little-endian wire value.</summary>
-    private static ushort ReadWord(IImportCartridgeSource cartridge, ref SnesAddress cursor,
+    private static ushort ReadWord(ICartridgeSource cartridge, ref SnesAddress cursor,
         List<byte> bytes) =>
         // Arguments evaluate left to right: the low byte is copied before the high byte.
         unchecked(LittleEndianBytes.Word(ReadByte(cartridge, ref cursor, bytes), ReadByte(cartridge, ref cursor, bytes)));
 
     /// <summary>Copies one source byte and advances over LoROM bank boundaries in file order.</summary>
-    private static byte ReadByte(IImportCartridgeSource cartridge, ref SnesAddress cursor,
+    private static byte ReadByte(ICartridgeSource cartridge, ref SnesAddress cursor,
         List<byte> bytes)
     {
         bytes.Add(cartridge.ReadCartridgeByte((int)cursor));

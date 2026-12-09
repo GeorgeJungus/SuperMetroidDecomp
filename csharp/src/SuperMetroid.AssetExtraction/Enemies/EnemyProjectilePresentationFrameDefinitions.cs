@@ -1,10 +1,10 @@
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The installed program frames each artwork schema generation added, by the name the installed artwork file keys them
+/// The extracted program frames each artwork schema generation added, by the name the extracted artwork file keys them
 /// under, which is its document name (<c>EnemyProjectileFrameNameDefinitions</c>, #2370). Each frame is named for what its picture shows (since schema 17,
 /// #2154, which renamed the frames schema 15 had named for the animation that first showed them and their place in it).
-/// Where each frame is stored in the cartridge is the import's knowledge (AssetExtraction's
+/// Where each frame is stored in the cartridge is the extractor's knowledge (AssetExtraction's
 /// <c>EnemyProjectileProgramFrameDefinitions</c>).
 /// </summary>
 internal static partial class EnemyProjectilePresentationFrameDefinitions
@@ -12,7 +12,7 @@ internal static partial class EnemyProjectilePresentationFrameDefinitions
     /// <summary>
     /// The program frames the first program-frame artwork schema published
     /// (schema version 3): every Mother
-    /// Brain effect and misc-dust pose by its installed name, in that schema's order.
+    /// Brain effect and misc-dust pose by its written name, in that schema's order.
     /// </summary>
     internal static IReadOnlyList<EnemyProjectilePresentationFrameDefinition> FirstProgramFrames { get; } =
     [

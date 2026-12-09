@@ -7,28 +7,28 @@ using SuperMetroid.Core.Bosses.Ridley;
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
 /// <summary>
-/// The installed Ceres Ridley, shared Norfair Ridley health, and private Baby draw colors, every family kept as installed.
+/// The extracted Ceres Ridley, shared Norfair Ridley health, and private Baby draw colors, every family kept as extracted.
 /// </summary>
 public sealed partial class CeresRidleyColorCatalog
 {
-    /// <summary>The installed start colours: the door's, the container's and the Baby's.</summary>
+    /// <summary>The extracted start colours: the door's, the container's and the Baby's.</summary>
     private readonly ColourRows start;
-    /// <summary>The installed eye-fade shades.</summary>
+    /// <summary>The extracted eye-fade shades.</summary>
     private readonly ColourRows eyeFade;
-    /// <summary>The installed body-fade shades.</summary>
+    /// <summary>The extracted body-fade shades.</summary>
     private readonly ColourRows bodyFade;
-    /// <summary>The installed health bands.</summary>
+    /// <summary>The extracted health bands.</summary>
     private readonly KeyedColourRows<RidleyHealthShade> health;
-    /// <summary>The installed alarm steps.</summary>
+    /// <summary>The extracted alarm steps.</summary>
     private readonly ColourRows alarm;
-    /// <summary>The installed retreat background colours.</summary>
+    /// <summary>The extracted retreat background colours.</summary>
     private readonly ColourRows retreatBg;
-    /// <summary>The installed retreat shared colours.</summary>
+    /// <summary>The extracted retreat shared colours.</summary>
     private readonly ColourRows retreatShared;
-    /// <summary>Each Baby shade's installed colours.</summary>
+    /// <summary>Each Baby shade's extracted colours.</summary>
     private readonly Dictionary<CeresBabyShade, ColourRows> baby;
 
-    /// <summary>Keeps every complete installed colour family.</summary>
+    /// <summary>Keeps every complete extracted colour family.</summary>
     /// <param name="start">The start colours.</param>
     /// <param name="eyeFade">The eye fade's shades.</param>
     /// <param name="bodyFade">The body fade's shades.</param>
@@ -57,29 +57,29 @@ public sealed partial class CeresRidleyColorCatalog
             shade => new ColourRows(baby.Of(shade), CeresRidleyColorFormat.BabyColorCount, $"Ceres Ridley Baby {shade}"));
     }
 
-    /// <summary>One of the fifteen installed colours of Ridley's retreat background.</summary>
+    /// <summary>One of the fifteen extracted colours of Ridley's retreat background.</summary>
     public RgbColor ResolveRetreatBg(int color) => retreatBg.Colour(color);
 
-    /// <summary>One of the eight installed colours the retreat shares with the start's first palette.</summary>
+    /// <summary>One of the eight extracted colours the retreat shares with the start's first palette.</summary>
     public RgbColor ResolveRetreatShared(int color) => retreatShared.Colour(color);
 
-    /// <summary>One of the installed start colours.</summary>
+    /// <summary>One of the extracted start colours.</summary>
     internal RgbColor ResolveStart(int color) => start.Colour(color);
 
-    /// <summary>One installed colour of an eye-fade shade.</summary>
+    /// <summary>One extracted colour of an eye-fade shade.</summary>
     internal RgbColor ResolveEyeFade(int shade, int color) => eyeFade.Colour(shade, color);
 
-    /// <summary>One installed colour of a body-fade shade.</summary>
+    /// <summary>One extracted colour of a body-fade shade.</summary>
     internal RgbColor ResolveBodyFade(int shade, int color) => bodyFade.Colour(shade, color);
 
-    /// <summary>One installed colour of a health band.</summary>
+    /// <summary>One extracted colour of a health band.</summary>
     internal RgbColor ResolveHealth(RidleyHealthShade band, int color) =>
         health.Colour(band, color);
 
-    /// <summary>One installed colour of an alarm step.</summary>
+    /// <summary>One extracted colour of an alarm step.</summary>
     internal RgbColor ResolveAlarm(int step, int color) => alarm.Colour(step, color);
 
-    /// <summary>One installed colour of a Baby shade.</summary>
+    /// <summary>One extracted colour of a Baby shade.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The shade is undefined or the colour is outside it.</exception>
     internal RgbColor ResolveBaby(CeresBabyShade shade, int color) => baby.TryGetValue(shade, out ColourRows? colours)
         ? colours.Colour(color)

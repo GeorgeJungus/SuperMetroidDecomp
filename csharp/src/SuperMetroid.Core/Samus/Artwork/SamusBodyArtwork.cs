@@ -4,24 +4,24 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Core.Samus.Artwork;
 
 /// <summary>
-/// What the game reads of Samus's installed body (#1616): where each installed pose frame places the body, each pose's
+/// What the game reads of Samus's extracted body (#1616): where each extracted pose frame places the body, each pose's
 /// art origin, the order her death sequence steps through and where each pose places the arm cannon's cover.
 /// </summary>
 /// <remarks>
 /// These records affect presentation only. Pose transitions, animation delays, collision,
-/// and projectile timing are the simulation's. The import composes, once, the whole picture each pose shows
-/// at every picture frame the body sheet covers (#1585) and bakes where each installed frame places the body (#1517);
+/// and projectile timing are the simulation's. The extractor composes, once, the whole picture each pose shows
+/// at every picture frame the body sheet covers (#1585) and bakes where each extracted frame places the body (#1517);
 /// the body draws its picture by pose and picture frame from the pre-coloured sheet. The tables, compositions,
-/// source artwork and appearances the import composed the sheets from stay in the import.
+/// source artwork and appearances the extractor composed the sheets from stay in the extractor.
 /// </remarks>
 public sealed partial class SamusBodyArtwork
 {
     /// <summary>Each pose's art origin, independent of physical collision offsets.</summary>
     private readonly Dictionary<SamusPoseId, int> artOrigins;
     /// <summary>
-    /// Where each pose's installed animation frames place the body, by frame of the pose's animation: the catalog's own
-    /// maps, whatever kind of map the import kept them in (#2656), as a debugger state names what the game holds of the
-    /// installed content by the kinds of collection it declares.
+    /// Where each pose's extracted animation frames place the body, by frame of the pose's animation: the catalog's own
+    /// maps, whatever kind of map the extractor kept them in (#2656), as a debugger state names what the game holds of the
+    /// extracted content by the kinds of collection it declares.
     /// </summary>
     private readonly Dictionary<SamusPoseId, Dictionary<SamusAnimationFrame, int>> originRises;
 
@@ -33,7 +33,7 @@ public sealed partial class SamusBodyArtwork
 
     /// <summary>Validates a complete Samus body-art catalog.</summary>
     /// <param name="content">Where each pose's frames place the body, each pose's art origin and the catalogs it binds.</param>
-    /// <remarks>The import supplies every pose the game draws; which poses those are is its knowledge.</remarks>
+    /// <remarks>The extractor supplies every pose the game draws; which poses those are is its knowledge.</remarks>
     /// <exception cref="InvalidDataException">
     /// A pose has no frame list, or the art origins do not cover exactly the poses with frames. An art origin is any number
     /// of pixels above or below Samus's center (#1627).
@@ -65,9 +65,9 @@ public sealed partial class SamusBodyArtwork
 
     /// <summary>
     /// How many pixels above Samus's drawn point the body's origin sits when <paramref name="pose"/> shows
-    /// <paramref name="animationFrame"/>, negative below it: the placement the import baked into that installed frame (#1517).
+    /// <paramref name="animationFrame"/>, negative below it: the placement the extractor baked into that extracted frame (#1517).
     /// </summary>
-    /// <exception cref="InvalidDataException">The pose has no record, or the frame is not installed.</exception>
+    /// <exception cref="InvalidDataException">The pose has no record, or the frame is not extracted.</exception>
     public int OriginRise(SamusPoseId pose, SamusAnimationFrame animationFrame) =>
         TryOriginRise(pose, animationFrame, out int rise)
             ? rise
@@ -75,9 +75,9 @@ public sealed partial class SamusBodyArtwork
 
     /// <summary>
     /// Where <paramref name="pose"/>'s <paramref name="animationFrame"/> places the body, when the pose has a record and the
-    /// frame is installed; false for any other pair, which <see cref="OriginRise"/> rejects.
+    /// frame is extracted; false for any other pair, which <see cref="OriginRise"/> rejects.
     /// </summary>
-    /// <remarks>The installation holds each pose's frames by the named frame of the pose's animation (#2048).</remarks>
+    /// <remarks>The assets hold each pose's frames by the named frame of the pose's animation (#2048).</remarks>
     internal bool TryOriginRise(SamusPoseId pose, SamusAnimationFrame animationFrame, out int rise)
     {
         rise = 0;

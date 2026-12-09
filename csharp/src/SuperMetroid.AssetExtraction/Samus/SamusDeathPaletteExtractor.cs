@@ -15,7 +15,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Decodes Samus's fatal-damage colours (#1637): her suited and suitless death colours only pre-colour her death shades, so
-/// they are never installed; what the game itself works with, the death step each explosion frame shows and the colour the room whitens to at each whiteout step, is installed
+/// they are never extracted; what the game itself works with, the death step each explosion frame shows and the colour the room whitens to at each whiteout step, is extracted
 /// by purpose in the death-step document, which the player edits in place.
 /// </summary>
 public static partial class SamusDeathPaletteExtractor

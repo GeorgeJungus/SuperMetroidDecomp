@@ -10,9 +10,9 @@ namespace SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
 /// <summary>File select's page dimensions, and its pages, patches, borders and slot-letter anchors in order.</summary>
 public static partial class FileSelectPresentationFormat
 {
-    /// <summary>The width in pixels of each menu page the import pictures.</summary>
+    /// <summary>The width in pixels of each menu page the extractor pictures.</summary>
     public const int PageWidthPixels = 256;
-    /// <summary>The height in pixels of each menu page the import pictures.</summary>
+    /// <summary>The height in pixels of each menu page the extractor pictures.</summary>
     public const int PageHeightPixels = 256;
     /// <summary>Cells across each menu page.</summary>
     public const int PageColumns = PageWidthPixels / CharacterCellConversions.CellPixels;

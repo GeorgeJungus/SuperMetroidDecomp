@@ -9,7 +9,7 @@ public readonly partial record struct ZebetitePulse
     /// <summary>The frame at <paramref name="step"/> of the cycle.</summary>
     private ZebetitePulse(int step) => Step = step;
 
-    /// <summary>The frame's place in the cycle, from zero: the step of its installed shade.</summary>
+    /// <summary>The frame's place in the cycle, from zero: the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <summary>The frames of the pulse.</summary>

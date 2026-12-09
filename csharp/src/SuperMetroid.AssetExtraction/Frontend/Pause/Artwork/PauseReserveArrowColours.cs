@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 /// <summary>
 /// The reserve-tank arrow's two bevel colours (#1467, #1512): solid while the transfer control is selected, pulsing while
-/// AUTO is selected, kept as installed (#1615): the solid pair and every pulse phase's pair. Only the import reads them:
+/// AUTO is selected, kept as extracted (#1615): the solid pair and every pulse phase's pair. Only the extractor reads them:
 /// it pre-colours the arrow's pictures in the pause sheet in a shade for the solid colours and one for each pulse phase,
 /// which the pause screen names.
 /// </summary>
@@ -22,15 +22,15 @@ public sealed partial class PauseReserveArrowColours
     /// <summary>The colours of one colour group.</summary>
     private const int GroupColours = 16;
 
-    /// <summary>The installed two bevel colours of each pulse phase, in phase order.</summary>
+    /// <summary>The extracted two bevel colours of each pulse phase, in phase order.</summary>
     private readonly ReserveArrowColors[] pulse;
 
-    /// <summary>Keeps the installed solid colours and every pulse phase's colours.</summary>
+    /// <summary>Keeps the extracted solid colours and every pulse phase's colours.</summary>
     /// <param name="solidShade">The solid arrow's bevel shade, shown outside the pulse.</param>
     /// <param name="solidLight">The solid arrow's bevel light, shown outside the pulse.</param>
     /// <param name="arrowFrames">The two bevel colours of each of the <see cref="PauseReserveArrowDefinitions.ArrowFrames"/> pulse phases.</param>
     /// <exception cref="ArgumentNullException"><paramref name="arrowFrames"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The installation does not hold every pulse phase's colours.</exception>
+    /// <exception cref="InvalidDataException">The assets do not hold every pulse phase's colours.</exception>
     internal PauseReserveArrowColours(RgbColor solidShade, RgbColor solidLight, ReserveArrowColors[] arrowFrames)
     {
         Ensure.NotNull(arrowFrames);
@@ -48,7 +48,7 @@ public sealed partial class PauseReserveArrowColours
     internal ReserveArrowColors Pulse(PauseReserveArrowPulseFrame frame) => pulse[frame.Frame];
 
     /// <summary>
-    /// The shades the import pre-colours the arrow's pictures in (#1512): the solid colours, and each pulse phase's, over
+    /// The shades the extractor pre-colours the arrow's pictures in (#1512): the solid colours, and each pulse phase's, over
     /// the arrow's two bevel inks.
     /// </summary>
     internal IEnumerable<SheetShade> Shades()

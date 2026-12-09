@@ -4,11 +4,11 @@ using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the twenty station frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the twenty station frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectStationFrames
 {
 
-    /// <summary>The station as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The station as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Station", All, VisualId);
 

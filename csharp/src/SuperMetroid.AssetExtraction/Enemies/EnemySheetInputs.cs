@@ -10,8 +10,8 @@ using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The installed stock artwork the enemy sheets compose from (#1392), loaded once for all of them. It resolves the
-/// artwork an encounter uploads over the characters after its room loads, as the game's installed artwork does.
+/// The extracted stock artwork the enemy sheets compose from (#1392), loaded once for all of them. It resolves the
+/// artwork an encounter uploads over the characters after its room loads, as the game's extracted artwork does.
 /// </summary>
 /// <param name="Enemies">The enemies' tiles, palettes, compositions and extended frames.</param>
 /// <param name="Bosses">The bosses' artwork, which their encounters upload.</param>
@@ -21,7 +21,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// <param name="EscapeTimer">The escape timer's characters, which escapes upload.</param>
 /// <param name="SetMembers">
 /// The members each graphics set loads, by set (#1527), which the set's sheets compose from: the retail catalogue for an
-/// installation's sets.
+/// extraction's sets.
 /// </param>
 internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, BossSourceArtwork Bosses, AreaSourceArtwork Areas,
     ReadOnlyMemory<byte> StandardObjects, GameplayBasePalette Palettes, EscapeTimerCharacters EscapeTimer,
@@ -51,7 +51,7 @@ internal sealed partial record EnemySheetInputs(EnemyTileSourceArtwork Enemies, 
     internal required BeamPaletteSet BeamPalettes { get; init; }
 
     /// <summary>
-    /// The installed map presentation, which holds the colours the Ceres Ridley and Mother Brain encounters load over
+    /// The extracted map presentation, which holds the colours the Ceres Ridley and Mother Brain encounters load over
     /// their sprites (#1512).
     /// </summary>
     internal required DecodedAreaMapPresentation Maps { get; init; }

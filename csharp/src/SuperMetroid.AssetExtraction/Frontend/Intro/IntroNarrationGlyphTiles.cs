@@ -6,7 +6,7 @@ using static SuperMetroid.AssetExtraction.Frontend.Intro.IntroNarrationGlyphTile
 namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>
-/// The tiles the cartridge types the opening narration's characters with (#1467): the import decodes the cartridge's
+/// The tiles the cartridge types the opening narration's characters with (#1467): the extractor decodes the cartridge's
 /// glyph records through them and paints each letter's pictures from them.
 /// </summary>
 public static partial class IntroNarrationGlyphTiles

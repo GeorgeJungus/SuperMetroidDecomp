@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.Draygon.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours Draygon's sheets in (#1512): his opening's look, his body's colours and their
+/// The shades the extractor pre-colours Draygon's sheets in (#1512): his opening's look, his body's colours and their
 /// white hurt flash on his body and his sprites, and his health bands.
 /// </summary>
 public static partial class DraygonShades

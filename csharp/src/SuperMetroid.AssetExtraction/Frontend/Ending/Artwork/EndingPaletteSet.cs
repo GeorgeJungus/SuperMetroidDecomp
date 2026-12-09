@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
-/// <summary>The ending's colour resources the import decodes from the cartridge and pre-colours the ending's sheets in (#1544).</summary>
+/// <summary>The ending's colour resources the extractor decodes from the cartridge and pre-colours the ending's sheets in (#1544).</summary>
 public sealed partial class EndingPaletteSet
 {
     /// <summary>Escape and cloud-scene color image.</summary>

@@ -9,7 +9,7 @@ using SuperMetroid.AssetExtraction.Hud;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The installed stock artwork room block pictures are composed from (#1392): the tilesets' characters, block definitions
+/// The extracted stock artwork room block pictures are composed from (#1392): the tilesets' characters, block definitions
 /// and palettes, and the artwork rooms bind over the characters after loading.
 /// </summary>
 /// <param name="Characters">The tilesets' and common room elements' characters.</param>

@@ -56,7 +56,7 @@ public sealed partial class EngineAssetWriter
         ScreenContent screens = _cartridge.Maps.Game;
 
         // A picture of the screen lies with the point the old game keeps for it at the screen's corner. One the
-        // installation lists as showing nothing has no picture.
+        // extraction lists as showing nothing has no picture.
         JsonObject Placed(string frame)
         {
             if (_sheets.SpriteIsBlank(sheet, frame))
@@ -67,7 +67,7 @@ public sealed partial class EngineAssetWriter
             return at;
         }
 
-        // A picture of the screen in one of the shades the installation colours it in, placed the same way.
+        // A picture of the screen in one of the shades the assets colour it in, placed the same way.
         JsonObject Shaded(string frame, PictureShade shade)
         {
             (int _, int _, int originX, int originY) = _sheets.SpriteSize(sheet, frame);
@@ -172,7 +172,7 @@ public sealed partial class EngineAssetWriter
 
         // The bar of her reserves: a little tank for each she has, full, empty or part filled, and a cap after the last.
         string Bar(PauseReserveTankVisual visual) => _sheets.WriteSprite(
-            _tree, SpriteSheetId.PauseSprites, PauseReserveTankParts.SheetFrameName(PauseReserveTankDefinitions.InstalledNames.Of(visual)),
+            _tree, SpriteSheetId.PauseSprites, PauseReserveTankParts.SheetFrameName(PauseReserveTankDefinitions.WrittenNames.Of(visual)),
             $"pause/reserve_bar_{Named(visual)}.png");
         var barPlaces = new JsonArray();
         for (int place = 0; place < PauseReserveTankDefinitions.AnchorCount; place++)

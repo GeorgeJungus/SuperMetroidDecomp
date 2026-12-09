@@ -16,8 +16,8 @@ namespace SuperMetroid.AssetExtraction.Samus;
 internal static partial class SamusAnimationCueValueDecoding
 {
     /// <summary>
-    /// A cue value's step as the import decodes it, the frames it names counted in the game's layout of its program; the
-    /// layout names those frames before anything leaves the import (<see cref="SamusAnimationLayout"/>).
+    /// A cue value's step as the extractor decodes it, the frames it names counted in the game's layout of its program; the
+    /// layout names those frames before anything leaves the extractor (<see cref="SamusAnimationLayout"/>).
     /// </summary>
     /// <param name="Kind">What the step does.</param>
     /// <param name="Ticks">A delay's ticks; null for any other kind.</param>
@@ -31,7 +31,7 @@ internal static partial class SamusAnimationCueValueDecoding
     /// frame of the program's span, from its start to the next program's, that is no step of its own. The last program laid
     /// out holds no frame past its own steps.
     /// </summary>
-    internal static Dictionary<SamusPoseAnimation, IReadOnlyDictionary<int, DecodedStep>> CueValueSteps(IImportCartridgeSource cartridge,
+    internal static Dictionary<SamusPoseAnimation, IReadOnlyDictionary<int, DecodedStep>> CueValueSteps(ICartridgeSource cartridge,
         IReadOnlyList<SamusAnimationProgramLayout.LaidOutProgram> laidOut)
     {
         var byProgram = new Dictionary<SamusPoseAnimation, IReadOnlyDictionary<int, DecodedStep>>();
@@ -55,7 +55,7 @@ internal static partial class SamusAnimationCueValueDecoding
     /// game's handler for its byte does; null when the step would publish a record no gameplay path gives Samus, which no
     /// pose names.
     /// </summary>
-    private static DecodedStep? Decode(IImportCartridgeSource cartridge, int start, int frame)
+    private static DecodedStep? Decode(ICartridgeSource cartridge, int start, int frame)
     {
         int place = start + frame;
         int Byte(int offset) => cartridge.ReadCartridgeByte(SnesAddressMath.AddWithinBank(SamusOverreadSourceDefinitions.SamusAnimationProgramBank, place + offset));

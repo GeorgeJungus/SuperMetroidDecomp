@@ -8,8 +8,8 @@ using SuperMetroid.AssetExtraction.Assets;
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
-/// The installed suit, suitless, and whiteout colours of Samus's death sequence and its explosion's step order, every
-/// colour and step kept as installed. Explosion durations have their own owner.
+/// The extracted suit, suitless, and whiteout colours of Samus's death sequence and its explosion's step order, every
+/// colour and step kept as extracted. Explosion durations have their own owner.
 /// </summary>
 public sealed partial class SamusDeathPalettes
 {
@@ -18,16 +18,16 @@ public sealed partial class SamusDeathPalettes
     /// <summary>Sixteen RGB5 words per death-flash step, one OBJ colour set, including the transparent sprite ink at index zero.</summary>
     public const int ColorCount = SamusColourSets.ColoursPerSet;
 
-    /// <summary>The installed suited colours, keyed by suit, then by death-flash step and ink.</summary>
+    /// <summary>The extracted suited colours, keyed by suit, then by death-flash step and ink.</summary>
     private readonly Dictionary<SamusSuit, RgbColor[][]> suited;
-    /// <summary>The installed suitless colours, by death-flash step and ink.</summary>
+    /// <summary>The extracted suitless colours, by death-flash step and ink.</summary>
     private readonly RgbColor[][] suitless;
-    /// <summary>The installed whiteout shades, by whiteout counter.</summary>
+    /// <summary>The extracted whiteout shades, by whiteout counter.</summary>
     private readonly RgbColor[] whiteout;
-    /// <summary>The installed death-flash step each explosion picture selects, keyed by the picture.</summary>
+    /// <summary>The extracted death-flash step each explosion picture selects, keyed by the picture.</summary>
     private readonly Dictionary<SamusDeathExplosionFrame, int> explosionSteps;
 
-    /// <summary>Keeps copies of the complete installed death artwork; no caller arrays are retained or modified.</summary>
+    /// <summary>Keeps copies of the complete extracted death artwork; no caller arrays are retained or modified.</summary>
     /// <param name="suited">Each suit's death-flash steps of RGB5 words, keyed by the suit; <see cref="SamusShadeDefinitions.Death.ExplosionShadeCount"/> and <see cref="ColorCount"/> give the dimensions.</param>
     /// <param name="suitless">The suitless death-flash steps of RGB5 words in the order the steps show, separate from suited artwork.</param>
     /// <param name="whiteout">The whiteout's RGB5 shades corresponding to ShadesOfWhite, indexed by whiteout counter rather than explosion frame.</param>
@@ -56,24 +56,24 @@ public sealed partial class SamusDeathPalettes
         this.explosionSteps = new(explosionSteps);
     }
 
-    /// <summary>Returns one installed suited death colour.</summary>
+    /// <summary>Returns one extracted suited death colour.</summary>
     /// <param name="suit">The suit whose death colours are read.</param>
     /// <param name="palette">Death-flash step, below <see cref="SamusShadeDefinitions.Death.ExplosionShadeCount"/>: base, flash, the whitening steps, then the final foreground step.</param>
     /// <param name="color">Ink index 0..15, copied by the consumer to colours 192..207; index-zero pixels remain transparent.</param>
-    /// <returns>The installed colour; no palette is written.</returns>
+    /// <returns>The extracted colour; no palette is written.</returns>
     /// <exception cref="ArgumentOutOfRangeException">Any index is outside its documented range.</exception>
     public RgbColor SuitedColor(SamusSuit suit, int palette, int color) => suited.TryGetValue(suit, out RgbColor[][]? family)
         ? Step(family, palette, color)
         : throw new ArgumentOutOfRangeException(nameof(suit), suit, "Samus has no such suit.");
 
-    /// <summary>Returns one installed suitless death colour.</summary>
+    /// <summary>Returns one extracted suitless death colour.</summary>
     /// <param name="palette">Death-flash step 0..9.</param>
     /// <param name="color">Ink index 0..15, copied by the consumer to colours 240..255; index-zero pixels remain transparent.</param>
-    /// <returns>The installed colour, without changing the colours or advancing the death sequence.</returns>
+    /// <returns>The extracted colour, without changing the colours or advancing the death sequence.</returns>
     /// <exception cref="ArgumentOutOfRangeException">Either index is outside its documented range.</exception>
     public RgbColor SuitlessColor(int palette, int color) => Step(suitless, palette, color);
 
-    /// <summary>Returns one installed ShadesOfWhite entry.</summary>
+    /// <summary>Returns one extracted ShadesOfWhite entry.</summary>
     /// <param name="index">Whiteout shade, not an explosion frame; the terminal call selects the last shade explicitly.</param>
     /// <returns>The RGB5 word used by the consumer to fill colours 0..191 and 208..239, excluding suited and suitless Samus palettes.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> names no whiteout shade.</exception>
@@ -86,7 +86,7 @@ public sealed partial class SamusDeathPalettes
 
     /// <summary>
     /// The death step each explosion picture shows and the room's whiteout colours, which gameplay reads (#1512); the
-    /// suit and suitless colours stay here, where the import pre-colours her death shades from them.
+    /// suit and suitless colours stay here, where the extractor pre-colours her death shades from them.
     /// </summary>
     public SamusDeathSteps Steps => new(
         explosionSteps.ToDictionary(entry => entry.Key, entry => new SamusDeathShade(entry.Value)),

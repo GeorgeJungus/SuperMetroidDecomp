@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 /// <summary>
 /// The records of the cutscene gunship engine's and the Ceres navigation lights' effects and the colours each writes,
-/// for the import.
+/// for the extractor.
 /// </summary>
 /// <remarks>
 /// The two navigation-light effects start at their own records but share one loop of records.

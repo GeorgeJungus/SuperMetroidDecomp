@@ -4,17 +4,17 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
-/// <summary>Mother Brain's installed body, leg and corpse death fades, every frame kept as installed.</summary>
+/// <summary>Mother Brain's extracted body, leg and corpse death fades, every frame kept as extracted.</summary>
 public sealed partial class MotherBrainDeathColorCatalog
 {
-    /// <summary>The installed body fade.</summary>
+    /// <summary>The extracted body fade.</summary>
     private readonly ColourRows bodyFade;
-    /// <summary>The installed rear-leg fade, each stage's legs beside the same stage's body.</summary>
+    /// <summary>The extracted rear-leg fade, each stage's legs beside the same stage's body.</summary>
     private readonly ColourRows legFade;
-    /// <summary>The installed detached-brain corpse fade.</summary>
+    /// <summary>The extracted detached-brain corpse fade.</summary>
     private readonly ColourRows corpseFade;
 
-    /// <summary>Keeps the complete installed fades.</summary>
+    /// <summary>Keeps the complete extracted fades.</summary>
     /// <param name="bodyFade">Each body fade stage's body and leg colours, in the order the stages show.</param>
     /// <param name="corpseFade">Each corpse fade frame's colours.</param>
     /// <exception cref="InvalidDataException">A fade is missing a frame or a colour.</exception>
@@ -35,12 +35,12 @@ public sealed partial class MotherBrainDeathColorCatalog
     /// <summary>The corpse fade's frames.</summary>
     internal int CorpseFadeFrameCount => corpseFade.RowCount;
 
-    /// <summary>One installed colour of a body fade frame.</summary>
+    /// <summary>One extracted colour of a body fade frame.</summary>
     public RgbColor BodyColor(int frame, int color) => bodyFade.Colour(frame, color);
 
-    /// <summary>One installed colour of a rear-leg fade frame.</summary>
+    /// <summary>One extracted colour of a rear-leg fade frame.</summary>
     public RgbColor LegColor(int frame, int color) => legFade.Colour(frame, color);
 
-    /// <summary>One installed colour of a corpse fade frame.</summary>
+    /// <summary>One extracted colour of a corpse fade frame.</summary>
     public RgbColor CorpseColor(int frame, int color) => corpseFade.Colour(frame, color);
 }

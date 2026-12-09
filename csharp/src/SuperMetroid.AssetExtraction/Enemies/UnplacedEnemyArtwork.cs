@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// Artwork a room's enemy graphics set loads from an enemy header that names no one enemy of the game (#1686): one whose
 /// enemy no room places and no code spawns, or one the game's several actors share, none of which owns the record's
 /// artwork (#1989). The record's tiles and colours land among the characters and palette rows the set's other members,
-/// actors and spawned objects draw from, so the import uploads them where the cartridge does and composes the pictures
+/// actors and spawned objects draw from, so the extractor uploads them where the cartridge does and composes the pictures
 /// over them.
 /// </summary>
 internal enum UnplacedEnemyArtwork

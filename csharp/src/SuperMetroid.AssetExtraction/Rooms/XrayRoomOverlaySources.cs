@@ -3,8 +3,8 @@ using SuperMetroid.Core.Rooms.Xray;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The import pipeline's map between the bank-$8F special X-ray pointers room states store and the overlays they name;
-/// the simulation and the installed reveals know only the named overlays.
+/// The extractor's map between the bank-$8F special X-ray pointers room states store and the overlays they name;
+/// the simulation and the extracted reveals know only the named overlays.
 /// </summary>
 public static partial class XrayRoomOverlaySources
 {

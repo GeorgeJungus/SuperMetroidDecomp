@@ -114,7 +114,7 @@ internal sealed partial class EngineEnemy
         return SpawnedTimelineAt($"{Folder}/{name}.json", lead, cycle, EffectFrame, static (NoAnimationCue _) => null);
     }
 
-    /// <summary>The name of the picture of a lesser effect's frame on the installed sheets.</summary>
+    /// <summary>The name of the picture of a lesser effect's frame on the extracted sheets.</summary>
     internal static string EffectFrame(RoomEffectActorPicture picture) => picture.EnemyFrame is { } frame
         ? EnemySheetDefinitions.EffectActorFrameName(frame)
         : throw new InvalidDataException("A lesser effect shows a picture that is not on the enemies' sheets.");

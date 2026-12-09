@@ -3,8 +3,8 @@ using System.Collections.Frozen;
 namespace SuperMetroid.Core;
 
 /// <summary>
-/// The written-out installed key of every member of one identity (#2520): the one codec that spells the identity in the
-/// names the import writes into the installation, in the documents it installs and in the saves the game writes, and reads
+/// The written-out written key of every member of one identity (#2520): the one codec that spells the identity in the
+/// names the extractor writes into the assets, in the documents it writes and in the saves the game writes, and reads
 /// it back from them. Each key is written out in the table it is built from, so renaming a member never changes a name on
 /// disk (SME6460) and no document is read by a member's source name (SME6462).
 /// </summary>
@@ -37,10 +37,10 @@ public sealed partial class WrittenKeys<TIdentity>
             StringComparer.Ordinal);
     }
 
-    /// <summary>The installed key of <paramref name="identity"/>, which the table built from every member holds.</summary>
+    /// <summary>The written key of <paramref name="identity"/>, which the table built from every member holds.</summary>
     public string Of(TIdentity identity) => keys[identity];
 
-    /// <summary>Whether <paramref name="key"/> is the installed key of a member, and that member.</summary>
+    /// <summary>Whether <paramref name="key"/> is the written key of a member, and that member.</summary>
     public bool TryParse(string? key, out TIdentity identity)
     {
         if (key is not null && identities.TryGetValue(key, out identity))

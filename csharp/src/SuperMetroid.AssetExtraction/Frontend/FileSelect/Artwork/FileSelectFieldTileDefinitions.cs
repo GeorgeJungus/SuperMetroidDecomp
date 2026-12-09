@@ -3,7 +3,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
 
 /// <summary>
-/// The menu tiles file select's slot fields and prompts are written with (#1467): only the import reads them; it pictures
+/// The menu tiles file select's slot fields and prompts are written with (#1467): only the extractor reads them; it pictures
 /// each patch, digit, slot letter and energy tank once, and the game places those pictures.
 /// </summary>
 public static partial class FileSelectFieldTileDefinitions

@@ -30,7 +30,7 @@ internal static partial class GreyDoorCaps
         internal RoomBlockShape Blocks => Shapes[this];
     }
 
-    /// <summary>The grey caps and the cleared openings (#2034), pictured by the installed grey-door frames.</summary>
+    /// <summary>The grey caps and the cleared openings (#2034), pictured by the extracted grey-door frames.</summary>
     internal static RoomObjectDrawFamily<Draw> Family { get; } =
         new RoomObjectDrawFamily<Draw>("grey-door", cap => cap.Blocks);
 }

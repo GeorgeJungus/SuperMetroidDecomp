@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 
 /// <summary>
 /// The solid colours the ending's scenes flash colours to (#1512). Which colours each flash covers, and in what colour,
-/// the import alone knows; the backdrop colour each shows is the scene's.
+/// the extractor alone knows; the backdrop colour each shows is the scene's.
 /// </summary>
 public enum EndingFlash
 {

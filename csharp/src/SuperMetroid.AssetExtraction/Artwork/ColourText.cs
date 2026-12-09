@@ -6,7 +6,7 @@ using SuperMetroid.Core.Compatibility;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// How an installed document writes a colour (#1633, #2564): <c>#rrggbb</c>, each channel two lowercase hexadecimal digits
+/// How an extracted document writes a colour (#1633, #2564): <c>#rrggbb</c>, each channel two lowercase hexadecimal digits
 /// of its eight-bit value, as an editor shows it.
 /// </summary>
 public static partial class ColourText
@@ -35,7 +35,7 @@ public static partial class ColourText
     }
 
     /// <summary>
-    /// The colour <paramref name="text"/> writes in an installed colour document (#2564), which lies on the game's fade scale
+    /// The colour <paramref name="text"/> writes in an extracted colour document (#2564), which lies on the game's fade scale
     /// (<see cref="FadeLevelColour"/>), as every backdrop, tint, glow and fade colour the game steps from does.
     /// </summary>
     /// <param name="text">The written colour.</param>

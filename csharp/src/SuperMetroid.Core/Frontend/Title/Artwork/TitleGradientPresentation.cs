@@ -15,7 +15,7 @@ public sealed partial class TitleGradientPresentation
     private readonly ScreenGradient ownSize;
 
     /// <summary>
-    /// Retains the gradients the import validated: one for each of the <see cref="TitleGradientFormat.VariantCount"/> zoom
+    /// Retains the gradients the extractor validated: one for each of the <see cref="TitleGradientFormat.VariantCount"/> zoom
     /// ranges, which together reach the floor's own size, and the gradient the floor shows at its own size.
     /// </summary>
     /// <param name="variants">The gradients in order of their zoom ranges, from no zoom up.</param>

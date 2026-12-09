@@ -26,13 +26,13 @@ internal static partial class SamusBodyArtworkDecoder
     internal static SamusBodyDecode Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        SamusShownFrames shown = new SamusShownFrameAnalysis(SamusAnimationLayout.Read(bus)).Installed();
+        SamusShownFrames shown = new SamusShownFrameAnalysis(SamusAnimationLayout.Read(bus)).ShownFrames();
         SamusBodyDecoded decoded = SamusBodyTableDecoding.Decode(bus, shown, out IReadOnlyDictionary<SamusBodyPicture, SamusBodyTileTransfer> transfers);
         SamusDeathPalettes deathPalettes = SamusDeathPaletteExtractor.Decode(bus);
         SamusArmCannonSourceArtwork armCannon = SamusArmCannonArtworkExtractor.Decode(bus);
         SamusBodyCharacterArtwork characters = SamusBodyCharacterArtwork.Create(
             decoded.Parts(SamusAtmosphericArtworkExtractor.Decode(bus), deathPalettes.Steps, armCannon), transfers);
-        return new SamusBodyDecode(characters, characters.Body.InstalledBody(shown), deathPalettes, SamusDeathTileExtractor.Decode(bus),
+        return new SamusBodyDecode(characters, characters.Body.BodyBinding(shown), deathPalettes, SamusDeathTileExtractor.Decode(bus),
             SamusArmCannonArtworkExtractor.DecodeCoverCharacters(armCannon, bus));
     }
 }

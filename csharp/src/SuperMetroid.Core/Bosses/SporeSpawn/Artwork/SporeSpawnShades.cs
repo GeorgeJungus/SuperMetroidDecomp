@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours Spore Spawn's sheets and his room's pictures in (#1512): his spores' colours, his
+/// The shades the extractor pre-colours Spore Spawn's sheets and his room's pictures in (#1512): his spores' colours, his
 /// body's four health bands, and each step of his death fade over his body, the room's level and its background.
 /// </summary>
 public static partial class SporeSpawnShades

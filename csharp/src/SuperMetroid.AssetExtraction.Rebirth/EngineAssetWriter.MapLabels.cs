@@ -20,7 +20,7 @@ public sealed partial class EngineAssetWriter
     /// <paramref name="revealedBy"/> records, until the boss is beaten; then its cross and its sign in other colours
     /// show. An elevator's destination shows once the map is had.
     /// </summary>
-    /// <param name="screens">The installed screens.</param>
+    /// <param name="screens">The extracted screens.</param>
     /// <param name="area">The area.</param>
     /// <param name="revealedBy">The fact that the area's map is had.</param>
     /// <param name="screen">The screen the map is shown on, whose colours the labels are in.</param>

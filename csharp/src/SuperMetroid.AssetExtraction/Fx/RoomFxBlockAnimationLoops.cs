@@ -4,9 +4,9 @@ using SuperMetroid.Core.Fx;
 namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
-/// The import's view of the simple room-FX block-animation loops (#1502, #2422): the seven loops the atlas holds, in atlas
+/// The extractor's view of the simple room-FX block-animation loops (#1502, #2422): the seven loops the atlas holds, in atlas
 /// order, each loop's frames, its distinct pictures and their sizes, and the byte lengths of the treadmill frames and the
-/// Tourian statue strip. The game plays one loop at a time and draws the installed pictures.
+/// Tourian statue strip. The game plays one loop at a time and draws the extracted pictures.
 /// </summary>
 public static partial class RoomFxBlockAnimationLoops
 {
@@ -22,14 +22,14 @@ public static partial class RoomFxBlockAnimationLoops
         ? animation
         : throw new InvalidOperationException($"{animation} has no block animation loop.");
 
-    /// <summary>One loop's frames and the distinct pictures they show, as the import's atlas stores them (#1527).</summary>
+    /// <summary>One loop's frames and the distinct pictures they show, as the extractor's atlas stores them (#1527).</summary>
     extension(BlockAnimation loop)
     {
         /// <summary>The frames the loop shows, in order, each with the passes it is shown for (<see cref="BlockAnimationLoops.Frames"/>).</summary>
         /// <exception cref="InvalidOperationException">The animation has no loop.</exception>
         internal IReadOnlyList<TimedArtworkFrame> Frames => BlockAnimationLoops.Frames(loop);
 
-        /// <summary>The distinct pictures the object's frames show, each held once in the import's atlas.</summary>
+        /// <summary>The distinct pictures the object's frames show, each held once in the extractor's atlas.</summary>
         /// <exception cref="InvalidDataException">
         /// The object has no pictures in the atlas, or its picture count is not between one and its frame count.
         /// </exception>

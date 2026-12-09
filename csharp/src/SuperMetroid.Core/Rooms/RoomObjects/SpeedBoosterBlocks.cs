@@ -9,7 +9,7 @@ internal static partial class SpeedBoosterBlocks
 {
     /// <summary>
     /// Resolves precisely the two common and four Brinstar reactions that select the Speed Booster block setup, giving the
-    /// crumble the selected block plays. The import resolves the other areas' own reactions to what they are (#1805).
+    /// crumble the selected block plays. The extractor resolves the other areas' own reactions to what they are (#1805).
     /// </summary>
     public static bool TryResolve(RoomBlockBehavior behavior, [MaybeNullWhen(false)] out BlockReactionChange crumble)
     {

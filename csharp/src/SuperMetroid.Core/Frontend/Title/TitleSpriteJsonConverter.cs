@@ -1,4 +1,4 @@
 namespace SuperMetroid.Core.Frontend.Title;
 
-/// <summary>Reads and writes a <see cref="TitleSprite"/> in an installed document by its installed key (#2520).</summary>
+/// <summary>Reads and writes a <see cref="TitleSprite"/> in an extracted document by its written key (#2520).</summary>
 internal sealed partial class TitleSpriteJsonConverter() : WrittenKeyJsonConverter<TitleSprite>(TitleSpriteKeys.Written);

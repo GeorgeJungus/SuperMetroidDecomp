@@ -9,14 +9,14 @@ using SuperMetroid.Core.Frontend.Intro.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 /// <summary>
-/// The opening cinematic as the import reads it (#1544, #1636, #1638, #1693): its installed documents with its characters,
-/// layouts, Mode 7 maps and sprite compositions, from the component's import data, and the colours only the import pre-colours the opening's, the Ceres scenes'
+/// The opening cinematic as the extractor reads it (#1544, #1636, #1638, #1693): its extracted documents with its characters,
+/// layouts, Mode 7 maps and sprite compositions, from the cartridge, and the colours only the extractor pre-colours the opening's, the Ceres scenes'
 /// and the ending flyaway's sheets in.
 /// </summary>
 public sealed partial class DecodedIntroCinematicArtwork : IntroCinematicSourceArtwork
 {
-    /// <summary>Takes the opening's installed documents, its characters and layouts and the colours only the import reads.</summary>
-    /// <param name="parts">The opening's installed scene artwork.</param>
+    /// <summary>Takes the opening's extracted documents, its characters and layouts and the colours only the extractor reads.</summary>
+    /// <param name="parts">The opening's extracted scene artwork.</param>
     /// <param name="sprites">The opening's and the Ceres destruction scene's sprite compositions.</param>
     /// <param name="layouts">The opening's scene, portrait, narration, subtitle, eye and Zebes reveal layouts and the destruction's maps.</param>
     /// <param name="characters">The opening's characters; their Ceres approach, with its maps, takes the documents' place.</param>
@@ -129,11 +129,11 @@ public sealed partial class DecodedIntroCinematicArtwork : IntroCinematicSourceA
     /// <summary>The Zebes reveal's tilemap and characters, which the planet's picture is composed from.</summary>
     public ZebesRevealArtwork ZebesReveal { get; }
 
-    /// <summary>The opening narration's selected colours, which the import pre-colours the opening's sheets in (#1512).</summary>
+    /// <summary>The opening narration's selected colours, which the extractor pre-colours the opening's sheets in (#1512).</summary>
     public IntroCinematicPalette Palette { get; }
 
     /// <summary>
-    /// The Ceres approach's selected 256 colours, separate from the PNGs' transport palettes, which the import pre-colours
+    /// The Ceres approach's selected 256 colours, separate from the PNGs' transport palettes, which the extractor pre-colours
     /// the Ceres scenes' pictures and actors in (#1512).
     /// </summary>
     public CeresFlightPalette FlightPalette { get; }

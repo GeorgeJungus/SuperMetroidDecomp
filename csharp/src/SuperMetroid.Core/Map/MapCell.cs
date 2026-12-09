@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Map;
 /// <summary>
 /// How one area-map cell looks (#1513): the kind of place it shows, what bounds each of its edges, and the piece of a
 /// sloped hallway it shows, if any. The map screens show it in the shade its exploration selects, and the HUD minimap in
-/// its own shades; both picture it by this identity. The import pipeline decides each cell once from the map it imports.
+/// its own shades; both picture it by this identity. The extractor decides each cell once from the map it extracts.
 /// </summary>
 /// <param name="Kind">The kind of place the cell shows.</param>
 /// <param name="Edges">What bounds each of the cell's edges.</param>

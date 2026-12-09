@@ -6,7 +6,7 @@ using SuperMetroid.Core.Enemies;
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
-/// Writes the Godot game's assets from an installation: its pictures cut from the installed sheets, and its data
+/// Writes the Godot game's assets from an extraction: its pictures cut from the extracted sheets, and its data
 /// files, whose values and timelines come from the old game's own definitions. The Godot project names every file
 /// it wants; what is written here is written under those names.
 /// </summary>
@@ -210,7 +210,7 @@ public sealed partial class EngineAssetWriter
             byte[] bytes;
             using (Stream source = File.OpenRead(rom))
                 bytes = SupportedCartridge.Read(source);
-            var cartridge = new DecodedCartridge(new CartridgeImportAddressSpace(bytes));
+            var cartridge = new DecodedCartridge(new CartridgeAddressSpace(bytes));
             var writer = new EngineAssetWriter(cartridge, tree, audio);
 
             // The rooms, and what never reads them, are written at once, each in its own order, on threads of their
@@ -262,7 +262,7 @@ public sealed partial class EngineAssetWriter
         if (failures.Count > 1)
             throw new AggregateException(failures);
 
-        // Godot leaves a folder holding a .gdignore alone: the game reads its assets as files, never as imported resources.
+        // Godot leaves a folder holding a .gdignore alone: the game reads its assets as files, never as extracted resources.
         File.WriteAllBytes(Path.Combine(assets, ".gdignore"), []);
 
         void Told(Exception failure)
@@ -272,7 +272,7 @@ public sealed partial class EngineAssetWriter
         }
     }
 
-    /// <summary>The writing of the sounds and the music, begun before the installation is read.</summary>
+    /// <summary>The writing of the sounds and the music, begun before the assets are read.</summary>
     private readonly Task _audio;
 
     /// <summary>Reads the rooms' layouts, which say which sets of graphics there are, and readies the pictures of what is drawn with them.</summary>
@@ -285,14 +285,14 @@ public sealed partial class EngineAssetWriter
     }
 
     /// <summary>
-    /// Starts an enemy's data file: its pictures are cut from the installed sheet named for the old enemy, into a
+    /// Starts an enemy's data file: its pictures are cut from the extracted sheet named for the old enemy, into a
     /// folder beside the file named as the file is.
     /// </summary>
     /// <param name="file">The data file, as the Godot project names it.</param>
     /// <param name="type">The Godot type that reads the file.</param>
     /// <param name="id">The old game's enemy.</param>
     /// <param name="sheets">
-    /// The installed sheets its pictures are on, where they are not the one sheet named as the old enemy is: the
+    /// The extracted sheets its pictures are on, where they are not the one sheet named as the old enemy is: the
     /// sheets of each of its parts.
     /// </param>
     /// <remarks>
@@ -333,8 +333,8 @@ public sealed partial class EngineAssetWriter
     /// keeps which look each room's enemy population draws it in, for <see cref="WriteRoomLooks"/>.
     /// </summary>
     /// <param name="folder">The folder its pictures are named under where they name no look.</param>
-    /// <param name="enemy">The old enemy, by the installation's name for it.</param>
-    /// <param name="looks">Its looks, as the installation lists them.</param>
+    /// <param name="enemy">The old enemy, by the assets' name for it.</param>
+    /// <param name="looks">Its looks, as the assets list them.</param>
     /// <param name="laidOut">Its pictures as one of its looks lays them out, which every look's set must match.</param>
     /// <exception cref="InvalidDataException">
     /// Two of its looks differ in more than their colours, or the rooms of one population draw it in two looks.

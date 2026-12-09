@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The installed key of each <see cref="EnemyDefinitionId"/> (#2520), written out so renaming a member never changes a
-/// name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="EnemyDefinitionId"/> (#2520), written out so renaming a member never changes a
+/// name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class EnemyDefinitionIdKeys
 {
-    /// <summary>Each EnemyDefinitionId member's installed key.</summary>
+    /// <summary>Each EnemyDefinitionId member's written key.</summary>
     internal static WrittenKeys<EnemyDefinitionId> Written { get; } = new(new Dictionary<EnemyDefinitionId, string>
     {
         [EnemyDefinitionId.Boyon] = "Boyon",
@@ -161,7 +161,7 @@ internal static partial class EnemyDefinitionIdKeys
         [EnemyDefinitionId.PirateSilverWalking] = "PirateSilverWalking",
     });
 
-    /// <summary>The EnemyDefinitionId members in the order the installation lists them (#2567), written out beside the keys so reordering the members never reorders an installed sheet or document.</summary>
+    /// <summary>The EnemyDefinitionId members in the order the assets list them (#2567), written out beside the keys so reordering the members never reorders an extracted sheet or document.</summary>
     internal static IReadOnlyList<EnemyDefinitionId> ListedOrder { get; } =
     [
         EnemyDefinitionId.Boyon,

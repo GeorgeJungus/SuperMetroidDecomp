@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Progression;
 
 /// <summary>
-/// The seven areas and checks on them. Imported data and save files number the areas; that numbering is the import's
+/// The seven areas and checks on them. Extracted data and save files number the areas; that numbering is the extractor's
 /// and the save files' own, and the area identities' own values are never read.
 /// </summary>
 public static partial class AreaIds

@@ -10,9 +10,9 @@ using SuperMetroid.AssetExtraction.Frontend.Map;
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>
-/// The gameplay HUD as the import reads it (#1466, #1638): the layout the game places the HUD's images by, and the tiles each
-/// image is pictured from, which are import data. The HUD's writers lay those tiles out as the cartridge's HUD routines write them;
-/// the import pictures every image the game can place from them, and verification compares them with the cartridge's. The
+/// The gameplay HUD as the extractor reads it (#1466, #1638): the layout the game places the HUD's images by, and the tiles each
+/// image is pictured from, which are cartridge data. The HUD's writers lay those tiles out as the cartridge's HUD routines write them;
+/// the extractor pictures every image the game can place from them, and verification compares them with the cartridge's. The
 /// game receives only the layout (<see cref="Presentation"/>), never the tiles (#1616).
 /// </summary>
 public sealed partial class GameplayHudArtwork
@@ -20,7 +20,7 @@ public sealed partial class GameplayHudArtwork
     /// <summary>The decoded tiles and layout.</summary>
     private readonly GameplayHudArtworkParts parts;
 
-    /// <summary>Takes the import's decoded, validated HUD tiles and layout.</summary>
+    /// <summary>Takes the extractor's decoded, validated HUD tiles and layout.</summary>
     /// <exception cref="ArgumentException">The parts do not hold one tile for each cell.</exception>
     internal GameplayHudArtwork(GameplayHudArtworkParts parts)
     {
@@ -183,7 +183,7 @@ public sealed partial class GameplayHudArtwork
     /// <summary>A one-cell image of <paramref name="tile"/>.</summary>
     private static HudImageTiles OneCell(HudImage image, BackgroundTile tile) => new(image, new(1, 1), [tile]);
 
-    /// <summary>The installed cells of item icon <paramref name="item"/>.</summary>
+    /// <summary>The extracted cells of item icon <paramref name="item"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="item"/> names no item icon.</exception>
     private GameplayHudIcon Icon(HudIcon item) => parts.Icons.TryGetValue(item, out GameplayHudIcon? icon)
         ? icon

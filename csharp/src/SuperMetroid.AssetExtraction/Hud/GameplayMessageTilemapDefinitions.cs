@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>
 /// How the cartridge lays a gameplay message out as tile words (#1416, #1466): its border rows, the save confirmation's
-/// selection row, and the button glyphs an item panel's words show and where they go. The import composes each message
+/// selection row, and the button glyphs an item panel's words show and where they go. The extractor composes each message
 /// form's image from them; the game names the form it shows.
 /// </summary>
 public static partial class GameplayMessageTilemapDefinitions

@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyProjectileCompositionDefinitions
 {
-    /// <summary>The spritemap of each installed composition: the Skree- and Metaree-debris compositions $86:8ABF and $86:8AC7 select.</summary>
+    /// <summary>The spritemap of each extracted composition: the Skree- and Metaree-debris compositions $86:8ABF and $86:8AC7 select.</summary>
     internal static readonly FrozenDictionary<EnemyProjectileFrameId, ushort> Spritemaps = new Dictionary<EnemyProjectileFrameId, ushort>
     {
         [EnemyProjectileFrameId.SkreeDebris] = 0x8023,

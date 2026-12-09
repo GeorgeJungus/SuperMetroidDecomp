@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Audio;
 /// </summary>
 /// <remarks>
 /// Values are arbitrary and nothing reads them. The libraries' queue order is <see cref="SoundEffectLibraries.InQueueOrder"/>,
-/// and the import pipeline alone knows the game's numbering of them.
+/// and the extractor alone knows the game's numbering of them.
 /// </remarks>
 public enum SoundEffectLibrary
 {

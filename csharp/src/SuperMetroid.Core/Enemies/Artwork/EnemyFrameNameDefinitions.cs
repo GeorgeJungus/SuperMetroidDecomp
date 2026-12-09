@@ -3,12 +3,12 @@ using System.Collections.Frozen;
 namespace SuperMetroid.Core.Enemies.Artwork;
 
 /// <summary>
-/// The name each installed enemy frame has in the installed artwork documents (#1402), which also gives its installed
+/// The name each extracted enemy frame has in the extracted artwork documents (#1402), which also gives its extracted
 /// sheet key (<see cref="EnemyFrameSheetKeys"/>).
 /// </summary>
 internal static partial class EnemyFrameNameDefinitions
 {
-    /// <summary>Each installed frame's document name.</summary>
+    /// <summary>Each extracted frame's document name.</summary>
     internal static FrozenDictionary<EnemyFrameId, string> Names { get; } = new Dictionary<EnemyFrameId, string>
     {
         [EnemyFrameId.BoyonRestingRound] = "boyon_resting_round",

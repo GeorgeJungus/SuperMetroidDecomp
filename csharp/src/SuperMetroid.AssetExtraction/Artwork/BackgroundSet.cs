@@ -5,10 +5,10 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// <summary>
 /// One of gameplay's background colour sets, named by what it holds (#1464). A room load fills every set from its
 /// tileset's colours; the HUD, the minimap and the message box show the two HUD sets, and the room's tiles, its
-/// background and the bosses drawn on the background show the six tile sets. Which colour group of an installed image
-/// was installed from which set is decided by the import pipeline when it installs the image and recorded in the sheet's
-/// manifest (#1512); only the import pipeline knows where each set lies among the cartridge's colours, and Core's
-/// installed images never name a set.
+/// background and the bosses drawn on the background show the six tile sets. Which colour group of an extracted image
+/// was extracted from which set is decided by the extractor when it installs the image and recorded in the sheet's
+/// manifest (#1512); only the extractor knows where each set lies among the cartridge's colours, and Core's
+/// extracted images never name a set.
 /// </summary>
 [JsonConverter(typeof(BackgroundSetJsonConverter))]
 public enum BackgroundSet

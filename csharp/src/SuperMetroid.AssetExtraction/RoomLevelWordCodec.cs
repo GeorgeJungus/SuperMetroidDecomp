@@ -10,10 +10,10 @@ namespace SuperMetroid.AssetExtraction;
 /// and its collision kind (the high nibble, the index of the kind's handler in the cartridge's collision jump tables).
 /// The block set's block 255 is the open space every tileset shares, which shows nothing: the codec decodes it as
 /// <see cref="RoomBlockAppearance.Nothing"/>, so the game never numbers it (#2100).
-/// The import decodes every level word once, here; the game holds <see cref="RoomTerrainBlock"/>s. Tools that write
+/// The extractor decodes every level word once, here; the game holds <see cref="RoomTerrainBlock"/>s. Tools that write
 /// words back use the same layout through Tooling's encoder. The codec also names the two halves each word is stored
-/// as, which a Wave shot's read landing halfway through a block takes from two neighbouring words; the import decodes
-/// what every such read finds into the installed straddled terrain (#1612).
+/// as, which a Wave shot's read landing halfway through a block takes from two neighbouring words; the extractor decodes
+/// what every such read finds into the extracted straddled terrain (#1612).
 /// </summary>
 public static partial class RoomLevelWordCodec
 {
@@ -103,7 +103,7 @@ public static partial class RoomLevelWordCodec
     /// <summary>
     /// The block number a level word stores for <paramref name="appearance"/>: its block's, the open-space block for
     /// nothing, the fill's block for terrain beyond the room, which the cartridge's level space holds there, and for a
-    /// collectible's pair block the number the import gives it (<see cref="Rooms.CollectiblePairBlockNumbers"/>, #2354).
+    /// collectible's pair block the number the extractor gives it (<see cref="Rooms.CollectiblePairBlockNumbers"/>, #2354).
     /// </summary>
     /// <param name="appearance">The appearance.</param>
     /// <exception cref="ArgumentOutOfRangeException">The block is past what a level word can name.</exception>

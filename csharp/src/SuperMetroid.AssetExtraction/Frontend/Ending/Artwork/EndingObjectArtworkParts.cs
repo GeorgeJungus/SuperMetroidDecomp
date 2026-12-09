@@ -5,8 +5,8 @@ using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 /// <summary>
-/// The ending's installed object documents (#633, #1463, #1467, #1636): its maps and sprite compositions, which its pictures
-/// and sheets are composed from and named by. Its characters are import data the installation never holds
+/// The ending's extracted object documents (#633, #1463, #1467, #1636): its maps and sprite compositions, which its pictures
+/// and sheets are composed from and named by. Its characters are cartridge data the assets never hold
 /// (<see cref="EndingObjectCharacters"/>).
 /// </summary>
 public sealed partial record EndingObjectArtworkParts

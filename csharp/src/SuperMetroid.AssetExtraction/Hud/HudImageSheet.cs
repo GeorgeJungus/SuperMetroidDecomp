@@ -16,7 +16,7 @@ namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>
 /// Pictures every image the gameplay HUD can place (#1466): its top row and template, each energy tank, each numeral,
-/// each item icon's cells in each shade, the AUTO indicator in each of its states and every minimap cell the installed maps
+/// each item icon's cells in each shade, the AUTO indicator in each of its states and every minimap cell the extracted maps
 /// can show, each its own frame named by the image. Each room tileset's BG3 sheet pictures them under its palette; the
 /// pause HUD sheet pictures them under the pause palette.
 /// </summary>
@@ -143,7 +143,7 @@ internal static partial class HudImageSheet
             yield return new HudVariaMinimapMarkImage(mark);
     }
 
-    /// <summary>Every installed area map, in area order, whose cells the minimap can show.</summary>
+    /// <summary>Every extracted area map, in area order, whose cells the minimap can show.</summary>
     internal static IEnumerable<IAreaMapView> Maps(ScreenContent maps) =>
         AreaIds.All.Select(Ensure.NotNull(maps).Get);
 
@@ -185,7 +185,7 @@ internal static partial class HudImageSheet
         return new HudSheetLayout([.. shelves], placements.ToImmutable());
     }
 
-    /// <summary>The frame names of the pause HUD sheet: each HUD image the installed maps let the HUD place.</summary>
+    /// <summary>The frame names of the pause HUD sheet: each HUD image the extracted maps let the HUD place.</summary>
     /// <summary>
     /// The characters <paramref name="image"/> is drawn from: the cartridge's own; the cartridge's with VARIA's max ammo
     /// display's tiles written over them (#3031); or VARIA's map's own (#3032).

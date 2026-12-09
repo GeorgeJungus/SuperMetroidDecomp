@@ -3,8 +3,8 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Map.Artwork;
 
 /// <summary>
-/// One area's installed map (#1466): how each cell looks, which the import decodes from the area's editable presentation
-/// document, paired with exploration rules the import decided from the stock map, which edited artwork cannot change.
+/// One area's extracted map (#1466): how each cell looks, which the extractor decodes from the area's editable presentation
+/// document, paired with exploration rules the extractor decided from the stock map, which edited artwork cannot change.
 /// </summary>
 public sealed partial class AreaMapPresentationAsset : IAreaMapView
 {

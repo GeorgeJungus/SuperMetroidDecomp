@@ -93,7 +93,7 @@ internal sealed partial class EngineAudio
         byte[] rom;
         using (Stream source = File.OpenRead(romFile))
             rom = SupportedCartridge.Read(source);
-        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Compile(SpcAudioAssetExtractor.Decode(new CartridgeImportAddressSpace(rom)));
+        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Compile(SpcAudioAssetExtractor.Decode(new CartridgeAddressSpace(rom)));
         // Each clip's encoding is begun as soon as its render is made, on the scheduler the sounds are written on.
         var encodings = new EngineSoundEncodings(Rate.SampleRate, TaskScheduler.Current);
         try
@@ -150,7 +150,7 @@ internal sealed partial class EngineAudio
     /// The layers a shape plays, each the clip and where it loops: a one-shot is one layer, of nothing where the old game
     /// plays it with nothing to hear; a never-ending sound is a layer for each channel, each looping on its own, as the
     /// old game plays it, never mixed into one run through every channel's loop at once, which lasts minutes. The
-    /// installation names a clip by what is in it, so equal layers are equal sounds.
+    /// extraction names a clip by what is in it, so equal layers are equal sounds.
     /// </summary>
     private static SoundLayer[] LayersOf(SoundEffectId sound, SoundEffectShape shape) => shape switch
     {

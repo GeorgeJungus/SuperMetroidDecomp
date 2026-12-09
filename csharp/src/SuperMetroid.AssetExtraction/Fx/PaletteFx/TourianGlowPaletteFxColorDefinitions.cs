@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of Tourian's glowing block and red-orb glow and the colours each writes, for the import.</summary>
+/// <summary>The records of Tourian's glowing block and red-orb glow and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The two effects share one run of records.
 /// </remarks>

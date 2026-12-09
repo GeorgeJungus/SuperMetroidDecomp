@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// What a room state runs on every gameplay update with the room's own update, after gameplay drawing and the HUD and
 /// before the room shakes (#2287). Each is a behaviour object: a room's load composes the main its state names into the
 /// room, with the state that main keeps, and the room runs it once an update; <see cref="None"/> composes nothing. Only
-/// the import oracle relates each to the original game.
+/// the extractor oracle relates each to the original game.
 /// </summary>
 public abstract partial class RoomMainBehavior
 {

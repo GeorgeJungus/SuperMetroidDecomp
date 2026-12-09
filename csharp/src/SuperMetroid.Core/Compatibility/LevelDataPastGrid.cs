@@ -3,12 +3,12 @@ using System.Collections.Immutable;
 namespace SuperMetroid.Core.Compatibility;
 
 /// <summary>
-/// What a room's installed level holds past its grid (#1469, #2550): the rest of the room's level data that followed the
+/// What a room's extracted level holds past its grid (#1469, #2550): the rest of the room's level data that followed the
 /// grid, read as blocks, and how many blocks the room's level space holds past the grid in all, the ones past the
 /// following data being solid. A probe or a room object that reaches past the room's last block finds these first.
 /// </summary>
 /// <remarks>
-/// Decoded once by the import from the level the game decompressed over its solid-filled level space, and consulted only
+/// Decoded once by the extractor from the level the game decompressed over its solid-filled level space, and consulted only
 /// by <c>TerrainBeyondRoom&lt;TTerrain, TBehavior&gt;</c>, which each room load builds from it. The service is written in
 /// its own terrain type, which the room module supplies. Evidence: the original game filled the room's whole level
 /// space with solid blocks before decompressing the room over its beginning, so the data the decompression left past the

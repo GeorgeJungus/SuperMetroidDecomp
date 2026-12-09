@@ -6,7 +6,7 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Installed, replaceable Kraid ceiling and spike visual blocks, and the editable identities that name them.</summary>
+/// <summary>Extracted, replaceable Kraid ceiling and spike visual blocks, and the editable identities that name them.</summary>
 public static partial class RoomObjectKraidFrames
 {
 
@@ -25,7 +25,7 @@ public static partial class RoomObjectKraidFrames
         KraidRoomDraw.ClearSpikes,
     ]);
 
-    /// <summary>The Kraid room as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Kraid room as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Kraid room", All, VisualId);
 

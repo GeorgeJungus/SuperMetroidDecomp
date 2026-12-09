@@ -5,7 +5,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
-/// The installed sheets of what is shown outside play and over it: the cinematics' sprites and pictures, the menus,
+/// The extracted sheets of what is shown outside play and over it: the cinematics' sprites and pictures, the menus,
 /// the map, the HUD. Their frames are cut by name, in one of the sheet's shades where the old game drew them in one.
 /// </summary>
 internal sealed partial class EngineSheets
@@ -13,11 +13,11 @@ internal sealed partial class EngineSheets
     /// <summary>The name of the sheets' family that holds everything that is neither an enemy, a boss's body nor a room's blocks.</summary>
     internal const string SpriteFamily = AssetFamilyNames.SpriteSheetDirectoryName;
 
-    /// <summary>The installed name of one of the old game's sprite sheets.</summary>
+    /// <summary>The written name of one of the old game's sprite sheets.</summary>
     internal static string SheetOf(SpriteSheetId sheet) => SpriteSheetDefinitions.FileNames[sheet];
 
     /// <summary>The frame of a sprite sheet named <paramref name="frame"/>.</summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet, or the sheet no such frame.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet, or the sheet no such frame.</exception>
     private (ConvertedSheetDocument Document, ConvertedSheetFrameDocument Frame) SpriteFrame(SpriteSheetId sheet, string frame)
     {
         string name = SheetOf(sheet);
@@ -36,7 +36,7 @@ internal sealed partial class EngineSheets
     /// <summary>Whether a sprite sheet's frame named <paramref name="frame"/> shows anything.</summary>
     internal bool SpriteShows(SpriteSheetId sheet, string frame) => _composed.Shows(SpriteFamily, SheetOf(sheet), SpriteFrame(sheet, frame).Frame);
 
-    /// <summary>Whether the installation lists <paramref name="frame"/> among the pictures of a sprite sheet that show nothing.</summary>
+    /// <summary>Whether the assets list <paramref name="frame"/> among the pictures of a sprite sheet that show nothing.</summary>
     internal bool SpriteIsBlank(SpriteSheetId sheet, string frame) =>
         _composed.TryGetValue((SpriteFamily, SheetOf(sheet)), out ConvertedSheetDocument? document) && document.Blank is { } blank && blank.Contains(frame);
 

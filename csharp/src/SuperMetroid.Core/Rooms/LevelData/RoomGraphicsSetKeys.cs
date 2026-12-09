@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Rooms.LevelData;
 
 /// <summary>
-/// The installed key of each <see cref="RoomGraphicsSet"/> (#2520), written out so renaming a member never changes a
-/// name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="RoomGraphicsSet"/> (#2520), written out so renaming a member never changes a
+/// name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class RoomGraphicsSetKeys
 {
-    /// <summary>Each RoomGraphicsSet member's installed key.</summary>
+    /// <summary>Each RoomGraphicsSet member's written key.</summary>
     internal static WrittenKeys<RoomGraphicsSet> Written { get; } = new(new Dictionary<RoomGraphicsSet, string>
     {
         [RoomGraphicsSet.UpperCrateria] = "UpperCrateria",

@@ -9,7 +9,7 @@ public readonly partial record struct EndingLogoCrossfadeStep
     /// <summary>The step at <paramref name="step"/> of the crossfade.</summary>
     private EndingLogoCrossfadeStep(int step) => Step = step;
 
-    /// <summary>The step's place in the crossfade, from zero: the step of its installed shade.</summary>
+    /// <summary>The step's place in the crossfade, from zero: the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <summary>Every step of the crossfade, in the order the logo shows them.</summary>

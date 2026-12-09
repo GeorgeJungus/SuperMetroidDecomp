@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// What one picture frame of a pose shows, as the import decodes it once from the cartridge's tables (#2556): the half
+/// What one picture frame of a pose shows, as the extractor decodes it once from the cartridge's tables (#2556): the half
 /// pictures it selects, where it places the body, and the compositions its top and bottom halves show.
 /// </summary>
 /// <param name="Pictures">The half pictures the frame selects.</param>

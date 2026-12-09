@@ -2,7 +2,7 @@ using SuperMetroid.Core.Frontend.FileSelect;
 
 namespace SuperMetroid.AssetExtraction.Frontend.FileSelect;
 
-/// <summary>Selects the selected slot's helmet spritemap for each animation frame, which the import reads (#1502).</summary>
+/// <summary>Selects the selected slot's helmet spritemap for each animation frame, which the extractor reads (#1502).</summary>
 public static partial class FileSelectHelmetSpritemaps
 {
     /// <summary>The spritemap ID of the helmet picture <paramref name="frame"/> (#2359, #2565).</summary>

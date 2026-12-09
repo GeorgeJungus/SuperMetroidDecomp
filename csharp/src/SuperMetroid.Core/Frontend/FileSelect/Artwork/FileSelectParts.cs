@@ -44,7 +44,7 @@ public static partial class FileSelectParts
     /// <summary>The menus' picture of an energy tank, filled or empty (#1467, #2416).</summary>
     public static string TankFrame(bool filled) => filled ? "FileSelect.Tank.Filled" : "FileSelect.Tank.Empty";
 
-    /// <summary>The name the helmet picture <paramref name="frame"/> is installed under.</summary>
+    /// <summary>The name the helmet picture <paramref name="frame"/> is written under.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is not one of the helmet's pictures.</exception>
     internal static string HelmetSpriteName(FileSelectHelmetFrame frame) =>
         HelmetSpriteNames[frame];

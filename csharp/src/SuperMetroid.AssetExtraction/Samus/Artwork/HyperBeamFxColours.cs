@@ -5,8 +5,8 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
-/// The Hyper Beam's own colour cycle (#1464): for each of its frames, the eight beam colours it shows. The import pipeline
-/// decodes them from an installed document; the palette effect that steps through the frames is the beam's.
+/// The Hyper Beam's own colour cycle (#1464): for each of its frames, the eight beam colours it shows. The extractor
+/// decodes them from an extracted document; the palette effect that steps through the frames is the beam's.
 /// </summary>
 public sealed partial class HyperBeamFxColours
 {

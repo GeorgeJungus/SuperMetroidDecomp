@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// Decodes one decompressed cartridge room level into typed terrain (#1469): the grid's terrain blocks, behaviours and
-/// background appearances, and the terrain past the grid. The level is decoded once, at installation.
+/// background appearances, and the terrain past the grid. The level is decoded once, at extraction.
 /// </summary>
 /// <remarks>
 /// The decompressed level is a size word (the grid's foreground bytes), the foreground level words, one behaviour byte
@@ -48,7 +48,7 @@ internal static partial class RoomLevelStreamDecoder
         if ((availableBackgroundBytes & 1) != 0)
             throw new InvalidDataException($"Room level {level} ends inside a background level word.");
 
-        // The game fills the space past the installed data with its edge-solid block, which the room never shows, so the
+        // The game fills the space past the extracted data with its edge-solid block, which the room never shows, so the
         // cartridge's fill must collide as it does (#2100).
         if (RoomLevelWordCodec.Decode(RoomLevelSpaceDefinitions.PrefillWord).Collision != RoomTerrainBlocks.EdgeSolid.Collision)
             throw new InvalidDataException("The cartridge's level-space fill does not collide as the game's edge-solid block.");
@@ -60,7 +60,7 @@ internal static partial class RoomLevelStreamDecoder
         for (int index = 0; index < blockCount; index++)
         {
             RoomTerrainBlock block = RoomLevelWordCodec.Decode(space[index]);
-            RoomBlockBehavior behavior = InstalledBehavior(level, index, block.Collision, stream[behaviorOffset + index], areas);
+            RoomBlockBehavior behavior = BehaviorOf(level, index, block.Collision, stream[behaviorOffset + index], areas);
             foreground.Add(block);
             behaviors.Add(behavior);
             int backgroundByte = index * sizeof(ushort);
@@ -82,7 +82,7 @@ internal static partial class RoomLevelStreamDecoder
     }
 
     /// <summary>
-    /// The position in its room's door list each door block of the level leads through, by block (#2090): the import
+    /// The position in its room's door list each door block of the level leads through, by block (#2090): the extractor
     /// resolves each through the lists of the rooms whose states use the level, which are not the level's.
     /// </summary>
     /// <param name="level">The level, for messages.</param>
@@ -130,7 +130,7 @@ internal static partial class RoomLevelStreamDecoder
     private readonly partial record struct LevelLayers(int LayerBytes, int BlockCount, int BehaviorOffset);
 
     /// <summary>
-    /// A block's behaviour as the installation holds it (#1805). A door block holds none: where it leads is its room's own
+    /// A block's behaviour as the assets hold it (#1805). A door block holds none: where it leads is its room's own
     /// (<see cref="DoorLinks"/>, #2090), and nothing changes a retail door block to a kind that reads a behaviour without
     /// writing one. A block of another kind that reads no reaction holds the byte's
     /// behaviour with the areas' meanings left unresolved, which a room's load resolves in its area. A reacting block holds
@@ -144,7 +144,7 @@ internal static partial class RoomLevelStreamDecoder
     /// give it different reactions, or the first
     /// behaviour holding its reaction gives another reacting kind something else.
     /// </exception>
-    private static RoomBlockBehavior InstalledBehavior(RoomLevelId level, int index, RoomCollisionType kind, int value,
+    private static RoomBlockBehavior BehaviorOf(RoomLevelId level, int index, RoomCollisionType kind, int value,
         IReadOnlyCollection<AreaId> areas)
     {
         if (kind == RoomCollisionType.DoorBlock)
@@ -154,7 +154,7 @@ internal static partial class RoomLevelStreamDecoder
         if (family == BlockReactionFamily.Shootable && RoomBlockBehaviorCodec.ReadsPastAreaShootableTable(value))
             throw new InvalidDataException(
                 $"Room level {level} block {index} is {kind} with behaviour byte {value}, whose reaction the game reads past its area's shootable table.");
-        // Every area the level lies in must give the block the same installed behaviour: the first area's.
+        // Every area the level lies in must give the block the same extracted behaviour: the first area's.
         AreaId[] inAreas = [.. areas];
         if (inAreas.Length == 0)
             throw new InvalidOperationException($"Room level {level} belongs to no area.");

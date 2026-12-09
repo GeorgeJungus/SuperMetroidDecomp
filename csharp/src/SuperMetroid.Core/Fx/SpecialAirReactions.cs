@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Fx;
 
 /// <summary>
 /// What each special-air reaction does (#1742, #1805): what the block does while Samus is inside it, and what it does when
-/// her movement reaches it. The import has already resolved what the room's area makes of the area's own reactions, so a
+/// her movement reaches it. The extractor has already resolved what the room's area makes of the area's own reactions, so a
 /// reaction means the same wherever it is found. A reaction that is the same in every area (passing through, a conveyor,
 /// the scroll trigger) does nothing here; no reaction is rejected. These are the game's rules for its special-air blocks,
 /// not editable room or presentation assets.

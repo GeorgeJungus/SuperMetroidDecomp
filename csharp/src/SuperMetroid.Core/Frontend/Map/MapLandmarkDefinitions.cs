@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Frontend.Map;
 
 /// <summary>
 /// The area maps' landmarks (#1773): each area's boss markers with the boss each shows, each area's elevator labels with
-/// the area each leads to, in drawing order, and the gunship. Each identity names an installed position.
+/// the area each leads to, in drawing order, and the gunship. Each identity names an extracted position.
 /// </summary>
 public static partial class MapLandmarkDefinitions
 {

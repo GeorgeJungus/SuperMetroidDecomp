@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Composes the sheet of Samus's atmospheric effects (#1392) over the standard OBJ sheet: the footstep and shared
-/// lava-and-dust small sprites in each frame, as their installed attributes name them, and the diving splash's and
+/// lava-and-dust small sprites in each frame, as their extracted attributes name them, and the diving splash's and
 /// bubbles' spritemaps, coloured as Samus's other sheets are.
 /// </summary>
 internal static partial class SamusAtmosphereSheetComposer
@@ -33,7 +33,7 @@ internal static partial class SamusAtmosphereSheetComposer
         return new SpriteSheetSources(frames, inputs.SuitedColours(), ObjectSelectionCodec.GameplaySizes, Shades: inputs.Shades);
     }
 
-    /// <summary>A small sprite whose installed attributes name its character, palette, depth and flips.</summary>
+    /// <summary>A small sprite whose extracted attributes name its character, palette, depth and flips.</summary>
     private static SheetFrameSource Direct(SamusSheetInputs inputs, SamusAtmosphericSourceArtwork atmosphere, string name,
         SamusAtmosphericPictures type, int frame)
     {
@@ -43,7 +43,7 @@ internal static partial class SamusAtmosphereSheetComposer
     }
 
     /// <summary>
-    /// The Samus spritemap the atmosphere frame <paramref name="name"/> shows over the standard OBJ sheet. A frame the import
+    /// The Samus spritemap the atmosphere frame <paramref name="name"/> shows over the standard OBJ sheet. A frame the extractor
     /// decoded no composition for names direct-page scratch the port does not model and draws nothing (owner decision on
     /// #1318), so its frame is empty.
     /// </summary>

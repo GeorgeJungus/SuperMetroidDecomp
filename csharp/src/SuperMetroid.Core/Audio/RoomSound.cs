@@ -8,8 +8,8 @@ namespace SuperMetroid.Core.Audio;
 /// sound and play nothing, one of which also ends the beep, are <see cref="RoomSoundStop"/>'s (#2580).
 /// </summary>
 /// <remarks>
-/// Members are identities. Their values are arbitrary and nothing reads them; the import pipeline alone knows which
-/// installed sound effect each member requests.
+/// Members are identities. Their values are arbitrary and nothing reads them; the extractor alone knows which
+/// extracted sound effect each member requests.
 /// <para>
 /// Each different sound has one member (#2580), in this library or the enemies', which names every use it serves. A
 /// request merged into a member of this library from the enemies' library says what interruption it gave up.

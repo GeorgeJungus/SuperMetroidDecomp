@@ -7,9 +7,9 @@ using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 /// <summary>
-/// The installed ending object artwork, which only the import pipeline reads (#1463, #1616, #1636): the tilemaps and sprite
+/// The extracted ending object artwork, which only the extractor reads (#1463, #1616, #1636): the tilemaps and sprite
 /// compositions the ending's sheets and pictures are composed from and named by. The game draws those sheets and binds none
-/// of this artwork. Its characters are import data the installation never holds (<see cref="DecodedEndingObjectArtwork"/>).
+/// of this artwork. Its characters are cartridge data the assets never hold (<see cref="DecodedEndingObjectArtwork"/>).
 /// </summary>
 public partial class EndingObjectSourceArtwork
 {
@@ -47,7 +47,7 @@ public partial class EndingObjectSourceArtwork
 
     /// <summary>The waiting scene's 32x32 backdrop map.</summary>
     public RoomBackgroundTilemapAtlas WaitingTilemap { get; }
-    /// <summary>The transformation's 32x32 map, imported from <c>$99:DAB1</c>.</summary>
+    /// <summary>The transformation's 32x32 map, extracted from <c>$99:DAB1</c>.</summary>
     public RoomBackgroundTilemapAtlas TransformationMap { get; }
     /// <summary>The post-shot logo's 32x32 map.</summary>
     public RoomBackgroundTilemapAtlas PostShotLogoMap { get; }

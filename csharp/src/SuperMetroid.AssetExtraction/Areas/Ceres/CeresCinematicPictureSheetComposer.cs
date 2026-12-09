@@ -13,7 +13,7 @@ namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 /// <summary>
 /// Composes the Ceres cinematics' background pictures once (#1467): each SPACE COLONY caption letter and the katakana
 /// caption over the flight's object characters, and the Zebes planet over the characters the destruction leaves once the
-/// reveal loads its own, all under the flight's palette, each installed whole (#1634).
+/// reveal loads its own, all under the flight's palette, each extracted whole (#1634).
 /// </summary>
 internal static partial class CeresCinematicPictureSheetComposer
 {
@@ -30,7 +30,7 @@ internal static partial class CeresCinematicPictureSheetComposer
     private const int PlanetCells = 32;
 
     /// <summary>
-    /// Composes the sheet from the installed intro artwork. Every picture shows its own colours (#1544): the gunship
+    /// Composes the sheet from the extracted intro artwork. Every picture shows its own colours (#1544): the gunship
     /// engine's flicker shades only the gunship's floor.
     /// </summary>
     /// <exception cref="InvalidDataException">A picture's tile names a character the scene never loads.</exception>
@@ -39,7 +39,7 @@ internal static partial class CeresCinematicPictureSheetComposer
 
     /// <summary>
     /// Composes the sheet from the flight artwork <paramref name="ceresFlight"/> and the rest of <paramref name="intro"/>'s
-    /// artwork, as an installation whose flight artwork is replaced composes it.
+    /// artwork, as an extraction whose flight artwork is replaced composes it.
     /// </summary>
     /// <exception cref="InvalidDataException">A picture's tile names a character the scene never loads.</exception>
     internal static ComposedSpriteSheet Compose(CeresFlightCharacters ceresFlight, DecodedIntroCinematicArtwork intro)

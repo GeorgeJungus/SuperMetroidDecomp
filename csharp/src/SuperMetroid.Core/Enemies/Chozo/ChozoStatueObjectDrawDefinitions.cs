@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Enemies.Chozo;
 
 /// <summary>
 /// The block shape each Chozo statue room-object frame draws (#1622), around the object's block. The crumble plug shares
-/// the shot-block breakup frames. What each frame shows is its installed picture (#1557).
+/// the shot-block breakup frames. What each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class ChozoStatueObjectDrawDefinitions
 {

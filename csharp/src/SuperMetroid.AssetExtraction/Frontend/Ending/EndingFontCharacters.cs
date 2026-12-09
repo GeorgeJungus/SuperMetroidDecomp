@@ -4,15 +4,15 @@ using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// The installed ending font as the import pipeline reads it (#1409): its selected glyph pixels, compiled to SNES 4-bpp
-/// characters for the ending's sheets and kept as installed.
+/// The extracted ending font as the extractor reads it (#1409): its selected glyph pixels, compiled to SNES 4-bpp
+/// characters for the ending's sheets and kept as extracted.
 /// </summary>
 public sealed partial class EndingFontCharacters
 {
-    /// <summary>The installed font's 4-bpp characters.</summary>
+    /// <summary>The extracted font's 4-bpp characters.</summary>
     private readonly byte[] characters;
 
-    /// <summary>Retains the installed font's 4-bpp characters.</summary>
+    /// <summary>Retains the extracted font's 4-bpp characters.</summary>
     /// <param name="characters">The $1400-byte transfer of all 160 font and subtitle tiles in atlas order.</param>
     internal EndingFontCharacters(byte[] characters) => this.characters = characters;
 

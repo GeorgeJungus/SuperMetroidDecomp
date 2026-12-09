@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the Ceres station's door visuals, escape character pages and floor animation lists
-/// (#1415): the import pipeline's private knowledge of the cartridge, decoded once into the installed Ceres documents.
+/// (#1415): the extractor's private knowledge of the cartridge, decoded once into the extracted Ceres documents.
 /// </summary>
 internal static partial class CeresSourceDefinitions
 {

@@ -5,7 +5,7 @@ public enum SpriteArtworkKind
 {
     /// <summary>The 25 escape-timer characters (digits, separators and the TIME label).</summary>
     EscapeTimerTiles,
-    /// <summary>The installed standard OBJ sheet as a 512-character page; characters past the sheet are blank.</summary>
+    /// <summary>The extracted standard OBJ sheet as a 512-character page; characters past the sheet are blank.</summary>
     StandardObjects,
     /// <summary>Samus's 32 body characters from one top and one bottom transfer definition.</summary>
     SamusBody,
@@ -27,11 +27,11 @@ public enum SpriteArtworkKind
     GameplayObjects,
     /// <summary>The sprite characters a frontend screen's sprite records name, until #1358.</summary>
     FrontendObjects,
-    /// <summary>The shared menu OBJ page: the installed map-object characters file select, options, game over and the maps draw from.</summary>
+    /// <summary>The shared menu OBJ page: the extracted map-object characters file select, options, game over and the maps draw from.</summary>
     MenuObjects,
-    /// <summary>The title OBJ page: the installed title object sheet the title and copyright compositions draw from.</summary>
+    /// <summary>The title OBJ page: the extracted title object sheet the title and copyright compositions draw from.</summary>
     TitleObjects,
-    /// <summary>The Ceres flight OBJ page: the installed space, gunship and station sheet the flight's compositions draw from.</summary>
+    /// <summary>The Ceres flight OBJ page: the extracted space, gunship and station sheet the flight's compositions draw from.</summary>
     CeresFlightObjects,
     /// <summary>The Ceres destruction OBJ page: the characters the scene's transfers leave, station and cinematic sheets then Zebes.</summary>
     CeresDestructionObjects,

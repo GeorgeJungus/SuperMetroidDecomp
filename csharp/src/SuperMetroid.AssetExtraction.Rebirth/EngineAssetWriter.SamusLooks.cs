@@ -38,8 +38,8 @@ public sealed partial class EngineAssetWriter
 
     private EngineSheetPictures? _samusPictures;
 
-    /// <summary>What the installation holds of Samus's body: which picture each frame of each pose shows, and how high it sits.</summary>
-    private SamusBodyBinding SamusBody => _cartridge.SamusBody.Installed;
+    /// <summary>What the assets hold of Samus's body: which picture each frame of each pose shows, and how high it sits.</summary>
+    private SamusBodyBinding SamusBody => _cartridge.SamusBody.Binding;
 
     /// <summary>The sheet her body's pictures are on.</summary>
     private static string SamusBodySheet => SpriteSheetDefinitions.FileNames[SpriteSheetId.SamusBody];
@@ -60,7 +60,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>One step of a timeline of hers: a frame of a pose's animation shown for so many updates.</summary>
     private readonly partial record struct SamusStep(P Pose, SamusAnimationFrame Frame, int Updates);
 
-    /// <summary>One step as a timeline writes it: the picture the frame shows, lifted as the installation lifts it.</summary>
+    /// <summary>One step as a timeline writes it: the picture the frame shows, lifted as the assets lift it.</summary>
     private JsonObject SamusStepWritten(SamusStep step)
     {
         if (step.Updates <= 0)

@@ -5,7 +5,7 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Frontend.Pause;
 
 /// <summary>
-/// The equipment page's controls (#1772): each named with its column, its installed selector anchor and, for an upgrade,
+/// The equipment page's controls (#1772): each named with its column, its extracted selector anchor and, for an upgrade,
 /// the upgrade it toggles and its label; and each column as the ordered list the cursor moves along.
 /// </summary>
 internal static partial class PauseEquipmentControls

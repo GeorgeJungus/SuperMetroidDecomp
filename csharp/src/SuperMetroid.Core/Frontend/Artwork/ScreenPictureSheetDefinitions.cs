@@ -4,7 +4,7 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Frontend.Artwork;
 
 /// <summary>
-/// The installed sheets of the menu's world-map pages (#1392, #1467).
+/// The extracted sheets of the menu's world-map pages (#1392, #1467).
 /// </summary>
 public static partial class ScreenPictureSheetDefinitions
 {

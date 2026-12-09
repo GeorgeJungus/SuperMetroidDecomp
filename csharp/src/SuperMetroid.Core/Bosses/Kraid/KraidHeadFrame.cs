@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 /// One pose of Kraid's head: the head image it shows, and the two mouth shapes projectiles are tested against while the
 /// pose is shown.
 /// </summary>
-/// <param name="FrameName">The installed name of the head image the pose shows in his body sheet (<see cref="KraidBodyFrameNames"/>).</param>
+/// <param name="FrameName">The written name of the head image the pose shows in his body sheet (<see cref="KraidBodyFrameNames"/>).</param>
 /// <param name="VulnerableShape">The shape a shot hurts Kraid through while this pose is shown.</param>
 /// <param name="InvulnerableShape">The inner shape that deflects shots, or null for the closed mouth, which has none.</param>
 internal readonly partial record struct KraidHeadFrame(string FrameName, KraidMouthHitbox VulnerableShape, KraidMouthHitbox? InvulnerableShape)

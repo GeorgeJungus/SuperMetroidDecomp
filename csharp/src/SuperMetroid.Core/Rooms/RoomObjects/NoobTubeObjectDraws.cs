@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// The block shape each noob tube draw draws (#1862). The glass's own frames are one block at the object's
 /// block; the opened frames are rows <see cref="RowWidth"/> wide down from it, the rim row's and the floor row's pipe edges solid
 /// around air, the floor with a second solid edge block, and the panel rows between air. What each frame shows is its
-/// installed picture (#1557).
+/// extracted picture (#1557).
 /// </summary>
 internal static partial class NoobTubeObjectDraws
 {
@@ -30,7 +30,7 @@ internal static partial class NoobTubeObjectDraws
         [NoobTubeDraw.LowerRowsOpen] = BrokenRows(3, 4, 5),
     };
 
-    /// <summary>The tube's five frames (#2034), pictured by the installed n00b tube frames.</summary>
+    /// <summary>The tube's five frames (#2034), pictured by the extracted n00b tube frames.</summary>
     internal static RoomObjectDrawFamily<NoobTubeDraw> Family { get; } =
         new RoomObjectDrawFamily<NoobTubeDraw>("n00b tube",
             frame => RoomObjectDrawFamily<NoobTubeDraw>.Defined(Shapes, frame));

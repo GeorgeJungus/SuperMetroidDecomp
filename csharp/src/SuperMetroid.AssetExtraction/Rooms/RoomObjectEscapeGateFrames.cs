@@ -5,11 +5,11 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the open, half-closed and closed frames of Mother Brain's escape gate (#1557).</summary>
+/// <summary>The extracted pictures of the open, half-closed and closed frames of Mother Brain's escape gate (#1557).</summary>
 public static partial class RoomObjectEscapeGateFrames
 {
 
-    /// <summary>The gate frames in the installed file's order (#2567): open, half closed, closed.</summary>
+    /// <summary>The gate frames in the extracted file's order (#2567): open, half closed, closed.</summary>
     private static readonly IReadOnlyList<MotherBrainEscapeGateDraw> FrameOrder = Ensure.EveryMemberOnce<MotherBrainEscapeGateDraw>(
     [
         MotherBrainEscapeGateDraw.Open,
@@ -17,7 +17,7 @@ public static partial class RoomObjectEscapeGateFrames
         MotherBrainEscapeGateDraw.Closed,
     ]);
 
-    /// <summary>The gate as the import pictures it: every frame's geometry and published name, keyed by the frame's draw.</summary>
+    /// <summary>The gate as the extractor pictures it: every frame's geometry and published name, keyed by the frame's draw.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         new("Escape-gate", Layouts());
 

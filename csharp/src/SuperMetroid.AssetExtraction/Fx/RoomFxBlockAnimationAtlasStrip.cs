@@ -3,11 +3,11 @@ using SuperMetroid.Core.Fx;
 namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
-/// The import's room-FX atlas PNG (#1409): its file name, pixel geometry and the stable order of the character segments
-/// it holds. Only the import pipeline reads and writes
+/// The extractor's room-FX atlas PNG (#1409): its file name, pixel geometry and the stable order of the character segments
+/// it holds. Only the extractor reads and writes
 /// the file, and composes room sheets from its compiled characters (<see cref="RoomFxBlockAnimationAtlasFormat"/>).
 /// </summary>
-public static partial class RoomFxBlockAnimationAtlasFile
+public static partial class RoomFxBlockAnimationAtlasStrip
 {
     /// <summary>
     /// Stable PNG strip order: existing simple frames, treadmills, the statue strip, spores, the horizontal spikes, then
@@ -15,7 +15,7 @@ public static partial class RoomFxBlockAnimationAtlasFile
     /// </summary>
     public static IEnumerable<RoomFxAtlasSegment> Segments => EnumerateSegments();
 
-    /// <summary>Yields atlas segments in stable PNG order and checks that their combined byte count matches the installed geometry.</summary>
+    /// <summary>Yields atlas segments in stable PNG order and checks that their combined byte count matches the extracted geometry.</summary>
     private static IEnumerable<RoomFxAtlasSegment> EnumerateSegments()
     {
         int total = 0;

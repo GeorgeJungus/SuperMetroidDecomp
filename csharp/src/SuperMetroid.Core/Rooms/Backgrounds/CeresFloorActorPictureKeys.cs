@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Rooms.Backgrounds;
 
 /// <summary>
-/// The installed key of each <see cref="CeresFloorActorPicture"/> (#2520), written out so renaming a member never
-/// changes a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="CeresFloorActorPicture"/> (#2520), written out so renaming a member never
+/// changes a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class CeresFloorActorPictureKeys
 {
-    /// <summary>Each CeresFloorActorPicture member's installed key.</summary>
+    /// <summary>Each CeresFloorActorPicture member's written key.</summary>
     internal static WrittenKeys<CeresFloorActorPicture> Written { get; } = new(new Dictionary<CeresFloorActorPicture, string>
     {
         [CeresFloorActorPicture.ElevatorLight] = "ElevatorLight",

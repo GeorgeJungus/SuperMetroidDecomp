@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>
 /// The frames a set of colour effects can show, each under its effect's colours (#1512, #1598, #1600, #1982, #2366):
-/// every frame of every run an effect's animation plays, its loop returning only to one of them. The import pre-colours a
+/// every frame of every run an effect's animation plays, its loop returning only to one of them. The extractor pre-colours a
 /// shade for each; the ending names the shade family of each.
 /// </summary>
 internal static partial class ColourEffectShownFrames

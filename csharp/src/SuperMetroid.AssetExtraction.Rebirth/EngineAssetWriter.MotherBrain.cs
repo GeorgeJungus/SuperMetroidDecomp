@@ -63,7 +63,7 @@ public sealed partial class EngineAssetWriter
         const string scenes = "res://game/bosses/mother_brain/";
         const string family = AssetFamilyNames.EnemySheetDirectoryName;
 
-        // A frame of her body is her far leg, which the installed sheet keeps apart, the rest of the old game's
+        // A frame of her body is her far leg, which the extracted sheet keeps apart, the rest of the old game's
         // sprites over it, and the frame of her body's sheet of the same name over both. She is hurt as her head is,
         // which is the part of her that can be.
         string standing = EnemySheetDefinitions.FrameName(EnemyFrameId.MotherBrainBodyStanding);

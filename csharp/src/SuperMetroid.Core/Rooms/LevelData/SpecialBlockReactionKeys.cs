@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Rooms.LevelData;
 
 /// <summary>
-/// The installed key of each <see cref="SpecialBlockReaction"/> (#2520), written out so renaming a member never changes
-/// a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="SpecialBlockReaction"/> (#2520), written out so renaming a member never changes
+/// a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class SpecialBlockReactionKeys
 {
-    /// <summary>Each SpecialBlockReaction member's installed key.</summary>
+    /// <summary>Each SpecialBlockReaction member's written key.</summary>
     internal static WrittenKeys<SpecialBlockReaction> Written { get; } = new(new Dictionary<SpecialBlockReaction, string>
     {
         [SpecialBlockReaction.RespawningCrumble1x1] = "RespawningCrumble1x1",
@@ -38,7 +38,7 @@ internal static partial class SpecialBlockReactionKeys
         [SpecialBlockReaction.BrinstarPermanentSpeedBlock] = "BrinstarPermanentSpeedBlock",
     });
 
-    /// <summary>The SpecialBlockReaction members in the order the installation and a kind's reaction list name them (#2567), written out beside the keys so reordering the members never reorders them.</summary>
+    /// <summary>The SpecialBlockReaction members in the order the assets and a kind's reaction list name them (#2567), written out beside the keys so reordering the members never reorders them.</summary>
     internal static IReadOnlyList<SpecialBlockReaction> ListedOrder { get; } =
     [
         SpecialBlockReaction.RespawningCrumble1x1,

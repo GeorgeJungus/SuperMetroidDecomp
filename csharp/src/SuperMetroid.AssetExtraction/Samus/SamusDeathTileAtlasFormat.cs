@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The installed death-explosion atlas: the explosion's 160 characters as five 32-character pages, each four
+/// The extracted death-explosion atlas: the explosion's 160 characters as five 32-character pages, each four
 /// 64-pixel-wide tile rows. The file stacks the pages starting from the explosion's second page, with its first page
 /// last, which is the order the extracted file was written in.
 /// </summary>

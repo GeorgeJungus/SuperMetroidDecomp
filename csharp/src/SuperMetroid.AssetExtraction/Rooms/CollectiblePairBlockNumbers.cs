@@ -5,9 +5,9 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The import's numbering of the blocks collectibles that show their own picture write under it (#2354): each pair's
+/// The extractor's numbering of the blocks collectibles that show their own picture write under it (#2354): each pair's
 /// two blocks by the number the cartridge's level words give them. The game names these blocks by their pair and look
-/// (<see cref="CollectiblePairBlock"/>); the import keeps the numbers, which decide how each one straddles in a Wave
+/// (<see cref="CollectiblePairBlock"/>); the extractor keeps the numbers, which decide how each one straddles in a Wave
 /// shot's scan past the room's ceiling and which the cartridge's draw lists and X-ray reveal are checked against.
 /// </summary>
 /// <remarks>

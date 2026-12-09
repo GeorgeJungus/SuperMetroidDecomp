@@ -2,7 +2,7 @@ using SuperMetroid.AssetExtraction.Rooms.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
 
-/// <summary>Stable host filenames for Ceres-door graphics and palettes, and the size of the door's installed character sheet.</summary>
+/// <summary>Stable host filenames for Ceres-door graphics and palettes, and the size of the door's extracted character sheet.</summary>
 public static partial class CeresDoorVisualFormat
 {
     /// <summary>The door's characters, which its second variant shows over the sprite characters.</summary>

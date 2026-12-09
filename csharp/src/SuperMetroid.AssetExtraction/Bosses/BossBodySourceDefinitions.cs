@@ -7,7 +7,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// What the import reads boss body frames from (#1466, #1515): the tile Phantoon, Draygon, Crocomire and Mother Brain clear
+/// What the extractor reads boss body frames from (#1466, #1515): the tile Phantoon, Draygon, Crocomire and Mother Brain clear
 /// their body layer with, where Crocomire's death writes his melt images, how the cartridge's body layer cells lie on a
 /// body's area, where each boss's area lay against the boss, and the frames the cartridge writes only in part over the
 /// frame its part showed before.
@@ -16,7 +16,7 @@ internal static partial class BossBodySourceDefinitions
 {
     /// <summary>
     /// Where the top-left corner of each boss's body area lay against the boss as the cartridge scrolled its layer (#1617,
-    /// #1802, #1858, #1949, #2031), which the import folds into each installed frame's anchor so the game places a body at
+    /// #1802, #1858, #1949, #2031), which the extractor folds into each extracted frame's anchor so the game places a body at
     /// its boss's position: Kraid's his X radius, his body's right-edge adjustment, left of him and 152 pixels, his body's
     /// vertical anchor, above him; Phantoon's 40 left of and 40 above him; Draygon's 62 left of and 64 above him, the place
     /// on the layer's repeat the cartridge placed 450 to the right and 192 below; Crocomire's 51 left of and 67 above him;

@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Cartridge;
 public static partial class SupportedCartridge
 {
     /// <summary>Unheadered retail image: 96 physical LoROM banks, 3 MiB total.</summary>
-    internal const int RomByteCount = CartridgeImportAddressSpace.RetailRomByteCount;
+    internal const int RomByteCount = CartridgeAddressSpace.RetailRomByteCount;
     /// <summary>Optional copier metadata preceding the first physical ROM bank.</summary>
     internal const int CopierHeaderByteCount = 512;
     /// <summary>SHA-256 of the verified unmodified Japan/USA NTSC v1.0 image.</summary>

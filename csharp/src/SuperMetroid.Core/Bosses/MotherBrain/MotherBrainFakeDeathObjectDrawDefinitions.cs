@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <summary>
 /// The block shape of each frame Mother Brain's fight and fake death draw into her room (#1608): the
 /// wall fill, the escape door, the rows of the mural behind her tank and the tube clears, and how each cell
-/// collides. What each frame shows is its installed picture (#1557).
+/// collides. What each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class MotherBrainFakeDeathObjectDrawDefinitions
 {

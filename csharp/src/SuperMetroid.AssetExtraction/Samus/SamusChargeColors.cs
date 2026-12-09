@@ -7,19 +7,19 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The installed Samus body colours during beam charge, pseudo-Screw, and Hyper-shot glow, every suit's phase rows
-/// and every Hyper-shot frame kept as installed.
+/// The extracted Samus body colours during beam charge, pseudo-Screw, and Hyper-shot glow, every suit's phase rows
+/// and every Hyper-shot frame kept as extracted.
 /// </summary>
 public sealed partial class SamusChargeColors
 {
-    /// <summary>The installed charged-beam rows, keyed by suit, then by phase and colour.</summary>
+    /// <summary>The extracted charged-beam rows, keyed by suit, then by phase and colour.</summary>
     private readonly Dictionary<SamusSuit, RgbColor[][]> chargedBeam;
-    /// <summary>The installed pseudo-Screw rows, keyed by suit, then by phase and colour.</summary>
+    /// <summary>The extracted pseudo-Screw rows, keyed by suit, then by phase and colour.</summary>
     private readonly Dictionary<SamusSuit, RgbColor[][]> pseudoScrew;
     /// <summary>Shot-glow playback uses its own Hyper colours, independent of the full-body cycle asset.</summary>
     private readonly SamusHyperBeamColors hyperShot;
 
-    /// <summary>Keeps copies of the two complete six-phase suit views with the separately installed Hyper-shot view.</summary>
+    /// <summary>Keeps copies of the two complete six-phase suit views with the separately extracted Hyper-shot view.</summary>
     /// <param name="chargedBeam">Three suits of six charged-beam phase rows.</param>
     /// <param name="pseudoScrew">Three suits of six pseudo-Screw phase rows.</param>
     /// <param name="hyperShot">The Hyper-shot rows in full-body cycle order.</param>
@@ -33,7 +33,7 @@ public sealed partial class SamusChargeColors
     }
 
     /// <summary>
-    /// The installed colours keyed by what they show (#1464): every charge palette's suit colours, by sequence, suit and
+    /// The extracted colours keyed by what they show (#1464): every charge palette's suit colours, by sequence, suit and
     /// step, and the Hyper-shot cycle. The document's suit-then-step row order ends here.
     /// </summary>
     public SamusChargeColours ToColours()

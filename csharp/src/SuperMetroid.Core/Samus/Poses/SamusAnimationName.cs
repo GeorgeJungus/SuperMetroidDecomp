@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// <summary>
 /// Which animation Samus animates by (#2048): every animation of hers has its own name, whatever poses animate by it, so
 /// what a frame read past an animation reaches names the later animation itself rather than a pose kept to name it
-/// (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>). The installation keys each
+/// (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>). The assets key each
 /// animation's outcomes by this name.
 /// </summary>
 internal enum SamusAnimationName

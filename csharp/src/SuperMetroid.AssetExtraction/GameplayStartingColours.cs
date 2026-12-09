@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction;
 
 /// <summary>
 /// Gameplay's starting colours by owner (#1464, #1512): the sprite colours, Samus's suit's and beams', and the enemy
-/// projectiles' that every room load restores; the background colours pre-colour nothing, so none is kept (#2570). The import pipeline decodes them from the installed
+/// projectiles' that every room load restores; the background colours pre-colour nothing, so none is kept (#2570). The extractor decodes them from the extracted
 /// starting image, whose colour order is its own knowledge, and pre-colours sheets from them; Core never reads them.
 /// </summary>
 public sealed partial class GameplayStartingColours

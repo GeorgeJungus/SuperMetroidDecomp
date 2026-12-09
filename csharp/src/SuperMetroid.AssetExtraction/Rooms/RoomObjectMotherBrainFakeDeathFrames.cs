@@ -7,14 +7,14 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The installed pictures of the room changes of Mother Brain's fake death (#1557): the wall fill, the escape door, the
+/// The extracted pictures of the room changes of Mother Brain's fake death (#1557): the wall fill, the escape door, the
 /// twelve mural rows and the six tube clears.
 /// </summary>
 public static partial class RoomObjectMotherBrainFakeDeathFrames
 {
 
     /// <summary>
-    /// The tube clears in the installed file's order after the wall, the door and the mural rows (#2567): the ceiling's,
+    /// The tube clears in the extracted file's order after the wall, the door and the mural rows (#2567): the ceiling's,
     /// then the bottom's middle, left and right.
     /// </summary>
     private static readonly IReadOnlyList<MotherBrainFakeDeathDraw> TubeClears =
@@ -27,7 +27,7 @@ public static partial class RoomObjectMotherBrainFakeDeathFrames
         MotherBrainFakeDeathDraw.ClearBottomRightTube,
     ];
 
-    /// <summary>The fake-death room changes as the import pictures them: every frame's geometry and published name, by draw.</summary>
+    /// <summary>The fake-death room changes as the extractor pictures them: every frame's geometry and published name, by draw.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } = CreateFamily();
 
     /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
@@ -35,7 +35,7 @@ public static partial class RoomObjectMotherBrainFakeDeathFrames
         new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
-    /// Every fake-death room frame's geometry as the cartridge writes it, and its published name, in the installed file's
+    /// Every fake-death room frame's geometry as the cartridge writes it, and its published name, in the extracted file's
     /// order: the wall and the door, the mural's rows top to bottom, then the tube clears. Each frame's geometry is the runs
     /// of its draw list, each cell colliding as the game's block shape for the frame says (#1608). The run form is the
     /// cartridge's; the game draws the shape.

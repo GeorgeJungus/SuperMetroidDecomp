@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Fx.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours a tileset's effect overlay pictures and the HUD's in, one for each tint a room effect
+/// The shades the extractor pre-colours a tileset's effect overlay pictures and the HUD's in, one for each tint a room effect
 /// selects (#1512): the colours of its liquid, fog or rain, or, for the untinted look, the pictures' own colours with one
 /// that every tint recolours shown black.
 /// </summary>

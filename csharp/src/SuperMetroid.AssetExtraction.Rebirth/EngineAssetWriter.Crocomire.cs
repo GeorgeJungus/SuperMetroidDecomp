@@ -315,7 +315,7 @@ public sealed partial class EngineAssetWriter
             .Group("volley", new JsonObject
             {
                 ["reach"] = CrocomireProjectileDefinitions.AimReachLeft,
-                // Its last shot is aimed as the installation says the old one read past its list.
+                // Its last shot is aimed as the assets say the old one read past its list.
                 ["gradients"] = EngineNames.List(CrocomireProjectileDefinitions.AuthoredGradients
                     .Append(BossAndIntroOverreadDecoding.Decode(_cartridge.Cartridge).CrocomireLastShotGradient.Gradient)),
             })

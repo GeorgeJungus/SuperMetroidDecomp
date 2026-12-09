@@ -4,11 +4,11 @@ using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the three elevator-platform frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the three elevator-platform frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectElevatorPlatformFrames
 {
 
-    /// <summary>The platform's frames in the installed file's order (#2567): dim, glowing, bright.</summary>
+    /// <summary>The platform's frames in the extracted file's order (#2567): dim, glowing, bright.</summary>
     private static readonly IReadOnlyList<ElevatorPlatformDraw> FrameOrder = Ensure.EveryMemberOnce<ElevatorPlatformDraw>(
     [
         ElevatorPlatformDraw.Dim,
@@ -16,7 +16,7 @@ public static partial class RoomObjectElevatorPlatformFrames
         ElevatorPlatformDraw.Bright,
     ]);
 
-    /// <summary>The elevator-platform as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The elevator-platform as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Elevator platform", DrawLists, VisualId);
 

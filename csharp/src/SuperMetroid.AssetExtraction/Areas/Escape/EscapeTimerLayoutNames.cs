@@ -4,7 +4,7 @@ using SuperMetroid.Core.Escape.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>
-/// Names the escape timer layout document's parts (<see cref="EscapeTimerLayoutDefinitions"/>) for the import (#1502):
+/// Names the escape timer layout document's parts (<see cref="EscapeTimerLayoutDefinitions"/>) for the extractor (#1502):
 /// the value a digit glyph draws and each anchor's JSON key.
 /// </summary>
 public static partial class EscapeTimerLayoutNames

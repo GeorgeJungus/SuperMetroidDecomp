@@ -4,7 +4,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Enemies.BossBodies;
 
 /// <summary>
-/// How a dissolve erases a boss body picture step by step (#1652, #2478), as the import found it: for each pixel of the
+/// How a dissolve erases a boss body picture step by step (#1652, #2478), as the extractor found it: for each pixel of the
 /// picture, in reading order, the band of the dissolve that shows it and the steps after which it is erased, or none for a
 /// pixel no step erases. The dissolve shows in bands, each band showing the steps taken when it was last shown, so at any
 /// moment the picture hides each pixel whose band has shown the steps that erase it. Crocomire's melt images dissolve so.

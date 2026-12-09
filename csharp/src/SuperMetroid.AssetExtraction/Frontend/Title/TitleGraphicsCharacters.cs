@@ -8,7 +8,7 @@ using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Title;
 
 /// <summary>
-/// The import's title artwork (#1409, #1463): the ordered OBJ compositions, the Mode 7
+/// The extractor's title artwork (#1409, #1463): the ordered OBJ compositions, the Mode 7
 /// floor and Baby Metroid characters as chunky 8-bit pixels and the OBJ characters as SNES 4-bpp planar bytes, which the
 /// title sheets compose from.
 /// </summary>

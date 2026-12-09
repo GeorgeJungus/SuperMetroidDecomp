@@ -7,11 +7,11 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the eleven frames of Mother Brain's glass (#1557).</summary>
+/// <summary>The extracted pictures of the eleven frames of Mother Brain's glass (#1557).</summary>
 public static partial class RoomObjectMotherBrainGlassFrames
 {
 
-    /// <summary>The glass frames in the installed file's order (#2567): intact, the pane's stages, the rim's, cleared.</summary>
+    /// <summary>The glass frames in the extracted file's order (#2567): intact, the pane's stages, the rim's, cleared.</summary>
     private static readonly IReadOnlyList<MotherBrainGlassDraw> FrameOrder = Ensure.EveryMemberOnce<MotherBrainGlassDraw>(
     [
         MotherBrainGlassDraw.Intact,
@@ -27,7 +27,7 @@ public static partial class RoomObjectMotherBrainGlassFrames
         MotherBrainGlassDraw.Cleared,
     ]);
 
-    /// <summary>The glass as the import pictures it: every frame's geometry and published name.</summary>
+    /// <summary>The glass as the extractor pictures it: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<MotherBrainGlassDraw> Family { get; } =
         new("Mother Brain glass", Layouts());
 

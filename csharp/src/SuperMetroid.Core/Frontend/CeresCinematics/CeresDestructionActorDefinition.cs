@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
 /// <summary>
 /// One destruction actor's animation, colouring, horizontal motion, slide and drawing order (#1903, #2489); where it starts
-/// is installed (#1615).
+/// is extracted (#1615).
 /// </summary>
 /// <param name="Animation">The animation the actor plays.</param>
 /// <param name="Colouring">The colouring the actor draws in.</param>

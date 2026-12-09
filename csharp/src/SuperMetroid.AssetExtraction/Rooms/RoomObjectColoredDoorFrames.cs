@@ -5,11 +5,11 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the forty-eight yellow, green and red door-cap frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the forty-eight yellow, green and red door-cap frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectColoredDoorFrames
 {
 
-    /// <summary>The cap colours in the installed file's order (#2567): yellow, green, red.</summary>
+    /// <summary>The cap colours in the extracted file's order (#2567): yellow, green, red.</summary>
     private static readonly IReadOnlyList<ColoredDoorColor> Colors = Ensure.EveryMemberOnce<ColoredDoorColor>(
     [
         ColoredDoorColor.Yellow,
@@ -17,7 +17,7 @@ public static partial class RoomObjectColoredDoorFrames
         ColoredDoorColor.Red,
     ]);
 
-    /// <summary>The coloured-door cap as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The coloured-door cap as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Colored-door", All, VisualId);
 

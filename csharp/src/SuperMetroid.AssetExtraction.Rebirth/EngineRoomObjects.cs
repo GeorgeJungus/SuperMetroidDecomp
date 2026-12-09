@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
 /// The pictures of the things the old game draws into a room with the room's own blocks: door caps, gates, stations.
-/// The installation keeps each as cells of blocks, so the same thing looks as the room's set of graphics draws those
+/// The assets keep each as cells of blocks, so the same thing looks as the room's set of graphics draws those
 /// blocks. A picture is therefore written once for every set of graphics, into a folder named for the set, and named
 /// by one path that has the Godot game's placeholder for the room's set in it.
 /// </summary>
@@ -217,7 +217,7 @@ internal sealed partial class EngineRoomObjects
     /// path that names them all. The picture's top-left corner is that of the frame's leftmost and topmost cell; a
     /// cell with no block shows nothing, and so does a block a set of graphics does not draw.
     /// </summary>
-    /// <param name="directory">Where the installation keeps the frame.</param>
+    /// <param name="directory">Where the assets keep the frame.</param>
     /// <param name="frame">The frame.</param>
     /// <param name="folder">The folder of the asset tree its pictures go under.</param>
     /// <param name="wanted">Which of its cells to draw, by how far across and down from the object's block; all of them when not given.</param>

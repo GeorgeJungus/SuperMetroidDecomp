@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the opening flight's and the Ceres destruction's artwork and actor placements (#1416): the
-/// import pipeline's private knowledge of the cartridge, decoded once into the installed Ceres cinematic documents.
+/// extractor's private knowledge of the cartridge, decoded once into the extracted Ceres cinematic documents.
 /// </summary>
 internal static partial class CeresCinematicSourceDefinitions
 {

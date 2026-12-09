@@ -7,7 +7,7 @@ using SuperMetroid.Core.Rendering;
 namespace SuperMetroid.Core.Frontend.Map;
 
 /// <summary>
-/// Shows an area map as the map screens draw it (#1467): a picture grid of the map's cells, each the installed picture of
+/// Shows an area map as the map screens draw it (#1467): a picture grid of the map's cells, each the extracted picture of
 /// the cell (#1513) in the shade the screen shows it in.
 /// </summary>
 internal static partial class AreaMapPictures

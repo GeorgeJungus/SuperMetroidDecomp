@@ -3,8 +3,8 @@ using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Core.Hud.Artwork;
 
 /// <summary>
-/// What each item icon stands for (#1908): the selectable item whose selection shades it. The installation names each icon
-/// by its installed key (<see cref="HudIconKeys.Written"/>), and the installed layout places it by that key.
+/// What each item icon stands for (#1908): the selectable item whose selection shades it. The assets name each icon
+/// by its written key (<see cref="HudIconKeys.Written"/>), and the extracted layout places it by that key.
 /// </summary>
 internal static partial class HudIconDefinitions
 {

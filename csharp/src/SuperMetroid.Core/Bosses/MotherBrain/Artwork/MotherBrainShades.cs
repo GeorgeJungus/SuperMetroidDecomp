@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours Mother Brain's encounter in (#1512): each look of the encounter's body, brain,
+/// The shades the extractor pre-colours Mother Brain's encounter in (#1512): each look of the encounter's body, brain,
 /// legs and spawned objects and of her room's pictures, in the order the encounter shows them.
 /// Her authored fades show their images' shades (<see cref="Fade"/>).
 /// </summary>

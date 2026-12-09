@@ -4,9 +4,9 @@ using L = SuperMetroid.Core.Bosses.Torizo.TorizoArtworkLook;
 namespace SuperMetroid.AssetExtraction.Bosses.Torizo;
 
 /// <summary>
-/// The import's knowledge of the Torizos' artwork looks (#1406, #1463, #1538, #1761): what each look copies over the sprite
+/// The extractor's knowledge of the Torizos' artwork looks (#1406, #1463, #1538, #1761): what each look copies over the sprite
 /// characters, decoded from the Bomb and Golden Torizo instruction lists' character copies, and the order each Torizo's
-/// body animations show the looks in, the order in which each look's copies add to the Torizo's artwork: the import composes
+/// body animations show the looks in, the order in which each look's copies add to the Torizo's artwork: the extractor composes
 /// every look's finished pictures over the looks before it. A look the player sees may be several copies the cartridge made
 /// in one update (#1942): the gut's four, the face's first four and its last five, and each chest stage's two halves.
 /// </summary>
@@ -34,7 +34,7 @@ internal static partial class TorizoLookUploadDefinitions
     private static TorizoLookUpload[] ChestOpenUploads { get; } = [new(TorizoTilePage.LeftAttack, 256, 64, 304), new(TorizoTilePage.RightAttack, 256, 64, 320)];
 
     /// <summary>
-    /// What each look copies, in the order its copies land: each copy's page of installed characters, the page's byte it
+    /// What each look copies, in the order its copies land: each copy's page of extracted characters, the page's byte it
     /// starts at, its bytes and where it lands.
     /// </summary>
     internal static readonly IReadOnlyDictionary<TorizoArtworkLook, TorizoLookUpload[]> Uploads = new Dictionary<TorizoArtworkLook, TorizoLookUpload[]>

@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 internal static partial class GrappleBlockObjectDraws
 {
     /// <summary>
-    /// The five Grapple-block frames, pictured by the installed Grapple-block frames: the terrain keeps Grapple or air
+    /// The five Grapple-block frames, pictured by the extracted Grapple-block frames: the terrain keeps Grapple or air
     /// collision whatever the art shows.
     /// </summary>
     internal static RoomObjectDrawFamily<GrappleBlockDraw> Family { get; } =

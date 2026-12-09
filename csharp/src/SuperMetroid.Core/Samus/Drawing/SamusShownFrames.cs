@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Samus.Drawing;
 
 /// <summary>
 /// The animation frames Samus's body can show in each pose, and the picture frame each of them draws (#1513, #2048), as the
-/// import decided them once and the installation holds them: the body sheet holds a whole-body picture for exactly the
+/// import decided them once and the assets hold them: the body sheet holds a whole-body picture for exactly the
 /// picture frames, and the draw rejects any animation frame no path reaches.
 /// </summary>
 /// <remarks>

@@ -5,14 +5,14 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// The installed manifest of a sprite sheet (#1544, #1633, #1635): the size of the image the loader assembles from the
+/// The extracted manifest of a sprite sheet (#1544, #1633, #1635): the size of the image the loader assembles from the
 /// picture store, the shades the image is pre-coloured in, each naming the pixels it recolours by colour key, its scene's
 /// backdrop as a colour key, each frame's rectangle, origin, depth, blending and where the store holds its picture, and the
 /// frames that show nothing. Every colour is an RGB colour written as <c>#rrggbb</c>.
 /// </summary>
 public sealed partial record ConvertedSheetDocument
 {
-    /// <summary>The manifest's schema revision, <see cref="SpriteSheetFile.Version"/>.</summary>
+    /// <summary>The manifest's schema revision, <see cref="SpriteSheetManifest.Version"/>.</summary>
     public required int Version { get; init; }
 
     /// <summary>

@@ -2,17 +2,17 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// Kraid's room's ceiling and spike block draws (#2034): the block shape each draws, from
-/// <see cref="KraidRoomObjectDrawDefinitions"/>, and the installed picture (#1557) each shows. A crumbling block shows the
+/// <see cref="KraidRoomObjectDrawDefinitions"/>, and the extracted picture (#1557) each shows. A crumbling block shows the
 /// stages of its breakup (#2127), then the picture its draw leaves.
 /// </summary>
 internal static partial class KraidRoomObjectDraws
 {
-    /// <summary>The room's backgrounds and clears, pictured by the installed Kraid room frames.</summary>
+    /// <summary>The room's backgrounds and clears, pictured by the extracted Kraid room frames.</summary>
     internal static RoomObjectDrawFamily<KraidRoomDraw> Family { get; } =
         new RoomObjectDrawFamily<KraidRoomDraw>("Kraid room",
             frame => RoomObjectDrawFamily<KraidRoomDraw>.Defined(KraidRoomObjectDrawDefinitions.Shapes, frame));
 
-    /// <summary>A crumbling ceiling or spike block's breakup stages, pictured by the installed Kraid room frames.</summary>
+    /// <summary>A crumbling ceiling or spike block's breakup stages, pictured by the extracted Kraid room frames.</summary>
     internal static RoomObjectDrawFamily<CrumbleDraw> CrumbleFamily { get; } =
         new RoomObjectDrawFamily<CrumbleDraw>("Kraid room crumble",
             frame => RoomObjectDrawFamily<BlockBreakupStage>.Defined(KraidRoomObjectDrawDefinitions.CrumbleShapes, frame.Stage));

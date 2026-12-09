@@ -5,7 +5,7 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 
 /// <summary>
-/// The installed document of Mother Brain's body-layer poses (#1466): its schema, file name and the name each pose is
+/// The extracted document of Mother Brain's body-layer poses (#1466): its schema, file name and the name each pose is
 /// stored under. Native roots interleave sprite limbs and BG2 body streams; their hitboxes never enter the document.
 /// </summary>
 internal static partial class MotherBrainBodyBg2FrameDefinitions

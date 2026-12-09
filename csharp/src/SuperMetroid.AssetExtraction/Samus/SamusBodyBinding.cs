@@ -7,11 +7,11 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// What the game binds of Samus's installed body (#1616, #1638): each pose's art origin, every body frame the body sheet
+/// What the game binds of Samus's extracted body (#1616, #1638): each pose's art origin, every body frame the body sheet
 /// pictures with where that frame places the body, the frames her body can show with the picture each draws, her death
-/// steps and the arm cannon's layout. The installed <c>samus-body.json</c> holds the art origins, frames and shown frames,
-/// each frame by its name in the pose's animation (#2048); the tables, compositions and sprite parts the import composed the
-/// body sheet from are import data (<see cref="SamusBodySources"/>), and the body sheet's frames are named from this.
+/// steps and the arm cannon's layout. The extracted <c>samus-body.json</c> holds the art origins, frames and shown frames,
+/// each frame by its name in the pose's animation (#2048); the tables, compositions and sprite parts the extractor composed the
+/// body sheet from are cartridge data (<see cref="SamusBodySources"/>), and the body sheet's frames are named from this.
 /// </summary>
 public sealed partial class SamusBodyBinding
 {
@@ -66,7 +66,7 @@ public sealed partial class SamusBodyBinding
     public SamusShownFrames ShownFrames { get; }
 
     /// <summary>
-    /// Every body frame the body sheet pictures, in the installation's listed pose order (#2556) and each pose's frame order:
+    /// Every body frame the body sheet pictures, in the assets' listed pose order (#2556) and each pose's frame order:
     /// the frames the game can
     /// draw, which name the sheet's frames.
     /// </summary>

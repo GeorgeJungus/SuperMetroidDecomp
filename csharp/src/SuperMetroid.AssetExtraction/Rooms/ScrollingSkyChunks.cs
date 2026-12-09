@@ -3,8 +3,8 @@ using SuperMetroid.Core.Rooms.Scrolling;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The cartridge's sky page each chunk down the land and ocean skies shows (#1414, #1611, #2101): the import lays each
-/// sky's rows from these pages once (<see cref="SkyTilemap"/>), so the installed sky is one image repeating down its span
+/// The cartridge's sky page each chunk down the land and ocean skies shows (#1414, #1611, #2101): the extractor lays each
+/// sky's rows from these pages once (<see cref="SkyTilemap"/>), so the extracted sky is one image repeating down its span
 /// and the game never knows the pages.
 /// </summary>
 /// <remarks>

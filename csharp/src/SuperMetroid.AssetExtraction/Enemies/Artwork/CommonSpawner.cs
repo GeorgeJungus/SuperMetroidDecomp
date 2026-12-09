@@ -3,7 +3,7 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 /// <summary>
 /// One common spawner (#1513, #2548): code outside the enemy behaviours whose spawns go on the shared sheet of the sets
 /// whose rooms run it. The frame generator names each one by the code that spawns, and <see cref="CommonSpawnerKeys"/>
-/// writes out the key the installed spawned-object sheets name it by.
+/// writes out the key the extracted spawned-object sheets name it by.
 /// </summary>
 internal enum CommonSpawner
 {

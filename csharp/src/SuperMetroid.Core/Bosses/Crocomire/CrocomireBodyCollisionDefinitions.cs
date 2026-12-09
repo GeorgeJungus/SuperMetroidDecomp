@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Bosses.Crocomire;
 /// <summary>
 /// The collision the game defines for Crocomire's fifty selected body frames and their thirteen hitbox lists. Each frame lists
 /// only the components that hold hitboxes, each once (#1937).
-/// His pictures play no part: installed picture overrides never change his collision's offsets, rectangles or
+/// His pictures play no part: extracted picture overrides never change his collision's offsets, rectangles or
 /// reactions.
 /// Corpse-frame requests delegate to the separate corpse collision catalog.
 /// </summary>

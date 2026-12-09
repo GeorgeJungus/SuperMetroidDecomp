@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Single-piece appearances for Samus's bank-$90 atmospheric effects, which the atmosphere sheet is composed from (#1463),
-/// read from the import data (#1638). The game reads none of them; it draws each effect's frame from the pre-coloured
+/// read from the cartridge data (#1638). The game reads none of them; it draws each effect's frame from the pre-coloured
 /// atmosphere sheet by name (#1616).
 /// </summary>
 /// <remarks>
@@ -14,7 +14,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </remarks>
 public sealed partial class SamusAtmosphericSourceArtwork
 {
-    /// <summary>Holds both installed four-frame appearance lists whole, without retaining caller arrays.</summary>
+    /// <summary>Holds both extracted four-frame appearance lists whole, without retaining caller arrays.</summary>
     /// <param name="footstepSplash">Four type-one footstep appearances in animation-frame order, corresponding to $90:8C0F.</param>
     /// <param name="lavaAndDust">Four shared lava/dust appearances for types 4, 6, and 7, corresponding to $90:8C17.</param>
     /// <exception cref="ArgumentNullException">Either input array is null.</exception>

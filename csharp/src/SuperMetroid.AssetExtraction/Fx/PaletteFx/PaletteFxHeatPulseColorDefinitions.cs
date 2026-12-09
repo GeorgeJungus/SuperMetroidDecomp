@@ -3,7 +3,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 /// <summary>
-/// The three suits' heat-pulse records and the colours each writes, for the import.
+/// The three suits' heat-pulse records and the colours each writes, for the extractor.
 /// </summary>
 public static partial class PaletteFxHeatPulseColorDefinitions
 {

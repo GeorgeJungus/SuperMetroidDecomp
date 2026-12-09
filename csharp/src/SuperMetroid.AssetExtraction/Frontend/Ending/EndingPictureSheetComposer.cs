@@ -11,10 +11,10 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// Composes the ending's background picture sheets (#1467): the import executes the ending's character and map loads once
+/// Composes the ending's background picture sheets (#1467): the extractor executes the ending's character and map loads once
 /// and paints each picture the ending's scenes select, the credits roll's staff lines, the waiting backdrop, the logo, the
 /// result and copyright panels, the typed glyphs, the wavy Samus and the explosion's maps, each pre-coloured under the
-/// palette its scene loads and each installed whole (#1634).
+/// palette its scene loads and each extracted whole (#1634).
 /// </summary>
 internal static partial class EndingPictureSheetComposer
 {
@@ -53,7 +53,7 @@ internal static partial class EndingPictureSheetComposer
     internal static IEnumerable<SpriteSheetId> Sheets => PictureSheets.Keys;
 
     /// <summary>
-    /// Composes ending picture sheet <paramref name="sheet"/> from the installed artwork <paramref name="sources"/> read,
+    /// Composes ending picture sheet <paramref name="sheet"/> from the extracted artwork <paramref name="sources"/> read,
     /// shaded over its background colours in every ending shade authored for its pictures' scenery (#1512, #1544).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The sheet is not an ending picture sheet.</exception>
@@ -309,7 +309,7 @@ internal static partial class EndingPictureSheetComposer
     }
 
     /// <summary>
-    /// An ending picture sheet: how it is composed from the installed artwork, the frames it holds, and the scenery its
+    /// An ending picture sheet: how it is composed from the extracted artwork, the frames it holds, and the scenery its
     /// pictures are, whose colour effects it is pre-coloured in (#1544).
     /// </summary>
     /// <param name="Compose">Composes the sheet.</param>

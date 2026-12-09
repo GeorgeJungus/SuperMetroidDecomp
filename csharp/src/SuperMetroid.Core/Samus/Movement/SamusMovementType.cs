@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
 /// How a pose moves: each pose selects exactly one movement. This is an ordinary enum, not a flag set. Its values
-/// are arbitrary; the pose definitions name each pose's movement type at import.
+/// are arbitrary; the pose definitions name each pose's movement type at extraction.
 /// </summary>
 public enum SamusMovementType
 {

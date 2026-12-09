@@ -11,7 +11,7 @@ using SuperMetroid.AssetExtraction.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// The shades the import pre-colours the ending's sheets in (#1512), over the screen's colours: each colour load, each fade
+/// The shades the extractor pre-colours the ending's sheets in (#1512), over the screen's colours: each colour load, each fade
 /// level of each faded group, each flash, each logo crossfade step and each palette-effect record the ending's objects show.
 /// Each ending sheet takes the part of each that falls on its inks, only for the effects authored for what it holds
 /// (#1544): a picture sheet its background colours and a floor all of them, for the effects authored for its scenery, and a
@@ -49,9 +49,9 @@ internal static partial class EndingScreenShades
     ];
 
     /// <summary>Every shade of the ending's screen colours, coloured from <paramref name="palettes"/> and <paramref name="paletteFx"/>.</summary>
-    /// <param name="palettes">The ending's installed colours.</param>
-    /// <param name="paletteFx">The palette effects' installed colours.</param>
-    /// <exception cref="InvalidDataException">A palette-effect record has no installed colour or writes past its group.</exception>
+    /// <param name="palettes">The ending's extracted colours.</param>
+    /// <param name="paletteFx">The palette effects' extracted colours.</param>
+    /// <exception cref="InvalidDataException">A palette-effect record has no extracted colour or writes past its group.</exception>
     internal static IReadOnlyList<SheetShade> Screen(EndingPaletteSet palettes, IPaletteFxColorSource paletteFx)
     {
         Ensure.NotNull(palettes);

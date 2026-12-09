@@ -6,7 +6,7 @@ using D = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTurretDirection;
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// The turrets' and bullets' typed animations (#641, #1600, #2011), each beat the installed
+/// The turrets' and bullets' typed animations (#641, #1600, #2011), each beat the extracted
 /// <see cref="EnemyProjectileFrameId"/> it shows.
 /// </summary>
 internal static partial class MotherBrainTurretAnimations

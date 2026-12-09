@@ -5,10 +5,10 @@ using SuperMetroid.Core.Compatibility;
 namespace SuperMetroid.AssetExtraction.Video;
 
 /// <summary>
-/// The cartridge's colour word (#1512, #1544): the import's codec between a stored 15-bit colour and a plain colour. Red
+/// The cartridge's colour word (#1512, #1544): the extractor's codec between a stored 15-bit colour and a plain colour. Red
 /// takes bits 0-4, green bits 5-9 and blue bits 10-14, each one of a colour's thirty-two levels
 /// (<see cref="FadeLevelColour"/>); bit 15 is not a colour bit. The cartridge's colour tables, colour memory and the
-/// installed colour documents store colours in this form, so only the import and the checks that read those stores
+/// extracted colour documents store colours in this form, so only the extractor and the checks that read those stores
 /// decode or encode it. Core holds plain colours and never sees the word.
 /// </summary>
 internal static partial class ColourWordCodec
@@ -63,7 +63,7 @@ internal static partial class ColourWordCodec
     extension(RgbColor colour)
     {
         /// <summary>
-        /// The packed 15-bit word, for the cartridge's, colour memory's and installed documents' stores: the colour's own
+        /// The packed 15-bit word, for the cartridge's, colour memory's and extracted documents' stores: the colour's own
         /// levels, as every colour the game shows, its fades' steps among them, lies on the fade scale.
         /// </summary>
         /// <exception cref="ArgumentException">The colour is off the fade scale (<see cref="FadeLevelColour.Of"/>).</exception>

@@ -7,7 +7,7 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of Draygon's wall cannons' twelve frames (#1557).</summary>
+/// <summary>The extracted pictures of Draygon's wall cannons' twelve frames (#1557).</summary>
 public static partial class RoomObjectDraygonCannonFrames
 {
     /// <summary>The way each cannon frame reaches from the cannon's core: the right cannon's frames right, the left's left.</summary>
@@ -41,7 +41,7 @@ public static partial class RoomObjectDraygonCannonFrames
         };
 
 
-    /// <summary>The cannon frames in the installed file's order (#2567): the right-facing frames, then the left-facing.</summary>
+    /// <summary>The cannon frames in the extracted file's order (#2567): the right-facing frames, then the left-facing.</summary>
     private static readonly IReadOnlyList<DraygonCannonDraw> FrameOrder = Ensure.EveryMemberOnce<DraygonCannonDraw>(
     [
         DraygonCannonDraw.RightShield,
@@ -58,7 +58,7 @@ public static partial class RoomObjectDraygonCannonFrames
         DraygonCannonDraw.LeftSparksFlat,
     ]);
 
-    /// <summary>The cannons as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The cannons as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<DraygonCannonDraw> Family { get; } =
         new("Draygon cannon", Layouts());
 

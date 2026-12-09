@@ -4,19 +4,19 @@ using SuperMetroid.Core.Samus.Colours;
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
-/// The three installed full-body normal suit palettes, every suit's colours kept as installed; suit selection
+/// The three extracted full-body normal suit palettes, every suit's colours kept as extracted; suit selection
 /// remains gameplay code.
 /// </summary>
 public sealed partial class SamusSuitColors
 {
-    /// <summary>The installed Power Suit colours, including its transparent-slot payload.</summary>
+    /// <summary>The extracted Power Suit colours, including its transparent-slot payload.</summary>
     private readonly RgbColor[] power;
-    /// <summary>The installed Varia Suit colours.</summary>
+    /// <summary>The extracted Varia Suit colours.</summary>
     private readonly RgbColor[] varia;
-    /// <summary>The installed Gravity Suit colours.</summary>
+    /// <summary>The extracted Gravity Suit colours.</summary>
     private readonly RgbColor[] gravity;
 
-    /// <summary>Keeps copies of the three complete installed suit palettes.</summary>
+    /// <summary>Keeps copies of the three complete extracted suit palettes.</summary>
     /// <param name="power">The Power Suit's <see cref="SamusSuitColorFormat.ColorsPerSuit"/> colours.</param>
     /// <param name="varia">The Varia Suit's <see cref="SamusSuitColorFormat.ColorsPerSuit"/> colours.</param>
     /// <param name="gravity">The Gravity Suit's <see cref="SamusSuitColorFormat.ColorsPerSuit"/> colours.</param>
@@ -28,7 +28,7 @@ public sealed partial class SamusSuitColors
         this.gravity = Complete(gravity, "Gravity");
     }
 
-    /// <summary>Returns one of a suit's installed normal colours.</summary>
+    /// <summary>Returns one of a suit's extracted normal colours.</summary>
     /// <param name="suit">The suit whose colours are read.</param>
     /// <param name="colorIndex">The suit colour, 0 through 15, including the transparent one.</param>
     /// <returns>The suit's colour.</returns>

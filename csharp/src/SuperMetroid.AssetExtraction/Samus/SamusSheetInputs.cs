@@ -13,19 +13,19 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// The stock artwork Samus's projectile, grapple, body and overlay sheets compose from (#1392), loaded once for all of
-/// them, with the colour tables every one of her sheets is pre-coloured from (#1512): the import data's characters and
-/// colour rows, which only the import reads, laid out at the sprite colour rows the cartridge loads them to so the
-/// composed sheets' inks match the cartridge's; the installation keeps only the composed pictures and their shades by colour.
+/// them, with the colour tables every one of her sheets is pre-coloured from (#1512): the cartridge data's characters and
+/// colour rows, which only the extractor reads, laid out at the sprite colour rows the cartridge loads them to so the
+/// composed sheets' inks match the cartridge's; the assets keep only the composed pictures and their shades by colour.
 /// </summary>
 /// <param name="Projectiles">Compositions, beam palettes, trail and grapple appearances, and the beam, trail and grapple characters.</param>
 /// <param name="StandardObjects">The standard OBJ sheet as a page.</param>
 /// <param name="Palettes">The starting and common sprite colours a room load copies.</param>
 /// <param name="Intro">The intro's characters and palette.</param>
-/// <param name="SamusBody">Samus's body characters, bound to the body's frame selections and spritemaps as the import reads them.</param>
+/// <param name="SamusBody">Samus's body characters, bound to the body's frame selections and spritemaps as the extractor reads them.</param>
 /// <param name="DeathTiles">The characters of Samus's suit explosion.</param>
-/// <param name="ArmCannonCover">The arm cannon's cover characters, bound to its installed placement.</param>
+/// <param name="ArmCannonCover">The arm cannon's cover characters, bound to its extracted placement.</param>
 /// <param name="ShadeSources">The colour tables her shades are pre-coloured from.</param>
-/// <param name="ShownFrames">The installed frames her body can show in each pose and the picture each draws, which decide the frames the body sheet pictures (#2048).</param>
+/// <param name="ShownFrames">The extracted frames her body can show in each pose and the picture each draws, which decide the frames the body sheet pictures (#2048).</param>
 internal sealed partial record SamusSheetInputs(DecodedProjectileArtwork Projectiles, SpriteArtwork StandardObjects,
     GameplayBasePalette Palettes, DecodedIntroCinematicArtwork Intro, SamusBodyCharacterArtwork SamusBody,
     SamusDeathTileAtlas DeathTiles, SamusArmCannonCoverCharacters ArmCannonCover, SamusShadeSources ShadeSources,
@@ -65,10 +65,10 @@ internal sealed partial record SamusSheetInputs(DecodedProjectileArtwork Project
             samusBody.DeathTiles,
             samusBody.ArmCannonCover,
             sources,
-            samusBody.Installed.ShownFrames);
+            samusBody.Binding.ShownFrames);
     }
 
-    /// <summary>The standard OBJ sheet extracted under <paramref name="content"/>, as a page, from its import data (#1636).</summary>
+    /// <summary>The standard OBJ sheet extracted under <paramref name="content"/>, as a page, from its cartridge data (#1636).</summary>
     internal static SpriteArtwork LoadStandardObjects(DecodedCartridge cartridge) =>
         ObjCharacterPage.Create(new SpriteArtworkId(SpriteArtworkKind.StandardObjects), Ensure.NotNull(cartridge).StandardObjects.Characters.Span);
 

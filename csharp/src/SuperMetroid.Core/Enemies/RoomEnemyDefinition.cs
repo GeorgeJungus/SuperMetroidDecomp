@@ -3,7 +3,7 @@ using SuperMetroid.Core.Samus.Grapple;
 
 namespace SuperMetroid.Core.Enemies;
 
-/// <summary>An enemy definition: its gameplay fields, as the import decodes them.</summary>
+/// <summary>An enemy definition: its gameplay fields, as the extractor decodes them.</summary>
 /// <param name="Health">Initial health in enemy damage units.</param>
 /// <param name="Damage">Contact-damage value before Samus damage-reduction rules.</param>
 /// <param name="Radius">Horizontal and vertical collision half-extents in room pixels.</param>

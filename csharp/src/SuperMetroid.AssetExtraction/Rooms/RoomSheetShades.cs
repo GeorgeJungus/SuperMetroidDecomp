@@ -15,7 +15,7 @@ using SuperMetroid.Core.Areas.Tourian.Artwork;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The shades the import pre-colours a tileset's room pictures in (#1512): every colouring a colour effect of its rooms
+/// The shades the extractor pre-colours a tileset's room pictures in (#1512): every colouring a colour effect of its rooms
 /// shows besides the tileset's standard colours, which gameplay names by the effect's typed state.
 /// </summary>
 internal static partial class RoomSheetShades
@@ -67,7 +67,7 @@ internal static partial class RoomSheetShades
     /// the self-destruct warning's alarm; no colour effect of the room recolours them. A door's dark shades darken them as
     /// they darken every background picture (#3036).
     /// </summary>
-    /// <exception cref="InvalidDataException">A writer is undefined, or the Ceres colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">A writer is undefined, or the Ceres colours are not extracted.</exception>
     internal static IReadOnlyList<SheetShade> Written(RoomBlockSheetInputs inputs, IEnumerable<TileWordWriter> writers)
     {
         Ensure.NotNull(inputs);
@@ -76,7 +76,7 @@ internal static partial class RoomSheetShades
     }
 
     /// <summary>The shades of the pictures <paramref name="writer"/> writes.</summary>
-    /// <exception cref="InvalidDataException">The writer is undefined, or the Ceres colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">The writer is undefined, or the Ceres colours are not extracted.</exception>
     private static IReadOnlyList<SheetShade> WrittenBy(RoomBlockSheetInputs inputs, TileWordWriter writer) => writer switch
     {
         TileWordWriter.ZebesEscapeText => [],
@@ -91,9 +91,9 @@ internal static partial class RoomSheetShades
 
     /// <summary>
     /// The Ceres elevator room's glow, which its rotating-room door cycles through the first tile group's colours nine to
-    /// fourteen, each step from the installed door colours.
+    /// fourteen, each step from the extracted door colours.
     /// </summary>
-    /// <exception cref="InvalidDataException">The door colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">The door colours are not extracted.</exception>
     private static IEnumerable<SheetShade> ElevatorRoomGlow(RoomBlockSheetInputs inputs)
     {
         CeresDoorVisuals door = inputs.Objects.Areas.CeresDoorVisual
@@ -111,7 +111,7 @@ internal static partial class RoomSheetShades
     /// The looks of the Tourian statues drawn in the room's tiles: Kraid's in the sixth tile group and Draygon's in the
     /// fifth, each with its three eye colours blacked out as its release starts, then greyed.
     /// </summary>
-    /// <exception cref="InvalidDataException">The statue colours are not installed.</exception>
+    /// <exception cref="InvalidDataException">The statue colours are not extracted.</exception>
     private static IEnumerable<SheetShade> TourianStatueLooks(RoomBlockSheetInputs inputs)
     {
         TourianStatuePalettes statue = inputs.Objects.Areas.TourianStatueColors

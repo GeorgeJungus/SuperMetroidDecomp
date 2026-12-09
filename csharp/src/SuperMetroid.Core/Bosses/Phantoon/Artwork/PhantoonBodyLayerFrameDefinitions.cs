@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Bosses.Phantoon.Artwork;
 /// poses.</summary>
 internal static partial class PhantoonBodyLayerFrameDefinitions
 {
-    /// <summary>The frames Phantoon draws on his body layer, each a frame of his installed body sheet.</summary>
+    /// <summary>The frames Phantoon draws on his body layer, each a frame of his extracted body sheet.</summary>
     internal static IReadOnlySet<EnemyFrameId> Frames { get; } = new HashSet<EnemyFrameId>
     {
         EnemyFrameId.PhantoonBody,

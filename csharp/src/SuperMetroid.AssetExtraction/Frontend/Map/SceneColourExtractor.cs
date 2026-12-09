@@ -26,7 +26,7 @@ public static partial class SceneColourExtractor
 
     /// <summary>
     /// The stock tint the Ceres haze of <paramref name="color"/> fades in to: its channel at the last amplitude the fade
-    /// writes before it stops. The import records it in the scene colours; the game reads only the installed tint (#1596).
+    /// writes before it stops. The extractor records it in the scene colours; the game reads only the extracted tint (#1596).
     /// </summary>
     internal static RgbColor StockCeresHaze(CeresHazeColor color)
     {

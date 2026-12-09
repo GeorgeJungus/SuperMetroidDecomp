@@ -6,7 +6,7 @@ using SuperMetroid.Core.Areas.Tourian.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Installed, replaceable Tourian entrance access-floor visuals.</summary>
+/// <summary>Extracted, replaceable Tourian entrance access-floor visuals.</summary>
 public static partial class RoomObjectTourianAccessFrames
 {
 
@@ -20,7 +20,7 @@ public static partial class RoomObjectTourianAccessFrames
         [TourianAccessDraw.Clear] = 6,
     };
 
-    /// <summary>The Tourian access floor as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Tourian access floor as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Tourian access", All, VisualId);
 

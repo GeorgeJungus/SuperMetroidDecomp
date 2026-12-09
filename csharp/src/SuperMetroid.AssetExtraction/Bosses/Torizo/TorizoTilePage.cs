@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Bosses.Torizo;
 
-/// <summary>The pages of installed Torizo characters, in the installed manifest and content-hash order.</summary>
+/// <summary>The pages of extracted Torizo characters, in the extracted manifest and content-hash order.</summary>
 internal enum TorizoTilePage
 {
     /// <summary>Characters shared by the death and recovery swaps.</summary>

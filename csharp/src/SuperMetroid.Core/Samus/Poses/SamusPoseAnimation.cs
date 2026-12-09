@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// A Samus pose's animation (#1473, #2048, #2395, #2530): named segments, each frames held for their delays and the cue
 /// that ends the segment, or a lead that plays straight on into the segment after it. Samus's animation stands on a frame
 /// of one segment (<see cref="SamusAnimationFrame"/>) and plays on from segment to segment by name and frame; a frame past
-/// a segment's end cue, or past the last segment, names no step of the animation and reads the outcome the import decoded
+/// a segment's end cue, or past the last segment, names no step of the animation and reads the outcome the extractor decoded
 /// for it (<c>SamusAnimationDelays.TryStepFor</c>).
 /// </summary>
 internal sealed partial class SamusPoseAnimation
@@ -35,7 +35,7 @@ internal sealed partial class SamusPoseAnimation
         FrameOrder = Comparer<SamusAnimationFrame>.Create(Compare);
     }
 
-    /// <summary>The animation's name, which the installation keys its outcomes by.</summary>
+    /// <summary>The animation's name, which the assets key its outcomes by.</summary>
     internal SamusAnimationName Name { get; }
 
     /// <summary>The segments, in order.</summary>
@@ -79,7 +79,7 @@ internal sealed partial class SamusPoseAnimation
         new(name, this, Frame(segment, frame));
 
     /// <summary>
-    /// <paramref name="frame"/>'s name, as the installation keys a frame of this animation: its segment's name and the frame
+    /// <paramref name="frame"/>'s name, as the assets key a frame of this animation: its segment's name and the frame
     /// within the segment.
     /// </summary>
     internal string NameOf(SamusAnimationFrame frame)
@@ -88,7 +88,7 @@ internal sealed partial class SamusPoseAnimation
         return $"{SamusAnimationSegmentNameKeys.Written.Of(named.Segment)}.{named.Frame.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    /// <summary>The frame of this animation the installation names <paramref name="name"/> (<see cref="NameOf"/>).</summary>
+    /// <summary>The frame of this animation the assets name <paramref name="name"/> (<see cref="NameOf"/>).</summary>
     /// <exception cref="InvalidDataException">The name names no frame of this animation.</exception>
     internal SamusAnimationFrame FrameNamed(string name)
     {

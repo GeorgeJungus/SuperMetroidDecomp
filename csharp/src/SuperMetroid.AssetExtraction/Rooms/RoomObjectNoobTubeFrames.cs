@@ -3,11 +3,11 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Cartridge-checked, strictly visual-only installed n00b-tube artwork.</summary>
+/// <summary>Cartridge-checked, strictly visual-only extracted n00b-tube artwork.</summary>
 public static partial class RoomObjectNoobTubeFrames
 {
 
-    /// <summary>The n00b-tube as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The n00b-tube as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("n00b-tube", All, VisualId);
 

@@ -3,7 +3,7 @@ using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.AssetExtraction.Fx;
 
-/// <summary>The room effects' 32x33 layer-three page geometry and the import-data file holding the pages.</summary>
+/// <summary>The room effects' 32x33 layer-three page geometry and the extractor-data file holding the pages.</summary>
 public static partial class RoomFxLayer3TilemapFormat
 {
     /// <summary>Destination cells per transfer row; cell index modulo 32 selects its map column, not its character-sheet column.</summary>

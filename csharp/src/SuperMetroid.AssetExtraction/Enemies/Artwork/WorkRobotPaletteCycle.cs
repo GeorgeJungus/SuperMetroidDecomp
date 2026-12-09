@@ -6,7 +6,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 /// <summary>
-/// The installed Work Robot glow colours, asked for by the place the glow shows (#2556). The installed document holds one
+/// The extracted Work Robot glow colours, asked for by the place the glow shows (#2556). The extracted document holds one
 /// colour record per glow step in the order the glow shows them (<see cref="WorkRobotGlowAnimations.Cycle"/>); the
 /// steps that show one place show it in one colouring (#2393). Cadence and ownership of the robot's colours stay the
 /// glow's (<see cref="WorkRobotGlowDefinitions"/>).
@@ -16,10 +16,10 @@ public sealed partial class WorkRobotPaletteCycle
     /// <summary>The first of the robot's sheet inks the glow recolours: the glow's colours replace that ink and the three after it.</summary>
     private const int FirstGlowInk = 9;
 
-    /// <summary>The installed records, one per glow step in the glow's order.</summary>
+    /// <summary>The extracted records, one per glow step in the glow's order.</summary>
     private readonly ColourRows steps;
 
-    /// <summary>Keeps the complete installed records.</summary>
+    /// <summary>Keeps the complete extracted records.</summary>
     /// <param name="steps">Each glow step's four colours, in the glow's order.</param>
     internal WorkRobotPaletteCycle(ColourRows steps) => this.steps = steps;
 

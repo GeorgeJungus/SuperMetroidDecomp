@@ -13,7 +13,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Where the cartridge stores each PLM draw (#1402): the import pipeline's private knowledge, used to read and verify
+/// Where the cartridge stores each PLM draw (#1402): the extractor's private knowledge, used to read and verify
 /// a draw's level words when its artwork is extracted. Core identifies draws only semantically.
 /// </summary>
 internal static partial class RoomObjectDrawSourceDefinitions

@@ -130,7 +130,7 @@ internal sealed partial class EngineEnemy
     internal JsonObject Data { get; } = [];
 
     /// <summary>
-    /// The picture of one of its frames, found by the name the installed sheets keep the frame under; none for the
+    /// The picture of one of its frames, found by the name the extracted sheets keep the frame under; none for the
     /// frame that shows nothing.
     /// </summary>
     internal string Picture(EnemyFrameId frame) =>

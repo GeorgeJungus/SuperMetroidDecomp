@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 /// One frame a Samus projectile animation shows (#1301, #2124, #2274), named for what it shows: the shot of its animation
 /// and the pose of the picture it shows, a stage of a swing, spread, growth or cycle named for that stage. A frame that
 /// shows another frame's picture again with that frame's hitbox and trail placements is that frame; one that differs in
-/// either is named for the difference. What a frame pictures is installed only (#1596); its values are arbitrary.
+/// either is named for the difference. What a frame pictures is extracted only (#1596); its values are arbitrary.
 /// </summary>
 internal enum SamusProjectileFrameId
 {

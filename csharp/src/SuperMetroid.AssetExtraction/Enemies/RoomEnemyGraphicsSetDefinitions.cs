@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>The enemy graphics set of every retail room state, by name (#1527, #1599).</summary>
 /// <remarks>
-/// The sets are the import's knowledge alone: it decodes which set each room state names once, composes each set's
+/// The sets are the extractor's knowledge alone: it decodes which set each room state names once, composes each set's
 /// pictures as the cartridge loads them, and names the variant each population's enemies draw in. The game knows no set.
 /// </remarks>
 internal static partial class RoomEnemyGraphicsSetDefinitions
@@ -12,7 +12,7 @@ internal static partial class RoomEnemyGraphicsSetDefinitions
     /// <summary>
     /// The enemy graphics a room draws under when it loads no set (#1392, #1476): no set's pictures or colours loaded over
     /// the standard ones. A room whose population is empty loads no set and draws its spawned objects under this; its
-    /// pictures are installed as the standard variants (#1599).
+    /// pictures are extracted as the standard variants (#1599).
     /// </summary>
     internal static RoomEnemyGraphicsSetDefinition SessionStart { get; } = new("SessionStart");
 

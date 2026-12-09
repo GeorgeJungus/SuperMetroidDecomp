@@ -1,8 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
-/// The sizes of Samus's colour sets as the import reads, stores and pre-colours them (#1405, #1512). Which inks of her
-/// sheets each colouring recolours is the import's too.
+/// The sizes of Samus's colour sets as the extractor reads, stores and pre-colours them (#1405, #1512). Which inks of her
+/// sheets each colouring recolours is the extractor's too.
 /// </summary>
 public static partial class SamusColourSets
 {

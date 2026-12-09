@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Title.Artwork;
 
 /// <summary>
 /// The colours a title composition's parts draw in (#1512): what the title shows each composition as. Which of the
-/// title's colours each one is, the import alone knows.
+/// title's colours each one is, the extractor alone knows.
 /// </summary>
 public enum TitleSpriteColouring
 {

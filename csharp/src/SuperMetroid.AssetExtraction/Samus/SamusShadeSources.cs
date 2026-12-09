@@ -16,7 +16,7 @@ using SuperMetroid.AssetExtraction.Fx.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>The installed colour tables Samus's sheets are pre-coloured from (#1512), loaded once for all her sheets.</summary>
+/// <summary>The extracted colour tables Samus's sheets are pre-coloured from (#1512), loaded once for all her sheets.</summary>
 /// <param name="Starting">Gameplay's starting colours, which hold her suit's and beams' before any is loaded.</param>
 /// <param name="IntroSprites">
 /// The opening's own sprite colours, at the inks her sheets colour them at: her suit's and beams' in the opening, which its
@@ -68,7 +68,7 @@ internal sealed partial record SamusShadeSources(GameplayStartingColours Startin
     /// <summary>
     /// Every shade Samus's sheets are pre-coloured in (#1512): one per colouring her colour state can name, each recolouring
     /// the inks of the colours it changes with the cartridge's colours for it. Her draws name the shades through
-    /// <see cref="SamusShades"/>; where each colouring lies among her inks is the import's alone, and the installation keeps
+    /// <see cref="SamusShades"/>; where each colouring lies among her inks is the extractor's alone, and the assets keep
     /// each shade as colour substitutions (<see cref="SuperMetroid.AssetExtraction.Artwork.SheetConversion"/>).
     /// Each comes with where the cartridge holds the colours it reads from one of Samus's palettes (#4757), so that a sprite
     /// sheet that rewrites those palettes can be coloured as the cartridge would show it; a colour the game gives as it is,

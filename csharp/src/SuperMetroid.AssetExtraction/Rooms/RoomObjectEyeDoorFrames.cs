@@ -4,11 +4,11 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the twenty-three eye-door frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the twenty-three eye-door frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectEyeDoorFrames
 {
 
-    /// <summary>The installed name of each side, as the published keys spell it.</summary>
+    /// <summary>The written name of each side, as the published keys spell it.</summary>
     private static readonly IReadOnlyDictionary<EyeDoorOrientation, string> SideNames = new Dictionary<EyeDoorOrientation, string>
     {
         [EyeDoorOrientation.Left] = "left",
@@ -17,7 +17,7 @@ public static partial class RoomObjectEyeDoorFrames
 
     /// <summary>
     /// The frames that show another frame's picture, with the frame whose picture each shows: the mirrored opening clear
-    /// shows the left clear's, so the installed file holds 23 frames.
+    /// shows the left clear's, so the extracted file holds 23 frames.
     /// </summary>
     private static readonly Dictionary<RoomObjectDraw, RoomObjectDraw> SharedPictures = new Dictionary<RoomObjectDraw, RoomObjectDraw>
     {
@@ -30,7 +30,7 @@ public static partial class RoomObjectEyeDoorFrames
     /// </summary>
     private static readonly Dictionary<RoomObjectDraw, string> VisualKeys = PublishedKeys();
 
-    /// <summary>The eye-door as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The eye-door as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Eye-door", Editable, VisualId);
 
@@ -38,7 +38,7 @@ public static partial class RoomObjectEyeDoorFrames
     internal static RoomObjectFamilyPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
         new(WithMirroredOpeningClear(RoomObjectFrameExtractor.Images(pictures, Family)));
 
-    /// <summary>The installed frames' pictures and, under the mirrored opening clear, the shared clear's picture mirrored left to right.</summary>
+    /// <summary>The extracted frames' pictures and, under the mirrored opening clear, the shared clear's picture mirrored left to right.</summary>
     internal static RoomObjectFrameImages<RoomObjectDraw> WithMirroredOpeningClear(RoomObjectFrameImages<RoomObjectDraw> frames)
     {
         var pictures = new Dictionary<RoomObjectDraw, RoomObjectFrameImage>(frames.All);
@@ -62,7 +62,7 @@ public static partial class RoomObjectEyeDoorFrames
         }
     }
 
-    /// <summary>The frames with a picture of their own: a frame showing another's picture is that frame's in the installed file.</summary>
+    /// <summary>The frames with a picture of their own: a frame showing another's picture is that frame's in the extracted file.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> Editable =>
         All.Where(draw => !SharedPictures.ContainsKey(draw.Draw));
 

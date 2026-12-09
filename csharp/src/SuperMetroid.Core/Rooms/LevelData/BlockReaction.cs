@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 
 /// <summary>
 /// One reaction of one of the reaction families (#1722, #2571): what a reacting collision kind reads from its block's
-/// behaviour, typed by its family. A reaction carries its family, its installed key and the behaviour that holds it, so
+/// behaviour, typed by its family. A reaction carries its family, its written key and the behaviour that holds it, so
 /// nothing recovers a family from an untyped enum. Two reactions are equal exactly when they are the same family's same
 /// reaction. A reader of one family matches that family's reaction (<c>RoomCollisionBlock.Kind</c>), which a
 /// block of the family always carries.
@@ -17,13 +17,13 @@ public abstract partial record BlockReaction
     /// <summary>The family whose kinds read this reaction.</summary>
     public abstract BlockReactionFamily Family { get; }
 
-    /// <summary>The reaction's installed key (#2520), as its family's written-out keys spell it.</summary>
+    /// <summary>The reaction's written key (#2520), as its family's written-out keys spell it.</summary>
     public abstract string Key { get; }
 
     /// <summary>The behaviour of a block whose family's reaction is this one.</summary>
     public abstract RoomBlockBehavior Behavior { get; }
 
-    /// <summary>Names the reaction by its family and installed key.</summary>
+    /// <summary>Names the reaction by its family and written key.</summary>
     public sealed override string ToString() => $"{Family} reaction {Key}";
 
     /// <summary>A shootable block's reaction.</summary>

@@ -10,7 +10,7 @@ using SuperMetroid.Core.Samus.Poses;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Validates an installed overread document and builds the Samus overread services from it (#1474).</summary>
+/// <summary>Validates an extracted overread document and builds the Samus overread services from it (#1474).</summary>
 internal static partial class SamusOverreadServicesReader
 {
     /// <summary>

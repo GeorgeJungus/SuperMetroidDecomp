@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 /// The opening's crossfade between the narration and a flashback scene (#1512, #1597): the scene it fades out, the scene
 /// it fades in and the steps it has taken. The incoming scene shows at the level of the steps taken, the outgoing one at
 /// the rest, and every other scene at full; before the first crossfade every scene shows at full. The pictures that show a
-/// scene name the shade of its level, which the import pre-colours; the narration text shows its level as a colour effect.
+/// scene name the shade of its level, which the extractor pre-colours; the narration text shows its level as a colour effect.
 /// </summary>
 /// <remarks>
 /// <see cref="Levels"/> steps separate black from a colour, and a colour at level <c>n</c> shows each channel scaled by

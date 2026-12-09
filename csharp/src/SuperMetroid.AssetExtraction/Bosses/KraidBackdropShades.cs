@@ -8,9 +8,9 @@ using SuperMetroid.Core.Bosses.Kraid.Artwork;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// The shades of Kraid's room backdrop (#1512), which the import pre-colours his room's pictures in: his backdrop colours
+/// The shades of Kraid's room backdrop (#1512), which the extractor pre-colours his room's pictures in: his backdrop colours
 /// over the room colour group his growth recolours, and black. His fades between them, and from the room's own colours, are
-/// typed fades the encounter publishes over these shadings (#2215); the import pre-colours none of their colours partway.
+/// typed fades the encounter publishes over these shadings (#2215); the extractor pre-colours none of their colours partway.
 /// </summary>
 internal static partial class KraidBackdropShades
 {

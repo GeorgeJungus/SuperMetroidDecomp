@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 /// </summary>
 internal static partial class CommonSpawners
 {
-    /// <summary>Every common spawner with its presence, checked once: a spawner the import cannot place fails every install.</summary>
+    /// <summary>Every common spawner with its presence, checked once: a spawner the extractor cannot place fails every install.</summary>
     private static readonly Lazy<IReadOnlyList<PlacedCommonSpawner>> Placed = new(Place);
 
     /// <summary>The common spawners that run in <paramref name="states"/> or for <paramref name="drawn"/>, in the generator's order.</summary>

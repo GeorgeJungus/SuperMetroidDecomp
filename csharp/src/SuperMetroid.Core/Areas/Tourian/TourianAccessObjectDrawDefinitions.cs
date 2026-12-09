@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Areas.Tourian;
 /// <summary>
 /// The block shapes of the four horizontal crumble frames and six-row clear draw selected by the Tourian access-floor room
 /// objects (#1862): rows four blocks wide stacked down from the object's block, all air. What each frame shows is its
-/// installed picture (#1557).
+/// extracted picture (#1557).
 /// </summary>
 internal static partial class TourianAccessObjectDrawDefinitions
 {

@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Frontend.Map.Artwork;
 
 /// <summary>
 /// The map highlight cycle's timing (#1512): the frames it shows in turn and how long each holds. The colours of each
-/// frame are a shade the import pre-colours the map sprite sheet in (<see cref="MapSpriteShades.Highlight"/>).
+/// frame are a shade the extractor pre-colours the map sprite sheet in (<see cref="MapSpriteShades.Highlight"/>).
 /// </summary>
 public sealed partial class MapHighlightCycle
 {

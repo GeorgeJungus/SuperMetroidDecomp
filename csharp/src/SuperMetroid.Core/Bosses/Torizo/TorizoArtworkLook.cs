@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 /// look is one picture state the player sees (#1942). Both Torizos light their eyes alike as they wake; the gut and
 /// face are Bomb Torizo's, the awakening,
 /// chest and later glows Golden Torizo's. Its colouring is apart from its artwork's look: a <see cref="TorizoLook"/>. The
-/// values are arbitrary identities; each look's installed name is written out in <see cref="TorizoArtworkLooks"/> (#2409).
+/// values are arbitrary identities; each look's written name is written out in <see cref="TorizoArtworkLooks"/> (#2409).
 /// </summary>
 internal enum TorizoArtworkLook
 {

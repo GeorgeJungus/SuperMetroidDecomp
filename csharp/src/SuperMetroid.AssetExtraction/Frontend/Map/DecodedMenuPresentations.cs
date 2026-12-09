@@ -6,8 +6,8 @@ using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// The menus' extracted documents, import data (#1638): each mixes the layout the game binds, which the installation holds
-/// alone, with compositions and pages whose entries are the original's packed tile and sprite placements, which the import
+/// The menus' extracted documents, cartridge data (#1638): each mixes the layout the game binds, which the assets hold
+/// alone, with compositions and pages whose entries are the original's packed tile and sprite placements, which the extractor
 /// composes the menus' sheets and pictures from.
 /// </summary>
 /// <param name="PauseSelectors">The equipment selectors' frame compositions, anchors and timing.</param>

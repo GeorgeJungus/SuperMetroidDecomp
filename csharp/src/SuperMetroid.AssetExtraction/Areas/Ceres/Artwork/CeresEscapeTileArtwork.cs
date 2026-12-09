@@ -29,7 +29,7 @@ public sealed partial class CeresEscapeTileArtwork
         }
     }
 
-    /// <summary>Returns a slice of installed page <paramref name="page"/> only when the requested range fits wholly inside it.</summary>
+    /// <summary>Returns a slice of extracted page <paramref name="page"/> only when the requested range fits wholly inside it.</summary>
     /// <param name="page">The page: <see cref="CeresEscapeTileArtworkDefinitions.WarningText"/> or <c>Doors</c>.</param>
     /// <param name="offset">The first byte of the page requested.</param>
     /// <param name="byteCount">The bytes requested.</param>

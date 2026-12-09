@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.SheetFamilies;
 
-/// <summary>Shared on-disk layout used by the desktop host and the installation CLI.</summary>
+/// <summary>Shared on-disk layout used by the desktop host and the assets CLI.</summary>
 public static partial class AssetFamilyNames
 {
     /// <summary>Pre-coloured sprite sheets and their frame manifests.</summary>

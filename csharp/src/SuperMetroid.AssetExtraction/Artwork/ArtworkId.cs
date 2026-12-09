@@ -1,8 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// Installed artwork the game loads by name (#1422): character runs and one tilemap row that rooms, the HUD, the escape,
-/// Samus's beams and Grapple and the gunship's takeoff show. A name only; the installed content resolves
+/// Extracted artwork the game loads by name (#1422): character runs and one tilemap row that rooms, the HUD, the escape,
+/// Samus's beams and Grapple and the gunship's takeoff show. A name only; the extracted content resolves
 /// it.
 /// </summary>
 public enum ArtworkId

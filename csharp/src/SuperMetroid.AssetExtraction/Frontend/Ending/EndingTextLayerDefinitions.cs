@@ -2,7 +2,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
 /// Where the ending's character loads sit among each post-credits background layer's character numbers (#1404), which
-/// the import reads its maps against when it composes the ending's pictures (#1467).
+/// the extractor reads its maps against when it composes the ending's pictures (#1467).
 /// </summary>
 internal static partial class EndingTextLayerDefinitions
 {

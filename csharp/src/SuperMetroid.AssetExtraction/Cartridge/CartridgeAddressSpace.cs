@@ -3,15 +3,15 @@ using SuperMetroid.AssetExtraction.SheetFamilies;
 namespace SuperMetroid.AssetExtraction.Cartridge;
 
 /// <summary>
-/// The import pipeline's view of the cartridge: its image read through LoROM CPU addresses. Gameplay code cannot
+/// The extractor's view of the cartridge: its image read through LoROM CPU addresses. Gameplay code cannot
 /// reference this project, and the game keeps no address space of its own, so the cartridge is read only here.
 /// </summary>
 /// <remarks>
-/// The import stages nothing in work memory, so this space maps no work RAM: a read the cartridge window does not
+/// The extractor stages nothing in work memory, so this space maps no work RAM: a read the cartridge window does not
 /// serve fails at its caller rather than returning bytes nothing wrote (#1688).
 /// </remarks>
-public sealed partial class CartridgeImportAddressSpace : ISnesAddressSpace,
-    IImportCartridgeSource
+public sealed partial class CartridgeAddressSpace : ISnesAddressSpace,
+    ICartridgeSource
 {
     /// <summary>Size in bytes of the unheadered retail Super Metroid ROM image: 3 MiB.</summary>
     public const int RetailRomByteCount = CartridgeFormatDefinitions.RetailRomByteCount;
@@ -21,10 +21,10 @@ public sealed partial class CartridgeImportAddressSpace : ISnesAddressSpace,
     /// <summary>Digest identifying the cached cartridge image across debugger graph restores.</summary>
     private readonly byte[] _romSha256;
 
-    /// <summary>Creates the import view of a shared immutable LoROM image.</summary>
+    /// <summary>Creates the extractor view of a shared immutable LoROM image.</summary>
     /// <param name="unheaderedRom">Cartridge bytes without a copier header, containing 1-128 complete 32 KiB banks.</param>
     /// <exception cref="ArgumentException">The image is empty, exceeds 4 MiB, or is not a multiple of 32 KiB.</exception>
-    public CartridgeImportAddressSpace(ReadOnlySpan<byte> unheaderedRom)
+    public CartridgeAddressSpace(ReadOnlySpan<byte> unheaderedRom)
     {
         if (unheaderedRom.IsEmpty || unheaderedRom.Length > CartridgeFormatDefinitions.MaximumRomByteCount ||
             unheaderedRom.Length % CartridgeFormatDefinitions.LoRomBankByteCount != 0)

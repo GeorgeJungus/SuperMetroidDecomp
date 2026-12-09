@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// The music data sets: the songs and instruments one stretch of the game plays from, each installed as a clip set.
+/// The music data sets: the songs and instruments one stretch of the game plays from, each extracted as a clip set.
 /// Exactly one is loaded at a time. Changing it is a clip-set switch: the song stops, music and sounds play from the new
 /// set's clips, and the sound libraries take no requests for the downtime
 /// <c>AudioQueueDefinitions.MusicChangeSoundDowntimePasses</c> describes (every library's request is withdrawn for
@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Audio;
 /// <see cref="SoundAcceptanceClock{TLibrary, TSound}.PauseForMusicLoad"/>). Before any is loaded only the shared sounds play,
 /// which is represented as no data set (null).
 /// </summary>
-/// <remarks>Values are arbitrary; the import pipeline decodes the game's data set numbering into these names once. Each set is named for its content (#1748).</remarks>
+/// <remarks>Values are arbitrary; the extractor decodes the game's data set numbering into these names once. Each set is named for its content (#1748).</remarks>
 public enum MusicDataSet
 {
     /// <summary>The title-sequence music data set.</summary>

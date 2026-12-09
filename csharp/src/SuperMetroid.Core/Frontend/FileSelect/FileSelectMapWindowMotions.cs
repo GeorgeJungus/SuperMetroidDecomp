@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Frontend.FileSelect;
 /// <summary>Selects the authored reveal motion of a Zebes area's map window (<see cref="FileSelectMapDefinitions"/>).</summary>
 internal static partial class FileSelectMapWindowMotions
 {
-    /// <summary>The reveal motion of <paramref name="area"/>'s map window; the window starts at the area's installed label.</summary>
+    /// <summary>The reveal motion of <paramref name="area"/>'s map window; the window starts at the area's extracted label.</summary>
     public static FileSelectMapWindowMotion Get(ZebesArea area) => Motions[area];
 
     /// <summary>The reveal motion of each of the six Zebes areas' map windows.</summary>

@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Audio;
 /// <remarks>
 /// The library is part of the identity because it decides which queue a request waits in and which sounds interrupt one
 /// another. Each library's sounds and stops convert implicitly, so a request names the sound or stop itself. The identity
-/// holds no number: the import pipeline alone maps a sound to the installed sound effect it requests. The identity is a
+/// holds no number: the extractor alone maps a sound to the extracted sound effect it requests. The identity is a
 /// closed choice of the three libraries' sounds and stops (#2554), so every identity names one library's sound or stop.
 /// </remarks>
 public abstract partial record SoundEffectId
@@ -21,7 +21,7 @@ public abstract partial record SoundEffectId
     public abstract SoundEffectLibrary Library { get; }
 
     /// <summary>
-    /// The request's installed key (#2520): its list's name, a dot and the sound's or stop's own key, as the clip index keys
+    /// The request's written key (#2520): its list's name, a dot and the sound's or stop's own key, as the clip index keys
     /// each request.
     /// </summary>
     internal abstract string Key { get; }

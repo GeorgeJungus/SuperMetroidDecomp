@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
 /// <summary>
-/// The installed key of each <see cref="FileSelectItem"/> (#2520, #2565), written out so renaming a member never changes a
-/// name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="FileSelectItem"/> (#2520, #2565), written out so renaming a member never changes a
+/// name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class FileSelectItemKeys
 {
-    /// <summary>Each FileSelectItem member's installed key.</summary>
+    /// <summary>Each FileSelectItem member's written key.</summary>
     internal static WrittenKeys<FileSelectItem> Written { get; } = new(new Dictionary<FileSelectItem, string>
     {
         [FileSelectItem.SlotA] = "SlotA",

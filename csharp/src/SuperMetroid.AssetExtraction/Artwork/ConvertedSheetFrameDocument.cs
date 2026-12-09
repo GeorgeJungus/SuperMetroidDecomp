@@ -4,7 +4,7 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>One frame in an installed sprite sheet manifest (#1544, #1633, #1635, #1644).</summary>
+/// <summary>One frame in an extracted sprite sheet manifest (#1544, #1633, #1635, #1644).</summary>
 public sealed partial record ConvertedSheetFrameDocument
 {
     /// <summary>The frame rectangle's top-left pixel on the sheet.</summary>
@@ -17,7 +17,7 @@ public sealed partial record ConvertedSheetFrameDocument
     public required Offset16<ImagePixels> Origin { get; init; }
 
     /// <summary>
-    /// Where a gameplay draw of an actor's frame sits among the room's layers (#1514), by name, as the import decides it from
+    /// Where a gameplay draw of an actor's frame sits among the room's layers (#1514), by name, as the extractor decides it from
     /// the game's own drawing of the frame; absent for a frame that is not an actor's, and for an empty frame.
     /// </summary>
     [JsonConverter(typeof(ActorDepthJsonConverter))]
@@ -33,7 +33,7 @@ public sealed partial record ConvertedSheetFrameDocument
     public bool Blends { get; init; }
 
     /// <summary>
-    /// Where the installation's picture store holds the frame's picture (#1635): a rectangle on one of its pages, the box of
+    /// Where the assets' picture store holds the frame's picture (#1635): a rectangle on one of its pages, the box of
     /// what the frame shows, which the loader copies to the place in the frame's rectangle the reference names, the rest of
     /// the rectangle staying clear (#1646), and the maps the frame shows it with (#1644). Frames showing the same pixels, on
     /// this sheet or any other, name one rectangle, each with its own place and maps. Absent for a frame whose rectangle shows

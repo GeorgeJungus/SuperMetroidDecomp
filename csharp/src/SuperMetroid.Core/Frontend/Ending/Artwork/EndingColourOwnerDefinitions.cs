@@ -14,7 +14,7 @@ namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 /// its glare; the side-cloud escape runs the lava and crust effects over its floor and the top-and-bottom-cloud escape the grey clouds over its
 /// own, the explosion's crossfade fades the escape's far background out of the planet's floor, its burst and finale run
 /// their effects over the explosion's pictures, the whiteout's floor colour is the flyaway floor's, and the post-credits
-/// shot's floor is drawn in the shot's colours. Every installed cinematic frame shows its actor's colours, but the
+/// shot's floor is drawn in the shot's colours. Every extracted cinematic frame shows its actor's colours, but the
 /// animals' escape pod's frames and the shooting stars keep their own.
 /// </summary>
 internal static partial class EndingColourOwnerDefinitions

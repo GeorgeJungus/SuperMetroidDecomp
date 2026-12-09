@@ -5,7 +5,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// An installed image's pixels and maps with its size (#1635): a converted sheet, a picture-store page, or a sheet's image
+/// An extracted image's pixels and maps with its size (#1635): a converted sheet, a picture-store page, or a sheet's image
 /// assembled from the store. The one place a picture's rectangle is copied from one image to another, its colours alone or
 /// its colours, recolour regions and blending together.
 /// </summary>

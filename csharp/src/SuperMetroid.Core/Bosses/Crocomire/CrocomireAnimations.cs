@@ -27,7 +27,7 @@ internal static partial class CrocomireAnimations
     ];
 
     /// <summary>
-    /// The tongue's segments, each beat naming the installed frame it shows (#1885): the fight loop's frames, none for the
+    /// The tongue's segments, each beat naming the extracted frame it shows (#1885): the fight loop's frames, none for the
     /// hidden tongue, and the melting loop's frames.
     /// </summary>
     internal static AnimationSegments<CrocomireTongueSegment, EnemyFrameId, NoAnimationCue> TongueSegments { get; } = new(
@@ -51,7 +51,7 @@ internal static partial class CrocomireAnimations
     internal static Animation<CrocomireTongueSegment> TongueStartingWith(CrocomireTongueSegment segment) => TongueStartingAt[segment];
 
     /// <summary>
-    /// The projectile segments, one per projectile kind, each beat the installed <see cref="EnemyProjectileFrameId"/> it shows
+    /// The projectile segments, one per projectile kind, each beat the extracted <see cref="EnemyProjectileFrameId"/> it shows
     /// (#2011): the fight projectile's six three-update frames; the bridge fragment's and spike-wall piece's one still frame,
     /// held for good (#1627); the
     /// shot fight projectile's five four-update explosion frames, then a drop with Crocomire's chances and deletion.

@@ -3,7 +3,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Core.Samus.Artwork;
 
 /// <summary>
-/// The composition every Samus projectile animation frame draws, as installed (#1596), or that it draws none (#2558): an
+/// The composition every Samus projectile animation frame draws, as extracted (#1596), or that it draws none (#2558): an
 /// invisible frame shows no composition. Durations, trail values, radii, damage and animation control flow are gameplay,
 /// held apart from this picture binding.
 /// </summary>
@@ -15,7 +15,7 @@ public sealed partial class ProjectileFrameBindings
     /// <summary>The frames that draw no composition.</summary>
     private readonly IReadOnlySet<SamusProjectileFrameId> unpictured;
 
-    /// <summary>Takes the composition of every pictured frame and the frames that draw none, as the import pipeline validated them.</summary>
+    /// <summary>Takes the composition of every pictured frame and the frames that draw none, as the extractor validated them.</summary>
     /// <param name="sprites">The composition each pictured frame draws.</param>
     /// <param name="unpictured">The frames that draw no composition; with <paramref name="sprites"/> they bind every frame once.</param>
     /// <exception cref="ArgumentException">A frame is unbound or bound twice, or a binding names no frame.</exception>

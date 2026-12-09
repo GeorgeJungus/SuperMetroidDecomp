@@ -3,7 +3,7 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>One immutable eight-tile beam sheet, its pixels as installed (#1596).</summary>
+/// <summary>One immutable eight-tile beam sheet, its pixels as extracted (#1596).</summary>
 public sealed partial class BeamTileAtlas
 {
     /// <summary>The sheet's eight characters, four-bit planar, as the cartridge stores them.</summary>

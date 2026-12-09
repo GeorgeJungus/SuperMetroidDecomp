@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace SuperMetroid.Core;
 
 /// <summary>
-/// Writes an identity into a JSON document as its installed key and reads it back from one (#2520), as a value or as a
+/// Writes an identity into a JSON document as its written key and reads it back from one (#2520), as a value or as a
 /// dictionary's property name: the JSON form of the identity's <see cref="WrittenKeys{TIdentity}"/>, in place of a
 /// converter that spells each member by its source name. Each identity a document holds names its converter, a sealed
 /// subclass handing this one its keys.

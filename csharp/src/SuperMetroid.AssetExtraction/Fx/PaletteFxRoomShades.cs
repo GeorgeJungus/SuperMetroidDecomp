@@ -11,7 +11,7 @@ using SuperMetroid.AssetExtraction.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
-/// The shades of the room's palette-FX colour groups (#1512), which the import pre-colours a tileset's room pictures in:
+/// The shades of the room's palette-FX colour groups (#1512), which the extractor pre-colours a tileset's room pictures in:
 /// each record a group its rooms run can show, its colours over the inks the group recolours. Which inks those are is the
 /// import's: each group starts at one ink of a room picture and runs to the end of that ink's colour group, as
 /// <c>PaletteFXObject_Handler</c> writes a record's colours from the object's colour pointer, skipping those it skips.
@@ -74,8 +74,8 @@ internal static partial class PaletteFxRoomShades
     /// from <paramref name="colours"/>.
     /// </summary>
     /// <param name="rooms">The rooms whose pictures are shaded, each with the state it loads.</param>
-    /// <param name="colours">The import's palette-effect colours of the records.</param>
-    /// <exception cref="InvalidDataException">A record has no colour in the import's palette-effect colours, or writes past its group's colours.</exception>
+    /// <param name="colours">The extractor's palette-effect colours of the records.</param>
+    /// <exception cref="InvalidDataException">A record has no colour in the extractor's palette-effect colours, or writes past its group's colours.</exception>
     internal static IReadOnlyList<SheetShade> Of(IEnumerable<SelectedRoom> rooms, IPaletteFxColorSource colours)
     {
         Ensure.NotNull(rooms);
@@ -98,7 +98,7 @@ internal static partial class PaletteFxRoomShades
         : throw new InvalidDataException($"Palette-FX colours {group} recolour no room picture.");
 
     /// <summary>The shade of the room's <paramref name="group"/> showing <paramref name="frame"/>, coloured from <paramref name="colours"/>.</summary>
-    /// <exception cref="InvalidDataException">A colour is missing from the import's palette-effect colours, or the frame's record writes past its group's colours.</exception>
+    /// <exception cref="InvalidDataException">A colour is missing from the extractor's palette-effect colours, or the frame's record writes past its group's colours.</exception>
     internal static SheetShade Shade(ColourEffectColours group, ColourEffectFrame frame, IPaletteFxColorSource colours)
     {
         int first = FirstInk(group);

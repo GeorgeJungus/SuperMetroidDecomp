@@ -119,7 +119,7 @@ public sealed partial class ManagedSnesDsp
 
     /// <summary>
     /// How a voice reads its sample between source frames: the hardware's four-tap Gaussian filter by default, or a
-    /// band-limited windowed sinc, which the installed clips render with so the cartridge's samples sound without the
+    /// band-limited windowed sinc, which the extracted clips render with so the cartridge's samples sound without the
     /// Gaussian filter's dulling. Every other part of the DSP, and every sample position, stays the same.
     /// </summary>
     internal VoiceInterpolation Interpolation { get; set; } = VoiceInterpolation.Gaussian;
@@ -169,13 +169,13 @@ public sealed partial class ManagedSnesDsp
     public void SetSampleBank(ManagedPcmSampleBank bank) =>
         sampleBank = Ensure.NotNull(bank);
 
-    /// <summary>The source-number map the latest upload installed.</summary>
+    /// <summary>The source-number map the latest upload extracted.</summary>
     internal ManagedPcmSampleBank SampleBank => sampleBank;
 
     /// <summary>What a render keeping its footprint has looked up of the samples; null for one that keeps none.</summary>
     internal RenderFootprint? Footprint { get; set; }
 
-    /// <summary>The installed samples, as looked up for source <paramref name="source"/>.</summary>
+    /// <summary>The extracted samples, as looked up for source <paramref name="source"/>.</summary>
     private ManagedPcmSampleBank SamplesFor(int source)
     {
         Footprint?.LookedUp(source);

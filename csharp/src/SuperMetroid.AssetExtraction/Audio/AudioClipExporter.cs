@@ -9,7 +9,7 @@ using SuperMetroid.Core.World.RoomStates;
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// Renders the audio's import data, the extracted catalog, into installed clips (#1305, #1693): every music track in every
+/// Renders the audio's cartridge data, the extracted catalog, into extracted clips (#1305, #1693): every music track in every
 /// bank, and every sound effect the game requests once, from the shared sounds' samples alone (#2057) or, for a sound that
 /// plays an instrument only a music data set defines, with the data set its room loads (#2603), written as
 /// content-addressed 16-bit stereo WAV files at the native S-DSP rate with an <see cref="AudioClipManifest"/>. Tracks and

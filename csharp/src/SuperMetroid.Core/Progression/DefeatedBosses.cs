@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Progression;
 /// <summary>
 /// The bosses defeated in one area: any of its area boss, its mini-boss and its Torizo. Progress keeps one for each area,
 /// and a set names several bosses at once, as a room state or a statue that waits for any of them does. The values are
-/// arbitrary and nothing reads them: the stored form and the sets that test it are the import's progression table codec's.
+/// arbitrary and nothing reads them: the stored form and the sets that test it are the extractor's progression table codec's.
 /// </summary>
 [Flags]
 public enum DefeatedBosses

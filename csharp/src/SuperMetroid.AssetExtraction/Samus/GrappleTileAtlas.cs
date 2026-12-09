@@ -5,8 +5,8 @@ using SuperMetroid.Core.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The grapple's characters, which only the import reads (#1636): the grapple sheet is composed from them. Its sprite,
-/// flare and swing documents are the installed grapple presentation (<see cref="GrapplePresentation"/>).
+/// The grapple's characters, which only the extractor reads (#1636): the grapple sheet is composed from them. Its sprite,
+/// flare and swing documents are the extracted grapple presentation (<see cref="GrapplePresentation"/>).
 /// </summary>
 public sealed partial class GrappleTileAtlas
 {

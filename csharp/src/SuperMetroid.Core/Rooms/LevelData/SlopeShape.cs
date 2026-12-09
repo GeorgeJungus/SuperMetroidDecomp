@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// <summary>
 /// One of the shapes a slope block takes (#1805): the height of its surface under each pixel column, how much of a
 /// grounded horizontal move crosses it, and how much of a crawler's tangent speed carries along it. The shapes are the
-/// catalog's (<see cref="SlopeShapeDefinitions"/>); only the import's codec knows how the game numbers them.
+/// catalog's (<see cref="SlopeShapeDefinitions"/>); only the extractor's codec knows how the game numbers them.
 /// </summary>
 /// <remarks>
 /// A square shape is made of solid quarters, which Samus, her shots and enemies read through the square slopes; every
@@ -49,7 +49,7 @@ public sealed partial class SlopeShape
         CrawlerTangentShare = crawlerTangentShare;
     }
 
-    /// <summary>The shape's name, which the installation writes it as.</summary>
+    /// <summary>The shape's name, which the assets write it as.</summary>
     public string Name { get; }
 
     /// <summary>Whether the shape is made of solid quarters rather than read as a height profile.</summary>

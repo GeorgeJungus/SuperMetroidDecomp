@@ -4,7 +4,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the five breakable Grapple-block frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the five breakable Grapple-block frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectGrappleBlockFrames
 {
 
@@ -17,7 +17,7 @@ public static partial class RoomObjectGrappleBlockFrames
         GrappleBlockDraw.Dust,
         GrappleBlockDraw.Blank,
     ]);
-    /// <summary>The Grapple-block as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Grapple-block as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Grapple-block", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<GrappleBlockDraw>(draw, "Grapple-block")));
 

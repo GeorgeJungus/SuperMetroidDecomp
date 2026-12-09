@@ -1,4 +1,4 @@
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
-/// <summary>Reads and writes a <see cref="CeresDestructionActorRole"/> in an installed document by its installed key (#2520).</summary>
+/// <summary>Reads and writes a <see cref="CeresDestructionActorRole"/> in an extracted document by its written key (#2520).</summary>
 internal sealed partial class CeresDestructionActorRoleJsonConverter() : WrittenKeyJsonConverter<CeresDestructionActorRole>(CeresDestructionActorRoleKeys.Written);

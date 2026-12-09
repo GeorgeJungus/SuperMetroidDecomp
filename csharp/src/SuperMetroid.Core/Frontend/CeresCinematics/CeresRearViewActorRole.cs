@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
-/// <summary>What each actor of the Ceres approach's rear view shows (#1768): its definition and installed placement key.</summary>
+/// <summary>What each actor of the Ceres approach's rear view shows (#1768): its definition and extracted placement key.</summary>
 public enum CeresRearViewActorRole
 {
     /// <summary>The large asteroids drifting past the station.</summary>

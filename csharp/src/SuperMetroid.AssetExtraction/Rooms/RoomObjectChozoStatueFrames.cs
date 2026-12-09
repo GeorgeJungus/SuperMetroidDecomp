@@ -5,7 +5,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the three Chozo statue terrain frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the three Chozo statue terrain frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectChozoStatueFrames
 {
     /// <summary>
@@ -28,7 +28,7 @@ public static partial class RoomObjectChozoStatueFrames
         };
 
 
-    /// <summary>The Chozo statue as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Chozo statue as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Chozo statue", All, VisualId);
 

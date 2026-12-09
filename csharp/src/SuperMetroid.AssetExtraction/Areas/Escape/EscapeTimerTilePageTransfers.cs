@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>
 /// The two transfer pages the escape timer's characters upload as (#1502): each page's size, the OBJ character it begins
-/// at, and the installed characters it carries. Only the import pipeline resolves the pages; the game draws the timer's
+/// at, and the extracted characters it carries. Only the extractor resolves the pages; the game draws the timer's
 /// pre-coloured sheet.
 /// </summary>
 public static partial class EscapeTimerTilePageTransfers
@@ -26,7 +26,7 @@ public static partial class EscapeTimerTilePageTransfers
     };
 
     /// <summary>Resolves one page of <paramref name="atlas"/> without combining or retiming its original transfer record.</summary>
-    /// <param name="atlas">The installed timer characters, laid out from the first page's first character in transfer order.</param>
+    /// <param name="atlas">The extracted timer characters, laid out from the first page's first character in transfer order.</param>
     /// <param name="page">The page to slice: its characters from its first character, its byte count long.</param>
     public static ReadOnlyMemory<byte> Resolve(EscapeTimerCharacters atlas, EscapeTimerTilePage page)
     {

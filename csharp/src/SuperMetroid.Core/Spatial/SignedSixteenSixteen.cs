@@ -35,11 +35,11 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// <summary>The fractions of a pixel the displacement counts: 65536 to the pixel.</summary>
     private const int FractionsPerPixel = 65536;
 
-    /// <summary>The displacement in pixels, its fraction kept exactly: the amount an installed file states (#2555).</summary>
+    /// <summary>The displacement in pixels, its fraction kept exactly: the amount an extracted file states (#2555).</summary>
     public decimal Pixels => RawValue / (decimal)FractionsPerPixel;
 
     /// <summary>
-    /// The displacement of <paramref name="pixels"/> pixels (#2555), as an installed file states it: an amount the type
+    /// The displacement of <paramref name="pixels"/> pixels (#2555), as an extracted file states it: an amount the type
     /// keeps exactly, a whole number of its finest fractions of a pixel, within its range.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The type cannot keep the amount exactly.</exception>

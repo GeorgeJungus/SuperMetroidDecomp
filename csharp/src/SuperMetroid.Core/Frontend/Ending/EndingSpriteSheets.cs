@@ -22,7 +22,7 @@ internal static partial class EndingSpriteSheets
     /// <summary>The sheet of the post-credits Samus an ending of <paramref name="reward"/> shows, until she falls, and of the shooting stars.</summary>
     internal static SpriteSheetId Reward(EndingReward reward) => EndingRewardDefinitions.Rewards[reward].Sheet;
 
-    /// <summary>The cinematic sprite family <paramref name="family"/> is, whose installed pictures it draws.</summary>
+    /// <summary>The cinematic sprite family <paramref name="family"/> is, whose extracted pictures it draws.</summary>
     internal static CinematicSpriteFamily Cinematic(EndingSpriteFamily family) => CinematicFamilies[family];
 
     /// <summary>The cinematic sprite family each ending family is.</summary>

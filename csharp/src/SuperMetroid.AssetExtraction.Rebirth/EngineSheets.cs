@@ -8,7 +8,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Engine;
 
 /// <summary>
-/// The installed sheets, as the source of the Godot game's pictures. The installation keeps each thing's frames on a
+/// The extracted sheets, as the source of the Godot game's pictures. The assets keep each thing's frames on a
 /// sheet, each frame a rectangle with the point of it that is the thing's place. The Godot game shows one picture
 /// file for each frame and puts every picture of a thing at one fixed offset from the thing's place, so a sheet is
 /// cut into one picture a frame, all on one canvas big enough for every frame with the thing's place at the same
@@ -66,7 +66,7 @@ internal sealed partial class EngineSheets
         .FirstOrDefault();
 
     /// <summary>
-    /// The sheet an enemy is drawn from: the one the most rooms draw it from, where the installation lists rooms that
+    /// The sheet an enemy is drawn from: the one the most rooms draw it from, where the assets list rooms that
     /// hold it, and otherwise the sheet of its name.
     /// </summary>
     internal string EnemySheet(string enemy) => EnemyLooks(enemy)[0].Sheet;
@@ -74,7 +74,7 @@ internal sealed partial class EngineSheets
     /// <summary>
     /// The looks the old game draws an enemy in, room by room, each with its sheet and the rooms' enemy populations
     /// that draw it so: the one the most rooms draw first, and of those drawn by as many, the first by the
-    /// installation's name for it. A look is named by a word, the name of the first population that draws it, which
+    /// extraction's name for it. A look is named by a word, the name of the first population that draws it, which
     /// no other look of the enemy can share. An enemy no room's population lists has one look, the sheet of its name.
     /// </summary>
     internal IReadOnlyList<EngineEnemyLook> EnemyLooks(string enemy)
@@ -138,7 +138,7 @@ internal sealed partial class EngineSheets
     /// <summary>The look of the shared things in a room that holds no enemies, which has some pictures no other look has.</summary>
     private SpawnedObjectSheetDocument StandardLook() => EnemyListing.SpawnedVariants[EnemyListing.Standard.Spawned[SharedSpawner]];
 
-    /// <summary>The name the installation gives the things every room's enemies share: explosions, drops, dust.</summary>
+    /// <summary>The name the assets give the things every room's enemies share: explosions, drops, dust.</summary>
     internal const string SharedSpawner = "Shared";
 
     /// <summary>
@@ -536,6 +536,6 @@ internal sealed partial record EngineSheetPictures(int OffsetX, int OffsetY, int
 
 /// <summary>One look the old game draws an enemy in, as some rooms draw it.</summary>
 /// <param name="Word">The word it is named by, in the names of its pictures' folder and in the rooms that draw it so.</param>
-/// <param name="Sheet">The installed sheet it is drawn from.</param>
+/// <param name="Sheet">The extracted sheet it is drawn from.</param>
 /// <param name="Populations">The enemy populations of the rooms that draw it so.</param>
 internal sealed partial record EngineEnemyLook(string Word, string Sheet, IReadOnlyList<string> Populations);

@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 
 /// <summary>
 /// What a special block does with its behaviour (#1722, #1805): the crumble block, Speed Booster block, station access,
-/// collectible or Chozo hand Samus's contact and a bomb select. The import resolves what the room's area makes of the
+/// collectible or Chozo hand Samus's contact and a bomb select. The extractor resolves what the room's area makes of the
 /// area's own reactions into these, so each names one thing in the areas that have it. Its values are arbitrary; a
 /// behaviour written for another collision kind is read as one of these through <see cref="RoomBlockBehavior"/>, or as
 /// none when special blocks have no reaction for it.

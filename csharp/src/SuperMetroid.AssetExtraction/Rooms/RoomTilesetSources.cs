@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// Where each room character sheet, block table and palette is stored, read from the cartridge's tileset table, and the
-/// content identities the installation records for them, which hash each sheet with its set.
+/// content identities the assets record for them, which hash each sheet with its set.
 /// </summary>
 internal static partial class RoomTilesetSources
 {
@@ -17,7 +17,7 @@ internal static partial class RoomTilesetSources
     /// statue ghost, which no tileset names, is the library background's.
     /// </summary>
     /// <exception cref="InvalidDataException">Two graphics sets that share a set name different sources for it.</exception>
-    internal static RoomTilesetSourceMap Read(IImportCartridgeSource cartridge)
+    internal static RoomTilesetSourceMap Read(ICartridgeSource cartridge)
     {
         Ensure.NotNull(cartridge);
         var characters = new Dictionary<RoomCharacterSet, SnesAddress>();
@@ -39,7 +39,7 @@ internal static partial class RoomTilesetSources
     }
 
     /// <summary>The long pointer <paramref name="offset"/> bytes into the tileset entry at <paramref name="entry"/>.</summary>
-    private static SnesAddress Source(IImportCartridgeSource cartridge, SnesAddress entry, int offset) =>
+    private static SnesAddress Source(ICartridgeSource cartridge, SnesAddress entry, int offset) =>
         SnesAddress.FromBusAddress(RomDataReader.ReadLongFixedBank(cartridge, entry.AddWithinBank(offset)));
 
     /// <summary>Records <paramref name="set"/>'s source, which every graphics set that shares it must agree on.</summary>

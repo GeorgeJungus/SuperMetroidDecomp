@@ -4,15 +4,15 @@ using SuperMetroid.Core.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Fx.Artwork;
 
 /// <summary>
-/// The import's room-FX blend colours, selected by FX records (#1512): the import pre-colours the effect overlay pictures
-/// in each selection's three inks. Only the import reads them (#1544).
+/// The extractor's room-FX blend colours, selected by FX records (#1512): the extractor pre-colours the effect overlay pictures
+/// in each selection's three inks. Only the extractor reads them (#1544).
 /// </summary>
 public sealed partial class RoomFxBlendInks
 {
     /// <summary>Each authored selection's three inks.</summary>
     private readonly Dictionary<RoomEffectTint, RgbColor[]> inks;
 
-    /// <summary>Keeps every authored selection's complete inks, as the import reads them.</summary>
+    /// <summary>Keeps every authored selection's complete inks, as the extractor reads them.</summary>
     /// <param name="inks">The three inks of each of the eight authored selections.</param>
     /// <exception cref="InvalidDataException">A selection is missing, or holds other than three inks.</exception>
     internal RoomFxBlendInks(Dictionary<RoomEffectTint, RgbColor[]> inks)

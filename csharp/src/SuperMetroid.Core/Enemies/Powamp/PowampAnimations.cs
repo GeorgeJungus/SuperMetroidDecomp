@@ -53,7 +53,7 @@ internal static partial class PowampAnimations
         ],
     });
 
-    /// <summary>The installed frame each balloon pose shows.</summary>
+    /// <summary>The extracted frame each balloon pose shows.</summary>
     internal static IdentityTable<PowampBalloonPose, EnemyFrameId> BalloonFrames { get; } = new(new Dictionary<PowampBalloonPose, EnemyFrameId>
     {
         [PowampBalloonPose.Deflated] = EnemyFrameId.PowampBalloonSmall,

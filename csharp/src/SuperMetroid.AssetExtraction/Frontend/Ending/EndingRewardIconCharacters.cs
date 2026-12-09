@@ -5,7 +5,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// The installed post-credits reward icon as the import pipeline reads it (#1409): the native $8000-byte reward-jump
+/// The extracted post-credits reward icon as the extractor reads it (#1409): the native $8000-byte reward-jump
 /// stream, one tilemap byte followed by one Mode 7 character byte per word, which the reward icon sheet composes from.
 /// </summary>
 public sealed partial class EndingRewardIconCharacters : EndingRewardIconArtwork

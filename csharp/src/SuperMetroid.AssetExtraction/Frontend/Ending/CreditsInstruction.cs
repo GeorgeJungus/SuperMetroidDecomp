@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// The bank-$8B commands the retail credits row stream uses, decoded once at import (#1416: moved out of Core);
+/// The bank-$8B commands the retail credits row stream uses, decoded once at extraction (#1416: moved out of Core);
 /// <see cref="CreditsPresentationExtractor"/> owns the instruction word that names each.
 /// </summary>
 internal enum CreditsInstruction

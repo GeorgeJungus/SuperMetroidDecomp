@@ -5,8 +5,8 @@ namespace SuperMetroid.Core.Samus.Death;
 
 /// <summary>
 /// The order Samus's death sequence steps through (#1512): which death shade each explosion frame shows her suit and
-/// suitless body in, and the colour the room and every other sprite whiten to under each whiteout shade. The import decodes
-/// both from the installed death artwork; the colours of her death shades are pre-coloured on her sheets, so only the
+/// suitless body in, and the colour the room and every other sprite whiten to under each whiteout shade. The extractor decodes
+/// both from the extracted death artwork; the colours of her death shades are pre-coloured on her sheets, so only the
 /// room's whiteout colour, which the room still shows through its own colours, remains a colour here.
 /// </summary>
 public sealed partial class SamusDeathSteps

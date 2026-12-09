@@ -5,8 +5,8 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>
-/// The tile each escape typewriter glyph is pictured from (#1467): the import's knowledge of how the cartridge's
-/// typewriters step a character's tile from their program's tile base. Gameplay names a typed glyph's picture; the import
+/// The tile each escape typewriter glyph is pictured from (#1467): the extractor's knowledge of how the cartridge's
+/// typewriters step a character's tile from their program's tile base. Gameplay names a typed glyph's picture; the extractor
 /// and the checks that compare typed words read the tile here.
 /// </summary>
 internal static partial class EscapeTypewriterGlyphTiles

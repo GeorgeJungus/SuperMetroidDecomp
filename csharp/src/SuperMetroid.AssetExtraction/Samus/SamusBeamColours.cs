@@ -8,7 +8,7 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The colours Samus's beams show for each beam combination the game can select (#1512): a retail combination's installed
+/// The colours Samus's beams show for each beam combination the game can select (#1512): a retail combination's extracted
 /// palette, the one the glitched Chainsaw beam shares (#1736), or the SpaceTime beam's defined black.
 /// </summary>
 internal static partial class SamusBeamColours
@@ -25,7 +25,7 @@ internal static partial class SamusBeamColours
         SamusBeamCombinationKeys.ListedOrder.Where(combination => SamusShades.ShownBeamShade(combination) == combination);
 
     /// <summary>
-    /// The sixteen colours <paramref name="combination"/>'s beams show: SpaceTime's defined black, or the installed palette
+    /// The sixteen colours <paramref name="combination"/>'s beams show: SpaceTime's defined black, or the extracted palette
     /// of the combination whose shade it shows (<see cref="SamusShades.ShownBeamShade"/>).
     /// </summary>
     internal static RgbColor[] Of(SamusBeamCombination combination, BeamPaletteSet palettes)

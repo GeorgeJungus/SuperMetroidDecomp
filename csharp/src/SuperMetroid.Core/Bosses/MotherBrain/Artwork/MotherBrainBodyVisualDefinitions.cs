@@ -9,7 +9,7 @@ internal static partial class MotherBrainBodyVisualDefinitions
 {
     /// <summary>
     /// Every body frame her animations show (#2210), each showing a picture of her body beside her limbs (#1466, #1949)
-    /// where the import places its frame against her (#2031).
+    /// where the extractor places its frame against her (#2031).
     /// </summary>
     internal static IReadOnlyList<EnemyFrameId> AnimationFrames { get; } =
     [

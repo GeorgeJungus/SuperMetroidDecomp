@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Audio;
 /// <see cref="SamusSoundStop"/>'s (#2580).
 /// </summary>
 /// <remarks>
-/// Members are identities. Their values are arbitrary and nothing reads them; the import pipeline alone knows which
-/// installed sound effect each member requests.
+/// Members are identities. Their values are arbitrary and nothing reads them; the extractor alone knows which
+/// extracted sound effect each member requests.
 /// <para>
 /// Each different sound has one member (#2580): beam combinations that play the same sound share its member, which names
 /// every combination it serves. The requests merged into a member had its library, priority and length, so the merges

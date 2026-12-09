@@ -10,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>
 /// Composes the opening narration's pictures once (#1467) from the narration font under the cinematic's palette, each
-/// installed whole (#1634): the first card over the whole font, as the cinematic shows it before the first
+/// extracted whole (#1634): the first card over the whole font, as the cinematic shows it before the first
 /// illustrated page; the final line and each letter, with a shade for each colour variant the letters' typing or glow gives
 /// them (#1512), over the font with its Japanese glyphs blanked, as
 /// <c>BlankOut_JapanText_Tiles</c> leaves it for the pages. A tile naming a character the font does not hold shows nothing.
@@ -26,7 +26,7 @@ internal static partial class IntroNarrationPictureSheetComposer
     /// <summary>Bytes in one two-bit font character.</summary>
     private const int CharacterBytes = IntroFontAtlasFormat.ByteCount / IntroFontAtlasFormat.TileCount;
 
-    /// <summary>Composes the sheet from the installed intro artwork and narration font.</summary>
+    /// <summary>Composes the sheet from the extracted intro artwork and narration font.</summary>
     internal static ComposedSpriteSheet Compose(DecodedIntroCinematicArtwork intro, IntroFontCharacters font)
     {
         Ensure.NotNull(intro);

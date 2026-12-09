@@ -5,7 +5,7 @@ using SuperMetroid.Core.Frontend.Options;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 
-/// <summary>File identity, schema names and page geometry of the installed <c>options-menu.json</c>.</summary>
+/// <summary>File identity, schema names and page geometry of the extracted <c>options-menu.json</c>.</summary>
 public static partial class GameOptionsPresentationFormat
 {
     /// <summary>The foreground option pages in document order (#2567): primary, then English and Japanese controller and special pages.</summary>

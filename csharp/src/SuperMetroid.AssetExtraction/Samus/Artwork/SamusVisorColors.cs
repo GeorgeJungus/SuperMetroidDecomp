@@ -3,13 +3,13 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
-/// <summary>The installed visor colours shared by X-ray and room palette cycling, every shade kept as installed.</summary>
+/// <summary>The extracted visor colours shared by X-ray and room palette cycling, every shade kept as extracted.</summary>
 public sealed partial class SamusVisorColors
 {
-    /// <summary>The installed visor shades, in cycle order.</summary>
+    /// <summary>The extracted visor shades, in cycle order.</summary>
     internal readonly RgbColor[] colors;
 
-    /// <summary>Keeps a copy of the complete installed visor shades.</summary>
+    /// <summary>Keeps a copy of the complete extracted visor shades.</summary>
     /// <param name="colors">All <see cref="SamusVisorColorFormat.ColorCount"/> visor shades.</param>
     /// <exception cref="InvalidDataException">A shade is missing.</exception>
     internal SamusVisorColors(RgbColor[] colors)

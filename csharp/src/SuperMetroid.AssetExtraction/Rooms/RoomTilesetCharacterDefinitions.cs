@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The room character sheet each retail graphics set uploads after the common room elements (#1466): the import's
+/// The room character sheet each retail graphics set uploads after the common room elements (#1466): the extractor's
 /// knowledge, which the rooms' pictures are composed from. Gameplay names a tileset by its graphics set alone.
 /// </summary>
 internal static partial class RoomTilesetCharacterDefinitions

@@ -50,7 +50,7 @@ public sealed partial class MapStaticPalettes
     public ReadOnlySpan<RgbColor> World(AreaId selectedArea) => world.TryGetValue(selectedArea, out RgbColor[]? colours)
         ? colours : throw new ArgumentOutOfRangeException(nameof(selectedArea), "World map palettes cover the six Zebes areas.");
 
-    /// <summary>The solid colour each screen shows where nothing is drawn (#1512), which the import records in the scene colours.</summary>
+    /// <summary>The solid colour each screen shows where nothing is drawn (#1512), which the extractor records in the scene colours.</summary>
     public MenuBackdrops Backdrops() => new(pause[BackdropColour], fileSelect[BackdropColour],
         world.ToDictionary(pair => pair.Key, pair => pair.Value[BackdropColour]));
 

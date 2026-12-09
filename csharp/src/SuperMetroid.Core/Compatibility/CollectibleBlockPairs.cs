@@ -10,14 +10,14 @@ namespace SuperMetroid.Core.Compatibility;
 /// collision family comes from the collectible's block, so a straddled read ending in the solid pair's blocks reacts as
 /// a solid block and one ending in the three door pairs' blocks as a door block, and a reaction that spawns a room
 /// object keeps the straddled block to restore. A pair's blocks are named by the pair and the look they lie under, not
-/// numbered (#2354); the installed straddled terrain says how each one straddles.
+/// numbered (#2354); the extracted straddled terrain says how each one straddles.
 /// </summary>
 /// <remarks>
 /// Taken by the room's collectible setup, once for each collectible that shows its own picture, as the room's object
 /// population loads; the pair's block is written each time the collectible draws a look of its picture. Created by the
 /// room's loader with each room's room objects and handed to their collectibles, so each room starts at the solid pair.
 /// Evidence: the original item setup rotates a counter through four allocations and writes each item's frames as the
-/// blocks of its allocation; the import compares every pair's blocks with the original draw lists' level words and
+/// blocks of its allocation; the extractor compares every pair's blocks with the original draw lists' level words and
 /// decodes how each one straddles.
 /// </remarks>
 public sealed partial class CollectibleBlockPairs

@@ -2,10 +2,10 @@
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>The installed boss artwork that boss sprite character sources name.</summary>
+/// <summary>The extracted boss artwork that boss sprite character sources name.</summary>
 internal interface IBossSpriteCharacterArtwork
 {
-    /// <summary>The installed boss artwork.</summary>
-    /// <exception cref="InvalidOperationException">No boss artwork is installed.</exception>
+    /// <summary>The extracted boss artwork.</summary>
+    /// <exception cref="InvalidOperationException">No boss artwork is extracted.</exception>
     BossSourceArtwork BossTiles { get; }
 }

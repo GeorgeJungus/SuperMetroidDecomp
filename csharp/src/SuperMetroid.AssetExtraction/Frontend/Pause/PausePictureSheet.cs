@@ -25,7 +25,7 @@ internal static partial class PausePictureSheet
     /// <summary>
     /// How far each page picture's origin lies below its page's corner (#2207): the screen shows each pause page, frame
     /// and equipment page alike, from the page's second pixel row, while the markers, icons and selectors are placed from
-    /// its first, so a page's pictures are installed one row higher than the page lays them out. The map's cell pictures
+    /// its first, so a page's pictures are extracted one row higher than the page lays them out. The map's cell pictures
     /// are drawn in a grid that the screen scrolls with the frame, so their origins keep the page's corner.
     /// </summary>
     private static Offset16<ImagePixels> PageLead => new(0, 1);
@@ -42,7 +42,7 @@ internal static partial class PausePictureSheet
             yield return equipment;
     }
 
-    /// <summary>The frame's own pictures by name, with how each is laid out from the import's artwork, in the order they are placed.</summary>
+    /// <summary>The frame's own pictures by name, with how each is laid out from the extractor's artwork, in the order they are placed.</summary>
     private static IEnumerable<NamedScreenPicture<DecodedAreaMapPresentation>> FramePictures()
     {
         foreach (AreaId area in AreaIds.All)
@@ -134,8 +134,8 @@ internal static partial class PausePictureSheet
     }
 
     /// <summary>
-    /// The frames the sheet must hold, in <see cref="Subjects"/> order: the map cells' names from the installed maps, and the
-    /// frame's and the equipment page's own names, as their artwork is import data the installation never holds (#1638).
+    /// The frames the sheet must hold, in <see cref="Subjects"/> order: the map cells' names from the extracted maps, and the
+    /// frame's and the equipment page's own names, as their artwork is cartridge data the assets never hold (#1638).
     /// </summary>
     internal static IEnumerable<string> FrameNames(ScreenContent maps)
     {

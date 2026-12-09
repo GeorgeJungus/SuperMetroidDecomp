@@ -4,14 +4,14 @@ using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The order the import walks the Samus projectiles' animation frames in (#1301, #1517): the frame bindings file, the sprite
+/// The order the extractor walks the Samus projectiles' animation frames in (#1301, #1517): the frame bindings file, the sprite
 /// locations and the cartridge's record table each list every frame in this order.
 /// </summary>
 internal static partial class SamusProjectileFrameOrder
 {
     /// <summary>
-    /// Every projectile segment in the order the import walks them (#2567): the frame bindings, the sprite locations and the
-    /// installed overread documents follow it, written out so reordering the segments' members changes none of them.
+    /// Every projectile segment in the order the extractor walks them (#2567): the frame bindings, the sprite locations and the
+    /// extracted overread documents follow it, written out so reordering the segments' members changes none of them.
     /// </summary>
     internal static IReadOnlyList<SamusProjectileSegment> Segments { get; } = Ensure.EveryMemberOnce<SamusProjectileSegment>(
     [

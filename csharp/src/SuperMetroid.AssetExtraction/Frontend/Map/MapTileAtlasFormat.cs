@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
-/// <summary>Shared pause/file-select character atlas geometry and fixed installed filename.</summary>
+/// <summary>Shared pause/file-select character atlas geometry and fixed extracted filename.</summary>
 public static partial class MapTileAtlasFormat
 {
     /// <summary>Thirty-two 8-pixel character columns; character indices advance left to right before proceeding to the next row.</summary>

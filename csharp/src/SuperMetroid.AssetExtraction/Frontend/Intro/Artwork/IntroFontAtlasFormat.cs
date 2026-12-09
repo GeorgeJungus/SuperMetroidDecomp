@@ -1,6 +1,6 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
-/// <summary>Character geometry of the 144-tile opening font, which only the import reads (#1513).</summary>
+/// <summary>Character geometry of the 144-tile opening font, which only the extractor reads (#1513).</summary>
 public static partial class IntroFontAtlasFormat
 {
     /// <summary>Planar bit depth of the opening narration font.</summary>

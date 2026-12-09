@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>
-/// The orders the import lists colour effects' shown frames in (#2567): by colour group, then by effect, each written
+/// The orders the extractor lists colour effects' shown frames in (#2567): by colour group, then by effect, each written
 /// out so reordering the groups' or the effects' members never reorders a sheet's shades.
 /// </summary>
 internal static partial class ColourEffectListedOrders

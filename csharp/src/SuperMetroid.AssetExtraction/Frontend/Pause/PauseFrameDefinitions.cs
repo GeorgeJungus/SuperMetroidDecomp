@@ -2,7 +2,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>
 /// The pause frame as the cartridge lays it out (#1467): where its button rows replace the backdrop's and the palettes the
-/// labels are recoloured with. Only the import reads them; it pictures the frame once.
+/// labels are recoloured with. Only the extractor reads them; it pictures the frame once.
 /// </summary>
 internal static partial class PauseFrameDefinitions
 {

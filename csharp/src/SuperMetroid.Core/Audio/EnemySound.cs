@@ -8,8 +8,8 @@ namespace SuperMetroid.Core.Audio;
 /// (#2580).
 /// </summary>
 /// <remarks>
-/// Members are identities. Their values are arbitrary and nothing reads them; the import pipeline alone knows which
-/// installed sound effect each member requests.
+/// Members are identities. Their values are arbitrary and nothing reads them; the extractor alone knows which
+/// extracted sound effect each member requests.
 /// <para>
 /// Each different sound has one member (#2580), in this library or the room's, which names every use it serves. A request
 /// merged into a member of this library had its priority and length; one that came from another library says what

@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
-/// The block shape of the three frames of the Mother Brain escape gate (#1608). What each frame shows is its installed
+/// The block shape of the three frames of the Mother Brain escape gate (#1608). What each frame shows is its extracted
 /// picture (#1557).
 /// </summary>
 internal static partial class MotherBrainEscapeGateObjectDrawDefinitions

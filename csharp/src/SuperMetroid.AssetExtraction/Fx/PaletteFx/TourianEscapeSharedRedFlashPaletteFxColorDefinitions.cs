@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of Tourian's shared red flash and the colours each writes, for the import.</summary>
+/// <summary>The records of Tourian's shared red flash and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The two effects write different colours of the screen but share one run of records.
 /// </remarks>

@@ -5,7 +5,7 @@ using SuperMetroid.Core.Animation;
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 /// <summary>
-/// The import's map between the colour effects' frames and the cartridge's palette-effect records (#1598, #1739): the
+/// The extractor's map between the colour effects' frames and the cartridge's palette-effect records (#1598, #1739): the
 /// records lie in the cartridge in runs of consecutive frames of one animation (<see cref="ColourEffectRecordOrder"/>), so
 /// those runs number them; an animation that shows another's frames shows its records. The palette-FX program checks
 /// compare each record's place with its cartridge address.

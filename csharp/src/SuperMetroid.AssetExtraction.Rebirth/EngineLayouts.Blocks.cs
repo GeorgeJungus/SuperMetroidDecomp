@@ -516,7 +516,7 @@ internal sealed partial class EngineLayouts
     private Dictionary<(string Collision, string Reaction), int[]>? _sight;
 
     /// <summary>
-    /// Adds to a block's rules that the X-ray scope shows it for what it is, with the pictures the installation keeps
+    /// Adds to a block's rules that the X-ray scope shows it for what it is, with the pictures the assets keep
     /// for the scope, and what it looks like when it comes back from breaking: a block of one tile is as the level
     /// has it again, unless it <paramref name="showsItselfAgain"/>, and a larger one shows what it is. Gives the blocks
     /// whose pictures those are; none for a kind of block the scope shows nothing for.

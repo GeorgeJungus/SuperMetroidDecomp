@@ -20,7 +20,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>
 /// Decodes the opening cinematic's and the Ceres scenes' pages, layouts, maps, sprite families, colours and actor placements
-/// from the cartridge. The sheets are composed from them in memory; only the actor layouts and the backdrops are installed.
+/// from the cartridge. The sheets are composed from them in memory; only the actor layouts and the backdrops are extracted.
 /// </summary>
 internal static partial class IntroArtworkDecoder
 {

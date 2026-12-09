@@ -6,15 +6,15 @@ using SuperMetroid.AssetExtraction.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The Hyper Beam projectile's colour cycle, as installed (#1596): each of its ten frames' eight colours, which the
+/// The Hyper Beam projectile's colour cycle, as extracted (#1596): each of its ten frames' eight colours, which the
 /// handler copies into the beams' colours 1..8.
 /// </summary>
 public sealed partial class HyperBeamFxColorSet
 {
-    /// <summary>Each cycle frame's eight installed colours, in cycle order.</summary>
+    /// <summary>Each cycle frame's eight extracted colours, in cycle order.</summary>
     private readonly ImmutableArray<ImmutableArray<RgbColor>> frames;
 
-    /// <summary>Copies every cycle frame's installed colours.</summary>
+    /// <summary>Copies every cycle frame's extracted colours.</summary>
     /// <param name="frames">Ten frames of eight colours each, in cycle order.</param>
     /// <exception cref="ArgumentException">A frame is missing or does not hold eight colours.</exception>
     internal HyperBeamFxColorSet(RgbColor[][] frames)

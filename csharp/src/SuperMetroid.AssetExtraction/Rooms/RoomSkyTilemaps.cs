@@ -54,7 +54,7 @@ public sealed partial class RoomSkyTilemaps
         return pages.Slice(page * RoomSkyTilemapFormat.PageTiles + row * SkyTilemap.Columns, SkyTilemap.Columns);
     }
 
-    /// <summary>The installed tiles of sky page <paramref name="page"/>, which a library background copies whole.</summary>
+    /// <summary>The extracted tiles of sky page <paramref name="page"/>, which a library background copies whole.</summary>
     /// <param name="page">The page, 0 through 6.</param>
     /// <param name="tileCount">The tiles the copy moves: one complete page.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="page"/> is not a sky page.</exception>

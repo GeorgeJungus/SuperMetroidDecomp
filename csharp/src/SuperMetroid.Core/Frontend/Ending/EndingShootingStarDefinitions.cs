@@ -9,7 +9,7 @@ internal static partial class EndingShootingStarDefinitions
     internal const EndingSpriteColouring Colouring = EndingSpriteColouring.ShootingStars;
 
     /// <summary>
-    /// The name each picture a visible star shows is installed under (#2202): a faint speck, a bright speck, a dim star and
+    /// The name each picture a visible star shows is written under (#2202): a faint speck, a bright speck, a dim star and
     /// the full star.
     /// </summary>
     internal static readonly IReadOnlyDictionary<EndingShootingStarLook, string> SheetFrameNames = new Dictionary<EndingShootingStarLook, string>

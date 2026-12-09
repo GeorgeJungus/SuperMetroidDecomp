@@ -1,8 +1,8 @@
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 /// <summary>
-/// The installed sheets of sprite characters Mother Brain's encounter copies over her room's load as it plays out (#1406,
-/// #1538): the import composes her frames' finished pictures from them, and gameplay never names them.
+/// The extracted sheets of sprite characters Mother Brain's encounter copies over her room's load as it plays out (#1406,
+/// #1538): the extractor composes her frames' finished pictures from them, and gameplay never names them.
 /// </summary>
 public enum MotherBrainSpriteSheet
 {

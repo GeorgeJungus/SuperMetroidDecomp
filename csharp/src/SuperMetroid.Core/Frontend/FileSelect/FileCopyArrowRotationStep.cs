@@ -9,7 +9,7 @@ public readonly partial record struct FileCopyArrowRotationStep
     /// <summary>The step at <paramref name="step"/> of the rotation.</summary>
     private FileCopyArrowRotationStep(int step) => Step = step;
 
-    /// <summary>The step's place in the rotation, from zero: how many places the colours have moved, and the step of its installed shade.</summary>
+    /// <summary>The step's place in the rotation, from zero: how many places the colours have moved, and the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <summary>Every step of the rotation, in the order the arrows show them.</summary>

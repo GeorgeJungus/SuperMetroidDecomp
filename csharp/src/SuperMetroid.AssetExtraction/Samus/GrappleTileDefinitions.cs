@@ -7,11 +7,11 @@ public static partial class GrappleTileDefinitions
 {
     /// <summary>OBJ character $20, where `$9B:BFA5` uploads the endpoint character; the four rope characters follow it.</summary>
     public const int FirstCharacter = 32;
-    /// <summary>Installed tile identity for horizontal rope segments.</summary>
+    /// <summary>Extracted tile identity for horizontal rope segments.</summary>
     internal const ArtworkId Horizontal = ArtworkId.GrappleHorizontalSegmentTiles;
-    /// <summary>Installed tile identity for diagonal rope segments.</summary>
+    /// <summary>Extracted tile identity for diagonal rope segments.</summary>
     internal const ArtworkId Diagonal = ArtworkId.GrappleDiagonalSegmentTiles;
-    /// <summary>Installed tile identity for vertical rope segments.</summary>
+    /// <summary>Extracted tile identity for vertical rope segments.</summary>
     internal const ArtworkId Vertical = ArtworkId.GrappleVerticalSegmentTiles;
     /// <summary>
     /// $9A:8200/8A00/9200 Tiles_GrappleBeam groups; only endpoint and segment-owned characters are extracted: the four

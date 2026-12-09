@@ -19,7 +19,7 @@ internal static partial class EnemyAuxiliaryColorExtractor
     internal static EnemyAuxiliaryColorCatalog Decode(ISnesAddressSpace bus)
     {
         var palettes = new Dictionary<EnemyAuxiliaryPalette, ColourRows>();
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         foreach (EnemyAuxiliaryPaletteDefinition definition in EnemyAuxiliaryColorDefinitions.All)
         {
             EnemyAuxiliaryPaletteSource stored = EnemySourceDefinitions.AuxiliaryPalettes[definition.Id];

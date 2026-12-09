@@ -6,11 +6,11 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of Crocomire's five bridge and invisible-wall frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of Crocomire's five bridge and invisible-wall frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectCrocomireFrames
 {
 
-    /// <summary>The bridge and wall frames in the installed file's order (#2567).</summary>
+    /// <summary>The bridge and wall frames in the extracted file's order (#2567).</summary>
     private static readonly IReadOnlyList<CrocomireArenaMutation> FrameOrder = Ensure.EveryMemberOnce<CrocomireArenaMutation>(
     [
         CrocomireArenaMutation.ClearBridge,
@@ -27,7 +27,7 @@ public static partial class RoomObjectCrocomireFrames
         CrocomireArenaMutation.CreateInvisibleWall,
     };
 
-    /// <summary>The Crocomire arena as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Crocomire arena as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Crocomire arena", All, VisualId);
 

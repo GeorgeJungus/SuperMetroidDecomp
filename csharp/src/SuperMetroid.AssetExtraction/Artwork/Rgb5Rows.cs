@@ -28,12 +28,12 @@ internal static partial class Rgb5Rows
     }
 
     /// <summary>
-    /// Checks rows keyed by each identity's installed key (#2565), one for each of <paramref name="identities"/>, and packs
+    /// Checks rows keyed by each identity's written key (#2565), one for each of <paramref name="identities"/>, and packs
     /// each identity's colours.
     /// </summary>
-    /// <param name="source">The authored rows, keyed by installed key.</param>
+    /// <param name="source">The authored rows, keyed by written key.</param>
     /// <param name="identities">The identities the rows colour.</param>
-    /// <param name="key">An identity's installed key.</param>
+    /// <param name="key">An identity's written key.</param>
     /// <param name="count">The colours each row must hold.</param>
     /// <param name="label">What the rows are, naming them in a rejection.</param>
     /// <exception cref="InvalidDataException">An identity has no row, an unknown row is held, or a row is invalid.</exception>
@@ -50,10 +50,10 @@ internal static partial class Rgb5Rows
 
     /// <summary>
     /// The rows of a cartridge table that holds one row for each identity in <paramref name="tableOrder"/>'s order, keyed by
-    /// each identity's installed key (#2565).
+    /// each identity's written key (#2565).
     /// </summary>
     /// <param name="tableOrder">The identities in the order the cartridge's table holds their rows.</param>
-    /// <param name="key">An identity's installed key.</param>
+    /// <param name="key">An identity's written key.</param>
     /// <param name="row">The table's row at a place.</param>
     internal static Dictionary<string, PaletteRgb5[]> KeyedInTableOrder<T>(IReadOnlyList<T> tableOrder, Func<T, string> key, Func<int, PaletteRgb5[]> row) =>
         tableOrder.Select((identity, place) => KeyValuePair.Create(key(identity), row(place))).ToDictionary(StringComparer.Ordinal);

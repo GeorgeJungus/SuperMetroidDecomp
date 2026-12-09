@@ -107,7 +107,7 @@ public sealed partial class EngineAssetWriter
             // As it is let go it greys in steps, each held so many updates and the last left in place. The cartridge
             // steps its colours through colourings that are the straight blend from its own colours to its grey: the
             // first is its own, the last its grey, and each between a step further, to within the cartridge's
-            // rounding of a colour (read from the installation's sheets, 2026-11-26). So the Godot hall shows the
+            // rounding of a colour (read from the assets' sheets, 2026-11-26). So the Godot hall shows the
             // grey picture over it so much the more opaque at each step.
             var greyingUpdates = new JsonArray();
             foreach (AnimationBeat<int, SuperMetroid.Core.Fx.ColourEffects.ColourEffectCue>.Frame step in

@@ -11,8 +11,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// for each such read whose straddled terrain collides as shootable, the collision kind it reads and the reaction of the
 /// block the read starts in, whose behaviour the reaction takes and at which its room object spawns. Only a shot whose top
 /// edge lies above the room's ceiling makes such a read (<see cref="WaveScanRead"/>), and only in a room whose rows the
-/// scan's walk carries past the end of its cycle; there the read can set off a shot block over terrain installed as solid,
-/// as Crocomire's arena does at blocks (99, 1) and (100, 1). The import's private knowledge: nothing installs it.
+/// scan's walk carries past the end of its cycle; there the read can set off a shot block over terrain extracted as solid,
+/// as Crocomire's arena does at blocks (99, 1) and (100, 1). The extractor's private knowledge: nothing installs it.
 /// </summary>
 /// <remarks>
 /// <para>

@@ -6,7 +6,7 @@ using SuperMetroid.Core.Frontend.Ending;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// Decodes the installed logo crossfade palette into its colours by step and layer (#1464): the one place the
+/// Decodes the extracted logo crossfade palette into its colours by step and layer (#1464): the one place the
 /// crossfade resource's colour order is read. The resource holds its steps in order, each step's background colours
 /// before its sprite colours, as the cartridge's sixteen paired transfers lay them out.
 /// </summary>

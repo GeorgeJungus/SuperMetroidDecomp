@@ -4,8 +4,8 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
 /// Converts a <see cref="BackgroundTile"/> to and from the packed sixteen-bit tilemap entry the cartridge stores it as:
-/// the import pipeline decodes cartridge tilemaps and block tables into tiles once, and encodes tiles back where an
-/// imported file or a content identity keeps the cartridge's words. Like the tiles themselves, it belongs to the import
+/// the extractor decodes cartridge tilemaps and block tables into tiles once, and encodes tiles back where an
+/// extracted file or a content identity keeps the cartridge's words. Like the tiles themselves, it belongs to the extractor
 /// pipeline (#1422, #1467).
 /// </summary>
 public static partial class BackgroundTileWords

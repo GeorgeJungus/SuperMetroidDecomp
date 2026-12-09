@@ -4,11 +4,11 @@ using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the fourteen downward-gate column and trigger frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the fourteen downward-gate column and trigger frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectDownwardGateFrames
 {
 
-    /// <summary>The gate's frames in the installed file's order (#2567): the column open, lowering and closed, then the four colours' left and right triggers.</summary>
+    /// <summary>The gate's frames in the extracted file's order (#2567): the column open, lowering and closed, then the four colours' left and right triggers.</summary>
     private static readonly IReadOnlyList<DownwardGateDraw> FrameOrder = Ensure.EveryMemberOnce<DownwardGateDraw>(
     [
         DownwardGateDraw.Open,
@@ -27,7 +27,7 @@ public static partial class RoomObjectDownwardGateFrames
         DownwardGateDraw.TriggerYellowRight,
     ]);
 
-    /// <summary>The downward-gate as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The downward-gate as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Downward gate", All, VisualId);
 

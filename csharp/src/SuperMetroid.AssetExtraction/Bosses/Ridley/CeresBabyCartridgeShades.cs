@@ -8,7 +8,7 @@ using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley;
 
 /// <summary>
-/// The cartridge's order of the Ceres Baby's colour steps, which the import alone knows: resting, then the horizontal
+/// The cartridge's order of the Ceres Baby's colour steps, which the extractor alone knows: resting, then the horizontal
 /// squish, the round pose and the vertical squish, each brighter than the one before.
 /// </summary>
 public static partial class CeresBabyCartridgeShades

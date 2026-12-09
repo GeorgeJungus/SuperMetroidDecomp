@@ -4,12 +4,12 @@ using SuperMetroid.Core.Escape.Artwork;
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>
-/// The escape timer's installed layout document as the import reads and writes it (#1502): its revision and file name,
+/// The escape timer's extracted layout document as the extractor reads and writes it (#1502): its revision and file name,
 /// the glyphs and anchors it names, each anchor's JSON key and the decimal value each digit glyph draws.
 /// </summary>
 public static partial class EscapeTimerLayoutDefinitions
 {
-    /// <summary>Every composition in the installed sheet's order (#2567): the TIME label, then the digits 0 through 9.</summary>
+    /// <summary>Every composition in the extracted sheet's order (#2567): the TIME label, then the digits 0 through 9.</summary>
     public static IReadOnlyList<EscapeTimerGlyph> Glyphs { get; } = Ensure.EveryMemberOnce<EscapeTimerGlyph>(
     [
         EscapeTimerGlyph.Label,

@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Samus.Artwork;
 
 /// <summary>
 /// One of the swing poses' pictures of Samus hanging from the rope. The swing poses hold one picture drawn for each
-/// swing direction, in direction order; the installation chooses which picture each direction shows.
+/// swing direction, in direction order; the assets choose which picture each direction shows.
 /// </summary>
 /// <param name="DrawnFor">The swing direction the picture shows Samus hanging in.</param>
 public readonly partial record struct GrappleSwingPicture(GrappleSwingDirection DrawnFor)

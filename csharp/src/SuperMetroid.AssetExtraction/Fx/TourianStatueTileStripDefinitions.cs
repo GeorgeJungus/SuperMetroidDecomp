@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Fx;
 /// <summary>
 /// The shared strip of characters the four Tourian statues' pictures are cut from (#1395): each statue's three eye
 /// pictures, bright, dim and dark, and its released picture are windows of the one strip the room-FX atlas packs
-/// (#1415: by character position). Only the import pictures the statues' frames from it.
+/// (#1415: by character position). Only the extractor pictures the statues' frames from it.
 /// </summary>
 internal static partial class TourianStatueTileStripDefinitions
 {

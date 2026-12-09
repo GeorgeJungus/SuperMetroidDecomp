@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the gameplay HUD's tilemaps and glyph tables and the message boxes' definitions, borders
-/// and selection rows (#1416): the import pipeline's private knowledge, decoded once into the installed HUD and message
+/// and selection rows (#1416): the extractor's private knowledge, decoded once into the extracted HUD and message
 /// documents.
 /// </summary>
 internal static partial class HudSourceDefinitions

@@ -6,7 +6,7 @@ using SuperMetroid.Core.World;
 namespace SuperMetroid.AssetExtraction.Areas.Escape;
 
 /// <summary>
-/// The escape timer's shade for a door's fades (#1512, #2289), which the import pre-colours the timer's sheet in: the timer
+/// The escape timer's shade for a door's fades (#1512, #2289), which the extractor pre-colours the timer's sheet in: the timer
 /// with every colour of its row the door does not keep lit black, which a door's fade runs a typed fade toward and back
 /// from. A door keeps the timer's colours one, two, four and thirteen, as <c>GameState_A_LoadingNextRoom</c>'s third copy
 /// into its fade's target keeps them.

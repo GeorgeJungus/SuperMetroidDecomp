@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Ending.Artwork;
 
 /// <summary>
 /// The colours an ending actor's recolourable parts draw in (#1512), named for what the ending shows in them.
-/// Which of the ending's colours each one is, the import alone knows.
+/// Which of the ending's colours each one is, the extractor alone knows.
 /// </summary>
 public enum EndingSpriteColouring
 {

@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
 
 /// <summary>
 /// Spells file select's digits and slot letters in menu tiles (<see cref="FileSelectFieldTileDefinitions"/>, #1467), which
-/// the import writes into the installed presentation.
+/// the extractor writes into the extracted presentation.
 /// </summary>
 public static partial class FileSelectFieldTiles
 {

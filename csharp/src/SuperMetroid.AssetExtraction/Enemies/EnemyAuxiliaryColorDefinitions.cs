@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
-/// <summary>The auxiliary colour families' bounded dimensions, which the import reads and writes (#1502); runtime AI owns cadence and frame selection.</summary>
+/// <summary>The auxiliary colour families' bounded dimensions, which the extractor reads and writes (#1502); runtime AI owns cadence and frame selection.</summary>
 internal static partial class EnemyAuxiliaryColorDefinitions
 {
     /// <summary>Blue Brinstar face-block four-color cycle, eight frames.</summary>
@@ -15,7 +15,7 @@ internal static partial class EnemyAuxiliaryColorDefinitions
     /// <summary>Golden Torizo belly health bands, eight sixteen-color sets.</summary>
     internal static readonly EnemyAuxiliaryPaletteDefinition GoldenTorizoBelly = new(EnemyAuxiliaryPalette.GoldenTorizoBelly, 8, 16);
 
-    /// <summary>Four imported palette families in stable face-block, corpse, body, and belly order.</summary>
+    /// <summary>Four extracted palette families in stable face-block, corpse, body, and belly order.</summary>
     internal static ImmutableArray<EnemyAuxiliaryPaletteDefinition> All { get; } =
         [FaceBlock, DeadSidehopper, GoldenTorizoBody, GoldenTorizoBelly];
 }

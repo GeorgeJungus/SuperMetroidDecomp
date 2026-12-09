@@ -4,16 +4,16 @@ namespace SuperMetroid.Core.Areas.Tourian;
 
 /// <summary>
 /// The Tourian access floor's draws (<see cref="TourianAccessObjectDefinitions"/>, #2034): the block shape each opens,
-/// from <see cref="TourianAccessObjectDrawDefinitions"/> (#1862), and the installed picture each shows.
+/// from <see cref="TourianAccessObjectDrawDefinitions"/> (#1862), and the extracted picture each shows.
 /// </summary>
 internal static partial class TourianAccessDraws
 {
-    /// <summary>The floor's frames, pictured by the installed Tourian access frames.</summary>
+    /// <summary>The floor's frames, pictured by the extracted Tourian access frames.</summary>
     internal static RoomObjectDrawFamily<TourianAccessDraw> Family { get; } =
         new RoomObjectDrawFamily<TourianAccessDraw>("Tourian access",
             frame => RoomObjectDrawFamily<TourianAccessDraw>.Defined(TourianAccessObjectDrawDefinitions.Shapes, frame));
 
-    /// <summary>A crumbling row's breakup stages (#2291), pictured by the installed Tourian access frames.</summary>
+    /// <summary>A crumbling row's breakup stages (#2291), pictured by the extracted Tourian access frames.</summary>
     internal static RoomObjectDrawFamily<CrumbleDraw> CrumbleFamily { get; } =
         new RoomObjectDrawFamily<CrumbleDraw>("Tourian access crumble",
             frame => RoomObjectDrawFamily<BlockBreakupStage>.Defined(TourianAccessObjectDrawDefinitions.CrumbleShapes, frame.Stage));

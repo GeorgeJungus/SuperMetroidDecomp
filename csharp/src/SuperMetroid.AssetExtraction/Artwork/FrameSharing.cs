@@ -6,7 +6,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// Shares a sheet's pictures between its frames (#1633): frames whose installed pictures are the same, pixel for pixel in
+/// Shares a sheet's pictures between its frames (#1633): frames whose extracted pictures are the same, pixel for pixel in
 /// colour, recolour region and blending, hold one picture. Composed frames that differed only in where their colours came
 /// from install the same picture; the first frame in reading order keeps its rectangle, every later one shows that
 /// rectangle, and the rectangle a later one held is cleared wherever no remaining frame lies.
@@ -61,7 +61,7 @@ internal static partial class FrameSharing
             Clear(rectangle, held, size, pixels, regions, blending);
     }
 
-    /// <summary>Whether two frame rectangles hold the same installed picture.</summary>
+    /// <summary>Whether two frame rectangles hold the same extracted picture.</summary>
     private static bool Same(Rectangle first, Rectangle second, Extent16<ImagePixels> size, RgbaPixel[] pixels, int[]? regions,
         bool[] blending)
     {

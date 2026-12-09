@@ -6,12 +6,12 @@ namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
 /// Where the cartridge keeps the pause and file-select maps' screens, landmarks, sprites, colours and animations, and
-/// the shared menu, map and HUD characters (#1416): the import pipeline's private knowledge of the cartridge, decoded
-/// once into the installed map presentation.
+/// the shared menu, map and HUD characters (#1416): the extractor's private knowledge of the cartridge, decoded
+/// once into the extracted map presentation.
 /// </summary>
 internal static partial class MapSourceDefinitions
 {
-    /// <summary>The shared menu screens' sources, installed by the menu tile loader at $81:8DDB.</summary>
+    /// <summary>The shared menu screens' sources, extracted by the menu tile loader at $81:8DDB.</summary>
     internal static partial class Menu
     {
         /// <summary>$8E:DC00, the shared background page the menus copy; the saved-map views replace or do not draw it.</summary>

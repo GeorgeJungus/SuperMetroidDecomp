@@ -9,7 +9,7 @@ public readonly partial record struct MotherBrainRainbowImage
     /// <summary>The image at <paramref name="step"/> of the cycle.</summary>
     private MotherBrainRainbowImage(int step) => Step = step;
 
-    /// <summary>The image's place in the cycle, from zero: the step of its installed shade.</summary>
+    /// <summary>The image's place in the cycle, from zero: the step of its extracted shade.</summary>
     public int Step { get; }
 
     /// <summary>

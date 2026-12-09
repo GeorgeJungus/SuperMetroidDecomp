@@ -4,21 +4,21 @@ using SuperMetroid.Core.Rooms.Xray;
 
 namespace SuperMetroid.Core.Samus.Abilities.Artwork;
 
-/// <summary>Installed tank and room-specific X-ray presentation, independent of room object state.</summary>
+/// <summary>Extracted tank and room-specific X-ray presentation, independent of room object state.</summary>
 public sealed partial class XrayOverlays
 {
-    /// <summary>The installed block the X-ray reveal shows for each tank kind.</summary>
+    /// <summary>The extracted block the X-ray reveal shows for each tank kind.</summary>
     /// <remarks>
     /// The game reveals the four tanks as four particular blocks of the tileset. These are authored
-    /// visual choices and reveals.json may replace them, so no universal formula can replace these installed
+    /// visual choices and reveals.json may replace them, so no universal formula can replace these extracted
     /// blocks. Every other uncollected item is revealed as its kind's own picture (#1538).
     /// </remarks>
     private readonly Dictionary<InWorldCollectibleKind, RoomBlockAppearance> tankBlocks;
-    /// <summary>Installed room-specific X-ray block lists keyed by overlay.</summary>
+    /// <summary>Extracted room-specific X-ray block lists keyed by overlay.</summary>
     /// <remarks>
     /// Of all the game's room states only Bomb Torizo's selects a special X-ray overlay. It reveals the three
     /// blocks where the animals break out of the wall, and no fourth.
-    /// Each overlay reveals the blocks its installation lists, wherever they lie; loading rejects a missing or
+    /// Each overlay reveals the blocks its extraction lists, wherever they lie; loading rejects a missing or
     /// duplicate overlay.
     /// </remarks>
     internal readonly Dictionary<XrayRoomOverlayDefinition, XrayRoomOverlayVisual[]> rooms;
@@ -58,11 +58,11 @@ public sealed partial class XrayOverlays
                 throw new InvalidDataException($"Missing required X-ray room overlay {overlay.Name}.");
     }
 
-    /// <summary>The tank kinds, whose installed reveals this holds.</summary>
+    /// <summary>The tank kinds, whose extracted reveals this holds.</summary>
     public static IReadOnlyCollection<InWorldCollectibleKind> TankKinds { get; } =
         [InWorldCollectibleKind.EnergyTank, InWorldCollectibleKind.MissileTank, InWorldCollectibleKind.SuperMissileTank, InWorldCollectibleKind.PowerBombTank];
 
-    /// <summary>Selects the installed reveal block of tank kind <paramref name="tank"/>, independently of whether it has been collected.</summary>
+    /// <summary>Selects the extracted reveal block of tank kind <paramref name="tank"/>, independently of whether it has been collected.</summary>
     /// <returns>The selected appearance.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The kind is not a tank.</exception>
     public RoomBlockAppearance TankBlock(InWorldCollectibleKind tank) =>

@@ -4,7 +4,7 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The cartridge's pose numbering: pose <c>n</c> is the <c>n</c>th record of the 253-record pose tables. Only the import
+/// The cartridge's pose numbering: pose <c>n</c> is the <c>n</c>th record of the 253-record pose tables. Only the extractor
 /// knows these numbers (#1595): it reads and lays out the cartridge's pose tables by them and installs every table keyed
 /// by the pose's name, so gameplay never sees a number. A record no gameplay path gives Samus has no pose, so its number
 /// names none, and neither does a number past the records, which reads adjacent code no path gives Samus (#2457). This

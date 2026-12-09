@@ -16,7 +16,7 @@ namespace SuperMetroid.AssetExtraction.Engine;
 /// <summary>What stands in Mother Brain's room besides her: the turrets in its ceiling and the glass of her tank.</summary>
 public sealed partial class EngineAssetWriter
 {
-    /// <summary>The name the installation keeps the pieces of her tank's glass under.</summary>
+    /// <summary>The name the assets keep the pieces of her tank's glass under.</summary>
     private const string TankGlassSpawner = "MotherBrainTankGlass";
 
     /// <summary>

@@ -23,7 +23,7 @@ internal static partial class RoomLevelStreamExtractor
     internal static RoomLevelStreams Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         var levels = new Dictionary<RoomLevelId, RoomLevel>(RoomLevelArtworkExtractor.RetailLevels.Count);
         var doorLinks = new Dictionary<RoomLevelId, IReadOnlyDictionary<Position16<RoomBlocks>, int>>();
         foreach ((RoomLevelId level, int width) in RoomLevelArtworkExtractor.RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))

@@ -5,11 +5,11 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Installed, replaceable Botwoon wall-clear visual blocks, and the editable identity that names them.</summary>
+/// <summary>Extracted, replaceable Botwoon wall-clear visual blocks, and the editable identity that names them.</summary>
 public static partial class RoomObjectBotwoonWallFrames
 {
 
-    /// <summary>The Botwoon wall as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Botwoon wall as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Botwoon wall", All, VisualId);
 

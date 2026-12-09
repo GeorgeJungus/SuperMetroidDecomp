@@ -25,7 +25,7 @@ internal static partial class ColoredDoorCaps
         internal RoomBlockShape Blocks => Shapes[this];
     }
 
-    /// <summary>The coloured caps (#2034), pictured by the installed coloured-door frames.</summary>
+    /// <summary>The coloured caps (#2034), pictured by the extracted coloured-door frames.</summary>
     internal static RoomObjectDrawFamily<Draw> Family { get; } =
         new RoomObjectDrawFamily<Draw>("colored-door", cap => cap.Blocks);
 }

@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the old-Tourian escape shaft's red flash and the colours each writes, for the import.</summary>
+/// <summary>The records of the old-Tourian escape shaft's red flash and the colours each writes, for the extractor.</summary>
 public static partial class OldTourianEscapeRedFlashPaletteFxColorDefinitions
 {
     /// <summary>Each record writes eight live BGR555 colors.</summary>

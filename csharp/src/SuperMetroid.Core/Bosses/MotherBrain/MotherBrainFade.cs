@@ -3,15 +3,15 @@ using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// One of the authored colour fades of Mother Brain's encounter (#2270): a run of installed images, each held for the
+/// One of the authored colour fades of Mother Brain's encounter (#2270): a run of extracted images, each held for the
 /// fade's hold and shown in order, played through the shared animation player (#2404). Each image is a colouring of its own
-/// that the import supplies, not a blend of the fade's ends, so a fade is its images rather than a typed blend. The fade is
+/// that the extractor supplies, not a blend of the fade's ends, so a fade is its images rather than a typed blend. The fade is
 /// over once its last image has shown its hold out.
 /// </summary>
 public sealed partial class MotherBrainFade
 {
     /// <summary>Defines a fade.</summary>
-    /// <param name="key">The name of its installed shades.</param>
+    /// <param name="key">The name of its extracted shades.</param>
     /// <param name="imageCount">The images it shows, in order.</param>
     /// <param name="imageUpdates">The updates each image shows for before the next, or before the fade is over.</param>
     /// <param name="layer">The colouring of the encounter its images show on.</param>
@@ -28,7 +28,7 @@ public sealed partial class MotherBrainFade
         Animation = new([Segments.Whole(MotherBrainFadeSegment.Images)], AnimationEnd.Stops);
     }
 
-    /// <summary>The name of its installed shades.</summary>
+    /// <summary>The name of its extracted shades.</summary>
     public string Key { get; }
 
     /// <summary>The colouring of the encounter its images show on.</summary>

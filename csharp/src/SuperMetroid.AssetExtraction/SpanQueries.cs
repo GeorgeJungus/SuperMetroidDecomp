@@ -3,7 +3,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction;
 
 /// <summary>
-/// The span queries only the import pipeline runs (#624): a first match and the arrays it builds from spans, without
+/// The span queries only the extractor runs (#624): a first match and the arrays it builds from spans, without
 /// copying a span to an array first. They keep <see cref="Enumerable"/>'s ordering and exception behavior; operations
 /// whose result owns storage say so in their names and allocate exactly that result.
 /// </summary>

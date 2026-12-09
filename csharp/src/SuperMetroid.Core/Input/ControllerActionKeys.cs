@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Input;
 
 /// <summary>
-/// The installed key of each <see cref="ControllerAction"/> (#2520, #2565), written out so renaming a member never changes
-/// a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="ControllerAction"/> (#2520, #2565), written out so renaming a member never changes
+/// a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class ControllerActionKeys
 {
-    /// <summary>Each ControllerAction member's installed key.</summary>
+    /// <summary>Each ControllerAction member's written key.</summary>
     internal static WrittenKeys<ControllerAction> Written { get; } = new(new Dictionary<ControllerAction, string>
     {
         [ControllerAction.Shoot] = "Shoot",

@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Areas.Tourian;
 public sealed partial class TourianStatueAnimationDefinition
 {
     /// <summary>
-    /// The installed name of each statue's background animation (#2511), written out so renaming a statue's identity never
+    /// The written name of each statue's background animation (#2511), written out so renaming a statue's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<TourianStatue, string> AnimationKeys = new(new Dictionary<TourianStatue, string>
@@ -24,7 +24,7 @@ public sealed partial class TourianStatueAnimationDefinition
         });
 
     /// <summary>
-    /// The installed name of each statue picture's frame (#2511), written out so renaming a picture's identity never changes
+    /// The written name of each statue picture's frame (#2511), written out so renaming a picture's identity never changes
     /// a name on disk.
     /// </summary>
     private static readonly IdentityTable<TourianStatueBlockPicture, string> PictureKeys =
@@ -78,6 +78,6 @@ public sealed partial class TourianStatueAnimationDefinition
     public required PictureShade GreyShade { get; init; }
 
     /// <summary>The frame of the statue's animation that shows <paramref name="picture"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The picture has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The picture has no written name.</exception>
     public ArtworkFrame Picture(TourianStatueBlockPicture picture) => new(Animation, PictureKeys[picture]);
 }

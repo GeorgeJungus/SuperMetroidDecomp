@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Frontend.Options;
 
 /// <summary>
-/// The row the options cursor is on (#2206): a row of one of the three pages, named by what it does; the installation
+/// The row the options cursor is on (#2206): a row of one of the three pages, named by what it does; the assets
 /// places the cursor on each row (#2415).
 /// </summary>
 public abstract partial record GameOptionsRow

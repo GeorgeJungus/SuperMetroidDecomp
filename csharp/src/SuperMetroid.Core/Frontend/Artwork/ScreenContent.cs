@@ -23,11 +23,10 @@ namespace SuperMetroid.Core.Frontend.Artwork;
 /// The content of the game's screens, scenes and HUD, as one immutable snapshot (#2203): the area maps and the
 /// map screens' own content, the pause, file-select, options and game-over screens, the HUD, the escape timer and
 /// typewriter, the title, the opening narration, the ending's text, and the colours and delays the gameplay scenes read.
-/// Edits in place never alter exploration rules. It holds only what the game reads: the import keeps the source artwork,
+/// Edits in place never alter exploration rules. It holds only what the game reads: the extractor keeps the source artwork,
 /// pages and compositions those screens are pictured from to itself and never hands them to the game (#1466, #1583,
-/// #1616). Each screen binds its own part. The import builds it member by member; it is the snapshot itself, not a copy of
-/// a separate parts record (#2557). The game reads it from the installation as <c>InstalledScreenContent</c>, with the
-/// identity of the files it was read from; the import decodes it from the cartridge.
+/// #1616). Each screen binds its own part. The extractor builds it member by member; it is the snapshot itself, not a copy of
+/// a separate parts record (#2557). The extractor decodes it from the cartridge.
 /// </summary>
 public partial record ScreenContent : IGameplayPresentationContent
 {
@@ -64,7 +63,7 @@ public partial record ScreenContent : IGameplayPresentationContent
     /// <summary>Opening narration text and presentation, separate from its selected font characters.</summary>
     public required IntroNarrationPresentation IntroNarration { get; init; }
 
-    /// <summary>The characters the ending's typewriter types, which the import builds from the installed ending text (#1467).</summary>
+    /// <summary>The characters the ending's typewriter types, which the extractor builds from the extracted ending text (#1467).</summary>
     public required EndingTypewriterText EndingText { get; init; }
 
     /// <summary>The colour the title shows behind its floor and objects (#1512).</summary>
@@ -76,7 +75,7 @@ public partial record ScreenContent : IGameplayPresentationContent
     /// <summary>Mother Brain's rainbow beam backdrop colours.</summary>
     public required MotherBrainRainbowBeamColours MotherBrainRainbowBeamColours { get; init; }
 
-    /// <summary>The Ceres haze's installed tints.</summary>
+    /// <summary>The Ceres haze's extracted tints.</summary>
     public required CeresHazeTints CeresHaze { get; init; }
 
     /// <summary>The glow colours Power Bomb, Crystal Flash, and Ceres explosions add to the scene, separate from Samus's suit colours.</summary>

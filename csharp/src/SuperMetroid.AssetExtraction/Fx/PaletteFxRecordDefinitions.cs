@@ -3,8 +3,8 @@ using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
-/// The import's palette write layout of the palette-FX programs (#1298, #1526): each layout of runs of written colours and skipped colour entries a <see cref="PaletteFxRecord"/> writes, which each record run of <see cref="ColourEffectRecordOrder"/> names and the import reads to locate each record's colours
-/// and to lay its shade over the inks its group recolours. The import keys the colours it reads by
+/// The extractor's palette write layout of the palette-FX programs (#1298, #1526): each layout of runs of written colours and skipped colour entries a <see cref="PaletteFxRecord"/> writes, which each record run of <see cref="ColourEffectRecordOrder"/> names and the extractor reads to locate each record's colours
+/// and to lay its shade over the inks its group recolours. The extractor keys the colours it reads by
 /// <see cref="SuperMetroid.AssetExtraction.Fx.PaletteFx.PaletteFxColorKey"/>; the game sees only their shades (#1583). The palette-FX program checks compare each layout with the original records.
 /// </summary>
 internal static partial class PaletteFxRecordDefinitions

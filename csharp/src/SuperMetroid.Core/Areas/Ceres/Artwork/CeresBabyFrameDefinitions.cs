@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Areas.Ceres.Artwork;
 /// <summary>The presentation boundary of the Ceres Baby's poses (#641): the frame each pose shows.</summary>
 internal static partial class CeresBabyFrameDefinitions
 {
-    /// <summary>The installed frame each <see cref="CeresBabyPose"/> shows.</summary>
+    /// <summary>The extracted frame each <see cref="CeresBabyPose"/> shows.</summary>
     internal static EnemyFrameTable<CeresBabyPose> ShownFrames { get; } = new()
     {
         { CeresBabyPose.Horizontal, EnemyFrameId.CeresBabyHorizontal },

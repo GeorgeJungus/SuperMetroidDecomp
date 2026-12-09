@@ -3,7 +3,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
 
 /// <summary>
-/// Crocomire's installed fight, wall, projectile, skeleton-arm, and wall-spike RGB5 colors, each transfer kept as installed.
+/// Crocomire's extracted fight, wall, projectile, skeleton-arm, and wall-spike RGB5 colors, each transfer kept as extracted.
 /// Phase transitions and the white hurt-flash decision remain engine-owned.
 /// </summary>
 public sealed partial class CrocomireColorCatalog
@@ -15,11 +15,11 @@ public sealed partial class CrocomireColorCatalog
         FightBody,
         /// <summary>Seventeen wall colors loaded during fight initialization.</summary>
         InitialWall,
-        /// <summary>Sixteen projectile colors loaded after the wall colours, kept as installed where it overlaps them.</summary>
+        /// <summary>Sixteen projectile colors loaded after the wall colours, kept as extracted where it overlaps them.</summary>
         InitialProjectile,
-        /// <summary>Sixteen skeleton-arm colors installed when the wall break begins.</summary>
+        /// <summary>Sixteen skeleton-arm colors extracted when the wall break begins.</summary>
         SkeletonArm,
-        /// <summary>Sixteen wall-spike colors installed at the rumble terminator.</summary>
+        /// <summary>Sixteen wall-spike colors extracted at the rumble terminator.</summary>
         WallSpikes,
     }
 
@@ -33,11 +33,11 @@ public sealed partial class CrocomireColorCatalog
         [Band.WallSpikes] = CrocomireColorDefinitions.WallSpikesCount,
     };
 
-    /// <summary>Each transfer's installed colours.</summary>
+    /// <summary>Each transfer's extracted colours.</summary>
     private readonly Dictionary<Band, RgbColor[]> transfers;
 
-    /// <summary>Keeps every transfer's complete installed colours.</summary>
-    /// <param name="transfers">Each of the five transfers' colours, as installed.</param>
+    /// <summary>Keeps every transfer's complete extracted colours.</summary>
+    /// <param name="transfers">Each of the five transfers' colours, as extracted.</param>
     /// <exception cref="InvalidDataException">A transfer is missing or holds another number of colours.</exception>
     internal CrocomireColorCatalog(Dictionary<Band, RgbColor[]> transfers)
     {
@@ -47,7 +47,7 @@ public sealed partial class CrocomireColorCatalog
         this.transfers = transfers.ToDictionary(pair => pair.Key, pair => (RgbColor[])pair.Value.Clone());
     }
 
-    /// <summary>The installed colour <paramref name="index"/> of transfer <paramref name="band"/>.</summary>
+    /// <summary>The extracted colour <paramref name="index"/> of transfer <paramref name="band"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The index is outside the transfer.</exception>
     internal RgbColor Get(Band band, int index)
     {

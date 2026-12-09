@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>
 /// The arm cannon as the cartridge holds it (#1463, #1638): its drawing descriptors, cover appearances and cover tile
 /// selections. The descriptors decode into each pose's typed placement (<see cref="Gameplay"/>, #1616), and the game binds
-/// only the placements the poses show (<see cref="Installed"/>); the appearances are packed sprite attributes only the
+/// only the placements the poses show (<see cref="ShownLayout"/>); the appearances are packed sprite attributes only the
 /// overlay sheet is composed from, as are its 8×8 cover characters (<see cref="SamusArmCannonCoverCharacters"/>, #1636).
 /// </summary>
 public sealed partial class SamusArmCannonSourceArtwork
@@ -41,7 +41,7 @@ public sealed partial class SamusArmCannonSourceArtwork
     /// The placements the poses show (#1638): each pose's drawing order and directions, and its cover's displacement
     /// at every animation frame the pose shows as <paramref name="shown"/> decided it, where the drawing window holds one.
     /// </summary>
-    internal SamusArmCannonLayout Installed(SuperMetroid.Core.Samus.Drawing.SamusShownFrames shown) => Descriptors.Installed(shown);
+    internal SamusArmCannonLayout ShownLayout(SuperMetroid.Core.Samus.Drawing.SamusShownFrames shown) => Descriptors.ShownLayout(shown);
 
     /// <summary>Gets the cover's character, palette, depth, and mirroring for aim <paramref name="direction"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="direction"/> is no aim.</exception>

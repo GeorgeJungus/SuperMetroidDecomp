@@ -27,7 +27,7 @@ public static partial class CeresRidleyColorFormat
     /// <summary>The text colours of one alarm step, excluding the transparent colour.</summary>
     public const int AlarmColorCount = 3;
 
-    /// <summary>The getaway backdrop's colours one to fifteen, installed when Ridley's real retreat begins.</summary>
+    /// <summary>The getaway backdrop's colours one to fifteen, extracted when Ridley's real retreat begins.</summary>
     public const int RetreatBgColorCount = 15;
 
     /// <summary>The retreat colours shared by the getaway's background and Ridley's sprite palette.</summary>

@@ -3,8 +3,8 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>
-/// The installed opening backdrops as the game reads them (#1544): colours the opening shows that no picture holds. The
-/// game loads no palette document for them; every picture the opening draws is pre-coloured by the import.
+/// The extracted opening backdrops as the game reads them (#1544): colours the opening shows that no picture holds. The
+/// game loads no palette document for them; every picture the opening draws is pre-coloured by the extractor.
 /// </summary>
 public sealed partial class IntroBackdrops
 {

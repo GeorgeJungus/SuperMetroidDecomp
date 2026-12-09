@@ -112,7 +112,7 @@ internal sealed partial class GraphicsSetCharacterLayout
     /// </remarks>
     /// <exception cref="InvalidDataException">
     /// The set has more than four members, places a member after one shown at a fixed block, names a record whose tile set
-    /// the import does not catalogue, or a member's tiles leave the enemy tile area.
+    /// the extractor does not catalogue, or a member's tiles leave the enemy tile area.
     /// </exception>
     private static List<GraphicsSetMemberCharacters> LayOut(RoomEnemyGraphicsSetMembers set)
     {

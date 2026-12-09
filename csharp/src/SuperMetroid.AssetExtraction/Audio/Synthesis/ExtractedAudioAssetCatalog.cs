@@ -5,8 +5,8 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
 /// Immutable collection of extracted SPC upload streams keyed by <see cref="AudioBank"/>.
-/// The audio's import data (#1693): the manifest names each upload by its cartridge address; loading maps it to the
-/// bank identity once. Only the clip export and its checks read it; the installation holds the clips rendered from it.
+/// The audio's cartridge data (#1693): the manifest names each upload by its cartridge address; loading maps it to the
+/// bank identity once. Only the clip export and its checks read it; the assets hold the clips rendered from it.
 /// </summary>
 public sealed partial class ExtractedAudioAssetCatalog
 {
@@ -22,7 +22,7 @@ public sealed partial class ExtractedAudioAssetCatalog
     /// <summary>Each music upload's compiled definition bytes by APU RAM address, compiled once at load.</summary>
     private readonly IReadOnlyDictionary<AudioBank, IReadOnlyDictionary<int, byte>> compiledMusicBanks;
 
-    /// <summary>Retains the validated stream, sample, instrument, music, and SFX catalogs as one selected installation.</summary>
+    /// <summary>Retains the validated stream, sample, instrument, music, and SFX catalogs as one selected extraction.</summary>
     private ExtractedAudioAssetCatalog(ExtractedAudioAssetParts parts)
     {
         this.streams = parts.Streams;
@@ -35,7 +35,7 @@ public sealed partial class ExtractedAudioAssetCatalog
         SoundEffectImage = parts.SoundEffectImage;
     }
 
-    /// <summary>The catalog of import data decoded in memory (<see cref="SpcAudioAssetExtractor.Decode(CartridgeImportAddressSpace)"/>), validated as a loaded one is.</summary>
+    /// <summary>The catalog of cartridge data decoded in memory (<see cref="SpcAudioAssetExtractor.Decode(CartridgeAddressSpace)"/>), validated as a loaded one is.</summary>
     /// <exception cref="InvalidDataException">The required bank identities, sample aliases, or authored definitions are invalid.</exception>
     internal static ExtractedAudioAssetCatalog Compile(ExtractedAudioAssets assets)
     {
@@ -159,7 +159,7 @@ public sealed partial class ExtractedAudioAssetCatalog
             ? bytes
             : throw new InvalidDataException($"Audio references unmapped extracted upload {bank}.");
 
-    /// <summary>Returns the replaceable PCM source map installed by the same upload.</summary>
+    /// <summary>Returns the replaceable PCM source map extracted by the same upload.</summary>
     /// <exception cref="InvalidDataException"><paramref name="bank"/> is not a loaded bank.</exception>
     public ManagedPcmSampleBank GetSampleBank(AudioBank bank) =>
         sampleBanks.TryGetValue(bank, out ManagedPcmSampleBank? samples)
@@ -167,7 +167,7 @@ public sealed partial class ExtractedAudioAssetCatalog
             : throw new InvalidDataException($"Audio references unmapped PCM bank {bank}.");
 
     /// <summary>
-    /// Returns the editable instrument table installed after the corresponding opaque
+    /// Returns the editable instrument table extracted after the corresponding opaque
     /// upload. The ordered records retain the SPC driver's native six-byte identities.
     /// </summary>
     /// <exception cref="InvalidDataException"><paramref name="bank"/> is not a loaded bank.</exception>
@@ -176,7 +176,7 @@ public sealed partial class ExtractedAudioAssetCatalog
             ? instruments
             : throw new InvalidDataException($"Audio references unmapped instrument bank {bank}.");
 
-    /// <summary>Returns the decoded authored music definitions installed by one upload.</summary>
+    /// <summary>Returns the decoded authored music definitions extracted by one upload.</summary>
     /// <exception cref="InvalidDataException"><paramref name="bank"/> is not a loaded bank.</exception>
     public AudioBankMetadata GetMusicBank(AudioBank bank) =>
         musicBanks.TryGetValue(bank, out AudioBankMetadata? music)
@@ -199,7 +199,7 @@ public sealed partial class ExtractedAudioAssetCatalog
     /// <summary>Stable SFX command IDs and their compiled routing/allocation metadata.</summary>
     public IReadOnlyList<AudioSoundLibraryMetadata> SoundLibraries { get; }
 
-    /// <summary>The SFX programs' encoded bytes and routes, compiled once at load and installed by every bank load.</summary>
+    /// <summary>The SFX programs' encoded bytes and routes, compiled once at load and extracted by every bank load.</summary>
     internal SpcSoundEffectImage SoundEffectImage { get; }
 
     /// <summary>Orders every required instrument by native index and rejects duplicates or inconsistent noise markers.</summary>
@@ -282,7 +282,7 @@ public sealed partial class ExtractedAudioAssetCatalog
 
     /// <summary>Checks stable track, phrase, and program addresses, then compiles an authored SPC music bank.</summary>
     /// <returns>The bank's compiled definition bytes by APU RAM address.</returns>
-    /// <param name="bank">The bank's installed music.</param>
+    /// <param name="bank">The bank's extracted music.</param>
     /// <param name="dataSet">The music data set the bank uploads, which numbers its songs; none for the driver's own upload.</param>
     private static IReadOnlyDictionary<int, byte> ValidateMusicBank(AudioBankMetadata bank, MusicDataSet? dataSet)
     {

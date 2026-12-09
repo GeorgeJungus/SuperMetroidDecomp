@@ -31,7 +31,7 @@ public sealed partial record CpuBusCell
         AliasOf = aliasOf;
     }
 
-    /// <summary>A bounded cartridge range read by the asset importer.</summary>
+    /// <summary>A bounded cartridge range read by the asset reader.</summary>
     public static CpuBusCell CartridgeBytes(string name, int address, int length, string encoding, CpuBusCell? aliasOf = null) =>
         new(name, CpuBusRegion.Cartridge, address, length, encoding, aliasOf);
 

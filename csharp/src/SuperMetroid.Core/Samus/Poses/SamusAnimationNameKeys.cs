@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Samus.Poses;
 
 /// <summary>
-/// The installed key of each <see cref="SamusAnimationName"/> (#2520), written out so renaming a member never changes a
-/// name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="SamusAnimationName"/> (#2520), written out so renaming a member never changes a
+/// name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class SamusAnimationNameKeys
 {
-    /// <summary>The SamusAnimationName members in the order the installation lists them (#2567), written out beside the keys so reordering the members never reorders an installed sheet or document.</summary>
+    /// <summary>The SamusAnimationName members in the order the assets list them (#2567), written out beside the keys so reordering the members never reorders an extracted sheet or document.</summary>
     internal static IReadOnlyList<SamusAnimationName> ListedOrder { get; } =
     [
         SamusAnimationName.Running,

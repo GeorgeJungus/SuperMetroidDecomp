@@ -4,7 +4,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Core.Samus.Artwork;
 
 /// <summary>
-/// Immutable visual muzzle offsets, as installed (#1596), at each muzzle in both movement modes: the Grapple flare's, and
+/// Immutable visual muzzle offsets, as extracted (#1596), at each muzzle in both movement modes: the Grapple flare's, and
 /// the beam flare's with its turning placements (<see cref="BeamFlarePlacements"/>); never used for projectile physics or
 /// Grapple connection.
 /// </summary>
@@ -33,10 +33,10 @@ public partial class ChargeFlarePlacements
         SamusTurningAim.Down,
     ]);
 
-    /// <summary>The installed offset of every placement the flare's source holds, each checked present as it is built.</summary>
+    /// <summary>The extracted offset of every placement the flare's source holds, each checked present as it is built.</summary>
     internal readonly Dictionary<ChargeFlarePlacement, Offset16<RoomPixels>> offsets;
 
-    /// <summary>Takes the offset of every placement <paramref name="source"/> holds, as the import pipeline validated them.</summary>
+    /// <summary>Takes the offset of every placement <paramref name="source"/> holds, as the extractor validated them.</summary>
     /// <param name="supplied">The offset of each placement; it must hold every placement of the source and nothing else.</param>
     /// <param name="source">Whether the placements are the beam flare's or the Grapple flare's.</param>
     /// <exception cref="ArgumentException">A placement of the source is missing, or a supplied placement is not one the source holds.</exception>
@@ -52,13 +52,13 @@ public partial class ChargeFlarePlacements
             throw new ArgumentException($"{supplied.Count - offsets.Count} supplied {source} flare offsets are not placements it holds.", nameof(supplied));
     }
 
-    /// <summary>Takes the Grapple flare's offset at each muzzle in both movement modes, as the import pipeline validated them.</summary>
+    /// <summary>Takes the Grapple flare's offset at each muzzle in both movement modes, as the extractor validated them.</summary>
     /// <param name="supplied">The offset of each placement; it must hold every placement of the Grapple flare and nothing else.</param>
     /// <exception cref="ArgumentException">A placement is missing, or a supplied placement is not one the Grapple flare holds.</exception>
     internal static ChargeFlarePlacements Grapple(IReadOnlyDictionary<ChargeFlarePlacement, Offset16<RoomPixels>> supplied) =>
         new(supplied, ChargeFlareSource.Grapple);
 
-    /// <summary>The installed visual offset of the flare at the muzzle of <paramref name="direction"/>.</summary>
+    /// <summary>The extracted visual offset of the flare at the muzzle of <paramref name="direction"/>.</summary>
     /// <param name="running">True for running placement; false for standing and every other movement.</param>
     /// <param name="direction">The aim whose muzzle the flare is placed at.</param>
     /// <returns>The signed whole-pixel placement offset, without camera or pose-graphics Y adjustments.</returns>

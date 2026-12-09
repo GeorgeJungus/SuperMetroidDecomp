@@ -4,7 +4,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Areas.Tourian.Artwork;
 
 /// <summary>
-/// Editable entrance, eye-glow, and grey-transition RGB5 colors for the Tourian statue, which the import pre-colours the
+/// Editable entrance, eye-glow, and grey-transition RGB5 colors for the Tourian statue, which the extractor pre-colours the
 /// statue scene's shades from (#1512).
 /// </summary>
 public sealed partial class TourianStatuePalettes
@@ -50,15 +50,15 @@ public sealed partial class TourianStatuePalettes
     /// <summary>Grey colour <paramref name="color"/>, 0–7, which a released statue takes.</summary>
     public RgbColor GreyColor(int color) => greyColors.Read(color);
 
-    /// <summary>One installed band of colours, held whole as the player may have edited them.</summary>
+    /// <summary>One extracted band of colours, held whole as the player may have edited them.</summary>
     internal sealed partial class PaletteBand
     {
-        /// <summary>Every installed colour of the band, in palette order.</summary>
+        /// <summary>Every extracted colour of the band, in palette order.</summary>
         private readonly RgbColor[] colors;
-        /// <summary>Keeps the band's complete installed colours.</summary>
-        /// <param name="colors">The band's installed colours, in palette order.</param>
+        /// <summary>Keeps the band's complete extracted colours.</summary>
+        /// <param name="colors">The band's extracted colours, in palette order.</param>
         internal PaletteBand(RgbColor[] colors) => this.colors = [.. colors];
-        /// <summary>Installed colour <paramref name="color"/> of the band.</summary>
+        /// <summary>Extracted colour <paramref name="color"/> of the band.</summary>
         /// <exception cref="ArgumentOutOfRangeException">The band has no such colour.</exception>
         internal RgbColor Read(int color) => (uint)color < (uint)colors.Length
             ? colors[color]

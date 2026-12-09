@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// The pixel planes of a pre-coloured room sheet, painted one four-bpp tile at a time over a tileset's background colours
 /// (#1392): each pixel's colour and ink, the colour group and colour it was painted in (<see cref="ComposedInk"/>), and whether
 /// it was painted from a front tile, which decides
-/// the part of its picture a split sheet installs it in (#1634) and is not installed itself.
+/// the part of its picture a split sheet installs it in (#1634) and is not extracted itself.
 /// </summary>
 /// <param name="size">The sheet's size.</param>
 internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
@@ -37,7 +37,7 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
 
     /// <summary>
     /// Whether the pixel was painted from one of its layer's front tiles: the part of its picture
-    /// <see cref="ToSplitRoomSheet"/> installs it in (#1634). No sheet installs it, and a sheet installed whole ignores it.
+    /// <see cref="ToSplitRoomSheet"/> installs it in (#1634). No sheet installs it, and a sheet extracted whole ignores it.
     /// </summary>
     internal bool[] FrontTiles { get; } = new bool[size.X * size.Y];
 
@@ -156,19 +156,19 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
 
     /// <summary>
     /// The painted planes as a gameplay background sheet, as <see cref="ToRoomSheet"/> gives it, with each of
-    /// <paramref name="frames"/> that <paramref name="split"/> names installed as its two parts
+    /// <paramref name="frames"/> that <paramref name="split"/> names extracted as its two parts
     /// (#1634, <see cref="PictureParts"/>): the pixels painted from back tiles under the frame's own name and those painted
-    /// from front tiles under <see cref="PictureParts.InFront"/>'s. A part that inks no pixel is not installed at all (#1636),
+    /// from front tiles under <see cref="PictureParts.InFront"/>'s. A part that inks no pixel is not extracted at all (#1636),
     /// neither as a frame nor by name; a frame neither part of which inks a pixel is named once, by its own name, as one that
     /// shows nothing. A frame whose pixels all lie in one part keeps its rectangle; the in-front part of a frame with pixels
-    /// in both is laid in a rectangle of its own below the painted planes. Every other frame is installed whole.
+    /// in both is laid in a rectangle of its own below the painted planes. Every other frame is extracted whole.
     /// </summary>
     /// <param name="colours">The colours the planes were painted from.</param>
     /// <param name="frames">The frames cut from the planes.</param>
     /// <param name="kind">How the sheet is coloured.</param>
-    /// <param name="split">The frames installed as two parts; <see cref="EveryFrame"/> names them all.</param>
+    /// <param name="split">The frames extracted as two parts; <see cref="EveryFrame"/> names them all.</param>
     /// <param name="keepsEmpty">
-    /// Whether a frame that inks no opaque pixel is installed whole rather than named as one that shows nothing, as a picture
+    /// Whether a frame that inks no opaque pixel is extracted whole rather than named as one that shows nothing, as a picture
     /// written over a room's layer is, which covers the layer wherever it lies.
     /// </param>
     /// <exception cref="InvalidDataException">A frame leaves the painted planes, or the in-front parts need more rows than a sheet holds.</exception>
@@ -197,9 +197,9 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
         };
 
     /// <summary>
-    /// The painted planes with each of <paramref name="frames"/> that <paramref name="split"/> names installed
+    /// The painted planes with each of <paramref name="frames"/> that <paramref name="split"/> names extracted
     /// as its two parts, as <see cref="ToSplitRoomSheet"/> describes, on a sheet coloured as <paramref name="kind"/> whose
-    /// colour groups draw in <paramref name="backgroundSets"/>; a frame that inks no opaque pixel is installed whole when
+    /// colour groups draw in <paramref name="backgroundSets"/>; a frame that inks no opaque pixel is extracted whole when
     /// <paramref name="keepsEmpty"/> says so.
     /// </summary>
     /// <remarks>
@@ -207,7 +207,7 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
     /// transparent. A two-bit sheet keeps a colour at every pixel, its clear pixels showing their group's first colour where
     /// their layer is drawn opaque, so there each part keeps every clear pixel of the picture and shows the other part's
     /// opaque pixels as clear pixels of their own group: the parts differ only where one of them is opaque. A two-bit frame
-    /// that inks no opaque pixel is installed whole, as its clear pixels still show where its layer is drawn opaque.
+    /// that inks no opaque pixel is extracted whole, as its clear pixels still show where its layer is drawn opaque.
     /// </remarks>
     /// <exception cref="InvalidDataException">A frame leaves the painted planes, or the in-front parts need more rows than a sheet holds.</exception>
     private ComposedSpriteSheet SplitSheet(RgbColor[] colours, Dictionary<string, SpriteSheetFrameDocument> frames,
@@ -232,7 +232,7 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
             // A frame kept whole though it inks nothing opaque is its part behind, and has no part in front.
             if ((twoBit || keepsEmpty) && inked == InkedParts.None)
                 inked = InkedParts.Behind;
-            FrameInstallation installation = new InkedFrame(inked);
+            FrameDrawing drawing = new InkedFrame(inked);
             if (inked == InkedParts.Both)
             {
                 if (shelfLeft + frame.Size.X > Size.X)
@@ -241,11 +241,11 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
                     shelfLeft = 0;
                     shelfHeight = 0;
                 }
-                installation = new SplitFrame(new Position16<ImagePixels>(checked((ushort)shelfLeft), checked((ushort)shelfTop)));
+                drawing = new SplitFrame(new Position16<ImagePixels>(checked((ushort)shelfLeft), checked((ushort)shelfTop)));
                 shelfLeft += frame.Size.X;
                 shelfHeight = Math.Max(shelfHeight, frame.Size.Y);
             }
-            parts.Add(new FramePart(name, frame, installation));
+            parts.Add(new FramePart(name, frame, drawing));
         }
         if (shelfTop + shelfHeight > RgbaPng.MaximumDimension)
             throw new InvalidDataException($"A {Size.X}x{Size.Y} sheet's in-front parts need {shelfTop + shelfHeight} rows, past the {RgbaPng.MaximumDimension} a sheet holds.");
@@ -259,12 +259,12 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
         foreach (FramePart part in parts)
         {
             string inFront = PictureParts.InFront(part.Name);
-            switch (part.Installation)
+            switch (part.Drawing)
             {
                 case WholeFrame:
                     installed.Add(part.Name, part.Frame);
                     break;
-                // A part that shows nothing is not installed (#1636): a picture that shows nothing at all is named as one that
+                // A part that shows nothing is not extracted (#1636): a picture that shows nothing at all is named as one that
                 // shows nothing, so the draw that chooses it draws nothing, and a picture with one part installs that part alone.
                 case InkedFrame { Parts: InkedParts.None }:
                     blank.Add(part.Name);
@@ -281,7 +281,7 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
                     installed.Add(inFront, part.Frame with { Corner = corner });
                     break;
                 default:
-                    throw new InvalidOperationException($"Undefined installation of frame {part.Name}: {part.Installation}.");
+                    throw new InvalidOperationException($"Undefined drawing of frame {part.Name}: {part.Drawing}.");
             }
         }
         return new ComposedSpriteSheet(size, pixels, inks,
@@ -363,24 +363,24 @@ internal sealed partial class RoomTileCanvas(Extent16<ImagePixels> size)
     /// <summary>One composed frame as the split sheet installs it.</summary>
     /// <param name="Name">The frame's composed name, which its behind part keeps.</param>
     /// <param name="Frame">The frame's composed document.</param>
-    /// <param name="Installation">How the frame is installed: whole, by the one part it inks, or split with its in-front part moved (#2560).</param>
-    private sealed partial record FramePart(string Name, SpriteSheetFrameDocument Frame, FrameInstallation Installation);
+    /// <param name="Drawing">How the frame is drawn into the sheet: whole, by the one part it inks, or split with its in-front part moved (#2560).</param>
+    private sealed partial record FramePart(string Name, SpriteSheetFrameDocument Frame, FrameDrawing Drawing);
 
-    /// <summary>How a frame of a split sheet is installed (#2560): a closed choice whose split case carries its in-front part's corner.</summary>
-    private abstract partial record FrameInstallation;
+    /// <summary>How a frame of a split sheet is extracted (#2560): a closed choice whose split case carries its in-front part's corner.</summary>
+    private abstract partial record FrameDrawing;
 
-    /// <summary>A frame installed whole, as a sheet that splits none of its frames installs it.</summary>
-    private sealed partial record WholeFrame : FrameInstallation
+    /// <summary>A frame extracted whole, as a sheet that splits none of its frames installs it.</summary>
+    private sealed partial record WholeFrame : FrameDrawing
     {
-        /// <summary>The one whole installation.</summary>
+        /// <summary>The one whole drawing.</summary>
         internal static WholeFrame Instance { get; } = new();
     }
 
-    /// <summary>A split frame of which at most one part inks an opaque pixel: installed as that part, or as nothing.</summary>
+    /// <summary>A split frame of which at most one part inks an opaque pixel: extracted as that part, or as nothing.</summary>
     /// <param name="Parts">Which of its parts ink an opaque pixel: none, the part behind, or the part in front.</param>
-    private sealed partial record InkedFrame(InkedParts Parts) : FrameInstallation;
+    private sealed partial record InkedFrame(InkedParts Parts) : FrameDrawing;
 
     /// <summary>A split frame whose parts both ink a pixel: its in-front part is laid below the painted planes.</summary>
     /// <param name="Corner">The corner its in-front part is laid at.</param>
-    private sealed partial record SplitFrame(Position16<ImagePixels> Corner) : FrameInstallation;
+    private sealed partial record SplitFrame(Position16<ImagePixels> Corner) : FrameDrawing;
 }

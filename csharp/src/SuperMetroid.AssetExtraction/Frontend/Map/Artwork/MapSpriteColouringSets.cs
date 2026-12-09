@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 
 /// <summary>
 /// Which of a map screen's sprite sets each map sprite colouring is (#1512): the cartridge draws each colouring's
-/// palette-inheriting parts in that set, and the import pre-colours the colouring's shade from it.
+/// palette-inheriting parts in that set, and the extractor pre-colours the colouring's shade from it.
 /// </summary>
 internal static partial class MapSpriteColouringSets
 {

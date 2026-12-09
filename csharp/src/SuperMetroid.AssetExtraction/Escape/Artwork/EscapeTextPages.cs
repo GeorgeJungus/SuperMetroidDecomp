@@ -3,12 +3,12 @@ using static SuperMetroid.AssetExtraction.Escape.Artwork.EscapeTextSheetFormat;
 namespace SuperMetroid.AssetExtraction.Escape.Artwork;
 
 /// <summary>
-/// Locates each of the five escape-text character pages (<see cref="EscapeTextSheetFormat.PageCount"/>) in the installed sheet
+/// Locates each of the five escape-text character pages (<see cref="EscapeTextSheetFormat.PageCount"/>) in the extracted sheet
 /// and in OBJ character memory.
 /// </summary>
 public static partial class EscapeTextPages
 {
-    /// <summary>Where text page <paramref name="page"/> starts within the installed sheet, from the escape text's page list.</summary>
+    /// <summary>Where text page <paramref name="page"/> starts within the extracted sheet, from the escape text's page list.</summary>
     public static int PageOffset(int page) => (uint)page < PageCount
         ? page * PageBytes : throw new ArgumentOutOfRangeException(nameof(page));
 

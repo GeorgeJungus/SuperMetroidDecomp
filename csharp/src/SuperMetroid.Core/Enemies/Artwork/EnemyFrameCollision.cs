@@ -3,7 +3,7 @@ using System.Collections;
 namespace SuperMetroid.Core.Enemies.Artwork;
 
 /// <summary>
-/// A family's installed frames mapped to their ordered collision elements (components or hitboxes); a frame outside the
+/// A family's extracted frames mapped to their ordered collision elements (components or hitboxes); a frame outside the
 /// table has no collision.
 /// </summary>
 internal sealed partial class EnemyFrameCollision<TElement> : IEnumerable<KeyValuePair<EnemyFrameId, TElement[]>>

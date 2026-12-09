@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Enemies.BossBodies;
 
-/// <summary>A boss whose body is drawn on its room's body layer from its installed body sheet (#1466).</summary>
+/// <summary>A boss whose body is drawn on its room's body layer from its extracted body sheet (#1466).</summary>
 public enum BossBodyOwner
 {
     /// <summary>Kraid: his upper and lower body, each behind or in front of the room's sprites, and his head's mouth stages.</summary>

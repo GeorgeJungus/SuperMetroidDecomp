@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Frontend.Intro;
 /// <summary>
 /// The opening's narration text as a typed text scene (#1467, #1555): the letter typed at each place of the narration's
 /// fixed-width text rows, each in the colours of the glow step it last showed. The narration types letters into it and its
-/// glows recolour them; the cinematic shows it as it is, each letter at its screen pixel over the installed final line.
+/// glows recolour them; the cinematic shows it as it is, each letter at its screen pixel over the extracted final line.
 /// </summary>
 /// <remarks>
 /// Letters only ever lie in the text rows between the top border and the final line. The

@@ -36,7 +36,7 @@ internal sealed partial class EngineEnemy
         return file;
     }
 
-    /// <summary>The name the installation keeps what the old enemy spawns under.</summary>
+    /// <summary>The name the assets keep what the old enemy spawns under.</summary>
     internal string Spawner => SuperMetroid.Core.Enemies.EnemyDefinitionIdKeys.Written.Of(_id);
 
     /// <summary>

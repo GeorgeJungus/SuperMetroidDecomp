@@ -4,7 +4,7 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// One colour an installed shade shows (#1633): the pixels of <see cref="Colour"/> in recolour region <see cref="Region"/>
+/// One colour an extracted shade shows (#1633): the pixels of <see cref="Colour"/> in recolour region <see cref="Region"/>
 /// show <see cref="Shows"/>.
 /// </summary>
 public sealed partial record ColourSubstitutionDocument

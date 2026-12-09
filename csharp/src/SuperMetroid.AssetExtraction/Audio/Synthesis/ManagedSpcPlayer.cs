@@ -58,7 +58,7 @@ public sealed partial class ManagedSpcPlayer
     internal SpcDefinitionUploads Uploads { get; }
 
     /// <summary>Creates an independent SPC sequencer and DSP over owned 64-KiB APU RAM, applying native driver reset state without loading an audio bank or opening a host audio device.</summary>
-    /// <remarks>Uploads and instrument, music, sound-effect, and decoded sample definitions are installed separately by <see cref="ManagedSpcAudioBackend"/> before playback.</remarks>
+    /// <remarks>Uploads and instrument, music, sound-effect, and decoded sample definitions are extracted separately by <see cref="ManagedSpcAudioBackend"/> before playback.</remarks>
     public ManagedSpcPlayer()
     {
         dsp = CreateDsp();

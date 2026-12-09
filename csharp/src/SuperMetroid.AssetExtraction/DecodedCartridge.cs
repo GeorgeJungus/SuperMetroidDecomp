@@ -68,7 +68,7 @@ internal sealed partial class DecodedCartridge
     private readonly Lazy<Enemies.EnemySheetComposition> _enemySheets;
 
     /// <summary>Decodes the parts of <paramref name="cartridge"/>, each as it is first asked for.</summary>
-    internal DecodedCartridge(CartridgeImportAddressSpace cartridge)
+    internal DecodedCartridge(CartridgeAddressSpace cartridge)
     {
         Cartridge = Ensure.NotNull(cartridge);
         _gameplayBasePalettes = new(() => GameplayBasePaletteDecoder.Decode(Cartridge));
@@ -98,7 +98,7 @@ internal sealed partial class DecodedCartridge
     }
 
     /// <summary>The cartridge the parts are decoded from; it is read, never written.</summary>
-    internal CartridgeImportAddressSpace Cartridge { get; }
+    internal CartridgeAddressSpace Cartridge { get; }
 
     /// <summary>The starting gameplay colours and the common sprite colours, which pre-colour the sheets that show them.</summary>
     internal GameplayBasePalette GameplayBasePalettes => _gameplayBasePalettes.Value;
@@ -151,10 +151,10 @@ internal sealed partial class DecodedCartridge
     /// <summary>Each retail level's typed terrain and where its rooms' door blocks lead.</summary>
     internal SuperMetroid.Core.Rooms.LevelData.RoomLevelStreams RoomTerrain => _roomTerrain.Value;
 
-    /// <summary>The documents of the room objects' pictured frames, each under the directory the installation keeps it in.</summary>
+    /// <summary>The documents of the room objects' pictured frames, each under the directory the assets keep it in.</summary>
     internal Rooms.RoomObjectFramePictures RoomObjectFrames => _roomObjectFrames.Value;
 
-    /// <summary>The room objects' pictured frames, from which the import learns the blocks they write (#1636).</summary>
+    /// <summary>The room objects' pictured frames, from which the extractor learns the blocks they write (#1636).</summary>
     internal Rooms.RoomObjectVisualCatalogSet RoomObjectPictures => _roomObjectPictures.Value;
 
     /// <summary>The X-ray presentation: what it reveals and the special rooms' overlays.</summary>
@@ -163,7 +163,7 @@ internal sealed partial class DecodedCartridge
     /// <summary>Every block each tileset's rooms show, which the block sheets are composed for.</summary>
     internal Rooms.RoomBlockInventory RoomBlockInventory => _roomBlockInventory.Value;
 
-    /// <summary>The sprite sheets, as the installation holds them.</summary>
+    /// <summary>The sprite sheets, as the assets hold them.</summary>
     internal Artwork.NamedConvertedSheet[] SpriteSheets => _spriteSheets.Value;
 
     /// <summary>The room block sheets and background images, with what each pictures.</summary>

@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Cartridge;
 /// The cartridge's little-endian byte order (#223, #1422): a 16-bit word stores its low byte first, and a 24-bit long adds its
 /// bank byte third. This type owns splitting values into those byte lanes and composing them back. Byte sources that
 /// are not CPU address spaces (cartridge tables, routed WRAM/ROM windows, test byte stores) compose their words here;
-/// address-space reads use <see cref="CartridgeWordReads"/>. It belongs to the import pipeline and its verification:
+/// address-space reads use <see cref="CartridgeWordReads"/>. It belongs to the extractor and its verification:
 /// gameplay keeps no storage bytes, so it names each split for what the game means by it instead.
 /// </summary>
 /// <remarks>

@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Menus;
 
 /// <summary>
 /// The selection missile file select, options and game over share: the pictures of its roll, each frame's hold being
-/// installed (#1615).
+/// extracted (#1615).
 /// </summary>
 public static partial class MenuMissileAnimationDefinitions
 {
@@ -10,7 +10,7 @@ public static partial class MenuMissileAnimationDefinitions
     internal static IReadOnlyList<MenuMissileFrame> Roll { get; } =
         [MenuMissileFrame.FinUp, MenuMissileFrame.FinsUpAndDown, MenuMissileFrame.FinDown, MenuMissileFrame.FinsFlat];
 
-    /// <summary>The name each of the missile's pictures is installed under (#2202).</summary>
+    /// <summary>The name each of the missile's pictures is written under (#2202).</summary>
     internal static IReadOnlyDictionary<MenuMissileFrame, string> FrameNames { get; } = new Dictionary<MenuMissileFrame, string>
     {
         [MenuMissileFrame.FinUp] = "Cursor.FinUp",

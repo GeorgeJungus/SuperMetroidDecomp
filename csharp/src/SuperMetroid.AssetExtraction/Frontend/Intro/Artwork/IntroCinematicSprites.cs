@@ -3,9 +3,9 @@ using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 /// <summary>
-/// The opening's and the Ceres destruction scene's sprite compositions (#1638), import data whose parts are the original's
-/// packed sprite placements: only the import composes the intro, Ceres destruction and Zebes reveal sheets from them, and
-/// the installation holds the pictures. The sheets' frames are named from the families' poses (<see cref="CinematicSpritePoses"/>).
+/// The opening's and the Ceres destruction scene's sprite compositions (#1638), cartridge data whose parts are the original's
+/// packed sprite placements: only the extractor composes the intro, Ceres destruction and Zebes reveal sheets from them, and
+/// the assets hold the pictures. The sheets' frames are named from the families' poses (<see cref="CinematicSpritePoses"/>).
 /// The Ceres approach's compositions are the flight's import artwork's (<see cref="Areas.Ceres.CeresFlightCharacters.Sprites"/>).
 /// </summary>
 /// <param name="Caret">The one visible caret composition, without its blink timing or position.</param>

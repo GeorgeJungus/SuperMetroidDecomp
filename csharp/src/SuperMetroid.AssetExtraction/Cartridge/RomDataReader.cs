@@ -18,13 +18,13 @@ public static partial class RomDataReader
     /// Copies a fixed-length cartridge range without crossing into the bank's mutable
     /// low window. Mixed-source DMA uses the typed PPU transfer path instead.
     /// </summary>
-    public static byte[] ReadFixedBank(IImportCartridgeSource cartridge, int sourceAddress, int byteCount)
+    public static byte[] ReadFixedBank(ICartridgeSource cartridge, int sourceAddress, int byteCount)
     {
         return ReadFixedBank(cartridge, SnesAddress.FromBusAddress(sourceAddress), byteCount);
     }
 
-    /// <summary>Typed overload of <see cref="ReadFixedBank(IImportCartridgeSource,int,int)"/>.</summary>
-    public static byte[] ReadFixedBank(IImportCartridgeSource cartridge, SnesAddress sourceAddress, int byteCount)
+    /// <summary>Typed overload of <see cref="ReadFixedBank(ICartridgeSource,int,int)"/>.</summary>
+    public static byte[] ReadFixedBank(ICartridgeSource cartridge, SnesAddress sourceAddress, int byteCount)
     {
         Ensure.NotNull(cartridge);
         if (!sourceAddress.IsUpperLoRomWindow)
@@ -41,13 +41,13 @@ public static partial class RomDataReader
     }
 
     /// <summary>Reads one little-endian cartridge word without carrying out of its native data bank.</summary>
-    public static ushort ReadWordFixedBank(IImportCartridgeSource cartridge, int address)
+    public static ushort ReadWordFixedBank(ICartridgeSource cartridge, int address)
     {
         return ReadWordFixedBank(cartridge, SnesAddress.FromBusAddress(address));
     }
 
     /// <summary>Typed cartridge word read; a low-window wrap is not a cartridge import.</summary>
-    public static ushort ReadWordFixedBank(IImportCartridgeSource cartridge, SnesAddress address)
+    public static ushort ReadWordFixedBank(ICartridgeSource cartridge, SnesAddress address)
     {
         Ensure.NotNull(cartridge);
         if (!address.IsUpperLoRomWindow || address.Offset == ushort.MaxValue)
@@ -57,13 +57,13 @@ public static partial class RomDataReader
     }
 
     /// <summary>Reads one little-endian 24-bit cartridge pointer without carrying out of its data bank.</summary>
-    public static int ReadLongFixedBank(IImportCartridgeSource cartridge, int address)
+    public static int ReadLongFixedBank(ICartridgeSource cartridge, int address)
     {
         return ReadLongFixedBank(cartridge, SnesAddress.FromBusAddress(address));
     }
 
     /// <summary>Typed 24-bit cartridge pointer read; a low-window wrap is not a cartridge import.</summary>
-    public static int ReadLongFixedBank(IImportCartridgeSource cartridge, SnesAddress address)
+    public static int ReadLongFixedBank(ICartridgeSource cartridge, SnesAddress address)
     {
         Ensure.NotNull(cartridge);
         if (!address.IsUpperLoRomWindow || address.Offset > ushort.MaxValue - 2)
@@ -83,7 +83,7 @@ public static partial class RomDataReader
     /// </param>
     /// <param name="maximumOutputBytes">Defensive decompressed-size cap.</param>
     public static byte[] Decompress(
-        IImportCartridgeSource cartridge,
+        ICartridgeSource cartridge,
         int sourceAddress,
         int maximumCompressedBytes = CartridgeFormatDefinitions.LoRomBankByteCount,
         int maximumOutputBytes = 4 * 1024 * 1024)
@@ -97,7 +97,7 @@ public static partial class RomDataReader
 
     /// <summary>Typed overload for one compressed upper-LoROM stream.</summary>
     public static byte[] Decompress(
-        IImportCartridgeSource cartridge,
+        ICartridgeSource cartridge,
         SnesAddress sourceAddress,
         int maximumCompressedBytes = CartridgeFormatDefinitions.LoRomBankByteCount,
         int maximumOutputBytes = 4 * 1024 * 1024)

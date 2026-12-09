@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Enemies.WorkRobots;
 /// <summary>
 /// Where the brightest red of the powered Work Robots' glow stands on its run along the robots' red parts (#2380, #2393).
 /// The glow crosses from the first end to the far end and back, so each place between the ends shows twice in a cycle, once
-/// each way, in the same colours. Each place's colours are the installed shade the import pre-colours for it
+/// each way, in the same colours. Each place's colours are the extracted shade the extractor pre-colours for it
 /// (<see cref="Artwork.WorkRobotShades"/>); the order and holds of the cycle's steps are <see cref="WorkRobotGlowAnimations"/>.
 /// </summary>
 internal enum WorkRobotGlowPlace

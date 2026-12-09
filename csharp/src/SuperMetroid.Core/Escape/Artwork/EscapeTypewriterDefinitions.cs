@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Escape.Artwork;
 
 /// <summary>
 /// How the escape warnings are typed (#2422): the key clicks, the typing cadence and how far each character moves the typing
-/// on. The warnings' wording and where each line starts are installed content, which the import reads from the game.
+/// on. The warnings' wording and where each line starts are extracted content, which the extractor reads from the game.
 /// </summary>
 public static partial class EscapeTypewriterDefinitions
 {

@@ -4,7 +4,7 @@ using SuperMetroid.Core.Enemies;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The palette row each enemy drawn under one room graphics set draws in (#1512): the import's knowledge of where the
+/// The palette row each enemy drawn under one room graphics set draws in (#1512): the extractor's knowledge of where the
 /// set's load leaves each member's colours, which shared row an enemy's initialization fixes, and whose row an enemy
 /// copies. Gameplay never sees a row.
 /// </summary>

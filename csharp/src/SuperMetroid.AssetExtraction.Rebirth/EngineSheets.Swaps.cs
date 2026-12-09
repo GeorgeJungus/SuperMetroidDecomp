@@ -31,7 +31,7 @@ internal sealed partial class EngineSheets
     /// it is left in, or <see cref="ShadeSwap.Everywhere"/> where the shade leaves it in every region that draws it.
     /// Black is left out: a shade that darkens leaves it as it is, and it shows as nothing either way.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet or shade.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet or shade.</exception>
     internal IReadOnlyList<(int Colour, int Region)> ShadeKeeps(string family, string sheet, string shade)
     {
         ConvertedSheetDocument document = Document(family, sheet);
@@ -64,7 +64,7 @@ internal sealed partial class EngineSheets
     /// every frame of <paramref name="shownAs"/>. A colour the two have alike is left out.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The installation has no such sheet; a frame of <paramref name="shownAs"/> is not in <paramref name="sheet"/>
+    /// The assets have no such sheet; a frame of <paramref name="shownAs"/> is not in <paramref name="sheet"/>
     /// or is of another shape there; or one colour of <paramref name="sheet"/> is two colours of the other.
     /// </exception>
     internal IReadOnlyList<ShadeSwap> SwapsBetween(string family, string sheet, string shownAs)
@@ -102,7 +102,7 @@ internal sealed partial class EngineSheets
     /// left out, and so is one the shade leaves as it is, unless <paramref name="keepsUnchanged"/>: a shade laid over
     /// others says every colour it sets, those it sets as they are pictured too, or what lies under it shows through.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet or shade.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet or shade.</exception>
     internal IReadOnlyList<ShadeSwap> ShadeSwaps(string family, string sheet, string shade, bool keepsUnchanged = false)
     {
         ConvertedSheetDocument document = Document(family, sheet);
@@ -154,7 +154,7 @@ internal sealed partial class EngineSheets
     /// <param name="shade">The shade.</param>
     /// <param name="keepsUnchanged">As <see cref="ShadeSwaps"/> takes it.</param>
     /// <exception cref="InvalidDataException">
-    /// The installation has no such sheet, a sheet of <paramref name="shaded"/> lacks the shade or is not one of
+    /// The assets have no such sheet, a sheet of <paramref name="shaded"/> lacks the shade or is not one of
     /// <paramref name="laid"/>, or two sheets show one colour of one region differently.
     /// </exception>
     internal IReadOnlyList<ShadeSwap> LaidTogetherShadeSwaps(
@@ -223,7 +223,7 @@ internal sealed partial class EngineSheets
     /// The colour a sheet's scene shows where nothing is drawn, as six hexadecimal digits; null for a sheet whose scene
     /// has no such colour of its own. A room's block sheet has one.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet, or names the colour otherwise than as #rrggbb.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet, or names the colour otherwise than as #rrggbb.</exception>
     internal string? BackdropOf(string family, string sheet)
     {
         if (Document(family, sheet).Backdrop is not { } backdrop)
@@ -235,7 +235,7 @@ internal sealed partial class EngineSheets
     }
 
     /// <summary>Whether a sheet tells any of its pixels apart by region: some pixel lies in a region other than the first.</summary>
-    /// <exception cref="InvalidDataException">The installation has no such sheet.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such sheet.</exception>
     internal bool HasRegions(string family, string sheet) =>
         RegionsDrawn(family, sheet, Document(family, sheet)).Values.Any(regions => regions.Max > 0);
 

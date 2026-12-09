@@ -4,11 +4,11 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the twenty grey-door and shared clear-cap frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the twenty grey-door and shared clear-cap frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectGreyDoorFrames
 {
 
-    /// <summary>The grey-door cap as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The grey-door cap as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Grey-door", All, VisualId);
 

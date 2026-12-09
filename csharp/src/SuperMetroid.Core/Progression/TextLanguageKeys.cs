@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Progression;
 
 /// <summary>
-/// The installed key of each <see cref="TextLanguage"/> (#2560), written out so renaming a member never changes a name an
-/// installed document spells it by, and the order the options' artwork walks the languages in.
+/// The written key of each <see cref="TextLanguage"/> (#2560), written out so renaming a member never changes a name an
+/// extracted document spells it by, and the order the options' artwork walks the languages in.
 /// </summary>
 internal static partial class TextLanguageKeys
 {
-    /// <summary>Each TextLanguage member's installed key.</summary>
+    /// <summary>Each TextLanguage member's written key.</summary>
     internal static WrittenKeys<TextLanguage> Written { get; } = new(new Dictionary<TextLanguage, string>
     {
         [TextLanguage.English] = "English",

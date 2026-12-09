@@ -5,7 +5,7 @@ using SuperMetroid.Core.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
-/// The characters of each picture the import's room-FX atlas holds (#1415): the import pipeline composes room sheets and
+/// The characters of each picture the extractor's room-FX atlas holds (#1415): the extractor composes room sheets and
 /// the Tourian statues' OBJ pictures from them. Pictures are found by their place in the atlas's segment order, and the
 /// statues' pictures as windows of the shared statue strip (<see cref="TourianStatueTileStripDefinitions"/>).
 /// </summary>
@@ -57,7 +57,7 @@ internal static partial class RoomFxBlockAnimationPictures
         internal bool TryResolve(AnimatedTileImage image, int byteCount, out ReadOnlyMemory<byte> data)
         {
             int offset = 0;
-            foreach (RoomFxAtlasSegment segment in RoomFxBlockAnimationAtlasFile.Segments)
+            foreach (RoomFxAtlasSegment segment in RoomFxBlockAnimationAtlasStrip.Segments)
             {
                 if (segment is RoomFxAtlasSegment.Image held && held.Picture == image)
                 {

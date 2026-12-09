@@ -4,7 +4,7 @@ using static SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseReserveUiD
 namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 /// <summary>
-/// The pause screen's reserve-tank labels' widths and the digit tiles the import extracts
+/// The pause screen's reserve-tank labels' widths and the digit tiles the extractor reads
 /// (<see cref="PauseReserveUiDefinitions"/>); <see cref="PauseReserveLabelKeys"/> keys the labels.
 /// </summary>
 public static partial class PauseReserveUiTiles

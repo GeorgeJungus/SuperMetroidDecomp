@@ -9,7 +9,7 @@ public sealed partial record RoomObjectPlacement
 {
     /// <summary>A placement at <paramref name="block"/> that its family sets up with <paramref name="setup"/>.</summary>
     /// <param name="block">Placement in 16-pixel room blocks.</param>
-    /// <param name="setup">The setup the placement's family runs, with what the placement gives it, decoded at import.</param>
+    /// <param name="setup">The setup the placement's family runs, with what the placement gives it, decoded at extraction.</param>
     internal RoomObjectPlacement(Position16<RoomBlocks> block, RoomObjectPlacementSetup setup)
     {
         Block = block;
@@ -26,11 +26,11 @@ public sealed partial record RoomObjectPlacement
     /// </summary>
     public Position16<RoomBlocks> Block { get; internal init; }
 
-    /// <summary>The setup the placement's family runs, with what the placement gives it, decoded at import.</summary>
+    /// <summary>The setup the placement's family runs, with what the placement gives it, decoded at extraction.</summary>
     internal RoomObjectPlacementSetup Setup { get; }
 
     /// <summary>
-    /// Whether <see cref="Block"/> is a block of the room's grid or of the terrain beyond the room, decoded at import: only a
+    /// Whether <see cref="Block"/> is a block of the room's grid or of the terrain beyond the room, decoded at extraction: only a
     /// setup that stands off the room (<see cref="RoomObjectPlacementSetup.StandsOffTheRoom"/>) is placed beyond it, checked
     /// once as the placement is decoded (#2553).
     /// </summary>

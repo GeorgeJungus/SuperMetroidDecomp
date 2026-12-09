@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
 /// The block shape of each of Kraid's ceiling and spike frames (#1608): the three stages of a crumbling block's breakup,
-/// and the pictures and clears its draws leave. What each frame shows is its installed picture (#1557).
+/// and the pictures and clears its draws leave. What each frame shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class KraidRoomObjectDrawDefinitions
 {

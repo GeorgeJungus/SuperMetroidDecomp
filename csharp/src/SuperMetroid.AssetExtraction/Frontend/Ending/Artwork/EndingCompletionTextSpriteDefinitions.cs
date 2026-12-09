@@ -12,7 +12,7 @@ public static partial class EndingCompletionTextSpriteDefinitions
 {
     /// <summary>
     /// Fifteen THE OPERATION WAS steps, 21 COMPLETED SUCCESSFULLY steps and nine CLEAR TIME steps, each revealing one more
-    /// letter (#2195), from which the import pictures each letter once.
+    /// letter (#2195), from which the extractor pictures each letter once.
     /// </summary>
     public static IReadOnlyList<EndingTypedStepDefinition> Typings { get; } =
     [

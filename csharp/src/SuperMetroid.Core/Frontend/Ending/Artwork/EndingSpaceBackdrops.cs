@@ -22,7 +22,7 @@ public sealed partial class EndingSpaceBackdrops
     }
 
     /// <summary>The backdrop <paramref name="frame"/> of the space's colours shows.</summary>
-    /// <exception cref="InvalidDataException">The frame's backdrop is not installed.</exception>
+    /// <exception cref="InvalidDataException">The frame's backdrop is not extracted.</exception>
     public RgbColor Of(ColourEffectFrame frame) => backdrops.TryGetValue(frame, out RgbColor backdrop)
         ? backdrop
         : throw new InvalidDataException($"Colour-effect frame {frame} of the space behind the exploding planet has no installed backdrop.");

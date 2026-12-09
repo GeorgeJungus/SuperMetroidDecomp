@@ -257,7 +257,7 @@ internal static partial class RoomBlockUploads
     /// than over its tileset's characters (#1357, #1648, #1791): the arena's setup ($8F:C97B) points BG1's and BG2's
     /// characters at the OBJ character table before the room's first frame, because the arena's tileset's characters are
     /// the turning floor of Ridley's getaway. Both of the arena's states run it, and no other state does; the simulation
-    /// runs the arena's setup as the other Ceres rooms' haze, so the import names the arena's states (#2485).
+    /// runs the arena's setup as the other Ceres rooms' haze, so the extractor names the arena's states (#2485).
     /// </summary>
     internal static bool DrawsBlocksOverArenaCharacters(RoomStateSettings state) =>
         RoomBehaviorPictureDefinitions.CeresRidleyArenaStates.Contains(Ensure.NotNull(state));
@@ -266,7 +266,7 @@ internal static partial class RoomBlockUploads
     /// What <paramref name="state"/>'s room uploads over the OBJ character table as it loads, which the Ceres Ridley arena's
     /// blocks show: each enemy's tiles its graphics set loads, named as the table records them.
     /// </summary>
-    /// <exception cref="InvalidDataException">An enemy's tiles are not installed.</exception>
+    /// <exception cref="InvalidDataException">An enemy's tiles are not extracted.</exception>
     private static IEnumerable<BgCharacterUpload> ArenaLoadUploads(RoomBlockSheetInputs inputs, RoomStateSettings state)
     {
         IReadOnlyList<GraphicsSetMemberCharacters> members = GraphicsSetCharacterLayout.Of(RoomEnemyGraphicsSetLists.MembersOf(RoomEnemyGraphicsSetLists.Of(state))).Members;
@@ -354,7 +354,7 @@ internal static partial class RoomBlockUploads
 
     /// <summary>
     /// The common room elements' and the tileset's characters a room of <paramref name="tileset"/> binds as it loads, in
-    /// the order the cartridge copies them (#1350), with the bytes the installed artwork holds for each.
+    /// the order the cartridge copies them (#1350), with the bytes the extracted artwork holds for each.
     /// </summary>
     internal static IReadOnlyList<BgCharacterUpload> LoadUploads(RoomBlockSheetInputs inputs, TilesetDefinition tileset)
     {
@@ -392,19 +392,19 @@ internal static partial class RoomBlockUploads
                 mechanics.PictureByteCount, AnimatedTileVramDestinations.WordOf(animatedObject));
     }
 
-    /// <summary>Animation frame <paramref name="frame"/>, pictured from its installed characters.</summary>
+    /// <summary>Animation frame <paramref name="frame"/>, pictured from its extracted characters.</summary>
     private static AnimatedCharacterPlacement Animated(RoomBlockSheetInputs inputs, ArtworkFrame frame,
         AnimatedTileImage image, int byteCount, int firstWord) =>
         AnimatedCharacterPlacement.At(frame, firstWord, Frame(inputs, image, byteCount));
 
-    /// <summary>The installed bytes of an animated tile picture.</summary>
+    /// <summary>The extracted bytes of an animated tile picture.</summary>
     private static ReadOnlyMemory<byte> Frame(RoomBlockSheetInputs inputs, AnimatedTileImage image, int byteCount) =>
         inputs.AnimatedTiles.TryResolve(image, byteCount, out ReadOnlyMemory<byte> frame) ? frame
-            : throw new InvalidDataException($"Installed animated tiles hold no {byteCount}-byte picture {image}.");
+            : throw new InvalidDataException($"Decoded animated tiles hold no {byteCount}-byte picture {image}.");
 
     /// <summary>What one tileset's rooms show over their characters.</summary>
     /// <param name="ceres">Whether the tileset's rooms are Ceres rooms, which load no common room elements.</param>
-    /// <param name="inputs">The installed artwork the uploads are drawn from.</param>
+    /// <param name="inputs">The extracted artwork the uploads are drawn from.</param>
     internal sealed partial class TilesetUploads(bool ceres, RoomBlockSheetInputs inputs)
     {
         /// <summary>What the rooms show over their tile characters after loading, collectibles aside, each once.</summary>
@@ -533,7 +533,7 @@ internal static partial class RoomBlockUploads
         /// <summary>Whether the tileset's rooms are Ceres rooms.</summary>
         internal bool Ceres { get; } = ceres;
 
-        /// <summary>The installed artwork the uploads are drawn from.</summary>
+        /// <summary>The extracted artwork the uploads are drawn from.</summary>
         private RoomBlockSheetInputs Inputs { get; } = inputs;
 
         /// <summary>What the rooms show over their tile characters after loading, collectibles aside: Kraid's backdrop and animations' frames.</summary>
@@ -546,7 +546,7 @@ internal static partial class RoomBlockUploads
         /// The graphics of each collectible showing its own picture that the rooms place, in the order the dynamic uploads list
         /// their kinds (<see cref="RoomObjectDynamicCollectibleGraphicsDefinitions.Kinds"/>, #1453, #1538, #2567): its
         /// kind's pictures are composed from them alone, never under the room's other blocks (#1513), and an edit of the
-        /// installed room block sheet restyles them.
+        /// extracted room block sheet restyles them.
         /// </summary>
         internal IReadOnlyList<RoomObjectDynamicCollectibleGraphic> Collectibles =>
             [.. placedCollectibles.OrderBy(DynamicCollectibleGraphics.UploadOrder).Select(DynamicCollectibleGraphics.Get)];
@@ -576,10 +576,10 @@ internal static partial class RoomBlockUploads
     }
 
     /// <summary>
-    /// One period of the BG2 pages a library background leaves (#1651), or the sky's rows, under its installed name, and what
+    /// One period of the BG2 pages a library background leaves (#1651), or the sky's rows, under its written name, and what
     /// then shows at each character.
     /// </summary>
-    /// <param name="Name">The background's installed name.</param>
+    /// <param name="Name">The background's written name.</param>
     /// <param name="Words">
     /// The tilemap words of one period of what the background shows: a library background's one page where its two pages
     /// hold one tilemap, otherwise its two pages as the room shows them (#1617); or the sky's rows.

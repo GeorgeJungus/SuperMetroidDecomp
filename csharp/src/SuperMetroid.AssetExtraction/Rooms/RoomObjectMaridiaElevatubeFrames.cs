@@ -3,11 +3,11 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Installed, replaceable Maridia elevatube PLM visual block, and the editable identity that names it.</summary>
+/// <summary>Extracted, replaceable Maridia elevatube PLM visual block, and the editable identity that names it.</summary>
 public static partial class RoomObjectMaridiaElevatubeFrames
 {
 
-    /// <summary>The Maridia elevatube as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Maridia elevatube as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Maridia elevatube", AllDraws, DrawVisualId);
 

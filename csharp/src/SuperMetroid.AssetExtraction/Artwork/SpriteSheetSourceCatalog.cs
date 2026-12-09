@@ -17,8 +17,8 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// What each installed sprite sheet composes from the stock content installed beside it (#1392), each family's inputs
-/// loaded once when a sheet of it is first composed, and from the ending's colours, which the import decodes from the
+/// What each extracted sprite sheet composes from the stock content extracted beside it (#1392), each family's inputs
+/// loaded once when a sheet of it is first composed, and from the ending's colours, which the extractor decodes from the
 /// cartridge (#1544). The escape timer composes from the cartridge and is not here.
 /// </summary>
 internal sealed partial class SpriteSheetSourceCatalog
@@ -42,7 +42,7 @@ internal sealed partial class SpriteSheetSourceCatalog
 
     /// <summary>Reads inputs from the cartridge's decoded parts and the ending's decoded colours.</summary>
     /// <param name="cartridge">The cartridge's decoded parts.</param>
-    /// <param name="endingColours">The ending's colours, which the import decodes from the cartridge (#1544).</param>
+    /// <param name="endingColours">The ending's colours, which the extractor decodes from the cartridge (#1544).</param>
     internal SpriteSheetSourceCatalog(DecodedCartridge cartridge, EndingPaletteSet endingColours)
     {
         Ensure.NotNull(cartridge);

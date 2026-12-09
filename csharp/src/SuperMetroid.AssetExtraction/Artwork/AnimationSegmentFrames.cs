@@ -4,7 +4,7 @@ using SuperMetroid.Core.Animation;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// The frames a typed animation can show (#1600): the import pipeline composes a sheet of every frame a spawned object's
+/// The frames a typed animation can show (#1600): the extractor composes a sheet of every frame a spawned object's
 /// animation reaches, which are the frames of every phase it plays.
 /// </summary>
 internal static partial class AnimationSegmentFrames

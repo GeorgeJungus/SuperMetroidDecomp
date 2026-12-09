@@ -17,7 +17,7 @@ internal static partial class TourianSpriteStatueEyeLookDefinitions
         [TourianSpriteStatue.Phantoon] = EncounterArtwork.PhantoonStatue,
     };
 
-    /// <summary>The installed name of the look each eye picture is, written out so renaming a picture never renames a look.</summary>
+    /// <summary>The written name of the look each eye picture is, written out so renaming a picture never renames a look.</summary>
     internal static IReadOnlyDictionary<TourianStatueBlockPicture, string> LookNames { get; } = new Dictionary<TourianStatueBlockPicture, string>
     {
         [TourianStatueBlockPicture.EyesBright] = "EyesBright",

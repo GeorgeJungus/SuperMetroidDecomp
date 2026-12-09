@@ -6,15 +6,15 @@ using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
-/// <summary>Editable label artwork and placement for the pause equipment page, kept as installed (#1615).</summary>
+/// <summary>Editable label artwork and placement for the pause equipment page, kept as extracted (#1615).</summary>
 public sealed partial class PauseEquipmentLabelPresentation
 {
-    /// <summary>Each label's installed placement and tiles.</summary>
+    /// <summary>Each label's extracted placement and tiles.</summary>
     private readonly Dictionary<PauseEquipmentLabelId, CompiledLabel> labels;
-    /// <summary>The installed nine-cell blank strip used when inventory text is absent.</summary>
+    /// <summary>The extracted nine-cell blank strip used when inventory text is absent.</summary>
     private readonly BackgroundTile[] blank;
 
-    /// <summary>Keeps the installed labels, blank strip and disabled palette.</summary>
+    /// <summary>Keeps the extracted labels, blank strip and disabled palette.</summary>
     private PauseEquipmentLabelPresentation(Dictionary<PauseEquipmentLabelId, CompiledLabel> labels, BackgroundTile[] blank,
         int disabledPalette)
     {
@@ -111,7 +111,7 @@ public sealed partial class PauseEquipmentLabelPresentation
         return new(compiled, blank, disabledPalette);
     }
     /// <summary>
-    /// Uncollected labels and Hyper's discarded beam slots show the installed blank strip across their selected width.
+    /// Uncollected labels and Hyper's discarded beam slots show the extracted blank strip across their selected width.
     /// </summary>
     private void WriteBlank(Span<BackgroundTile> destination) => blank.AsSpan(0, destination.Length).CopyTo(destination);
 
@@ -129,14 +129,14 @@ public sealed partial class PauseEquipmentLabelPresentation
             tile = tile with { ColourVariant = palette };
     }
 
-    /// <summary>One label's installed placement and tiles.</summary>
+    /// <summary>One label's extracted placement and tiles.</summary>
     /// <param name="pageCell">The equipment-page cell the label's first tile shows in.</param>
-    /// <param name="tiles">The label's installed tiles, first to last.</param>
+    /// <param name="tiles">The label's extracted tiles, first to last.</param>
     private sealed partial class CompiledLabel(int pageCell, BackgroundTile[] tiles)
     {
-        /// <summary>The installed equipment-page cell of the label's first tile.</summary>
+        /// <summary>The extracted equipment-page cell of the label's first tile.</summary>
         internal int PageCell => pageCell;
-        /// <summary>The label strip's width, as installed.</summary>
+        /// <summary>The label strip's width, as extracted.</summary>
         internal int CellCount => tiles.Length;
 
         /// <summary>Writes the label's first <paramref name="destination"/>-length tiles.</summary>

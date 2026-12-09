@@ -5,10 +5,10 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// Turns a sheet the import composed against the cartridge's colours into what the installation holds (#1633): pixels that
+/// Turns a sheet the extractor composed against the cartridge's colours into what the assets hold (#1633): pixels that
 /// are only their colours, shades that recolour by colour key, and the purpose-named maps the sheet needs. What a composed
-/// palette index makes of a pixel (clear, opaque or blending) is decided here, once, and installed as the pixel's alpha, the
-/// frame's or sheet's blending and the keys its shades name; nothing installed names a palette index.
+/// palette index makes of a pixel (clear, opaque or blending) is decided here, once, and extracted as the pixel's alpha, the
+/// frame's or sheet's blending and the keys its shades name; nothing written names a palette index.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,7 +27,7 @@ namespace SuperMetroid.AssetExtraction.Artwork;
 /// <para>
 /// Blending: a sheet composed in the sprite colours is drawn as sprites (gameplay's actors and every screen's sprite
 /// entries, <see cref="ImageSpriteDraw"/>), and only a sprite draw blends by its pictures; every other sheet is drawn on a
-/// layer, which decides its blending. Of a sprite-drawn sheet, a frame every opaque pixel of which blends is installed as a
+/// layer, which decides its blending. Of a sprite-drawn sheet, a frame every opaque pixel of which blends is extracted as a
 /// blending frame, and a sheet with a frame that blends in some opaque pixels and not others gets a blend map.
 /// </para>
 /// </remarks>
@@ -36,7 +36,7 @@ internal static partial class SheetConversion
     /// <summary>Colours in one of the four-colour groups a HUD or room effect sheet is composed in.</summary>
     private const int TwoBppGroupColours = 4;
 
-    /// <summary>What the installation holds of a sheet composed as <paramref name="composed"/>.</summary>
+    /// <summary>What the assets hold of a sheet composed as <paramref name="composed"/>.</summary>
     /// <param name="composed">The composed manifest: the colours the indices name, the shades by index, the backdrop and the frames.</param>
     /// <param name="size">The sheet's width and height.</param>
     /// <param name="pixels">The composed pixels, row by row from the top.</param>
@@ -46,7 +46,7 @@ internal static partial class SheetConversion
     /// The composed manifest names the wrong number of colours, a pixel, the backdrop or a shade names an index past them, a
     /// shade names an index twice, a pixel's colour or alpha disagrees with its index, or a frame leaves the sheet.
     /// </exception>
-    internal static ConvertedSheet Install(SpriteSheetDocument composed, Extent16<ImagePixels> size, ReadOnlySpan<RgbaPixel> pixels,
+    internal static ConvertedSheet Convert(SpriteSheetDocument composed, Extent16<ImagePixels> size, ReadOnlySpan<RgbaPixel> pixels,
         ReadOnlySpan<ComposedInk> inks)
     {
         Ensure.NotNull(composed);
@@ -128,7 +128,7 @@ internal static partial class SheetConversion
         int[]? recolourRegions = mapped ? [.. groupOf.Select(group => group is int keyed ? regionOf[keyed] : 0)] : null;
         Dictionary<string, ConvertedSheetShadeDocument>? installedShades = shades.Length == 0 ? null
             : Enumerable.Range(0, shades.Length).ToDictionary(place => shades[place].Key,
-                place => Installed(shades[place].Value, written[place], keys, keyGroups), StringComparer.Ordinal);
+                place => ConvertedShade(shades[place].Value, written[place], keys, keyGroups), StringComparer.Ordinal);
         bool drawnAsSprites = composed.Palette == SpriteImageColours.Sprite;
         bool mixed = false;
         var frames = new Dictionary<string, ConvertedSheetFrameDocument>(StringComparer.Ordinal);
@@ -149,7 +149,7 @@ internal static partial class SheetConversion
         FrameSharing.Share(frames, size, shown, recolourRegions, blending);
         var manifest = new ConvertedSheetDocument
         {
-            Version = SpriteSheetFile.Version,
+            Version = SpriteSheetManifest.Version,
             Size = size,
             Backdrop = composed.Backdrop is { } scene ? ColourKeyDocument.Of(new ColourKey(table[scene], regionOf[scene])) : null,
             Shades = installedShades,
@@ -160,7 +160,7 @@ internal static partial class SheetConversion
     }
 
     /// <summary>
-    /// How a pixel of a <paramref name="palette"/> sheet composed as <paramref name="index"/> shows once installed. On a sheet
+    /// How a pixel of a <paramref name="palette"/> sheet composed as <paramref name="index"/> shows once extracted. On a sheet
     /// of four-bit or full-palette colours index zero is clear with no colour of its own; on a HUD or room effect sheet every
     /// group's first colour is clear, keeping that colour of its own (#1408). A sprite sheet's pixel of a sprite set that
     /// takes part in colour math blends.
@@ -198,11 +198,11 @@ internal static partial class SheetConversion
         written.All(shade => shade[left] == shade[right]);
 
     /// <summary>
-    /// A composed shade as the installed manifest keeps it: one substitution for each colour key whose groups it writes,
+    /// A composed shade as the extracted manifest keeps it: one substitution for each colour key whose groups it writes,
     /// in the keys' order, including writes of a key's own colour, which restore it over an earlier shade. An index only
     /// clear pixels use has no key, so a shade's write of it installs nothing.
     /// </summary>
-    private static ConvertedSheetShadeDocument Installed(SpriteSheetShadeDocument shade, RgbColor?[] written, List<ColourKey> keys, List<int> keyGroups)
+    private static ConvertedSheetShadeDocument ConvertedShade(SpriteSheetShadeDocument shade, RgbColor?[] written, List<ColourKey> keys, List<int> keyGroups)
     {
         var substitutions = new List<ColourSubstitutionDocument>();
         for (int key = 0; key < keys.Count; key++)

@@ -30,7 +30,7 @@ public static partial class CeresRidleyGetawayBoostDelayExtractor
     internal static CeresRidleyGetawayBoostDelays Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         foreach (SnesAddress capsule in CapsuleFrames)
             RequireRuns(cartridge, capsule, CapsuleRunCount);
         int capsuleBytes = CapsuleRunCount * DescriptorBytes;
@@ -59,7 +59,7 @@ public static partial class CeresRidleyGetawayBoostDelayExtractor
     /// below the cartridge half, which shows the queue.
     /// </summary>
     /// <exception cref="InvalidDataException">The stream word names no place whose ten delays lie in the queue.</exception>
-    private static int FirstQueueByte(IImportCartridgeSource cartridge)
+    private static int FirstQueueByte(ICartridgeSource cartridge)
     {
         int position = RomDataReader.ReadWordFixedBank(cartridge, SamusSourceDefinitions.UnauthoredBoostStreamWord);
         int queueByte = position - QueueStart;
@@ -70,7 +70,7 @@ public static partial class CeresRidleyGetawayBoostDelayExtractor
 
     /// <summary>Requires <paramref name="list"/> to hold exactly <paramref name="runs"/> descriptors before its end.</summary>
     /// <exception cref="InvalidDataException">The list ends early or holds more.</exception>
-    private static void RequireRuns(IImportCartridgeSource cartridge, SnesAddress list, int runs)
+    private static void RequireRuns(ICartridgeSource cartridge, SnesAddress list, int runs)
     {
         for (int run = 0; run < runs; run++)
         {

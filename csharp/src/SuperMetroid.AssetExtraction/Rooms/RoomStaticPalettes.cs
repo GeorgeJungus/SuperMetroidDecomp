@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed base room palettes.</summary>
+/// <summary>The extracted base room palettes.</summary>
 public sealed partial class RoomStaticPalettes
 {
     /// <summary>Copied lookup by palette; the RoomStaticPalette instances are shared and immutable.</summary>
@@ -24,8 +24,8 @@ public sealed partial class RoomStaticPalettes
         byRoomPaletteSet = new Dictionary<RoomPaletteSet, RoomStaticPalette>(palettes);
     }
 
-    /// <summary>The installed RoomStaticPalette for <paramref name="set"/>.</summary>
-    /// <exception cref="InvalidDataException">None is installed for <paramref name="set"/>.</exception>
+    /// <summary>The extracted RoomStaticPalette for <paramref name="set"/>.</summary>
+    /// <exception cref="InvalidDataException">None is extracted for <paramref name="set"/>.</exception>
     public RoomStaticPalette Get(RoomPaletteSet set) =>
         byRoomPaletteSet.TryGetValue(set, out RoomStaticPalette? value)
             ? value

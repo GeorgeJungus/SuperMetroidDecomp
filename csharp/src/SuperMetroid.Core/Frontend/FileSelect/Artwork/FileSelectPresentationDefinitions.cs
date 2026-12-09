@@ -17,7 +17,7 @@ public static partial class FileSelectPresentationDefinitions
         });
 
     /// <summary>
-    /// The name each picture of the selected slot's helmet is installed under, in the order it turns to face the player
+    /// The name each picture of the selected slot's helmet is written under, in the order it turns to face the player
     /// and shines (#2202): turned away, turning, the shine on its visor from the left edge across the middle to the right
     /// edge, a tall sparkle as the shine leaves, and the wide sparkle it settles on.
     /// </summary>

@@ -3,9 +3,9 @@ using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// Installed visual compositions for extended enemy frames as the import pipeline holds them (#1463): each piece's
+/// Extracted visual compositions for extended enemy frames as the extractor holds them (#1463): each piece's
 /// placement and OAM parts, which the enemy sheet composer composes each frame's one whole picture from (#1513), and the
-/// display bindings, which gameplay reads with every other installed frame's (<see cref="EnemyFrameDisplayBindings"/>).
+/// display bindings, which gameplay reads with every other extracted frame's (<see cref="EnemyFrameDisplayBindings"/>).
 /// Hitbox records and callback pointers remain application-owned and never come from this JSON.
 /// </summary>
 public sealed partial class EnemyExtendedFrameCatalog

@@ -295,8 +295,8 @@ public static partial class ProjectileSpriteDefinitions
     /// widening from its seed (Splitting, Parting, Spreading, NearlySpread, Spread), and a charged shot's flicker the
     /// picture it trades on alternate updates: Charged Power's orb, Charged Wave's starburst core and lobes with the orb
     /// moved (OrbBelow, OrbRight), and the Spazer and Plasma beams' thick beam. A record that stores, byte for byte, a composition stored earlier holds that composition:
-    /// it is one picture, named once, for the family that stores it first, and the import maps both records to it. The
-    /// groups are listed in their storage order; where each group's records lie is the import's layout of it
+    /// it is one picture, named once, for the family that stores it first, and the extractor maps both records to it. The
+    /// groups are listed in their storage order; where each group's records lie is the extractor's layout of it
     /// (<see cref="ProjectileSpriteLocations"/>).
     /// </summary>
     internal static IReadOnlyList<ProjectileSpriteId> Stored { get; } =

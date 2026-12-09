@@ -148,10 +148,10 @@ public static partial class EndingTextExtractor
             $"Native {identity} is ${actual:X4}, expected ${expected:X4}.");
     }
 
-    /// <summary>Reads one bank-local glyph or stream byte from the import cartridge.</summary>
-    private static byte ReadByte(IImportCartridgeSource bus, int pointer) =>
+    /// <summary>Reads one bank-local glyph or stream byte from the extractor cartridge.</summary>
+    private static byte ReadByte(ICartridgeSource bus, int pointer) =>
         bus.ReadCartridgeByte((int)SnesAddress.InBank(EndingSourceDefinitions.EndingBank, pointer));
-    /// <summary>Reads one little-endian bank-local ending-text word from the import cartridge.</summary>
+    /// <summary>Reads one little-endian bank-local ending-text word from the extractor cartridge.</summary>
     private static ushort ReadWord(ISnesAddressSpace bus, int pointer) =>
         bus.ReadCartridgeWordFixedBank((int)SnesAddress.InBank(EndingSourceDefinitions.EndingBank, pointer));
     /// <summary>Advances a native 16-bit stream pointer by a byte count with cartridge wrap semantics.</summary>

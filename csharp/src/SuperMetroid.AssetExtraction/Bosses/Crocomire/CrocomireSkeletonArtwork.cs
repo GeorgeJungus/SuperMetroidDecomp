@@ -12,8 +12,8 @@ public sealed partial class CrocomireSkeletonArtwork
     /// <summary>Retains validated character bytes while the death sequence owns their upload timing.</summary>
     private CrocomireSkeletonArtwork(RoomCharacterAtlas atlas) => this.atlas = atlas;
 
-    /// <summary>Retains the installed skeleton's $0C00 bytes of four-bit characters, the six ordered $0200-byte upload chunks represented by $A4:99CB/$99D9.</summary>
-    /// <param name="characters">The installed skeleton sheet's characters.</param>
+    /// <summary>Retains the extracted skeleton's $0C00 bytes of four-bit characters, the six ordered $0200-byte upload chunks represented by $A4:99CB/$99D9.</summary>
+    /// <param name="characters">The extracted skeleton sheet's characters.</param>
     /// <returns>Owned selected character bytes; the death sequence retains upload cadence and fixed OBJ placement, while skeleton poses use separate OAM compositions.</returns>
     /// <exception cref="InvalidDataException">The characters are not the required skeleton character stream's length.</exception>
     public static CrocomireSkeletonArtwork Load(RoomCharacterAtlas characters) =>

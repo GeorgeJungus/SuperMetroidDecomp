@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Frontend.Intro.Artwork;
 
 /// <summary>
-/// The installed key of each <see cref="CinematicSpriteFamily"/> (#2520), written out so renaming a member never
-/// changes a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="CinematicSpriteFamily"/> (#2520), written out so renaming a member never
+/// changes a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class CinematicSpriteFamilyKeys
 {
-    /// <summary>Each CinematicSpriteFamily member's installed key.</summary>
+    /// <summary>Each CinematicSpriteFamily member's written key.</summary>
     internal static WrittenKeys<CinematicSpriteFamily> Written { get; } = new(new Dictionary<CinematicSpriteFamily, string>
     {
         [CinematicSpriteFamily.IntroDiscoveryActor] = "IntroDiscoveryActor",

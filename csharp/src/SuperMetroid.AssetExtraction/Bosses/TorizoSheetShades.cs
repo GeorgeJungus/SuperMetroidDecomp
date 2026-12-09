@@ -12,10 +12,10 @@ using SuperMetroid.AssetExtraction.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>
-/// The shades of the Torizos (#1512, #2236), which the import pre-colours their sheets in: the colours both load over their
+/// The shades of the Torizos (#1512, #2236), which the extractor pre-colours their sheets in: the colours both load over their
 /// orb-and-flame and statue-shading rows and each settled colouring of a Torizo's body and belly over its two rows. Once a
 /// Torizo's fight starts, his belly's glow writes each record of its palette-FX program over his belly's glowing colours,
-/// so the import walks that program and pre-colours each record it shows there, and the glowing colours in each colouring
+/// so the extractor walks that program and pre-colours each record it shows there, and the glowing colours in each colouring
 /// a fade runs toward. A fade between colourings is a typed fade between these shades, never pre-coloured.
 /// </summary>
 internal static partial class TorizoSheetShades
@@ -49,7 +49,7 @@ internal static partial class TorizoSheetShades
     /// Every shade of a Torizo's sheet, with Golden Torizo's health colours from <paramref name="auxiliary"/> and the
     /// records of the belly glow <paramref name="glow"/> from <paramref name="paletteFx"/>.
     /// </summary>
-    /// <exception cref="InvalidDataException">A glow record has no installed colour, or writes past the body's first row.</exception>
+    /// <exception cref="InvalidDataException">A glow record has no extracted colour, or writes past the body's first row.</exception>
     internal static IReadOnlyList<SheetShade> Of(EnemyAuxiliaryColorCatalog auxiliary, IPaletteFxColorSource paletteFx, ColourEffectId glow)
     {
         Ensure.NotNull(auxiliary);
@@ -120,7 +120,7 @@ internal static partial class TorizoSheetShades
         TorizoLookKind.GoldenHealth or _ => throw new InvalidDataException($"Undefined Torizo colouring {look.Kind}."),
     };
 
-    /// <summary>The row of Golden Torizo's installed health colours each band reads, one row per 2048 health.</summary>
+    /// <summary>The row of Golden Torizo's extracted health colours each band reads, one row per 2048 health.</summary>
     private static readonly Dictionary<GoldenTorizoHealthBand, int> HealthRows = new()
     {
         [GoldenTorizoHealthBandDefinitions.NearlyDead] = 0,
@@ -132,8 +132,8 @@ internal static partial class TorizoSheetShades
         [GoldenTorizoHealthBandDefinitions.Unhurt] = 6,
     };
 
-    /// <summary>The row of Golden Torizo's installed health colours <paramref name="band"/> reads.</summary>
-    /// <exception cref="InvalidDataException"><paramref name="band"/> has no installed colours.</exception>
+    /// <summary>The row of Golden Torizo's extracted health colours <paramref name="band"/> reads.</summary>
+    /// <exception cref="InvalidDataException"><paramref name="band"/> has no extracted colours.</exception>
     private static int HealthRow(GoldenTorizoHealthBand band)
     {
         return HealthRows.TryGetValue(band, out int row) ? row : throw new InvalidDataException($"Golden Torizo has no installed health colours for band {band}.");

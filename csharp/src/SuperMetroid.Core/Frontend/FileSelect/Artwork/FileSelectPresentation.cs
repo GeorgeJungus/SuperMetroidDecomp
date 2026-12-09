@@ -6,14 +6,14 @@ namespace SuperMetroid.Core.Frontend.FileSelect.Artwork;
 
 /// <summary>
 /// Immutable file-select layout the game binds: each slot field's anchors, the copy and clear pages' slot-letter anchors,
-/// the cursor and helmet anchors and the frame durations. The pages, field patches and glyphs are pictures the import
-/// composes once (#1467); the actors are drawn from the installed file-select sheet, whose compositions belong to the
-/// import pipeline that reads the installed presentation and never reach the game (#1463, #1616). Save-file validation,
+/// the cursor and helmet anchors and the frame durations. The pages, field patches and glyphs are pictures the extractor
+/// composes once (#1467); the actors are drawn from the extracted file-select sheet, whose compositions belong to the
+/// extractor that reads the extracted presentation and never reach the game (#1463, #1616). Save-file validation,
 /// menu navigation, copy/clear operations and fades are the game's own.
 /// </summary>
 public sealed partial class FileSelectPresentation
 {
-    /// <summary>The slot fields, anchors and durations the import pipeline validated.</summary>
+    /// <summary>The slot fields, anchors and durations the extractor validated.</summary>
     private readonly FileSelectPlacements placements;
 
     /// <summary>Keeps the layout's anchors and durations.</summary>

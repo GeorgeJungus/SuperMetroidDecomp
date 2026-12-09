@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// sheets picture the explosions, drops, projectiles and effect actors its spawners show, so the common ones were pictured
 /// again on every set's sheet. Each laid-out sheet is painted and cut into its pictures; a picture is known by what a draw of
 /// it shows (<see cref="SheetPictureLook"/>, #1544): its pixels' colours and how each shows, and what each shade it can be
-/// drawn in shows of those colours, not the rows or palette bits they were composed from, as the installed image is only
+/// drawn in shows of those colours, not the rows or palette bits they were composed from, as the extracted image is only
 /// its colours (#1633). A picture two or more sheets hold is common: it is held once, on a common sheet, under every frame
 /// name those sheets show it as, painted as the first sheet holding it paints it, with every shade any holder names. Common
 /// pictures whose colourings agree on every group and palette bit they share are held on one common sheet, whose composed
@@ -18,7 +18,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class SpawnedObjectSheetSharing
 {
-    /// <summary>The installed sheets <paramref name="layouts"/>, each a distinct laid-out spawned-object sheet, share out to.</summary>
+    /// <summary>The extracted sheets <paramref name="layouts"/>, each a distinct laid-out spawned-object sheet, share out to.</summary>
     /// <exception cref="InvalidDataException">A sheet's pictures cannot be cut out, or a sheet does not fit on one image.</exception>
     internal static SharedSpawnedSheets Share(List<SpriteSheetLayout> layouts)
     {
@@ -78,7 +78,7 @@ internal static partial class SpawnedObjectSheetSharing
         var installed = new ConvertedSheet[plans.Length];
         ExtractionWork.For(0, plans.Length, () => new ConvertedSheetPainter(), (index, _, painter) =>
         {
-            installed[index] = painter.Install(plans[index].Layout());
+            installed[index] = painter.Convert(plans[index].Layout());
             return painter;
         }, _ => { });
         var installedOf = new Dictionary<PictureSheetPlan, ConvertedSheet>(ReferenceEqualityComparer.Instance);
@@ -122,7 +122,7 @@ internal static partial class SpawnedObjectSheetSharing
 
         /// <summary>
         /// Its first holder's colouring over the groups it uses, with every shade any sheet holding it names, so every shade
-        /// it can be drawn in stays installed beside it.
+        /// it can be drawn in stays extracted beside it.
         /// </summary>
         internal SheetPictureColouring Colouring { get; private set; }
 
@@ -147,7 +147,7 @@ internal static partial class SpawnedObjectSheetSharing
         }
     }
 
-    /// <summary>The pictures one installed sheet will hold, in order, and the colouring they agree on.</summary>
+    /// <summary>The pictures one extracted sheet will hold, in order, and the colouring they agree on.</summary>
     private sealed partial class PictureSheetPlan
     {
         /// <summary>The pictures, in order.</summary>

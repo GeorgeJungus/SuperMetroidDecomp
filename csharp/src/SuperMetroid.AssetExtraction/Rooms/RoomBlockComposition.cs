@@ -6,7 +6,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The blocks one block set's rooms load, as extraction pictures them (#1431): each block's four tiles, from the installed
+/// The blocks one block set's rooms load, as extraction pictures them (#1431): each block's four tiles, from the extracted
 /// stock compositions, and the runs of characters each block reads. A Zebes room loads the common room elements' blocks
 /// before its tileset's; a Ceres room loads its tileset's blocks alone. Runs are split wherever any binding a room of the
 /// set makes may begin or end, so one artwork shows over each whole run in every room. A collectible is pictured as its

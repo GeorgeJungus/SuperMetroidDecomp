@@ -4,8 +4,8 @@ namespace SuperMetroid.Core.Areas.Tourian.Artwork;
 
 /// <summary>
 /// The shades the Tourian entrance statues' pictures are pre-coloured in (#1512): the statue scene's entrance colours,
-/// the eye glow each released boss lights, and each boss statue's blacked-out eyes and grey once released. The import
-/// colours them from the installed Tourian statue colours, on the statue's sprites and, for the statues drawn in the
+/// the eye glow each released boss lights, and each boss statue's blacked-out eyes and grey once released. The extractor
+/// colours them from the extracted Tourian statue colours, on the statue's sprites and, for the statues drawn in the
 /// room's background, on those pictures.
 /// </summary>
 public static partial class TourianStatueShades

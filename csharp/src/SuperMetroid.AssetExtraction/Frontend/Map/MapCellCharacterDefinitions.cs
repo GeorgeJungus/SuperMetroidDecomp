@@ -5,10 +5,10 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// The import's classification of the cartridge's area-map characters (#1513): each character and mirroring the retail
+/// The extractor's classification of the cartridge's area-map characters (#1513): each character and mirroring the retail
 /// area maps draw a cell with, and the cell it pictures, decided from the character's art and from where the maps use it.
 /// Mirroring is folded into the cell: a mirrored character pictures the cell whose edges, slope or arrow it shows once
-/// mirrored. A character lists its as-drawn entry first, so the first entry of a cell is the one the import pictures it
+/// mirrored. A character lists its as-drawn entry first, so the first entry of a cell is the one the extractor pictures it
 /// from; every other entry of the same cell paints the same pixels (<see cref="MapCellCharacters"/> requires it).
 /// </summary>
 /// <remarks>
@@ -123,7 +123,7 @@ internal static partial class MapCellCharacterDefinitions
 
     /// <summary>
     /// The cells a retail map stores in the explored row of <see cref="ShadeRows"/> although they are unexplored: Brinstar's up arrow to
-    /// Crateria. The arrow paints only the ink both rows colour alike, so it shows the same in either shade; the import
+    /// Crateria. The arrow paints only the ink both rows colour alike, so it shows the same in either shade; the extractor
     /// shows it by its exploration like every other cell, and requires that it shows alike
     /// (<see cref="MapCellCharacters.RequireStoredExploredCellsShowAlike"/>).
     /// </summary>

@@ -3,7 +3,7 @@ namespace SuperMetroid.AssetExtraction.Enemies.Corpses;
 
 /// <summary>
 /// The cartridge's dead Tourian corpse variants (#1810): a placement names its corpse by a variant number of its species,
-/// and each variant has its own configuration and row upload list. The variant numbers are the import's knowledge; the
+/// and each variant has its own configuration and row upload list. The variant numbers are the extractor's knowledge; the
 /// game knows each corpse by how it lies, and variants that show the same picture are one corpse.
 /// </summary>
 internal static partial class DeadTourianCorpses

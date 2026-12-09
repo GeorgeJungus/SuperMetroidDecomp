@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the Zebes explosion finale and the colours each writes, for the import.</summary>
+/// <summary>The records of the Zebes explosion finale and the colours each writes, for the extractor.</summary>
 /// <remarks>
 /// The finale's records slide a white-to-black gradient in, rotate it and slide white back; this describes the authored
 /// colours, not arithmetic the game performs.

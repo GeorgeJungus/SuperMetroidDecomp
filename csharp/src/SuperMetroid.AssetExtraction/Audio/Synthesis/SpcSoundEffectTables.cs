@@ -27,7 +27,7 @@ internal static partial class SpcSoundEffectTables
     };
 
     /// <summary>
-    /// The installed key of the voice-allocation policy a one-based <paramref name="command"/> takes in
+    /// The written key of the voice-allocation policy a one-based <paramref name="command"/> takes in
     /// <paramref name="library"/>, as the extracted audio manifest names it (<see cref="SpcSoundPolicyCodec"/>).
     /// </summary>
     internal static string PolicyKey(SoundEffectLibrary library, int command) => library switch
@@ -97,7 +97,7 @@ internal static partial class SpcSoundEffectTables
     /// <summary>Number of channel programs the policy <paramref name="policyKey"/> names in <paramref name="library"/> requires.</summary>
     /// <remarks>#1165: matches the voice-count writes in the handlers catalogued by
     /// SpcLibrary1Policy/SpcLibrary2Policy/SpcLibrary3Policy. Library-three cancellation
-    /// and low-health mode both allocate one voice. Unknown installed keys are rejected.</remarks>
+    /// and low-health mode both allocate one voice. Unknown written keys are rejected.</remarks>
     internal static int VoiceCount(SoundEffectLibrary library, string policyKey) => library switch
     {
         SoundEffectLibrary.Samus => VoiceCount(SpcSoundPolicyCodec.Parse(SpcSoundPolicyCodec.Library1Keys, policyKey, library)),

@@ -36,7 +36,7 @@ internal static partial class EnemySheetComposer
     /// <summary>
     /// Every variant of the enemies rooms draw and of their spawned objects (#1599), each distinct sheet once. Each graphics
     /// set rooms draw under is decoded once, as its rooms load it, and every sheet it composes is laid out first; sheets
-    /// whose layouts share an identity paint alike, so each distinct layout is painted and converted as the installation holds
+    /// whose layouts share an identity paint alike, so each distinct layout is painted and converted as the assets hold
     /// it once, in parallel, each worker on its own reused canvas (#1490); the picture store writes the pictures (#1635). The
     /// spawned-object sheets' common art is then held once (#1513): each distinct spawned-object layout keeps the pictures
     /// particular to it, and a picture several hold is held on a common sheet of its colouring
@@ -77,7 +77,7 @@ internal static partial class EnemySheetComposer
         var installed = new ConvertedSheet[layouts.Count];
         ExtractionWork.For(0, layouts.Count, () => new ConvertedSheetPainter(), (index, _, painter) =>
         {
-            installed[index] = painter.Install(layouts[index]);
+            installed[index] = painter.Convert(layouts[index]);
             return painter;
         }, _ => { });
         SharedSpawnedSheets shared = SpawnedObjectSheetSharing.Share(spawnedLayouts);
@@ -209,7 +209,7 @@ internal static partial class EnemySheetComposer
         IReadOnlyDictionary<string, CorpsePicturePlacement> CorpsePictures);
 
     /// <summary>
-    /// The part of an installed sheet's or variant's name that says what it holds: the first twelve hexadecimal digits of the
+    /// The part of an extracted sheet's or variant's name that says what it holds: the first twelve hexadecimal digits of the
     /// digest of <paramref name="content"/>, how its content is spelled.
     /// </summary>
     private static string ContentName(string content) =>
@@ -258,12 +258,12 @@ internal static partial class EnemySheetComposer
     }
 
     /// <summary>
-    /// Names the distinct sheets: a sheet whose installed manifest, pixels and maps are the same as an earlier named sheet's
+    /// Names the distinct sheets: a sheet whose extracted manifest, pixels and maps are the same as an earlier named sheet's
     /// takes its name; otherwise its owner's name followed by a digest of its content (#2556), an enemy's sheets named for
     /// the enemy, a spawned-object sheet's own pictures for its owner and a common sheet of spawned-object pictures as common
     /// (#1513). This is what makes variants the player cannot tell apart one sheet (#1643), for any enemy: graphics sets that
-    /// load an enemy into different palette rows compose it different sheets, but the installation holds only its pictures,
-    /// frame list and the looks its draws show, so where those are the same the sheets are installed once, every set's
+    /// load an enemy into different palette rows compose it different sheets, but the assets hold only its pictures,
+    /// frame list and the looks its draws show, so where those are the same the sheets are extracted once, every set's
     /// variant names that one sheet, and the variants, then spelled alike, are one variant every placement draws in.
     /// </summary>
     private sealed partial class SheetNames
@@ -274,10 +274,10 @@ internal static partial class EnemySheetComposer
         /// <summary>The name of the sheet with each fingerprint.</summary>
         private readonly Dictionary<string, string> distinct = new(StringComparer.Ordinal);
 
-        /// <summary>Each distinct sheet by installed name, in the order they were named.</summary>
+        /// <summary>Each distinct sheet by written name, in the order they were named.</summary>
         internal Dictionary<string, ConvertedSheet> Sheets { get; } = new(StringComparer.Ordinal);
 
-        /// <summary>The installed name of <paramref name="sheet"/>, owned by <paramref name="owner"/> when it is new.</summary>
+        /// <summary>The written name of <paramref name="sheet"/>, owned by <paramref name="owner"/> when it is new.</summary>
         internal string Of(ConvertedSheet sheet, string owner)
         {
             if (names.TryGetValue(sheet, out string? known))
@@ -317,7 +317,7 @@ internal static partial class EnemySheetComposer
         LoadedGraphicsSet loaded = LoadedGraphicsSet.Of(inputs, set);
         // The shared sheet holds the objects of the common spawners the set's rooms run (#1513).
         IReadOnlyList<CommonSpawnedObjects> common = CommonSpawnersOf(set, inputs.SetMembers);
-        // A spawned-object sheet with no picture to show is not installed (#1513): nothing draws from it.
+        // A spawned-object sheet with no picture to show is not extracted (#1513): nothing draws from it.
         return new GraphicsSetSheetSources([.. EnemySources(inputs, loaded)],
             [.. SpawnedObjectSheetComposer.Plans(loaded.Layout, loaded.Drawn, loaded.Colours.RowOf, common).Select(plan =>
                 SpawnedObjectSheetComposer.Sources(inputs.Enemies, plan, loaded.Characters, loaded.Shades, loaded.Colours.RowOf))
@@ -326,10 +326,10 @@ internal static partial class EnemySheetComposer
 
     /// <summary>
     /// Whether a sheet of <paramref name="pictures"/> pictures holds any (#1513). A sheet with none shows nothing and is
-    /// not installed: its owner draws nothing from it.
+    /// not extracted: its owner draws nothing from it.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The sheet holds no picture but names frames that show nothing, which the game would look up on a sheet that is not installed.
+    /// The sheet holds no picture but names frames that show nothing, which the game would look up on a sheet that is not extracted.
     /// </exception>
     private static bool ShowsPictures(int pictures, IReadOnlySet<string> blank, string sheet)
     {
@@ -542,7 +542,7 @@ internal static partial class EnemySheetComposer
 
     /// <summary>
     /// Each shown frame's composition by sheet frame name: an ordinary frame as one piece at the frame's origin, an
-    /// extended frame as its pieces in drawing order. A frame no installed composition shows, and an extended frame with
+    /// extended frame as its pieces in drawing order. A frame no extracted composition shows, and an extended frame with
     /// no sprite piece, draw nothing to compose.
     /// </summary>
     private static IEnumerable<ComposedFrame> Composed(EnemyTileSourceArtwork enemies, IReadOnlyList<EnemyFrameId> shown) =>

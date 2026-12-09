@@ -7,19 +7,19 @@ using SuperMetroid.Core.Bosses.Phantoon;
 namespace SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
 
 /// <summary>
-/// Phantoon's installed RGB5 color targets for its health, materialization and ship-power transitions, each kept as
-/// installed. Boss phase selection and interpolation arithmetic remain compiled.
+/// Phantoon's extracted RGB5 color targets for its health, materialization and ship-power transitions, each kept as
+/// extracted. Boss phase selection and interpolation arithmetic remain compiled.
 /// </summary>
 public sealed partial class PhantoonColorCatalog
 {
-    /// <summary>The installed health palettes, by band.</summary>
+    /// <summary>The extracted health palettes, by band.</summary>
     private readonly Dictionary<PhantoonHealthBand, ColourRows> health;
-    /// <summary>The installed materialization fade-out target.</summary>
+    /// <summary>The extracted materialization fade-out target.</summary>
     private readonly ColourRows fadeOut;
-    /// <summary>Each powered part's installed target colours.</summary>
+    /// <summary>Each powered part's extracted target colours.</summary>
     private readonly Dictionary<WreckedShipPoweredPart, ColourRows> powerOn;
 
-    /// <summary>Keeps every complete installed colour set.</summary>
+    /// <summary>Keeps every complete extracted colour set.</summary>
     /// <param name="health">Each health band's <see cref="PhantoonColorFormat.HealthBandColorCount"/> colours.</param>
     /// <param name="fadeOut">The fade-out target's <see cref="PhantoonColorFormat.FadeOutCount"/> colours.</param>
     /// <param name="powerOn">Each part the power-on fades, with its <see cref="PhantoonColorFormat.PoweredPartColourCount"/> target colours.</param>
@@ -42,15 +42,15 @@ public sealed partial class PhantoonColorCatalog
                 PhantoonColorFormat.PoweredPartColourCount, $"Phantoon power-on {part}"));
     }
 
-    /// <summary>Phantoon's installed health target <paramref name="color"/> of <paramref name="band"/>, selected by the health-palette update.</summary>
+    /// <summary>Phantoon's extracted health target <paramref name="color"/> of <paramref name="band"/>, selected by the health-palette update.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The colour is outside the band's palette.</exception>
     public RgbColor ResolveHealth(PhantoonHealthBand band, int color) => health[Ensure.NotNull(band)].Colour(color);
 
-    /// <summary>The installed fade-out target <paramref name="color"/>.</summary>
+    /// <summary>The extracted fade-out target <paramref name="color"/>.</summary>
     public RgbColor ResolveFadeOut(int color) => fadeOut.Colour(color);
 
     /// <summary>
-    /// The powered ship's installed target colour <paramref name="color"/> of <paramref name="part"/>, one of the parts the
+    /// The powered ship's extracted target colour <paramref name="color"/> of <paramref name="part"/>, one of the parts the
     /// power-on fades.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The power-on does not fade <paramref name="part"/>, or the colour is outside its group.</exception>

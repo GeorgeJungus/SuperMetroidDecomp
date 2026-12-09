@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// Identity of one retail SPC upload stream the import pipeline extracts and renders from: the resident driver or one
+/// Identity of one retail SPC upload stream the extractor reads and renders from: the resident driver or one
 /// of the 24 music-data banks (#1304). Members follow the cartridge's music-data pointer-table order.
 /// </summary>
 /// <remarks>

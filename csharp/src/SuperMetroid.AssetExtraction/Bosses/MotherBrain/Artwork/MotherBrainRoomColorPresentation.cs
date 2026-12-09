@@ -3,26 +3,26 @@ using SuperMetroid.Core.Bosses.MotherBrain;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
-/// <summary>The installed Mother Brain fake-death room flash, steady room, phase-two and room-entry colors, kept as installed.</summary>
+/// <summary>The extracted Mother Brain fake-death room flash, steady room, phase-two and room-entry colors, kept as extracted.</summary>
 public sealed partial class MotherBrainRoomColorPresentation
 {
-    /// <summary>The installed timed room-color flash.</summary>
+    /// <summary>The extracted timed room-color flash.</summary>
     internal readonly ColourRows flash;
-    /// <summary>The installed steady gray room colors used after the fake-death flash ends.</summary>
+    /// <summary>The extracted steady gray room colors used after the fake-death flash ends.</summary>
     internal readonly ColourRows finalRoom;
-    /// <summary>The installed phase-two attack sprite colors.</summary>
+    /// <summary>The extracted phase-two attack sprite colors.</summary>
     internal readonly ColourRows phaseTwoAttack;
-    /// <summary>The installed phase-two rear-leg colors.</summary>
+    /// <summary>The extracted phase-two rear-leg colors.</summary>
     internal readonly ColourRows phaseTwoRearLeg;
-    /// <summary>The installed room-entry glass-shard colors.</summary>
+    /// <summary>The extracted room-entry glass-shard colors.</summary>
     internal readonly ColourRows initialGlassShard;
-    /// <summary>The installed room-entry tube-projectile colors.</summary>
+    /// <summary>The extracted room-entry tube-projectile colors.</summary>
     internal readonly ColourRows initialTubeProjectile;
-    /// <summary>The installed room lights' recovery frames.</summary>
+    /// <summary>The extracted room lights' recovery frames.</summary>
     internal readonly ColourRows recoveryLights;
 
-    /// <summary>Keeps every complete installed colour set.</summary>
-    /// <param name="colours">Every set's colours, as installed.</param>
+    /// <summary>Keeps every complete extracted colour set.</summary>
+    /// <param name="colours">Every set's colours, as extracted.</param>
     /// <exception cref="InvalidDataException">A set is missing a frame or a colour.</exception>
     internal MotherBrainRoomColorPresentation(MotherBrainRoomColours colours)
     {

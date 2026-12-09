@@ -34,7 +34,7 @@ using SuperMetroid.AssetExtraction.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The shades the import pre-colours one graphics set's enemy and spawned-object sheets in (#1512), from the cartridge's
+/// The shades the extractor pre-colours one graphics set's enemy and spawned-object sheets in (#1512), from the cartridge's
 /// colour data for each effect: every enemy's hit flash, frozen look and enemy-projectile colours; each enemy's own
 /// effects, which recolour the row it draws in (glows, the gunship's lights, the ghost's fade, the dead Sidehopper's drain); and the effects
 /// that recolour fixed rows or select another row (the statue scenes, the Ninja Pirates' gold wall, the Ceres doors, the
@@ -54,7 +54,7 @@ internal sealed partial class EnemySheetShades
             .Concat(FrameColouringDefinitions.Frames.Select(entry => KeyValuePair.Create(EnemySheetDefinitions.FrameName(entry.Key), entry.Value))),
         StringComparer.Ordinal));
 
-    /// <summary>The installed artwork the effects' colours come from.</summary>
+    /// <summary>The extracted artwork the effects' colours come from.</summary>
     private readonly EnemySheetInputs inputs;
 
     /// <summary>The colours the set's load leaves.</summary>

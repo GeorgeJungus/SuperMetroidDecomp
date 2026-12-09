@@ -4,7 +4,7 @@ using SuperMetroid.AssetExtraction.Assets;
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>
-/// The tiles the cartridge draws the SPACE COLONY caption with (#1467): the import pictures each caption letter and the
+/// The tiles the cartridge draws the SPACE COLONY caption with (#1467): the extractor pictures each caption letter and the
 /// katakana caption from them. Glyph identities come from the one-cell drawing operations 8C:D7C1..D7F6; every tile
 /// selects the high-priority plane in colour variant 0.
 /// </summary>

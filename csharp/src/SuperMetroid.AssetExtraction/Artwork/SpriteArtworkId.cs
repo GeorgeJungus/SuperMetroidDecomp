@@ -3,7 +3,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// Owned identity of one sprite artwork sheet. It names installed artwork by what it is, never by the
+/// Owned identity of one sprite artwork sheet. It names extracted artwork by what it is, never by the
 /// storage location or upload slot it was once transferred from. A family of one sheet is named by its kind alone; a
 /// family of several names each sheet by a typed variant of what distinguishes it (a beam combination, a Grapple tile
 /// selection, the half pictures a Samus sheet composes), never by a number.

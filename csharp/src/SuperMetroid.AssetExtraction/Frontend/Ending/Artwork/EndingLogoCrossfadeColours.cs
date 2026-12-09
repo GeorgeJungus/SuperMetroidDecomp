@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 /// <summary>
 /// The ending logo crossfade's supplied colours (#1464): at each of its steps, the logo background's colours and the logo
-/// sprites' colours. The import pipeline decodes them from the installed crossfade palette, whose colour order is its
+/// sprites' colours. The extractor decodes them from the extracted crossfade palette, whose colour order is its
 /// own knowledge; the logo reads them by step, layer and colour.
 /// </summary>
 internal sealed partial class EndingLogoCrossfadeColours

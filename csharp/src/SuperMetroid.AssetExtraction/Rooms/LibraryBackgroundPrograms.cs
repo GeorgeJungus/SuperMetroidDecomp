@@ -3,9 +3,9 @@
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The command list that builds each library background the player sees as its own picture (#1466, #1649): the import
+/// The command list that builds each library background the player sees as its own picture (#1466, #1649): the extractor
 /// pipeline's knowledge of how it is built. Each such background has one list; the cleared background and the boss's body
-/// are left by several lists the import never runs (#2546).
+/// are left by several lists the extractor never runs (#2546).
 /// </summary>
 public static partial class LibraryBackgroundPrograms
 {

@@ -34,12 +34,12 @@ internal sealed partial class EnemyFrameDisplayBindings
         this.extended = extended;
     }
 
-    /// <summary>The bindings of the import's compositions <paramref name="spritemaps"/> and <paramref name="extendedFrames"/>.</summary>
+    /// <summary>The bindings of the extractor's compositions <paramref name="spritemaps"/> and <paramref name="extendedFrames"/>.</summary>
     internal static EnemyFrameDisplayBindings Of(EnemySpritemapCatalog spritemaps, EnemyExtendedFrameCatalog extendedFrames) =>
         new(spritemaps.selection.DisplayFrames, extendedFrames.selection.DisplayFrames);
 
     /// <summary>
-    /// Every frame as gameplay draws it: every named frame is installed; an ordinary frame is pictured unless it draws
+    /// Every frame as gameplay draws it: every named frame is extracted; an ordinary frame is pictured unless it draws
     /// nothing, and an extended frame unless it is drawn only on BG2, so a frame shown only on a boss body has no picture.
     /// </summary>
     /// <exception cref="InvalidDataException">A frame is both ordinary and extended, or two bindings bind one frame.</exception>
@@ -50,13 +50,13 @@ internal sealed partial class EnemyFrameDisplayBindings
         var displayFrames = new Dictionary<EnemyFrameId, EnemyFrameId>();
         foreach (EnemyFrameId frame in OrdinaryFrames.Value)
         {
-            Install(frames, frame);
+            AddFrame(frames, frame);
             if (!CommonEnemyEmptyFrames.DrawsNothing(frame))
                 pictured.Add(frame);
         }
         foreach ((EnemyFrameId frame, EnemyFrameName definition) in ExtendedFrames.Value)
         {
-            Install(frames, frame);
+            AddFrame(frames, frame);
             if (!EnemyExtendedFrameBounds.IsBg2Only(definition))
                 pictured.Add(frame);
         }
@@ -66,9 +66,9 @@ internal sealed partial class EnemyFrameDisplayBindings
         return new EnemyFrameDisplays(frames, pictured, displayFrames);
     }
 
-    /// <summary>Adds <paramref name="frame"/> to the installed frames.</summary>
-    /// <exception cref="InvalidDataException">The frame is already installed.</exception>
-    private static void Install(HashSet<EnemyFrameId> frames, EnemyFrameId frame)
+    /// <summary>Adds <paramref name="frame"/> to the frames the enemies show.</summary>
+    /// <exception cref="InvalidDataException">The frame is already among them.</exception>
+    private static void AddFrame(HashSet<EnemyFrameId> frames, EnemyFrameId frame)
     {
         if (!frames.Add(frame))
             throw new InvalidDataException($"Enemy frame {frame} is both an ordinary and an extended frame.");

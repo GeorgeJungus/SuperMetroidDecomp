@@ -3,12 +3,12 @@ using System.Collections.Immutable;
 namespace SuperMetroid.Core.Rooms.LevelData;
 
 /// <summary>
-/// One room level as the installation holds it (#1469): the grid's terrain, behaviours and background appearances, and
-/// the terrain past the grid, decoded once by the import.
+/// One room level as the assets hold it (#1469): the grid's terrain, behaviours and background appearances, and
+/// the terrain past the grid, decoded once by the extractor.
 /// </summary>
 public sealed partial class RoomLevel
 {
-    /// <summary>Validates and keeps one installed level.</summary>
+    /// <summary>Validates and keeps one extracted level.</summary>
     /// <param name="size">The grid's size in blocks: the room's width, and the rows its level holds.</param>
     /// <param name="foreground">Each foreground block's terrain, row by row.</param>
     /// <param name="behaviors">Each foreground block's behaviour, row by row.</param>

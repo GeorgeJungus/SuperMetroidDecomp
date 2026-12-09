@@ -4,7 +4,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// A lossless view over one cartridge background tilemap entry: the packed word the import pipeline decodes into a
+/// A lossless view over one cartridge background tilemap entry: the packed word the extractor decodes into a
 /// <see cref="SuperMetroid.AssetExtraction.Artwork.BackgroundTile"/>.
 /// </summary>
 /// <param name="Raw">The complete 16-bit entry, including character, palette, priority, and flip fields.</param>

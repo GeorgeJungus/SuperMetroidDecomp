@@ -19,7 +19,7 @@ internal static partial class RoomScrollOverreadDecoding
     /// <summary>Each explicit layout's cells past its screens, read from the cartridge's scroll tables.</summary>
     internal static ScrollCellsPastRoomScreens<RoomScrollState> Decode(ISnesAddressSpace bus)
     {
-        IImportCartridgeSource cartridge = Ensure.NotNull(bus);
+        ICartridgeSource cartridge = Ensure.NotNull(bus);
         var cells = new Dictionary<string, IReadOnlyList<RoomScrollState>>();
         foreach (RoomScrollDefinition.ExplicitLayout layout in RoomScrollDefinitions.Explicit)
         {

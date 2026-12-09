@@ -3,7 +3,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 /// <summary>
-/// The records of Wrecked Ship's powered green lights and the colours each writes, for the import.
+/// The records of Wrecked Ship's powered green lights and the colours each writes, for the extractor.
 /// </summary>
 /// <remarks>
 /// The two effects share these records.

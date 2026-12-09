@@ -9,13 +9,13 @@ internal sealed partial class EngineSheets
 {
     /// <summary>
     /// Cuts the frames of a big boss's body, each a picture of its own size, under <paramref name="folder"/>, in the
-    /// body sheet's own colours. The installation says where each frame lies from the boss's place, and each picture
+    /// body sheet's own colours. The assets say where each frame lies from the boss's place, and each picture
     /// comes back with that.
     /// </summary>
     /// <param name="tree">The tree the pictures are written to.</param>
     /// <param name="folder">The folder the pictures are written under.</param>
-    /// <param name="owner">The boss, as the installation names its body.</param>
-    /// <exception cref="InvalidDataException">The installation has no such body.</exception>
+    /// <param name="owner">The boss, as the assets name its body.</param>
+    /// <exception cref="InvalidDataException">The assets have no such body.</exception>
     internal IReadOnlyDictionary<string, EngineBodyFrame> CutBossBody(EngineAssetTree tree, string folder, string owner)
     {
         const string family = AssetFamilyNames.BossBodySheetDirectoryName;
@@ -65,10 +65,10 @@ internal sealed partial class EngineSheets
     /// </summary>
     /// <param name="tree">The tree the pictures are written to.</param>
     /// <param name="folder">The folder the pictures are written under.</param>
-    /// <param name="owner">The boss, as the installation names its body.</param>
+    /// <param name="owner">The boss, as the assets name its body.</param>
     /// <param name="spriteShade">The shade of the enemy's sheets its sprites are shown in.</param>
     /// <param name="sheets">The enemy's sheets.</param>
-    /// <exception cref="InvalidDataException">The installation has no such body or sheet, or a sheet lacks the shade.</exception>
+    /// <exception cref="InvalidDataException">The assets have no such body or sheet, or a sheet lacks the shade.</exception>
     internal EngineSheetPictures CutWithBossBody(
         EngineAssetTree tree, string folder, string owner, string spriteShade, params ReadOnlySpan<string> sheets) =>
         CutBossBodyLayers(tree, folder, owner, null, spriteShade, sheets.ToArray());

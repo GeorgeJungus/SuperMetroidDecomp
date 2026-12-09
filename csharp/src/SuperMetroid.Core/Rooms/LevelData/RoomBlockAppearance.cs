@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// What one room block shows (#2100): a block of the room's tileset block set and how it is mirrored; nothing, the open
 /// space level data leaves and a block Samus breaks becomes; a block a collectible that shows its own picture writes
 /// under it (#2354), which its picture covers; or, for the solid terrain beyond the room's grid, no picture at all, since
-/// the room never shows it. A block is bounded by its tileset's installed block set, which the room's block sheet checks
+/// the room never shows it. A block is bounded by its tileset's extracted block set, which the room's block sheet checks
 /// as it pictures the block. The default shows the block set's first block, unmirrored.
 /// </summary>
 public readonly partial record struct RoomBlockAppearance

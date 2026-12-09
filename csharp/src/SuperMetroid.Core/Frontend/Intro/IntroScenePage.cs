@@ -1,8 +1,8 @@
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// The opening cinematic's four scene pages (#1404). The installed background page each is stored as is written out in
-/// the import's artwork format, so the members' declaration order carries nothing (#2567).
+/// The opening cinematic's four scene pages (#1404). The extracted background page each is stored as is written out in
+/// the extractor's artwork format, so the members' declaration order carries nothing (#2567).
 /// </summary>
 internal enum IntroScenePage
 {

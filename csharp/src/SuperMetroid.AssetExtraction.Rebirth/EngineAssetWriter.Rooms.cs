@@ -122,7 +122,7 @@ public sealed partial class EngineAssetWriter
         $"backdrops/{GraphicsFolder(state)}/{EngineSheets.FileName(background.Name)}.png";
 
     /// <summary>
-    /// The installed sheet that holds the picture behind one state of a room; null for a state with none of its own:
+    /// The extracted sheet that holds the picture behind one state of a room; null for a state with none of its own:
     /// one whose level draws it, one a boss draws on, or one whose floor turns.
     /// </summary>
     private static string? BackdropSheet(RoomStateSettings state)

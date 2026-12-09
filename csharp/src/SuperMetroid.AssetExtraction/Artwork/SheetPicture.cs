@@ -106,9 +106,9 @@ internal sealed partial class SheetPicture
 
     /// <summary>
     /// What a draw of the picture shows in <paramref name="colouring"/>, its sprite sheet's colouring over <see cref="Rows"/>
-    /// (#1544): its size, origin and depth, each pixel's colour and how it shows its colour once installed,
+    /// (#1544): its size, origin and depth, each pixel's colour and how it shows its colour once extracted,
     /// the colour it shows named by the order the picture first shows its colours, and the colouring's colours and shades over
-    /// those colours. Its palette indices and colour groups are left out, as the installed image names its own colours.
+    /// those colours. Its palette indices and colour groups are left out, as the extracted image names its own colours.
     /// </summary>
     internal SheetPictureLook LookIn(SheetPictureColouring colouring)
     {

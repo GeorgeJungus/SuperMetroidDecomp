@@ -14,6 +14,6 @@ public readonly partial record struct ProjectileSpriteId(ProjectileSpriteGroup G
         ? throw new ArgumentException("A projectile composition's pose has a name.", nameof(Pose))
         : Pose;
 
-    /// <summary>The composition's name in installed composition and binding files, such as <c>"Power.UpRight"</c>.</summary>
+    /// <summary>The composition's name in extracted composition and binding files, such as <c>"Power.UpRight"</c>.</summary>
     public string Name => $"{ProjectileSpriteGroupKeys.Written.Of(Group)}.{Pose}";
 }

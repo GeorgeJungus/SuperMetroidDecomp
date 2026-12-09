@@ -5,11 +5,11 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of Spore Spawn's four ceiling frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of Spore Spawn's four ceiling frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectSporeSpawnCeilingFrames
 {
 
-    /// <summary>The ceiling's frames in the installed file's order (#2567): the clear, then the ceiling cracked, crumbling and crumbled.</summary>
+    /// <summary>The ceiling's frames in the extracted file's order (#2567): the clear, then the ceiling cracked, crumbling and crumbled.</summary>
     private static readonly IReadOnlyList<SporeSpawnCeilingDraw> FrameOrder = Ensure.EveryMemberOnce<SporeSpawnCeilingDraw>(
     [
         SporeSpawnCeilingDraw.Clear,
@@ -18,7 +18,7 @@ public static partial class RoomObjectSporeSpawnCeilingFrames
         SporeSpawnCeilingDraw.CeilingCrumbled,
     ]);
 
-    /// <summary>The Spore Spawn ceiling as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The Spore Spawn ceiling as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Spore Spawn ceiling", All, VisualId);
 

@@ -10,10 +10,10 @@ namespace SuperMetroid.Core.Compatibility;
 /// </summary>
 /// <remarks>
 /// Consulted as a room's scroll grid loads, right after its own screens are written (<c>ScrollCellsKeptAcrossRooms&lt;TCell, TArea&gt;.LoadAll</c>).
-/// Lifetime: the installation's, shared by every room load of the session. Evidence: the original explicit scroll loader
+/// Lifetime: the assets', shared by every room load of the session. Evidence: the original explicit scroll loader
 /// (<c>$82:E878</c>) copies fifty bytes from the room state's scroll table whatever the room's size, so a table holding
 /// only the room's screens is followed by the next table or other data in bank <c>$8F</c>, each byte read as the camera
-/// reads a cell; the import decodes those bytes once for every explicit layout, and the room scroll definitions check
+/// reads a cell; the extractor decodes those bytes once for every explicit layout, and the room scroll definitions check
 /// compares each layout's screens followed by these cells with the fifty bytes of every retail table.
 /// </remarks>
 /// <typeparam name="TCell">A scroll cell's state.</typeparam>

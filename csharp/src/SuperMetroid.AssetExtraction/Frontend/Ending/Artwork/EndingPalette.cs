@@ -6,7 +6,7 @@ using SuperMetroid.Core.Frontend.Ending;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 /// <summary>
-/// One ending colour resource as the import decodes it from the cartridge (#1464, #1544): a whole screen's colours, a run
+/// One ending colour resource as the extractor decodes it from the cartridge (#1464, #1544): a whole screen's colours, a run
 /// of colours a scene loads, such as the final gunship's colours, or the logo crossfade's colours by step and layer. The
 /// import pre-colours the ending's sheets in them (#1512) and installs each scene's backdrop as a colour; the game loads
 /// none of them.

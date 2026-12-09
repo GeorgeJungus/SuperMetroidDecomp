@@ -17,7 +17,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 /// Composes the opening's cinematic sheets (#1392): every family's composition of each pose over its screen's OBJ page,
 /// its palette-inheriting parts in the sprite set of the colouring its actors draw it in, so each frame is pictured in its
 /// own colours (#1513), with a shade for each colouring its actors draw in (#1512). The intro sheet holds the intro's
-/// families; each Ceres scene's sheet holds the poses its actors show. The compositions are import data (#1638): the sheets'
+/// families; each Ceres scene's sheet holds the poses its actors show. The compositions are cartridge data (#1638): the sheets'
 /// frames are named from the families' poses alone (<see cref="CinematicSpritePoses"/>).
 /// </summary>
 internal static partial class IntroSpriteSheetComposer
@@ -121,7 +121,7 @@ internal static partial class IntroSpriteSheetComposer
     /// (#1513), in the flight's colours <paramref name="colours"/>, with a shade for each record the station's navigation
     /// lights show, coloured from <paramref name="paletteFx"/> (#1733).
     /// </summary>
-    /// <exception cref="InvalidDataException">A navigation lights record has no installed colour.</exception>
+    /// <exception cref="InvalidDataException">A navigation lights record has no extracted colour.</exception>
     internal static SpriteSheetSources CeresFlightSources(CeresFlightCharacters flight, CeresFlightPalette colours, IPaletteFxColorSource paletteFx)
     {
         Ensure.NotNull(flight);
@@ -144,7 +144,7 @@ internal static partial class IntroSpriteSheetComposer
     /// loads its own (#1513), with a shade for each record the PLANET ZEBES caption's fades show, coloured from
     /// <paramref name="paletteFx"/> (#1733).
     /// </summary>
-    /// <exception cref="InvalidDataException">A caption fade record has no installed colour.</exception>
+    /// <exception cref="InvalidDataException">A caption fade record has no extracted colour.</exception>
     internal static SpriteSheetSources ZebesRevealSources(DecodedIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx) =>
         DestructionSources(intro, SceneFamilies(Ensure.NotNull(intro), ZebesRevealPoses()), CeresSceneActors.ZebesReveal(),
             CeresDestructionObjectPage.Characters(intro, zebesRevealed: true), CeresSheetInks.ZebesTitleFadeShades(Ensure.NotNull(paletteFx)));

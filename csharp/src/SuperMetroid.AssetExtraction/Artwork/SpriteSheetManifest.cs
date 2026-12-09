@@ -5,12 +5,12 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>Reads an installed sprite sheet's frame manifest and cuts its frames from the sheet image (#1502, #1633, #1635).</summary>
-public static partial class SpriteSheetFile
+/// <summary>Reads an extracted sprite sheet's frame manifest and cuts its frames from the sheet image (#1502, #1633, #1635).</summary>
+public static partial class SpriteSheetManifest
 {
     /// <summary>
     /// The manifest schema revision this reader reads: 13 marks no pixel as lying in a front tile, a picture of a layer's
-    /// tiles being installed as its part behind and its part in front instead (#1634); 14 names no colour by a place: its
+    /// tiles being extracted as its part behind and its part in front instead (#1634); 14 names no colour by a place: its
     /// shades recolour by colour key, its backdrop is a colour key, each frame says whether it blends, and it says which maps
     /// the sheet has (#1633); 15 names the size of the sheet's image and where the picture store holds each frame's picture,
     /// the maps being the store's pages' (#1635); 16 installs no part of a picture that shows nothing, neither as a frame nor
@@ -30,8 +30,8 @@ public static partial class SpriteSheetFile
     public const int Version = 27;
 
     /// <summary>
-    /// Camel-case manifest fields; unknown fields are rejected. The import writes manifests with the same settings, unindented:
-    /// sheet manifests run to hundreds of megabytes across an installation, and indenting them more than doubles what the
+    /// Camel-case manifest fields; unknown fields are rejected. The extractor writes manifests with the same settings, unindented:
+    /// sheet manifests run to hundreds of megabytes across an extraction, and indenting them more than doubles what the
     /// install writes and every load parses (#1530).
     /// </summary>
     internal static readonly JsonSerializerOptions Options = new()

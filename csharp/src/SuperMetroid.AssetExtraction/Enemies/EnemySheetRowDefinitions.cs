@@ -3,7 +3,7 @@ using SuperMetroid.Core.Enemies;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// The sprite palette rows the import colours enemy sheets and their shades in (#1512): where a room load leaves the
+/// The sprite palette rows the extractor colours enemy sheets and their shades in (#1512): where a room load leaves the
 /// shared colours, and which enemies' initialization draws them in another enemy's or a shared row than their graphics
 /// set's. Gameplay names none of them.
 /// </summary>

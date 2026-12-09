@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// The Samus projectiles' frames' hitboxes (#1301, #2124, #2274): each frame's radii. What a frame pictures is installed only
+/// The Samus projectiles' frames' hitboxes (#1301, #2124, #2274): each frame's radii. What a frame pictures is extracted only
 /// (#1596), and where a trail starts from a frame is <c>ProjectileTrailPlacementDefinitions</c>.
 /// </summary>
 internal static partial class SamusProjectileFrameDefinitions

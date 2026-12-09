@@ -21,7 +21,7 @@ internal sealed partial class RenderFootprint
     /// <summary>The driver's whole state as the loads left it; null until the render begins.</summary>
     private byte[]? driver;
 
-    /// <summary>The samples the loads installed.</summary>
+    /// <summary>The samples the loads extracted.</summary>
     private ManagedPcmSampleBank? samples;
 
     /// <summary>Whether the render has begun: the loads are done and the reads are being kept.</summary>

@@ -12,7 +12,7 @@ public static partial class XrayReveals
     /// shootable, vertical extension, grapple and bombable blocks); every other kind reveals nothing, whatever its
     /// behaviour. Air and the
     /// extensions reveal the same for every behaviour; the reacting kinds read the block's reaction. The blocks each copy
-    /// shape shows are installed pictures (#1596).
+    /// shape shows are extracted pictures (#1596).
     /// </remarks>
     public static XrayRevealShape? Find(RoomCollisionType type, RoomBlockBehavior behavior) =>
         Find(type, behavior.ReactionUnder(type));

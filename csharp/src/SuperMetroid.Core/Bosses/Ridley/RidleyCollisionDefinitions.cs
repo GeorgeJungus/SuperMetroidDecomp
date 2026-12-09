@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// <summary>
 /// All eleven extended body frames selected by Ceres and Lower Norfair
 /// Ridley's animations, and their seventeen distinct hitbox lists.
-/// Touch and shots meet these offsets and rectangles, whatever his installed pictures show.
+/// Touch and shots meet these offsets and rectangles, whatever his extracted pictures show.
 /// </summary>
 internal static partial class RidleyCollisionDefinitions
 {

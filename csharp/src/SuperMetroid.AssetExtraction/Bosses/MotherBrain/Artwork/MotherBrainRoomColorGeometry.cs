@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 /// <summary>
-/// The shape of Mother Brain's installed room colours, which the import reads, writes and pre-colours her room's
+/// The shape of Mother Brain's extracted room colours, which the extractor reads, writes and pre-colours her room's
 /// pictures in (#1527): the fake-death room flash, the final room, phase two's attack and rear-leg colours, the room-entry
 /// glass and tube colours and the phase-three room lights. The game plays only the compiled shades.
 /// </summary>

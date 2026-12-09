@@ -4,17 +4,17 @@ using SuperMetroid.Core.Samus.Abilities;
 namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
-/// The installed Crystal Flash body and bubble colours, every frame of both kept as installed. Timers, frame cursors,
+/// The extracted Crystal Flash body and bubble colours, every frame of both kept as extracted. Timers, frame cursors,
 /// and completion still belong to <c>SamusCrystalFlashState</c>.
 /// </summary>
 public sealed partial class CrystalFlashColors
 {
-    /// <summary>Every installed body frame's colours, in playback order.</summary>
+    /// <summary>Every extracted body frame's colours, in playback order.</summary>
     private readonly RgbColor[][] body;
-    /// <summary>Every installed bubble frame's colours, in playback order.</summary>
+    /// <summary>Every extracted bubble frame's colours, in playback order.</summary>
     private readonly RgbColor[][] bubble;
 
-    /// <summary>Keeps the complete installed body and bubble frames.</summary>
+    /// <summary>Keeps the complete extracted body and bubble frames.</summary>
     /// <param name="body">All <see cref="CrystalFlashColorFormat.BodyFrameCount"/> body frames of <see cref="CrystalFlashColorFormat.BodyColorCount"/> colours.</param>
     /// <param name="bubble">All <see cref="CrystalFlashColorFormat.BubbleFrameCount"/> bubble frames of <see cref="CrystalFlashColorFormat.BubbleColorCount"/> colours.</param>
     /// <exception cref="InvalidDataException">Either set is missing a frame or a colour.</exception>
@@ -24,17 +24,17 @@ public sealed partial class CrystalFlashColors
         this.bubble = Complete(bubble, CrystalFlashColorFormat.BubbleFrameCount, CrystalFlashColorFormat.BubbleColorCount, "bubble");
     }
 
-    /// <summary>Returns one installed body colour.</summary>
+    /// <summary>Returns one extracted body colour.</summary>
     /// <param name="frame">Zero-based body record index in playback order, below <see cref="CrystalFlashColorFormat.BodyFrameCount"/>.</param>
     /// <param name="color">Zero-based color within the body portion, including transparent color zero.</param>
-    /// <returns>The installed colour.</returns>
+    /// <returns>The extracted colour.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The frame or color index is outside the body dimensions.</exception>
     public RgbColor ResolveBody(int frame, int color) => Resolve(body, frame, color);
 
-    /// <summary>Returns one installed bubble colour.</summary>
+    /// <summary>Returns one extracted bubble colour.</summary>
     /// <param name="frame">Zero-based bubble palette index, below <see cref="CrystalFlashColorFormat.BubbleFrameCount"/>.</param>
     /// <param name="color">Zero-based color within the bubble portion.</param>
-    /// <returns>The installed colour.</returns>
+    /// <returns>The extracted colour.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The frame or color index is outside the bubble dimensions.</exception>
     public RgbColor ResolveBubble(int frame, int color) => Resolve(bubble, frame, color);
 

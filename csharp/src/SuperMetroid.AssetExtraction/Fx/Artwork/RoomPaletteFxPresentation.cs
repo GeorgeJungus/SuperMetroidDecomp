@@ -5,13 +5,13 @@ using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 namespace SuperMetroid.AssetExtraction.Fx.Artwork;
 
 /// <summary>
-/// The colors of room and cinematic palette animations, import data only the import reads (#1583, #1637): it pre-colours the
+/// The colors of room and cinematic palette animations, cartridge data only the extractor reads (#1583, #1637): it pre-colours the
 /// sheets each record shows from them. Every record colour is kept as extracted. Timing, destinations, instructions, and
 /// side effects remain compiled engine mechanics.
 /// </summary>
 public sealed partial class RoomPaletteFxPresentation : IPaletteFxColorSource
 {
-    /// <summary>Every record colour the import read, by the record colour it is.</summary>
+    /// <summary>Every record colour the extractor read, by the record colour it is.</summary>
     internal readonly Dictionary<PaletteFxColorKey, RgbColor> colors;
 
     /// <summary>Keeps the complete extracted colour set.</summary>

@@ -9,8 +9,8 @@ namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 
 /// <summary>
 /// Lays out the options pages' dynamic cells as the cartridge does (<see cref="GameOptionsPageDefinitions"/>, #1467): each
-/// controller label's box, the language-label rows and the toggle choice boxes the cartridge recolours, which the import
-/// pictures from its import data; the installation holds the pictures. The game never addresses a page cell.
+/// controller label's box, the language-label rows and the toggle choice boxes the cartridge recolours, which the extractor
+/// pictures from its cartridge data; the assets hold the pictures. The game never addresses a page cell.
 /// </summary>
 public static partial class GameOptionsPageCells
 {
@@ -37,7 +37,7 @@ public static partial class GameOptionsPageCells
     }
 
     /// <summary>
-    /// The primary page's four language-label rows, as the installed regions list them: the English label's upper and lower
+    /// The primary page's four language-label rows, as the extracted regions list them: the English label's upper and lower
     /// rows, then the Japanese label's.
     /// </summary>
     public static IReadOnlyList<GameOptionsLanguagePaletteRegion> LanguagePaletteRegions { get; } =

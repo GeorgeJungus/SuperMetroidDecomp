@@ -55,7 +55,7 @@ internal static partial class XrayRevealExtractor
         for (int value = 0; value <= byte.MaxValue; value++)
         foreach (AreaId area in AreaIds.All)
         {
-            // The Brinstar-only copy reveals nothing in another area, whose table the import resolves to plain solid blocks
+            // The Brinstar-only copy reveals nothing in another area, whose table the extractor resolves to plain solid blocks
             // at the entries Brinstar gives its own Speed Booster blocks (#1805).
             XrayRevealDefinition? native = ReadNative(bus, type, value) is { } read &&
                 XrayRevealShapes.RevealsIn(read.Shape, area) ? read : null;

@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// </summary>
 public sealed partial class ManagedPcmSample
 {
-    /// <summary>Private copy of signed mono frames so caller edits cannot change an installed sample.</summary>
+    /// <summary>Private copy of signed mono frames so caller edits cannot change an extracted sample.</summary>
     private readonly short[] samples;
 
     /// <summary>Creates an immutable validated mono PCM replacement sample.</summary>

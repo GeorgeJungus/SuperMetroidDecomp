@@ -6,7 +6,7 @@ using SuperMetroid.Core.World;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The background's shades for a door's fades (#1512, #2289, #3036), which the import pre-colours every background picture
+/// The background's shades for a door's fades (#1512, #2289, #3036), which the extractor pre-colours every background picture
 /// a door shows in: the room's blocks, backgrounds and floor, the pictures written over it, its effect overlay, a boss body
 /// and the HUD, each with every background colour the door does not keep lit black, which a door's fade runs a typed fade
 /// toward and back from. <c>GameState_A_LoadingNextRoom</c> clears the whole target palette and copies back the minimap's

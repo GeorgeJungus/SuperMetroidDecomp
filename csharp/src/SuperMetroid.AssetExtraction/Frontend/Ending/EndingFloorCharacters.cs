@@ -4,8 +4,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
-/// The installed escape, planet-explosion and reward-icon artwork as the import pipeline reads it (#1409), which names its
-/// content identity from each scene's map and characters and the reward icon's transfer. The import pictures the turning
+/// The extracted escape, planet-explosion and reward-icon artwork as the extractor reads it (#1409), which names its
+/// content identity from each scene's map and characters and the reward icon's transfer. The extractor pictures the turning
 /// floors' sheets from it; the game draws those sheets and never loads this artwork (#1555).
 /// </summary>
 public sealed partial class EndingFloorCharacters

@@ -36,7 +36,7 @@ internal static partial class FaceBlockGlowAnimations
         Segments.FramesShownBy(FaceBlockGlowSegment.Glowing);
 
     /// <summary>
-    /// Each level the glow shows, once, in the order its cycle first shows them: the import installs one shade for each,
+    /// Each level the glow shows, once, in the order its cycle first shows them: the extractor writes one shade for each,
     /// named by the level (<see cref="Artwork.FaceBlockShades.Glow"/>).
     /// </summary>
     internal static IReadOnlyList<FaceBlockGlowLevel> Levels { get; } = [.. Cycle.Distinct()];

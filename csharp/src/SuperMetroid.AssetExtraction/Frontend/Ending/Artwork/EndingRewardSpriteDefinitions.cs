@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// <summary>The compositions the suitless and suited reward lists at $8B:ED1D..EE5C show. Counts describe visuals, not actor timing.</summary>
 public static partial class EndingRewardSpriteDefinitions
 {
-    /// <summary>The 37 published reward compositions in installation order.</summary>
+    /// <summary>The 37 published reward compositions in extraction order.</summary>
     public static IReadOnlyList<CinematicSpriteFrameDefinition> Frames { get; } =
     [
         new("suitless-idle-upper", CinematicSpritePose.SuitlessIdleUpper, 28),

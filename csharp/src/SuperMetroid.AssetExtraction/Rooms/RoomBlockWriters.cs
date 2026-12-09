@@ -11,11 +11,11 @@ using static SuperMetroid.Core.Rooms.RoomObjects.RoomObjectCollectibleDrawDefini
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Every writer of blocks into a running room the installation holds the pictures of (#1636), read from the installed room
-/// object catalogs and X-ray reveal, each with the room states whose installed data directly holds what starts it. Every
-/// block a room object writes comes from one of these catalogs: the game's room-object drawing draws only their installed
+/// Every writer of blocks into a running room the assets hold the pictures of (#1636), read from the extracted room
+/// object catalogs and X-ray reveal, each with the room states whose extracted data directly holds what starts it. Every
+/// block a room object writes comes from one of these catalogs: the game's room-object drawing draws only their extracted
 /// frames and the pair blocks a collectible that shows its own picture writes under it, which its picture covers and no
-/// sheet pictures (#2354), a block reaction's setup writes only the installed setup blocks, and every other terrain write
+/// sheet pictures (#2354), a block reaction's setup writes only the extracted setup blocks, and every other terrain write
 /// keeps the block already there or is drawn over in the same update before it shows. A writer counts for a room state only where that state's terrain holds the reaction that
 /// starts it, its population places the room object or enemy that draws it, its setup or main routine spawns it, or a door
 /// into its room closes it behind Samus; nothing follows what a writer goes on to trigger. A block a room shows that no
@@ -23,8 +23,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// </summary>
 internal static partial class RoomBlockWriters
 {
-    /// <summary>The writers the installed <paramref name="catalogs"/> and <paramref name="xray"/> reveal hold the blocks of.</summary>
-    /// <exception cref="InvalidDataException">An installed frame or X-ray reveal has no rule that draws it.</exception>
+    /// <summary>The writers the extracted <paramref name="catalogs"/> and <paramref name="xray"/> reveal hold the blocks of.</summary>
+    /// <exception cref="InvalidDataException">An extracted frame or X-ray reveal has no rule that draws it.</exception>
     internal static IReadOnlyList<RoomBlockWriter> Of(RoomObjectVisualCatalogSet catalogs, XrayRevealBlocks xray)
     {
         Ensure.NotNull(catalogs);
@@ -85,7 +85,7 @@ internal static partial class RoomBlockWriters
     /// (a reaction of the terrain, a shot-block collectible, Botwoon's wall or a Chozo statue's crumbling), a restoration
     /// wherever a shot block grows back. The terrain's reactions include those a Wave shot's scan past the room's ceiling
     /// sets off where it reads halfway through a block (#1650): Crocomire's arena breaks and restores respawning shot
-    /// blocks that way at blocks (99, 1) and (100, 1), whose installed terrain is solid.
+    /// blocks that way at blocks (99, 1) and (100, 1), whose extracted terrain is solid.
     /// </summary>
     /// <exception cref="InvalidDataException">The draw is not a shot block's breakup or restoration.</exception>
     private static Func<InventoriedRoomState, bool> ShotBlockFrameWrittenIn(RoomObjectDraw draw) => draw switch
@@ -231,7 +231,7 @@ internal static partial class RoomBlockWriters
     /// One writer for each X-ray reveal: the blocks it copies over the room's, as many as its shape copies, written where the
     /// state's terrain holds a block of its collision kind and reaction; Brinstar's own reveals only in Brinstar.
     /// </summary>
-    /// <exception cref="InvalidDataException">An installed reveal has no rule that draws it.</exception>
+    /// <exception cref="InvalidDataException">An extracted reveal has no rule that draws it.</exception>
     private static IEnumerable<RoomBlockWriter> XrayRevealWriters(XrayRevealBlocks xray)
     {
         foreach ((XrayRevealVisualKey key, XrayRevealVisualBlocks visual) in xray.blocks)
@@ -244,7 +244,7 @@ internal static partial class RoomBlockWriters
         }
     }
 
-    /// <summary>One writer for each of a room object's installed frames, written where <paramref name="writtenIn"/> says of the frame.</summary>
+    /// <summary>One writer for each of a room object's extracted frames, written where <paramref name="writtenIn"/> says of the frame.</summary>
     private static IEnumerable<RoomBlockWriter> PerFrame<TFrame>(RoomObjectFrameImages<TFrame> images,
         Func<TFrame, Func<InventoriedRoomState, bool>> writtenIn) where TFrame : notnull =>
         images.All.Select(frame => new RoomBlockWriter(BlocksOf(frame.Value), writtenIn(frame.Key)));
@@ -253,7 +253,7 @@ internal static partial class RoomBlockWriters
     private static HashSet<int> BlocksOf(IEnumerable<RoomBlockAppearance> shown) =>
         [.. shown.Where(block => block.Shows == RoomBlockShown.Block).Select(block => block.Block)];
 
-    /// <summary>Every block one installed frame shows.</summary>
+    /// <summary>Every block one extracted frame shows.</summary>
     private static HashSet<int> BlocksOf(RoomObjectFrameImage image) => BlocksOf(image.Cells.Values);
 
     /// <summary>Written in a room state whose population places one of <paramref name="headers"/>.</summary>
@@ -270,7 +270,7 @@ internal static partial class RoomBlockWriters
         return state => state.Enemies.Overlaps(held);
     }
 
-    /// <summary>Every block any of a room object's installed frames shows.</summary>
+    /// <summary>Every block any of a room object's extracted frames shows.</summary>
     private static HashSet<int> FrameBlocks<TFrame>(RoomObjectFrameImages<TFrame> images) where TFrame : notnull =>
         [.. images.All.Values.SelectMany(image => image.Cells.Values).Where(block => block.Shows == RoomBlockShown.Block).Select(block => block.Block)];
 }

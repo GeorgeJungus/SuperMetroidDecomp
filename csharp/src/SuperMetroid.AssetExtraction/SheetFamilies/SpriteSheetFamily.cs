@@ -21,18 +21,18 @@ namespace SuperMetroid.AssetExtraction.SheetFamilies;
 public static partial class SpriteSheetFamily
 {
     /// <summary>
-    /// Composes every sheet as the installation holds it, in the sheets' own order: what the Godot game's pictures
+    /// Composes every sheet as the assets hold it, in the sheets' own order: what the Godot game's pictures
     /// are cut from (#1635).
     /// </summary>
-    /// <param name="cartridge">The cartridge's decoded parts, and the cartridge for frames no installed artwork holds and for the ending's colours (#1544).</param>
+    /// <param name="cartridge">The cartridge's decoded parts, and the cartridge for frames no extracted artwork holds and for the ending's colours (#1544).</param>
     internal static NamedConvertedSheet[] Compose(DecodedCartridge cartridge)
     {
         Ensure.NotNull(cartridge);
         ISnesAddressSpace bus = cartridge.Cartridge;
         // The ending's colours and the escape timer's sheet read the cartridge bus, so they are read on this thread; every
-        // other sheet composes from the installed sources and those colours in parallel (#1530), each into its own place,
+        // other sheet composes from the extracted sources and those colours in parallel (#1530), each into its own place,
         // so the order stays the sheets' own.
-        var sources = new SpriteSheetSourceCatalog(cartridge, EndingPaletteImport.Read(bus));
+        var sources = new SpriteSheetSourceCatalog(cartridge, EndingPaletteReader.Read(bus));
         IReadOnlyList<SpriteSheetId> sheets = SpriteSheetDefinitions.Sheets;
         // Each place holds its sheet's name with its composition.
         var composed = new NamedComposedSheet[sheets.Count];

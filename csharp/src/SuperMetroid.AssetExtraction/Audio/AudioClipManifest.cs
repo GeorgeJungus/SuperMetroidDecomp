@@ -3,8 +3,8 @@ using SuperMetroid.Core.Audio;
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// The installed pre-rendered audio's index (#1305): every music track of every data set and every sound effect, each
-/// with its clip files. The catalog the clips were rendered from is the import's data and is not installed (#1693).
+/// The extracted pre-rendered audio's index (#1305): every music track of every data set and every sound effect, each
+/// with its clip files. The catalog the clips were rendered from is the extractor's data and is not extracted (#1693).
 /// </summary>
 /// <param name="FormatVersion">Must equal <see cref="CurrentFormatVersion"/>.</param>
 /// <param name="SampleRate">The clips' rate in stereo frames per second: 32,040, one update's clock samples sixty times.</param>

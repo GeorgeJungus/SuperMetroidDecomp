@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>
 /// The actors each ending reward's post-credits scenes spawn (#1513): the idle Samus the credits' end shows, the gesture
-/// actors and the jump's head and body, in spawn order. The scenes spawn these, and the import pictures the reward
+/// actors and the jump's head and body, in spawn order. The scenes spawn these, and the extractor pictures the reward
 /// sheets' frames from them.
 /// </summary>
 internal static partial class EndingRewardCast

@@ -4,7 +4,7 @@ using SuperMetroid.AssetExtraction.Rooms.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
-/// <summary>The installed enemy sheets, palettes, spritemaps and per-enemy artwork catalogs an enemy tile artwork catalog is built from (#633).</summary>
+/// <summary>The extracted enemy sheets, palettes, spritemaps and per-enemy artwork catalogs an enemy tile artwork catalog is built from (#633).</summary>
 public sealed partial record EnemyTileArtworkParts
 {
     /// <summary>Sheets.</summary>

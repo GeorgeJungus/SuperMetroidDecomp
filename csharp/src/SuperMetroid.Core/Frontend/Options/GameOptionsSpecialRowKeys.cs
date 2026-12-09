@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Frontend.Options;
 
 /// <summary>
-/// The installed key of each <see cref="GameOptionsSpecialRow"/> (#2520, #2565), written out so renaming a member never
-/// changes a name the installation, an installed document or a save spells it by.
+/// The written key of each <see cref="GameOptionsSpecialRow"/> (#2520, #2565), written out so renaming a member never
+/// changes a name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class GameOptionsSpecialRowKeys
 {
-    /// <summary>Each GameOptionsSpecialRow member's installed key.</summary>
+    /// <summary>Each GameOptionsSpecialRow member's written key.</summary>
     internal static WrittenKeys<GameOptionsSpecialRow> Written { get; } = new(new Dictionary<GameOptionsSpecialRow, string>
     {
         [GameOptionsSpecialRow.IconCancel] = "IconCancel",

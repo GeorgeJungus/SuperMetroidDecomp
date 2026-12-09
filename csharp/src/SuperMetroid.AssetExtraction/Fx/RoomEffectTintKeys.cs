@@ -4,13 +4,13 @@ using SuperMetroid.Core.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Fx;
 
 /// <summary>
-/// The installed key of each <see cref="RoomEffectTint"/> (#1740, #2548): the key the installed room-FX blend document
+/// The written key of each <see cref="RoomEffectTint"/> (#1740, #2548): the key the extracted room-FX blend document
 /// names each blend's colours by, as the blend's identity names it, never the cartridge's colour-table offset. The untinted
 /// look's key names no blend: the document holds none for it.
 /// </summary>
 internal static partial class RoomEffectTintKeys
 {
-    /// <summary>Each RoomEffectTint member's installed key.</summary>
+    /// <summary>Each RoomEffectTint member's written key.</summary>
     internal static WrittenKeys<RoomEffectTint> Written { get; } = new(new Dictionary<RoomEffectTint, string>
     {
         [RoomEffectTint.None] = "none",

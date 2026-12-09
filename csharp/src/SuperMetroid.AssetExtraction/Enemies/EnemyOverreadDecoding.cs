@@ -17,7 +17,7 @@ internal static partial class EnemyOverreadDecoding
 {
     /// <summary>Every enemy over-read, as the enemy over-read services.</summary>
     /// <exception cref="InvalidDataException">A read gives different answers for situations the game cannot tell apart.</exception>
-    internal static EnemyOverreadServices Decode(IImportCartridgeSource cartridge)
+    internal static EnemyOverreadServices Decode(ICartridgeSource cartridge)
     {
         Ensure.NotNull(cartridge);
         return new EnemyOverreadServices(new MagdolliteApexGrowth(MagdolliteApexGrowthByPlace(cartridge)),
@@ -32,7 +32,7 @@ internal static partial class EnemyOverreadDecoding
     /// the place's one answer.
     /// </summary>
     /// <exception cref="InvalidDataException">A place's word gives different answers for rises an arm can reach full height with.</exception>
-    private static bool[] MagdolliteApexGrowthByPlace(IImportCartridgeSource cartridge)
+    private static bool[] MagdolliteApexGrowthByPlace(ICartridgeSource cartridge)
     {
         int fastestStep = EnemyLinearSpeedTable.Speed(EnemyLinearSpeedTable.RowCount - 1).WholePixels + 1;
         var grows = new bool[EnemyPlaceOrder.Capacity];
@@ -57,7 +57,7 @@ internal static partial class EnemyOverreadDecoding
     /// The drift of the falling spark's launch selection past its authored records: the whole and fractional words the
     /// selection's record offset reads after the last record.
     /// </summary>
-    private static SignedSixteenSixteen UnauthoredSparkLaunch(IImportCartridgeSource cartridge)
+    private static SignedSixteenSixteen UnauthoredSparkLaunch(ICartridgeSource cartridge)
     {
         int record = FallingSparkLaunchTable + FallingSparkAuthoredLaunches * FallingSparkLaunchBytes;
         int whole = cartridge.ReadCartridgeWord(record);

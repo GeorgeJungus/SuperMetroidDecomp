@@ -5,7 +5,7 @@ using P = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTopTubeSegment;
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// Mother Brain's falling ceiling-tube animations (#641, #1600): each tube's one pose, held, the beat naming the installed
+/// Mother Brain's falling ceiling-tube animations (#641, #1600): each tube's one pose, held, the beat naming the extracted
 /// <see cref="EnemyProjectileFrameId"/> it shows (#2249).
 /// </summary>
 internal static partial class MotherBrainTopTubeAnimations

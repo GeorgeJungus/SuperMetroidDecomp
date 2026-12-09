@@ -4,8 +4,8 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// Samus's body as <see cref="SamusBodyTableDecoding"/> decodes it from the cartridge's tables (#2556), which the import
-/// stores as the body's import data: no record number, selector or table entry survives into it.
+/// Samus's body as <see cref="SamusBodyTableDecoding"/> decodes it from the cartridge's tables (#2556), which the extractor
+/// stores as the body's cartridge data: no record number, selector or table entry survives into it.
 /// </summary>
 /// <param name="ArtOrigins">Each pose with a record's art origin.</param>
 /// <param name="Frames">
@@ -23,7 +23,7 @@ internal sealed partial record SamusBodyDecoded(
     IReadOnlyDictionary<string, SamusSpritemapId?> Atmosphere)
 {
     /// <summary>
-    /// The body as the import reads it, with the dependent catalogs: each frame's halves show the compositions it decoded.
+    /// The body as the extractor reads it, with the dependent catalogs: each frame's halves show the compositions it decoded.
     /// </summary>
     /// <param name="atmosphere">The appearances of the atmospheric effects.</param>
     /// <param name="deathSteps">Her death steps.</param>

@@ -4,19 +4,19 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 /// <summary>
-/// The installed RGB5 colors for Magdollite's four-frame OBJ palette cycle, every frame kept as installed.
+/// The extracted RGB5 colors for Magdollite's four-frame OBJ palette cycle, every frame kept as extracted.
 /// The enemy hook owns frame order, eight-tick cadence, and destination selection.
 /// </summary>
 public sealed partial class MagdollitePaletteCycle
 {
-    /// <summary>The installed frames.</summary>
+    /// <summary>The extracted frames.</summary>
     private readonly ColourRows frames;
 
-    /// <summary>Keeps the complete installed frames.</summary>
+    /// <summary>Keeps the complete extracted frames.</summary>
     /// <param name="frames">Each frame's four glow colors.</param>
     internal MagdollitePaletteCycle(ColourRows frames) => this.frames = frames;
 
-    /// <summary>Returns one installed glow color.</summary>
+    /// <summary>Returns one extracted glow color.</summary>
     /// <param name="frame">Zero-based palette-cycle frame 0..3, not an elapsed-update count.</param>
     /// <param name="color">Zero-based glow color 0..3, corresponding to OBJ palette colors nine through twelve.</param>
     /// <returns>Packed BGR555 color from the selected frame.</returns>

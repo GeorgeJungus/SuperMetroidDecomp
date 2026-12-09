@@ -7,12 +7,12 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// <summary>
 /// The collectibles' draws (#2034): how each draw's block collides, the terrain a block pair's frame writes, and the frame
 /// selection; the Chozo orb's frames are its animation's (<see cref="CollectibleSequenceAnimations"/>). What a frame other than a
-/// block pair's shows is its installed picture (#1557).
+/// block pair's shows is its extracted picture (#1557).
 /// </summary>
 internal static partial class CollectibleObjectDraws
 {
     /// <summary>
-    /// The collectibles' frames: each one block at the object's block, pictured by the installed collectible frames, but a
+    /// The collectibles' frames: each one block at the object's block, pictured by the extracted collectible frames, but a
     /// block pair's frame, which lies under the item's own picture (#1538) and writes its terrain alone.
     /// </summary>
     internal static RoomObjectDrawFamily<CollectibleDraw> Family { get; } = new("collectible", ShapeOf);
@@ -26,7 +26,7 @@ internal static partial class CollectibleObjectDraws
 
     /// <summary>
     /// The terrain a block pair's frame writes, or null when <paramref name="draw"/> is not one: the frame lies under the
-    /// item's own picture (#1538), has no installed picture of its own, and writes its pair's block for that look, which is
+    /// item's own picture (#1538), has no extracted picture of its own, and writes its pair's block for that look, which is
     /// gameplay terrain (<see cref="CollectiblePairBlock"/>, #2354).
     /// </summary>
     internal static RoomTerrainBlock? BlockPairTerrain(CollectibleDraw draw)

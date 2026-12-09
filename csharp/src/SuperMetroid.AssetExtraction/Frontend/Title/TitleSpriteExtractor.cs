@@ -47,7 +47,7 @@ internal static partial class TitleSpriteExtractor
     internal static TitleSpritemaps MapSprites(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        IImportCartridgeSource cartridge = bus;
+        ICartridgeSource cartridge = bus;
         var cards = new Dictionary<TitleCardTyping, int>();
         var spritemaps = new Dictionary<TitleSprite, int>
         {
@@ -89,7 +89,7 @@ internal static partial class TitleSpriteExtractor
         if (spritemaps.Count != TitleGraphicsFormat.Sprites.Count || cards.Count != TitleGraphicsFormat.Typings.Count ||
             !mapped.AllDistinct)
             throw new InvalidDataException(
-                "Imported title spritemaps do not give every title composition and card typing its own spritemap.");
+                "Decoded title spritemaps do not give every title composition and card typing its own spritemap.");
         return mapped;
     }
 

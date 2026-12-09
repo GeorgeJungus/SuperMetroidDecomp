@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// The installed key of each main-flare and spark picture (#2520, #2553), written out so renaming a member never changes a
-/// name the installation, an installed document or a save spells it by.
+/// The written key of each main-flare and spark picture (#2520, #2553), written out so renaming a member never changes a
+/// name the assets, an extracted document or a save spells it by.
 /// </summary>
 internal static partial class ChargeFlarePictureKeys
 {
-    /// <summary>Each MainFlarePicture member's installed key.</summary>
+    /// <summary>Each MainFlarePicture member's written key.</summary>
     internal static WrittenKeys<MainFlarePicture> MainFlare { get; } = new(new Dictionary<MainFlarePicture, string>
     {
         [MainFlarePicture.Ember] = "Ember",
@@ -15,7 +15,7 @@ internal static partial class ChargeFlarePictureKeys
         [MainFlarePicture.Starburst] = "Starburst",
     });
 
-    /// <summary>Each SparkPicture member's installed key.</summary>
+    /// <summary>Each SparkPicture member's written key.</summary>
     internal static WrittenKeys<SparkPicture> Sparks { get; } = new(new Dictionary<SparkPicture, string>
     {
         [SparkPicture.Widest] = "SparksWidest",

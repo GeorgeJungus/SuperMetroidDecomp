@@ -3,7 +3,7 @@ using SuperMetroid.Core.Frontend.Title;
 namespace SuperMetroid.AssetExtraction.Frontend.Title;
 
 /// <summary>
-/// The title floor's extents and where its artwork sits among its tile numbers (#1404, #1467): the import composes the
+/// The title floor's extents and where its artwork sits among its tile numbers (#1404, #1467): the extractor composes the
 /// floor's pictures from them.
 /// </summary>
 internal static partial class TitleFloorTileDefinitions
@@ -35,7 +35,7 @@ internal static partial class TitleFloorTileDefinitions
     /// <summary>The Baby Metroid's poses in the order the title floor sheet records them (#2567): closed, middle, open.</summary>
     public static IReadOnlyList<TitleBabyPose> BabyPoses { get; } = [TitleBabyPose.Closed, TitleBabyPose.Middle, TitleBabyPose.Open];
 
-    /// <summary>The page of the installed Baby Metroid characters that holds each of its poses.</summary>
+    /// <summary>The page of the extracted Baby Metroid characters that holds each of its poses.</summary>
     public static IReadOnlyDictionary<TitleBabyPose, int> BabyPages { get; } = new Dictionary<TitleBabyPose, int>
     {
         [TitleBabyPose.Closed] = 0,

@@ -7,8 +7,8 @@ using SuperMetroid.AssetExtraction.Frontend.Title;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
-/// The map presentation's characters and the compositions read with them, from the component's import data (#1636): the
-/// import composes the map, menu, pause, HUD, title, narration, ending and room pictures from them. The installation never
+/// The map presentation's characters and the compositions read with them, from the cartridge (#1636): the
+/// import composes the map, menu, pause, HUD, title, narration, ending and room pictures from them. The assets never
 /// holds them, and the game reads none.
 /// </summary>
 /// <param name="Characters">The characters the map screens, the pause interface and the HUD are pictured from.</param>

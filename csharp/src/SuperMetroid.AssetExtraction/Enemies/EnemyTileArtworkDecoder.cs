@@ -55,7 +55,7 @@ internal static partial class EnemyTileArtworkDecoder
     {
         Ensure.NotNull(bus);
         return new DecodedEnemyArtwork(
-            EnemyTileSourceArtwork.FromInstalledArtwork(EnemySheets(bus)),
+            EnemyTileSourceArtwork.FromParts(EnemySheets(bus)),
             new BossSourceArtwork
             {
                 CrocomireMelting = CrocomireMeltingArtwork.Compile(
@@ -152,11 +152,11 @@ internal static partial class EnemyTileArtworkDecoder
     /// <exception cref="InvalidDataException">The page is not the retail size, or a colour has its top bit set.</exception>
     private static (RoomCharacterAtlas Page, EnemyPaletteSheet Colours) Sheet(ISnesAddressSpace bus, int headerWord, int retailByteCount, string key)
     {
-        int byteCount = RoomEnemyDefinitionImporter.TileSetAt(bus, headerWord).ByteCount;
+        int byteCount = RoomEnemyDefinitionReader.TileSetAt(bus, headerWord).ByteCount;
         if (byteCount != retailByteCount)
             throw new InvalidDataException($"Enemy tile sheet '{key}' tile size differs from retail.");
-        RoomCharacterAtlas page = Page(bus, RoomEnemyDefinitionImporter.TileDataSourceAt(bus, headerWord), byteCount);
-        byte[] nativeColors = RomDataReader.ReadFixedBank(bus, RoomEnemyDefinitionImporter.PaletteAddressAt(bus, headerWord),
+        RoomCharacterAtlas page = Page(bus, RoomEnemyDefinitionReader.TileDataSourceAt(bus, headerWord), byteCount);
+        byte[] nativeColors = RomDataReader.ReadFixedBank(bus, RoomEnemyDefinitionReader.PaletteAddressAt(bus, headerWord),
             EnemyPaletteSheet.ColorCount * sizeof(ushort));
         var colors = new RgbColor[EnemyPaletteSheet.ColorCount];
         for (int color = 0; color < colors.Length; color++)
@@ -195,7 +195,7 @@ internal static partial class EnemyTileArtworkDecoder
     }
 
     /// <summary>One of Crocomire's melt pictures, gathered from the bands its copies read.</summary>
-    private static byte[] CrocomireMelt(IImportCartridgeSource bus, CrocomireMeltingIllustration illustration, int byteCount)
+    private static byte[] CrocomireMelt(ICartridgeSource bus, CrocomireMeltingIllustration illustration, int byteCount)
     {
         var planar = new byte[byteCount];
         int bank = CrocomireMeltingSources.Graphics(illustration).Bank;

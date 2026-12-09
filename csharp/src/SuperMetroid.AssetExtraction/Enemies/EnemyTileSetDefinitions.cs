@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
 /// The size of each enemy's tile set and the members a room graphics set uploads at a fixed block (#1513): the layout
-/// knowledge the import composes sheets from, which the game itself never reads. Decoded from the enemy headers and
+/// knowledge the extractor composes sheets from, which the game itself never reads. Decoded from the enemy headers and
 /// graphics-set records; the enemy-definition check compares the sizes with the cartridge's headers.
 /// </summary>
 internal static partial class EnemyTileSetDefinitions

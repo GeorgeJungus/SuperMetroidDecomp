@@ -39,7 +39,7 @@ internal static partial class FrontendFloorSheetComposer
             : throw new ArgumentOutOfRangeException(nameof(sheet), sheet, "The sheet holds no frontend floor.");
     }
 
-    /// <summary>The frontend floor sheets in installation order, each with how it composes from the stock artwork.</summary>
+    /// <summary>The frontend floor sheets in extraction order, each with how it composes from the stock artwork.</summary>
     private static readonly FrontendFloor[] Floors =
     [
         new(SpriteSheetId.TitleFloor, sources => Title(sources.Maps.TitleGraphics, sources.Maps.TitlePalette)),
@@ -54,7 +54,7 @@ internal static partial class FrontendFloorSheetComposer
         new(SpriteSheetId.EndingRewardIconFloor, sources => EndingShaded(RewardIcon(sources.EndingMode7, sources.EndingPalettes), sources, EndingFloorShot.RewardIcon)),
     ];
 
-    /// <summary>The installed sheets of frontend turning floors' pictures (#1392, #1467), in installation order.</summary>
+    /// <summary>The extracted sheets of frontend turning floors' pictures (#1392, #1467), in extraction order.</summary>
     internal static IReadOnlyList<SpriteSheetId> Sheets { get; } = [.. Floors.Select(floor => floor.Sheet)];
 
     /// <summary>How each frontend floor sheet composes from the stock artwork.</summary>
@@ -63,12 +63,12 @@ internal static partial class FrontendFloorSheetComposer
 
     /// <summary>
     /// The title's floor (#1538): the whole floor without the Baby Metroid, the title's map over the start of a floor whose
-    /// other cells keep the initial tile, as the title's setup fills the map and loads the installed map over its start,
+    /// other cells keep the initial tile, as the title's setup fills the map and loads the extracted map over its start,
     /// showing the floor's characters with the Baby's tiles blank; and the Baby in each of its poses, the cells of the map
     /// that show the Baby's tiles, showing the pose's characters over them, drawn over the floor where the Baby lies.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The installed map or characters are shorter than the title loads, or the map shows no cell of the Baby.
+    /// The extracted map or characters are shorter than the title loads, or the map shows no cell of the Baby.
     /// </exception>
     internal static ComposedSpriteSheet Title(TitleGraphicsCharacters graphics, TitlePalettePresentation palette)
     {
@@ -144,17 +144,17 @@ internal static partial class FrontendFloorSheetComposer
     /// record the gunship engine's flicker (#1512) and the station's navigation lights (#1733) show, coloured from
     /// <paramref name="paletteFx"/>.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installed views or characters are shorter than the scenes load.</exception>
+    /// <exception cref="InvalidDataException">The extracted views or characters are shorter than the scenes load.</exception>
     internal static ComposedSpriteSheet Ceres(DecodedIntroCinematicArtwork intro, IPaletteFxColorSource paletteFx) =>
         Ceres(Ensure.NotNull(intro).FlightCharacters, intro.CeresDestructionMaps,
             intro.FlightPalette, paletteFx);
 
     /// <summary>
-    /// The Ceres cinematics' floor in each shot from the flight's installed artwork and the destruction's maps, coloured
+    /// The Ceres cinematics' floor in each shot from the flight's extracted artwork and the destruction's maps, coloured
     /// in the flight's colours <paramref name="colours"/>, with the engine flicker's and the navigation lights' shades coloured
     /// from <paramref name="paletteFx"/>.
     /// </summary>
-    /// <exception cref="InvalidDataException">The installed views or characters are shorter than the scenes load.</exception>
+    /// <exception cref="InvalidDataException">The extracted views or characters are shorter than the scenes load.</exception>
     internal static ComposedSpriteSheet Ceres(CeresFlightCharacters flight, CeresDestructionMaps destruction, CeresFlightPalette colours,
         IPaletteFxColorSource paletteFx)
     {
@@ -206,7 +206,7 @@ internal static partial class FrontendFloorSheetComposer
             return cells;
         }
 
-        // A floor of the blank tile with the view starting at installed cell `start` over its start.
+        // A floor of the blank tile with the view starting at extracted cell `start` over its start.
         static byte[] View(ReadOnlySpan<byte> views, int start)
         {
             byte[] cells = Blank();
@@ -214,7 +214,7 @@ internal static partial class FrontendFloorSheetComposer
             return cells;
         }
 
-        // The station's floor with the view starting at installed cell `upper` over its upper view and the blank view below.
+        // The station's floor with the view starting at extracted cell `upper` over its upper view and the blank view below.
         static byte[] Exploded(ReadOnlySpan<byte> views, byte[] station, int upper)
         {
             var cells = (byte[])station.Clone();

@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Frontend.Map;
 
 /// <summary>
 /// The discovery cells of the map stations, each named for the room its station stands in (#1975): the name its
-/// editable marker position is installed under.
+/// editable marker position is written under.
 /// </summary>
 public static partial class MapStationDiscoveryRules
 {

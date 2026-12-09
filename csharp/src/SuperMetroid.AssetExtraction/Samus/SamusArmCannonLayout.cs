@@ -9,9 +9,9 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// What the game binds of the arm cannon (#1638): each pose's typed placement, its drawing order, the aim directions whose
-/// cover pictures it shows and the cover's displacement at every animation frame the pose shows. The installed
-/// <c>samus-arm-cannon.json</c> holds only this; the drawing descriptors the import decoded the placements from, the cover
-/// appearances and the tile selections are import data (<see cref="SamusArmCannonSourceArtwork"/>).
+/// cover pictures it shows and the cover's displacement at every animation frame the pose shows. The extracted
+/// <c>samus-arm-cannon.json</c> holds only this; the drawing descriptors the extractor decoded the placements from, the cover
+/// appearances and the tile selections are cartridge data (<see cref="SamusArmCannonSourceArtwork"/>).
 /// </summary>
 public sealed partial class SamusArmCannonLayout
 {

@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.CartridgeTables;
 
 /// <summary>
-/// Where the cartridge keeps the Kraid data extraction reads (#1413): the import pipeline's private knowledge of the
-/// cartridge, decoded once into the installed colour documents and background artwork.
+/// Where the cartridge keeps the Kraid data extraction reads (#1413): the extractor's private knowledge of the
+/// cartridge, decoded once into the extracted colour documents and background artwork.
 /// </summary>
 internal static partial class KraidSourceDefinitions
 {

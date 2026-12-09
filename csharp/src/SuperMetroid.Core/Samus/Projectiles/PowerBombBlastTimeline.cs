@@ -86,7 +86,7 @@ public sealed partial class PowerBombBlastTimeline
     /// The fade steps the afterglow has still to take (#2529), one each update: the white explosion's last update primes
     /// the Power Bomb's (<see cref="PowerBombExplosionDefinitions.AfterglowFades"/>), and Crystal Flash's explosion its own
     /// for the band it reached (<see cref="PowerBombExplosionAfterglow.CrystalFlashAfterglowSteps"/>). The update after the
-    /// last fade ends the blast. The count is kept apart from the installed colours, so rebinding them never moves that end.
+    /// last fade ends the blast. The count is kept apart from the extracted colours, so rebinding them never moves that end.
     /// </summary>
     private readonly UpdateCountdown _afterglowFades = UpdateCountdown.Ended();
 
@@ -128,8 +128,8 @@ public sealed partial class PowerBombBlastTimeline
     }
 
     /// <summary>
-    /// Runs one update of the blast's active stage step, its glow shown in <paramref name="colors"/>: the installed glow
-    /// colours, installed content its owner holds rather than blast state (#2397).
+    /// Runs one update of the blast's active stage step, its glow shown in <paramref name="colors"/>: the extracted glow
+    /// colours, extracted content its owner holds rather than blast state (#2397).
     /// </summary>
     /// <remarks>The update after the afterglow's last fade ends the blast: it stops running (<see cref="IsRunning"/>).</remarks>
     public void StepFrame(PowerBombGlowColorSet colors)
@@ -353,13 +353,13 @@ public sealed partial class PowerBombBlastTimeline
     private void StepCrystalFlashAfterglow()
     {
         // Crystal Flash's afterglow fades a step every update, as the ordinary afterglow does, for the length its
-        // explosion set (PowerBombExplosionAfterglow); the installed colours only change what each step shows.
+        // explosion set (PowerBombExplosionAfterglow); the extracted colours only change what each step shows.
         if (TakeAfterglowFade())
             return;
 
         // The update after the afterglow's last fade ends the blast and clears every blast value, its speed included.
         Clear(new PowerBombExplosionPhase.Inactive(), PowerBombRadius.Zero);
-        // The blast's end turns its glow off, however bright the installed colours left it.
+        // The blast's end turns its glow off, however bright the extracted colours left it.
         GlowColor = RgbColor.Black;
     }
 

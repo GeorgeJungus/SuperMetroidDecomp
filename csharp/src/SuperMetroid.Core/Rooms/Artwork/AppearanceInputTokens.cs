@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Rooms.Artwork;
 
 /// <summary>
-/// How a picture's name and the installed artwork spell each appearance input (#1466); the import reads the spellings
+/// How a picture's name and the extracted artwork spell each appearance input (#1466); the extractor reads the spellings
 /// back.
 /// </summary>
 public static partial class AppearanceInputTokens

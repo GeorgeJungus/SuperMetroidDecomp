@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// <remarks>
 /// <para>
 /// Consulted whenever a behaviour is written as one kind's reading: when a room object writes a block's behaviour (a door
-/// cap's trigger, a scroll's extension, a statue's slopes) and when the installation's level files, which hold each block's
+/// cap's trigger, a scroll's extension, a statue's slopes) and when the assets' level files, which hold each block's
 /// behaviour as its collision kind's reading, are loaded; a later change of the block's collision kind, by the object's own
 /// draws or by another object, then finds the reading the game finds. One converter per reading, created once with the kept
 /// behaviours; lifetime: the process's, holding no state that changes.
@@ -22,7 +22,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// word is rewritten. Its reactions test the byte's sign to choose the area's table and index with the low seven
 /// bits; the slope reactions read the low five bits as the shape and bits six and seven as the reflections; the extension
 /// reactions read the byte sign-extended; and the door reaction indexes the door list with the low seven bits. The game
-/// writes each reading as the first byte holding it; the kept behaviours' generator decides from the import codec which
+/// writes each reading as the first byte holding it; the kept behaviours' generator decides from the extractor codec which
 /// behaviour each write keeps and writes it out by the reading, so no order is read at run time; the carry-over check
 /// compares every kind's reading of every behaviour written as each other kind's reading with the codec's decoding of the
 /// game's byte.

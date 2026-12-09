@@ -24,7 +24,7 @@ internal static partial class IntroEggMotionDefinitions
 
     /// <summary>
     /// The updates <c>ShellFall</c> covers. The upper-left and upper-right pieces fly three updates past it before
-    /// they land; the installed <see cref="ShellFragmentFallPastCurve"/> holds those steps (#1500).
+    /// they land; the extracted <see cref="ShellFragmentFallPastCurve"/> holds those steps (#1500).
     /// </summary>
     internal const int FragmentCurveFrames = 38;
 

@@ -6,7 +6,7 @@ using SuperMetroid.AssetExtraction.Fx.Artwork;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The shades of each room-FX palette blend (#1512), which the import pre-colours a tileset's layer-3 pictures in: a
+/// The shades of each room-FX palette blend (#1512), which the extractor pre-colours a tileset's layer-3 pictures in: a
 /// blend loads its three colours over the HUD's effect colours' tenth through twelfth, and the empty blend clears only
 /// the twelfth, as <c>LoadFXHeader</c> copies them.
 /// </summary>

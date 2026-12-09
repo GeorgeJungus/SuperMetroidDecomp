@@ -2,7 +2,7 @@ namespace SuperMetroid.AssetExtraction.World.Artwork;
 
 /// <summary>
 /// The enemy family a run of the extended frames document belongs to (#1623): an extended frame's display binding selects
-/// a frame of its own family, and the family decides how the import reads the frame's native header.
+/// a frame of its own family, and the family decides how the extractor reads the frame's native header.
 /// </summary>
 internal enum EnemyExtendedFrameFamily
 {

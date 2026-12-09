@@ -21,12 +21,12 @@ internal static partial class MapStaticPalettesExtractor
     /// <exception cref="InvalidDataException">A copy program writes outside the colours or has no terminator.</exception>
     internal static MapStaticPalettes Decode(ISnesAddressSpace bus)
     {
-        var pause = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(pause, bus, MapSourceDefinitions.Artwork.PauseColors);
-        var file = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(file, bus, MapSourceDefinitions.Menu.Colors);
+        var pause = new SnesCgram(); CartridgePaletteReader.LoadToCgram(pause, bus, MapSourceDefinitions.Artwork.PauseColors);
+        var file = new SnesCgram(); CartridgePaletteReader.LoadToCgram(file, bus, MapSourceDefinitions.Menu.Colors);
         var world = new Dictionary<AreaId, RgbColor[]>();
         foreach (AreaId selected in AreaIds.Zebes)
         {
-            var colors = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(colors, bus, MapSourceDefinitions.Menu.Colors);
+            var colors = new SnesCgram(); CartridgePaletteReader.LoadToCgram(colors, bus, MapSourceDefinitions.Menu.Colors);
             for (int row = 0; row < FileSelectEntryColourDefinitions.BlackSets; row++)
                 new CgramPalettes(colors).BackgroundRow(row).Write(FileSelectEntryColourDefinitions.BlackColour, RgbColor.Black);
             foreach (AreaId area in AreaIds.Zebes)
@@ -41,7 +41,7 @@ internal static partial class MapStaticPalettesExtractor
                     int destination = RomDataReader.ReadWordFixedBank(bus, cursor + sizeof(ushort));
                     if ((destination & 1) != 0 || destination / 2 + MapSourceDefinitions.Artwork.CopyColorCount > CgramPalettes.ColorCount)
                         throw new InvalidDataException("World-map palette copy exceeds the color range.");
-                    CartridgePaletteImporter.LoadToCgram(colors, bus, MapSourceDefinitions.FileSelectMap.PaletteColors + source, MapSourceDefinitions.Artwork.CopyColorCount, destination / 2);
+                    CartridgePaletteReader.LoadToCgram(colors, bus, MapSourceDefinitions.FileSelectMap.PaletteColors + source, MapSourceDefinitions.Artwork.CopyColorCount, destination / 2);
                 }
                 if (!terminated) throw new InvalidDataException("World-map palette copy program has no terminator.");
             }

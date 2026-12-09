@@ -6,18 +6,18 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of Phantoon's door frames (#1678): the fight's door and the restored door frame.</summary>
+/// <summary>The extracted pictures of Phantoon's door frames (#1678): the fight's door and the restored door frame.</summary>
 public static partial class RoomObjectPhantoonDoorFrames
 {
 
-    /// <summary>The door frames in the installed file's order (#2567): the fight's door, then the restored door.</summary>
+    /// <summary>The door frames in the extracted file's order (#2567): the fight's door, then the restored door.</summary>
     private static readonly IReadOnlyList<PhantoonDoorDraw> FrameOrder = Ensure.EveryMemberOnce<PhantoonDoorDraw>(
     [
         PhantoonDoorDraw.FightDoor,
         PhantoonDoorDraw.RestoredDoor,
     ]);
 
-    /// <summary>The door as the import pictures it: every frame's geometry and published name.</summary>
+    /// <summary>The door as the extractor pictures it: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<PhantoonDoorDraw> Family { get; } =
         new("Phantoon door", Layouts());
 

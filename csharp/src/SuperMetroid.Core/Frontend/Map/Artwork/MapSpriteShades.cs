@@ -3,13 +3,13 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Frontend.Map.Artwork;
 
 /// <summary>
-/// The shades the import pre-colours the map sprite sheet in (#1512): each colouring a map sprite draws in on each map
-/// screen, and each frame of the map highlight cycle. Which inks each recolours, and to what, is the import's.
+/// The shades the extractor pre-colours the map sprite sheet in (#1512): each colouring a map sprite draws in on each map
+/// screen, and each frame of the map highlight cycle. Which inks each recolours, and to what, is the extractor's.
 /// </summary>
 public static partial class MapSpriteShades
 {
     /// <summary>
-    /// Each map screen's name in its drawn shades' installed names (#2511), written out so renaming a screen's identity never
+    /// Each map screen's name in its drawn shades' written names (#2511), written out so renaming a screen's identity never
     /// changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<MapSpriteScreen, string> ScreenKeys =
@@ -20,7 +20,7 @@ public static partial class MapSpriteShades
         });
 
     /// <summary>
-    /// Each colouring's name in its drawn shades' installed names (#2511), written out so renaming a colouring's identity
+    /// Each colouring's name in its drawn shades' written names (#2511), written out so renaming a colouring's identity
     /// never changes a name on disk.
     /// </summary>
     private static readonly IdentityTable<MapSpriteColouring, string> ColouringKeys =
@@ -34,7 +34,7 @@ public static partial class MapSpriteShades
         });
 
     /// <summary>A map sprite's recolourable parts drawn in <paramref name="colouring"/> on <paramref name="screen"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The screen or the colouring has no installed name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The screen or the colouring has no written name.</exception>
     public static PictureShade Drawn(MapSpriteScreen screen, MapSpriteColouring colouring) =>
         new($"MapSprite{ScreenKeys[screen]}{ColouringKeys[colouring]}", 0);
 

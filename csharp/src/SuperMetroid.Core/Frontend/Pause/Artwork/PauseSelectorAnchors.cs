@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 
 /// <summary>
-/// Names the pause sheet's frames of the equipment screen's item selector; each control names its own installed anchor
+/// Names the pause sheet's frames of the equipment screen's item selector; each control names its own extracted anchor
 /// (<see cref="PauseEquipmentControl.Anchor"/>).
 /// </summary>
 public static partial class PauseSelectorAnchors

@@ -12,8 +12,8 @@ using SuperMetroid.Core.Samus.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// Decodes the native cannon-cover pose/OAM selectors and twelve character tiles: the installation holds each pose's typed
-/// placement, which the game binds, and the decoded tables and the cover characters are the import's alone (#1636, #1638).
+/// Decodes the native cannon-cover pose/OAM selectors and twelve character tiles: the assets hold each pose's typed
+/// placement, which the game binds, and the decoded tables and the cover characters are the extractor's alone (#1636, #1638).
 /// </summary>
 public static partial class SamusArmCannonArtworkExtractor
 {

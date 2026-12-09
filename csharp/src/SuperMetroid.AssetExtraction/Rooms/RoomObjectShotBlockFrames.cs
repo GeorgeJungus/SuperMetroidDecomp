@@ -4,11 +4,11 @@ using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the nineteen ordinary shot-block frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the nineteen ordinary shot-block frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectShotBlockFrames
 {
 
-    /// <summary>The breakup's stages in the installed file's order (#2567): rock, pieces, dust, gone, each in every arrangement.</summary>
+    /// <summary>The breakup's stages in the extracted file's order (#2567): rock, pieces, dust, gone, each in every arrangement.</summary>
     private static readonly IReadOnlyList<BlockBreakupStage> BreakupStages = Ensure.EveryMemberOnce<BlockBreakupStage>(
     [
         BlockBreakupStage.Rock,
@@ -16,7 +16,7 @@ public static partial class RoomObjectShotBlockFrames
         BlockBreakupStage.Dust,
         BlockBreakupStage.Gone,
     ]);
-    /// <summary>The shot-block as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The shot-block as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Shot-block", All, VisualId);
 

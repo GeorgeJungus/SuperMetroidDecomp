@@ -4,7 +4,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
 /// The order the station frames are published in. Each family's published names are its draw identity's keys
-/// (<see cref="StationDrawKeys"/> and its siblings); only the import and its files know them, and the game draws by draw.
+/// (<see cref="StationDrawKeys"/> and its siblings); only the extractor and its files know them, and the game draws by draw.
 /// </summary>
 internal static partial class RoomObjectVisualIdDefinitions
 {

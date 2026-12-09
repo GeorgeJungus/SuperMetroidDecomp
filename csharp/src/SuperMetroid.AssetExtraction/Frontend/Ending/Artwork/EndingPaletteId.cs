@@ -1,9 +1,9 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
-/// <summary>The ending's colour resources the import decodes from the cartridge (#1544).</summary>
+/// <summary>The ending's colour resources the extractor decodes from the cartridge (#1544).</summary>
 public enum EndingPaletteId
 {
-    /// <summary>256-color image installed for the initial escape view and its atmospheric cloud sprites.</summary>
+    /// <summary>256-color image extracted for the initial escape view and its atmospheric cloud sprites.</summary>
     Escape,
     /// <summary>256-color reward-scene image; post-credits restoration preserves colors 0 through 3.</summary>
     PostCredits,

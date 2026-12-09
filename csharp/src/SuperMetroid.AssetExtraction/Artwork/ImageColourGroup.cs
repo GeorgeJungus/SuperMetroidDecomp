@@ -3,8 +3,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Artwork;
 
 /// <summary>
-/// One of the cartridge's colour groups a sheet the import composes is coloured in (#1464): sixteen colours of the half
-/// of the colour table the sheet names, which a composed pixel's palette index names. The installed image knows no groups;
+/// One of the cartridge's colour groups a sheet the extractor composes is coloured in (#1464): sixteen colours of the half
+/// of the colour table the sheet names, which a composed pixel's palette index names. The extracted image knows no groups;
 /// it names its own colours (#1544).
 /// </summary>
 /// <remarks>A group is known by its place in its half of the colour table.</remarks>

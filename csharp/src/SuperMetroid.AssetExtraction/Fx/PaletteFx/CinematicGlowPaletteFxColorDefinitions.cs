@@ -2,7 +2,7 @@ using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-/// <summary>The records of the old Mother Brain lights and the gunship glow and the colours each writes, for the import.</summary>
+/// <summary>The records of the old Mother Brain lights and the gunship glow and the colours each writes, for the extractor.</summary>
 public static partial class CinematicGlowPaletteFxColorDefinitions
 {
     /// <summary>The old Mother Brain fight's three-color, six-frame background light pulse.</summary>

@@ -8,6 +8,6 @@ public static partial class EnemyTileArtworkFormat
     public const int RetailDefinitionCount = 117;
     /// <summary>All distinct artworks the pinned retail graphics sets load for no enemy (#1686).</summary>
     public const int RetailUnplacedArtworkCount = 4;
-    /// <summary>The import-data manifest's entries: one per enemy and per unplaced artwork, each keyed by its key.</summary>
+    /// <summary>The extractor-data manifest's entries: one per enemy and per unplaced artwork, each keyed by its key.</summary>
     public const int RetailEntryCount = RetailDefinitionCount + RetailUnplacedArtworkCount;
 }

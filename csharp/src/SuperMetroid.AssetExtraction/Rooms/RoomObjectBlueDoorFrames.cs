@@ -4,7 +4,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>The installed pictures of the sixteen blue-door cap frames (#1557), and the published names that key them.</summary>
+/// <summary>The extracted pictures of the sixteen blue-door cap frames (#1557), and the published names that key them.</summary>
 public static partial class RoomObjectBlueDoorFrames
 {
     /// <summary>
@@ -17,7 +17,7 @@ public static partial class RoomObjectBlueDoorFrames
     };
 
 
-    /// <summary>The blue-door cap as the import pictures them: every frame's geometry and published name.</summary>
+    /// <summary>The blue-door cap as the extractor pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
         RoomObjectFrameExtractor.DrawFamily("Blue-door", Editable, VisualId);
 
@@ -26,7 +26,7 @@ public static partial class RoomObjectBlueDoorFrames
         new(WithClosedSolidCaps(RoomObjectFrameExtractor.Images(pictures, Family)));
 
     /// <summary>
-    /// The installed caps' pictures and, under each facing's closed cap drawn solid, the picture of that facing's closed
+    /// The extracted caps' pictures and, under each facing's closed cap drawn solid, the picture of that facing's closed
     /// cap, which it shows (#1627).
     /// </summary>
     internal static RoomObjectFrameImages<RoomObjectDraw> WithClosedSolidCaps(RoomObjectFrameImages<RoomObjectDraw> caps)

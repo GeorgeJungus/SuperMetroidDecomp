@@ -3,12 +3,12 @@ using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The installed key of each <see cref="SamusOverreadDocument.CueValueStepKind"/> (#2520), written out so renaming a member
-/// never changes a name the installed overread document spells it by.
+/// The written key of each <see cref="SamusOverreadDocument.CueValueStepKind"/> (#2520), written out so renaming a member
+/// never changes a name the extracted overread document spells it by.
 /// </summary>
 internal static partial class CueValueStepKindKeys
 {
-    /// <summary>Each cue-value step kind's installed key.</summary>
+    /// <summary>Each cue-value step kind's written key.</summary>
     internal static WrittenKeys<SamusOverreadDocument.CueValueStepKind> Written { get; } =
         new(new Dictionary<SamusOverreadDocument.CueValueStepKind, string>
         {

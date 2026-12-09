@@ -4,9 +4,9 @@ using SuperMetroid.Core.World.RoomStates;
 namespace SuperMetroid.AssetExtraction.World.RoomStates;
 
 /// <summary>
-/// What the import pictures for the room states' setups and mains (#2485): the sky each sky main scrolls, the mains that
+/// What the extractor pictures for the room states' setups and mains (#2485): the sky each sky main scrolls, the mains that
 /// set off the escape's random explosions, the setups that spawn the sky's drifting bands, and the states of Ceres
-/// Ridley's arena. The simulation composes these behaviours and never asks what they show; only the import relates each to
+/// Ridley's arena. The simulation composes these behaviours and never asks what they show; only the extractor relates each to
 /// the pictures it installs.
 /// </summary>
 internal static partial class RoomBehaviorPictureDefinitions
@@ -20,7 +20,7 @@ internal static partial class RoomBehaviorPictureDefinitions
             [RoomMainBehavior.ScrollingSkyLandWithEscapeExplosions] = ScrollingSky.Land,
         };
 
-    /// <summary>The mains that set off the escape's random explosions, whose pictures the import installs only for their rooms.</summary>
+    /// <summary>The mains that set off the escape's random explosions, whose pictures the extractor writes only for their rooms.</summary>
     internal static IReadOnlyList<RoomMainBehavior> EscapeExplosionMains { get; } =
     [
         RoomMainBehavior.ScrollingSkyLandWithEscapeExplosions, RoomMainBehavior.ShakeScreenWithRandomExplosions,

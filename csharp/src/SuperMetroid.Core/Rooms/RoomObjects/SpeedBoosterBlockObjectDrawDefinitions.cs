@@ -3,7 +3,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
-/// The one-block reveal used by bomb-special Speed Booster terrain: a special block. What it shows is its installed
+/// The one-block reveal used by bomb-special Speed Booster terrain: a special block. What it shows is its extracted
 /// picture (#1557).
 /// </summary>
 internal static partial class SpeedBoosterBlockObjectDrawDefinitions

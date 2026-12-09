@@ -5,8 +5,8 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// The import's reading of a room-object draw's identity (#2034): the installed frame files key each family's pictures by
-/// the draw, and the import tells which family's frame a draw is when it lists, names and checks the frames. The game draws
+/// The extractor's reading of a room-object draw's identity (#2034): the extracted frame files key each family's pictures by
+/// the draw, and the extractor tells which family's frame a draw is when it lists, names and checks the frames. The game draws
 /// each frame through its own family and never asks.
 /// </summary>
 internal static partial class RoomObjectDrawIdentity

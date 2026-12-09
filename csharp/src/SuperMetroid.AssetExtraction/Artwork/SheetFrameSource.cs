@@ -2,7 +2,7 @@ using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>One frame a sprite sheet composes: its installed name, its parts and the characters they index.</summary>
+/// <summary>One frame a sprite sheet composes: its written name, its parts and the characters they index.</summary>
 /// <param name="Name">The frame's name on the sheet.</param>
 /// <param name="Frame">The parts.</param>
 /// <param name="Characters">The characters the parts index.</param>

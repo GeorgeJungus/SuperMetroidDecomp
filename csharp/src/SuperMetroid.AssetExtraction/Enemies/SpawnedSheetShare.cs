@@ -3,7 +3,7 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>
-/// Where one laid-out spawned-object sheet's pictures are installed once its common art is held once (#1513): the sheet of
+/// Where one laid-out spawned-object sheet's pictures are extracted once its common art is held once (#1513): the sheet of
 /// the pictures particular to it, and the common sheet each of its other pictures is held on.
 /// </summary>
 /// <param name="Own">The sheet of the pictures no other spawned-object sheet holds; none when every picture is common.</param>

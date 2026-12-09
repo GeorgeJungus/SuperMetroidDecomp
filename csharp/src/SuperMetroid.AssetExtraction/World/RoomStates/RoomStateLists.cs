@@ -4,7 +4,7 @@ using SuperMetroid.Core.World.RoomStates;
 
 namespace SuperMetroid.AssetExtraction.World.RoomStates;
 
-/// <summary>Lists every state a retail room can select, for the import's per-state sheets and layouts.</summary>
+/// <summary>Lists every state a retail room can select, for the extractor's per-state sheets and layouts.</summary>
 public static partial class RoomStateLists
 {
     /// <summary>Returns the default first, then every alternative in authored order.</summary>
