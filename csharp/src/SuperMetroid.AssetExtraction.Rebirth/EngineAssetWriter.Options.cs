@@ -46,13 +46,11 @@ public sealed partial class EngineAssetWriter
             };
         }
 
-        GameOptionsPlacementDocument layout = _cartridge.MapDocuments.GameOptionsLayout;
         var headings = new JsonObject();
         foreach (GameOptionsPage page in Enum.GetValues<GameOptionsPage>())
         {
             string frame = GameOptionsNames.HeadingSpriteName(page);
-            if (!layout.HeadingAnchors.TryGetValue(page.ToString(), out Offset16<ScreenPixels> anchor))
-                throw new InvalidDataException($"The layout of the options places no heading for its page {page}.");
+            Offset16<ScreenPixels> anchor = placed.HeadingPosition(page);
             (int _, int _, int originX, int originY) = _sheets.SpriteSize(SpriteSheetId.GameOptions, frame);
             headings[Named(page)] = new JsonObject
             {

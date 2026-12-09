@@ -29,6 +29,9 @@ public sealed partial class GameOptionsPresentation
     /// <summary>Menu updates per frame of the looping missile cursor, at least one.</summary>
     public int CursorFrameDuration { get; }
 
+    /// <summary>The heading's origin on <paramref name="page"/>.</summary>
+    internal Offset16<ScreenPixels> HeadingPosition(GameOptionsPage page) => Ensure.Listed(headingAnchors, page);
+
     /// <summary>The cursor origin on <paramref name="row"/>: the row's installed anchor (#2206, #2415).</summary>
     internal Offset16<ScreenPixels> CursorPosition(GameOptionsRow row) => Ensure.Listed(cursorAnchors, Ensure.NotNull(row));
 }

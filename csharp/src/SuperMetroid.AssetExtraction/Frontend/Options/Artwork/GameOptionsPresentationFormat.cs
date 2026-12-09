@@ -8,10 +8,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 /// <summary>File identity, schema names and page geometry of the installed <c>options-menu.json</c>.</summary>
 public static partial class GameOptionsPresentationFormat
 {
-    /// <summary>Supported options-menu presentation JSON schema version: 2 holds no hidden cursor anchor (#1775).</summary>
-    public const int Version = 3;
-    /// <summary>The JSON name of the common background page, separate from the foreground option pages.</summary>
-    public const string BackgroundPageName = "Background";
     /// <summary>The foreground option pages in document order (#2567): primary, then English and Japanese controller and special pages.</summary>
     public static IReadOnlyList<GameOptionsScreen> Tilemaps { get; } = GameOptionsScreen.All;
     /// <summary>The two special settings in document order (#2567), icon cancel then moonwalk.</summary>

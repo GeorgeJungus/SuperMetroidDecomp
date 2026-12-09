@@ -102,7 +102,7 @@ internal static partial class MapPresentationDecoder
                 PauseSelectorExtractor.Decode(bus),
                 PauseReserveTankExtractor.Decode(bus),
                 GameOverPresentationExtractor.Decode(bus),
-                GameOptionsSourcePresentation.Compile(documents.GameOptions),
+                GameOptionsPresentationExtractor.Decode(bus),
                 EndingTextPresentation.Compile(documents.EndingText)),
             CreditsPresentation.Compile(documents.Credits));
         return new ImportAreaMapPresentation(Screens(documents, bus), characters, colours, imported);
@@ -129,7 +129,7 @@ internal static partial class MapPresentationDecoder
             EscapeTimer = EscapeTimerPresentationExtractor.Layout(),
             GameplayHud = GameplayHudPresentationExtractor.Decode(bus).Presentation,
             GameOver = GameOverPresentationExtractor.Decode(bus).Presentation,
-            GameOptions = GameOptionsLayoutFile.Compile(documents.GameOptionsLayout),
+            GameOptions = GameOptionsPresentationExtractor.Decode(bus).Presentation,
             FileSelect = FileSelectSourcePresentation.CompileLayout(documents.FileSelect.Layout),
             EscapeTypewriter = EscapeTypewriterPresentationFile.Compile(documents.EscapeTypewriter),
             IntroNarration = IntroNarrationFile.Compile(documents.IntroNarration),

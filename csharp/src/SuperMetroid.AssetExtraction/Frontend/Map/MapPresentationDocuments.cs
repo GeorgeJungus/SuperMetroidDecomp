@@ -55,12 +55,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColours SceneColours { get; init; }
 
-    /// <summary>The options menu's artwork.</summary>
-    internal required GameOptionsPresentationDocument GameOptions { get; init; }
-
-    /// <summary>The options menu's layout, the game's part of its artwork.</summary>
-    internal required GameOptionsPlacementDocument GameOptionsLayout { get; init; }
-
     /// <summary>The file-select screen's layout and artwork.</summary>
     internal required FileSelectExtraction FileSelect { get; init; }
 
@@ -103,7 +97,6 @@ internal sealed partial record MapPresentationDocuments
         MapPaletteCycle highlightColours = MapPaletteCycleExtractor.Decode(bus);
         MapStaticPalettes staticPalettes = MapStaticPalettesExtractor.Decode(bus);
         TitlePalettePresentation titlePalette = TitlePaletteExtractor.Decode(bus);
-        GameOptionsPresentationDocument gameOptions = GameOptionsPresentationExtractor.Document(bus);
         EndingTextDocument endingText = EndingTextExtractor.Document(bus);
         return new MapPresentationDocuments
         {
@@ -113,8 +106,6 @@ internal sealed partial record MapPresentationDocuments
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
             SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
-            GameOptions = gameOptions,
-            GameOptionsLayout = GameOptionsLayoutFile.Document(gameOptions),
             FileSelect = FileSelectPresentationExtractor.Extract(bus),
             EscapeTypewriter = EscapeTypewriterExtractor.Document(bus),
             IntroNarration = IntroNarrationExtractor.Document(bus),
