@@ -274,8 +274,8 @@ public partial class OptionsMenuMode : GameMode
                     Sub: true, Level: () => LightsOff() ? 0 : PlayerSettings.Darkness.Share(settings)),
                 Toggle("3D EFFECTS", () => !LightsOff() && PlayerSettings.Effects3D.In(settings), on => PlayerSettings.Effects3D.Set(_writes, on)) with { Locked = LightsOff, Blasts = true, Sub = true },
                 new("FILTER", () => PlayerSettings.Filter.In(settings) is null ? "OFF" : "ON", Opens: "FILTER"),
-                new("SPRITES", () => "", Opens: "SPRITES"),
                 .. WindowRows(),
+                new("SPRITES", () => "", Opens: "SPRITES"),
             ], Previews: true),
             new("CONTROLS",
             [
