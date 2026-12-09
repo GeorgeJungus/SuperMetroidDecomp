@@ -22,7 +22,6 @@ public sealed partial class NorfairRidleyHealthBand
         HealthShade = healthShade;
     }
 
-
     /// <summary>
     /// The acceleration divisor of his hover, wall sweep and power-bomb dodge: the smaller it is, the faster he seeks his
     /// target.
@@ -41,15 +40,4 @@ public sealed partial class NorfairRidleyHealthBand
 
     /// <summary>The health colouring his belly shows in this band, or null for his own colours (#2242).</summary>
     public RidleyHealthShade? HealthShade { get; }
-
-    /// <summary>The band Ridley is in at <paramref name="health"/>.</summary>
-    internal static NorfairRidleyHealthBand Of(int health)
-    {
-        foreach ((int healthBelow, NorfairRidleyHealthBand band) in NorfairRidleyHealthBandDefinitions.WoundedLowestFirst)
-        {
-            if (health < healthBelow)
-                return band;
-        }
-        return NorfairRidleyHealthBandDefinitions.Unhurt;
-    }
 }

@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Input;
 /// <summary>
 /// What the player asks of the game during gameplay: the four directions, Start and the seven actions the controller
 /// bindings assign to buttons. Each action is one independent bit, and a set of held actions is one flags value.
-/// <see cref="ControllerBindings.ToActions"/> reads the player's buttons as actions once per accepted update; gameplay
+/// <c>ControllerBindings.ToActions</c> reads the player's buttons as actions once per accepted update; gameplay
 /// tests actions, never buttons, so a remapped controller plays exactly as the default one does. The values are
 /// arbitrary: nothing reads an action's number.
 /// </summary>

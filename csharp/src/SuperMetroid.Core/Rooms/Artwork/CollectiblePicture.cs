@@ -37,13 +37,6 @@ public readonly partial record struct CollectiblePicture(InWorldCollectibleKind 
         InWorldCollectibleKind.ReserveTank,
     ]);
 
-    /// <summary>Every look of every kind that shows its own picture, kind by kind in kind order, each kind's looks in order.</summary>
-    public static ImmutableArray<CollectiblePicture> All { get; } =
-    [
-        .. KindOrder.Where(kind => CollectibleDefinitions.Items[kind].Picture == CollectiblePictureSource.OwnPicture)
-            .SelectMany(kind => Ensure.EveryMemberOnce(CollectibleLookKeys.ListedOrder).Select(look => new CollectiblePicture(kind, look))),
-    ];
-
     /// <summary>The collectible kind.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The kind's picture is a block the room loads, not its own.</exception>
     public InWorldCollectibleKind Kind { get; } = CollectibleDefinitions.Items[Kind].Picture == CollectiblePictureSource.OwnPicture ? Kind

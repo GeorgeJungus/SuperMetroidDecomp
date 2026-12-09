@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Progression;
 /// <summary>
 /// A place where room data stands an item pickup (#1553). It is an identity, named in
 /// <see cref="ItemLocationDefinitions"/>; the game keeps whether each location's pickup has been collected
-/// (<see cref="PersistentProgress.CollectedItems"/>), independently of Samus's equipment.
+/// (<c>PersistentProgress.CollectedItems</c>), independently of Samus's equipment.
 /// </summary>
 public sealed partial class ItemLocation
 {

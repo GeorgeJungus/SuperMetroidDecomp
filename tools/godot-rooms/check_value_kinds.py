@@ -44,7 +44,7 @@ CONSTANTS: dict[str, set[str]] = {}
 def read_constants() -> None:
     declared = re.compile(r'\b(?:const|static readonly)\s+(int|bool|string|double|decimal)\s+(\w+)\s*=')
     kinds = {'int': 'whole', 'bool': 'flag', 'string': 'text', 'double': 'fraction', 'decimal': 'fraction'}
-    for project in ('SuperMetroid.Core', 'SuperMetroid.AssetExtraction', 'SuperMetroid.AssetExtraction.Classic', 'SuperMetroid.AssetExtraction.Rebirth'):
+    for project in ('SuperMetroid.Core', 'SuperMetroid.AssetExtraction', 'SuperMetroid.AssetExtraction.Rebirth'):
         root = os.path.join(REPO, 'csharp', 'src', project)
         for folder, _, names in os.walk(root):
             if os.sep + 'bin' in folder or os.sep + 'obj' in folder:

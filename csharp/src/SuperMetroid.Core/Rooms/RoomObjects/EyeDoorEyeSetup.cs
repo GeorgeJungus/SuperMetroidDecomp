@@ -9,7 +9,4 @@ internal sealed partial record EyeDoorEyeSetup(EyeDoorOrientation Orientation, D
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKindDefinitions.EyeDoorEyes[Orientation];
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpEyeDoorEye(Orientation, LockedBy);
 }

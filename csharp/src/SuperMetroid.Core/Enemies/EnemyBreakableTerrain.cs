@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
 /// Tells which enemy spike blocks an enemy breaks rather than meets as solid: every enemy-breakable spike block, in any
-/// area, breaks (<see cref="EnemyBreakableTerrainObjects.SpawnEnemyBreakableBlock"/>).
+/// area, breaks (<c>EnemyBreakableTerrainObjects.SpawnEnemyBreakableBlock</c>).
 /// </summary>
 public static partial class EnemyBreakableTerrain
 {

@@ -6,7 +6,4 @@ internal sealed partial record MetroidRoomClearanceSetup(WatchedMetroidRoom Watc
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.MetroidRoomClearance;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpMetroidRoomClearance(Watches);
 }

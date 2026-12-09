@@ -13,18 +13,6 @@ namespace SuperMetroid.Core.Compatibility;
 internal static partial class EnemyRandomRolls
 {
     /// <summary>
-    /// The roll of two that moves a Tourian or Sidehopper corpse's dust cloud a fine step to the right: the number's second
-    /// place.
-    /// </summary>
-    internal static RandomSampleField CorpseDustFineSpread { get; } = new(1, 1);
-
-    /// <summary>
-    /// The roll of four that moves a Tourian or Sidehopper corpse's dust cloud zero to three coarse steps to the right: the
-    /// number's fourth and fifth places.
-    /// </summary>
-    internal static RandomSampleField CorpseDustCoarseSpread { get; } = new(3, 2);
-
-    /// <summary>
     /// The roll of eight a falling spark's launch is chosen by: the number's third through fifth places.
     /// </summary>
     internal static RandomSampleField FallingSparkLaunch { get; } = new(2, 3);
@@ -44,15 +32,4 @@ internal static partial class EnemyRandomRolls
     /// The roll of eight a Polyp launch's cooldown is chosen by: the number's second through fourth places.
     /// </summary>
     internal static RandomSampleField PolypCooldown { get; } = new(1, 3);
-
-    /// <summary>
-    /// The roll of two that turns a scattered projectile's Y offset upward: the number's fifteenth place, beside the
-    /// sixteenth that turns its X offset.
-    /// </summary>
-    internal static RandomSampleField ScatterYSide { get; } = new(14, 1);
-
-    /// <summary>
-    /// The roll of two that sends a diving Norfair Rio down at its slower launch velocity: the number's third place.
-    /// </summary>
-    internal static RandomSampleField RioSlowDive { get; } = new(2, 1);
 }

@@ -112,12 +112,6 @@ internal static partial class EtecoonAnimations
     /// <summary>The flex its wake starts (#2061): its hop poses played over (<see cref="FlexRuns"/>), then its closing poses, held.</summary>
     internal static Animation<EtecoonSegment> Flexing { get; } = new([Segments.Repeated(P.Flexing, FlexRuns), Segments.Whole(P.FlexEnd)], AnimationEnd.Holds);
 
-    /// <summary>
-    /// The left hop entered at its crest (#2061), as hitting a ceiling enters it: the crest, then the way down.
-    /// </summary>
-    internal static AnimationPlayback<EtecoonSegment> LeftHopFromCrest { get; } = new(StartingAt[P.ContinueHoppingFacingLeft],
-        Segments.PlaceOfFrame(StartingAt[P.ContinueHoppingFacingLeft], P.ContinueHoppingFacingLeft, EnemyFrameId.EtecoonHopArmsFlungFacingLeft));
-
     /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
     internal static Animation<EtecoonSegment> StartingWith(EtecoonSegment segment) => StartingAt[segment];
 

@@ -37,34 +37,4 @@ internal static partial class PauseEquipmentPictures
 
     /// <summary>The frame name of the reserve arrow's pictures coloured <paramref name="arrow"/>.</summary>
     internal static string ReserveArrowFrame(ShownReserveArrow arrow) => $"Pause.Equipment.Reserve.Arrow.{ShownReserveArrowKeys.Installed.Of(arrow)}";
-
-    /// <summary>The pictures <paramref name="page"/> shows, each placed at the page's corner.</summary>
-    internal static IEnumerable<string> Frames(ShownEquipmentPage page)
-    {
-        Ensure.NotNull(page);
-        yield return BaseFrame;
-        if (page.HyperBeam)
-            yield return HyperBeamsFrame;
-        foreach (ShownEquipmentLabel label in page.Labels)
-        {
-            // Hyper's column covers the ordinary beam labels it replaces.
-            if (page.HyperBeam && PauseEquipmentLabels.IsOrdinaryBeam(label.Label))
-                continue;
-            yield return LabelFrame(label.Label, label.State);
-        }
-        yield return WireframeFrame(page.Wireframe);
-        if (page.Reserve is { } reserve)
-        {
-            yield return ReserveModeFrame(reserve.Mode);
-            yield return ReserveTankFrame;
-            int[] digits = reserve.Digits();
-            for (int place = 0; place < digits.Length; place++)
-                yield return ReserveDigitFrame(place, digits[place]);
-        }
-        else
-        {
-            yield return ReserveAbsentFrame;
-        }
-        yield return ReserveArrowFrame(page.Arrow);
-    }
 }

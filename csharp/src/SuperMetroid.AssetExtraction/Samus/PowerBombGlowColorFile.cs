@@ -15,9 +15,6 @@ public static partial class PowerBombGlowColorFile
     /// </summary>
     public const int Version = 3;
 
-    /// <summary>JSON resource filename containing the pre-explosion and explosion colour sequences.</summary>
-    public const string FileName = "power-bomb-glow-colors.json";
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static InstalledPowerBombGlowColors Compile(PowerBombGlowColorDocument document)

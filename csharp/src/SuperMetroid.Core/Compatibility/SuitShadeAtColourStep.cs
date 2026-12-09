@@ -18,12 +18,4 @@ public sealed partial class SuitShadeAtColourStep
 
     /// <summary>A cancelled boost or a new pose shows the suit's shade at the colour step.</summary>
     internal void Show() => IsDue = true;
-
-    /// <summary>The colour step takes the shade: whether one was due, which it then shows.</summary>
-    internal bool Take()
-    {
-        bool due = IsDue;
-        IsDue = false;
-        return due;
-    }
 }

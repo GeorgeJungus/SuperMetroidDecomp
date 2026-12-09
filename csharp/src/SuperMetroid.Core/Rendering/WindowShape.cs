@@ -6,8 +6,4 @@ namespace SuperMetroid.Core.Rendering;
 /// </summary>
 public abstract partial record WindowShape
 {
-    /// <summary>Closes the hierarchy to the rectangle, the oval and the cone.</summary>
-    private protected WindowShape()
-    {
-    }
 }

@@ -57,10 +57,4 @@ internal abstract partial class TorizoVariant
 
     /// <summary>The loadout its appearance grants Samus while the player holds its chord: Golden Torizo's, and none for Bomb Torizo.</summary>
     internal TorizoSecretCode? SecretCode { get; }
-
-    /// <summary>
-    /// Where a landing Torizo that still has its face walks on, given the choice's walk <paramref name="alternate"/>: its
-    /// own walk, or null where it plays on past both of the choice's targets.
-    /// </summary>
-    internal abstract AnimationContinuation<TorizoBodySegment>? WalkOnFromLanding(TorizoAnimation alternate);
 }

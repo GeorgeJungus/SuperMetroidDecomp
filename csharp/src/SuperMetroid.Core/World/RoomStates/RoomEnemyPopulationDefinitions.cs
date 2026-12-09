@@ -10,18 +10,6 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// </remarks>
 public static partial class RoomEnemyPopulationDefinitions
 {
-    /// <summary>The rooms' enemy populations in their authored list order.</summary>
-    internal static readonly RoomEnemyPopulationDefinition[] Definitions =
-    [
-        ..CrateriaRoomEnemyPopulationDefinitions.Lists,
-        ..BrinstarRoomEnemyPopulationDefinitions.Lists,
-        ..NorfairRoomEnemyPopulationDefinitions.Lists,
-        ..WreckedShipRoomEnemyPopulationDefinitions.Lists,
-        ..MaridiaRoomEnemyPopulationDefinitions.Lists,
-        ..TourianRoomEnemyPopulationDefinitions.Lists,
-        ..CeresRoomEnemyPopulationDefinitions.Lists,
-    ];
-
     /// <summary>The enemy population of the Draygon room once Maridia's boss is dead: none.</summary>
     public static RoomEnemyPopulationDefinition DraygonWhenAreaBossDead => MaridiaRoomEnemyPopulationDefinitions.DraygonWhenAreaBossDead;
     /// <summary>The enemy population of the East Ocean room.</summary>
@@ -626,5 +614,4 @@ public static partial class RoomEnemyPopulationDefinitions
     public static RoomEnemyPopulationDefinition CeresRidleyHallwayWhenAreaBossDead => CeresRoomEnemyPopulationDefinitions.CeresRidleyHallwayWhenAreaBossDead;
     /// <summary>The enemy population of the Ceres Ridley room once the area's boss is dead.</summary>
     public static RoomEnemyPopulationDefinition CeresRidleyWhenAreaBossDead => CeresRoomEnemyPopulationDefinitions.CeresRidleyWhenAreaBossDead;
-
 }

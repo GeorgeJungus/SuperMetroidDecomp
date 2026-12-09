@@ -7,6 +7,4 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// </summary>
 public interface ISolidEnemy
 {
-    /// <summary>Shakes the enemy as Samus's wall jump has launched off it: its next draws shake it one pixel sideways.</summary>
-    void ShakeFromWallJumpLaunch();
 }

@@ -13,9 +13,6 @@ namespace SuperMetroid.Core.Spatial;
 public readonly partial record struct FixedPosition<TSpace>(FixedCoordinate X, FixedCoordinate Y)
     where TSpace : ISpatialSpace
 {
-    /// <summary>The origin, with no fraction of a pixel.</summary>
-    public static FixedPosition<TSpace> Zero => default;
-
     /// <summary>The whole-pixel position, discarding the fractions of a pixel.</summary>
     public Position16<TSpace> Whole => new(X.Whole, Y.Whole);
 
@@ -29,10 +26,6 @@ public readonly partial record struct FixedPosition<TSpace>(FixedCoordinate X, F
     /// </summary>
     public FixedPosition<TSpace> WithWhole(Position16<TSpace> whole) =>
         new(X.WithWhole(whole.X), Y.WithWhole(whole.Y));
-
-    /// <summary>Keeps both whole-pixel coordinates and takes both fractions of a pixel from <paramref name="source"/>.</summary>
-    public FixedPosition<TSpace> WithFractionsOf(FixedPosition<TSpace> source) =>
-        new(X.WithFraction(source.X.FractionOfPixel), Y.WithFraction(source.Y.FractionOfPixel));
 
     /// <summary>
     /// Keeps both whole-pixel coordinates and clears both fractions of a pixel (#2555), as game code that places a thing
@@ -52,18 +45,6 @@ public readonly partial record struct FixedPosition<TSpace>(FixedCoordinate X, F
     /// <summary>Replaces only the Y whole pixels, as game code that sets only the whole pixels does.</summary>
     public FixedPosition<TSpace> WithWholeY(int whole) => WithY(Y.WithWhole(whole));
 
-    /// <summary>
-    /// Replaces only the X whole pixels with a computed coordinate, which wraps within the coordinate range
-    /// (<see cref="CoordinateAxis.Wrap"/>), as game code that sets only the whole pixels of a moved position does.
-    /// </summary>
-    public FixedPosition<TSpace> WithWrappedWholeX(int whole) => WithX(X.WithWrappedWhole(whole));
-
-    /// <summary>
-    /// Replaces only the Y whole pixels with a computed coordinate, which wraps within the coordinate range
-    /// (<see cref="CoordinateAxis.Wrap"/>), as game code that sets only the whole pixels of a moved position does.
-    /// </summary>
-    public FixedPosition<TSpace> WithWrappedWholeY(int whole) => WithY(Y.WithWrappedWhole(whole));
-
     /// <summary>Replaces only the X fraction of a pixel, as game code that sets only the fraction does.</summary>
     public FixedPosition<TSpace> WithFractionX(PixelFraction fraction) => WithX(X.WithFraction(fraction));
 
@@ -78,21 +59,7 @@ public readonly partial record struct FixedPosition<TSpace>(FixedCoordinate X, F
     public static FixedPosition<TSpace> operator -(FixedPosition<TSpace> position, Offset16<TSpace> offset) =>
         position.WithWhole(position.Whole - offset);
 
-    /// <summary>Moves only the X axis by <paramref name="delta"/>, a fraction past a whole pixel carrying into the
-    /// whole pixels, which wrap.</summary>
-    public FixedPosition<TSpace> AdvanceX(SignedSixteenSixteen delta) => WithX(X.MovedBy(delta));
-
     /// <summary>Moves only the Y axis by <paramref name="delta"/>, a fraction past a whole pixel carrying into the
     /// whole pixels, which wrap.</summary>
     public FixedPosition<TSpace> AdvanceY(SignedSixteenSixteen delta) => WithY(Y.MovedBy(delta));
-
-    /// <summary>Moves each axis by its velocity, a fraction past a whole pixel carrying into the whole pixels, which
-    /// wrap.</summary>
-    public FixedPosition<TSpace> MovedBy(PixelVelocity<TSpace> velocity) =>
-        WithX(X.MovedBy(velocity.X)).WithY(Y.MovedBy(velocity.Y));
-
-    /// <summary>Applies a displacement on each axis, a fraction past a whole pixel carrying into the whole pixels,
-    /// which wrap.</summary>
-    public FixedPosition<TSpace> Advance(FixedVector<TSpace> displacement) =>
-        new(X.MovedBy(displacement.X), Y.MovedBy(displacement.Y));
 }

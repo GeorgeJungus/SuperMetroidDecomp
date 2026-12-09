@@ -41,14 +41,6 @@ internal static partial class FaceBlockGlowAnimations
     /// </summary>
     internal static IReadOnlyList<FaceBlockGlowLevel> Levels { get; } = [.. Cycle.Distinct()];
 
-    /// <summary>
-    /// The glow as a room starts it: resting on its last step's level for that step's updates, then its steps from the first,
-    /// over and over.
-    /// </summary>
-    internal static Animation<FaceBlockGlowSegment> Restarted { get; } = Animation<FaceBlockGlowSegment>.LeadingInto(
-        [Segments.Whole(FaceBlockGlowSegment.Restarting)],
-        [Segments.Whole(FaceBlockGlowSegment.Glowing)]);
-
     /// <summary>Shows <paramref name="level"/> for a step's updates.</summary>
     private static AnimationBeat<FaceBlockGlowLevel, NoAnimationCue> Show(FaceBlockGlowLevel level) =>
         new AnimationBeat<FaceBlockGlowLevel, NoAnimationCue>.Frame(level, FaceBlockGlowDefinitions.FrameDuration);

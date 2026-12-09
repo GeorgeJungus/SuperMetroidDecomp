@@ -26,17 +26,4 @@ internal sealed partial class IdentitySequence<T>
 
     /// <summary>The identities in sequence order.</summary>
     internal IReadOnlyList<T> Members => _members;
-
-    /// <summary>The identity at <paramref name="position"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The position is outside the sequence.</exception>
-    internal T At(int position) => (uint)position < (uint)_members.Length
-        ? _members[position]
-        : throw new ArgumentOutOfRangeException(nameof(position), position, $"No {typeof(T).Name} is at position {position}.");
-
-
-    /// <summary>The position of <paramref name="member"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The identity is not in the sequence.</exception>
-    internal int PositionOf(T member) => _positions.TryGetValue(member, out int position)
-        ? position
-        : throw new ArgumentOutOfRangeException(nameof(member), member, $"{member} is not in the {typeof(T).Name} sequence.");
 }

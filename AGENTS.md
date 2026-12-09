@@ -14,25 +14,24 @@
   where a thing belongs. Godot work extends that system.
 - The C# port is legacy reference material: it documents what the game does. It is not a
   blueprint. The Godot project lives in its own directory with no references to the old
-  code, reuses none of it, and does not copy its structure. The old code is not deleted.
-- Both games are kept, on one branch, and a release carries a build of each: the old one named
-  **Classic**, the Godot one named **Rebirth**. The owner's words, 2026-11-25: "The pipeline
-  needs to now emit both the old (named classic) EXE, as well as the new (named Rebirth) exe,
-  as well as a Rebirth APK. The APK should be properly signed and all that jazz, and the key
-  should be stored up in the github actions", "since we're maintaining both the classic and the
-  rebirth code bases"; and of the ticket that would have deleted the old code (#2910, closed):
-  "I was going to keep them on different branches but two artifacts on the same branch is a lot
-  easier."
+  code, reuses none of it, and does not copy its structure.
+- The old game, **Classic**, is deleted: its projects, and every resource, file and piece of code
+  that relates only to it. The owner's words, 2026-12-08: "Delete the classic project and all of the resources/files/code that only relates to Classic".
+  What is left of it is what the asset extractor reads (`csharp/src/SuperMetroid.Core` and
+  `csharp/src/SuperMetroid.AssetExtraction`) and the recorded movies and captures the Godot
+  checks read (`csharp/test-fixtures`); the rest is read from the repository's history. A
+  release carries the Godot game, **Rebirth**, alone, for Windows, Linux and Android. The
+  APK is signed, its key held in the GitHub Actions secrets; the owner's words, 2026-11-25:
+  "The APK should be properly signed and all that jazz, and the key should be stored up in the
+  github actions".
 - The Rebirth APK makes its assets on the device. The owner's words, 2026-11-25: "Youll also
   need to make sure the new APK handles the asset extraction properly on android". The Android
   build alone carries the asset extractor and calls it once, through `Game.RomAssets`; see the
   manifesto's section 1 for what that means for "no references to the old code". No other
   build carries it, and nothing else of the Godot project touches it.
-- 0.9.x is still in testing: new 0.9.x bugs may arrive, in new milestones of their own, and
-  they are fixed in `csharp/`. Apart from those the old code is frozen as a reference.
-- The asset extractor reads the old code's definitions. The plan to make it self-contained
-  by deleting the old code (#2910) was closed by the owner on 2026-11-25, with the words
-  above. Whether a value is read from the old definitions or typed does not matter, so long
+- 0.9.x was the Classic game, and it went with it: there is no Classic build left to fix.
+- The asset extractor reads the old code's definitions, and of the old code only what it
+  reaches is kept. Whether a value is read from the old definitions or typed does not matter, so long
   as it is right: a typed value is not a difference from the cartridge and gets no parity
   ticket, and a small change to the old code made so that the extractor can read a value is
   not a question of the rules.

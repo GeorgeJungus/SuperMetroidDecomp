@@ -7,6 +7,4 @@ public static partial class MapSaveMarkerFormat
     /// Required revision of the complete named-station coordinate schema; version 2 keys each marker by its station's name.
     /// </summary>
     public const int Version = 2;
-    /// <summary>Filename loaded by the area-map presentation catalog for selected-save marker anchors.</summary>
-    public const string FileName = "map-save-markers.json";
 }

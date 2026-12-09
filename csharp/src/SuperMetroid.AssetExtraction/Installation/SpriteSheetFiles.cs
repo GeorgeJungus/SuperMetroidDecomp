@@ -21,16 +21,6 @@ namespace SuperMetroid.AssetExtraction.Installation;
 /// </summary>
 public static partial class SpriteSheetFiles
 {
-    /// <summary>The Ceres floor's shots in the order the floor sheet holds them (#2567).</summary>
-    internal static readonly IReadOnlyList<CeresFloorShot> CeresFloorShotOrder = Ensure.EveryMemberOnce<CeresFloorShot>(
-    [
-        CeresFloorShot.FlightFront,
-        CeresFloorShot.FlightRear,
-        CeresFloorShot.Station,
-        CeresFloorShot.Explosion,
-        CeresFloorShot.ZebesApproach,
-    ]);
-
     /// <summary>
     /// Composes every sheet as the installation holds it, in the sheets' own order: what the picture store writes
     /// (<see cref="PictureStoreFiles"/>, #1635) and the Godot game's pictures are cut from.

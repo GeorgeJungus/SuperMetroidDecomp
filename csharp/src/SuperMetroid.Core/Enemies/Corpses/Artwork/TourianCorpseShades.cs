@@ -15,14 +15,8 @@ internal static partial class TourianCorpseShades
     /// </summary>
     internal static PictureShade BabyMetroidTargets { get; } = new("shitroid-targets", 0);
 
-    /// <summary>A draw in the colours the Baby Metroid's room entry loads.</summary>
-    internal static PictureShading InBabyMetroidTargetColours { get; } = PictureShading.Shaded(BabyMetroidTargets);
-
     /// <summary>The drained corpses' colours.</summary>
     internal static PictureShade Drained { get; } = new("tourian-corpse-drained", 0);
-
-    /// <summary>A draw in the drained corpses' colours.</summary>
-    internal static PictureShading InDrainedColours { get; } = PictureShading.Shaded(Drained);
 
     /// <summary>The effect name of the Baby Metroid victim's drain into a corpse.</summary>
     internal const string SidehopperDrainEffect = "dead-sidehopper-drain";

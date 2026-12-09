@@ -11,7 +11,4 @@ public static partial class BabyMetroidShades
 {
     /// <summary>The Baby Metroid's membrane at pulse phase <paramref name="pulse"/> (#2259).</summary>
     public static PictureShade Membrane(BabyMetroidMembranePulse pulse) => new("shitroid-membrane", pulse.Step);
-
-    /// <summary>A draw in the colours the encounter's entry loads.</summary>
-    public static PictureShading InTargetColours => TourianCorpseShades.InBabyMetroidTargetColours;
 }

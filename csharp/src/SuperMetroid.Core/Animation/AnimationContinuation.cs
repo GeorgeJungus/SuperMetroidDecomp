@@ -12,12 +12,4 @@ internal readonly partial record struct AnimationContinuation<TSegment>(Animatio
     /// <see cref="Place"/>'s own (#2006).
     /// </summary>
     internal bool CountsOn { get; private init; }
-
-    /// <summary>
-    /// A continuation at <paramref name="place"/> of <paramref name="animation"/> that counts on the plays the branching
-    /// play had left (#2006): a branch into another run of the same length at the end of a play goes on with those plays, as
-    /// a lap count carries over from one pace to another.
-    /// </summary>
-    internal static AnimationContinuation<TSegment> CountingOn(Animation<TSegment> animation, AnimationPlace place) =>
-        new(animation, place) { CountsOn = true };
 }

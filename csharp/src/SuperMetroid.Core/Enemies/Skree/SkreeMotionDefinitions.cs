@@ -12,9 +12,6 @@ internal static partial class SkreeMotionDefinitions
     /// <summary>How far a diving Skree drifts toward Samus each update, in pixels (#2182).</summary>
     internal const int DiveDrift = 1;
 
-    /// <summary>How far a burrowing Skree sinks into the floor each update, in pixels (#2182).</summary>
-    internal const int BurrowSink = 1;
-
     /// <summary>How long a Skree burrows into the floor before it is gone, in updates.</summary>
     internal const int BurrowDuration = 21;
 

@@ -8,10 +8,4 @@ internal static partial class KraidPlatformMovement
     /// while she rides it.
     /// </summary>
     public static SignedSixteenSixteen FiringDisplacement { get; } = SignedSixteenSixteen.FromPixelFraction(-7, 2);
-
-    /// <summary>
-    /// Minimum whole-pixel extra Samus X displacement. The game
-    /// clamps the whole pixels to -16 without changing the fraction of a pixel.
-    /// </summary>
-    public const int MinimumCarryWholePixels = -16;
 }

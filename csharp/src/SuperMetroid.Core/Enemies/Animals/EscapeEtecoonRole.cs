@@ -6,10 +6,10 @@ namespace SuperMetroid.Core.Enemies.Animals;
 /// </summary>
 public enum EscapeEtecoonRole
 {
-    /// <summary>Starts at its place in <see cref="EscapeEtecoonDefinitions.Initializations"/>, runs left and then walks or falls.</summary>
+    /// <summary>Starts at its place in <c>EscapeEtecoonDefinitions.Initializations</c>, runs left and then walks or falls.</summary>
     LeftWalker,
-    /// <summary>Starts at its place in <see cref="EscapeEtecoonDefinitions.Initializations"/>, runs right and then walks or falls.</summary>
+    /// <summary>Starts at its place in <c>EscapeEtecoonDefinitions.Initializations</c>, runs right and then walks or falls.</summary>
     RightWalker,
-    /// <summary>Starts stationary at its place in <see cref="EscapeEtecoonDefinitions.Initializations"/> and waits for the critters-escaped event before starting its gratitude-then-escape animation.</summary>
+    /// <summary>Starts stationary at its place in <c>EscapeEtecoonDefinitions.Initializations</c> and waits for the critters-escaped event before starting its gratitude-then-escape animation.</summary>
     WaitForEscapeEvent,
 }

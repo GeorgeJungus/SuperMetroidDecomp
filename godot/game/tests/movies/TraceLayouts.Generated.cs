@@ -1,4 +1,4 @@
-// Written by tools/movie-trace/trace_layouts.py from csharp/test-support/MovieReplay/ReplayTraceMemoryCatalog.cs.
+// Written by tools/movie-trace/trace_layouts.py from tools/replay-trace-compactor/layouts.json.
 // Do not edit: run the tool again.
 namespace Game.Tests.Movies;
 

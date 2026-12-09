@@ -9,16 +9,13 @@ namespace SuperMetroid.Core.Fx;
 /// The wave keeps the updates it has shown its phase, not a countdown started with the phase's length (#2561): each update
 /// compares them with the length its owner passes for that update, which follows the room's liquid as it stands then (a
 /// lava or acid haze's length is its direction's), so a liquid that changes in the middle of a phase moves the phase on
-/// at the new length, as the game's haze step does. A countdown or an <see cref="IntervalClock"/> fixes the length when
+/// at the new length, as the game's haze step does. A countdown or an <c>IntervalClock</c> fixes the length when
 /// the phase starts and would not.
 /// </remarks>
 /// <param name="Phase">The phase of the cycle the wave shows.</param>
 /// <param name="UpdatesShown">The updates the wave has shown its phase, zero before its first update.</param>
 internal readonly partial record struct WaveCycle(int Phase, int UpdatesShown)
 {
-    /// <summary>A wave that starts at <paramref name="phase"/> and shows it for a whole phase from its first update.</summary>
-    internal static WaveCycle StartingAt(int phase) => new(phase, 0);
-
     /// <summary>
     /// The wave one update on: it shows its phase for one more update, or, once it has shown it for
     /// <paramref name="phaseLength"/> updates, shows the next of the cycle's <paramref name="phases"/> for its first.

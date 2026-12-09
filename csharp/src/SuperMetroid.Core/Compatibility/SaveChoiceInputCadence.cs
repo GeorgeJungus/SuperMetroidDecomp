@@ -70,9 +70,6 @@ public sealed partial class SaveChoiceInputCadence
         return Update.ReadsController;
     }
 
-    /// <summary>Records that this update's read moved the choice; the next update shows it before the waits resume.</summary>
-    public void ChoiceMoved() => _stage = Stage.ShowingMovedChoice;
-
     /// <summary>Where the cadence stands (#2560).</summary>
     private enum Stage
     {

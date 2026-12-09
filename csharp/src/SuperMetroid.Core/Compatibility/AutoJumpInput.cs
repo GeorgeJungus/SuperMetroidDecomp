@@ -16,17 +16,6 @@ public sealed partial class AutoJumpInput
     /// <summary>Whether the auto-jump is Samus's pose input.</summary>
     public bool IsInstalled { get; private set; }
 
-    /// <summary>A landing or a turn installs the auto-jump.</summary>
-    internal void Install() => IsInstalled = true;
-
     /// <summary>A shinespark's start or the attract demo reinstates her ordinary input.</summary>
     internal void Reinstate() => IsInstalled = false;
-
-    /// <summary>Her input phase runs the auto-jump: whether it was installed, which her ordinary input then replaces.</summary>
-    internal bool Take()
-    {
-        bool installed = IsInstalled;
-        IsInstalled = false;
-        return installed;
-    }
 }

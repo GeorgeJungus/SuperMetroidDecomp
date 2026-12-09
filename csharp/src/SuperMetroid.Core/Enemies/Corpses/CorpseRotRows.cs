@@ -23,24 +23,6 @@ internal sealed partial class CorpseRotRows
         this.rows = [.. rows];
     }
 
-    /// <summary>The corpse's pixel rows.</summary>
-    internal int Count => rows.Length;
-
-    /// <summary>The corpse row that row <paramref name="row"/> shows, or none where the rot has cleared it.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The corpse has no such row.</exception>
-    internal int? Shown(int row) => row >= 0 && row < rows.Length ? rows[row]
-        : throw new ArgumentOutOfRangeException(nameof(row), row, $"The rotting corpse has {rows.Length} rows.");
-
     /// <summary>The rows <paramref name="shown"/> says each row shows.</summary>
     internal static CorpseRotRows Of(int?[] shown) => new(Ensure.NotNull(shown));
-
-    /// <summary>
-    /// A corpse <paramref name="rowCount"/> rows tall each of whose rows shows itself where <paramref name="shows"/> says it
-    /// does and nothing elsewhere.
-    /// </summary>
-    internal static CorpseRotRows Showing(int rowCount, Func<int, bool> shows)
-    {
-        Ensure.NotNull(shows);
-        return new([.. Enumerable.Range(0, rowCount).Select(row => shows(row) ? row : (int?)null)]);
-    }
 }

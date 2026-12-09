@@ -7,9 +7,4 @@ namespace SuperMetroid.Core.Enemies;
 public sealed partial class PlacedRoomEnemyPopulationDefinition(string name, RoomEnemyPlacement[] placements, int deathQuota)
     : RoomEnemyPopulationDefinition(name, Ensure.NotEmpty(placements))
 {
-    /// <summary>
-    /// The kills that clear the room for its grey doors and clearance watches, which loading the population publishes once
-    /// every placement has been initialized.
-    /// </summary>
-    public int DeathQuota { get; } = Ensure.AtLeastZero(deathQuota);
 }

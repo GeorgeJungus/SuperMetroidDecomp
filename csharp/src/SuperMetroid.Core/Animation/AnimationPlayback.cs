@@ -7,36 +7,6 @@ namespace SuperMetroid.Core.Animation;
 internal readonly partial record struct AnimationPlayback<TSegment>(Animation<TSegment> Animation, AnimationPlace Place)
     where TSegment : struct
 {
-    /// <summary>The segment the playing phase plays; before the first play, the first phase's (#1886).</summary>
-    /// <exception cref="InvalidOperationException">The animation has no phase.</exception>
-    internal TSegment PlayingSegment => Animation.Phases.Count > Place.Phase
-        ? Animation.Phases[Place.Phase].Segment
-        : throw new InvalidOperationException("An animation of no phase plays no segment.");
-
-    /// <summary>
-    /// The playback of <paramref name="other"/> going on from where this play stands (#2387), as two cycles sharing one
-    /// place hand it to each other: its next beat is the one this play shows next, counted through its animation's phases
-    /// from the first, or <paramref name="other"/>'s last beat when it has fewer. Samus's Screw Attack glow and Speed
-    /// Booster glow share their place this way, so a Speed Booster glow following a Screw Attack spin starts where the spin
-    /// stood and rests on its own brightest shade past its own end.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// Either animation has no beat or repeats a phase, whose plays a beat's number cannot tell apart.
-    /// </exception>
-    internal AnimationPlayback<TSegment> GoingOnIn(Animation<TSegment> other)
-    {
-        Ensure.NotNull(other);
-        int beats = BeatCount(other);
-        int next = Math.Min(NextBeatNumber(), beats - 1);
-        for (int phase = 0; ; phase++)
-        {
-            int count = other.Phases[phase].BeatCount;
-            if (next < count)
-                return new(other, new AnimationPlace(phase, next));
-            next -= count;
-        }
-    }
-
     /// <summary>
     /// The beat this play shows next, counted through its animation's phases from the first: a phase it has finished goes on
     /// to the next phase or to the one its animation loops from, and a play resting at its end goes on resting on its last

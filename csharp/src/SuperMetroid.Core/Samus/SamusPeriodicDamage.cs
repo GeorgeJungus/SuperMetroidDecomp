@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Samus;
 public sealed partial class SamusPeriodicDamage
 {
     /// <summary>
-    /// The periodic damage accumulated and not yet applied, in whole energy and its fraction: <see cref="Apply"/> applies and
+    /// The periodic damage accumulated and not yet applied, in whole energy and its fraction: <c>Apply</c> applies and
     /// clears it once an update, so it holds no more than one update's contributions.
     /// </summary>
     internal EnergyAmount Pending { get; set; }
@@ -20,34 +20,4 @@ public sealed partial class SamusPeriodicDamage
     /// the whole damage.
     /// </remarks>
     public void Accumulate(EnergyAmount damage) => Pending += damage;
-
-    /// <summary>
-    /// Applies the accumulated damage to Samus: the suit's periodic division (<see cref="SamusSuitDamage.ReducePeriodic"/>),
-    /// the fraction taken first, then the whole energy, a fatal result clamped below zero, then clears it. Frozen time
-    /// clears it without applying it.
-    /// </summary>
-    public void Apply(SamusState samus, bool timeIsFrozen)
-    {
-        Ensure.NotNull(samus);
-        if (timeIsFrozen)
-        {
-            Pending = default;
-            return;
-        }
-
-        EnergyAmount applied = SamusSuitDamage.ReducePeriodic(Pending, samus.EquippedItems);
-
-        // The game stops with a crash when the whole damage is so large it reads as below zero.
-        // Reachable environmental rates never do this; throwing retains the overflow guard instead of converting it
-        // into plausible damage.
-        if (WrappingCounter.ReadsBelowZero(applied.WholeEnergy))
-            throw new InvalidDataException("Periodic whole damage grew so large that the game reads it as below zero and crashes.");
-
-        samus.TakeFractionalEnergyDamage(applied);
-
-        Pending = default;
-    }
-
-    /// <summary>Drops the accumulated damage unapplied, as entering a room without a liquid does (<see cref="SamusLiquidPhysicsState.Clear"/>).</summary>
-    internal void Clear() => Pending = default;
 }

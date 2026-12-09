@@ -14,25 +14,4 @@ namespace SuperMetroid.Core.Gameplay;
 /// </summary>
 public interface IGameplayPresentationContent : IAreaMapSource
 {
-    /// <summary>The gameplay HUD's layout, which places its installed images (#1466).</summary>
-    GameplayHudPresentation GameplayHud { get; }
-
-    /// <summary>Escape countdown visual layout and digit presentation.</summary>
-    EscapeTimerPresentation EscapeTimer { get; }
-
-    /// <summary>Selected escape-sequence typewriter text and visual presentation.</summary>
-    EscapeTypewriterPresentation EscapeTypewriter { get; }
-
-    /// <summary>Mother Brain's rainbow beam backdrop colours.</summary>
-    MotherBrainRainbowBeamColours MotherBrainRainbowBeamColours { get; }
-
-    /// <summary>The Speed Booster delays the getaway's wing frames leave behind for the unauthored cadence.</summary>
-    CeresRidleyGetawayBoostDelays CeresRidleyGetawayBoostDelays { get; }
-
-    /// <summary>The Ceres haze's installed tints.</summary>
-    CeresHazeTints CeresHaze { get; }
-
-    /// <summary>The glow colours Power Bomb, Crystal Flash, and Ceres explosions add to the scene, separate from Samus colors.</summary>
-    InstalledPowerBombGlowColors PowerBombGlowColors { get; }
-
 }

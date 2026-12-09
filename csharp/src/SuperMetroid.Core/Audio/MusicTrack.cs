@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Audio;
 /// <summary>
 /// One song of the game, named for what it is (#1748): the four shared songs every music data set holds (the fanfares
 /// and the elevator and statue-hall tunes), the areas' themes, the boss battles, and the scenes' music. A song plays from
-/// the loaded data set, and the clip library finds each set's songs by these names (<see cref="MusicTrackKey"/>); a song
+/// the loaded data set, and the clip library finds each set's songs by these names (<c>MusicTrackKey</c>); a song
 /// two sets hold plays from whichever is loaded. A room that keeps the loaded set plays its area theme
 /// (<see cref="AreaThemeDefinitions"/>).
 /// </summary>

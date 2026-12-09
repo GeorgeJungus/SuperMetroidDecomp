@@ -16,7 +16,6 @@ namespace SuperMetroid.Core.Compatibility;
 public readonly partial record struct SoundAcknowledgement<TSound>
     where TSound : notnull, IEquatable<TSound>
 {
-
     /// <summary>The music-load reporter reports new music loading instead of an acknowledgement; it matches no request.</summary>
     public static SoundAcknowledgement<TSound> MusicLoading { get; } = new(new MusicLoadingReport());
 
@@ -34,12 +33,6 @@ public readonly partial record struct SoundAcknowledgement<TSound>
 
     /// <summary>Holds what the library reports.</summary>
     private SoundAcknowledgement(Report reported) => this.reported = reported;
-
-    /// <summary>Whether the library reports nothing at all.</summary>
-    public bool IsNone => !IsMusicLoading && Request is null;
-
-    /// <summary>Whether this acknowledges <paramref name="request"/>; nothing acknowledges no request.</summary>
-    public bool Acknowledges(RequestedSound<TSound>? request) => !IsMusicLoading && Nullable.Equals(Request, request);
 
     /// <inheritdoc />
     public override string ToString() => IsMusicLoading ? "music loading" : Request?.Sound.ToString() ?? "none";

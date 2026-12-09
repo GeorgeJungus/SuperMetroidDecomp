@@ -72,26 +72,6 @@ internal static partial class EscapeDachoraAnimations
         [Segments.Whole(P.RunningForEscapeAccelerating)], [Segments.Whole(P.RunningForEscapeMaximumSpeed)]);
 
     /// <summary>
-    /// Where a rising tide takes a lap to the left (#2061): the high-tide laps at the end of a lap to the left, counting on
-    /// the laps the low-tide run had left.
-    /// </summary>
-    internal static AnimationContinuation<P> HighTideLapsAfterLeftLap { get; } =
-        AnimationContinuation<P>.CountingOn(RunningAroundHighTide, RunningAroundHighTide.EndOfPlayOf(P.RunningAroundHighTideLeft));
-
-    /// <summary>
-    /// Where a rising tide takes a lap to the right (#2061): the high-tide laps at the end of a lap to the right, counting on
-    /// the laps the low-tide run had left.
-    /// </summary>
-    internal static AnimationContinuation<P> HighTideLapsAfterRightLap { get; } =
-        AnimationContinuation<P>.CountingOn(RunningAroundHighTide, RunningAroundHighTide.EndOfPlayOf(P.RunningAroundHighTideRight));
-
-    /// <summary>Where the critters' escape takes a lap to the left: the run for the escape, from its pause.</summary>
-    internal static AnimationContinuation<P> EscapeAfterLeftLap { get; } = new(RunningForEscape, AnimationPlace.StartOfAnimation);
-
-    /// <summary>Where the critters' escape takes a lap to the right: the run for the escape, from its acceleration.</summary>
-    internal static AnimationContinuation<P> EscapeAfterRightLap { get; } = new(RunningForEscapeAccelerating, AnimationPlace.StartOfAnimation);
-
-    /// <summary>
     /// One <paramref name="stride"/> (#2477), each pose shown for <paramref name="updates"/> updates and followed by a step of
     /// <paramref name="step"/> pixels.
     /// </summary>

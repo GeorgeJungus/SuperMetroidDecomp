@@ -16,9 +16,6 @@ internal static partial class DownwardGateMovementDefinitions
     /// <summary>How long the last lowering or raising image shows.</summary>
     internal const int LastMovementFrameDuration = 24;
 
-    /// <summary>The movement sound's request priority.</summary>
-    internal static readonly SoundRequestPriority MovementSoundPriority = SoundRequestPriority.Normal;
-
     /// <summary>The open gate, shown for one update before it rests open.</summary>
     internal static DownwardGateImage Open { get; } = new(DownwardGateObjectDraws.Family.Of(DownwardGateDraw.Open), 1);
 

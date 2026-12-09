@@ -30,39 +30,9 @@ public sealed partial class UnauthoredBoostCadence
     /// <summary>The running frames the cadence times; the run's loop closes after the last.</summary>
     public const int FrameCount = 10;
 
-    /// <summary>The cadence countdown the boost restarts with on this cadence.</summary>
-    public const int CountdownAfterAdvance = 0;
-
     /// <summary>
     /// The longest delay, in ticks, one running frame of the cadence can take: a running frame's delay is added to Samus's
     /// animation frame timer, a countdown that takes any count up to its longest start (#1627).
     /// </summary>
     public const int LongestDelay = WrappingCountdown.LongestStart;
-
-    /// <summary>The delays, by running frame (<see cref="FrameCount"/>): all zero until the getaway first draws its wings.</summary>
-    private int[] delays = new int[FrameCount];
-
-    /// <summary>
-    /// Takes the delays a wing frame of the getaway leaves behind as it redraws the floor; they time the cadence until
-    /// the next wing frame.
-    /// </summary>
-    /// <param name="wingDelays">The wing frame's delays, by running frame, each 0 through <see cref="LongestDelay"/> ticks.</param>
-    /// <exception cref="InvalidDataException">The delays are not one per running frame, or one lies outside a running frame's range.</exception>
-    public void TakeDelaysLeftByWings(IReadOnlyList<int> wingDelays)
-    {
-        Ensure.NotNull(wingDelays);
-        if (wingDelays.Count != FrameCount)
-            throw new InvalidDataException($"The unauthored Speed Booster cadence takes {FrameCount} delays; the wings left {wingDelays.Count}.");
-        foreach (int delay in wingDelays)
-        {
-            if (delay is < 0 or > LongestDelay)
-                throw new InvalidDataException($"A running delay of {delay} ticks lies outside 0 through {LongestDelay}.");
-        }
-        delays = [.. wingDelays];
-    }
-
-    /// <summary>The delay, 0 through <see cref="LongestDelay"/> ticks, of running frame <paramref name="frame"/>.</summary>
-    /// <param name="frame">The running frame, zero through <see cref="FrameCount"/> less one.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is not one of the running frames.</exception>
-    public int Delay(int frame) => delays[Ensure.BetweenInclusive(0, FrameCount - 1, frame)];
 }

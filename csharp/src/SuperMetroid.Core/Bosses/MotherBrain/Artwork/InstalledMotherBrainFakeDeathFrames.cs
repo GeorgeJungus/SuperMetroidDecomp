@@ -15,8 +15,4 @@ public sealed partial class InstalledMotherBrainFakeDeathFrames : IRoomObjectFam
 
     /// <summary>Every fake-death room frame's picture, keyed by its draw.</summary>
     internal RoomObjectFrameImages<RoomObjectDraw> Images { get; }
-
-    /// <inheritdoc/>
-    IReadOnlyDictionary<RoomObjectDraw, RoomObjectFrameImage> IRoomObjectFamilyPictures.Pictures =>
-        Images.All;
 }

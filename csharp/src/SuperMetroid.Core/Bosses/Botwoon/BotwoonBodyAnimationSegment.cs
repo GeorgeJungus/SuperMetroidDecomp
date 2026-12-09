@@ -27,14 +27,4 @@ internal readonly partial record struct BotwoonBodyAnimationSegment
 
     /// <summary>A segment hidden inside the wall.</summary>
     internal static BotwoonBodyAnimationSegment Hidden { get; } = new(BotwoonBodyAnimationSegmentKind.Hidden, null);
-
-    /// <summary>
-    /// The segment animation of <paramref name="kind"/> facing the direction opening the eighth of the turn that holds
-    /// <paramref name="toLeader"/>, the direction to the segment ahead; a hidden segment faces no way.
-    /// </summary>
-    internal static BotwoonBodyAnimationSegment Toward(BotwoonBodyAnimationSegmentKind kind, TrigonometryAngle toLeader) =>
-        kind == BotwoonBodyAnimationSegmentKind.Body ? Link(toLeader.DirectionOfEighth())
-        : kind == BotwoonBodyAnimationSegmentKind.Tail ? TailCap(toLeader.DirectionOfEighth())
-        // The remaining member, BotwoonBodyAnimationSegmentKind.Hidden.
-        : Hidden;
 }

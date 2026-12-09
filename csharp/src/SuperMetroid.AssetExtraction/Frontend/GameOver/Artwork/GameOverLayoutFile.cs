@@ -6,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork;
 /// <summary>
 /// The installed game-over layout (#1638): the Baby's and the cursor's anchors and the cursor's frame duration, which the
 /// game binds. The page, compositions, Baby colours and palette selectors, whose entries are the original's packed tile and
-/// sprite placements, are import data (<see cref="GameOverPresentationFormat.ArtworkFileName"/>).
+/// sprite placements, are import data (<c>GameOverPresentationFormat.ArtworkFileName</c>).
 /// </summary>
 public static partial class GameOverLayoutFile
 {

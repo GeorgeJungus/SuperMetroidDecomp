@@ -15,19 +15,6 @@ internal static partial class CrocomireFightDefinitions
     /// <summary>The tongue's horizontal offset from the body, in pixels, set when the tongue initializes.</summary>
     internal const int TongueBodyXOffset = 23;
 
-    /// <summary>How far above the bottom of his body the dust he raises rises, in pixels.</summary>
-    internal const int DustAboveBodyBottom = 16;
-
-    /// <summary>How far his invisible wall pushes Samus each update she presses it: back and a little up.</summary>
-    internal static readonly Offset16<RoomPixels> WallPush = new(-4, -1);
-
-
-    /// <summary>How far either side of his body the dust of a step toward the spike wall rises before its spread, in pixels.</summary>
-    internal const int SpikeWallDustSide = 32;
-
-    /// <summary>How long a shaking step shakes the screen, in updates.</summary>
-    internal const int StepShakeDuration = 5;
-
     /// <summary>How far past the camera's left, exclusive, his body's left edge lies while a step back counts as on screen.</summary>
     internal const int StepBackScreenReach = 260;
 

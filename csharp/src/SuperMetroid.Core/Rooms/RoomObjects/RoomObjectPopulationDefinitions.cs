@@ -9,8 +9,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// <summary>
 /// The game's room-object populations, each named for its room, for the state that loads it or for what the states
 /// that share it have in common. Each holds its placements
-/// in authored order: the object's identity, block X and Y, and its family's setup with the room argument decoded into what it reads; regenerate with
-/// tools/generate-room-object-population-definitions.ps1.
+/// in authored order: the object's identity, block X and Y, and its family's setup with the room argument decoded into what it reads. Written by a generator deleted with the Classic game.
 /// </summary>
 internal static partial class RoomObjectPopulationDefinitions
 {

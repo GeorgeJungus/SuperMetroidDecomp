@@ -74,17 +74,6 @@ internal static partial class SamusGlowAnimationDefinitions
         ]);
 
     /// <summary>
-    /// The pulse Samus's suit shows while she is charged, for a charged beam or the pseudo Screw Attack, in the suit she
-    /// wears. Every pulse runs its six shades alike, so the place one pulse stands at is where another goes on from.
-    /// </summary>
-    internal static IReadOnlyDictionary<SamusChargeKind, W> ChargePulses { get; } =
-        new Dictionary<SamusChargeKind, W>
-        {
-            [SamusChargeKind.ChargedBeam] = W.ChargedBeamPulse,
-            [SamusChargeKind.PseudoScrew] = W.PseudoScrewPulse,
-        };
-
-    /// <summary>
     /// The glows that differ by suit and start again after their last shade in each suit: the charge pulses, the stored shine
     /// (whose every suit runs six shades alike, so the place one stands at is where another goes on from), the shinespark's
     /// four and the Screw Attack's.

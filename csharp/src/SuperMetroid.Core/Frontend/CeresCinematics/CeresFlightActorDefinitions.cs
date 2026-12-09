@@ -11,9 +11,6 @@ internal static partial class CeresFlightActorDefinitions
         CeresRearViewActorRole.Vortex, CeresRearViewActorRole.RearStars,
     ];
 
-    /// <summary>The acceleration applied to the opening star field on each update.</summary>
-    public static readonly SignedEightEight FrontStarAcceleration = SignedEightEight.FromPixelFraction(1, 2);
-
     /// <summary>Where the opening star field starts; the rear view's actors start at their installed placements.</summary>
     public static readonly Offset16<ScreenPixels> FrontStarsStart = new(112, 87);
 

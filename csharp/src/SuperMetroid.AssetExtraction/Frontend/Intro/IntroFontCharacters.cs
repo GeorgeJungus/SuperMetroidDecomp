@@ -9,18 +9,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 /// </summary>
 public sealed partial class IntroFontCharacters
 {
-    /// <summary>Required number of indexed PNG colors.</summary>
-    public const int ColorCount = 4;
-
-    /// <summary>Number of glyph tiles in each atlas row.</summary>
-    public const int TilesPerRow = 16;
-
-    /// <summary>Required PNG width in pixels.</summary>
-    public const int Width = TilesPerRow * IntroFontAtlasFormat.TileSize;
-
-    /// <summary>Required PNG height in pixels.</summary>
-    public const int Height = IntroFontAtlasFormat.TileCount / TilesPerRow * IntroFontAtlasFormat.TileSize;
-
     /// <summary>The installed font's planar characters.</summary>
     private readonly byte[] characters;
 

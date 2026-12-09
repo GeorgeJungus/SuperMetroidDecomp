@@ -8,9 +8,6 @@ namespace SuperMetroid.Core.Enemies.MamaTurtles;
 /// </summary>
 internal static partial class MamaTurtleShellContourDefinitions
 {
-    /// <summary>The distance from her origin, in pixels, either contour reaches; an actor this far or further is clear of the shell.</summary>
-    internal const int HalfWidth = 24;
-
     /// <summary>The shell's surface above an actor at or left of her origin, by the actor's distance from it, 0 through 23 pixels.</summary>
     internal static ImmutableArray<int> LeftOfOrigin { get; } =
     [

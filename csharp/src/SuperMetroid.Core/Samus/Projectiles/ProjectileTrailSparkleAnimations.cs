@@ -61,10 +61,6 @@ internal static partial class ProjectileTrailSparkleAnimations
         [ProjectileTrailSegment.Missile] = new([Segments.Whole(R.Missile)], AnimationEnd.Stops),
     };
 
-    /// <summary>A sparkle's player of <paramref name="sparkle"/>, showing nothing until its first update shows its first frame.</summary>
-    internal static AnimationPlayer<R, F, ProjectileTrailCue> Start(ProjectileTrailSegment sparkle) =>
-        AnimationPlayer<R, F, ProjectileTrailCue>.Starting(Segments, StartingAt[sparkle]);
-
     /// <summary>
     /// The beats <paramref name="sparkle"/>'s animation plays from its start to its end, in order, each run laid out as
     /// often as it plays.

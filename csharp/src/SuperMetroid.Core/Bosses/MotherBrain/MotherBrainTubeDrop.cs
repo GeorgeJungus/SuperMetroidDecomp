@@ -14,10 +14,4 @@ internal abstract partial record MotherBrainTubeDrop(RoomObjectSpawnRequest<Moth
     /// wait its predecessor's clear started runs out.
     /// </summary>
     internal bool WaitsForFreeProjectiles { get; init; }
-
-    /// <summary>Carries out the reaction <paramref name="reactions"/> has to this drop, through the drop it is (#2553).</summary>
-    /// <typeparam name="TContext">What the drop's reaction reads besides the drop.</typeparam>
-    /// <param name="reactions">What the collapse does on each drop.</param>
-    /// <param name="context">What the drop's reaction reads besides the drop, handed to it so the reactions are built once.</param>
-    internal abstract void React<TContext>(MotherBrainTubeDropReactions<TContext> reactions, TContext context);
 }

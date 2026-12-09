@@ -19,13 +19,4 @@ internal static partial class MotherBrainOnionRingDefinitions
 
     /// <summary>How far right of the camera's left edge a flying onion ring bursts at the screen's edge.</summary>
     internal const int ScreenRightEdgeX = 248;
-
-    /// <summary>The lowest aim an onion ring launches at: a sixteenth of a turn.</summary>
-    internal static readonly TrigonometryAngle LowestAim = new(16);
-
-    /// <summary>The highest aim an onion ring launches at: nine thirty-seconds of a turn.</summary>
-    internal static readonly TrigonometryAngle HighestAim = new(72);
-
-    /// <summary>Where the onion-ring aim clamp stops raising aims to the highest and starts lowering them to the lowest: three quarters of a turn.</summary>
-    internal static readonly TrigonometryAngle ClampSplit = new(192);
 }

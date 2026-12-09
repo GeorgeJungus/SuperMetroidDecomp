@@ -30,9 +30,6 @@ internal sealed partial record MusicTrackAnalysis(
     /// </summary>
     internal const int NonRepeatingPassLimit = 256;
 
-    /// <summary>Whether the track loops, ends, or showed no repeat within the search bound.</summary>
-    internal MusicTrackShape Shape => Period.Shape;
-
     /// <summary>The clip's end: E2 for a looping track, the end tick for an ending one.</summary>
     /// <exception cref="InvalidOperationException">The track showed no period, so it has no clip.</exception>
     internal long ClipEndSample => Period switch

@@ -11,23 +11,15 @@ public abstract partial record RoomMusicTrack
     {
     }
 
-    /// <summary>Whether entering the room queues the choice, with the music standing as <paramref name="entry"/> finds it.</summary>
-    /// <param name="entry">The music as the room's entry finds it.</param>
-    internal abstract bool Queues(RoomMusicEntry entry);
-
     /// <summary>Keeps the track that plays, through every door into the room (the Ceres escape relies on it).</summary>
     public sealed partial record Inherit : RoomMusicTrack
     {
-        /// <inheritdoc/>
-        internal override bool Queues(RoomMusicEntry entry) => false;
     }
 
     /// <summary>Plays <paramref name="Track"/>, queued only when it is not already playing or the room changes the data set.</summary>
     /// <param name="Track">The track the room plays.</param>
     public sealed partial record Play(MusicTrack Track) : RoomMusicTrack
     {
-        /// <inheritdoc/>
-        internal override bool Queues(RoomMusicEntry entry) => entry.DataSetDiffers || Track != entry.Playing;
     }
 
     /// <summary>
@@ -37,9 +29,6 @@ public abstract partial record RoomMusicTrack
     /// </summary>
     public sealed partial record PlayAreaTheme : RoomMusicTrack
     {
-        /// <inheritdoc/>
-        internal override bool Queues(RoomMusicEntry entry) =>
-            entry.DataSetDiffers || AreaThemeDefinitions.Themes[entry.Loaded] != entry.Playing;
     }
 
     /// <summary>
@@ -48,8 +37,6 @@ public abstract partial record RoomMusicTrack
     /// </summary>
     public sealed partial record Silence : RoomMusicTrack
     {
-        /// <inheritdoc/>
-        internal override bool Queues(RoomMusicEntry entry) => true;
     }
 
     /// <summary>The choice that keeps the playing track.</summary>

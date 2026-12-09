@@ -7,17 +7,6 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public sealed partial record ColourFade : ColourEffect
 {
-    /// <summary>Keeps the fade's endpoint colour, direction and progress.</summary>
-    /// <param name="endpoint">The endpoint colour: the one faded toward, or the one faded in from.</param>
-    /// <param name="direction">Whether the colour shown fades toward the endpoint colour or in from it.</param>
-    /// <param name="progress">How far the fade has come.</param>
-    public ColourFade(RgbColor endpoint, GradualFadeDirection direction, FadeLevel progress)
-    {
-        Endpoint = endpoint;
-        Direction = direction;
-        Progress = progress;
-    }
-
     /// <summary>The endpoint colour: the one faded toward, or the one faded in from.</summary>
     public RgbColor Endpoint { get; }
 

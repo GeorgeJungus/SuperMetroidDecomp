@@ -38,14 +38,6 @@ internal static partial class WorkRobotGlowAnimations
     /// </summary>
     internal static IReadOnlyList<WorkRobotGlowPlace> Places { get; } = [.. Cycle.Distinct()];
 
-    /// <summary>
-    /// The glow as a powered robot's setup starts it (#2451): resting on its last step's place for the update the setup gives
-    /// it, then its steps from the first, over and over.
-    /// </summary>
-    internal static Animation<WorkRobotGlowSegment> Restarted { get; } = Animation<WorkRobotGlowSegment>.LeadingInto(
-        [Segments.Whole(WorkRobotGlowSegment.Restarting)],
-        [Segments.Whole(WorkRobotGlowSegment.Glowing)]);
-
     /// <summary>Shows <paramref name="place"/> for <paramref name="updates"/> updates.</summary>
     private static AnimationBeat<WorkRobotGlowPlace, NoAnimationCue> Show(WorkRobotGlowPlace place, int updates) =>
         new AnimationBeat<WorkRobotGlowPlace, NoAnimationCue>.Frame(place, updates);

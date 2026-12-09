@@ -5,7 +5,4 @@ internal sealed partial record BombTorizoHandSetup : RoomObjectPlacementSetup
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.BombTorizoHand;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpBombTorizoHand();
 }

@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// writes only the room's own screens and has none.
 /// </summary>
 /// <remarks>
-/// Consulted as a room's scroll grid loads, right after its own screens are written (<see cref="ScrollCellsKeptAcrossRooms{TCell, TArea}.LoadAll"/>).
+/// Consulted as a room's scroll grid loads, right after its own screens are written (<c>ScrollCellsKeptAcrossRooms&lt;TCell, TArea&gt;.LoadAll</c>).
 /// Lifetime: the installation's, shared by every room load of the session. Evidence: the original explicit scroll loader
 /// (<c>$82:E878</c>) copies fifty bytes from the room state's scroll table whatever the room's size, so a table holding
 /// only the room's screens is followed by the next table or other data in bank <c>$8F</c>, each byte read as the camera

@@ -16,25 +16,6 @@ namespace SuperMetroid.Core.Rendering;
 public sealed partial record AddedPicturedPlaneLayer(PicturedPlane Plane, PicturedPlaneLayer? GlowsOver = null,
     SpritesLayer? GlowsOverSprites = null, int VerticalScroll = 0) : DisplayLayer
 {
-    /// <summary>The glowing plane's pictures.</summary>
-    public PicturedPlane Plane
-    {
-        get;
-        init => field = Ensure.NotNull(value);
-    } = Ensure.NotNull(Plane);
-
-    /// <summary>
-    /// The plane line shown on the screen's top line, every line's: a displacement in the plane's space, which holds it as
-    /// it holds every picture's corner and every plane layer's scroll (<see cref="Offset16{TSpace}"/>, #1627).
-    /// </summary>
-    public int VerticalScroll { get; } = PlaneLine(VerticalScroll);
-
     /// <summary>A vertical displacement in the plane's space, as the plane's offsets hold it.</summary>
     private static int PlaneLine(int line) => Offset16<PlanePixels>.Of(0, line).Y;
-
-    /// <summary>
-    /// The sine wave that ripples the glowing plane sideways (#1468), or null for a horizontal scroll of zero on every line;
-    /// a line pushed sideways shows the plane's pixels at the pushed place, and the wave does not move the sprites.
-    /// </summary>
-    public ScrollWave? HorizontalWave { get; init; }
 }

@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Bosses;
 /// Fake Kraid's walk turns and spike rows, and Phantoon's timed phases, eye-closed waits and flames' holds. It holds the updates it has left
 /// and runs out on the update whose step leaves none, so loaded with a duration it lasts that many updates; each later
 /// step runs it out again. Every such wait of theirs is one of these, apart from the waits that hold once they run out
-/// (<see cref="HeldBossCountdown"/>).
+/// (<c>HeldBossCountdown</c>).
 /// </summary>
 public sealed partial class BossCountdown
 {
@@ -33,9 +33,6 @@ public sealed partial class BossCountdown
         countdown.LastFor(updates);
         return countdown;
     }
-
-    /// <summary>A countdown started to run out on the step of its first update.</summary>
-    internal static BossCountdown LastingOneUpdate() => Lasting(1);
 
     /// <summary>Starts the countdown so that it runs out on the step of its <paramref name="updates"/>th update.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The countdown would last no update.</exception>

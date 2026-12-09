@@ -18,15 +18,6 @@ import zipfile
 TAG = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?\Z")
 RECEIPT = re.compile(r"\n?<!-- discord-release: (\{[^\n]*\}) -->")
 GUILD_ID = "1547270817312809112"
-DEFAULT_INI_NAME = "SuperMetroid.defaults.ini"
-DEFAULT_INI = Path(__file__).resolve().parents[1] / "csharp/src/SuperMetroid.Diagnostics/Configuration" / DEFAULT_INI_NAME
-
-
-def check_default_ini(contents):
-    # The only distributable INI is the tracked runtime template, never a player's
-    # active configuration. Accommodate Git's platform-specific line endings only.
-    if contents.decode("utf-8").replace("\r\n", "\n") != DEFAULT_INI.read_text(encoding="utf-8"):
-        raise ValueError("Release default INI differs from the canonical runtime defaults.")
 
 
 def version(tag):
@@ -39,10 +30,9 @@ def check_names(names):
     for name in names:
         normalized = name.replace("\\", "/").lower()
         parts = normalized.split("/")
-        if (any(p in {"..", "standalone-assets", "debug-states", "input-recordings", "logs"} for p in parts)
+        if (any(p in {"..", "logs"} for p in parts)
                 or normalized.startswith("/")
-                or normalized.endswith((".smc", ".sfc", ".spcu", ".wav", ".ogg", ".smstate", ".smrec", ".srm", ".keystore", ".jks"))
-                or parts[-1] in {"audio-manifest.json", "installation.json", "supermetroid.save.json", "supermetroid.ini"}):
+                or normalized.endswith((".smc", ".sfc", ".wav", ".ogg", ".srm", ".keystore", ".jks"))):
             raise ValueError(f"Release contains private game data or signing material: {name}")
 
 
@@ -52,13 +42,6 @@ def check_archive(path):
         return
     with zipfile.ZipFile(path) as archive:
         check_names(archive.namelist())
-        for name in archive.namelist():
-            if name.replace("\\", "/").split("/")[-1].lower() == DEFAULT_INI_NAME.lower():
-                if name != DEFAULT_INI_NAME:
-                    raise ValueError("Release default INI must be at the archive root.")
-                check_default_ini(archive.read(name))
-        if "SuperMetroid.Game.exe" in archive.namelist() and DEFAULT_INI_NAME not in archive.namelist():
-            raise ValueError("Desktop release is missing its documented default INI.")
         if archive.testzip() is not None:
             raise ValueError(f"Corrupt release archive: {path.name}")
 
@@ -83,9 +66,8 @@ def check_tarball(path):
                 raise ValueError(f"Release archive is missing {program}.")
 
 
-# The two games a release carries: Classic, the C# port under csharp/, and Rebirth, the Godot game under godot/.
+# The builds a release carries of the game, Rebirth, the Godot game under godot/.
 ARTIFACTS = {
-    "classic-windows": "SuperMetroid-Classic-windows-x64.zip",
     "rebirth-windows": "SuperMetroid-Rebirth-windows-x64.zip",
     "rebirth-linux": "SuperMetroid-Rebirth-linux-x86_64.tar.gz",
     "rebirth-android": "SuperMetroid-Rebirth-android-arm64.apk",
@@ -127,16 +109,7 @@ def package(kind, source, output):
     source, output = Path(source), Path(output)
     output.mkdir(parents=True, exist_ok=True)
     target = output / ARTIFACTS[kind]
-    if kind == "classic-windows":
-        files = [p for p in source.rglob("*") if p.is_file()]
-        check_names(str(p.relative_to(source)) for p in files)
-        if not (source / "SuperMetroid.Game.exe").is_file():
-            raise ValueError("Desktop publish is missing SuperMetroid.Game.exe.")
-        if not (source / DEFAULT_INI_NAME).is_file():
-            raise ValueError("Desktop publish is missing its documented default INI.")
-        check_default_ini((source / DEFAULT_INI_NAME).read_bytes())
-        zip_folder(source, target, files)
-    elif kind in REBIRTH_DESKTOP_FILES:
+    if kind in REBIRTH_DESKTOP_FILES:
         files = [p for p in source.rglob("*") if p.is_file()]
         check_names(str(p.relative_to(source)) for p in files)
         for name in REBIRTH_DESKTOP_FILES[kind]:
@@ -253,7 +226,7 @@ def publish(directory):
     tag = os.environ["RELEASE_TAG"]
     version(tag)
     root = Path(directory)
-    # A release carries both games: Classic for Windows, and Rebirth for Windows, Linux and Android (#3258, #4708).
+    # A release carries Rebirth for Windows, Linux and Android (#3258, #4708).
     assets = [root / name for name in ARTIFACTS.values()]
     for asset in assets:
         check_archive(asset)
@@ -271,7 +244,7 @@ def publish(directory):
     if not release:
         gh("release", "create", tag, "--verify-tag", "--draft", "--title", tag, "--generate-notes")
         release = release_info(tag)
-        set_body(release, (release["body"] or "") + "\n\nDownloads: Classic for Windows x64 (self-contained ZIP); "
+        set_body(release, (release["body"] or "") + "\n\nDownloads: "
                  "Rebirth for Windows x64 (ZIP), Linux x86_64 (tar.gz) and Android arm64 (APK). No game assets are "
                  "bundled: each is set up "
                  "from your own ROM, as the setup notes in its download say.\n")
@@ -279,7 +252,7 @@ def publish(directory):
     args = ["release", "edit", tag, "--tag", tag, "--draft=false"]
     args.append("--prerelease" if "-" in tag else "--latest")
     gh(*args)
-    print(f"Published {tag} with the verified Classic and Rebirth builds and SHA-256 checksums.")
+    print(f"Published {tag} with the verified Rebirth builds and SHA-256 checksums.")
 
 
 def webhook_request(url, method="GET", payload=None):

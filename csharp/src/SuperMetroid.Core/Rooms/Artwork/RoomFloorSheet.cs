@@ -16,49 +16,11 @@ public sealed partial class RoomFloorSheet
     /// <summary>The frame picturing the whole floor a room starts from.</summary>
     public const string FloorFrameName = "floor";
 
-    /// <summary>The picture of each floor animation frame, by the frame.</summary>
-    private readonly IdentityTable<CeresFloorActorPicture, SpriteSheetFrame> pictures;
-
-    /// <summary>Checks the sheet pictures the floor and every floor animation frame (#1536).</summary>
-    /// <exception cref="InvalidDataException">
-    /// The floor's frame is not the whole floor, or the sheet pictures a floor animation frame under no frame of its name.
-    /// </exception>
-    public RoomFloorSheet(TilesetDefinition tileset, SpriteSheet sheet)
-    {
-        Tileset = tileset;
-        Sheet = Ensure.NotNull(sheet);
-        Floor = new AffineFloor(sheet.Frame(FloorFrameName));
-        pictures = new(frame => sheet.Frame(PictureNameOf(frame)));
-        Resting = Enum.GetValues<CeresFloorActorPicture>().Where(frame => sheet.HoldsPicture(RestingNameOf(frame)))
-            .ToDictionary(CeresFloorActors.Of, frame => frame);
-    }
-
-    /// <summary>
-    /// The picture each actor rests in on this floor as a room loads (#2573), where the floor has it rest; the floor shows
-    /// nothing where a resting actor stands, and its own look where an actor that does not rest on it would.
-    /// </summary>
-    public IReadOnlyDictionary<CeresFloorActor, CeresFloorActorPicture> Resting { get; }
-
     /// <summary>
     /// The name under which a floor's sheet marks <paramref name="frame"/> as the picture its actor rests in on the floor
     /// (#2573), the picture <paramref name="frame"/> shows.
     /// </summary>
     public static string RestingNameOf(CeresFloorActorPicture frame) => $"Ceres.Resting.{CeresFloorActorPictureKeys.Installed.Of(frame)}";
-
-    /// <summary>The Ceres tileset.</summary>
-    public TilesetDefinition Tileset { get; }
-
-    /// <summary>The installed name.</summary>
-    public string Name => NameOf(Tileset);
-
-    /// <summary>The sheet.</summary>
-    public SpriteSheet Sheet { get; }
-
-    /// <summary>The floor alone, with no actor drawn over it.</summary>
-    public AffineFloor Floor { get; }
-
-    /// <summary>The picture <paramref name="frame"/>, which its actor shows over the floor.</summary>
-    public SpriteSheetFrame Picture(CeresFloorActorPicture frame) => pictures[frame];
 
     /// <summary>The installed name of <paramref name="tileset"/>'s floor.</summary>
     public static string NameOf(TilesetDefinition tileset) => $"Floor.{RoomBlockSheet.NameOf(tileset)}";

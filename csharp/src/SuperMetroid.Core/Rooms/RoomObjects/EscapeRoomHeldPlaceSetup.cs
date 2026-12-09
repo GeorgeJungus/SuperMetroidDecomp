@@ -5,7 +5,4 @@ internal sealed partial record EscapeRoomHeldPlaceSetup : RoomObjectPlacementSet
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.EscapeRoomHeldPlace;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpEscapeRoomHeldPlace();
 }

@@ -166,138 +166,6 @@ internal static partial class SamusAerialPoseTransitions
     }
 
     /// <summary>
-    /// Applies the wall-jump check, the wall-jump trigger, and the jump launch after the block
-    /// wall test succeeds. The launch takes the dry-air speeds.
-    /// </summary>
-    /// <param name="samus">The Samus this reads.</param>
-    /// <param name="terrain">The terrain Samus meets: its level and, in a room, the room objects its reacting blocks reach.</param>
-    /// <param name="frameCounter">The frame counter passed to the changed-pose collision resolver.</param>
-    public static void ApplyWallJumpTrigger(
-        SamusState samus,
-        SamusTerrain terrain,
-        int frameCounter)
-    {
-        // Only the spin-jumping mover reports the wall-jump check's trigger. The cached movement type, not the
-        // live pose, runs that mover: a drained pose stored without the pose setup keeps
-        // spinning and still wall-jumps. The trigger reads only the way she faces.
-        SamusPoseId targetPose = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left) ? SamusPoseId.WallJumpLeftPose : SamusPoseId.WallJumpRightPose;
-        // The accepted wall contact still passes through the ordinary changed-pose
-        // collision check. Expanding a compact spin body beneath a ceiling can
-        // move the center away from it, reject the expansion, or select crouch.
-        if (TryEnlargeInto(samus, terrain, targetPose, samus.Pose, frameCounter, out int centerAdjustment) != LargerPoseCollisionOutcome.Allowed)
-            return;
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
-
-        // A wall jump from a Screw Attack spin asks for the normal suit shade back before the jump starts; the shade
-        // itself is applied later in the update.
-        if (samus.EquippedItems.HasAny(SamusEquipmentFlags.ScrewAttack))
-            samus.HorizontalSpeed.ShowSuitShadeAtColourStep();
-
-        samus.ChangePose(targetPose);
-        // The collision radius stays the spin body's; the input phase's radius update takes
-        // the wall-jump body only next frame, so this frame's enemy and projectile
-        // collision still use the compact spin radius.
-
-        // The wall jump sets her accelerating and clears the base speed before
-        // the jump installs the launch. It does *not* touch the extra run
-        // speed or the running momentum: a wall jump made
-        // out of a Dash therefore carries that speed into wall-jumping movement.
-        samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-        samus.HorizontalSpeed.BaseSpeed = default;
-
-        // A triggered wall jump queues the landing sound at normal priority
-        // after clearing the base speed and before pose setup.
-        samus.AudioRequests.QueueSound(RoomSound.Landing, priority: SoundRequestPriority.Normal);
-
-        SamusAerialMovement.InitializeWallJump(samus);
-        samus.LiquidPhysics.SpawnWallJumpDust(samus);
-    }
-
-    /// <summary>
-    /// Applies the pose/launch half of the grapple wall jump after the grapple wall-grace probe
-    /// has accepted a fresh Jump edge. This route intentionally reverses the contact pose:
-    /// the left wall-contact pose launches through the left-facing wall jump, while the right
-    /// launches through the right-facing one.
-    /// </summary>
-    /// <remarks>
-    /// The eventual seven-pixel horizontal push remains the ordinary wall-jump animation-cue
-    /// path already implemented by <see cref="SamusPresentation.Animate"/>. This method performs only the
-    /// immediate cleanup, the X-speed kill, and environment-selected
-    /// vertical launch that occur when the wall-jump phase runs.
-    /// </remarks>
-    public static void ApplyGrappleWallJump(SamusState samus)
-    {
-        // The wall jump reads the contact pose's facing, not the wall side its name gives. Facing right selects
-        // the left wall jump; any other facing selects the right.
-        samus.ChangePose(SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Right) ? SamusPoseId.WallJumpLeftPose : SamusPoseId.WallJumpRightPose);
-        SamusPoseMetadata.RefreshCollisionRadii(samus);
-
-        // The grapple's wall jump clears the base speed, then the normal pose transition
-        // reaches the jump launch. Like the wall jump without the grapple, it leaves both the
-        // extra run speed and the running momentum intact, so Dash momentum survives this wall launch.
-        samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-        samus.HorizontalSpeed.BaseSpeed = default;
-
-        // The grapple's end sound is queued at essential priority.
-        // It also clears the beam's charge and its flare, so neither the wall jump's charged contact nor the next
-        // projectile pass inherits a charge built before the grapple (#1577).
-        samus.AudioRequests.QueueSound(GrappleBeamDefinitions.Sounds.Stop.SoundEffect, GrappleBeamDefinitions.Sounds.Stop.Priority);
-        samus.BeamCharge.ClearChargeAndFlare();
-
-        SamusAerialMovement.InitializeWallJump(samus);
-        samus.LiquidPhysics.SpawnWallJumpDust(samus);
-    }
-
-    /// <summary>
-    /// Commits the pose selected when the grapple beam drops Samus.
-    /// The drop names its exact target pose and this method runs the shared
-    /// block-only pose-expansion collision; the drop itself already cleared Samus's fall momentum.
-    /// </summary>
-    public static void ApplyGrappleDropTransition(
-        SamusState samus,
-        SamusTerrain terrain,
-        SamusPoseId targetPose,
-        int frameCounter)
-    {
-        Ensure.NotNull(terrain);
-
-        // The standing and crouching poses, unaimed and aimed, are every pose a grapple drop
-        // takes. Other releases take the grapple's wall jump or the swing release instead.
-        // The enemy death animation requests this cleanup for a grapple-killed enemy even
-        // when the beam never attached. Samus can therefore still be standing, aiming,
-        // or jumping. The game's drop selects by radius/shot direction in those poses too;
-        // only its output domain is restricted, not the source to connected-grapple art.
-        SamusPoseId sourcePose = samus.Pose;
-        if (TryEnlargeInto(samus, terrain, targetPose, sourcePose, frameCounter, out int centerAdjustment) == LargerPoseCollisionOutcome.Allowed)
-        {
-            samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
-            samus.ChangePoseRestartingIfChanged(targetPose);
-            SamusPoseMetadata.RefreshCollisionRadii(samus);
-        }
-    }
-
-    /// <summary>
-    /// Applies the early wall-jump rewind when an early spin frame finds the wall-jump chord.
-    /// This does not launch Samus: it rewinds the spin to its end with a one-update wait, so the spin's next frame is
-    /// its first wall-jump-ready one.
-    /// </summary>
-    /// <remarks>
-    /// Tests only for the Screw Attack poses. It runs for whatever pose holds the
-    /// cached spin-jump movement type, including a drained pose stored without
-    /// the pose setup.
-    /// </remarks>
-    public static void ApplyWallContactAnimationRewind(SamusState samus)
-    {
-        samus.AnimationFrameTimer = WrappingCountdown.OneFrame;
-
-        // Contact rewinds the spin to its end, whose next frame, after the one-update wait, is its first
-        // wall-jump-ready frame. Screw Attack's spin is longer than the ordinary spin and Space Jump's.
-        samus.SetAnimationFrame(SamusPoseMetadata.IsScrewAttackPose(samus.Pose)
-            ? SamusWallContactAnimationDefinitions.ScrewAttackRewindFrame
-            : SamusWallContactAnimationDefinitions.SpinJumpRewindFrame);
-    }
-
-    /// <summary>
     /// Applies the spin-jump setup's equipment, liquid and start-sound selection to the spin jump facing
     /// <paramref name="facing"/>: the left-facing spins facing left, otherwise the right-facing ones.
     /// </summary>
@@ -400,12 +268,6 @@ internal static partial class SamusAerialPoseTransitions
         // separate setup never publishes this bridge even when Shoot and Jump share a frame.
         ArmNormalJumpTransitionShot(samus, controllerNewInput);
     }
-
-    /// <summary>
-    /// Drops the pending transition shot, as every update does after the HUD and projectile step: a shot refused by the
-    /// cooldown or by Samus's shot count loses it too, and no later shot takes it up.
-    /// </summary>
-    public static void DropTransitionShot(SamusState samus) => samus.TransitionShot.Drop();
 
     /// <summary>
     /// The normal-jumping pose setup for a normal-jump pose already
@@ -516,16 +378,4 @@ internal static partial class SamusAerialPoseTransitions
             samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
         return collision;
     }
-
-    /// <summary>
-    /// Kills Samus's run speed when her input chooses no new pose while she falls. Cancel the
-    /// dash component after movement, preserving the base speed and acceleration mode.
-    /// It is the falling poses' own no-transition setup, so no new-fall Y reset is needed.
-    /// </summary>
-    public static void StopRunWhenFallingWithoutTransition(SamusState samus)
-    {
-        samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        samus.HorizontalSpeed.ExtraRunSpeed = default;
-    }
-
 }

@@ -5,7 +5,4 @@ internal sealed partial record MotherBrainEscapeRoomGateSetup : RoomObjectPlacem
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.MotherBrainEscapeRoomGate;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpMotherBrainEscapeRoomGate();
 }

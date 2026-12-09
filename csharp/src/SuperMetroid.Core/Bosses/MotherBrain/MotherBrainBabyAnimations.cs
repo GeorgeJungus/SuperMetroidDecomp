@@ -24,8 +24,4 @@ internal static partial class MotherBrainBabyAnimations
         [MotherBrainBabySegment.DrainingMotherBrain] = Animation<MotherBrainBabySegment>.Looping([Segments.Whole(MotherBrainBabySegment.DrainingMotherBrain)]),
         [MotherBrainBabySegment.TakingFatalBlow] = new([Segments.Whole(MotherBrainBabySegment.TakingFatalBlow)], AnimationEnd.Holds),
     };
-
-    /// <summary>The animation that starts at <paramref name="segment"/>, before its first play.</summary>
-    internal static AnimationPlayback<MotherBrainBabySegment> Starting(MotherBrainBabySegment segment) =>
-        new(StartingAt[segment], AnimationPlace.StartOfAnimation);
 }

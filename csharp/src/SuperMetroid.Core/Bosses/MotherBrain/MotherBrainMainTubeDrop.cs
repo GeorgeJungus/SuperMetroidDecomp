@@ -6,7 +6,4 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <param name="Clears">The room mutation clearing the tube's place, and the block it is spawned at.</param>
 internal sealed partial record MotherBrainMainTubeDrop(RoomObjectSpawnRequest<MotherBrainRoomMutation> Clears) : MotherBrainTubeDrop(Clears)
 {
-    /// <inheritdoc/>
-    internal override void React<TContext>(MotherBrainTubeDropReactions<TContext> reactions, TContext context) =>
-        Ensure.NotNull(reactions).Main(this, context);
 }

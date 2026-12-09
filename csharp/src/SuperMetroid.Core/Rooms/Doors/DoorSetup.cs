@@ -33,25 +33,6 @@ public sealed partial class DoorSetup
     /// <summary>What the setup starts in the room besides changing its screens.</summary>
     public DoorRoomEvent RoomEvent { get; }
 
-    /// <summary>Gives each of the setup's screens its new scroll state in <paramref name="scrolls"/>, in order.</summary>
-    internal void ChangeScreens(RoomScrollGrid scrolls)
-    {
-        Ensure.NotNull(scrolls);
-        foreach (ScreenScrollChange change in ScreenChanges)
-            scrolls.SetScreen(change.Screen, change.State);
-    }
-
-    /// <summary>
-    /// Runs the setup in the room the door leads into, once its own room objects are placed and before its enemies and
-    /// first view are set up: its screen changes in <paramref name="scrolls"/>, then its room event in
-    /// <paramref name="room"/>. The first view already stands within the changed screens' limits.
-    /// </summary>
-    internal void Run(RoomScrollGrid scrolls, IDoorEventRoom room)
-    {
-        ChangeScreens(scrolls);
-        RoomEvent.Run(room);
-    }
-
     /// <inheritdoc/>
     public override string ToString() => Name;
 }

@@ -1,6 +1,0 @@
-<Project>
-  <!-- Pixel accessors and comparison for render captures in verification. -->
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)FrameCapture/**/*.cs" LinkBase="TestSupport/FrameCapture" />
-  </ItemGroup>
-</Project>

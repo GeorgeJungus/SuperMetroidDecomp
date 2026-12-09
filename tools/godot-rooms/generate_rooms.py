@@ -3,9 +3,9 @@
     python tools/godot-rooms/generate_rooms.py
 
 Each room of the game becomes one scene under godot/game/rooms/<area>/. What a room is made of is read from the C#
-port's definition files as text (see legacy.py), from one file of the installed assets, which says where each
-door's blocks lie, and from one the asset extractor writes into godot/assets, which says the look each room's
-enemies are drawn in where the cartridge draws them in colours of the room's own. Nothing of the old game is run.
+port's definition files as text (see legacy.py), and from files the asset extractor writes into godot/assets: where
+each door's blocks lie, and the look each room's enemies are drawn in where the cartridge draws them in colours of the
+room's own. Nothing of the old game is run.
 
 A room's scene holds:
 - its place on the map and its versions (the old code's "states"), each with the condition it is chosen on, its
@@ -41,7 +41,6 @@ import objects  # noqa: E402
 import sequences  # noqa: E402
 
 GODOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..', 'godot'))
-INSTALLED = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'SuperMetroid', 'game')
 BLOCK = 16
 SCREEN = 256
 # The ways through a door, in the order of the game's Door.Way.
@@ -601,7 +600,8 @@ class Generator:
         self.object_lists = legacy.object_populations()
         # The kinds of enemy no rule places yet, with how many placements of each were passed over.
         self.unplaced: dict[str, int] = {}
-        with open(os.path.join(INSTALLED, 'room-level-streams', 'room-door-blocks.json'), encoding='utf-8') as source:
+        # Where every room's door blocks lie in each of its levels, by exit, as the asset extractor wrote it.
+        with open(os.path.join(GODOT, 'assets', 'rooms', 'door_blocks.json'), encoding='utf-8') as source:
             self.door_blocks = json.load(source)['rooms']
         # For each enemy population, the look each of its enemies is drawn in that the cartridge draws in colours of
         # the room's own, as the asset extractor wrote it.
@@ -693,7 +693,7 @@ class Generator:
             return rectangles
         definition = self.doors.get(door)
         if definition is None:
-            raise ValueError(f'The installed door blocks name a door the definitions do not have: {door}')
+            raise ValueError(f'The extracted door blocks name a door the definitions do not have: {door}')
         furthest = {
             'Left': lambda r: (r[0], r[1]), 'Right': lambda r: (-r[0], r[1]),
             'Up': lambda r: (r[1], r[0]), 'Down': lambda r: (-r[1], r[0]),
@@ -1350,7 +1350,7 @@ class Generator:
         for name, (x, y, width, height) in self.room_doors[key].items():
             door = self.doors.get(name)
             if door is None:
-                raise ValueError(f'The installed door blocks name a door the definitions do not have: {name}')
+                raise ValueError(f'The extracted door blocks name a door the definitions do not have: {name}')
             target_key = door.to_room
             target = self.rooms[target_key]
             arrives_at = self.arrival_in(target_key, door)

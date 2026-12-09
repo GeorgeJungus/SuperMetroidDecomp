@@ -19,14 +19,6 @@ public abstract partial record BeamChargeLevel
     /// <summary>No charge.</summary>
     public static BeamChargeLevel None => Counts[0];
 
-    /// <summary>The Hyper Beam's flare, which reads as past every charge threshold.</summary>
-    public static BeamChargeLevel HyperBeam { get; } = new HyperBeamFlareLevel();
-
-    /// <summary>A charge held for <paramref name="updates"/> updates, zero through the special-attack clamp.</summary>
-    /// <param name="updates">The updates the charge has been held.</param>
-    public static BeamChargeLevel Charged(int updates) =>
-        Counts[Ensure.BetweenInclusive(0, BeamChargeDefinitions.SpecialAttackCounter, updates)];
-
     /// <summary>The updates the charge has been held; zero for the Hyper Beam's flare.</summary>
     public abstract int UpdatesHeld { get; }
 

@@ -33,14 +33,6 @@ public readonly partial record struct SamusProjectileType
     /// <summary>The echo this beam projectile is, or null for a fired shot or special-attack particle.</summary>
     public SamusBeamEcho? Echo { get; }
 
-    /// <summary>A beam shot of <paramref name="beams"/>, charged or not.</summary>
-    internal static SamusProjectileType Beam(SamusBeamCombination beams, bool charged) =>
-        new(SamusProjectileFamily.Beam, beams, charged, echo: null);
-
-    /// <summary>A projectile of <paramref name="family"/> carrying no beams.</summary>
-    internal static SamusProjectileType Of(SamusProjectileFamily family) =>
-        new(family, SamusBeamCombination.Power, charged: false, echo: null);
-
     /// <summary>An echo beam projectile; it carries the beams its damage and reactions are read as.</summary>
     internal static SamusProjectileType EchoOf(SamusBeamEcho echo) => new(
         SamusProjectileFamily.Beam,
@@ -52,14 +44,4 @@ public readonly partial record struct SamusProjectileType
         },
         charged: false,
         echo);
-
-    /// <summary>The same projectile after it becomes <paramref name="family"/>, as a shot becomes its explosion: its beams stay.</summary>
-    internal SamusProjectileType AsFamily(SamusProjectileFamily family) =>
-        new(family, BeamCombination, IsChargedBeam, Echo);
-
-    /// <summary>Whether the projectile is of <paramref name="family"/>.</summary>
-    public bool IsFamily(SamusProjectileFamily family) => Family == family;
-
-    /// <summary>Whether the projectile carries any of the beam components in <paramref name="beams"/>.</summary>
-    public bool HasAnyBeam(SamusBeamFlags beams) => (BeamCombination.Components & beams) != SamusBeamFlags.None;
 }

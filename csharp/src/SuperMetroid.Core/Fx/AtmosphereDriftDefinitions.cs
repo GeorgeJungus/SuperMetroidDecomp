@@ -15,14 +15,6 @@ public static partial class AtmosphereDriftDefinitions
     /// <summary>Fog drifts right five sixteenths of a pixel a frame.</summary>
     public static SignedEightEight FogDriftSpeed { get; } = SignedEightEight.FromPixelFraction(5, 16);
 
-    /// <summary>
-    /// The wind a rainy room's load chooses from the shared random number (#2510): four rolls of the number take a strong
-    /// wind left, a strong wind right, a gentle wind left and a gentle wind right in turn; the rest of the number is ignored.
-    /// </summary>
-    internal static WeightedRandomChoice<RainWind> RainWindDraw { get; } = WeightedRandomChoice<RainWind>.InTurn(
-        RainWindRandomRoll.Wind, RainWind.StrongLeft, RainWind.StrongRight, RainWind.GentleLeft, RainWind.GentleRight);
-
-
     /// <summary>How fast a strong wind blows the rain sideways, either way: six pixels a frame.</summary>
     public static SignedEightEight StrongWindSpeed { get; } = SignedEightEight.FromPixels(6);
 

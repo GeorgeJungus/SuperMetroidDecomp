@@ -17,9 +17,6 @@ public readonly partial record struct PixelFraction
     /// <summary>No part of a pixel: the coordinate lies on its whole pixel.</summary>
     public static PixelFraction None => default;
 
-    /// <summary>Half a pixel past the whole pixel.</summary>
-    public static PixelFraction Half { get; } = new(FixedCoordinate.HalfPixelFraction);
-
     /// <summary>
     /// The largest part of a pixel, the finest step short of the next whole pixel: where terrain stops a mover just before
     /// the pixel it may not enter (#1627).

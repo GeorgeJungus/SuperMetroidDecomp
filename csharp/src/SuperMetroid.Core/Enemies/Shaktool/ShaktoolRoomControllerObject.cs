@@ -22,24 +22,4 @@ internal sealed partial class ShaktoolRoomControllerObject(IRoomSamusAccess samu
 
     /// <summary>Whether the controller has had its first update and now watches the room.</summary>
     internal bool Watching { get; set; }
-
-    /// <inheritdoc/>
-    internal override void Update(RoomObjectPlace place, RoomObjectStepContext context)
-    {
-        Ensure.NotNull(place);
-        if (!Watching)
-        {
-            Watching = true;
-            return;
-        }
-        RoomScrollGrid scrolls = context.Frame.Scrolls;
-        IRoomSamus current = _samus.Current;
-        if (context.Frame.PowerBombExplosionActive)
-            foreach (Position16<RoomScreens> screen in scrolls.Screens)
-                scrolls.SetRoomScreen(screen, RoomScrollState.OpenAlignedToTop);
-        if (current.Position.X.Whole <= ShaktoolRoomDefinitions.ClearedPathXBoundary)
-            return;
-        _events.Set(StoryEvent.ShaktoolClearedPath);
-        context.RoomObjects.DeleteObject(place);
-    }
 }

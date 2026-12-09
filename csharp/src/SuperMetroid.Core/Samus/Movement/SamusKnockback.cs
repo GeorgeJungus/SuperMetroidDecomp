@@ -25,14 +25,6 @@ public abstract partial record SamusKnockback
     /// <summary>No knockback is pending or moving her.</summary>
     public sealed partial record NoKnockback : SamusKnockback;
 
-    /// <summary>A knockback that moves Samus (<see cref="SamusMovementOwner.Knockback"/>).</summary>
-    /// <param name="Direction">Which way it moves her.</param>
-    public sealed partial record Moving(SamusKnockbackDirection Direction) : SamusKnockback
-    {
-        /// <inheritdoc/>
-        internal override SamusKnockback HandBack() => new HandedBack();
-    }
-
     /// <summary>A knockback whose movement went back to her pose before her knockback hold ran out.</summary>
     public sealed partial record HandedBack() : SamusKnockback;
 }

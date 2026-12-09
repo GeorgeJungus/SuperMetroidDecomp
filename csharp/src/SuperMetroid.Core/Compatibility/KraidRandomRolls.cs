@@ -18,16 +18,6 @@ internal static partial class KraidRandomRolls
     internal static RandomSampleField SecondPhaseWalk { get; } = new(2, 3);
 
     /// <summary>
-    /// The roll of two that sends a rising rock flying to the right: the number's fifth place.
-    /// </summary>
-    internal static RandomSampleField RisingRockFlight { get; } = new(4, 1);
-
-    /// <summary>
-    /// The roll of sixty-four a rising rock's sideways speed reads: the number's fifth through tenth places.
-    /// </summary>
-    internal static RandomSampleField RisingRockSideSpeed { get; } = new(4, 6);
-
-    /// <summary>
     /// The roll of eight a spat rock's launch speed is chosen by: the number's second through fourth places.
     /// </summary>
     internal static RandomSampleField SpitLaunch { get; } = new(1, 3);

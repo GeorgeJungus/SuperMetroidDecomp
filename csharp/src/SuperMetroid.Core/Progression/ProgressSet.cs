@@ -44,79 +44,7 @@ public sealed partial class ProgressSet<T>
             _happened.Add(member);
     }
 
-    /// <summary>Records that <paramref name="member"/> has not happened.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="member"/> is not one of the kind.</exception>
-    public void Remove(T member) => _happened.Remove(Member(member));
-
-    /// <summary>Records whether <paramref name="member"/> has happened.</summary>
-    /// <param name="member">The member.</param>
-    /// <param name="happened">Whether it has happened afterwards.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="member"/> is not one of the kind.</exception>
-    public void Set(T member, bool happened)
-    {
-        if (happened)
-            Add(member);
-        else
-            Remove(member);
-    }
-
-    /// <summary>Records that every member of the kind has happened.</summary>
-    public void AddAll()
-    {
-        _happened.Clear();
-        _happened.AddRange(_kind);
-    }
-
-    /// <summary>The members that have happened, in the kind's declared order.</summary>
-    public IEnumerable<T> Members => _kind.Where(_happened.Contains);
-
-    /// <summary>Makes every member match <paramref name="source"/>.</summary>
-    /// <exception cref="ArgumentException"><paramref name="source"/> is a set of a different kind.</exception>
-    public void CopyFrom(ProgressSet<T> source)
-    {
-        Ensure.NotNull(source);
-        RequireSameKind(source);
-        _happened.Clear();
-        _happened.AddRange(source._happened);
-    }
-
-    /// <summary>A detached copy of this set.</summary>
-    public ProgressSet<T> Copy()
-    {
-        var copy = new ProgressSet<T>(_kind);
-        copy.CopyFrom(this);
-        return copy;
-    }
-
-    /// <summary>
-    /// Applies <paramref name="overwrite"/>: every member it decides has happened when it lists it and has not
-    /// otherwise, and every other member keeps its state.
-    /// </summary>
-    /// <exception cref="ArgumentException">The overwrite turns on a member it does not decide.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The overwrite names a member that is not one of the kind.</exception>
-    public void Overwrite(DecidedFlags<T> overwrite)
-    {
-        Ensure.NotNull(overwrite);
-        foreach (T member in overwrite.Set)
-        {
-            if (!overwrite.Decided.Contains(member))
-                throw new ArgumentException($"The overwrite turns on {member}, which it does not decide.", nameof(overwrite));
-        }
-        foreach (T member in overwrite.Decided)
-            Set(member, overwrite.Set.Contains(member));
-    }
-
     /// <summary><paramref name="member"/>, rejecting anything that is not one of the kind.</summary>
     private T Member(T member) =>
         _kind.Contains(member) ? member : throw new ArgumentOutOfRangeException(nameof(member), member, $"{member} is not a {typeof(T).Name} of this set.");
-
-    /// <summary>Whether <paramref name="other"/> lists the same members in the same order.</summary>
-    private bool SameKind(ProgressSet<T> other) => ReferenceEquals(other._kind, _kind) || other._kind.SequenceEqual(_kind);
-
-    /// <summary>Rejects a set of a different kind.</summary>
-    private void RequireSameKind(ProgressSet<T> other)
-    {
-        if (!SameKind(other))
-            throw new ArgumentException($"A set of another {typeof(T).Name} kind cannot stand for this one.", nameof(other));
-    }
 }

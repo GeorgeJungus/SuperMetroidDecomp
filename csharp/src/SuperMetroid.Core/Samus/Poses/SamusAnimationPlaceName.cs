@@ -4,11 +4,11 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// The named frames of Samus's animations that paths outside an animation set, or compare her animation with, whatever
 /// animation she animates by (#2048). Each names one <see cref="SamusAnimationPlace"/>; where Samus animates by another
 /// animation, the place lands on the frame the import decoded for it in that animation
-/// (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}.Landing"/>).
+/// (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;.Landing</c>).
 /// </summary>
 internal enum SamusAnimationPlaceName
 {
-    /// <summary>The neutral jump's rising frame (<see cref="SamusAnimationFrames.NeutralJumpRise"/>).</summary>
+    /// <summary>The neutral jump's rising frame (<c>SamusAnimationFrames.NeutralJumpRise</c>).</summary>
     NeutralJumpRise,
 
     /// <summary>The Space Jump spin's first frame (<see cref="SamusAnimationFrames.SpaceJumpSpinStart"/>).</summary>
@@ -17,22 +17,22 @@ internal enum SamusAnimationPlaceName
     /// <summary>The Space Jump spin's ninth frame (<see cref="SamusAnimationFrames.SpaceJumpSpinMiddle"/>).</summary>
     SpaceJumpSpinMiddle,
 
-    /// <summary>The ordinary wall-jump spin's first frame (<see cref="SamusAnimationFrames.WallJumpOrdinarySpinStart"/>).</summary>
+    /// <summary>The ordinary wall-jump spin's first frame (<c>SamusAnimationFrames.WallJumpOrdinarySpinStart</c>).</summary>
     WallJumpOrdinarySpinStart,
 
-    /// <summary>The Space Jump wall-jump spin's first frame (<see cref="SamusAnimationFrames.WallJumpSpaceJumpSpinStart"/>).</summary>
+    /// <summary>The Space Jump wall-jump spin's first frame (<c>SamusAnimationFrames.WallJumpSpaceJumpSpinStart</c>).</summary>
     WallJumpSpaceJumpSpinStart,
 
-    /// <summary>The Screw Attack wall-jump spin's first frame (<see cref="SamusAnimationFrames.WallJumpScrewAttackSpinStart"/>).</summary>
+    /// <summary>The Screw Attack wall-jump spin's first frame (<c>SamusAnimationFrames.WallJumpScrewAttackSpinStart</c>).</summary>
     WallJumpScrewAttackSpinStart,
 
-    /// <summary>The spin's first frame a wall jump can launch from (<see cref="SamusAnimationFrames.SpinJumpWallJumpReady"/>).</summary>
+    /// <summary>The spin's first frame a wall jump can launch from (<c>SamusAnimationFrames.SpinJumpWallJumpReady</c>).</summary>
     SpinJumpWallJumpReady,
 
-    /// <summary>The Screw Attack spin's first frame a wall jump can launch from (<see cref="SamusAnimationFrames.ScrewAttackWallJumpReady"/>).</summary>
+    /// <summary>The Screw Attack spin's first frame a wall jump can launch from (<c>SamusAnimationFrames.ScrewAttackWallJumpReady</c>).</summary>
     ScrewAttackWallJumpReady,
 
-    /// <summary>The Screw Attack spin's first frame (<see cref="SamusAnimationFrames.ScrewAttackSpinStart"/>).</summary>
+    /// <summary>The Screw Attack spin's first frame (<c>SamusAnimationFrames.ScrewAttackSpinStart</c>).</summary>
     ScrewAttackSpinStart,
 
     /// <summary>The fast fall's first frame as a place in the fall's animation (<see cref="SamusAnimationFrames.FastFallStart"/>).</summary>
@@ -65,7 +65,7 @@ internal enum SamusAnimationPlaceName
     /// <summary>Where the release moves a drained crouch (<see cref="Abilities.SamusDrainedAnimationDefinitions.ReleaseCrouchingFrame"/>).</summary>
     DrainedReleaseCrouching,
 
-    /// <summary>Where the release moves a drained standing pose (<see cref="Abilities.SamusDrainedAnimationDefinitions.ReleaseStandingFrame"/>).</summary>
+    /// <summary>Where the release moves a drained standing pose (<c>Abilities.SamusDrainedAnimationDefinitions.ReleaseStandingFrame</c>).</summary>
     DrainedReleaseStanding,
 
     /// <summary>The collapse's frame the drained fall starts the drained crouch on (<see cref="Abilities.SamusDrainedAnimationDefinitions.FallInitialFrame"/>).</summary>

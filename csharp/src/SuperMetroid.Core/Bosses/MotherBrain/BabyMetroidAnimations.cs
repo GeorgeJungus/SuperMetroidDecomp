@@ -44,8 +44,4 @@ internal static partial class BabyMetroidAnimations
         [BabyMetroidSegment.Remorse] = Animation<BabyMetroidSegment>.Looping(
             [Segments.Repeated(BabyMetroidSegment.Remorse, RemorseCalmPulses), Segments.Whole(BabyMetroidSegment.RemorseQuickening)]),
     };
-
-    /// <summary>The animation that starts at <paramref name="segment"/>, before its first play.</summary>
-    internal static AnimationPlayback<BabyMetroidSegment> Starting(BabyMetroidSegment segment) =>
-        new(StartingAt[segment], AnimationPlace.StartOfAnimation);
 }

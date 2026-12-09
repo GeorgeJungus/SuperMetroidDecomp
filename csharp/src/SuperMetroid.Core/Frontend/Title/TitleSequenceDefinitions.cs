@@ -102,17 +102,6 @@ public static partial class TitleSequenceDefinitions
         public const TitleSpriteColouring LogoColouring = TitleSpriteColouring.Logo;
         /// <summary>The colouring the copyright draws in.</summary>
         public const TitleSpriteColouring CopyrightColouring = TitleSpriteColouring.Copyright;
-
-        /// <summary>
-        /// The colour group of each colouring whose colours a fade animates (#1714): a composition drawn in the colouring
-        /// shows the shade the fade last showed over its drawn colours.
-        /// </summary>
-        public static IReadOnlyDictionary<TitleSpriteColouring, ColourEffectColours> FadedColours { get; } =
-            new Dictionary<TitleSpriteColouring, ColourEffectColours>
-            {
-                [TitleSpriteColouring.Logo] = ColourEffectColours.TitleLogo,
-                [TitleSpriteColouring.Copyright] = ColourEffectColours.NintendoCopyright,
-            };
     }
 
     /// <summary>The title's animated artwork.</summary>
@@ -138,8 +127,5 @@ public static partial class TitleSequenceDefinitions
         public const int TitleFadeUpdatesPerStep = 2;
         /// <summary>Updates the Baby Metroid holds each pose of its animation.</summary>
         public const int BabyFrameDuration = 10;
-        /// <summary>The buttons whose new presses skip the opening or leave the idle title screen.</summary>
-        public static ControllerButton ConfirmButtons =>
-            ControllerButton.B | ControllerButton.Start | ControllerButton.A;
     }
 }

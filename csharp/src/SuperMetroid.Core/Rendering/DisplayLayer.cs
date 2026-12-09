@@ -6,8 +6,4 @@ namespace SuperMetroid.Core.Rendering;
 /// </summary>
 public abstract partial record DisplayLayer
 {
-    /// <summary>Closes the hierarchy to the layers the display model declares.</summary>
-    private protected DisplayLayer()
-    {
-    }
 }

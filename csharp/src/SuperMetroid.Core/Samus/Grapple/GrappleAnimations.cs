@@ -19,10 +19,6 @@ internal static partial class GrappleAnimations
             [GrappleEndpointSegment.Cycling] = [Show(E.Point, 6), Show(E.Orb, 6), Show(E.Ring, 6), Show(E.SparklingRing, 6)],
         });
 
-    /// <summary>The endpoint's animation, its four pictures over and over.</summary>
-    internal static Animation<GrappleEndpointSegment> Endpoint { get; } =
-        Animation<GrappleEndpointSegment>.Looping([EndpointSegments.Whole(GrappleEndpointSegment.Cycling)]);
-
     /// <summary>The picture the rope's muzzle segment shows at each step of the pattern, each with the rope draws it shows for.</summary>
     internal static AnimationSegments<GrappleRopeSegment, R, NoAnimationCue> RopeSegments { get; } = new(
         new Dictionary<GrappleRopeSegment, AnimationBeat<R, NoAnimationCue>[]>
@@ -35,22 +31,6 @@ internal static partial class GrappleAnimations
                 Show(R.Half, GrappleBeamDefinitions.Rendering.SegmentAnimationDelay),
             ],
         });
-
-    /// <summary>The rope's animation, its pattern travelling over and over.</summary>
-    internal static Animation<GrappleRopeSegment> Rope { get; } =
-        Animation<GrappleRopeSegment>.Looping([RopeSegments.Whole(GrappleRopeSegment.Travelling)]);
-
-    /// <summary>
-    /// The picture a rope segment shows after the segment nearer the muzzle shows each: the one before it in the pattern,
-    /// the last before the first, so the pattern runs out along the rope as it steps on.
-    /// </summary>
-    internal static IReadOnlyDictionary<R, R> RopePictureBefore { get; } = new Dictionary<R, R>
-    {
-        [R.Start] = R.ThreeQuarters,
-        [R.Quarter] = R.Start,
-        [R.Half] = R.Quarter,
-        [R.ThreeQuarters] = R.Half,
-    };
 
     /// <summary>Shows <paramref name="picture"/> for <paramref name="draws"/> draws.</summary>
     private static AnimationBeat<T, NoAnimationCue> Show<T>(T picture, int draws)

@@ -11,6 +11,4 @@ namespace SuperMetroid.Core.Frontend;
 internal interface IComposedFrontendScene<out TScene>
     where TScene : DisplayScene
 {
-    /// <summary>Composes the screen's scene as it stands.</summary>
-    TScene ComposeScene();
 }

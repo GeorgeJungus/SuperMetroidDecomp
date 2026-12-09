@@ -16,9 +16,6 @@ internal abstract partial record ColourEffectTarget
     /// <summary>The room's pictures, which take each frame's shade (<see cref="ColourEffectRoomColourDefinitions.RoomColours"/>).</summary>
     internal static ColourEffectTarget RoomPictures { get; } = new OnRoomPictures();
 
-    /// <summary>A frontend screen's pictures, which take each frame's shade (<see cref="ColourEffectScreenColourDefinitions.FrontendScreenGroups"/>).</summary>
-    internal static ColourEffectTarget ScreenPictures { get; } = new OnScreenPictures();
-
     /// <summary>Samus's suit, which lays each frame's shade over her draws (<see cref="ColourEffectSamusColourDefinitions.SuitColours"/>).</summary>
     internal static ColourEffectTarget SamusSuit { get; } = new OnSamusSuit();
 
@@ -95,9 +92,6 @@ internal abstract partial record ColourEffectTarget
         private protected OnOwner()
         {
         }
-
-        /// <summary>Keeps <paramref name="shown"/> in <paramref name="owners"/> for this owner, which lays its shade over its draws.</summary>
-        internal abstract void Show(ShownColourEffectFrame shown, ColourEffectFramesOnOwners owners);
     }
 
     /// <summary>Samus's suit, which lays the shade of each frame over her draws.</summary>
@@ -106,9 +100,6 @@ internal abstract partial record ColourEffectTarget
         /// <inheritdoc/>
         internal override void Accept(ColourEffectId effect, ColourEffectDefinition definition) =>
             AcceptColours(effect, definition, ColourEffectSamusColourDefinitions.SuitColours);
-
-        /// <inheritdoc/>
-        internal override void Show(ShownColourEffectFrame shown, ColourEffectFramesOnOwners owners) => Ensure.NotNull(owners).Suit.Add(shown);
     }
 
     /// <summary>The escape's shutters, which lay the shade of each frame of the flash over their draws.</summary>
@@ -120,10 +111,6 @@ internal abstract partial record ColourEffectTarget
             if (Ensure.NotNull(definition).Colours != ColourEffectEnemyColourDefinitions.EscapeShutterColours)
                 throw new InvalidOperationException($"Colour effect {effect} shows {definition.Colours}, not the escape's shutters' colours.");
         }
-
-        /// <inheritdoc/>
-        internal override void Show(ShownColourEffectFrame shown, ColourEffectFramesOnOwners owners) =>
-            Ensure.NotNull(owners).ShutterFlash.Add(shown.Frame);
     }
 
     /// <summary>
@@ -143,10 +130,6 @@ internal abstract partial record ColourEffectTarget
             if (definition.Condition is ColourEffectCondition.EndsWhenTorizoDies)
                 throw new InvalidOperationException($"Colour effect {effect} watches for a Torizo's defeat, but its start handed it no Torizo.");
         }
-
-        /// <inheritdoc/>
-        internal override void Show(ShownColourEffectFrame shown, ColourEffectFramesOnOwners owners) =>
-            Ensure.NotNull(owners).Glows.Add(new ShownEnemyGlow(Enemy, shown.Frame));
     }
 
     /// <summary>
@@ -161,11 +144,7 @@ internal abstract partial record ColourEffectTarget
         public ILitTorizo Torizo { get; } = Ensure.NotNull(Torizo);
 
         /// <inheritdoc/>
-        /// <remarks>Each belly glow watches for its Torizo's defeat, as its table is checked once when built (<see cref="ColourEffectSystem.BellyGlowEffects"/>).</remarks>
+        /// <remarks>Each belly glow watches for its Torizo's defeat, as its table is checked once when built (<c>ColourEffectSystem.BellyGlowEffects</c>).</remarks>
         internal override void Accept(ColourEffectId effect, ColourEffectDefinition definition) => AcceptOnEnemy(effect, definition);
-
-        /// <inheritdoc/>
-        internal override void Show(ShownColourEffectFrame shown, ColourEffectFramesOnOwners owners) =>
-            Ensure.NotNull(owners).Glows.Add(new ShownEnemyGlow(Torizo, shown.Frame));
     }
 }

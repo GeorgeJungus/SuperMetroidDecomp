@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
 /// Mother Brain's fake-death room flash (#641): its images, each a <see cref="MotherBrainRoomFlashImage"/> (#2259),
-/// shown in a loop (<see cref="MotherBrainRoomFlashAnimations"/>); only extraction locates their colours.
+/// shown in a loop (<c>MotherBrainRoomFlashAnimations</c>); only extraction locates their colours.
 /// </summary>
 internal static partial class MotherBrainRoomFlashDefinitions
 {

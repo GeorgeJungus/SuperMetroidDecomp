@@ -32,8 +32,5 @@ internal abstract partial class SamusParticleStage
     {
         /// <summary>The play of its animation, which always shows a picture.</summary>
         internal ShowingAnimationPlayer<SamusParticleKind, SamusAtmosphereFrame, NoAnimationCue> Animation { get; } = animation;
-
-        /// <summary>The picture the particle shows.</summary>
-        internal SamusAtmosphereFrame Picture => Animation.Showing;
     }
 }

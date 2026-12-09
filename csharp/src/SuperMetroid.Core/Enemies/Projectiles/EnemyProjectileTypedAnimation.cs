@@ -22,9 +22,4 @@ internal abstract partial class EnemyProjectileTypedAnimation<TSegment, TFrame, 
     /// <summary>Starts <paramref name="animation"/> before its first play, its events carried out by <paramref name="cues"/>.</summary>
     private protected EnemyProjectileTypedAnimation(TSegment startsAt, Animation<TSegment> animation, EnemyProjectileCueRunner<TSegment, TEvent> cues)
         : base(startsAt, animation) => _cues = Ensure.NotNull(cues);
-
-    /// <inheritdoc/>
-    private protected sealed override IUnpausedHidingAnimationShown<TSegment, TFrame> PlayToNextFrame(EnemyProjectileCueContext context,
-        ref Animation<TSegment> animation, ref AnimationPlace place) =>
-        _cues.PlayToNextFrame(Segments, context, ref animation, ref place);
 }

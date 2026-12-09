@@ -87,18 +87,6 @@ internal static partial class EnemyExtendedFrameDefinitions
         DraygonBg2FrameCount + PhantoonBg2FrameCount + CrocomireSkeletonVisualDefinitions.FrameCount +
         KraidFootVisualDefinitions.FrameCount;
 
-    /// <summary>The frames of <paramref name="family"/>, as the document's first run of that family holds them.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The document holds no run of the family.</exception>
-    internal static IEnumerable<EnemyFrameName> FramesOf(EnemyExtendedFrameFamily family)
-    {
-        foreach (EnemyExtendedFrameRun run in FamilyRuns)
-        {
-            if (run.Family == family)
-                return run.Frames.Select(Named);
-        }
-        throw new ArgumentOutOfRangeException(nameof(family), family, "The document holds no frames of the family.");
-    }
-
     /// <summary><paramref name="frame"/> with its document name.</summary>
     private static EnemyFrameName Named(EnemyFrameId frame) => new(frame, EnemyFrameNameDefinitions.Names[frame]);
 

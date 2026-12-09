@@ -53,15 +53,6 @@ public sealed partial class SpecialAirInsideReaction
     /// <summary>The Brinstar plant the block wakes to bite Samus, or null when it is no plant.</summary>
     internal SamusEaterObjectDefinition? Plant { get; }
 
-    /// <summary>
-    /// Whether the reaction is one of the four inside sand reactions, each of which places a sand reaction object at its
-    /// block before it acts (<see cref="QuicksandObjects"/>); every one leaves the room on its first update.
-    /// </summary>
-    internal bool PlacesSandReaction => _sand != SpecialAirInsideSand.None;
-
-    /// <summary>Whether the block is Maridia's quicksand surface, which cancels running momentum and holds or sinks Samus.</summary>
-    internal bool IsQuicksandSurface => _sand == SpecialAirInsideSand.Surface;
-
     /// <summary>How far the submerging quicksand or a sandfall pulls Samus down each update, or null.</summary>
     internal SignedSixteenSixteen? Sinking { get; }
 

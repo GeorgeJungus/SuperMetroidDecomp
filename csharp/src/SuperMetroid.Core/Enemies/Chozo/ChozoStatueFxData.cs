@@ -5,7 +5,4 @@ internal static partial class ChozoStatueFxData
 {
     /// <summary>The updates the acid waits, once the statue's cue starts it, before it lowers.</summary>
     public const int LoweringDelay = 32;
-
-    /// <summary>The acid's downward speed while the statue lowers it: a quarter pixel an update.</summary>
-    public static readonly SignedEightEight LoweringVelocity = SignedEightEight.FromPixelFraction(1, 4);
 }

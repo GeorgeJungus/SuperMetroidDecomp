@@ -8,6 +8,4 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// <param name="FacingRight">The segment the animation starts at while he faces right or turns.</param>
 internal readonly partial record struct RidleyFacedAnimation(RidleyBodySegment FacingLeft, RidleyBodySegment FacingRight)
 {
-    /// <summary>The segment the animation starts at for <paramref name="facing"/>.</summary>
-    internal RidleyBodySegment For(RidleyFacing facing) => facing == RidleyFacing.Left ? FacingLeft : FacingRight;
 }

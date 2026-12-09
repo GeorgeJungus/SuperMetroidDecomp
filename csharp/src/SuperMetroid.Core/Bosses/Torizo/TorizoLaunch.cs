@@ -11,8 +11,4 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 internal sealed partial record TorizoLaunch(
     TorizoProjectileSegment MovingLeft, TorizoProjectileSegment MovingRight, Offset16<RoomPixels> Offset, PixelVelocity<RoomPixels> BaseVelocity)
 {
-    /// <summary>The launch toward <paramref name="direction"/>.</summary>
-    internal TorizoRandomizedProjectileDefinition Toward(HorizontalDirection direction) => direction == HorizontalDirection.Right
-        ? new(MovingRight, Offset, BaseVelocity)
-        : new(MovingLeft, Offset.MirroredX(), BaseVelocity.ReversedX());
 }

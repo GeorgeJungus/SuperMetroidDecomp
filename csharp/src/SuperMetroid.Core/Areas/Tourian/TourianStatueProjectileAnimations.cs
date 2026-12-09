@@ -81,23 +81,6 @@ internal static partial class TourianStatueProjectileAnimations
         ],
     });
 
-    /// <summary>
-    /// The animation that starts at each segment an owner can start or restart at, each playing every beat of its segment
-    /// (#2424). A particle plays its run again and again until it sinks out of the statues' screen, and a soul until it
-    /// rises above the room's top, where its motion ends it.
-    /// </summary>
-    internal static IReadOnlyDictionary<TourianStatueProjectileSegment, Animation<TourianStatueProjectileSegment>> StartingAt { get; } = new Dictionary<TourianStatueProjectileSegment, Animation<TourianStatueProjectileSegment>>
-    {
-        [P.Splash] = new([Segments.Whole(P.Splash)], AnimationEnd.Holds),
-        [P.EyeGlow] = new([Segments.Whole(P.EyeGlow)], AnimationEnd.Holds),
-        [P.Particle] = Animation<TourianStatueProjectileSegment>.Looping([Segments.Whole(P.Particle)]),
-        [P.Tail] = new([Segments.Whole(P.Tail)], AnimationEnd.Holds),
-        [P.Soul] = Animation<TourianStatueProjectileSegment>.Looping([Segments.Whole(P.Soul)]),
-        [P.BaseDecoration] = new([Segments.Whole(P.BaseDecoration)], AnimationEnd.Holds),
-        [P.Ridley] = new([Segments.Whole(P.Ridley)], AnimationEnd.Holds),
-        [P.Phantoon] = new([Segments.Whole(P.Phantoon)], AnimationEnd.Holds),
-    };
-
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
     private static AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue>.Unpaused Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue>.Frame(frame, duration);
 

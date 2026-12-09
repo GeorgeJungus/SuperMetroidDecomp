@@ -11,9 +11,6 @@ namespace SuperMetroid.Core.Enemies.Shaktool;
 /// </summary>
 internal static partial class ShaktoolSegmentDefinitions
 {
-    /// <summary>How every segment is processed: each animates and moves off screen.</summary>
-    internal static readonly EnemyProcessing Processing = EnemyProcessing.OffScreen | EnemyProcessing.Animates;
-
     /// <summary>The leading saw: the chain's fixed anchor, in its first place.</summary>
     internal static readonly ShaktoolSegmentDefinition LeadingSaw =
         new(EnemyContact.None, EnemyStacking.InFrontOfSamus,
@@ -59,7 +56,4 @@ internal static partial class ShaktoolSegmentDefinitions
     /// <summary>The seven segments in chain order, leading saw first.</summary>
     internal static readonly ShaktoolSegmentDefinition[] Segments =
         [LeadingSaw, LeadingOuterArm, LeadingInnerArm, Head, TrailingInnerArm, TrailingOuterArm, TrailingSaw];
-
-    /// <summary>How the room lists Shaktool (#2556): its seven segments together, in chain order.</summary>
-    internal static readonly EnemyComposite<ShaktoolSegmentDefinition> Chain = new(Segments);
 }

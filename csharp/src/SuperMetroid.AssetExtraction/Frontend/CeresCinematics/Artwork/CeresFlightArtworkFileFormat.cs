@@ -3,23 +3,10 @@ namespace SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 /// <summary>File identities and exact geometry of the installed Ceres approach artwork.</summary>
 public static partial class CeresFlightArtworkFileFormat
 {
-    /// <summary>
-    /// Required schema revision of the paired front/rear map document: 2 names its views' tiles for the camera's views
-    /// (#1634).
-    /// </summary>
-    public const int Version = 2;
-    /// <summary>Mode-7 PNG width in pixels: sixteen 8-pixel character columns.</summary>
-    public const int FloorWidth = 128;
-    /// <summary>Mode-7 PNG height in pixels: sixteen 8-pixel character rows.</summary>
-    public const int FloorHeight = 128;
     /// <summary>The chunky 8-bpp pixels of one Mode 7 floor character.</summary>
     public const int FloorCharacterBytes = 64;
     /// <summary>Exact chunky Mode-7 character length, 16384 bytes for 256 characters at 64 bytes each.</summary>
     public const int FloorByteCount = 256 * FloorCharacterBytes;
-    /// <summary>OBJ PNG width in pixels: thirty-two 8-pixel character columns.</summary>
-    public const int ObjectWidth = 256;
-    /// <summary>OBJ PNG height in pixels: sixteen 8-pixel character rows.</summary>
-    public const int ObjectHeight = 128;
     /// <summary>Number of tile cells per row in each view's editing-array layout, not the full Mode-7 map stride.</summary>
     public const int MapWidth = 32;
     /// <summary>Number of tile-cell rows in each view's editing-array layout.</summary>

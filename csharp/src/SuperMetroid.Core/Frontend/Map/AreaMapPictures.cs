@@ -23,23 +23,4 @@ internal static partial class AreaMapPictures
 
     /// <summary>The frame name of an area's world-map background page in its world-map sheet.</summary>
     internal const string WorldBackgroundFrame = "World.Background";
-
-    /// <summary>
-    /// The grid of <paramref name="map"/>'s cells, each pictured from <paramref name="sheet"/> in the standard colours the
-    /// import pre-coloured it in under its screen's colours (#1512); a cell whose picture the sheet holds as showing
-    /// nothing draws nothing (#1513).
-    /// </summary>
-    /// <exception cref="InvalidDataException">The sheet pictures no such cell.</exception>
-    internal static PictureGrid Grid(ShownAreaMap map, SpriteSheet sheet)
-    {
-        Ensure.NotNull(map);
-        Ensure.NotNull(sheet);
-        var cells = ImmutableArray.CreateBuilder<GridPicture?>(map.Cells.Length);
-        foreach (ShownMapCell shown in map.Cells)
-        {
-            string frame = FrameName(shown);
-            cells.Add(sheet.ShowsNothing(frame) ? null : new GridPicture(sheet.Frame(frame), PictureFlip.None, PictureShading.Standard));
-        }
-        return new PictureGrid(new Extent16<MapTiles>(AreaMapSize.WidthInMapTiles, AreaMapSize.HeightInMapTiles), cells.MoveToImmutable());
-    }
 }

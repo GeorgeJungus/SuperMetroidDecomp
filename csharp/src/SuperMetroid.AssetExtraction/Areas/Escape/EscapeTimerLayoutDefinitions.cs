@@ -11,8 +11,6 @@ public static partial class EscapeTimerLayoutDefinitions
 {
     /// <summary>Supported JSON revision for the timer's pixel anchors and digit spacing; its frames are the installed sheet.</summary>
     public const int Version = 2;
-    /// <summary>Installation-relative JSON layout filename, separate from the timer font's indexed PNG artwork.</summary>
-    public const string FileName = "escape-timer.json";
 
     /// <summary>Every composition in the installed sheet's order (#2567): the TIME label, then the digits 0 through 9.</summary>
     public static IReadOnlyList<EscapeTimerGlyph> Glyphs { get; } = Ensure.EveryMemberOnce<EscapeTimerGlyph>(

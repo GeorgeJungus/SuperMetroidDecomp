@@ -57,17 +57,6 @@ public static partial class XrayRevealVisualFiles
     /// </summary>
     internal static WrittenOrder<RoomCollisionType> CollisionOrder { get; } = new(Ensure.EveryMemberOnce(RoomCollisionTypeKeys.ListedOrder));
 
-    /// <summary>Uses camel-case enum names and strict constructor/property admission for the installed reveal JSON.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        WriteIndented = true,
-        Converters = { new RoomCollisionTypeJsonConverter(), new BlockMirroringJsonConverter(), new InWorldCollectibleKindJsonConverter() },
-    };
-
     /// <summary>The X-ray presentation, compiled from its document as the installation holds it.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static InstalledXrayReveals Decode(XrayRevealVisualDocument document) => Compile(document, VisualFileName);
@@ -375,7 +364,6 @@ public static partial class XrayRevealVisualFiles
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BottomLeft = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BottomRight = null)
     {
-
         /// <summary>
         /// The document of <paramref name="blocks"/>: each copy shape's blocks are their own kind (#2560), one block, a wide
         /// or tall pair, or a square of four.
@@ -427,7 +415,6 @@ public static partial class XrayRevealVisualFiles
 
         /// <summary>The blocks of every place the document can name.</summary>
         private int?[] Named() => [Block, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight];
-
     }
 
     /// <summary>The compiled copy shape of an entry <see cref="ValidateStructure"/> has admitted.</summary>
@@ -468,7 +455,6 @@ public static partial class XrayRevealVisualFiles
 
         /// <summary>The tile's block row, 0 through 255.</summary>
         public int Y { get; init; } = Ensure.BetweenInclusive(0, byte.MaxValue, Y);
-
 
         /// <summary>Combines validated external coordinates into the runtime room-block position.</summary>
         [JsonIgnore]

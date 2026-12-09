@@ -10,14 +10,6 @@ namespace SuperMetroid.AssetExtraction.Bosses.Ridley;
 /// <summary>Reads and writes the installed Norfair Ridley colour document.</summary>
 public static partial class NorfairRidleyColorFile
 {
-    /// <summary>Uses stable camel-case JSON and rejects unknown authoring properties.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static NorfairRidleyColorCatalog Compile(NorfairRidleyColorDocument document)

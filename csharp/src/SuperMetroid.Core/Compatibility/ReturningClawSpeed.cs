@@ -34,19 +34,4 @@ public readonly partial record struct ReturningClawSpeed
 
     /// <summary>The whole pixels the claw moves in an update at this speed.</summary>
     public int WholePixels => _twoHundredFiftySixths / PartsPerPixel;
-
-    /// <summary>Whether the claw is at rest: a claw flying out turns back once its speed reaches rest.</summary>
-    public bool IsAtRest => _twoHundredFiftySixths == 0;
-
-    /// <summary>The speed after one more update of a claw flying out, an eighth of a pixel slower.</summary>
-    /// <exception cref="InvalidOperationException">The claw would slow past rest without stopping.</exception>
-    public ReturningClawSpeed SlowedFlyingOut() => _twoHundredFiftySixths >= ChangePerUpdate
-        ? new(_twoHundredFiftySixths - ChangePerUpdate)
-        : throw new InvalidOperationException($"A claw flying out at {_twoHundredFiftySixths}/256 pixels an update would pass rest without stopping.");
-
-    /// <summary>
-    /// The speed after one more update of a returning claw, an eighth of a pixel faster: a claw past 255 and 255/256 pixels
-    /// an update starts again from rest.
-    /// </summary>
-    public ReturningClawSpeed SpedUpComingBack() => new((_twoHundredFiftySixths + ChangePerUpdate) % SpeedRange);
 }

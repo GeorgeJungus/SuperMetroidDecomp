@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Spatial;
 /// <summary>
 /// An angle counted in steps of a 256th of a turn that wraps at a full turn, in the trigonometric convention: zero
 /// points right and <c>64</c> up (negative Y). This is the angle the game's sine and cosine take
-/// (<see cref="Trigonometry"/>); <see cref="RotationAngle"/> is the form with a fraction, whose whole steps are this value.
+/// (<c>Trigonometry</c>); <see cref="RotationAngle"/> is the form with a fraction, whose whole steps are this value.
 /// </summary>
 public readonly partial record struct TrigonometryAngle : IComparable<TrigonometryAngle>
 {
@@ -39,39 +39,11 @@ public readonly partial record struct TrigonometryAngle : IComparable<Trigonomet
     /// </summary>
     public int StepsIntoHalfTurn => RawValue % HalfTurn.RawValue;
 
-    /// <summary>The angle's place within its half of the turn, from zero up to a half turn (#2563).</summary>
-    public TrigonometryAngle IntoHalfTurn => new(StepsIntoHalfTurn);
-
-    /// <summary>
-    /// Whether this angle lies in the first or the third quarter of the turn: less than a quarter turn into its half (#2439).
-    /// </summary>
-    public bool IsInFirstOrThirdQuarter => StepsIntoHalfTurn < QuarterTurn.RawValue;
-
     /// <summary>Whether this angle lies in the second half of the turn, where the sine wave is negative.</summary>
     public bool IsInSecondHalf => RawValue >= HalfTurn.RawValue;
 
-    /// <summary>
-    /// <paramref name="halfWave"/>, a size the game's sine folded onto the first half of the turn gives this angle, with the
-    /// sign the sine takes here (#2569): as it is in the turn's first half and reversed in its second, as the game's sine
-    /// restores the half of the turn after reading its half-wave.
-    /// </summary>
-    public T WithSineSign<T>(T halfWave) where T : System.Numerics.IUnaryNegationOperators<T, T> => IsInSecondHalf ? -halfWave : halfWave;
-
     /// <summary>Turns the angle by <paramref name="delta"/> signed steps, continuing around the turn.</summary>
     public TrigonometryAngle TurnedBySteps(int delta) => Wrapped(RawValue + delta);
-
-    /// <summary>
-    /// Turns the angle by <paramref name="steps"/> steps the way <paramref name="direction"/> turns as the screen shows it
-    /// (#2569): counterclockwise toward increasing angles, since zero points right and a quarter turn up, and clockwise
-    /// toward decreasing ones.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="direction"/> is neither clockwise nor counterclockwise.</exception>
-    public TrigonometryAngle TurnedBySteps(int steps, RotationDirection direction) => TurnedBySteps(direction switch
-    {
-        RotationDirection.Counterclockwise => steps,
-        RotationDirection.Clockwise => -steps,
-        _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Not a rotation direction."),
-    });
 
     /// <summary>The angle turned on by <paramref name="turn"/>, wrapping around the full turn.</summary>
     public TrigonometryAngle TurnedBy(TrigonometryAngle turn) => Wrapped(RawValue + turn.RawValue);
@@ -132,22 +104,6 @@ public readonly partial record struct TrigonometryAngle : IComparable<Trigonomet
     internal TrigonometryAngle InSecondHalfTurn() => new(RawValue % HalfTurn.RawValue + HalfTurn.RawValue);
 
     /// <summary>
-    /// This angle carried into the half turn on <paramref name="side"/> (#2555): on the right from just past straight down
-    /// up to straight up, on the left from just past straight up down to straight down. An angle on the other side turns
-    /// a half turn, as an aim turned toward one side is.
-    /// </summary>
-    public TrigonometryAngle InHalfTurnToward(HorizontalDirection side)
-    {
-        TrigonometryAngle fromUp = QuarterTurn - this;
-        return QuarterTurn - side switch
-        {
-            HorizontalDirection.Right => fromUp.InFirstHalfTurn(),
-            HorizontalDirection.Left => fromUp.InSecondHalfTurn(),
-            _ => throw new ArgumentOutOfRangeException(nameof(side), side, $"Undefined {nameof(HorizontalDirection)}."),
-        };
-    }
-
-    /// <summary>
     /// The steps from straight up round to this angle, turning clockwise as the screen shows it (#2555): the order the
     /// compass directions an aim picks are counted in, up first.
     /// </summary>
@@ -176,13 +132,6 @@ public readonly partial record struct TrigonometryAngle : IComparable<Trigonomet
     /// </summary>
     public CompassDirection NearestDirection() =>
         DirectionsClockwise[(StepsClockwiseFromUp + StepsPerTurn / 16) % StepsPerTurn / (StepsPerTurn / 8)];
-
-    /// <summary>
-    /// The straight direction, up, right, down or left, nearest the angle: the one whose quarter of the turn, centred on
-    /// it, holds the angle. An angle exactly halfway between two takes the later one clockwise.
-    /// </summary>
-    public StraightDirection NearestStraightDirection() =>
-        StraightDirectionsClockwise[(StepsClockwiseFromUp + StepsPerTurn / 8) % StepsPerTurn / (StepsPerTurn / 4)];
 
     /// <summary>This angle as the whole steps of an 8.8 <see cref="RotationAngle"/>.</summary>
     public RotationAngle ToAngle() => RotationAngle.FromSteps(RawValue);

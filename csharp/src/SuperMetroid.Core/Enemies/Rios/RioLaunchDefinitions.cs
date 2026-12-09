@@ -20,22 +20,10 @@ internal static partial class RioLaunchDefinitions
     /// <summary>Lower Norfair Rio horizontal speed, one pixel per update.</summary>
     internal static SignedEightEight LowerNorfairXVelocity { get; } = SignedEightEight.FromPixels(1);
 
-    /// <summary>The faster of the Norfair Rio's two downward launch velocities, seven pixels per update, chosen when <see cref="SlowLaunch"/> is not taken.</summary>
+    /// <summary>The faster of the Norfair Rio's two downward launch velocities, seven pixels per update, chosen when <c>SlowLaunch</c> is not taken.</summary>
     internal static SignedEightEight NorfairFastYVelocity { get; } = SignedEightEight.FromPixels(7);
-    /// <summary>The slower Norfair Rio downward launch velocity, five and three quarter pixels per update, chosen when <see cref="SlowLaunch"/> is taken.</summary>
+    /// <summary>The slower Norfair Rio downward launch velocity, five and three quarter pixels per update, chosen when <c>SlowLaunch</c> is taken.</summary>
     internal static SignedEightEight NorfairSlowYVelocity { get; } = SignedEightEight.FromPixelFraction(23, 4);
-
-    /// <summary>
-    /// The chance, taken by half the random numbers, that sends a diving Norfair Rio down at its slower launch velocity; the
-    /// random number that let it attack decides it.
-    /// </summary>
-    internal static readonly RandomChance SlowLaunch = RandomChance.Highest(1, EnemyRandomRolls.RioSlowDive);
-
-    /// <summary>
-    /// The chance, taken by one random number in four, that a Norfair or Lower Norfair Rio waiting for Samus holds back from
-    /// attacking on its update, however near she is.
-    /// </summary>
-    internal static readonly RandomClearBitsChance AttackHeldBack = RandomClearBitsChance.WhenAllClear(RandomSampleField.OneOf(2), RandomSampleField.SecondOf(2));
 
     /// <summary>How close horizontally Samus comes, in pixels and exclusive, before a Rio dives.</summary>
     internal const int RioTriggerDistance = 160;

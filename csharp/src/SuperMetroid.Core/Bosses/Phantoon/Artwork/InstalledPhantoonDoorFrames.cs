@@ -14,8 +14,4 @@ public sealed partial class InstalledPhantoonDoorFrames : IRoomObjectFamilyPictu
 
     /// <summary>Every door frame's picture.</summary>
     internal RoomObjectFrameImages<PhantoonDoorDraw> Images { get; }
-
-    /// <inheritdoc/>
-    IReadOnlyDictionary<RoomObjectDraw, RoomObjectFrameImage> IRoomObjectFamilyPictures.Pictures =>
-        Images.All.ToDictionary(RoomObjectDraw (picture) => PhantoonDoorDraws.Family.Of(picture.Key), picture => picture.Value);
 }

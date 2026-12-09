@@ -18,17 +18,4 @@ internal static partial class YardTurnDefinitions
         [YardDirection.OnCeilingMovingLeft] = new(new(-7, 0), YardSegment.OutsideTurnOnCeilingMovingLeft, YardSegment.InsideTurnOnCeilingMovingLeft),
         [YardDirection.OnRightWallMovingUp] = new(new(0, -7), YardSegment.OutsideTurnOnRightWallMovingUp, YardSegment.InsideTurnOnRightWallMovingUp),
     });
-
-    /// <summary>
-    /// How the four crawls along a floor or ceiling continue while the Yard's turns are suppressed, which the crawls along
-    /// a wall do not have (#2572): with no lookahead, at the crawl along a wall each continues at when its surface ends or
-    /// when it meets one.
-    /// </summary>
-    internal static readonly Dictionary<YardDirection, YardSuppressedCrawl> SuppressedCrawls = new()
-    {
-        [YardDirection.OnFloorMovingLeft] = new(YardSegment.CrawlingOnRightWallMovingDown, YardSegment.CrawlingOnLeftWallMovingUp),
-        [YardDirection.OnCeilingMovingRight] = new(YardSegment.CrawlingOnLeftWallMovingUp, YardSegment.CrawlingOnRightWallMovingDown),
-        [YardDirection.OnFloorMovingRight] = new(YardSegment.CrawlingOnLeftWallMovingDown, YardSegment.CrawlingOnRightWallMovingUp),
-        [YardDirection.OnCeilingMovingLeft] = new(YardSegment.CrawlingOnRightWallMovingUp, YardSegment.CrawlingOnLeftWallMovingDown),
-    };
 }

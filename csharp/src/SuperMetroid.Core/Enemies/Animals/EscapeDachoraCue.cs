@@ -8,23 +8,13 @@ internal abstract partial record EscapeDachoraCue
     {
     }
 
-    /// <summary>What <paramref name="cases"/> makes of this escape dachora cue, through the case it is.</summary>
-    /// <typeparam name="TResult">What the escape dachora cue is made into.</typeparam>
-    /// <param name="cases">What each case is made into.</param>
-    /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
-    /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
-    internal abstract TResult Match<TContext, TResult>(EscapeDachoraCueCases<TContext, TResult> cases, TContext context);
-
-
     /// <summary>
-    /// A low-tide lap ends (#2167): once the rising acid is above its low surface (<see cref="EscapeAnimalMotionDefinitions.LowAcidSurfaceY"/>) the owner takes the Dachora on into the high-tide
+    /// A low-tide lap ends (#2167): once the rising acid is above its low surface (<c>EscapeAnimalMotionDefinitions.LowAcidSurfaceY</c>) the owner takes the Dachora on into the high-tide
     /// laps, counting on the laps it had left.
     /// </summary>
     /// <param name="Lap">The way the lap ran.</param>
     internal sealed partial record LowTideLapEnds(HorizontalDirection Lap) : EscapeDachoraCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(EscapeDachoraCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).LowTideLapEnds(this, context);
     }
 
     /// <summary>
@@ -34,15 +24,11 @@ internal abstract partial record EscapeDachoraCue
     /// <param name="Lap">The way the lap ran.</param>
     internal sealed partial record LapEnds(HorizontalDirection Lap) : EscapeDachoraCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(EscapeDachoraCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).LapEnds(this, context);
     }
 
     /// <summary>Moves the Dachora by the cue's pixels (#2151).</summary>
     /// <param name="Offset">The cue's signed pixel offset.</param>
     internal sealed partial record Move(int Offset) : EscapeDachoraCue
     {
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(EscapeDachoraCueCases<TContext, TResult> cases, TContext context) => Ensure.NotNull(cases).Move(this, context);
     }
 }

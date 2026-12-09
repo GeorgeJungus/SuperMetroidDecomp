@@ -14,12 +14,6 @@ public static partial class BullMovementDefinitions
     /// <summary>The speed an immune shot kicks the Bull away at: six pixels an update.</summary>
     internal static readonly SignedEightEight ShotKickSpeed = SignedEightEight.FromPixels(6);
 
-    /// <summary>
-    /// The halvings that take a Bull's step along an axis from its speed's share along that axis (#2532): a Bull covers
-    /// half its speed along its heading in each update.
-    /// </summary>
-    internal const int StepHalvings = 1;
-
     /// <summary>How long a Bull waits before it retargets Samus, in updates.</summary>
     internal const int MovementDelay = 16;
 
@@ -28,18 +22,4 @@ public static partial class BullMovementDefinitions
 
     /// <summary>The turn from a Bull's heading to Samus's bearing from which it is off target and brakes: 48 steps.</summary>
     internal static TrigonometryAngle OffTargetTurn { get; } = TrigonometryAngle.Zero.TurnedBySteps(48);
-
-    /// <summary>
-    /// The compass angle a shot in each direction moves the Bull at: up and down whichever way Samus faces, and each
-    /// distinct direction an eighth of a turn from its neighbours.
-    /// </summary>
-    internal static readonly SamusProjectileDirectionMap<TrigonometryAngle> ShotAngles = new(
-        UpFacingRight: new(192), UpRight: new(224), Right: new(0), DownRight: new(32), DownFacingRight: new(64),
-        DownFacingLeft: new(64), DownLeft: new(96), Left: new(128), UpLeft: new(160), UpFacingLeft: new(192));
-
-    /// <summary>
-    /// The compass angle a bomb that leaves the Bull unhurt kicks it at: straight up, as a shot fired straight up does,
-    /// whichever side of the Bull the bomb burns on.
-    /// </summary>
-    internal static readonly TrigonometryAngle BombKickAngle = ShotAngles.UpFacingRight;
 }

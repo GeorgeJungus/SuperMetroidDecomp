@@ -35,46 +35,15 @@ public readonly partial record struct RoomCellPicture
     /// <summary>A cell that shows nothing.</summary>
     public static RoomCellPicture Nothing { get; } = new(new ShownNothing());
 
-    /// <summary>Whether the cell shows a collectible's picture rather than a block of the tileset.</summary>
-    public bool ShowsCollectible => shown is ShownCollectible;
-
-    /// <summary>Whether the cell shows nothing.</summary>
-    public bool ShowsNothing => shown is ShownNothing;
-
     /// <summary>The block shown, by its number in the room tileset's block set.</summary>
     /// <exception cref="InvalidOperationException">The cell shows a collectible's picture or nothing.</exception>
     public int Block => shown is ShownBlock block ? block.Block
         : throw new InvalidOperationException($"The cell shows {this}, not a block.");
 
-    /// <summary>The collectible picture shown.</summary>
-    /// <exception cref="InvalidOperationException">The cell shows a block of the tileset or nothing.</exception>
-    public CollectiblePicture Collectible => shown is ShownCollectible collectible ? collectible.Picture
-        : throw new InvalidOperationException($"The cell shows {this}, not a collectible's picture.");
-
     /// <summary>A cell showing block <paramref name="block"/> of the room tileset's block set.</summary>
     /// <param name="block">The block's number in the tileset's block set, zero or more; the tileset's sheet bounds it.</param>
     /// <exception cref="ArgumentOutOfRangeException">The block is negative.</exception>
     public static RoomCellPicture OfBlock(int block) => new(new ShownBlock(Ensure.AtLeastZero(block)));
-
-    /// <summary>A cell showing what <paramref name="appearance"/> shows: its block, or nothing.</summary>
-    /// <exception cref="InvalidOperationException">
-    /// The appearance is terrain beyond the room, which no cell shows, or a collectible's pair block, which its collectible's
-    /// own picture covers wherever it lies (#2354).
-    /// </exception>
-    public static RoomCellPicture Of(RoomBlockAppearance appearance) =>
-        appearance.Shows switch
-        {
-            RoomBlockShown.Nothing => Nothing,
-            RoomBlockShown.Block => OfBlock(appearance.Block),
-            RoomBlockShown.CollectiblePairBlock =>
-                throw new InvalidOperationException($"No room cell shows {appearance}: its collectible's own picture covers it."),
-            RoomBlockShown.BeyondRoom =>
-                throw new InvalidOperationException($"No room cell shows {appearance}: the room never shows terrain beyond its grid."),
-            _ => throw new InvalidOperationException($"Undefined shown kind {appearance.Shows}."),
-        };
-
-    /// <summary>A cell showing the collectible picture <paramref name="picture"/>.</summary>
-    public static RoomCellPicture Of(CollectiblePicture picture) => new(new ShownCollectible(picture));
 
     /// <summary>The block, the collectible picture or nothing shown, for diagnostics.</summary>
     public override string ToString() => shown switch

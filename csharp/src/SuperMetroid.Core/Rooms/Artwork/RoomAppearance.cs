@@ -10,7 +10,4 @@ public sealed partial class RoomAppearance
 {
     /// <summary>Whether Kraid's rise has shown his backdrop over the room's blocks.</summary>
     public bool KraidBackdropShown { get; private set; }
-
-    /// <summary>Shows Kraid's backdrop over the room's blocks, as his rise does (#1352).</summary>
-    public void ShowKraidBackdrop() => KraidBackdropShown = true;
 }

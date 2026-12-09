@@ -50,17 +50,4 @@ public sealed partial class FileSelectPresentation
     /// <summary>The cursor anchor at <paramref name="answer"/>'s row of a copy or clear confirmation.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The answer is undefined.</exception>
     internal Offset16<ScreenPixels> CursorPosition(YesNoChoice answer) => Ensure.Listed(placements.ConfirmationCursorAnchors, answer);
-
-    /// <summary>Draws the page's border frame of the file-select sheet at its authored screen anchor.</summary>
-    internal void DrawBorder(ScreenSprites screenSprites, SpriteSheet sheet, FileSelectBorder border) =>
-        screenSprites.AddImage(sheet.Frame(FileSelectParts.BorderSpriteName(border)), placements.BorderAnchors[border], shading: PictureShading.Standard);
-
-    /// <summary>Draws one missile-cursor frame of the file-select sheet.</summary>
-    internal static void DrawCursor(ScreenSprites screenSprites, SpriteSheet sheet, MenuMissileFrame frame, Offset16<ScreenPixels> anchor) =>
-        screenSprites.AddImage(sheet.Frame(MenuMissileFrames.Name(frame)), anchor, shading: PictureShading.Standard);
-
-    /// <summary>Draws a slot's helmet picture of the file-select sheet at that slot's screen anchor.</summary>
-    internal void DrawHelmet(ScreenSprites screenSprites, SpriteSheet sheet, FileSelectHelmetFrame frame, SaveSlot slot) =>
-        screenSprites.AddImage(sheet.Frame(FileSelectParts.HelmetSpriteName(frame)),
-            Ensure.Listed(placements.HelmetAnchors, slot), shading: PictureShading.Standard);
 }

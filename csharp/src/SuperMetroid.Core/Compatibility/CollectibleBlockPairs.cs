@@ -43,15 +43,4 @@ public sealed partial class CollectibleBlockPairs
 
     /// <summary>The pairs, in the turn the room's collectibles take them in.</summary>
     public static IReadOnlyList<Pair> InTurn { get; } = [Pair.Solid, Pair.FirstDoor, Pair.SecondDoor, Pair.ThirdDoor];
-
-    /// <summary>How far through <see cref="InTurn"/> the next collectible's pair lies.</summary>
-    private int _turn;
-
-    /// <summary>The pair the next collectible set up takes; the one after takes the following pair, the third door pair's the solid pair again.</summary>
-    public Pair Take()
-    {
-        Pair pair = InTurn[_turn];
-        _turn = (_turn + 1) % InTurn.Count;
-        return pair;
-    }
 }

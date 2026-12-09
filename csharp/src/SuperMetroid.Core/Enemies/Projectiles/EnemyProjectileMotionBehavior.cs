@@ -33,24 +33,6 @@ internal abstract partial class EnemyProjectileMotionBehavior<TMotion> : EnemyPr
         Func<EnemyProjectileAnimation>? touch = null)
         : base(shot, touch) => _initial = initial;
 
-    /// <summary>
-    /// Kinds that start in the motions <paramref name="startingMotions"/> names for each, and react to shots and touch by
-    /// the factories' animations.
-    /// </summary>
-    /// <param name="startingMotions">
-    /// Every kind this behaviour is bound to, with the motion it starts with, or null when it starts holding still.
-    /// </param>
-    /// <param name="shot">The animation a destroying shot starts, or null for the shared delete animation.</param>
-    /// <param name="touch">The animation touching Samus starts, or null when the kind has none of its own.</param>
-    private protected EnemyProjectileMotionBehavior(
-        IReadOnlyDictionary<RoomEnemyProjectileKind, TMotion?> startingMotions,
-        Func<EnemyProjectileAnimation>? shot = null,
-        Func<EnemyProjectileAnimation>? touch = null)
-        : base(shot, touch)
-    {
-        _startingMotions = Ensure.NotNull(startingMotions);
-    }
-
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">This behaviour does not name the motion <paramref name="kind"/> starts with.</exception>
     internal sealed override EnemyProjectileMotion? InitialMotion(RoomEnemyProjectileKind kind)
@@ -73,9 +55,4 @@ internal abstract partial class EnemyProjectileMotionBehavior<TMotion> : EnemyPr
         }
         return moving;
     }
-
-    /// <summary>Moves the projectile one pass by <paramref name="motion"/>, which this behaviour owns.</summary>
-    /// <param name="context">The projectile and what its pass hands every motion.</param>
-    /// <param name="motion">The motion the projectile holds.</param>
-    internal abstract void Move(EnemyProjectileMotionContext context, TMotion motion);
 }

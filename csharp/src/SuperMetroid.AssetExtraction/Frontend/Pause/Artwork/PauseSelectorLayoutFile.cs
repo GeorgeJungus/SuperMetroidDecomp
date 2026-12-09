@@ -8,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 /// <summary>
 /// The installed equipment-selector layout (#1638): the anchors, frame sequences and timing the game binds. The frames'
 /// compositions, whose parts are the original's packed sprite placements, are import data
-/// (<see cref="PauseSelectorFormat.ArtworkFileName"/>).
+/// (<c>PauseSelectorFormat.ArtworkFileName</c>).
 /// </summary>
 public static partial class PauseSelectorLayoutFile
 {

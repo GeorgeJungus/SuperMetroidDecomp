@@ -28,14 +28,6 @@ public sealed partial class InstalledGrappleSprites
             ? appearance
             : throw new InvalidDataException($"Invalid Grapple rope picture {picture}.");
 
-    /// <summary>Strict camel-case JSON settings shared by grapple sprite import and export.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Validates the endpoint and four rope appearances <paramref name="document"/> holds and keeps each.</summary>
     /// <exception cref="InvalidDataException">The version or an appearance is invalid.</exception>
     internal static InstalledGrappleSprites Compile(GrappleSpriteDocument document)
@@ -56,10 +48,4 @@ public sealed partial class InstalledGrappleSprites
         return SpritePart.Single(style.TileRow * ProjectileSpriteDefinitions.TileColumns + style.TileColumn, style.Palette, style.Depth,
             (style.FlipX ? PictureFlip.Horizontal : 0) | (style.FlipY ? PictureFlip.Vertical : 0));
     }
-
-    /// <summary>Serializes all five appearances in the schema <see cref="Load"/> reads.</summary>
-    /// <param name="document">Authored endpoint and segment styles read for serialization, not retained by the writer.</param>
-    /// <returns>A new caller-owned UTF-8 JSON byte array with camel-case properties and indented formatting.</returns>
-    public static byte[] Write(GrappleSpriteDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.GrappleSpriteDocument>(Options));
 }

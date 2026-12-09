@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The source generators every project runs: debugger save states (StateGraph), the verification command registry,
-       the build identity, named members and generated text. -->
+  <!-- The source generator every project runs: the code identity (CodeIdentityGenerator), by which the Android game
+       knows whether its assets were made by the extractor it carries. -->
   <PropertyGroup>
     <!-- Compiler extensions target netstandard2.0 so every compiler host can load them. -->
     <TargetFramework>netstandard2.0</TargetFramework>

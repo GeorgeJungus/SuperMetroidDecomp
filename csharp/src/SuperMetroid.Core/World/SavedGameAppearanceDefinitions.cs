@@ -16,7 +16,4 @@ internal static partial class SavedGameAppearanceDefinitions
 
     /// <summary>The updates the load appearance's first frame shows before Samus's animation moves on.</summary>
     public const int FirstFrameTimer = 3;
-
-    /// <summary>Frames the saved-game appearance lasts before Samus takes ordinary input.</summary>
-    public const int FrameCount = 360;
 }

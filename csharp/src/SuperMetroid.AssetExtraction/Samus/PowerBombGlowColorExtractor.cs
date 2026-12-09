@@ -31,9 +31,6 @@ public static partial class PowerBombGlowColorExtractor
         };
     }
 
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledPowerBombGlowColors Decode(ISnesAddressSpace bus) => PowerBombGlowColorFile.Compile(Document(bus));
-
     /// <summary>Decodes one glow sequence from native three-byte triplets of five-bit levels into the installed colours.</summary>
     private static string[] Read(ISnesAddressSpace bus, PowerBombGlowSequence sequence)
     {

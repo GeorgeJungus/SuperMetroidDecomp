@@ -25,9 +25,6 @@ internal static partial class BeetomMotionDefinitions
     /// <summary>How far ahead of itself a crawling Beetom looks for the floor's edge, in pixels.</summary>
     internal const int LedgeProbeReach = 8;
 
-    /// <summary>How far down a crawling Beetom feels for the floor ahead of it, in pixels.</summary>
-    internal const int LedgeProbeDrop = 1;
-
     /// <summary>How fast a Beetom crawls: a quarter pixel an update.</summary>
     internal static SignedSixteenSixteen CrawlSpeed { get; } = SignedSixteenSixteen.FromPixelFraction(1, 4);
 
@@ -57,12 +54,6 @@ internal static partial class BeetomMotionDefinitions
 
     /// <summary>How far Samus throws off a Beetom, in pixels, away from the side it clung to.</summary>
     internal const int EscapeThrow = 16;
-
-    /// <summary>
-    /// How far a thrown Beetom that meets a wall is moved back the other way, in pixels: twice the throw, so it lands the
-    /// throw's distance on Samus's other side.
-    /// </summary>
-    internal const int EscapeRebound = 2 * EscapeThrow;
 
     /// <summary>How fast a dropping Beetom falls: three pixels an update.</summary>
     internal static SignedSixteenSixteen DropSpeed { get; } = SignedSixteenSixteen.FromWholePixels(3);

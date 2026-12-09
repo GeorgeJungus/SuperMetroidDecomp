@@ -22,23 +22,6 @@ internal static partial class EndingSpriteSheets
     /// <summary>The sheet of the post-credits Samus an ending of <paramref name="reward"/> shows, until she falls, and of the shooting stars.</summary>
     internal static SpriteSheetId Reward(EndingReward reward) => EndingRewardDefinitions.Rewards[reward].Sheet;
 
-    /// <summary>
-    /// The sheet the frames of <paramref name="family"/> lie on in an ending of <paramref name="reward"/>; the reward's
-    /// falling Samus draws from <see cref="FallingSamusAndLogo"/> instead.
-    /// </summary>
-    internal static SpriteSheetId Of(EndingSpriteFamily family, EndingReward reward) => FamilySheets[family](reward);
-
-    /// <summary>The sheet of each ending family in an ending of each reward: only the reward's own depends on the reward.</summary>
-    private static IdentityTable<EndingSpriteFamily, Func<EndingReward, SpriteSheetId>> FamilySheets => field ??= new(new Dictionary<EndingSpriteFamily, Func<EndingReward, SpriteSheetId>>
-    {
-        [EndingSpriteFamily.EndingCloud] = static _ => Clouds,
-        [EndingSpriteFamily.EndingExplosion] = static _ => Explosion,
-        [EndingSpriteFamily.EndingCompletionText] = static _ => Explosion,
-        [EndingSpriteFamily.EndingReward] = Reward,
-        [EndingSpriteFamily.EndingAnimalEscape] = static _ => Explosion,
-        [EndingSpriteFamily.EndingLogo] = static _ => FallingSamusAndLogo,
-    });
-
     /// <summary>The cinematic sprite family <paramref name="family"/> is, whose installed pictures it draws.</summary>
     internal static CinematicSpriteFamily Cinematic(EndingSpriteFamily family) => CinematicFamilies[family];
 

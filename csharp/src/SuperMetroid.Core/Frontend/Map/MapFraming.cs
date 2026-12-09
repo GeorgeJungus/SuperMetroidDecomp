@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Frontend.Map;
 /// <summary>
 /// How one map screen frames the area map (#1975): where it centres the revealed rows and how far each scroll arrow lets
 /// the revealed map come into the screen. File select and the pause screen frame the map by the same rules
-/// (<see cref="MapScroll"/>); these are the places their screens differ (<see cref="MapFramingDefinitions"/>).
+/// (<c>MapScroll</c>); these are the places their screens differ (<see cref="MapFramingDefinitions"/>).
 /// </summary>
 /// <param name="CentreLine">The screen line, in pixels from the top, the framing centres the middle of the revealed rows on.</param>
 /// <param name="LeftEdge">The left arrow scrolls while the revealed map's leftmost column lies left of this screen column.</param>

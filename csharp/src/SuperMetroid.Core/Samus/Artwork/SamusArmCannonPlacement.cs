@@ -51,11 +51,4 @@ public sealed partial class SamusArmCannonPlacement
     /// </summary>
     internal SamusProjectileDirection Direction(SamusPoseId pose, SamusAnimationFrame animationFrame) =>
         LaterDirection is { } later && animationFrame != SamusAnimationDelays.AnimationForPose(pose).Start ? later : FirstDirection;
-
-    /// <summary>The cover's displacement from Samus at <paramref name="animationFrame"/> of the pose's animation.</summary>
-    /// <exception cref="InvalidDataException">The animation frame has no installed displacement.</exception>
-    internal Offset16<RoomPixels> Offset(SamusAnimationFrame animationFrame) =>
-        offsets.TryGetValue(animationFrame, out Offset16<RoomPixels> offset)
-            ? offset
-            : throw new InvalidDataException($"Arm-cannon animation frame {animationFrame} has no installed placement.");
 }

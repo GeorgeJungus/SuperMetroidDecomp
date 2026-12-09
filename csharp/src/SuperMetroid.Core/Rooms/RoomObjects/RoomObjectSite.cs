@@ -8,7 +8,7 @@ public enum RoomObjectSite
 
     /// <summary>
     /// A block off the room's grid, below its last row: two shipped coloured doors are placed there. Nothing in the room
-    /// reaches them, so each only holds its place in the room's object order (<see cref="OffRoomDoorHeldPlaceObject"/>).
+    /// reaches them, so each only holds its place in the room's object order (<c>OffRoomDoorHeldPlaceObject</c>).
     /// </summary>
     OffTheRoom,
 }

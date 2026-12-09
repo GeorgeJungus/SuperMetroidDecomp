@@ -66,20 +66,6 @@ public sealed partial class InstalledXrayReveals
     /// <summary>The installed item and special-room overlays.</summary>
     public InstalledXrayOverlays Overlays { get; }
 
-    /// <summary>
-    /// Resolves the reveal shape and its installed blocks from the same collision kind and behaviour. Nothing
-    /// can pair a drawable shape with another block's absent artwork; unowned pairs retain the no-reveal result, and
-    /// an extension shape has no blocks.
-    /// </summary>
-    public XrayRevealDefinition? Apply(RoomCollisionType type, RoomBlockBehavior behavior)
-    {
-        if (XrayReveals.Find(type, behavior) is not { } shape) return null;
-        if (!IsDrawable(shape)) return new XrayRevealDefinition(shape, null);
-        if (!blocks.TryGetValue(new XrayRevealVisualKey(type, behavior.ReactionUnder(type)), out XrayRevealVisualBlocks? visual))
-            throw new InvalidDataException($"Missing X-ray visual {type}/behaviour {behavior}.");
-        return new XrayRevealDefinition(shape, visual);
-    }
-
     /// <summary>Whether <paramref name="reaction"/> is a reaction <paramref name="type"/> reads, or null for a kind that reads none.</summary>
     private static bool IsReadingOf(RoomCollisionType type, BlockReaction? reaction) => reaction is { } read
         ? BlockReactionFamilies.ReadingsOf(type).Contains(read)

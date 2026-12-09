@@ -23,7 +23,4 @@ public sealed partial class TransitionShot<TShot>
 
     /// <summary>A transition hands the shot it chose, or none.</summary>
     internal void Hand(TShot? shot) => Handed = shot;
-
-    /// <summary>The input phase drops the handed shot after its projectiles, or a cinematic's Samus does as it starts.</summary>
-    internal void Drop() => Handed = null;
 }

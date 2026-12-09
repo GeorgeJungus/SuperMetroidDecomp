@@ -18,22 +18,6 @@ public sealed partial class IntroNarrationPresentation
     /// <summary>Ordered editable lines for one of the six narration pages.</summary>
     internal NarrationPage GetLines(IntroNarrationPageId page) => pages[page];
 
-    /// <summary>Builds a narration page's ordered typewriter character placements.</summary>
-    public IntroNarrationCharacter[] Compile(IntroNarrationPageId page)
-    {
-        IReadOnlyList<IntroNarrationLine> lines = GetLines(page);
-        var result = new List<IntroNarrationCharacter>(
-            lines.Sum(static line => line.Text.Length));
-        foreach (IntroNarrationLine line in lines)
-        {
-            for (int index = 0; index < line.Text.Length; index++)
-            {
-                result.Add(new(IntroNarrationDefinitions.FirstColumn + index, line.Row, line.Text[index]));
-            }
-        }
-        return result.ToArray();
-    }
-
     /// <summary>One page's installed lines, in ascending text-row order.</summary>
     internal sealed partial class NarrationPage : IReadOnlyList<IntroNarrationLine>
     {

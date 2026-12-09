@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus.Movement;
-using static SuperMetroid.Core.Areas.Brinstar.DachoraShaftCameraDefinitions;
 
 namespace SuperMetroid.Core.World;
 
@@ -11,22 +10,4 @@ namespace SuperMetroid.Core.World;
 /// </summary>
 internal sealed partial class DachoraShaftCameraMain : IRoomMain
 {
-    /// <inheritdoc/>
-    public RoomMainOutcome Run(RoomMainUpdate update)
-    {
-        NudgeTowardShaft(Ensure.NotNull(update).Room.Camera);
-        return RoomMainOutcome.None;
-    }
-
-    /// <summary>Moves <paramref name="camera"/> toward the shaft once, when the shaft is open and the camera within its bounds.</summary>
-    /// <param name="camera">The room's camera.</param>
-    private static void NudgeTowardShaft(ScrollBoundaryCamera camera)
-    {
-        if (camera.Scrolls.ReadScreen(ShaftTopScreen) != RoomScrollState.Open)
-            return;
-        Position16<RoomPixels> position = camera.PixelPosition;
-        if (position.Y >= CameraAboveY || position.X >= CameraLeftOfX)
-            return;
-        camera.NudgeRight(StepPixels);
-    }
 }

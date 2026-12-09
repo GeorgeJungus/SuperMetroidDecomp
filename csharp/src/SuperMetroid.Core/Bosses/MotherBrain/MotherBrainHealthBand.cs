@@ -22,13 +22,6 @@ public sealed partial class MotherBrainHealthBand
     /// <summary>The band's name in its shade's name.</summary>
     public string Key { get; }
 
-    /// <summary>
-    /// The band Mother Brain is in at <paramref name="health"/>. Whether her corpse has revived is decided by the fight; this
-    /// selects the band every time without checking the encounter's phase.
-    /// </summary>
-    public static MotherBrainHealthBand Of(int health) =>
-        MotherBrainHealthBandDefinitions.HighestFirst.First(band => health >= band.MinimumHealth);
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

@@ -20,22 +20,4 @@ internal sealed partial class EscapeAcidRiseObject(IRoomSamusAccess samus, IRoom
 
     /// <summary>Where the trigger is in its course: its first update only starts the watch.</summary>
     private EscapeAcidRisePhase _phase = EscapeAcidRisePhase.Starting;
-
-    /// <inheritdoc/>
-    internal override void Update(RoomObjectPlace place, RoomObjectStepContext context)
-    {
-        Ensure.NotNull(place);
-        if (_phase == EscapeAcidRisePhase.Starting)
-        {
-            _phase = EscapeAcidRisePhase.Watching;
-            return;
-        }
-
-        IRoomSamus current = _samus.Current;
-        if (!EscapeAcidRiseObjectDefinitions.TriggerPoint.IsPassedBy(current))
-            return;
-        _roomFx.MoveLiquidAfter(
-            EscapeAcidRiseObjectDefinitions.RiseDelay, EscapeAcidRiseObjectDefinitions.RiseSpeed);
-        context.RoomObjects.DeleteObject(place);
-    }
 }

@@ -26,24 +26,4 @@ public sealed partial record GameplayBlendLayer : DisplayLayer
     /// shows the background through it, and the waterfall blends with the background and its overlay.
     /// </summary>
     public bool BackgroundBehind { get; }
-
-    /// <summary>Creates gameplay with a blend outside a window.</summary>
-    /// <param name="gameplay">The gameplay layers and actors.</param>
-    /// <param name="window">The window inside which the room shows unblended; <see cref="ScreenWindow.Closed"/> blends everywhere.</param>
-    /// <param name="revealBlocks">Whether to show the X-ray reveal's blocks in place of the room's.</param>
-    /// <param name="blend">The effect the blend shows.</param>
-    /// <param name="overlayBehind">The effect overlay lying behind what blends, or null for none.</param>
-    /// <param name="backgroundBehind">Whether the room's background lies behind what blends.</param>
-    public GameplayBlendLayer(GameplaySceneLayer gameplay, ScreenWindow window, bool revealBlocks, GameplayBlend blend,
-        OverlayBlendLayer? overlayBehind = null, bool backgroundBehind = false)
-    {
-        Ensure.NotNull(gameplay);
-        Ensure.NotNull(window);
-        Gameplay = gameplay;
-        Window = window;
-        RevealBlocks = revealBlocks;
-        Blend = blend;
-        OverlayBehind = overlayBehind;
-        BackgroundBehind = backgroundBehind;
-    }
 }

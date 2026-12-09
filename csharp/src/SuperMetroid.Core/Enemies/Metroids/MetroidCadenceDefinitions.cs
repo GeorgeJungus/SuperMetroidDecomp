@@ -9,10 +9,4 @@ internal static partial class MetroidCadenceDefinitions
     /// own request.
     /// </summary>
     internal static readonly UpdateCadence DrainSound = new(8, 7);
-
-    /// <summary>
-    /// The phase of a hurt Metroid's flash timer on which its outer bodies show its own colours: for two updates of
-    /// every four, while they show the hurt flash for the other two.
-    /// </summary>
-    internal static readonly UpdateAlternation HurtOuterBodiesShowOwnColours = new(2);
 }

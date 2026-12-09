@@ -36,33 +36,4 @@ public sealed partial class EnemyFrameDisplays
                 throw new InvalidDataException($"The installed enemy frame binding displays enemy frame {shown} as frame {displayed}, which is not installed.");
         }
     }
-
-    /// <summary>
-    /// Whether the frame gameplay shows is displayed through an installed frame, and whether the displayed frame has a
-    /// picture: the empty frame, a frame shown only on a boss body, and a frame that shows nothing have none.
-    /// </summary>
-    internal bool TryGetDisplay(EnemyFrameId frame, out bool pictured)
-    {
-        // The empty frame draws nothing, so it is displayed without an installed frame.
-        if (CommonEnemyEmptyFrames.DrawsNothing(frame))
-        {
-            pictured = false;
-            return true;
-        }
-        EnemyFrameId displayed = GetDisplayFrame(frame);
-        if (!_frames.Contains(displayed))
-        {
-            pictured = false;
-            return false;
-        }
-        pictured = _pictured.Contains(displayed);
-        return true;
-    }
-
-    /// <summary>
-    /// The installed frame that displays <paramref name="frame"/>: the frame its binding names, or the frame itself when no
-    /// binding names one.
-    /// </summary>
-    internal EnemyFrameId GetDisplayFrame(EnemyFrameId frame) =>
-        _displayFrames.TryGetValue(frame, out EnemyFrameId selected) ? selected : frame;
 }

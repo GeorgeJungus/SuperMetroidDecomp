@@ -22,10 +22,6 @@ public sealed partial class PhantoonHealthBand
     /// <summary>The band's name in its shades' names.</summary>
     public string Key { get; }
 
-    /// <summary>The band Phantoon is in at <paramref name="health"/>.</summary>
-    internal static PhantoonHealthBand Of(int health) =>
-        PhantoonHealthBandDefinitions.HighestFirst.First(band => health >= band.MinimumHealth);
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

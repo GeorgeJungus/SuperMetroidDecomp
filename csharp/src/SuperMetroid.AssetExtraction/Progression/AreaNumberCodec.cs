@@ -14,15 +14,6 @@ public static partial class AreaNumberCodec
         AreaId.Crateria, AreaId.Brinstar, AreaId.Norfair, AreaId.WreckedShip, AreaId.Maridia, AreaId.Tourian, AreaId.Ceres,
     ];
 
-    /// <summary>The area numbered <paramref name="number"/> in cartridge data.</summary>
-    /// <param name="number">The area number read from cartridge or save data.</param>
-    /// <param name="source">What held the number, reported when it numbers no area.</param>
-    /// <exception cref="InvalidDataException"><paramref name="number"/> numbers no area.</exception>
-    public static AreaId Decode(int number, string source) =>
-        (uint)number < (uint)Numbered.Length
-            ? Numbered[number]
-            : throw new InvalidDataException($"{source} contains area number {number}, outside the {Numbered.Length} areas.");
-
     /// <summary>The area at <paramref name="number"/> of a per-area table the import or export walks.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> numbers no area.</exception>
     public static AreaId At(int number) =>

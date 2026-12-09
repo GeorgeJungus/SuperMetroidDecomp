@@ -15,12 +15,6 @@ internal static partial class RidleyCollisionDefinitions
     /// <summary>The size of the window, from the camera, that Ridley's place moved by the margin must lie inside for him to interact.</summary>
     internal static readonly Extent16<RoomPixels> InteractionWindowSize = new(320, 288);
 
-    /// <summary>Every body rectangle's touch reaction: Ridley's extended-body contact.</summary>
-    internal static readonly EnemyReaction BodyTouchReaction = RidleyReactions.FrameHitboxTouch;
-
-    /// <summary>Every body rectangle's shot reaction: Ridley's own shot reaction.</summary>
-    internal static readonly EnemyReaction BodyShotReaction = RidleyReactions.Shot;
-
     /// <summary>Ridley's eleven body frames for both encounters, selected by facing, mouth and leg pose (#2234).</summary>
     internal static readonly IReadOnlyList<EnemyFrameId> BodyFrames =
     [

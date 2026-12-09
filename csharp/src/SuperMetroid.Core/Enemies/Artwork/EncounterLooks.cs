@@ -12,9 +12,6 @@ public sealed partial class EncounterLooks : IEncounterLookView
     /// <summary>The look each encounter that has shown another than its loaded look shows now.</summary>
     private readonly Dictionary<EncounterArtwork, EncounterLook> shown = [];
 
-    /// <summary>Records that the encounter whose look <paramref name="look"/> is shows it from this update on.</summary>
-    internal void Show(EncounterLook look) => shown[look.Encounter] = look;
-
     /// <summary>The look <paramref name="encounter"/> shows now: its loaded look until it shows another.</summary>
     internal EncounterLook Current(EncounterArtwork encounter) =>
         shown.TryGetValue(encounter, out EncounterLook look) ? look : EncounterLook.Loaded(encounter);

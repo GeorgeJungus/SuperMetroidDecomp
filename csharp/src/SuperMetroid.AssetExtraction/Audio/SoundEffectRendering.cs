@@ -158,17 +158,6 @@ internal static partial class SoundEffectRendering
         return loops;
     }
 
-    /// <summary>Every channel of a never-ending effect as a layer of its own (<see cref="FindChannelLoops"/>, <see cref="RenderLayer"/>).</summary>
-    /// <exception cref="InvalidDataException">The effect ends, or a channel the effect allocated ends instead of looping.</exception>
-    internal static IReadOnlyList<LoopingLayer> RenderLoopingLayers(
-        ExtractedAudioAssetCatalog catalog,
-        AudioBank? context,
-        SoundEffectLibrary library,
-        int command,
-        int allocatedChannels,
-        ClipRate rate) =>
-        [.. FindChannelLoops(catalog, context, library, command, allocatedChannels).Select(loop => RenderLayer(catalog, context, library, command, loop, rate))];
-
     /// <summary>
     /// One channel of a never-ending effect, <paramref name="loop"/>, as a layer of its own: its voice by itself from the
     /// start to its E2, retimed at a rate other than the S-DSP's own (<see cref="RetimedLayer"/>). What the render reads

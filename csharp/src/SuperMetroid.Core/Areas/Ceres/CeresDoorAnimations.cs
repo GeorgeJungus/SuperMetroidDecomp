@@ -31,14 +31,6 @@ internal static partial class CeresDoorAnimations
             [HorizontalDirection.Left] = new(SegmentBeats(LeftFacing)),
         };
 
-    /// <summary>The animation that starts at each segment of a door facing right and of one facing left.</summary>
-    internal static Dictionary<HorizontalDirection, Dictionary<CeresDoorSegment, Animation<CeresDoorSegment>>> StartingAtBySide { get; } =
-        new Dictionary<HorizontalDirection, Dictionary<CeresDoorSegment, Animation<CeresDoorSegment>>>
-        {
-            [HorizontalDirection.Right] = Starts(SegmentsBySide[HorizontalDirection.Right]),
-            [HorizontalDirection.Left] = Starts(SegmentsBySide[HorizontalDirection.Left]),
-        };
-
     /// <summary>Every picture a Ceres door or wall shows, either way it faces.</summary>
     internal static IReadOnlySet<EnemyFrameId> Frames { get; } =
         SegmentsBySide.Values.SelectMany(segments => segments.Frames).ToHashSet();
@@ -46,9 +38,6 @@ internal static partial class CeresDoorAnimations
     /// <summary>Every segment's beats for a door or wall facing <paramref name="facing"/>.</summary>
     /// <param name="facing">The way the door faces, choosing an ordinary door's pictures.</param>
     internal static AnimationSegments<CeresDoorSegment, EnemyFrameId, CeresDoorCue> Segments(HorizontalDirection facing) => SegmentsBySide[facing];
-
-    /// <summary>The animation that starts at <paramref name="segment"/> for a door facing <paramref name="facing"/>.</summary>
-    internal static Animation<CeresDoorSegment> StartingWith(HorizontalDirection facing, CeresDoorSegment segment) => StartingAtBySide[facing][segment];
 
     /// <summary>
     /// Every segment's beats, an ordinary door's showing <paramref name="door"/>'s slide: it closes from open to a quarter
@@ -132,32 +121,6 @@ internal static partial class CeresDoorAnimations
     /// <summary><paramref name="door"/> sliding shut: open, three quarters, half and a quarter open, each for the slide's updates.</summary>
     private static AnimationBeat<EnemyFrameId, CeresDoorCue>[] Closing(CeresDoorPoses door) =>
         Beats.Steady(SlideUpdates, door.Open, door.ThreeQuartersOpen, door.HalfOpen, door.QuarterOpen);
-
-    /// <summary>
-    /// The animation that starts at each segment an owner starts, at the door's start or on a waiting door's event. An open
-    /// door is only reached from the segment before it. A door's segments run on in one order, closing, closed and waiting
-    /// shut, before it stands open again; each start runs on from its own segment. The elevator room's blocked door and the
-    /// getaway chamber's walls rest on their picture for good once their setup has run, and the elevator room's wall, once
-    /// Ridley has escaped, stands unseen for good. Each phase plays every beat of its segment (#2424).
-    /// </summary>
-    private static Dictionary<CeresDoorSegment, Animation<CeresDoorSegment>> Starts(AnimationSegments<CeresDoorSegment, EnemyFrameId, CeresDoorCue> segments)
-    {
-        Animation<CeresDoorSegment> RunningOn(params P[] lead) =>
-            Animation<CeresDoorSegment>.LeadingInto([.. lead.Select(segments.Whole)], [segments.Whole(P.Open)]);
-        return new()
-        {
-            [P.RidleyRoomDoor] = RunningOn(P.RidleyRoomDoor, P.RidleyRoomDoorWait, P.Closed, P.ClosedWait),
-            [P.RidleyRoomDoorWait] = RunningOn(P.RidleyRoomDoorWait, P.Closed, P.ClosedWait),
-            [P.Door] = RunningOn(P.Door),
-            [P.Close] = RunningOn(P.Close, P.Closed, P.ClosedWait),
-            [P.Closed] = RunningOn(P.Closed, P.ClosedWait),
-            [P.ClosedWait] = RunningOn(P.ClosedWait),
-            [P.ElevatorDoor] = new([segments.Whole(P.ElevatorDoor)], AnimationEnd.Holds),
-            [P.ElevatorRoomWall] = new([segments.Whole(P.ElevatorRoomWall)], AnimationEnd.Holds),
-            [P.GetawayChamberLeftWall] = new([segments.Whole(P.GetawayChamberLeftWall)], AnimationEnd.Holds),
-            [P.GetawayChamberRightWall] = new([segments.Whole(P.GetawayChamberRightWall)], AnimationEnd.Holds),
-        };
-    }
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
     private static AnimationBeat<EnemyFrameId, CeresDoorCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, CeresDoorCue>.Frame(frame, duration);

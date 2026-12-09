@@ -21,24 +21,6 @@ public abstract partial record RoomLibraryBackgroundPicture
     /// <summary>The state's library background is seen as something else, so its background draws none of it.</summary>
     internal static RoomLibraryBackgroundPicture SeenOtherwise { get; } = new ShownOtherwise();
 
-    /// <summary>
-    /// What a state loading <paramref name="background"/> draws from it: its picture, which <paramref name="picture"/>
-    /// resolves from the installation, where the player sees it as such, and otherwise what <see cref="LibraryBackground.View"/>
-    /// says the player sees instead, which no installed picture holds.
-    /// </summary>
-    /// <param name="background">The state's library background, or null where the state loads none.</param>
-    /// <param name="picture">Resolves the installed picture of a background the player sees as such.</param>
-    public static RoomLibraryBackgroundPicture Of(LibraryBackground? background, Func<LibraryBackground, RoomBackgroundImageResolver> picture)
-    {
-        Ensure.NotNull(picture);
-        return background switch
-        {
-            null => NoneLoaded,
-            { View: LibraryBackgroundView.Picture } pictured => new Drawn(picture(pictured)),
-            { } => SeenOtherwise,
-        };
-    }
-
     /// <summary>The state loads no library background.</summary>
     public sealed partial record NotLoaded : RoomLibraryBackgroundPicture;
 

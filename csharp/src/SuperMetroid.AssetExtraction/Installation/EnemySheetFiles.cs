@@ -41,20 +41,9 @@ public static partial class EnemySheetFiles
     /// <summary>The encounters in the written-out order the manifest's look changes follow (#2567).</summary>
     internal static WrittenOrder<EncounterArtwork> EncounterOrder { get; } = new(Ensure.EveryMemberOnce(EncounterArtworkKeys.ListedOrder));
 
-    /// <summary>The manifest naming each variant's sheets and the variants each population draws.</summary>
-    public const string ManifestFileName = "enemy-sheets.json";
-
     /// <summary>The installation directory holding the sheets and their manifest.</summary>
     public const string DirectoryName = "enemy-sheets";
 
     /// <summary>Composes every enemy sheet from the cartridge's decoded parts, with the variant manifest.</summary>
     internal static EnemySheetComposition Compose(DecodedCartridge cartridge) => EnemySheetComposer.Compose(EnemySheetInputs.Load(cartridge));
-
-    /// <summary>Stable camel-case manifest fields.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-    };
 }

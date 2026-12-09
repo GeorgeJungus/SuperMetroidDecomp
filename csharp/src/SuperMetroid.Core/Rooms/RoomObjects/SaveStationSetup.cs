@@ -6,7 +6,4 @@ internal sealed partial record SaveStationSetup(SaveStationPlace SavesAt) : Room
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.SaveStation;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpSaveStation(SavesAt);
 }

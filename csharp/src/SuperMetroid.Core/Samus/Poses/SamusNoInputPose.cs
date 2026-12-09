@@ -16,17 +16,4 @@ public readonly partial record struct SamusNoInputPose
 
     /// <summary>The fallback to <paramref name="pose"/>.</summary>
     public static SamusNoInputPose ToPose(SamusPoseId pose) => new(pose);
-
-    /// <summary>Whether the fallback keeps the pose Samus is in.</summary>
-    public bool KeepsCurrentPose => _pose is null;
-
-    /// <summary>The pose Samus falls back to from <paramref name="currentPose"/>.</summary>
-    public SamusPoseId From(SamusPoseId currentPose) => _pose ?? currentPose;
-
-    /// <summary>The pose fallen back to, when the fallback names one rather than keeping the current pose.</summary>
-    public bool TryGetPose(out SamusPoseId pose)
-    {
-        pose = _pose.GetValueOrDefault();
-        return _pose is not null;
-    }
 }

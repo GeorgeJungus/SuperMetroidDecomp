@@ -9,6 +9,4 @@ namespace SuperMetroid.Core.Fx.ColourEffects;
 /// </summary>
 public interface IGlowingEnemy
 {
-    /// <summary>Shows <paramref name="frame"/> of the glow this enemy started on its draws; each frame replaces the one before it.</summary>
-    void ShowGlow(ColourEffectFrame frame);
 }

@@ -15,9 +15,6 @@ internal static partial class EyeDoorSequenceDefinitions
     /// <summary>The sound each hit on the eye makes.</summary>
     internal static readonly SoundEffectId HitSound = EnemySound.EnemyKilled;
 
-    /// <summary>How crowded the sound queue may be for the hit sound to join it.</summary>
-    internal static readonly SoundRequestPriority HitSoundPriority = SoundRequestPriority.Normal;
-
     /// <summary>The missile hits the eye takes before the door opens; a Super Missile destroys it at once (#1907).</summary>
     internal const int HitThreshold = 3;
 

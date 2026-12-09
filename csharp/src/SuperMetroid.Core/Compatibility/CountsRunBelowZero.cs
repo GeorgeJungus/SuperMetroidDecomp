@@ -24,7 +24,7 @@ public static partial class CountsRunBelowZero
     /// <summary>The largest count: the largest wrapping count that does not read as below zero.</summary>
     public const int MaximumValue = WrappingCounter.LargestCount / 2;
 
-    /// <summary>The smallest count; taking one from it with <see cref="DecrementWrapping"/> gives <see cref="MaximumValue"/>.</summary>
+    /// <summary>The smallest count; taking one from it with <c>DecrementWrapping</c> gives <see cref="MaximumValue"/>.</summary>
     public const int MinimumValue = -MaximumValue - 1;
 
     /// <summary>A count, rejected when it is outside the range a count holds.</summary>
@@ -40,11 +40,4 @@ public static partial class CountsRunBelowZero
     /// </summary>
     /// <exception cref="InvalidOperationException"><paramref name="count"/> is outside the range a count holds.</exception>
     public static int HudShown(int count) => Require(count) < 0 ? WrappingCounter.SubtractCount(0, -count) : count;
-
-    /// <summary>
-    /// Takes one from a count as the game's unchecked decrement does: zero becomes -1 and the smallest
-    /// count becomes the largest.
-    /// </summary>
-    internal static int DecrementWrapping(int count) =>
-        Ensure.BetweenInclusive(MinimumValue, MaximumValue, count) == MinimumValue ? MaximumValue : count - 1;
 }

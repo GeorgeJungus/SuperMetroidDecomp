@@ -41,9 +41,6 @@ public sealed partial class EnemyReaction
     /// <summary>The reaction's name, for diagnostics.</summary>
     public string Name { get; }
 
-    /// <summary>Whether the reaction is an ordinary one: Samus's contact or the weapon's damage by the enemy's vulnerabilities.</summary>
-    public bool IsOrdinary => Kind == EnemyReactionKind.Ordinary;
-
     /// <summary>Whether a shot meeting the reaction glances off as a dud.</summary>
     public bool IsDud => Kind == EnemyReactionKind.Dud;
 

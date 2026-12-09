@@ -9,19 +9,4 @@ namespace SuperMetroid.Core.Frontend.Menus;
 /// </summary>
 internal interface IMenuFrontendScreen : IFrontendScreen
 {
-    /// <summary>Rebinds the installed screen content whose part the screen's pictures, colours and sprites come from.</summary>
-    void BindScreenContent(ScreenContent catalog);
-
-    /// <summary>Binds the installed sprite sheets the screen's sprites draw from.</summary>
-    void BindSpriteSheets(InstalledSpriteSheets sheets);
-
-    /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork)
-    {
-        Ensure.NotNull(previous);
-        Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.ScreenContent, artwork.ScreenContent))
-            BindScreenContent(artwork.ScreenContent);
-        BindSpriteSheets(artwork.SpriteSheets);
-    }
 }

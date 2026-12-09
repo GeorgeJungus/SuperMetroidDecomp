@@ -41,14 +41,6 @@ internal static partial class FileCopyRoutes
         [FileCopyRoute.CToB] = new(FileCopyArrowShape.ShortUp, FileCopyArrowDefinitions.LowerShortArrowY),
     });
 
-    /// <summary>The two routes from each slot, in the order the copy-destination menu lists their destinations.</summary>
-    private static IdentityTable<SaveSlot, IReadOnlyList<FileCopyRoute>> RoutesFrom => field ??= new(new Dictionary<SaveSlot, IReadOnlyList<FileCopyRoute>>
-    {
-        [SaveSlot.A] = [FileCopyRoute.AToB, FileCopyRoute.AToC],
-        [SaveSlot.B] = [FileCopyRoute.BToA, FileCopyRoute.BToC],
-        [SaveSlot.C] = [FileCopyRoute.CToA, FileCopyRoute.CToB],
-    });
-
     /// <summary>The slot <paramref name="route"/> copies from.</summary>
     internal static SaveSlot SourceOf(FileCopyRoute route) => Sources[route];
 
@@ -57,7 +49,4 @@ internal static partial class FileCopyRoutes
 
     /// <summary>The arrow <paramref name="route"/> shows.</summary>
     internal static FileCopyArrowPlacement ArrowOf(FileCopyRoute route) => Arrows[route];
-
-    /// <summary>The two routes from <paramref name="source"/>, in the copy-destination menu's order.</summary>
-    internal static IReadOnlyList<FileCopyRoute> From(SaveSlot source) => RoutesFrom[source];
 }

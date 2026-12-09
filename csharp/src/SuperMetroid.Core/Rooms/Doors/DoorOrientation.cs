@@ -18,7 +18,4 @@ public readonly partial record struct DoorOrientation
 
     /// <summary>What the arrival spawns behind Samus.</summary>
     public DoorClosingBehavior Closing { get; }
-
-    /// <summary>True for <see cref="DoorDirection.Down"/> and <see cref="DoorDirection.Up"/>.</summary>
-    public bool IsVertical => Direction.IsVertical();
 }

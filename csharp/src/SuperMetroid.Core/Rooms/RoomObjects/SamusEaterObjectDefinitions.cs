@@ -45,11 +45,8 @@ internal static partial class SamusEaterObjectDefinitions
     /// <summary>The chew sound.</summary>
     public static readonly SoundEffectId ChewSound = EnemySound.PlantChewing;
 
-    /// <summary>The chew sound's request priority.</summary>
-    internal static readonly SoundRequestPriority ChewSoundPriority = SoundRequestPriority.Normal;
-
     /// <summary>
-    /// The frames of invincibility the hold sustains on Samus every frame (<see cref="WrappingCountdown.Sustained"/>), so she
+    /// The frames of invincibility the hold sustains on Samus every frame (<c>WrappingCountdown.Sustained</c>), so she
     /// stays invincible while held.
     /// </summary>
     public const int HeldInvincibilityFrames = 16;

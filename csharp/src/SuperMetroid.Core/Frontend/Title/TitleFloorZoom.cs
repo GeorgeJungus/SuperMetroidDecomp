@@ -14,9 +14,6 @@ public readonly partial record struct TitleFloorZoom
     /// <summary>The zoom, no larger than the floor's own size.</summary>
     public FloorZoom FloorZoom { get; }
 
-    /// <summary>The zoom that shows the floor at its own size, where the final zoom stops.</summary>
-    public static TitleFloorZoom OwnSize { get; } = new(FloorZoom.OwnSize);
-
     /// <summary>Whether the zoom shows the floor at its own size.</summary>
     public bool IsOwnSize => FloorZoom == FloorZoom.OwnSize;
 
@@ -26,10 +23,4 @@ public readonly partial record struct TitleFloorZoom
         zoom <= FloorZoom.OwnSize
             ? new(zoom)
             : throw new ArgumentOutOfRangeException(nameof(zoom), zoom, "A title scene starts no smaller than the floor's own size.");
-
-    /// <summary>
-    /// The zoom one final-zoom step on: widened by the finest step a zoom takes while the floor is larger than its own size,
-    /// and none at its own size, where the final zoom completes.
-    /// </summary>
-    public TitleFloorZoom? Grown() => IsOwnSize ? null : new(FloorZoom.Widened(FloorZoomStep.Finest));
 }

@@ -15,7 +15,4 @@ public sealed partial record ItemPauseUpgrade(SamusEquipmentFlags Item) : PauseU
 
     /// <inheritdoc/>
     public override SamusEquipmentFlags AddedTo(SamusEquipmentFlags items) => items | Item;
-
-    /// <inheritdoc/>
-    internal override void ToggleEquipped(SamusState samus) => Ensure.NotNull(samus).EquippedItems ^= Item;
 }

@@ -41,8 +41,6 @@ public static partial class SamusShadeDefinitions
         public const int HyperBeamShadeCount = 10;
         /// <summary>The shades each full-body cycle family authors in every suit: Speed Booster, Screw Attack and the shines.</summary>
         public const int FamilyShades = 4;
-        /// <summary>The shading updates before the active Speed Booster cycle's first step when the boost starts: it starts on the next.</summary>
-        public const int SpeedBoosterFirstStepWait = 1;
         /// <summary>The Speed Booster shade the Metroid-attachment flash alternates with the normal suit: the family's brightest.</summary>
         public const int SpeedBoostFlashShade = 3;
     }

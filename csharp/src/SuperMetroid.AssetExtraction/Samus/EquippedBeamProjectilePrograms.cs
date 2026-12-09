@@ -23,7 +23,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// attack: the combo tables hold only the retail combinations.
 /// Their shots' callbacks move no animation. SpaceTime's copies the beam palette on over saved progress. Chainsaw's runs the Power Bomb
 /// fuse over the shot from a stopped fuse, which the fuse leaves stopped, so the shot never reaches the fast stage whose
-/// move would land its animation in another list (<see cref="SuperMetroid.Core.Compatibility.ChainsawFuseAnimationShift{TCursor}"/>).
+/// move would land its animation in another list (<c>SuperMetroid.Core.Compatibility.ChainsawFuseAnimationShift&lt;TCursor&gt;</c>).
 /// </summary>
 internal static partial class EquippedBeamProjectilePrograms
 {
@@ -92,7 +92,7 @@ internal static partial class EquippedBeamProjectilePrograms
     /// <summary>
     /// Every animation a shot of <paramref name="beams"/>, charged when <paramref name="charged"/>, starts in any direction:
     /// its kind's programs, except the Murder Beam's, which reads past the Power Bomb kind it takes its damage from
-    /// (<see cref="MurderBeamDirectionAnimations{TDirection, TAnimation}"/>).
+    /// (<c>MurderBeamDirectionAnimations&lt;TDirection, TAnimation&gt;</c>).
     /// </summary>
     internal static IReadOnlySet<SamusProjectileSegment> BeamShotPrograms(SamusBeamCombination beams, bool charged) =>
         SamusProjectileSelection.IsMurderBeam(beams, charged)

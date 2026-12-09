@@ -19,10 +19,6 @@ internal static partial class TitleCards
     internal static AnimationSegments<TitleCard, TitleCardTyping, TitleCardCue> Segments { get; } = new(
         All.ToDictionary(card => card.Card, Typed), All.Select(card => card.Card));
 
-    /// <summary>The animation of <paramref name="card"/>: its typing once, after which it is over.</summary>
-    internal static Animation<TitleCard> Typing(TitleCardDefinition card) =>
-        new([Segments.Whole(Ensure.NotNull(card).Card)], AnimationEnd.Stops);
-
     /// <summary>What <paramref name="card"/> shows as it types, in typing order: its text typed as far as each letter.</summary>
     internal static IReadOnlyList<TitleCardTyping> Typings(TitleCardDefinition card) =>
         [.. Enumerable.Range(1, Ensure.NotNull(card).Text.Length).Select(letters => new TitleCardTyping(card.Card, letters))];

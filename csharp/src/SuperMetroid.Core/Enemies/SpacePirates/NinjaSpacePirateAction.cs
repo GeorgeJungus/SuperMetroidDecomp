@@ -12,7 +12,7 @@ public enum NinjaSpacePirateAction
     AwaitingSamus,
     /// <summary>Chooses flinch, kick, jump, or claw attacks.</summary>
     Active,
-    /// <summary>Rises during a post-to-post spin jump its heading's way (<see cref="NinjaSpacePirateEnemyState.Heading"/>).</summary>
+    /// <summary>Rises during a post-to-post spin jump its heading's way (<c>NinjaSpacePirateEnemyState.Heading</c>).</summary>
     SpinJumpRising,
     /// <summary>Falls during a post-to-post spin jump its heading's way.</summary>
     SpinJumpFalling,

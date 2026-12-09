@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// An amount of Samus's energy that periodic damage counts (#2555): whole energy and a fraction of one energy, never
 /// negative. Liquids, spikes, heat, the grapple's spikes and the room objects that chew her each add such an amount to an
 /// update's damage, her suit divides it, and the fraction comes off the fraction of an energy she holds before the whole
-/// energy comes off her health (<see cref="PeriodicDamageEnergyFraction"/>).
+/// energy comes off her health (<c>PeriodicDamageEnergyFraction</c>).
 /// </summary>
 /// <remarks>
 /// Added to on every update a periodic damage source touches Samus, divided by her suit and applied once an update.
@@ -36,15 +36,9 @@ public readonly partial record struct EnergyAmount
     /// <summary>The amount's whole energy, its fraction of an energy dropped.</summary>
     public int WholeEnergy => _amount.Whole;
 
-    /// <summary>The amount's fraction of an energy, in the parts <see cref="PeriodicDamageEnergyFraction"/> counts.</summary>
+    /// <summary>The amount's fraction of an energy, in the parts <c>PeriodicDamageEnergyFraction</c> counts.</summary>
     internal int FractionParts => _amount.Fraction;
 
     /// <summary>Two amounts added, their fractions together passing a whole energy adding one to the whole energy.</summary>
     public static EnergyAmount operator +(EnergyAmount left, EnergyAmount right) => new(left._amount + right._amount);
-
-    /// <summary>
-    /// The amount divided by <paramref name="divisor"/>, one or more, as a suit divides periodic damage: counted to the
-    /// 256th of an energy, the finer part of the fraction dropped, and the quotient rounded down.
-    /// </summary>
-    public EnergyAmount DividedAsSuitsDivide(int divisor) => new(_amount.DividedInTwoFiftySixths(divisor));
 }

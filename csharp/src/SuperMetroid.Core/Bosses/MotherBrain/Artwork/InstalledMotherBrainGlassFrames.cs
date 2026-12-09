@@ -14,8 +14,4 @@ public sealed partial class InstalledMotherBrainGlassFrames : IRoomObjectFamilyP
 
     /// <summary>Every glass frame's picture.</summary>
     internal RoomObjectFrameImages<MotherBrainGlassDraw> Images { get; }
-
-    /// <inheritdoc/>
-    IReadOnlyDictionary<RoomObjectDraw, RoomObjectFrameImage> IRoomObjectFamilyPictures.Pictures =>
-        Images.All.ToDictionary(RoomObjectDraw (picture) => MotherBrainGlassDraws.Family.Of(picture.Key), picture => picture.Value);
 }

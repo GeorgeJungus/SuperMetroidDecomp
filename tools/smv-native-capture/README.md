@@ -17,8 +17,8 @@ Regenerate a committed trace with:
 pwsh -File tools/regenerate-replay-trace.ps1 -Movie MOVIE -Rom ROM -Name NAME -Capture ridley_capture.exe
 ```
 
-It runs this adapter, `../convert-smv-updates.py` and `--compact-replay-trace` in a
-temporary directory, replaces `csharp/test-fixtures/replay-traces/NAME`, and deletes the
+It runs this adapter, `../convert-smv-updates.py` and the trace compactor
+(`tools/replay-trace-compactor`) in a temporary directory, replaces `csharp/test-fixtures/replay-traces/NAME`, and deletes the
 full capture once the compactor has verified the trace; a failed step keeps it for
 diagnosis. The trace format and the per-movie `NAME` are described in
 `docs/smv-gameplay-parity.md` under "Replay trace storage".
@@ -30,8 +30,8 @@ The source ROM must be the pinned J/U revision; the converter checks its hash.
 
 `frame_capture.exe ROM MOVIE OUTPUT_DIRECTORY FRAMES` is built beside it from the same instrumented checkout and
 writes the picture the console showed on each requested source frame as `frame-N.png` (256 by 224, as Snes9x drew it),
-for comparing the port's drawing with the cartridge's. `FRAMES` lists source frames or ranges, a range optionally
-stepped: `1200,1300-1400,2000-3000/50`. Source frames are the `MOVIE` numbers the movie videos' captions print. Beside each
+for comparing the game's drawing with the cartridge's. `FRAMES` lists source frames or ranges, a range optionally
+stepped: `1200,1300-1400,2000-3000/50`. Source frames are the `MOVIE`'s own frame numbers. Beside each
 picture it writes `frame-N.cgram`, the console's 256 colour words after that frame, little-endian, to read which colours
 a picture showed, `frame-N.apu`, the four bytes the CPU last wrote to the sound processor's ports (music, then sound
 libraries 1-3), to read which sounds a frame requested, and `frame-N.aram`, the sound processor's 64 KiB of RAM, to read
@@ -62,12 +62,12 @@ records the terminal iteration with the original declared movie length, while
 allowing that already-running emulator iteration to finish. No extra `retro_run`
 is executed afterward.
 
-The port verifier currently compares selected gameplay fields and stops at the
-first mismatch. A successfully converted movie is not proof that the port matches
+A movie run (`godot/movie.ps1`) compares selected gameplay fields and stops at the
+first mismatch. A successfully converted movie is not proof that the game matches
 it. Full capture artifacts remain private, and the converter's manifest records hashes
 rather than embedding WRAM or ROM data. The committed compact trace keeps the
-initial record's WRAM and, for every later record, only the WRAM ranges the replay
-verifier compares (`ReplayTraceMemoryCatalog`).
+initial record's WRAM and, for every later record, only the WRAM ranges its layout
+names (`tools/replay-trace-compactor/layouts.json`).
 
 Manifest v3 records the APU-upload flag (`$0617`), door-scroll counter (`$0925`),
 completed-scroll flag (`$0931`), game state and door dispatcher at each boundary.
@@ -77,10 +77,7 @@ updates map to the original private checkpoint records. Non-neutral inputs,
 concurrent moving owners or an unfinished terminal upload refuse normalization.
 The original input/WRAM stream is still validated in full before conversion.
 
-The verifier normalizes reference NMI bookkeeping by the recorded excluded count;
-it does not change port state. Any gameplay effect of that timing difference still
-needs to match the compared properties. See `docs/smv-gameplay-parity.md` for the
-current scope and first unresolved mismatch. Run `python tests/smv-timing.Tests.py`
+See `docs/smv-gameplay-parity.md` for the conversion rules. Run `python tests/smv-timing.Tests.py`
 for classification, completed-boundary mapping, and unsafe-collapse rejection.
 
 Manifest v4 also supports power-on movies: it folds the native boot prelude

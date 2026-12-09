@@ -1,6 +1,0 @@
-<Project>
-  <!-- Installation fixtures only the verifiers use; the developer tools import RepositoryInstallation.projitems alone. -->
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)RepositoryInstallation.Verification/**/*.cs" LinkBase="TestSupport/RepositoryInstallation.Verification" />
-  </ItemGroup>
-</Project>

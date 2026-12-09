@@ -94,7 +94,4 @@ public static partial class SamusChargeColorExtractor
         return SamusSourceDefinitions.PaletteBank.Value |
             RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.HyperBeamShotPointers.Value + tableOffset);
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusChargeColors Decode(ISnesAddressSpace bus) => SamusChargeColorFile.Compile(Document(bus));
 }

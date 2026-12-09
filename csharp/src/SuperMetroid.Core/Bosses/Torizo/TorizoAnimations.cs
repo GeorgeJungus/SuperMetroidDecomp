@@ -164,13 +164,6 @@ internal static partial class TorizoAnimations
     /// <summary>How <paramref name="animation"/> plays.</summary>
     internal static Animation<TorizoBodySegment> StartingWith(TorizoAnimation animation) => StartingAt[animation];
 
-    /// <summary>A playback of <paramref name="animation"/>, before its first play.</summary>
-    internal static AnimationPlayback<TorizoBodySegment> Start(TorizoAnimation animation) => new(StartingWith(animation), AnimationPlace.StartOfAnimation);
-
     /// <summary>A cue's continuation into <paramref name="animation"/>, from its start.</summary>
     internal static AnimationContinuation<TorizoBodySegment> ContinueWith(TorizoAnimation animation) => new(StartingWith(animation), AnimationPlace.StartOfAnimation);
-
-    /// <summary>A cue's continuation where <paramref name="playback"/> stood, as a resumed walk or interrupted animation continues there.</summary>
-    internal static AnimationContinuation<TorizoBodySegment> ContinueAt(AnimationPlayback<TorizoBodySegment> playback) =>
-        new(Ensure.NotNull(playback.Animation), playback.Place);
 }

@@ -9,8 +9,6 @@ namespace SuperMetroid.AssetExtraction.Hud;
 /// </summary>
 public static partial class GameplayHudDocumentDefinitions
 {
-    /// <summary>Installed JSON filename for the gameplay HUD's layout (<see cref="GameplayHudLayoutDocument"/>).</summary>
-    public const string FileName = "gameplay-hud.json";
     /// <summary>Supported gameplay-HUD layout schema revision.</summary>
     public const int LayoutVersion = 2;
     /// <summary>Cells across each of the HUD's rows.</summary>

@@ -13,19 +13,6 @@ public static partial class ColourEffectHeatAnimations
     /// <summary>The heat pulse the shimmer for <paramref name="suit"/> plays, in whose frames it shows.</summary>
     internal static ColourEffectId Pulse(ColourEffectHeatSuit suit) => ColourEffectAnimations.HeatPulses[suit];
 
-    /// <summary>How the heat shimmer for <paramref name="suit"/> plays: its pulse's animation, which loops.</summary>
-    internal static Animation<ColourEffectSegment> Shimmer(ColourEffectHeatSuit suit) => ColourEffectAnimations.Definition(Pulse(suit)).Frames.Played;
-
-    /// <summary>
-    /// Where the heat shimmer for <paramref name="suit"/> stands at heat phase <paramref name="phase"/>: its pulse's look of
-    /// that phase, which the shimmer plays on from.
-    /// </summary>
-    internal static AnimationPlace Phase(ColourEffectHeatSuit suit, HeatPhase phase)
-    {
-        Animation<ColourEffectSegment> shimmer = Shimmer(suit);
-        return ColourEffectAnimations.Segments.PlaceOfFrame(shimmer, shimmer.Phases.Single().Segment, ColourEffectAnimations.HeatLook(phase));
-    }
-
     /// <summary>The suit whose heat shimmer <paramref name="equippedItems"/> selects: Gravity before Varia.</summary>
     public static ColourEffectHeatSuit SuitFor(SamusEquipmentFlags equippedItems) =>
         equippedItems.HasAny(SamusEquipmentFlags.GravitySuit) ? ColourEffectHeatSuit.Gravity

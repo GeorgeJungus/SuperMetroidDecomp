@@ -10,7 +10,7 @@ namespace Game.Tests.Movies;
 /// side of a movie's check: it names the cartridge's addresses, and nothing of the game learns them from it.
 /// </summary>
 /// <remarks>
-/// The files are the Classic game's compact trace, read as they are: <c>compact-manifest.json</c>,
+/// The files are the compact trace <c>tools/replay-trace-compactor</c> writes, read as they are: <c>compact-manifest.json</c>,
 /// <c>updates.json.gz</c> (the converter's list of updates), <c>initial.wram.gz</c> (the cartridge's whole memory as
 /// the movie's first update began) and <c>expected.bin.gz</c> (every record in the order captured: two 32-bit words,
 /// the movie's frame and where the cartridge stood, then the layout's cells in ascending order of address, each

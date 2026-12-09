@@ -8,27 +8,6 @@ namespace SuperMetroid.Core.Samus.Poses;
 internal static partial class SamusGroundedPoseTransitions
 {
     /// <summary>
-    /// Installs the fallback pose of an aimed crouching turn when every input is
-    /// released. The definition's fallback is left-facing crouching for all six poses,
-    /// so the turn is abandoned for left-facing crouch art regardless of its direction.
-    /// Because the pose changes, the prospective pose's step skips the stop; only the pose setup runs.
-    /// </summary>
-    public static void TurnAimedCrouchingForNoTransition(SamusState samus, SamusPoseId targetPose) =>
-        ApplySimpleGroundedPoseChange(samus, targetPose);
-
-    /// <summary>
-    /// Stops Samus's momentum when her input chooses no new pose
-    /// from a turn and the pose definition retains the current pose. The three turning movement types
-    /// all stop her when her input chooses none. This stops reverse acceleration without
-    /// restarting the unfinished turn animation or erasing velocity.
-    /// </summary>
-    public static void TurnForNoTransition(SamusState samus)
-    {
-        samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-        samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-    }
-
-    /// <summary>
     /// Folds the extra run speed into the base speed and starts the turn, for the grounded, aerial and spin-turn
     /// setups. Both speeds stay a few pixels an update, so their sum is a plain add, its fraction carrying into the
     /// whole pixels.
@@ -73,76 +52,6 @@ internal static partial class SamusGroundedPoseTransitions
         samus.ChangePoseKeepingAnimation(targetPose);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
     }
-
-    /// <summary>
-    /// Chooses the wall-stop pose by the direction Samus aims, of her ten. The input pose
-    /// may be the current running pose after a killed-X-speed collision or the prospective
-    /// running pose tested by the one-pixel arm-pump probe.
-    /// </summary>
-    internal static SamusPoseId SelectRanIntoWallPose(SamusPoseAim.Aiming aim) => aim.WallStop;
-
-    /// <summary>
-    /// Checks whether the prospective pose runs into a wall.
-    /// </summary>
-    /// <remarks>
-    /// A current running collision maps the current pose immediately. Otherwise, only a
-    /// prospective running pose is interesting: the game first probes solid enemies one pixel
-    /// ahead in the CURRENT pose direction and maps the prospective pose without moving when
-    /// one is hit. Otherwise it moves Samus that pixel, retains the move when clear, and maps
-    /// the prospective pose's shot direction when a block stops it. The retained move is the
-    /// game's arm pump.
-    /// </remarks>
-    public static SamusPoseId? CheckProspectiveRunningPoseForWall(
-        SamusState samus,
-        SamusTerrain terrain,
-        SamusPoseId? prospectivePose,
-        bool currentXSpeedKilledByBlock)
-    {
-        Ensure.NotNull(terrain);
-
-        // Every running pose aims, and the wall stop keeps its aim.
-        if (currentXSpeedKilledByBlock && SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Running &&
-            SamusPoseMetadata.ReadAim(samus.Pose) is SamusPoseAim.Aiming running)
-            return SelectRanIntoWallPose(running);
-
-        if (prospectivePose is not { } target ||
-            SamusPoseMetadata.ReadMovementType(target) != SamusMovementType.Running ||
-            SamusPoseMetadata.ReadAim(target) is not SamusPoseAim.Aiming targetAim)
-            return null;
-
-        bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        if (samus.Kinematics.InteractiveEnemies.Count != 0)
-        {
-            // Samus's solid-enemy collision probes one whole pixel ahead,
-            // moving in her facing direction.
-            SamusCollisionDirection direction = facingLeft
-                ? SamusCollisionDirection.Left
-                : SamusCollisionDirection.Right;
-            SolidEnemyCollisionResult enemyProbe = SamusSolidEnemyCollision.Probe(
-                samus.Kinematics, samus.Kinematics.InteractiveEnemies, direction, UnsignedSixteenSixteen.OnePixel);
-            samus.Kinematics.RecordSolidEnemyCollision(direction, enemyProbe.Enemy);
-            if (enemyProbe.Collided)
-                return SelectRanIntoWallPose(targetAim);
-        }
-
-        SignedSixteenSixteen onePixelForward = SignedSixteenSixteen.OnePixel.Toward(facingLeft ? HorizontalDirection.Left : HorizontalDirection.Right);
-        BlockMoveResult onePixelProbe = SamusBlockCollision.MoveHorizontal(terrain, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = onePixelForward, AlignToSlopeAfterMovement = false });
-        return onePixelProbe.Collided
-            ? SelectRanIntoWallPose(targetAim)
-            : null;
-    }
-
-    /// <summary>
-    /// Installs the pose selected when the wall check finds a block wall. This deliberately
-    /// accepts standing/running/landing sources as well as an existing wall-stop source:
-    /// the check can test a proposed run before that run is installed, and changing aim
-    /// while still pressing into the wall proposes another running pose for the same probe.
-    /// A moonwalk that proposes a run is probed too: the probe moves one pixel along the
-    /// moonwalk pose's facing, but the wall pose is picked from the proposed run's
-    /// direction, so a moonwalk facing right can stop in the left-facing wall pose.
-    /// </summary>
-    public static void ApplyRanIntoWallPoseChange(SamusState samus, SamusPoseId targetPose) =>
-        ApplySimpleGroundedPoseChange(samus, targetPose);
 
     /// <summary>
     /// Applies the moonwalk option gate and stable-pose changes surrounding
@@ -212,25 +121,6 @@ internal static partial class SamusGroundedPoseTransitions
     }
 
     /// <summary>
-    /// Applies the no-button fallback from the normal running pose, <see cref="SamusPoseId.MovingRightNormalPose"/> or
-    /// <see cref="SamusPoseId.MovingLeftNormalPose"/>, to standing the same way, after ordinary running momentum has
-    /// decelerated to zero.
-    /// </summary>
-    public static void ApplyRunningToStanding(SamusState samus)
-    {
-        ApplySimpleGroundedPoseChange(samus, FacingHerWay(samus, SamusPoseId.FacingRightNormalPose));
-
-        // The stop response (SamusMomentumResponse.Stop) cancels the running momentum, which ends the boost but leaves her
-        // extra run speed intact: the following standing movement pass consumes that final no-base-speed displacement
-        // before clearing every X-motion value.
-        samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-    }
-
-    /// <summary>The right-facing pose <paramref name="rightFacing"/>, mirrored when Samus faces left.</summary>
-    private static SamusPoseId FacingHerWay(SamusState samus, SamusPoseId rightFacing) =>
-        SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left) ? SamusPoseMirror.Of(rightFacing) : rightFacing;
-
-    /// <summary>
     /// Starts Samus running the way she faces from standing, a landing or a wall stop, whatever her aim or firing: the
     /// running pose's ordinary installation, which starts its animation. A landing's movement has already cleared her
     /// momentum this update; the run begins accelerating on the next.
@@ -294,29 +184,6 @@ internal static partial class SamusGroundedPoseTransitions
             // direction once Samus's shot count leaves room for another shot.
             samus.TransitionShot.Hand(moonwalkSourceShot);
         }
-    }
-
-    /// <summary>
-    /// Runs the pose update's shared expansion check before the interrupted hurt
-    /// pose is installed. Crouch-to-hurt must keep the larger body above its floor.
-    /// </summary>
-    internal static bool TryResolveKnockbackPoseCollision(
-        SamusState samus,
-        SamusTerrain terrain,
-        SamusPoseId targetPose,
-        int frameCounter)
-    {
-        SamusPoseId sourcePose = samus.Pose;
-        LargerPoseCollisionOutcome outcome = samus.ResolveLargerPoseCollision(
-            terrain, targetPose, frameCounter, out int adjustment);
-        if (outcome != LargerPoseCollisionOutcome.Allowed)
-        {
-            if (outcome == LargerPoseCollisionOutcome.CrouchFallback)
-                samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
-            return false;
-        }
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, adjustment);
-        return true;
     }
 
     /// <summary>

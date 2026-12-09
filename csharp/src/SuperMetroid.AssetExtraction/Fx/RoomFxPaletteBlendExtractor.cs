@@ -45,7 +45,4 @@ public static partial class RoomFxPaletteBlendExtractor
             Blends = blends,
         };
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static RoomFxBlendInks Decode(ISnesAddressSpace bus) => RoomFxPaletteBlendFile.Compile(Document(bus));
 }

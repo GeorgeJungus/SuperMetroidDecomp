@@ -27,14 +27,10 @@ public static partial class SamusDeathTileAtlasFormat
     public const int BitsPerPixel = 4;
     /// <summary>Bytes encoding one eight-by-eight character.</summary>
     private const int CharacterByteCount = 8 * BitsPerPixel;
-    /// <summary>PNG width in pixels: eight 8-pixel characters per row.</summary>
-    public const int Width = 64;
     /// <summary>The explosion's five 32-character pages.</summary>
     internal const int SegmentCount = 5;
     /// <summary>Encoded bytes of one 32-character page.</summary>
     internal const int PageByteCount = 32 * CharacterByteCount;
     /// <summary>Total encoded character bytes, covering all 160 characters.</summary>
     public const int TotalByteCount = SegmentCount * PageByteCount;
-    /// <summary>PNG height in pixels, 160: five pages of four eight-pixel tile rows each.</summary>
-    public const int Height = TotalByteCount / CharacterByteCount / (Width / 8) * 8;
 }

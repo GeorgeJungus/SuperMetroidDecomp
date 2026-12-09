@@ -39,13 +39,9 @@ public static partial class SamusHyperBeamColorExtractor
         };
     }
 
-
     /// <summary>Where the cartridge holds the Hyper Beam's suit colours shown at <paramref name="frame"/>: later frames descend.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is past the cycle's frames.</exception>
     internal static int Address(int frame) => (uint)frame < SamusHyperBeamColorFormat.FrameCount
         ? SamusSourceDefinitions.HyperBeamPalettes.Value - frame * SamusSourceDefinitions.HyperBeamPaletteStride
         : throw new ArgumentOutOfRangeException(nameof(frame));
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusHyperBeamColors Decode(ISnesAddressSpace bus) => SamusHyperBeamColorFile.Compile(Document(bus));
 }

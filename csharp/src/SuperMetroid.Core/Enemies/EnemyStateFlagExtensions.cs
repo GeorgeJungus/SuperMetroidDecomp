@@ -6,23 +6,8 @@ namespace SuperMetroid.Core.Enemies;
 /// </summary>
 public static partial class EnemyStateFlagExtensions
 {
-    /// <summary>Whether any of <paramref name="flags"/> is set.</summary>
-    public static bool HasAny(this EnemyContact contact, EnemyContact flags) => (contact & flags) != EnemyContact.None;
-
     /// <summary>This contact with <paramref name="flags"/> set.</summary>
     public static EnemyContact With(this EnemyContact contact, EnemyContact flags) => contact | flags;
-
-    /// <summary>This contact with <paramref name="flags"/> cleared.</summary>
-    public static EnemyContact Without(this EnemyContact contact, EnemyContact flags) => contact & ~flags;
-
-    /// <summary>This contact with <paramref name="clear"/> cleared, then <paramref name="set"/> set.</summary>
-    public static EnemyContact Replace(this EnemyContact contact, EnemyContact clear, EnemyContact set) => (contact & ~clear) | set;
-
-    /// <summary>Whether any of <paramref name="flags"/> is set.</summary>
-    public static bool HasAny(this EnemyProcessing processing, EnemyProcessing flags) => (processing & flags) != EnemyProcessing.None;
-
-    /// <summary>This processing with <paramref name="flags"/> set.</summary>
-    public static EnemyProcessing With(this EnemyProcessing processing, EnemyProcessing flags) => processing | flags;
 
     /// <summary>This processing with <paramref name="flags"/> cleared.</summary>
     public static EnemyProcessing Without(this EnemyProcessing processing, EnemyProcessing flags) => processing & ~flags;
@@ -32,7 +17,4 @@ public static partial class EnemyStateFlagExtensions
 
     /// <summary>This presence with <paramref name="flags"/> set.</summary>
     public static EnemyPresence With(this EnemyPresence presence, EnemyPresence flags) => presence | flags;
-
-    /// <summary>This presence with <paramref name="flags"/> cleared.</summary>
-    public static EnemyPresence Without(this EnemyPresence presence, EnemyPresence flags) => presence & ~flags;
 }

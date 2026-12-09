@@ -26,13 +26,6 @@ public sealed partial class RidleyFade
     /// <summary>The image the run ends on: a fade's full colours, which the encounter holds once the fade is over.</summary>
     public RidleyFadeImage End { get; }
 
-    /// <summary>
-    /// The image a quantity selects by its place in the run, counting from zero (#2409): the getaway floor's shade for its
-    /// zoom's whole floor pixels per screen pixel.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The run has no image at <paramref name="step"/>.</exception>
-    internal RidleyFadeImage ImageAt(int step) => Ensure.Element(Images, step);
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

@@ -5,9 +5,6 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// <summary>What touching a damaging spike costs Samus: the energy, the invulnerability and the knockback.</summary>
 public static partial class SpikeHazardDefinitions
 {
-    /// <summary>The spike-air block behaviour whose interior damages Samus like a light spike.</summary>
-    public static readonly RoomBlockBehavior DamagingSpikeAirBehavior = RoomBlockBehavior.Reacting(SpikeReaction.DamagingSpikeAir);
-
     /// <summary>The damaging solid spikes, by reaction; every other spike-block reaction is harmless.</summary>
     public static readonly IReadOnlyDictionary<SpikeReaction, SpikeBlockBehavior> DamagingSpikeBlocks = new Dictionary<SpikeReaction, SpikeBlockBehavior>
     {
@@ -27,7 +24,6 @@ public static partial class SpikeHazardDefinitions
 
     /// <summary>Frames of knockback after any damaging spike contact.</summary>
     public const int KnockbackFrames = 10;
-
 
     /// <summary>The periodic damage the grapple beam adds as it latches onto a destroyed Draygon turret's spike: one energy.</summary>
     internal static EnergyAmount GrappledTurretSpikeDamage { get; } = EnergyAmount.FromEnergy(1);

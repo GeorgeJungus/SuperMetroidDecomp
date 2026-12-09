@@ -38,13 +38,6 @@ public sealed partial class LibraryBackground
     /// <summary>The entry doors that each show their own picture of the background.</summary>
     public ImmutableArray<DoorDefinition> PictureDoors { get; }
 
-    /// <summary>
-    /// The picture a room entered through <paramref name="entry"/> shows: that door's when it shows its own picture,
-    /// otherwise the background's ordinary picture (#2558).
-    /// </summary>
-    public LibraryBackgroundPicture PictureFor(DoorDefinition entry) =>
-        PictureDoors.Contains(Ensure.NotNull(entry)) ? LibraryBackgroundPicture.Of(entry) : LibraryBackgroundPicture.Ordinary;
-
     /// <inheritdoc cref="Name"/>
     public override string ToString() => Name;
 }

@@ -9,12 +9,6 @@ internal static partial class SpacePirateMotionDefinitions
     /// <summary>A fast wall Space Pirate's jump: four steps an update, landing at steps 192 and 64 of the turn (#2182).</summary>
     internal static WallSpacePirateJump FastWallJump { get; } = new(RotationAngle.FromSteps(192), RotationAngle.FromSteps(64), RotationAngle.FromSteps(4));
 
-    /// <summary>
-    /// How far into a block a wall Space Pirate standing against a wall must be, in pixels, for it to snap to the next
-    /// block's start rather than back to its eight-pixel boundary (#2182).
-    /// </summary>
-    internal const int WallSnapForwardFrom = 11;
-
     /// <summary>The speed a ninja's divekick jump and descent start at, six pixels an update.</summary>
     internal static SignedEightEight NinjaDiveStartSpeed { get; } = SignedEightEight.FromPixels(6);
 
@@ -28,7 +22,7 @@ internal static partial class SpacePirateMotionDefinitions
     internal const int NinjaActivationDistance = 128;
 
     /// <summary>How close on both axes, in pixels and exclusive, the shot the flinch tests
-    /// (<see cref="PirateFlinchFromHighestShot"/>) comes before a ninja reacts.</summary>
+    /// (<c>PirateFlinchFromHighestShot</c>) comes before a ninja reacts.</summary>
     internal const int NinjaFlinchDistance = 32;
 
     /// <summary>How close to the posts' midpoint, in pixels and exclusive, Samus comes before a ninja may spin jump or divekick.</summary>
@@ -55,9 +49,6 @@ internal static partial class SpacePirateMotionDefinitions
     /// <summary>A thrown claw's launch speed, eight pixels an update.</summary>
     internal static ReturningClawSpeed NinjaClawLaunchSpeed { get; } = ReturningClawSpeed.FromPixels(8);
 
-    /// <summary>How far down a walking Pirate's ground probe reaches, one pixel.</summary>
-    internal static SignedSixteenSixteen WalkingGroundProbeStep { get; } = SignedSixteenSixteen.FromWholePixels(1);
-
     /// <summary>How far left of a walking Pirate its patrol's ledge probe reaches, in pixels: one further than the right.</summary>
     internal const int WalkingLeftLedgeProbe = 17;
 
@@ -78,9 +69,6 @@ internal static partial class SpacePirateMotionDefinitions
 
     /// <summary>How far ahead of a walking Pirate's centre its laser leaves, in pixels.</summary>
     internal const int WalkingLaserMuzzleAhead = 24;
-
-    /// <summary>How far a walking Pirate's slow laser moves each update, in whole pixels.</summary>
-    internal const int WalkingSlowLaserStep = 2;
 
     /// <summary>How far a walking Pirate's fast laser moves each update, in whole pixels.</summary>
     internal const int WalkingFastLaserStep = 4;

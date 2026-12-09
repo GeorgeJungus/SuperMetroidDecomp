@@ -15,12 +15,6 @@ public readonly partial record struct RoomTerrainBlock(RoomBlockAppearance Appea
     public static RoomTerrainBlock Of(int block, BlockMirroring mirroring, RoomCollisionType collision) =>
         new(RoomBlockAppearance.Of(block, mirroring), collision);
 
-    /// <summary>
-    /// Whether the block stops a probe that only asks whether something may attach to terrain: true for every solid
-    /// kind. The probe ignores slope geometry and where an extension leads.
-    /// </summary>
-    public bool StopsAttachment => Collision.IsSolidKind();
-
     /// <summary>This block colliding as <paramref name="collision"/>, showing the same picture.</summary>
     public RoomTerrainBlock WithCollision(RoomCollisionType collision) => this with { Collision = collision };
 

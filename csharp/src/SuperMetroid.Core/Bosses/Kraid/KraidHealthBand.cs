@@ -25,11 +25,6 @@ public sealed partial class KraidHealthBand
     /// <summary>The band's name in its shade's name.</summary>
     public string Key { get; }
 
-    /// <summary>The band Kraid is in at <paramref name="health"/>, having initialized with <paramref name="initialHealth"/>.</summary>
-    internal static KraidHealthBand Of(int health, int initialHealth) =>
-        KraidHealthBandDefinitions.HighestFirst.First(band =>
-            band.MinimumEighths is not { } least || health >= KraidHealthThresholds.Eighths(initialHealth, least));
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

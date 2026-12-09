@@ -8,8 +8,4 @@ public static partial class YappingMawAttackGeometry
     /// capped here before the link radius is computed.
     /// </summary>
     public const int MaximumTargetDistance = 64;
-
-    /// <summary>Where a maw aiming <paramref name="aim"/> holds Samus, from its mouth.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="aim"/> is not one of the eight aims.</exception>
-    internal static Offset16<RoomPixels> HeldSamusOffset(YappingMawAim aim) => YappingMawHoldDefinitions.HeldSamusOffsets[aim];
 }

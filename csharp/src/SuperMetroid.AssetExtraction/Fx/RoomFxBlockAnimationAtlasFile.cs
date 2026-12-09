@@ -9,17 +9,6 @@ namespace SuperMetroid.AssetExtraction.Fx;
 /// </summary>
 public static partial class RoomFxBlockAnimationAtlasFile
 {
-    /// <summary>Two planar bitplanes per pixel, producing sixteen bytes for each 8-by-8 character.</summary>
-    public const int BitsPerPixel = 2;
-    /// <summary>Four palette-index values representable by the two-bit artwork; visible palette colors remain separately owned.</summary>
-    public const int ColorCount = 4;
-    /// <summary>The characters in each row of the PNG: the strip is too long for one row of an indexed PNG, so it is laid in rows, left to right and top to bottom.</summary>
-    public const int TilesPerRow = 128;
-    /// <summary>Required current PNG width in pixels: one full row of characters.</summary>
-    public const int Width = TilesPerRow * 8;
-    /// <summary>Required PNG height in pixels: as many 8-pixel rows as hold every character, the last row's unused places left blank.</summary>
-    public const int Height = (RoomFxBlockAnimationAtlasFormat.TileCount + TilesPerRow - 1) / TilesPerRow * 8;
-
     /// <summary>
     /// Stable PNG strip order: existing simple frames, treadmills, the statue strip, spores, the horizontal spikes, then
     /// the vertical spikes, Crateria's lake, Brinstar's mouth and the Wrecked Ship's screen.

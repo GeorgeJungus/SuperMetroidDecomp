@@ -6,10 +6,4 @@ namespace SuperMetroid.Core.World;
 /// <param name="floor">The arena's turning floor, whose capsule and wings the getaway animates (#2382).</param>
 internal sealed partial class CeresRidleyGetawayMain(RoomFloor floor) : IRoomMain
 {
-    /// <inheritdoc/>
-    public RoomMainOutcome Run(RoomMainUpdate update)
-    {
-        update.Room.Enemies.Ceres.RunCeresRidleyGetawayRoomMain(update.Player.Samus, floor, update.FrameCounter);
-        return RoomMainOutcome.None;
-    }
 }

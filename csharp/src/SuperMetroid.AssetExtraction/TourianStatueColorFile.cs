@@ -9,14 +9,6 @@ namespace SuperMetroid.AssetExtraction;
 /// <summary>Reads and writes the installed Tourian statue colour document.</summary>
 public static partial class TourianStatueColorFile
 {
-    /// <summary>Writes camel-case resource JSON and rejects unknown members on load.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static TourianStatuePalettes Compile(TourianStatueColorDocument document)

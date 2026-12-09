@@ -15,15 +15,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 /// </summary>
 public static partial class EndingBackdropFiles
 {
-    /// <summary>The installed document's file name.</summary>
-    internal const string FileName = "ending-backdrops.json";
-
-    /// <summary>
-    /// Revision 4 of the backdrop document, the only revision the reader accepts: 2 holds the space's backdrops (#1637), 3
-    /// names no cartridge, which the installation receipt records (#1693), and 4 writes each colour as <c>#rrggbb</c> (#2564).
-    /// </summary>
-    public const int Version = 4;
-
     /// <summary>The backdrops the cartridge's ending scenes show.</summary>
     /// <param name="bus">Cartridge import source for the scenes' colours.</param>
     /// <exception cref="InvalidDataException">A scene's colour has an unrepresentable high bit, or a frame of the space's colours is missing.</exception>

@@ -14,34 +14,6 @@ namespace SuperMetroid.Core.Compatibility;
 internal static partial class TorizoRandomRolls
 {
     /// <summary>
-    /// Bomb Torizo drools while hurt when the number's second, seventh, ninth and sixteenth places all read zero: one time
-    /// in sixteen.
-    /// </summary>
-    internal static RandomClearBitsChance LowHealthDrool { get; } = RandomClearBitsChance.WhenAllClear(new RandomSampleField(1, 1), new RandomSampleField(6, 1), new RandomSampleField(8, 1), new RandomSampleField(15, 1));
-
-    /// <summary>
-    /// Golden Torizo releases its eggs at low health when the number's second and ninth places both read zero: one time in
-    /// four.
-    /// </summary>
-    internal static RandomClearBitsChance LowHealthEggs { get; } = RandomClearBitsChance.WhenAllClear(new RandomSampleField(1, 1), new RandomSampleField(8, 1));
-
-    /// <summary>
-    /// Golden Torizo's medium-range attack is taken when the number's fifth and ninth places both read zero: one time in
-    /// four.
-    /// </summary>
-    internal static RandomClearBitsChance MediumRangeAttack { get; } = RandomClearBitsChance.WhenAllClear(new RandomSampleField(4, 1), new RandomSampleField(8, 1));
-
-    /// <summary>
-    /// A turning Torizo's drool angle, any of the 256 steps of a turn: the number's second through ninth places.
-    /// </summary>
-    internal static RandomSampleField DroolTurningAngle { get; } = new(1, 8);
-
-    /// <summary>
-    /// Golden Torizo's eye-beam angle spread, 0 through 15 steps of the turn: the number's second through fifth places.
-    /// </summary>
-    internal static RandomSampleField EyeBeamSpread { get; } = new(1, 4);
-
-    /// <summary>
     /// The roll of eight a low-health drool's form is chosen by: the number's third through fifth places.
     /// </summary>
     internal static RandomSampleField LowHealthDroolForm { get; } = new(2, 3);

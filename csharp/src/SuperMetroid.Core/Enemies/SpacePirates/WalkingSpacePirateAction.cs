@@ -12,7 +12,7 @@ public enum WalkingSpacePirateAction
     StandingStill,
 
     /// <summary>
-    /// Walk its heading's way (<see cref="WalkingSpacePirateEnemyState.Heading"/>), fall when unsupported, and turn at a
+    /// Walk its heading's way (<c>WalkingSpacePirateEnemyState.Heading</c>), fall when unsupported, and turn at a
     /// wall, ledge, or patrol post.
     /// </summary>
     Walking,

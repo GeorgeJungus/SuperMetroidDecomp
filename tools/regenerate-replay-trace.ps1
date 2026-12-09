@@ -23,8 +23,8 @@ The committed trace's directory name under csharp/test-fixtures/replay-traces.
 The built native capture adapter for the movie's format: tools/smv-native-capture for .smv, tools/lsmv-native-capture
 for .lsmv (see their READMEs).
 
-.PARAMETER Verifier
-The built SuperMetroid.Verification executable, which runs --compact-replay-trace.
+.PARAMETER Compactor
+The built tools/replay-trace-compactor executable, which runs --compact.
 #>
 [CmdletBinding()]
 param(
@@ -32,7 +32,7 @@ param(
     [Parameter(Mandatory)][string]$Rom,
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][string]$Capture,
-    [string]$Verifier = (Join-Path $PSScriptRoot '..\csharp\src\SuperMetroid.Verification\bin\Release\net10.0-windows\SuperMetroid.Verification.exe')
+    [string]$Compactor = (Join-Path $PSScriptRoot 'replay-trace-compactor\bin\Debug\net10.0\ReplayTraceCompactor.exe')
 )
 
 Set-StrictMode -Version Latest
@@ -42,7 +42,7 @@ $repository = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $movie = (Resolve-Path $Movie).Path
 $rom = (Resolve-Path $Rom).Path
 $captureTool = (Resolve-Path $Capture).Path
-$verifierTool = (Resolve-Path $Verifier).Path
+$compactorTool = (Resolve-Path $Compactor).Path
 $trace = Join-Path $repository "csharp\test-fixtures\replay-traces\$Name"
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("replay-trace-$Name-" + [Guid]::NewGuid().ToString('N'))
 $captured = Join-Path $work 'capture'
@@ -72,7 +72,7 @@ switch ([System.IO.Path]::GetExtension($movie).ToLowerInvariant()) {
 }
 Invoke-Step 'update conversion' 'python' @((Join-Path $repository 'tools\convert-smv-updates.py'), $movie, $captured, '--rom', $rom, '--output', (Join-Path $captured 'updates.json'))
 # The compactor writes into an empty directory and verifies every record against the capture before it returns.
-Invoke-Step 'compaction' $verifierTool @('--compact-replay-trace', $captured, $compact)
+Invoke-Step 'compaction' $compactorTool @('--compact', $captured, $compact)
 
 Write-Host "== replace $trace"
 if (Test-Path $trace) {

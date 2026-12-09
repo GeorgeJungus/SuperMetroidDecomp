@@ -46,9 +46,6 @@ public static partial class SamusBeamCombinations
         /// <summary>Whether Wave is a component.</summary>
         public bool HasWave => (combination.Components & SamusBeamFlags.Wave) != SamusBeamFlags.None;
 
-        /// <summary>Whether Ice is a component.</summary>
-        public bool HasIce => (combination.Components & SamusBeamFlags.Ice) != SamusBeamFlags.None;
-
         /// <summary>Whether Plasma is a component.</summary>
         public bool HasPlasma => (combination.Components & SamusBeamFlags.Plasma) != SamusBeamFlags.None;
 

@@ -29,7 +29,7 @@ internal sealed partial class GraphicsSetCharacterLayout
     /// <summary>
     /// How many characters an enemy's pictures may count from: the first 256. Drawing an enemy leaves its character index
     /// where a Puyo's ceiling strike reads it, and the game takes every enemy's draw as leaving that value clear
-    /// (<see cref="SuperMetroid.Core.Compatibility.PuyoCeilingTurnFromLastDraw"/>, #1592), which an index of 256 or more
+    /// (<c>SuperMetroid.Core.Compatibility.PuyoCeilingTurnFromLastDraw</c>, #1592), which an index of 256 or more
     /// would not.
     /// </summary>
     private const int DrawnCharacterIndexLimit = 256;

@@ -17,14 +17,6 @@ public abstract partial record SamusParticleStart
         ? stepUpdates
         : throw new ArgumentOutOfRangeException(nameof(stepUpdates), stepUpdates, "A step shows for one update or more."));
 
-    /// <summary>
-    /// A particle hidden until its <paramref name="updates"/>th update, which reloads its step's duration and shows it.
-    /// </summary>
-    /// <param name="updates">One or more.</param>
-    public static SamusParticleStart Hidden(int updates) => new HiddenFirst(updates > 0
-        ? updates
-        : throw new ArgumentOutOfRangeException(nameof(updates), updates, "A hidden start lasts one update or more."));
-
     /// <summary>A particle shown at once.</summary>
     /// <param name="StepUpdates">The updates its current step shows.</param>
     public sealed partial record ShownAtOnce(int StepUpdates) : SamusParticleStart;

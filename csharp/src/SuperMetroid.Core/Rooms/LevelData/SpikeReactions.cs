@@ -6,9 +6,6 @@ public static partial class SpikeReactions
     /// <summary>What the grapple beam makes of a spike reaction.</summary>
     extension(SpikeReaction reaction)
     {
-        /// <summary>Whether the grapple beam passes through a spike block with the reaction rather than stopping on it.</summary>
-        public bool LetsGrappleBeamThrough => SpikeReactionDefinitions.LettingGrappleThrough.Contains(reaction);
-
         /// <summary>Whether an enemy breaks a spike block with the reaction rather than meeting it as solid.</summary>
         public bool BreaksUnderEnemies => SpikeReactionDefinitions.EnemyBreakable.Contains(reaction);
     }

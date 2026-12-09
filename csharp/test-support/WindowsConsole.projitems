@@ -1,5 +1,0 @@
-<Project>
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)WindowsConsole/**/*.cs" LinkBase="TestSupport/WindowsConsole" />
-  </ItemGroup>
-</Project>

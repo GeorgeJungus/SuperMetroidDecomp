@@ -8,12 +8,6 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 /// </summary>
 internal static partial class TorizoDeathDefinitions
 {
-    /// <summary>The drool pieces Bomb Torizo's gut spills as it blows up.</summary>
-    internal const int GutDroolPieces = 6;
-
-    /// <summary>The explosions each burst of low-health explosions spawns at the gut or the face.</summary>
-    internal const int LowHealthExplosions = 6;
-
     /// <summary>The updates a burst of low-health explosions flashes the Torizo, as long as its animation waits after it.</summary>
     internal const int LowHealthExplosionFlash = 40;
 

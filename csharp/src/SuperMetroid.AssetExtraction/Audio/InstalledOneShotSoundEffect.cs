@@ -7,9 +7,4 @@ namespace SuperMetroid.AssetExtraction.Audio;
 /// <param name="Clip">The rendered sound, or null for a silent effect, which still holds its library until its end.</param>
 public sealed partial record InstalledOneShotSoundEffect(long ActiveFrames, AudioClipFile? Clip) : InstalledSoundEffectShape
 {
-    /// <inheritdoc/>
-    public override SoundEffectClipShape PlayedShape() => new OneShotSoundEffectClip(ActiveFrames, Clip);
-
-    /// <inheritdoc/>
-    public override IEnumerable<AudioClipFile> Clips() => Clip is { } clip ? [clip] : [];
 }

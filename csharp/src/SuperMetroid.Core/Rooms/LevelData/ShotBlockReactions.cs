@@ -23,21 +23,4 @@ public static partial class ShotBlockReactions
         handled = default;
         return false;
     }
-
-    /// <summary>Whether <paramref name="reaction"/> is one of the reactions every weapon's scan hands to the shot-block response.</summary>
-    public static bool IsWeaponReaction(ShootableReaction? reaction) => reaction is { } read && WeaponReactions.Contains(read);
-
-    /// <summary>The shot block of each reaction the shot-block response handles (<see cref="Handled"/>).</summary>
-    public static IReadOnlyDictionary<ShootableReaction, ShotBlock> ShotBlocks { get; } =
-        Handled.ToDictionary(entry => entry.Key, entry => new ShotBlock(entry.Key, entry.Value));
-
-    /// <summary>What the shot-block response makes of a shootable reaction.</summary>
-    extension(ShootableReaction reaction)
-    {
-        /// <summary>
-        /// Whether the reaction sets its one-update object off only in a shootable block: in shootable air a weapon, a bomb
-        /// or the grapple beam passes it with no reaction at all.
-        /// </summary>
-        public bool SetsOffOnlyInSolidBlocks => SolidBlockOnlyReactions.Contains(reaction);
-    }
 }

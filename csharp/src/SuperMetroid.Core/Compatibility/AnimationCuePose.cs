@@ -16,9 +16,6 @@ public sealed partial class AnimationCuePose<TPose>
     /// <summary>The pose the cue named, or null when no cue named one.</summary>
     public TPose? Named { get; private set; }
 
-    /// <summary>The animation's cue names <paramref name="pose"/>.</summary>
-    internal void Name(TPose pose) => Named = pose;
-
     /// <summary>A pose installation, a scripted pose or Draygon's grab forgets the named pose.</summary>
     internal void Forget() => Named = null;
 }

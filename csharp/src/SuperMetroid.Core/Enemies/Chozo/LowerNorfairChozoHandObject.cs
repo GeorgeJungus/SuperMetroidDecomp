@@ -46,11 +46,4 @@ internal sealed partial class LowerNorfairChozoHandObject(ChozoStatueObjects sta
         },
         [LowerNorfairChozoHandPhase.Lowered] = (place, context) => context.RoomObjects.DeleteObject(place),
     });
-
-    /// <inheritdoc/>
-    internal override void Update(RoomObjectPlace place, RoomObjectStepContext context)
-    {
-        Ensure.NotNull(place);
-        UpdateForLowerNorfairChozoHandPhase[Phase](place, context);
-    }
 }

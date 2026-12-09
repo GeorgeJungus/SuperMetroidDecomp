@@ -27,13 +27,7 @@ public readonly partial record struct QuadraticSpeedCurvePlace : IComparable<Qua
     /// <summary>The curve's start, its first mark with no fraction: the place an accelerating mover starts from.</summary>
     public static QuadraticSpeedCurvePlace Start => default;
 
-    /// <summary>The step of one whole mark, by which the whole-mark movers move along the curve each update.</summary>
-    public static QuadraticSpeedCurvePlace OneMark => FromMarks(1);
-
-    /// <summary>The curve's last mark, the furthest place whose speed can be read.</summary>
-    public static QuadraticSpeedCurvePlace LastMark => FromMarks(QuadraticSpeedCurveDefinitions.MarkCount - 1);
-
-    /// <summary>The place one mark past <see cref="LastMark"/>, where the curve has no speed.</summary>
+    /// <summary>The place one mark past <c>LastMark</c>, where the curve has no speed.</summary>
     public static QuadraticSpeedCurvePlace PastLastMark => FromMarks(QuadraticSpeedCurveDefinitions.MarkCount);
 
     /// <summary>The finest step along the curve: a 256th of a mark.</summary>
@@ -60,24 +54,9 @@ public readonly partial record struct QuadraticSpeedCurvePlace : IComparable<Qua
     /// <exception cref="InvalidDataException">The place lies past the curve's last mark or before its start.</exception>
     public QuadraticCurveSpeed Speed => QuadraticSpeedCurve.AtMark(WholeMarks);
 
-    /// <summary>Whether the place lies before the curve's start.</summary>
-    public bool IsNegative => InTwoHundredFiftySixthsOfMark < 0;
-
     /// <summary>The place moved on by <paramref name="step"/>.</summary>
     public static QuadraticSpeedCurvePlace operator +(QuadraticSpeedCurvePlace place, QuadraticSpeedCurvePlace step) =>
         new(checked(place.InTwoHundredFiftySixthsOfMark + step.InTwoHundredFiftySixthsOfMark));
-
-    /// <summary>The place moved back by <paramref name="step"/>.</summary>
-    public static QuadraticSpeedCurvePlace operator -(QuadraticSpeedCurvePlace place, QuadraticSpeedCurvePlace step) =>
-        new(checked(place.InTwoHundredFiftySixthsOfMark - step.InTwoHundredFiftySixthsOfMark));
-
-    /// <summary>
-    /// The place <paramref name="parts"/> times nearer the curve's start, a positive whole number, its 256ths of a mark
-    /// rounded down: the share of a place along the curve, for a place at or after the start.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The place lies before the start or the parts are not positive.</exception>
-    public QuadraticSpeedCurvePlace DividedBy(int parts) =>
-        new(Ensure.AtLeastZero(InTwoHundredFiftySixthsOfMark) / Ensure.BetweenInclusive(1, int.MaxValue, parts));
 
     /// <summary>
     /// How many whole steps of <paramref name="step"/> reach this place from the curve's start (#2537), for a place at or
@@ -86,10 +65,6 @@ public readonly partial record struct QuadraticSpeedCurvePlace : IComparable<Qua
     /// <exception cref="ArgumentOutOfRangeException">The place lies before the start or the step does not move forward.</exception>
     public int StepsOf(QuadraticSpeedCurvePlace step) =>
         Ensure.AtLeastZero(InTwoHundredFiftySixthsOfMark) / Ensure.BetweenInclusive(1, int.MaxValue, step.InTwoHundredFiftySixthsOfMark);
-
-    /// <summary>The earlier of two places.</summary>
-    public static QuadraticSpeedCurvePlace Min(QuadraticSpeedCurvePlace left, QuadraticSpeedCurvePlace right) =>
-        left <= right ? left : right;
 
     /// <summary>Orders places by how far along the curve they lie.</summary>
     public int CompareTo(QuadraticSpeedCurvePlace other) => InTwoHundredFiftySixthsOfMark.CompareTo(other.InTwoHundredFiftySixthsOfMark);

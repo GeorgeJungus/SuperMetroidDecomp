@@ -9,19 +9,6 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public sealed partial record PictureRecolouring
 {
-    /// <summary>Creates the recolouring that shows each key of <paramref name="substitutions"/> in its colour.</summary>
-    /// <exception cref="ArgumentException">Two substitutions name the same key.</exception>
-    public PictureRecolouring(ImmutableArray<KeyedSubstitution> substitutions)
-    {
-        Substitutions = substitutions.IsDefault ? [] : substitutions;
-        var keys = new HashSet<ColourKey>();
-        foreach (KeyedSubstitution substitution in Substitutions)
-        {
-            if (!keys.Add(substitution.Replaced))
-                throw new ArgumentException($"A shade shows the pixels of {substitution.Replaced} in two colours.", nameof(substitutions));
-        }
-    }
-
     /// <summary>The colours shown in place of the picture's own, one for each key the shade recolours.</summary>
     public ImmutableArray<KeyedSubstitution> Substitutions { get; }
 

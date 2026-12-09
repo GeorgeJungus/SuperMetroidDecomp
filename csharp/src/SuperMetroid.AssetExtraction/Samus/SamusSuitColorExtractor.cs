@@ -52,7 +52,4 @@ public static partial class SamusSuitColorExtractor
         SamusSuit.Gravity => SamusSourceDefinitions.GravitySuitPalette.Value,
         _ => throw new ArgumentOutOfRangeException(nameof(suit), suit, "Samus has no such suit."),
     };
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusSuitColors Decode(ISnesAddressSpace bus) => SamusSuitColorFile.Compile(Document(bus));
 }

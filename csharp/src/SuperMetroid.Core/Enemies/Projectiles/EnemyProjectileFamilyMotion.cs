@@ -20,9 +20,6 @@ internal sealed partial class EnemyProjectileFamilyMotion<TMotion> : EnemyProjec
     /// <summary>The motion the projectile moves by.</summary>
     internal TMotion Motion { get; }
 
-    /// <inheritdoc/>
-    internal override void Move(EnemyProjectileMotionContext context) => _owner.Move(context, Motion);
-
     /// <summary>Names the motion.</summary>
     public override string ToString() => $"{typeof(TMotion).Name}.{Motion}";
 }

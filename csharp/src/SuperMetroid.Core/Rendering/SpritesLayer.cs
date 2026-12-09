@@ -12,33 +12,6 @@ namespace SuperMetroid.Core.Rendering;
 /// </summary>
 public sealed partial record SpritesLayer : DisplayLayer
 {
-    /// <summary>Keeps the layer's draws, how they show and their tint.</summary>
-    /// <param name="draws">The draws, frontmost first, each naming the shading it shows in.</param>
-    /// <param name="blend">How the sprites show over the layers behind them.</param>
-    /// <param name="tint">
-    /// A colour added to each of the layer's sprite pixels that take part in blends, as the flyaway's white sky tints the
-    /// gunship's sprites; null for none.
-    /// </param>
-    /// <exception cref="ArgumentException">
-    /// The draw list is missing or holds a missing draw, or a tint is given for sprites that glow.
-    /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="blend"/> is not a defined blend.</exception>
-    public SpritesLayer(ImmutableArray<ImageSpriteDraw> draws, SpriteBlend blend = SpriteBlend.Drawn, ShownColour? tint = null)
-    {
-        if (draws.IsDefault)
-            throw new ArgumentException("A sprite layer needs its draws.", nameof(draws));
-        foreach (ImageSpriteDraw draw in draws)
-        {
-            if (draw is null)
-                throw new ArgumentException("Each of a sprite layer's draws needs an entry.", nameof(draws));
-        }
-        Blend = blend;
-        if (tint is not null && blend != SpriteBlend.Drawn)
-            throw new ArgumentException("A tint brightens drawn sprites, not sprites that glow.", nameof(tint));
-        Draws = draws;
-        Tint = tint;
-    }
-
     /// <summary>The draws, frontmost first.</summary>
     public ImmutableArray<ImageSpriteDraw> Draws { get; }
 
