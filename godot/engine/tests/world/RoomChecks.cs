@@ -71,7 +71,7 @@ public sealed class RoomChecks
         world.Place(new Trigger
         {
             Name = "Trigger", Size = new Vector2I(16, 80), Target = new NodePath("../Zone"), What = "open",
-            OnlyWhen = Condition.Of(ConditionKind.FactRecorded, "power on"),
+            OnlyWhen = new Condition { Kind = ConditionKind.FactRecorded, About = "power on" },
         }, 100, 0);
         world.Setup();
 
@@ -89,14 +89,14 @@ public sealed class RoomChecks
     {
         using (var absent = new StandInWorld(OpenRoom))
         {
-            absent.Place(new StandInEnemy { Name = "Guard", PresentWhen = Condition.Of(ConditionKind.FactRecorded, "alarm raised") }, 200, 72);
+            absent.Place(new StandInEnemy { Name = "Guard", PresentWhen = new Condition { Kind = ConditionKind.FactRecorded, About = "alarm raised" } }, 200, 72);
             absent.Setup();
             Expect.Equal(0, absent.Room.Enemies.Count);
         }
 
         using var present = new StandInWorld(OpenRoom);
         present.Session.Progress.Record("alarm raised");
-        present.Place(new StandInEnemy { Name = "Guard", PresentWhen = Condition.Of(ConditionKind.FactRecorded, "alarm raised") }, 200, 72);
+        present.Place(new StandInEnemy { Name = "Guard", PresentWhen = new Condition { Kind = ConditionKind.FactRecorded, About = "alarm raised" } }, 200, 72);
         present.Setup();
         Expect.Equal(1, present.Room.Enemies.Count);
     }
@@ -108,21 +108,21 @@ public sealed class RoomChecks
         var enemy = world.Place(new StandInEnemy { Name = "Guard" }, 200, 72);
         world.Setup();
         world.Session.Progress.Record("first");
-        Condition first = Condition.Of(ConditionKind.FactRecorded, "first");
-        Condition second = Condition.Of(ConditionKind.FactRecorded, "second");
+        Condition first = new Condition { Kind = ConditionKind.FactRecorded, About = "first" };
+        Condition second = new Condition { Kind = ConditionKind.FactRecorded, About = "second" };
 
-        Expect.False(Condition.Of(ConditionKind.All, first, second).IsTrue(world.Room));
-        Expect.True(Condition.Of(ConditionKind.Any, first, second).IsTrue(world.Room));
-        Expect.False(Condition.Of(ConditionKind.None, first, second).IsTrue(world.Room));
-        Expect.False(Condition.Of(ConditionKind.RoomHasNoEnemies).IsTrue(world.Room));
-        Expect.False(Condition.Of(ConditionKind.PlacedThingGone, "Guard").IsTrue(world.Room));
-        Expect.False(Condition.Of(ConditionKind.PlayerCollected, "boots").IsTrue(world.Room));
+        Expect.False(new Condition { Kind = ConditionKind.All, Parts = [first, second] }.IsTrue(world.Room));
+        Expect.True(new Condition { Kind = ConditionKind.Any, Parts = [first, second] }.IsTrue(world.Room));
+        Expect.False(new Condition { Kind = ConditionKind.None, Parts = [first, second] }.IsTrue(world.Room));
+        Expect.False(new Condition { Kind = ConditionKind.RoomHasNoEnemies }.IsTrue(world.Room));
+        Expect.False(new Condition { Kind = ConditionKind.PlacedThingGone, About = "Guard" }.IsTrue(world.Room));
+        Expect.False(new Condition { Kind = ConditionKind.PlayerCollected, About = "boots" }.IsTrue(world.Room));
 
         enemy.Die();
         world.Player.Inventory.Grant("boots");
-        Expect.True(Condition.Of(ConditionKind.RoomHasNoEnemies).IsTrue(world.Room));
-        Expect.True(Condition.Of(ConditionKind.PlacedThingGone, "Guard").IsTrue(world.Room));
-        Expect.True(Condition.Of(ConditionKind.PlayerCollected, "boots").IsTrue(world.Room));
+        Expect.True(new Condition { Kind = ConditionKind.RoomHasNoEnemies }.IsTrue(world.Room));
+        Expect.True(new Condition { Kind = ConditionKind.PlacedThingGone, About = "Guard" }.IsTrue(world.Room));
+        Expect.True(new Condition { Kind = ConditionKind.PlayerCollected, About = "boots" }.IsTrue(world.Room));
     }
 
     [Check]
@@ -130,7 +130,7 @@ public sealed class RoomChecks
     {
         RoomVersion[] Versions() =>
         [
-            new RoomVersion { When = Condition.Of(ConditionKind.FactRecorded, "boss beaten"), Music = "quiet", Patches = ["top left opened"] },
+            new RoomVersion { When = new Condition { Kind = ConditionKind.FactRecorded, About = "boss beaten" }, Music = "quiet", Patches = ["top left opened"] },
             new RoomVersion { Music = "battle" },
         ];
 

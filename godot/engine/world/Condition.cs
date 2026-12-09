@@ -24,12 +24,6 @@ public partial class Condition : Resource
     [Export]
     public Godot.Collections.Array<Condition> Parts { get; set; } = [];
 
-    /// <summary>A condition asking <paramref name="kind"/> about <paramref name="about"/>.</summary>
-    public static Condition Of(ConditionKind kind, string about = "") => new() { Kind = kind, About = about };
-
-    /// <summary>A condition asking <paramref name="kind"/> of several conditions.</summary>
-    public static Condition Of(ConditionKind kind, params Condition[] parts) => new() { Kind = kind, Parts = [.. parts] };
-
     /// <summary>The answer, asked in <paramref name="room"/>.</summary>
     public bool IsTrue(Room room) => Kind switch
     {

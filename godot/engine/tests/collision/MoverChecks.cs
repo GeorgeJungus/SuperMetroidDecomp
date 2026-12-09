@@ -173,45 +173,4 @@ public sealed class MoverChecks
         Expect.Equal(Pixels.FromWhole(30), owner.Position.Y);
         Expect.True(room.Mover.IsOnGround(body, MoveOptions.Plain));
     }
-
-    [Check]
-    public void AMovingSolidCarriesWhatStandsOnIt()
-    {
-        using var room = new StandInRoom("........", "........", "........", "########");
-        var (rider, _) = room.AddBody(68, 30);
-        var (bystander, _) = room.AddBody(20, 48);
-        var (platform, solid) = room.AddSolid(new PixelRect(60, 30, 16, 4));
-
-        room.Mover.MoveSolid(solid, PixelOffset.FromWhole(10, -3));
-
-        Expect.Equal(PixelPosition.FromWhole(70, 27), platform.Position);
-        Expect.Equal(PixelPosition.FromWhole(78, 27), rider.Position);
-        Expect.Equal(PixelPosition.FromWhole(20, 48), bystander.Position);
-    }
-
-    [Check]
-    public void ACarriedBodyIsStillStoppedByAWall()
-    {
-        using var room = new StandInRoom(".....#..", ".....#..", "........", "########");
-        var (rider, _) = room.AddBody(70, 40);
-        var (_, solid) = room.AddSolid(new PixelRect(60, 40, 16, 4));
-
-        room.Mover.MoveSolid(solid, PixelOffset.FromWhole(20, 0));
-
-        // The wall's left face is at pixel 80 and the rider reaches 4 to the right of its origin.
-        Expect.Equal(Pixels.FromWhole(76), rider.Position.X);
-    }
-
-    [Check]
-    public void AMovingSolidPushesABodyInItsWay()
-    {
-        using var room = new StandInRoom("........", "........", "########");
-        var (pushed, _) = room.AddBody(70, 32);
-        var (_, solid) = room.AddSolid(new PixelRect(40, 16, 16, 16));
-
-        room.Mover.MoveSolid(solid, PixelOffset.FromWhole(15, 0));
-
-        // The solid's right face moved to pixel 71; the body it overlapped is carried the same 15 pixels on.
-        Expect.Equal(Pixels.FromWhole(85), pushed.Position.X);
-    }
 }

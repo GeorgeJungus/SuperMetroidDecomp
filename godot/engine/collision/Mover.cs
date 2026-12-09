@@ -407,46 +407,6 @@ public sealed class Mover
     /// <summary>Whether <paramref name="rect"/> is free of terrain and of solids other than <paramref name="owner"/>'s own.</summary>
     public bool IsFree(PixelRect rect, ICollisionOwner owner, MoveOptions options) => !FindObstacle(rect, owner, options).Found;
 
-    /// <summary>
-    /// Moves a solid's owner by <paramref name="offset"/> and carries with it every body standing on the solid. Bodies
-    /// the solid moves into are pushed ahead of it. The solid itself is not stopped by anything.
-    /// </summary>
-    public void MoveSolid(Collider solid, PixelOffset offset)
-    {
-        if (solid.Role != ColliderRole.Solid)
-            throw new ArgumentException($"The collider \"{solid.Name}\" is not a solid.", nameof(solid));
-        ICollisionOwner owner = solid.CollisionOwner;
-        PixelRect before = solid.RoomRect;
-        IReadOnlyList<Collider> riders = _world.Overlapping(before.MovedBy(0, -1), ColliderRole.Body, except: owner)
-            .Where(rider => rider.RoomRect.Bottom == before.Top)
-            .ToList();
-
-        owner.Position += offset;
-        PixelRect after = solid.RoomRect;
-        int acrossPixels = after.Left - before.Left;
-        int downPixels = after.Top - before.Top;
-
-        // A carried body moves with the solid but is still stopped by terrain, and not by the solid carrying it.
-        MoveOptions carried = MoveOptions.Plain with { StoppedBySolids = false, Slopes = SlopeTreatment.Wall };
-        foreach (Collider rider in riders)
-        {
-            if (acrossPixels != 0)
-                MoveAcross(rider, Pixels.FromWhole(acrossPixels), carried);
-            if (downPixels != 0)
-                MoveDown(rider, Pixels.FromWhole(downPixels), carried);
-        }
-
-        foreach (Collider pushed in _world.Overlapping(after, ColliderRole.Body, except: owner))
-        {
-            if (riders.Contains(pushed))
-                continue;
-            if (acrossPixels != 0)
-                MoveAcross(pushed, Pixels.FromWhole(acrossPixels), carried);
-            if (downPixels != 0)
-                MoveDown(pushed, Pixels.FromWhole(downPixels), carried);
-        }
-    }
-
     /// <summary>What, if anything, lies in a rectangle that would stop a move.</summary>
     private Obstacle FindObstacle(PixelRect rect, ICollisionOwner owner, MoveOptions options)
     {

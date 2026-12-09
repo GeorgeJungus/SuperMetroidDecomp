@@ -56,14 +56,6 @@ public partial class TypedText : PixelText
         VisibleCharacters = 0;
     }
 
-    /// <summary>Shows all of the text at once.</summary>
-    public void Finish()
-    {
-        _shown = _text.Length;
-        _wait = 0;
-        VisibleCharacters = _shown;
-    }
-
     /// <summary>Plays one update: the next character appears when its wait is over, asking <paramref name="sounds"/> for its sound.</summary>
     public void Step(SoundRequests? sounds)
     {
