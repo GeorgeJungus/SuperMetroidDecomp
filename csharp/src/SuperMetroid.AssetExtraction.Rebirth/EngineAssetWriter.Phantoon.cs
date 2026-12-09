@@ -105,6 +105,7 @@ public sealed partial class EngineAssetWriter
             .Value("big_explosion_effect", DustFile(DustExplosionAnimation.BigExplosion))
             .Value("small_explosion_effect", DustFile(DustExplosionAnimation.SmallExplosion))
             .Value("flame_sound", EngineNames.Sound(PhantoonSoundDefinitions.CasualFlame))
+            .Value("spiral_sound", EngineNames.Sound(PhantoonSoundDefinitions.FlameSpiral))
             .Value("shot_cry", EngineNames.Sound(PhantoonSoundDefinitions.ShotCry))
             .Value("dying_cry", EngineNames.Sound(PhantoonSoundDefinitions.DyingCry))
             .Value("rage_sound", EngineNames.Sound(PhantoonRageDefinitions.WaveSound))

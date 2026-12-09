@@ -31,6 +31,11 @@ public partial class StandInPlayer : Player
     }
 
     /// <inheritdoc/>
+    public override void ResumeSoundsAfterSilence()
+    {
+    }
+
+    /// <inheritdoc/>
     protected override void OnHurt(Hit hit, Facing from)
     {
         if (State.InControl)

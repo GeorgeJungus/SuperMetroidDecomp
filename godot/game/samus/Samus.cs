@@ -584,6 +584,24 @@ public partial class Samus : Player
         _flashBomb = null;
     }
 
+    /// <summary>
+    /// After a message or the pause screen cut off every sound, asks again, as the cartridge does, for the speed
+    /// booster's sound at full boost, a charge's that had begun to sound, the low-energy warning and the grapple's
+    /// sound while it is out, in that order. A spin's sound is not asked for: the cartridge's test for a spin reads
+    /// her facing in place of her movement and never passes.
+    /// </summary>
+    public override void ResumeSoundsAfterSilence()
+    {
+        if (IsBoosting)
+            Room.Session.Sounds.Request(Sounds.SpeedBoosterResumed, channel: "samus");
+        if (ChargeIsSounding)
+            Room.Session.Sounds.Request(Sounds.ChargingResumed, channel: "weapons");
+        if (Inventory.Amount(Amounts.Energy) <= LowEnergy)
+            Room.Session.Sounds.Request(Sounds.LowEnergy, channel: "warning");
+        if (Grapple is { IsOut: true })
+            Room.Session.Sounds.Request(Sounds.GrappleLatch, channel: "weapons");
+    }
+
     /// <summary>As a blast ends, the sounds it turned away are asked for again.</summary>
     private void ResumeSoundsAfterBlast()
     {

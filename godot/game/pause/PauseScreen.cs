@@ -318,6 +318,9 @@ public partial class PauseScreen : GameMode, Menus.IPageRing
                 Session.OpenUpdate();
                 Restore();
 
+                // The pause cut off every sound as it opened: her sounds are asked for again as play is restored.
+                Session.Player.ResumeSoundsAfterSilence();
+
                 // Resuming disarms an elevator's door and leaves its ride as it stands: a ride down that reaches its
                 // door disarmed begins the door's passage without the wait.
                 ElevatorJourney.Of(Session).Disarm();

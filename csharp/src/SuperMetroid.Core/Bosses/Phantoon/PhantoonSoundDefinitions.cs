@@ -11,6 +11,9 @@ internal static partial class PhantoonSoundDefinitions
     /// <summary>SpawnCasualFlame: blue flame launch sound in the room library.</summary>
     internal static SoundEffectId CasualFlame => RoomSound.PhantoonFlame;
 
+    /// <summary>The materialisation flame spiral: the eight flames thrown out as its eye opens in the figure of eight.</summary>
+    internal static SoundEffectId FlameSpiral => RoomSound.PhantoonMaterialise;
+
     /// <summary>Phantoon's cry, queued when a shot hurts or kills Phantoon.</summary>
     internal static readonly SoundEffectId ShotCry = EnemySound.Shriek;
 

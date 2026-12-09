@@ -97,6 +97,9 @@ public partial class PlayingMode : GameMode, IRoomPlay
     /// <summary>Whether the update just played handed over to a message.</summary>
     private bool _handedToMessage;
 
+    /// <summary>The first of the messages now covering play: the only one of them that may have cut off the sounds.</summary>
+    private MessageBoxMode? _firstMessage;
+
     /// <summary>
     /// An update that hands over to a message gives the sounds no turn: the message gives that turn on the update
     /// it hands back.
@@ -180,13 +183,16 @@ public partial class PlayingMode : GameMode, IRoomPlay
 
     /// <summary>
     /// A message hands control back. The next message waiting opens as the one before it hands back, and what is
-    /// left of the suspended update waits for it too; with none waiting, the rest of the suspended update is played
-    /// now, with the input it began with.
+    /// left of the suspended update waits for it too; with none waiting, the player asks again for the sounds the
+    /// messages cut off, if they did, and the rest of the suspended update is played now, with the input it began with.
     /// </summary>
     public override GameMode TakeBack(GameInput input)
     {
         if (NextMessage(input, followsAnother: true) is { } next)
             return next;
+        if (_firstMessage is { CutSoundsOff: true })
+            Session.Player.ResumeSoundsAfterSilence();
+        _firstMessage = null;
         if (!Room.UpdateIsSuspended)
             return this;
         Room.FinishSuspendedUpdate();
@@ -206,6 +212,8 @@ public partial class PlayingMode : GameMode, IRoomPlay
             box = new MessageBoxMode(this, message.Message) { Fanfare = message.Fanfare, HoldUpdates = message.HoldUpdates, Pictures = Room.Content, HeldBefore = input, FollowsAnother = followsAnother };
         if (box is not null)
             _handedToMessage = true;
+        if (box is not null && !followsAnother)
+            _firstMessage = box;
         return box;
     }
 

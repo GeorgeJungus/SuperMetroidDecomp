@@ -101,6 +101,9 @@ public partial class MessageBoxMode : GameMode
     /// </summary>
     public bool FollowsAnother { get; init; }
 
+    /// <summary>Whether this message cut off the sounds playing as it opened.</summary>
+    public bool CutSoundsOff { get; private set; }
+
     private Phase _phase;
     private int _wait;
     private int _radius;
@@ -150,7 +153,8 @@ public partial class MessageBoxMode : GameMode
         BeginOpening(_style.BeforeOpening);
 
         // What play asked to hear on the update that asked for the message was asked for first.
-        if (_style.SilencesSounds && !FollowsAnother && Session.Definition.MessagesCutSoundsOff(Session))
+        CutSoundsOff = _style.SilencesSounds && !FollowsAnother && Session.Definition.MessagesCutSoundsOff(Session);
+        if (CutSoundsOff)
             Session.Sounds.StopAll();
         ShowMessage();
         if (Fanfare.Length > 0)
