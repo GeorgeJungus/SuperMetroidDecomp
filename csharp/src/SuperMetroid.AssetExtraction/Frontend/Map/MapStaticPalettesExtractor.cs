@@ -7,20 +7,23 @@ using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.CartridgeTables;
 
 using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>Decodes the pause, file-select and world-map screens' colours.</summary>
 internal static partial class MapStaticPalettesExtractor
 {
     /// <summary>
-    /// Imports pause and file-select palettes, executes each selected area's bounded native
-    /// world-map copy program, and emits validated RGB5 JSON for all six selections.
+    /// The pause and file-select screens' colours, and each Zebes area's world map's, made by running that area's
+    /// bounded copy program over the file-select colours.
     /// </summary>
-    internal static MapStaticPalettesDocument Document(ISnesAddressSpace bus)
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A copy program writes outside the colours or has no terminator.</exception>
+    internal static MapStaticPalettes Decode(ISnesAddressSpace bus)
     {
         var pause = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(pause, bus, MapSourceDefinitions.Artwork.PauseColors);
         var file = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(file, bus, MapSourceDefinitions.Menu.Colors);
-        var world = new Dictionary<string, PaletteRgb5[]>();
+        var world = new Dictionary<AreaId, RgbColor[]>();
         foreach (AreaId selected in AreaIds.Zebes)
         {
             var colors = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(colors, bus, MapSourceDefinitions.Menu.Colors);
@@ -42,10 +45,10 @@ internal static partial class MapStaticPalettesExtractor
                 }
                 if (!terminated) throw new InvalidDataException("World-map palette copy program has no terminator.");
             }
-            world.Add(AreaIdKeys.Installed.Of(selected), ToRgb(colors));
+            world.Add(selected, Colours(colors));
         }
-        return new() { Version = MapStaticPalettesFormat.Version, Pause = ToRgb(pause), FileSelect = ToRgb(file), World = world };
+        return new(Colours(pause), Colours(file), world);
     }
-    /// <summary>Converts all CGRAM words to RGB5 values for the installed palette document.</summary>
-    private static PaletteRgb5[] ToRgb(SnesCgram palette) => new CgramPalettes(palette).Image.SelectToArray(PaletteRgb5.From);
+    /// <summary>All of a CGRAM image's colours.</summary>
+    private static RgbColor[] Colours(SnesCgram palette) => [.. new CgramPalettes(palette).Image];
 }

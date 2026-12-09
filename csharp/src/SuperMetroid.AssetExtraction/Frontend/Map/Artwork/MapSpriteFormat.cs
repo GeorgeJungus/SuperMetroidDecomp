@@ -5,8 +5,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 /// <summary>Defines the map sprite document and atlas geometry.</summary>
 public static partial class MapSpriteFormat
 {
-    /// <summary>Supported map sprite schema revision.</summary>
-    public const int Version = 1;
     /// <summary>Sixteen eight-pixel character columns in the map object atlas.</summary>
     public const int TileColumns = 16;
     /// <summary>Sixteen eight-pixel character rows in the map object atlas.</summary>

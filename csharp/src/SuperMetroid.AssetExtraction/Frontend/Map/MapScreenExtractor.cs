@@ -10,20 +10,20 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
-/// <summary>Resolves native world layers and final room-map frames into editable visual resources.</summary>
+/// <summary>Reads the map screen's pages and characters from the cartridge.</summary>
 public static partial class MapScreenExtractor
 {
     /// <summary>The frame word $82:9628 writes the selected area name from.</summary>
     private const int RoomLabelFirstWord = 170;
 
-    /// <summary>Builds the thirteen final world-map/room-frame tilemap pages and exports their shared foreground/background character atlases.</summary>
-    /// <param name="bus">Import-capable cartridge source for bank-$81/$82 menu layers, room-frame header/footer/labels, and bank-$8E planar characters.</param>
-    /// <returns>A new filename-keyed dictionary of owned buffers: versioned map-screen JSON, a 128-by-344 four-bit foreground PNG, and a 128-by-48 two-bit background PNG.</returns>
-    /// <remarks>Each page contains 32-by-32 tile cells with atlas coordinates, palette, priority, and flips. Room frames include native blank fill, footer words 1..160, and masked area labels; returned diagnostic PNG palettes are not runtime colors. No files are written and navigation/discovery data is excluded.</remarks>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    internal static MapScreenDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// The thirteen map-screen pages: the world map's foreground, and each Zebes area's background and room frame. A room
+    /// frame is the cartridge's header, its blank fill, footer words 1 through 160 and the area's masked name.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    internal static MapScreenPresentation Decode(ISnesAddressSpace bus)
     {
-        var pages = new Dictionary<string, MapPresentationCell[]>();
+        var pages = new Dictionary<MapScreenPageId, BackgroundTile[]>();
         Add(MapScreenDefinitions.WorldForeground, RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.FileSelectMap.AreaForeground, MapScreenDefinitions.PageBytes), WorldMapArtworkFormat.TileColumns);
         for (int index = 0; index < MapScreenDefinitions.ZebesAreas; index++)
         {
@@ -42,18 +42,18 @@ public static partial class MapScreenExtractor
                     (ushort)(RomDataReader.ReadWordFixedBank(bus, MapSourceDefinitions.Menu.ObjectBank | (label + word * 2)) & MapSourceDefinitions.FileSelectMap.RoomLabelMask));
             Add(MapScreenDefinitions.RoomFrame(area), frame, MapTileAtlasFormat.TileColumns);
         }
-        return new MapScreenDocument { Version = MapScreenDefinitions.Version, Pages = pages };
+        return new MapScreenPresentation(pages);
 
         void Add(MapScreenPageId page, byte[] bytes, int columns)
         {
-            var cells = new MapPresentationCell[MapScreenDefinitions.PageCells];
-            for (int index = 0; index < cells.Length; index++)
+            var tiles = new BackgroundTile[MapScreenDefinitions.PageCells];
+            for (int index = 0; index < tiles.Length; index++)
             {
                 var word = new MapTileWord(BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(index * 2)));
-                cells[index] = MapPresentationCell.Of(new BackgroundTile(word.CharacterIndex, word.PaletteIndex,
-                    word.Mirroring.HasFlag(PictureFlip.Horizontal), word.Mirroring.HasFlag(PictureFlip.Vertical), word.HasPriority), columns);
+                tiles[index] = new BackgroundTile(word.CharacterIndex, word.PaletteIndex,
+                    word.Mirroring.HasFlag(PictureFlip.Horizontal), word.Mirroring.HasFlag(PictureFlip.Vertical), word.HasPriority);
             }
-            pages.Add(page.Name, cells);
+            pages.Add(page, tiles);
         }
     }
 

@@ -57,7 +57,7 @@ internal static partial class MapPresentationDecoder
                 new MapTileCharacters(RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Artwork.MapCharacters, MapTileAtlasFormat.ByteCount)),
                 HudCharacters(bus),
                 new MapTileCharacters(RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Artwork.PauseInterfaceCharacters, PauseTileAtlasFormat.ByteCount))),
-            MapSpriteArtwork.Compile(documents.MapSprites, MapSpriteExtractor.Characters(bus)),
+            MapSpriteArtwork.Decode(bus),
             EscapeTimerTileAtlasExtractor.Characters(bus),
             RoomFxBlockAnimationAtlasExtractor.Atlas(bus),
             MapScreenExtractor.Characters(bus),
@@ -74,7 +74,7 @@ internal static partial class MapPresentationDecoder
                 SamusHyperBeamColorExtractor.Decode(bus).ToColours(),
                 CrystalFlashColorExtractor.Decode(bus)),
             documents.TitlePalette,
-            MapStaticPalettesFile.Compile(documents.StaticPalettes),
+            documents.StaticPalettes,
             CeresRidleyColorExtractor.Decode(bus),
             CeresRidleyMode7ColorExtractor.Decode(bus),
             MotherBrainHealthPaletteExtractor.Decode(bus),
@@ -82,7 +82,7 @@ internal static partial class MapPresentationDecoder
             RoomFxPaletteBlendExtractor.Decode(bus),
             RoomPaletteFxPresentationExtractor.Decode(bus),
             MotherBrainRainbowPaletteExtractor.Decode(bus),
-            MapPaletteCycleFile.Compile(documents.HighlightColours));
+            documents.HighlightColours);
         var imported = new ImportPresentationDocuments(
             FileSelectSourcePresentation.Compile(documents.FileSelect.Layout, documents.FileSelect.Artwork),
             new PauseScreenArtwork(
@@ -97,7 +97,7 @@ internal static partial class MapPresentationDecoder
                 GameplayMessagePanelPresentation.Compile(documents.MessagePanels),
                 GameplayMessageNoticePresentation.Compile(documents.MessageNotices)),
             GameplayHudPresentationFile.Compile(documents.GameplayHud),
-            MapScreenPresentation.Compile(documents.Screens),
+            MapScreenExtractor.Decode(bus),
             new ImportMenuDocuments(
                 PauseSelectorSourcePresentation.Compile(documents.PauseSelectors),
                 PauseReserveTankSourcePresentation.Compile(documents.PauseReserveTanks),
@@ -116,13 +116,13 @@ internal static partial class MapPresentationDecoder
         foreach (AreaId area in AreaIds.All)
             areas.Add(area, AreaMapPresentationFile.Stock(AreaMapPresentationFile.Cells(documents.Areas[area]), area,
                 documents.StationCells[area].ToHashSet()));
-        SceneColours scene = SceneColourFiles.Compile(documents.SceneColours);
+        SceneColours scene = documents.SceneColours;
         return new ScreenContent
         {
-            Maps = new AreaMapPresentation(areas, MapHighlightTimingFile.Compile(documents.HighlightTiming),
-                WorldMapLabelFile.Compile(documents.Labels), MapStationLayoutFile.Compile(documents.Stations),
-                MapLandmarkFile.Compile(documents.Landmarks), MapSaveMarkerFile.Compile(documents.SaveMarkers),
-                MapArrowFile.Compile(documents.Arrows)),
+            Maps = new AreaMapPresentation(areas, documents.HighlightColours.Timing,
+                WorldMapLabelExtractor.Decode(bus), MapStationLayoutExtractor.Decode(bus),
+                MapLandmarkExtractor.Decode(bus), MapSaveMarkerExtractor.Decode(bus),
+                MapArrowExtractor.Decode(bus)),
             Backdrops = scene.Menus,
             PauseSelectors = PauseSelectorLayoutFile.Compile(documents.PauseSelectorLayout),
             PauseReserveTanks = PauseReserveTankLayoutFile.Compile(documents.PauseReserveTankLayout),

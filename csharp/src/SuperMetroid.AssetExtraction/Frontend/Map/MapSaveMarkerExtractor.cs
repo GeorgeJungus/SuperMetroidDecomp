@@ -5,21 +5,24 @@ using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Frontend.Map.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
-/// <summary>Imports drawing coordinates while verifying the native save-index validity map.</summary>
+/// <summary>Reads the map's save markers' positions from the cartridge, checking which stations are marked.</summary>
 public static partial class MapSaveMarkerExtractor
 {
     /// <summary>The marker records each Zebes area's list holds, one per number its station list can give a station.</summary>
     private const int SlotsPerArea = 16;
 
-    /// <summary>Decodes the save markers' positions.</summary>
-    /// <param name="bus">Import-capable cartridge source for bank-$82 save-point map pointer tables and four-byte X/Y records.</param>
-    /// <remarks>The record of a marked station's number must have real coordinates; every other record must retain the $FFFE X sentinel. Output does not alter which stations are marked or any saved-state/load placement.</remarks>
-    /// <exception cref="ArgumentException"><paramref name="bus"/> does not provide cartridge import access, including null.</exception>
-    /// <exception cref="InvalidDataException">A usable marker is missing or an unused slot differs from its expected sentinel.</exception>
-    internal static MapSaveMarkerDocument Document(ISnesAddressSpace bus)
+    /// <summary>
+    /// Each marked save station's drawing position, in the stations' order; a marked station's record has real
+    /// coordinates and every other record the $FFFE sentinel.
+    /// </summary>
+    /// <param name="bus">The cartridge.</param>
+    /// <exception cref="InvalidDataException">A marked station has no position, or an unused record lacks its sentinel.</exception>
+    internal static MapSaveMarkerPositions Decode(ISnesAddressSpace bus)
     {
         var points = new Dictionary<string, Position16<MapPixels>>();
         foreach (AreaId typedArea in AreaIds.Zebes)
@@ -37,6 +40,7 @@ public static partial class MapSaveMarkerExtractor
                 else if (x != ushort.MaxValue - 1) throw new InvalidDataException($"Expected unused save marker {typedArea}/{index}.");
             }
         }
-        return new() { Version = MapSaveMarkerFormat.Version, Markers = points };
+        return new(AreaIds.Zebes.SelectMany(MapSaveMarkers.Stations).Select(MapSaveMarkers.Id)
+            .ToDictionary(id => id, id => points[id], StringComparer.Ordinal));
     }
 }

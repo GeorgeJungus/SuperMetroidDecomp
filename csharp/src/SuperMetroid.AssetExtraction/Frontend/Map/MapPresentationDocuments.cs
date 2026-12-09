@@ -23,6 +23,7 @@ using SuperMetroid.AssetExtraction.Hud;
 using SuperMetroid.AssetExtraction.Progression;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Progression;
@@ -43,40 +44,16 @@ internal sealed partial record MapPresentationDocuments
     internal required IReadOnlyDictionary<AreaId, int[]> StationCells { get; init; }
 
     /// <summary>The map highlight cycle's colours, which the import pre-colours the map sprites' highlight from.</summary>
-    internal required MapPaletteCycleDocument HighlightColours { get; init; }
-
-    /// <summary>The map highlight cycle's timing, the game's part of it.</summary>
-    internal required MapHighlightTimingDocument HighlightTiming { get; init; }
+    internal required MapPaletteCycle HighlightColours { get; init; }
 
     /// <summary>The pause, file-select and world-map screens' colours.</summary>
-    internal required MapStaticPalettesDocument StaticPalettes { get; init; }
+    internal required MapStaticPalettes StaticPalettes { get; init; }
 
     /// <summary>The title screen's colours.</summary>
     internal required TitlePalettePresentation TitlePalette { get; init; }
 
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
-    internal required SceneColourDocument SceneColours { get; init; }
-
-    /// <summary>The world map's area labels.</summary>
-    internal required WorldMapLabelDocument Labels { get; init; }
-
-    /// <summary>The map stations' labels.</summary>
-    internal required MapStationLayoutDocument Stations { get; init; }
-
-    /// <summary>The map's landmarks.</summary>
-    internal required MapLandmarkDocument Landmarks { get; init; }
-
-    /// <summary>The map's save markers.</summary>
-    internal required MapSaveMarkerDocument SaveMarkers { get; init; }
-
-    /// <summary>The map's scroll arrows.</summary>
-    internal required MapArrowDocument Arrows { get; init; }
-
-    /// <summary>The map sprites' frames.</summary>
-    internal required MapSpriteDocument MapSprites { get; init; }
-
-    /// <summary>The world map's and file-select map's screens.</summary>
-    internal required MapScreenDocument Screens { get; init; }
+    internal required SceneColours SceneColours { get; init; }
 
     /// <summary>The pause backdrops.</summary>
     internal required PauseBackdropDocument PauseBackdrops { get; init; }
@@ -174,8 +151,8 @@ internal sealed partial record MapPresentationDocuments
                 .Where(i => map.IsRevealedByMapStation(new(checked((ushort)(i % AreaMapSize.WidthInMapTiles)),
                     checked((ushort)(i / AreaMapSize.WidthInMapTiles)))))]);
         }
-        MapPaletteCycleDocument highlightColours = MapPaletteCycleExtractor.Document(bus);
-        MapStaticPalettesDocument staticPalettes = MapStaticPalettesExtractor.Document(bus);
+        MapPaletteCycle highlightColours = MapPaletteCycleExtractor.Decode(bus);
+        MapStaticPalettes staticPalettes = MapStaticPalettesExtractor.Decode(bus);
         TitlePalettePresentation titlePalette = TitlePaletteExtractor.Decode(bus);
         PauseSelectorDocument pauseSelectors = PauseSelectorExtractor.Document(bus);
         PauseReserveTankDocument pauseReserveTanks = PauseReserveTankExtractor.Document(bus);
@@ -183,29 +160,14 @@ internal sealed partial record MapPresentationDocuments
         GameOverPresentationDocument gameOver = GameOverPresentationExtractor.Document(bus);
         GameOptionsPresentationDocument gameOptions = GameOptionsPresentationExtractor.Document(bus);
         EndingTextDocument endingText = EndingTextExtractor.Document(bus);
-        var labels = new Dictionary<string, Offset16<ScreenPixels>>();
-        foreach (AreaId area in AreaIds.Zebes)
-        {
-            int address = MapSourceDefinitions.FileSelectMap.LabelPositions + AreaNumberCodec.Encode(area) * 4;
-            labels.Add(AreaIdKeys.Installed.Of(area), new(RomDataReader.ReadWordFixedBank(bus, address),
-                RomDataReader.ReadWordFixedBank(bus, address + 2)));
-        }
         return new MapPresentationDocuments
         {
             Areas = areas,
             StationCells = stationCells,
             HighlightColours = highlightColours,
-            HighlightTiming = MapHighlightTimingFile.Document(MapPaletteCycleFile.Compile(highlightColours)),
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
-            SceneColours = SceneColourFiles.Document(titlePalette, MapStaticPalettesFile.Compile(staticPalettes)),
-            Labels = new() { Version = WorldMapLabelFormat.Version, Areas = labels },
-            Stations = MapStationLayoutExtractor.Document(bus),
-            Landmarks = MapLandmarkExtractor.Document(bus),
-            SaveMarkers = MapSaveMarkerExtractor.Document(bus),
-            Arrows = MapArrowExtractor.Document(bus),
-            MapSprites = MapSpriteExtractor.Document(bus),
-            Screens = MapScreenExtractor.Document(bus),
+            SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
             PauseBackdrops = PauseBackdropExtractor.Document(bus),
             PauseWireframes = PauseWireframeExtractor.Document(bus),
             PauseEquipmentBase = PauseEquipmentBaseExtractor.Document(bus),

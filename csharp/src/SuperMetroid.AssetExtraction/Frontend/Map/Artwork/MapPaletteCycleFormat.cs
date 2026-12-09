@@ -1,7 +1,7 @@
 namespace SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 
 /// <summary>
-/// The shape of one frame of the cartridge's map highlight colours, which only the import reads (#1637): it installs each
+/// The shape of one frame of the cartridge's map highlight colours, which only the extractor reads (#1637): it writes each
 /// frame's highlight colour by purpose.
 /// </summary>
 public static partial class MapPaletteCycleFormat

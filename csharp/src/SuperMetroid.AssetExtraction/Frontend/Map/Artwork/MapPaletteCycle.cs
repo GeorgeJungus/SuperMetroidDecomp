@@ -5,18 +5,18 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 
 /// <summary>
 /// The map highlight cycle's colours (#1512): each frame's hold and the colour its highlight shows, as extracted (#1615,
-/// #1637). They are import data (#1693): only the import reads them, pre-colouring the map sprite sheet in one highlight
-/// shade per frame. The game reads each frame's hold from the installed cycle (<see cref="MapHighlightTimingFile"/>).
+/// #1637). Only the extractor reads the colours (#1693), pre-colouring the map sprite sheet in one highlight shade per
+/// frame; the game reads each frame's hold (<see cref="Timing"/>).
 /// </summary>
 public sealed partial class MapPaletteCycle
 {
-    /// <summary>The installed hold of every frame, in frame order.</summary>
+    /// <summary>The hold of every frame, in frame order.</summary>
     internal readonly int[] durations;
 
-    /// <summary>The installed highlight colour of every frame, in frame order.</summary>
+    /// <summary>The highlight colour of every frame, in frame order.</summary>
     private readonly RgbColor[] highlights;
 
-    /// <summary>Keeps every frame's installed hold and highlight colour.</summary>
+    /// <summary>Keeps every frame's hold and highlight colour.</summary>
     /// <param name="durations">The hold of each frame.</param>
     /// <param name="highlights">The colour each frame's highlight shows.</param>
     internal MapPaletteCycle(int[] durations, RgbColor[] highlights)
@@ -41,7 +41,7 @@ public sealed partial class MapPaletteCycle
     }
 
     /// <summary>
-    /// The colour the map's highlighted sprites' highlight shows during frame <paramref name="frame"/>, which the import
+    /// The colour the map's highlighted sprites' highlight shows during frame <paramref name="frame"/>, which the extractor
     /// pre-colours the frame's highlight shade from.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is outside the selected cycle.</exception>
