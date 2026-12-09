@@ -5,14 +5,10 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>
-/// The cartridge's HUD tiles and layout that its HUD routines hold as immediates rather than tables (#1466): the stock
-/// values the import writes into the editable HUD document. The game reads only the decoded document.
+/// The cartridge's HUD tiles and layout that its HUD routines hold as immediates rather than tables (#1466).
 /// </summary>
 internal static partial class GameplayHudStockDefinitions
 {
-    /// <summary>Revision 2 of the editable HUD schema, including the separately supplied static top row and named dynamic visual owners.</summary>
-    internal const int Version = 2;
-
     /// <summary>The canonical blank HUD tile used by native icon guards and MANUAL clearing: HUD glyph $0F in colour variant three, in the upper priority tier.</summary>
     internal static BackgroundTile Blank { get; } = new(15, 3, highPriority: true);
 

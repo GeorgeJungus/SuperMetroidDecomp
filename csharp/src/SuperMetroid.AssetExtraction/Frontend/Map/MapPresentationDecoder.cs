@@ -96,7 +96,7 @@ internal static partial class MapPresentationDecoder
                 GameplayMessageTitleExtractor.Decode(bus),
                 GameplayMessagePanelExtractor.Decode(bus),
                 GameplayMessageNoticeExtractor.Decode(bus)),
-            GameplayHudPresentationFile.Compile(documents.GameplayHud),
+            GameplayHudPresentationExtractor.Decode(bus),
             MapScreenExtractor.Decode(bus),
             new ImportMenuDocuments(
                 PauseSelectorExtractor.Decode(bus),
@@ -127,7 +127,7 @@ internal static partial class MapPresentationDecoder
             PauseSelectors = PauseSelectorExtractor.Decode(bus).Presentation,
             PauseReserveTanks = PauseReserveTankExtractor.Decode(bus).Presentation,
             EscapeTimer = EscapeTimerPresentationExtractor.Layout(),
-            GameplayHud = GameplayHudLayoutFile.Compile(documents.GameplayHudLayout),
+            GameplayHud = GameplayHudPresentationExtractor.Decode(bus).Presentation,
             GameOver = GameOverLayoutFile.Compile(documents.GameOverLayout),
             GameOptions = GameOptionsLayoutFile.Compile(documents.GameOptionsLayout),
             FileSelect = FileSelectSourcePresentation.CompileLayout(documents.FileSelect.Layout),

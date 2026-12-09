@@ -4,13 +4,10 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>
-/// The gameplay-HUD documents' file names and cell extents (#1502, #1638): the installed layout the game reads, and the artwork
-/// only the import reads, which is import data.
+/// The gameplay HUD's cell extents (#1502, #1638): its rows, the static top row and the AUTO indicator's block.
 /// </summary>
-public static partial class GameplayHudDocumentDefinitions
+public static partial class GameplayHudExtents
 {
-    /// <summary>Supported gameplay-HUD layout schema revision.</summary>
-    public const int LayoutVersion = 2;
     /// <summary>Cells across each of the HUD's rows.</summary>
     public const int Columns = 32;
     /// <summary>Rows of cells the HUD's values are drawn over, below the static top row.</summary>

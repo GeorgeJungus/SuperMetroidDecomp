@@ -29,10 +29,10 @@ public sealed partial class GameplayHudArtwork
         this.parts = parts;
     }
 
-    /// <summary>The layout the game places the HUD's images by; the tiles they are pictured from stay with the import (#1616).</summary>
+    /// <summary>The layout the game places the HUD's images by; the tiles they are pictured from stay with the extractor (#1616).</summary>
     public GameplayHudPresentation Presentation { get; }
 
-    /// <summary>The layout's parts, which the extraction installs as the HUD's layout document (#1638).</summary>
+    /// <summary>The layout's parts (#1638).</summary>
     internal GameplayHudPresentationParts LayoutParts { get; }
 
     /// <summary>Gets the tile used to clear mutable HUD cells.</summary>
@@ -94,13 +94,13 @@ public sealed partial class GameplayHudArtwork
     /// <exception cref="ArgumentOutOfRangeException">The image is not one of the HUD's.</exception>
     internal HudImageTiles Tiles(HudImage image) => Ensure.NotNull(image) switch
     {
-        HudTopRowImage => new HudImageTiles(image, new(GameplayHudDocumentDefinitions.Columns, 1), parts.TopRow),
-        HudTemplateImage => new HudImageTiles(image, GameplayHudDocumentDefinitions.Size, parts.Template),
+        HudTopRowImage => new HudImageTiles(image, new(GameplayHudExtents.Columns, 1), parts.TopRow),
+        HudTemplateImage => new HudImageTiles(image, GameplayHudExtents.Size, parts.Template),
         HudEnergyTankImage tank => OneCell(image, TankTile(tank.Tank)),
         HudEnergyDigitImage digit => OneCell(image, parts.HealthDigits[digit.Numeral]),
         HudAmmoDigitImage digit => OneCell(image, parts.AmmoDigits[digit.Numeral]),
         HudIconImage icon => IconTiles(icon),
-        HudReserveIndicatorImage reserve => new HudImageTiles(image, GameplayHudDocumentDefinitions.AutoReserveSize, ReserveTiles(reserve.Indicator)),
+        HudReserveIndicatorImage reserve => new HudImageTiles(image, GameplayHudExtents.AutoReserveSize, ReserveTiles(reserve.Indicator)),
         HudMinimapCellImage cell => OneCell(image, MinimapTile(cell)),
         HudMinimapHiddenImage => OneCell(image, parts.MinimapHidden),
         HudMaxAmmoDigitImage digit => OneCell(image, MaxAmmoTile(VariaMaxAmmoDisplay.DigitTiles[digit.Numeral], digit.Shade)),
@@ -126,7 +126,7 @@ public sealed partial class GameplayHudArtwork
     /// <summary>The cells of item icon <paramref name="image"/> names: the template, the icon added over it, then the shade.</summary>
     private HudImageTiles IconTiles(HudIconImage image)
     {
-        var drawn = new BackgroundTile[GameplayHudDocumentDefinitions.CellCount];
+        var drawn = new BackgroundTile[GameplayHudExtents.CellCount];
         ApplyTemplate(drawn);
         if (image.Cover == HudIconCover.Icon)
             TryApplyIcon(drawn, image.Item);
@@ -157,7 +157,7 @@ public sealed partial class GameplayHudArtwork
     {
         HudReserveIndicator.Filled => parts.AutoReserveFilled,
         HudReserveIndicator.Empty => parts.AutoReserveEmpty,
-        HudReserveIndicator.Cleared => [.. Enumerable.Repeat(Blank, GameplayHudDocumentDefinitions.AutoReserveCellCount)],
+        HudReserveIndicator.Cleared => [.. Enumerable.Repeat(Blank, GameplayHudExtents.AutoReserveCellCount)],
         _ => throw new ArgumentOutOfRangeException(nameof(indicator), indicator, "Undefined reserve indicator."),
     };
 
@@ -190,12 +190,12 @@ public sealed partial class GameplayHudArtwork
         : throw new ArgumentOutOfRangeException(nameof(item), item, "Undefined item icon.");
 
     /// <summary>Converts an HUD tile coordinate to the mutable row-major cell index.</summary>
-    private static int Index(Position16<CharacterCells> point) => GameplayHudDocumentDefinitions.Size.RowMajorIndex(point);
+    private static int Index(Position16<CharacterCells> point) => GameplayHudExtents.Size.RowMajorIndex(point);
 
     /// <summary>Requires a destination span for exactly three 32-cell HUD rows.</summary>
     private static void ValidateTilemap(Span<BackgroundTile> tiles)
     {
-        if (tiles.Length != GameplayHudDocumentDefinitions.CellCount)
+        if (tiles.Length != GameplayHudExtents.CellCount)
             throw new ArgumentException("Gameplay HUD requires exactly 96 mutable cells.", nameof(tiles));
     }
 
@@ -204,9 +204,9 @@ public sealed partial class GameplayHudArtwork
     private static GameplayHudPresentationParts Layout(GameplayHudArtworkParts parts)
     {
         Ensure.NotNull(parts);
-        if (parts.TopRow.Length != GameplayHudDocumentDefinitions.TopRowCellCount || parts.Template.Length != GameplayHudDocumentDefinitions.CellCount ||
-            parts.EnergyTankCells.Length != GameplayHudDefinitions.EnergyTankCount || parts.AutoReserveCells.Length != GameplayHudDocumentDefinitions.AutoReserveCellCount ||
-            parts.AutoReserveFilled.Length != GameplayHudDocumentDefinitions.AutoReserveCellCount || parts.AutoReserveEmpty.Length != GameplayHudDocumentDefinitions.AutoReserveCellCount ||
+        if (parts.TopRow.Length != GameplayHudExtents.TopRowCellCount || parts.Template.Length != GameplayHudExtents.CellCount ||
+            parts.EnergyTankCells.Length != GameplayHudDefinitions.EnergyTankCount || parts.AutoReserveCells.Length != GameplayHudExtents.AutoReserveCellCount ||
+            parts.AutoReserveFilled.Length != GameplayHudExtents.AutoReserveCellCount || parts.AutoReserveEmpty.Length != GameplayHudExtents.AutoReserveCellCount ||
             parts.HealthDigits.Length != GameplayHudDefinitions.Numerals || parts.AmmoDigits.Length != GameplayHudDefinitions.Numerals ||
             !Enum.GetValues<HudIcon>().All(parts.Icons.ContainsKey) || parts.Icons.Count != Enum.GetValues<HudIcon>().Length)
             throw new ArgumentException("The gameplay HUD's artwork does not hold one picture for each of its cells.", nameof(parts));

@@ -70,7 +70,7 @@ internal static partial class HudImageSheet
     ]);
 
     /// <summary>Cells across a sheet's shelves: the HUD's width.</summary>
-    private const int ShelfCells = GameplayHudDocumentDefinitions.Columns;
+    private const int ShelfCells = GameplayHudExtents.Columns;
 
     /// <summary>
     /// Every image the HUD can place with <paramref name="maps"/>' cells on its minimap, in a stable order: the minimap

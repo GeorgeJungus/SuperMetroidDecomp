@@ -55,12 +55,6 @@ internal sealed partial record MapPresentationDocuments
     /// <summary>The scene colours the game shows, taken from the screens' colours.</summary>
     internal required SceneColours SceneColours { get; init; }
 
-    /// <summary>The gameplay HUD's cells.</summary>
-    internal required GameplayHudPresentationDocument GameplayHud { get; init; }
-
-    /// <summary>The gameplay HUD's layout, decoded from its cells.</summary>
-    internal required GameplayHudLayoutDocument GameplayHudLayout { get; init; }
-
     /// <summary>The game-over screen's artwork.</summary>
     internal required GameOverPresentationDocument GameOver { get; init; }
 
@@ -115,7 +109,6 @@ internal sealed partial record MapPresentationDocuments
         MapPaletteCycle highlightColours = MapPaletteCycleExtractor.Decode(bus);
         MapStaticPalettes staticPalettes = MapStaticPalettesExtractor.Decode(bus);
         TitlePalettePresentation titlePalette = TitlePaletteExtractor.Decode(bus);
-        GameplayHudPresentationDocument gameplayHud = GameplayHudPresentationExtractor.Document(bus);
         GameOverPresentationDocument gameOver = GameOverPresentationExtractor.Document(bus);
         GameOptionsPresentationDocument gameOptions = GameOptionsPresentationExtractor.Document(bus);
         EndingTextDocument endingText = EndingTextExtractor.Document(bus);
@@ -127,8 +120,6 @@ internal sealed partial record MapPresentationDocuments
             StaticPalettes = staticPalettes,
             TitlePalette = titlePalette,
             SceneColours = SceneColourExtractor.Decode(titlePalette, staticPalettes),
-            GameplayHud = gameplayHud,
-            GameplayHudLayout = GameplayHudLayoutFile.Document(GameplayHudPresentationFile.Compile(gameplayHud)),
             GameOver = gameOver,
             GameOverLayout = GameOverLayoutFile.Document(gameOver),
             GameOptions = gameOptions,
