@@ -1,6 +1,5 @@
 <Project>
-  <!-- Every project runs the source generators (debugger save states, the verification registry, the build identity,
-       named members and generated text). -->
+  <!-- Every project runs the source generator: the code identity (CodeIdentityGenerator). -->
   <ItemGroup Condition="'$(MSBuildProjectName)' != 'SuperMetroid.Generators'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)src/SuperMetroid.Generators/SuperMetroid.Generators.csproj"
                       OutputItemType="Analyzer"
