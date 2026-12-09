@@ -4,18 +4,16 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Installed, replaceable Maridia elevatube PLM visual block, and the editable identity that names it.</summary>
-public static partial class RoomObjectMaridiaElevatubeVisualFiles
+public static partial class RoomObjectMaridiaElevatubeFrames
 {
-    /// <summary>Family-relative installed JSON filename for the Maridia elevatube's single visual block, separate from Kraid's use of the same native draw.</summary>
-    internal const string VisualFileName = "maridia-elevatube.json";
 
     /// <summary>The Maridia elevatube as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Maridia elevatube", AllDraws, DrawVisualId);
+        RoomObjectFrameExtractor.DrawFamily("Maridia elevatube", AllDraws, DrawVisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Stable asset identity assigned to the elevatube's one-block artwork.</summary>
     internal const string VisualId = "elevatube-block";

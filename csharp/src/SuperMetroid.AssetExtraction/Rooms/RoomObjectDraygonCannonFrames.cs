@@ -8,7 +8,7 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of Draygon's wall cannons' twelve frames (#1557).</summary>
-public static partial class RoomObjectDraygonCannonVisualFiles
+public static partial class RoomObjectDraygonCannonFrames
 {
     /// <summary>The way each cannon frame reaches from the cannon's core: the right cannon's frames right, the left's left.</summary>
     private static readonly IReadOnlyDictionary<DraygonCannonDraw, HorizontalDirection> Facings = new Dictionary<DraygonCannonDraw, HorizontalDirection>
@@ -40,8 +40,6 @@ public static partial class RoomObjectDraygonCannonVisualFiles
                 [RoomObjectShapeRun.Row(new(0, 0), 1), RoomObjectShapeRun.Row(new(-1, 0), 1), RoomObjectShapeRun.Row(new(-1, 1), 2)],
         };
 
-    /// <summary>The installed file holding the right- and left-facing cannon frames' pictures.</summary>
-    internal const string VisualFileName = "draygon-cannons.json";
 
     /// <summary>The cannon frames in the installed file's order (#2567): the right-facing frames, then the left-facing.</summary>
     private static readonly IReadOnlyList<DraygonCannonDraw> FrameOrder = Ensure.EveryMemberOnce<DraygonCannonDraw>(
@@ -62,11 +60,11 @@ public static partial class RoomObjectDraygonCannonVisualFiles
 
     /// <summary>The cannons as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<DraygonCannonDraw> Family { get; } =
-        new(VisualFileName, "Draygon cannon", Layouts());
+        new("Draygon cannon", Layouts());
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledDraygonCannonFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledDraygonCannonFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
     /// Every cannon frame's geometry as the cartridge writes it: the runs of its draw list, each cell colliding as the

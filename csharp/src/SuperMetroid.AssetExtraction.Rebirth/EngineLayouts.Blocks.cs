@@ -273,7 +273,7 @@ internal sealed partial class EngineLayouts
         {
             Patch(room, state, $"plant_{x}_{y}_{PlantLook(look)}", new Position16<RoomBlocks>(x, y),
                 PatchCells(GameInstallationLayout.RoomObjectSamusEaterVisualDirectoryName,
-                    (RoomObjectSamusEaterVisualFiles.VisualId(look), SamusEaterObjectDraws.Family.Shape(look))));
+                    (RoomObjectSamusEaterFrames.VisualId(look), SamusEaterObjectDraws.Family.Shape(look))));
         }
     }
 
@@ -508,7 +508,7 @@ internal sealed partial class EngineLayouts
     /// <summary>The block one stage of a block breaking up, short of its being gone, draws.</summary>
     /// <exception cref="InvalidDataException">The stage draws nothing.</exception>
     private int BreakupBlock(RoomObjectFrameDraw<ShotBlockObjectDraws.BreakupDraw> draw) =>
-        FrameBlock(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockVisualFiles.VisualId(draw), 0, 0)?.Block
+        FrameBlock(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName, RoomObjectShotBlockFrames.VisualId(draw), 0, 0)?.Block
             ?? throw new InvalidDataException($"The breaking block's frame {draw.Frame.Stage} draws nothing.");
 
     /// <summary>The blocks the X-ray scope shows a reacting block as, by the kind of block and what it does: one for each of its tiles, row by row.</summary>
@@ -645,7 +645,7 @@ internal sealed partial class EngineLayouts
             }
 
             breaking = true;
-            int? block = FrameBlock(directory, RoomObjectGrappleBlockVisualFiles.VisualId(draw.Frame), 0, 0)?.Block;
+            int? block = FrameBlock(directory, RoomObjectGrappleBlockFrames.VisualId(draw.Frame), 0, 0)?.Block;
             yield return (new BreakupFrame(false, block), frame.Updates, frame.SoundBefore, frame.SoundPriority);
         }
     }
@@ -663,10 +663,10 @@ internal sealed partial class EngineLayouts
         (string directory, string frame) = draw switch
         {
             _ when draw == SpeedBoosterBlockObjectDrawDefinitions.BombRevealDraw =>
-                (GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName, RoomObjectSpeedBoosterVisualFiles.VisualId(draw)),
+                (GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName, RoomObjectSpeedBoosterFrames.VisualId(draw)),
             RoomObjectFrameDraw<ContactCrumbleRestoreDraw> or RoomObjectFrameDraw<BombBlockRestoreDraw> =>
-                (GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName, RoomObjectLinkedRestoreVisualFiles.VisualId(draw)),
-            _ => (GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName, RoomObjectRevealAndWallVisualFiles.VisualId(draw)),
+                (GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName, RoomObjectLinkedRestoreFrames.VisualId(draw)),
+            _ => (GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName, RoomObjectRevealAndWallFrames.VisualId(draw)),
         };
         int? shown = null;
         for (int down = 0; down < height; down++)

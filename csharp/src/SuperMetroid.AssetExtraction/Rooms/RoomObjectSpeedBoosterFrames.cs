@@ -4,18 +4,16 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Installed, replaceable Speed Booster bomb-reveal visual block, and the editable identity that names it.</summary>
-public static partial class RoomObjectSpeedBoosterVisualFiles
+public static partial class RoomObjectSpeedBoosterFrames
 {
-    /// <summary>Editable Speed Booster bomb-reveal visual JSON filename.</summary>
-    internal const string VisualFileName = "speed-booster.json";
 
     /// <summary>The Speed Booster reveal as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Speed Booster", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Speed Booster", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The artwork identity of the bomb reveal of one Speed Booster block.</summary>
     internal const string BombRevealVisualId = "bomb-reveal";

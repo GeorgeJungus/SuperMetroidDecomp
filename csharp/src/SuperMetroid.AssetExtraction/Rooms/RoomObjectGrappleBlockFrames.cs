@@ -5,10 +5,8 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the five breakable Grapple-block frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectGrappleBlockVisualFiles
+public static partial class RoomObjectGrappleBlockFrames
 {
-    /// <summary>Family-relative installed JSON filename for the five initial, breakup, and blank breakable-Grapple frames.</summary>
-    internal const string VisualFileName = "grapple-blocks.json";
 
     /// <summary>The Grapple block's frames in their authored order (#2567): intact, its rock, pieces and dust, then blank air.</summary>
     private static readonly IReadOnlyList<GrappleBlockDraw> FrameOrder = Ensure.EveryMemberOnce<GrappleBlockDraw>(
@@ -21,11 +19,11 @@ public static partial class RoomObjectGrappleBlockVisualFiles
     ]);
     /// <summary>The Grapple-block as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Grapple-block", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<GrappleBlockDraw>(draw, "Grapple-block")));
+        RoomObjectFrameExtractor.DrawFamily("Grapple-block", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<GrappleBlockDraw>(draw, "Grapple-block")));
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The published artwork identity of a Grapple-block draw.</summary>
     internal static string VisualId(GrappleBlockDraw frame) => frame switch

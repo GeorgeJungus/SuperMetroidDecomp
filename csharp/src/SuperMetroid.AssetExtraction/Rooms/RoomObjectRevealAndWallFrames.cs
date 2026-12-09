@@ -9,10 +9,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// passage of Crateria's main street escape, the opened wall of the old Tourian escape shaft and the four rescue-wall
 /// frames of the escape animals, and the identities that name them.
 /// </summary>
-public static partial class RoomObjectRevealAndWallVisualFiles
+public static partial class RoomObjectRevealAndWallFrames
 {
-    /// <summary>The installed JSON filename of the reveal and wall pictures.</summary>
-    public const string VisualFileName = "reveals-and-walls.json";
 
     /// <summary>The bombed reveals in the installed file's order (#2567), which lists them first.</summary>
     private static readonly IReadOnlyList<RoomObjectBombedRevealDraw> Reveals = Ensure.EveryMemberOnce<RoomObjectBombedRevealDraw>(
@@ -33,11 +31,11 @@ public static partial class RoomObjectRevealAndWallVisualFiles
 
     /// <summary>The reveal and wall as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Reveal and wall", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Reveal and wall", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Every reveal and wall frame's draw list, built from the geometry and collision the game writes.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All

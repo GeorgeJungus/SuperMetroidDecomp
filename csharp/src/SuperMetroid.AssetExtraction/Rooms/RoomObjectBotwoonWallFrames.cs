@@ -6,18 +6,16 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Installed, replaceable Botwoon wall-clear visual blocks, and the editable identity that names them.</summary>
-public static partial class RoomObjectBotwoonWallVisualFiles
+public static partial class RoomObjectBotwoonWallFrames
 {
-    /// <summary>Editable Botwoon wall-clear visual JSON filename.</summary>
-    internal const string VisualFileName = "botwoon-wall.json";
 
     /// <summary>The Botwoon wall as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Botwoon wall", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Botwoon wall", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Assigns the lone wall-clear draw its stable artwork key and rejects other draw identities.</summary>
     internal static string VisualId(RoomObjectDraw draw) => draw == BotwoonWallObjectDrawDefinitions.Clear

@@ -7,10 +7,8 @@ using SuperMetroid.Core.Areas.Tourian.Artwork;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Installed, replaceable Tourian entrance access-floor visuals.</summary>
-public static partial class RoomObjectTourianAccessVisualFiles
+public static partial class RoomObjectTourianAccessFrames
 {
-    /// <summary>Editable Tourian entrance access-floor visual JSON filename.</summary>
-    internal const string VisualFileName = "tourian-access.json";
 
     /// <summary>The stages of a row's crumble the floor draws, in their published order (#2567): rock, pieces, dust.</summary>
     private static readonly BlockBreakupStage[] CrumbleStages = [BlockBreakupStage.Rock, BlockBreakupStage.Pieces, BlockBreakupStage.Dust];
@@ -24,11 +22,11 @@ public static partial class RoomObjectTourianAccessVisualFiles
 
     /// <summary>The Tourian access floor as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Tourian access", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Tourian access", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static RoomObjectTourianAccessVisuals Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static RoomObjectTourianAccessVisuals Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw lists of every Tourian access draw, in the cartridge's order: the empty row, the crumble's stages, the clear.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All =>

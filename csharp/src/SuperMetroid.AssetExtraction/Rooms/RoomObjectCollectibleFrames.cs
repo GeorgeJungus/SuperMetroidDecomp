@@ -15,10 +15,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// holds the 16 frames whose picture is seen: the eight block-pair frames lie under the item's own picture (#1538) and
 /// write only their terrain, which the import checks against the cartridge with the block pairs' selectors.
 /// </summary>
-public static partial class RoomObjectCollectibleVisualFiles
+public static partial class RoomObjectCollectibleFrames
 {
-    /// <summary>Editable JSON filename containing the sixteen editable collectible frames.</summary>
-    internal const string VisualFileName = "collectibles.json";
 
     /// <summary>Every collectible frame in its published order (#2567): the empty block, the Chozo orb's stages, the tanks, the block pairs' looks and the shot block's stages.</summary>
     private static readonly IReadOnlyList<CollectibleDraw> PublishedOrder = Ensure.EveryMemberOnce<CollectibleDraw>(
@@ -50,11 +48,11 @@ public static partial class RoomObjectCollectibleVisualFiles
     ]);
     /// <summary>The collectibles as the import pictures them: every installed frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Collectible", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<CollectibleDraw>(draw, "collectible")));
+        RoomObjectFrameExtractor.DrawFamily("Collectible", Frames, draw => VisualId(RoomObjectDrawIdentity.FrameOf<CollectibleDraw>(draw, "collectible")));
 
-    /// <summary>The pictures of every frame, compiled from their document, which the cartridge's block pairs were checked against.</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
     /// The artwork identifier of a draw: the installed file's name for an editable frame, and for a block-pair frame, which

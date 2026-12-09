@@ -5,10 +5,8 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the nineteen ordinary shot-block frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectShotBlockVisualFiles
+public static partial class RoomObjectShotBlockFrames
 {
-    /// <summary>Family-relative installed JSON filename for all nineteen ordinary shot-block breakup and restoration draws.</summary>
-    internal const string VisualFileName = "shot-blocks.json";
 
     /// <summary>The breakup's stages in the installed file's order (#2567): rock, pieces, dust, gone, each in every arrangement.</summary>
     private static readonly IReadOnlyList<BlockBreakupStage> BreakupStages = Ensure.EveryMemberOnce<BlockBreakupStage>(
@@ -20,11 +18,11 @@ public static partial class RoomObjectShotBlockVisualFiles
     ]);
     /// <summary>The shot-block as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Shot-block", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Shot-block", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The published artwork identity of a shot-block draw: its shape and breakup stage, or its restoration (#1994).</summary>
     /// <exception cref="InvalidDataException"><paramref name="draw"/> is not a shot-block draw.</exception>

@@ -40,7 +40,7 @@ public sealed partial class EngineAssetWriter
         // picture, or the two sides' pictures are named alike but for the side.
         string BothSides(Func<EyeDoorOrientation, RoomObjectDraw> draw)
         {
-            string[] frames = [.. sides.Select(side => RoomObjectEyeDoorVisualFiles.VisualId(draw(side)))];
+            string[] frames = [.. sides.Select(side => RoomObjectEyeDoorFrames.VisualId(draw(side)))];
             if (frames.Distinct(StringComparer.Ordinal).Count() == 1)
                 return RoomObjects.Picture(directory, frames[0], folder);
             string? shared = null;
@@ -70,7 +70,7 @@ public sealed partial class EngineAssetWriter
                     throw new InvalidDataException($"The eye door facing {side} flashes to a blue cap that faces another way.");
                 string frame = $"{side}-closed";
                 (int capLeft, int capTop, _, _) = RoomObjects.Bounds(GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName, frame);
-                (int eyeLeft, int eyeTop, _, _) = RoomObjects.Bounds(directory, RoomObjectEyeDoorVisualFiles.VisualId(EyeDoorDraws.Of(each, EyeDoorObjectFrame.ClosedEye)));
+                (int eyeLeft, int eyeTop, _, _) = RoomObjects.Bounds(directory, RoomObjectEyeDoorFrames.VisualId(EyeDoorDraws.Of(each, EyeDoorObjectFrame.ClosedEye)));
                 if ((capLeft, capTop) != (eyeLeft, eyeTop))
                     throw new InvalidDataException($"The blue cap the eye door facing {side} flashes to does not start where the eye's pictures do.");
                 string named = RoomObjects.Picture(GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName, frame, DoorCapFolder)
@@ -189,7 +189,7 @@ public sealed partial class EngineAssetWriter
 
         // The middle part lies on the block above the eye and the bottom part two below it, where its scene has them:
         // the eye is as tall as the old game makes it, its own block and those below that answer for it.
-        (int left, int top, int columns, int rows) = RoomObjects.Bounds(directory, RoomObjectEyeDoorVisualFiles.VisualId(EyeDoorDraws.Of(EyeDoorOrientation.Left, EyeDoorObjectFrame.ClosedEye)));
+        (int left, int top, int columns, int rows) = RoomObjects.Bounds(directory, RoomObjectEyeDoorFrames.VisualId(EyeDoorDraws.Of(EyeDoorOrientation.Left, EyeDoorObjectFrame.ClosedEye)));
         if (rows != 1 + EyeDoorDefinitions.EyeExtensionRows)
             throw new InvalidDataException("The eye door's eye is not drawn as tall as the old game makes it.");
 

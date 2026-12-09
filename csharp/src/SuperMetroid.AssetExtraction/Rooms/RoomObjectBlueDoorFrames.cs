@@ -5,7 +5,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the sixteen blue-door cap frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectBlueDoorVisualFiles
+public static partial class RoomObjectBlueDoorFrames
 {
     /// <summary>
     /// The looks that show another look's artwork, with the look whose artwork each shows: the closed cap drawn solid shows
@@ -16,16 +16,14 @@ public static partial class RoomObjectBlueDoorVisualFiles
         [DoorCapLook.ClosedSolid] = DoorCapLook.Closed,
     };
 
-    /// <summary>Editable blue-door cap and shared clear-frame JSON filename.</summary>
-    internal const string VisualFileName = "blue-doors.json";
 
     /// <summary>The blue-door cap as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Blue-door", Editable, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Blue-door", Editable, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(WithClosedSolidCaps(RoomObjectFrameImageFiles.Compile(document, Family)));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(WithClosedSolidCaps(RoomObjectFrameExtractor.Images(pictures, Family)));
 
     /// <summary>
     /// The installed caps' pictures and, under each facing's closed cap drawn solid, the picture of that facing's closed

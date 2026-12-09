@@ -61,7 +61,7 @@ public sealed partial class EngineAssetWriter
             foreach (TerrainChangeFrame frame in ScriptedTerrainChangeDefinitions.CrateriaEscapePassage.Frames)
             {
                 at += frame.MoveBefore;
-                cells.AddRange(Layouts.PatchCells(walls, (RoomObjectRevealAndWallVisualFiles.VisualId(CrateriaMainstreetEscapePassageObjectDefinitions.ClearPairDraw),
+                cells.AddRange(Layouts.PatchCells(walls, (RoomObjectRevealAndWallFrames.VisualId(CrateriaMainstreetEscapePassageObjectDefinitions.ClearPairDraw),
                     CrateriaMainstreetEscapePassageObjectDefinitions.OpenPassage)).Select(cell => cell with { Across = cell.Across + at.X, Down = cell.Down + at.Y }));
             }
 
@@ -75,7 +75,7 @@ public sealed partial class EngineAssetWriter
         {
             Layouts.Patch(room, state, "escape_wall_destroyed",
                 new Position16<RoomBlocks>(OldTourianEscapeShaftWallObjectDefinitions.BlockX, OldTourianEscapeShaftWallObjectDefinitions.BlockY),
-                Layouts.PatchCells(walls, (RoomObjectRevealAndWallVisualFiles.VisualId(OldTourianEscapeShaftWallObjectDefinitions.OpenWallDraw),
+                Layouts.PatchCells(walls, (RoomObjectRevealAndWallFrames.VisualId(OldTourianEscapeShaftWallObjectDefinitions.OpenWallDraw),
                     OldTourianEscapeShaftWallObjectDefinitions.OpenedWall)));
         }
 

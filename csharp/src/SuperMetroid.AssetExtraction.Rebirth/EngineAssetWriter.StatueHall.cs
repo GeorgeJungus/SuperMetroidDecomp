@@ -80,8 +80,8 @@ public sealed partial class EngineAssetWriter
         static (string Frame, RoomBlockShape Shape) FloorDrawn(RoomObjectDraw draw) => draw switch
         {
             RoomObjectFrameDraw<TourianAccessDraws.CrumbleDraw> crumbling =>
-                (RoomObjectTourianAccessVisualFiles.VisualId(draw), TourianAccessDraws.CrumbleFamily.Shape(crumbling.Frame)),
-            RoomObjectFrameDraw<TourianAccessDraw> floor => (RoomObjectTourianAccessVisualFiles.VisualId(draw), TourianAccessDraws.Family.Shape(floor.Frame)),
+                (RoomObjectTourianAccessFrames.VisualId(draw), TourianAccessDraws.CrumbleFamily.Shape(crumbling.Frame)),
+            RoomObjectFrameDraw<TourianAccessDraw> floor => (RoomObjectTourianAccessFrames.VisualId(draw), TourianAccessDraws.Family.Shape(floor.Frame)),
             _ => throw new InvalidDataException("The floor of the statue hall draws something that is not one of its own frames."),
         };
         TerrainChangeAt(states, "floor_clear", TourianAccessObjectDefinitions.FloorBlock, TourianAccessFloors.ForState(TourianAccessFloor.Clear),

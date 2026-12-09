@@ -50,7 +50,7 @@ internal sealed partial class DecodedCartridge
 
     private readonly Lazy<SuperMetroid.Core.Rooms.LevelData.InstalledRoomLevelStreams> _roomTerrain;
 
-    private readonly Lazy<Rooms.RoomObjectFrameDocuments> _roomObjectFrames;
+    private readonly Lazy<Rooms.RoomObjectFramePictures> _roomObjectFrames;
 
     private readonly Lazy<Rooms.RoomObjectVisualCatalogSet> _roomObjectPictures;
 
@@ -88,7 +88,7 @@ internal sealed partial class DecodedCartridge
         _samusBody = new(() => Samus.SamusBodyArtworkFiles.Decode(Cartridge));
         _roomLayouts = new(() => Rooms.RoomVisualLayoutFiles.Decode(Cartridge));
         _roomTerrain = new(() => Rooms.RoomLevelStreamFiles.Decode(Cartridge));
-        _roomObjectFrames = new(() => Rooms.RoomObjectFrameDocuments.Decode(Cartridge));
+        _roomObjectFrames = new(() => Rooms.RoomObjectFramePictures.Decode(Cartridge));
         _roomObjectPictures = new(() => Rooms.RoomObjectVisualCatalogSet.Decode(Cartridge, RoomObjectFrames));
         _xrayRevealDocument = new(() => Samus.XrayRevealVisualFiles.Document(Cartridge));
         _xrayReveals = new(() => Samus.XrayRevealVisualFiles.Decode(XrayRevealDocument));
@@ -154,7 +154,7 @@ internal sealed partial class DecodedCartridge
     internal SuperMetroid.Core.Rooms.LevelData.InstalledRoomLevelStreams RoomTerrain => _roomTerrain.Value;
 
     /// <summary>The documents of the room objects' pictured frames, each under the directory the installation keeps it in.</summary>
-    internal Rooms.RoomObjectFrameDocuments RoomObjectFrames => _roomObjectFrames.Value;
+    internal Rooms.RoomObjectFramePictures RoomObjectFrames => _roomObjectFrames.Value;
 
     /// <summary>The room objects' pictured frames, from which the import learns the blocks they write (#1636).</summary>
     internal Rooms.RoomObjectVisualCatalogSet RoomObjectPictures => _roomObjectPictures.Value;

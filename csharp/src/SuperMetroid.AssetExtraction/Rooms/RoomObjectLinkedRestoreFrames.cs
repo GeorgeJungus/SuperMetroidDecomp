@@ -6,10 +6,8 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Installed, replaceable bomb and contact-crumble restore visuals, and the editable identities that name them.</summary>
-public static partial class RoomObjectLinkedRestoreVisualFiles
+public static partial class RoomObjectLinkedRestoreFrames
 {
-    /// <summary>Family-relative JSON filename for the six bomb/contact-crumble horizontal, vertical, and square restoration layouts.</summary>
-    internal const string VisualFileName = "linked-restores.json";
 
     /// <summary>The arrangements of each kind's restorations in the order the import publishes them: side by side, stacked, square.</summary>
     private static readonly BlockArrangement[] ExportOrder = [BlockArrangement.Horizontal, BlockArrangement.Vertical, BlockArrangement.Square];
@@ -27,11 +25,11 @@ public static partial class RoomObjectLinkedRestoreVisualFiles
     /// restorations as it is built, so they are declared before it.
     /// </summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Linked restore", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Linked restore", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The three bomb-block and three contact-crumble restoration layouts, bomb blocks first.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All =>

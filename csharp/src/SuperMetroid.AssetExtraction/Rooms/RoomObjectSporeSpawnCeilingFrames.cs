@@ -6,10 +6,8 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of Spore Spawn's four ceiling frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectSporeSpawnCeilingVisualFiles
+public static partial class RoomObjectSporeSpawnCeilingFrames
 {
-    /// <summary>Editable Spore Spawn ceiling visual JSON filename.</summary>
-    internal const string VisualFileName = "spore-spawn-ceiling.json";
 
     /// <summary>The ceiling's frames in the installed file's order (#2567): the clear, then the ceiling cracked, crumbling and crumbled.</summary>
     private static readonly IReadOnlyList<SporeSpawnCeilingDraw> FrameOrder = Ensure.EveryMemberOnce<SporeSpawnCeilingDraw>(
@@ -22,11 +20,11 @@ public static partial class RoomObjectSporeSpawnCeilingVisualFiles
 
     /// <summary>The Spore Spawn ceiling as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Spore Spawn ceiling", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Spore Spawn ceiling", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw lists of the clear and crumble frames.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All

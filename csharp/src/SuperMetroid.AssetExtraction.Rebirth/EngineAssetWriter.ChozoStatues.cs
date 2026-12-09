@@ -35,7 +35,7 @@ public sealed partial class EngineAssetWriter
     {
         const string directory = GameInstallationLayout.RoomObjectChozoStatueVisualDirectoryName;
         static (string, RoomBlockShape) Drawn(ChozoStatueDraw draw) =>
-            (RoomObjectChozoStatueVisualFiles.VisualId(ChozoStatueDraws.Family.Of(draw)), ChozoStatueDraws.Family.Shape(draw));
+            (RoomObjectChozoStatueFrames.VisualId(ChozoStatueDraws.Family.Of(draw)), ChozoStatueDraws.Family.Shape(draw));
 
         static string? Cue(ChozoStatueCue cue)
         {

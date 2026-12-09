@@ -8,10 +8,8 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the eleven frames of Mother Brain's glass (#1557).</summary>
-public static partial class RoomObjectMotherBrainGlassVisualFiles
+public static partial class RoomObjectMotherBrainGlassFrames
 {
-    /// <summary>The installed file holding the initial, damaged, shifted, shattering and cleared glass frames' pictures.</summary>
-    internal const string VisualFileName = "mother-brain-glass.json";
 
     /// <summary>The glass frames in the installed file's order (#2567): intact, the pane's stages, the rim's, cleared.</summary>
     private static readonly IReadOnlyList<MotherBrainGlassDraw> FrameOrder = Ensure.EveryMemberOnce<MotherBrainGlassDraw>(
@@ -31,11 +29,11 @@ public static partial class RoomObjectMotherBrainGlassVisualFiles
 
     /// <summary>The glass as the import pictures it: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<MotherBrainGlassDraw> Family { get; } =
-        new(VisualFileName, "Mother Brain glass", Layouts());
+        new("Mother Brain glass", Layouts());
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledMotherBrainGlassFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledMotherBrainGlassFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
     /// Every glass frame's geometry as the cartridge writes it: the runs of its draw list, each cell colliding as the

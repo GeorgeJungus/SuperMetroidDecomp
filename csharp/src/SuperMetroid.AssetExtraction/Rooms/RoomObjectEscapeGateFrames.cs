@@ -6,10 +6,8 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the open, half-closed and closed frames of Mother Brain's escape gate (#1557).</summary>
-public static partial class RoomObjectEscapeGateVisualFiles
+public static partial class RoomObjectEscapeGateFrames
 {
-    /// <summary>The installed file holding the gate frames' pictures.</summary>
-    internal const string VisualFileName = "escape-gate.json";
 
     /// <summary>The gate frames in the installed file's order (#2567): open, half closed, closed.</summary>
     private static readonly IReadOnlyList<MotherBrainEscapeGateDraw> FrameOrder = Ensure.EveryMemberOnce<MotherBrainEscapeGateDraw>(
@@ -21,11 +19,11 @@ public static partial class RoomObjectEscapeGateVisualFiles
 
     /// <summary>The gate as the import pictures it: every frame's geometry and published name, keyed by the frame's draw.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        new(VisualFileName, "Escape-gate", Layouts());
+        new("Escape-gate", Layouts());
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
     /// Every gate frame's geometry as the cartridge writes it: one four-cell column from the origin, each cell colliding

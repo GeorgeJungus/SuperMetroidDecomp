@@ -9,11 +9,9 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// The object's frame identity: its frame enum, or the <see cref="Core.Rooms.RoomObjects.RoomObjectDraw"/> of a family
 /// whose frames are typed records or span several frame types.
 /// </typeparam>
-/// <param name="FileName">The installed file holding the frames' pictures.</param>
 /// <param name="Name">The object's name in diagnostics.</param>
 /// <param name="Frames">Every frame with the geometry its picture covers exactly and its published name, in the installed file's order.</param>
 internal sealed partial record RoomObjectFrameFamily<TFrame>(
-    string FileName,
     string Name,
     IReadOnlyList<RoomObjectFamilyFrame<TFrame>> Frames) where TFrame : notnull
 {

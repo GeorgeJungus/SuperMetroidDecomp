@@ -5,10 +5,8 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the twenty-three eye-door frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectEyeDoorVisualFiles
+public static partial class RoomObjectEyeDoorFrames
 {
-    /// <summary>JSON filename for editable eye-door eye, middle, bottom, and shared clearing frames.</summary>
-    internal const string VisualFileName = "eye-doors.json";
 
     /// <summary>The installed name of each side, as the published keys spell it.</summary>
     private static readonly IReadOnlyDictionary<EyeDoorOrientation, string> SideNames = new Dictionary<EyeDoorOrientation, string>
@@ -34,11 +32,11 @@ public static partial class RoomObjectEyeDoorVisualFiles
 
     /// <summary>The eye-door as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Eye-door", Editable, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Eye-door", Editable, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(WithMirroredOpeningClear(RoomObjectFrameImageFiles.Compile(document, Family)));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(WithMirroredOpeningClear(RoomObjectFrameExtractor.Images(pictures, Family)));
 
     /// <summary>The installed frames' pictures and, under the mirrored opening clear, the shared clear's picture mirrored left to right.</summary>
     internal static RoomObjectFrameImages<RoomObjectDraw> WithMirroredOpeningClear(RoomObjectFrameImages<RoomObjectDraw> frames)

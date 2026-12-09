@@ -5,10 +5,8 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the three elevator-platform frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectElevatorPlatformVisualFiles
+public static partial class RoomObjectElevatorPlatformFrames
 {
-    /// <summary>Family-relative installed JSON filename for the elevator platform's three six-cell artwork frames.</summary>
-    internal const string VisualFileName = "elevator-platforms.json";
 
     /// <summary>The platform's frames in the installed file's order (#2567): dim, glowing, bright.</summary>
     private static readonly IReadOnlyList<ElevatorPlatformDraw> FrameOrder = Ensure.EveryMemberOnce<ElevatorPlatformDraw>(
@@ -20,11 +18,11 @@ public static partial class RoomObjectElevatorPlatformVisualFiles
 
     /// <summary>The elevator-platform as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Elevator platform", DrawLists, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Elevator platform", DrawLists, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw lists of the three platform frames in order.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> DrawLists

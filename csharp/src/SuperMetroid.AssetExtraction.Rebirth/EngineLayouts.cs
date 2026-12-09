@@ -114,13 +114,13 @@ internal sealed partial class EngineLayouts
     internal IReadOnlyList<string> GraphicsSets => [.. _graphicsSets];
 
     /// <summary>The room objects' pictured frames.</summary>
-    private readonly RoomObjectFrameDocuments _roomObjectFrames;
+    private readonly RoomObjectFramePictures _roomObjectFrames;
 
     /// <summary>What the X-ray scope shows each kind of block as.</summary>
     private readonly Samus.XrayRevealVisualFiles.XrayRevealVisualDocument _xray;
 
     /// <summary>The layouts of the levels <paramref name="levels"/>, with the room objects' frames and the X-ray scope's reveals.</summary>
-    internal EngineLayouts(EngineAssetTree tree, EngineSheets sheets, InstalledRoomLevelStreams levels, RoomObjectFrameDocuments roomObjectFrames,
+    internal EngineLayouts(EngineAssetTree tree, EngineSheets sheets, InstalledRoomLevelStreams levels, RoomObjectFramePictures roomObjectFrames,
         Samus.XrayRevealVisualFiles.XrayRevealVisualDocument xray)
     {
         _tree = tree;
@@ -642,13 +642,13 @@ internal sealed partial class EngineLayouts
     /// <exception cref="InvalidDataException">The frame has no such cell.</exception>
     internal (int Block, BlockMirroring Mirroring)? FrameBlock(string directory, string frame, int across, int down)
     {
-        foreach (RoomObjectFrameImageFiles.FrameCell cell in _roomObjectFrames.Cells(directory, frame))
+        foreach ((Offset16<RoomBlocks> place, RoomBlockAppearance shown) in _roomObjectFrames.Picture(directory, frame).Cells)
         {
-            if (cell.X != across || cell.Y != down)
+            if (place.X != across || place.Y != down)
                 continue;
-            if (cell.Block is not int block)
+            if (shown.Shows == RoomBlockShown.Nothing)
                 return null;
-            return (block, cell.Mirroring);
+            return (shown.Block, shown.Mirroring);
         }
 
         throw new InvalidDataException($"The room object frame {frame} has no cell {across} across and {down} down.");

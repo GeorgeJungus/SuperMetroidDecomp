@@ -2,6 +2,8 @@ using SuperMetroid.Core.Rooms.LevelData;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.Core.Spatial;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.AssetExtraction.Engine;
@@ -22,7 +24,7 @@ internal sealed partial class EngineRoomObjects
 
     private readonly EngineAssetTree _tree;
     private readonly EngineSheets _sheets;
-    private readonly RoomObjectFrameDocuments _frames;
+    private readonly RoomObjectFramePictures _frames;
     private readonly IReadOnlyList<string> _graphicsSets;
 
     /// <summary>
@@ -32,7 +34,7 @@ internal sealed partial class EngineRoomObjects
     private readonly HashSet<(string Directory, string Frame, string OtherDirectory, string OtherFrame, string Folder)> _emissions = [];
 
     /// <summary>The room objects' pictures, of the frames <paramref name="frames"/>, for the sets of graphics <paramref name="graphicsSets"/>.</summary>
-    internal EngineRoomObjects(EngineAssetTree tree, EngineSheets sheets, RoomObjectFrameDocuments frames, IReadOnlyList<string> graphicsSets)
+    internal EngineRoomObjects(EngineAssetTree tree, EngineSheets sheets, RoomObjectFramePictures frames, IReadOnlyList<string> graphicsSets)
     {
         _tree = tree;
         _sheets = sheets;
@@ -194,7 +196,7 @@ internal sealed partial class EngineRoomObjects
 
     /// <summary>The cells of the frame named <paramref name="frame"/> among those kept under <paramref name="directory"/>.</summary>
     /// <exception cref="InvalidDataException">No such frame is kept there.</exception>
-    private IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> Cells(string directory, string frame) => _frames.Cells(directory, frame);
+    private IReadOnlyDictionary<Offset16<RoomBlocks>, RoomBlockAppearance> Cells(string directory, string frame) => _frames.Picture(directory, frame).Cells;
 
     /// <summary>
     /// The blocks a frame covers, counted from the block its object is placed on: the leftmost and topmost, and how
@@ -202,7 +204,7 @@ internal sealed partial class EngineRoomObjects
     /// </summary>
     internal (int Left, int Top, int Columns, int Rows) Bounds(string directory, string frame, Func<int, int, bool>? wanted = null)
     {
-        var at = Cells(directory, frame).Select(cell => (cell.X, cell.Y))
+        var at = Cells(directory, frame).Keys.Select(cell => (cell.X, cell.Y))
             .Where(cell => wanted is null || wanted(cell.X, cell.Y)).ToList();
         if (at.Count == 0)
             throw new InvalidDataException($"The room object frame {frame} has none of the cells asked for.");
@@ -229,7 +231,7 @@ internal sealed partial class EngineRoomObjects
         string directory, string frame, string folder, Func<int, int, bool>? wanted = null, string? name = null,
         (RgbaPixel[] Pixels, int Width, int Height, int Left, int Top)? over = null, int rows = 0)
     {
-        IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> cells = Cells(directory, frame);
+        IReadOnlyDictionary<Offset16<RoomBlocks>, RoomBlockAppearance> cells = Cells(directory, frame);
         (int firstColumn, int firstRow, int columns, int rowsOfCells) = Bounds(directory, frame, wanted);
         rows = Math.Max(rows, rowsOfCells);
         name = EngineSheets.FileName(name ?? frame);
@@ -277,20 +279,21 @@ internal sealed partial class EngineRoomObjects
     /// part of them drawn in front of what stands in the room onto <paramref name="front"/>; whether there was any.
     /// </summary>
     private bool DrawBlocks(
-        IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> cells, string frame, string graphicsSet, Func<int, int, bool>? wanted, int firstColumn, int firstRow, int columns,
+        IReadOnlyDictionary<Offset16<RoomBlocks>, RoomBlockAppearance> cells, string frame, string graphicsSet, Func<int, int, bool>? wanted, int firstColumn, int firstRow, int columns,
         RgbaPixel[] canvas, RgbaPixel[] front)
     {
         bool hasFront = false;
-        foreach (RoomObjectFrameImageFiles.FrameCell cell in cells)
+        foreach ((Offset16<RoomBlocks> place, RoomBlockAppearance shown) in cells)
         {
-            if (wanted is not null && !wanted(cell.X, cell.Y))
+            if (wanted is not null && !wanted(place.X, place.Y))
                 continue;
-            if (cell.Block is not int block)
+            if (shown.Shows == RoomBlockShown.Nothing)
                 continue;
-            bool across = (cell.Mirroring & BlockMirroring.Horizontal) != 0, down = (cell.Mirroring & BlockMirroring.Vertical) != 0;
+            int block = shown.Block;
+            bool across = (shown.Mirroring & BlockMirroring.Horizontal) != 0, down = (shown.Mirroring & BlockMirroring.Vertical) != 0;
             if (BlockPixels(_sheets, graphicsSet, block, across, down) is not { } pixels)
                 continue;
-            int left = (cell.X - firstColumn) * Block, top = (cell.Y - firstRow) * Block;
+            int left = (place.X - firstColumn) * Block, top = (place.Y - firstRow) * Block;
             for (int y = 0; y < Block; y++)
                 pixels.AsSpan(y * Block, Block).CopyTo(canvas.AsSpan((top + y) * columns * Block + left, Block));
             if (NamedBlockFrontPixels(_sheets, graphicsSet, BlockFrame(block), across, down) is { } inFront)
@@ -324,7 +327,7 @@ internal sealed partial class EngineRoomObjects
     {
         if (wanted is null && !_emissions.Add((directory, frame, otherDirectory, otherFrame, folder)))
             return;
-        IReadOnlyList<RoomObjectFrameImageFiles.FrameCell> cells = Cells(directory, frame), otherCells = Cells(otherDirectory, otherFrame);
+        IReadOnlyDictionary<Offset16<RoomBlocks>, RoomBlockAppearance> cells = Cells(directory, frame), otherCells = Cells(otherDirectory, otherFrame);
         (int firstColumn, int firstRow, int columns, int rows) = Bounds(directory, frame, wanted);
         (int otherColumn, int otherRow, int otherColumns, int otherRows) = Bounds(otherDirectory, otherFrame, wanted);
         if (otherColumns != columns || otherRows != rows)

@@ -5,10 +5,8 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the fourteen downward-gate column and trigger frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectDownwardGateVisualFiles
+public static partial class RoomObjectDownwardGateFrames
 {
-    /// <summary>Family-relative installed JSON filename for six downward-gate column frames and eight left/right trigger layouts.</summary>
-    internal const string VisualFileName = "downward-gates.json";
 
     /// <summary>The gate's frames in the installed file's order (#2567): the column open, lowering and closed, then the four colours' left and right triggers.</summary>
     private static readonly IReadOnlyList<DownwardGateDraw> FrameOrder = Ensure.EveryMemberOnce<DownwardGateDraw>(
@@ -31,11 +29,11 @@ public static partial class RoomObjectDownwardGateVisualFiles
 
     /// <summary>The downward-gate as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Downward gate", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Downward gate", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates the column open, lowering and closed, followed by four left/right trigger color pairs.</summary>
     private static IEnumerable<RoomObjectDraw> Draws()

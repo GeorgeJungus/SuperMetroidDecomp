@@ -7,10 +7,8 @@ using SuperMetroid.Core.Spatial;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of Crocomire's five bridge and invisible-wall frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectCrocomireVisualFiles
+public static partial class RoomObjectCrocomireFrames
 {
-    /// <summary>JSON filename for Crocomire bridge and invisible-wall visual layouts.</summary>
-    internal const string VisualFileName = "crocomire-arena.json";
 
     /// <summary>The bridge and wall frames in the installed file's order (#2567).</summary>
     private static readonly IReadOnlyList<CrocomireArenaMutation> FrameOrder = Ensure.EveryMemberOnce<CrocomireArenaMutation>(
@@ -31,11 +29,11 @@ public static partial class RoomObjectCrocomireVisualFiles
 
     /// <summary>The Crocomire arena as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Crocomire arena", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Crocomire arena", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw lists of every bridge and wall draw.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All

@@ -6,10 +6,8 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Extracts and loads the eight replaceable Samus Eater block frames.</summary>
-public static partial class RoomObjectSamusEaterVisualFiles
+public static partial class RoomObjectSamusEaterFrames
 {
-    /// <summary>Editable Samus Eater plant visual JSON filename.</summary>
-    internal const string VisualFileName = "samus-eater.json";
 
     /// <summary>The plant's eight layouts in the installed file's order (#2567): the floor plant's four, then the ceiling plant's.</summary>
     private static readonly IReadOnlyList<SamusEaterDraw> FrameOrder = Ensure.EveryMemberOnce<SamusEaterDraw>(
@@ -42,11 +40,11 @@ public static partial class RoomObjectSamusEaterVisualFiles
 
     /// <summary>The Samus Eater plant as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Samus Eater plant", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Samus Eater plant", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Maps a validated draw to the artwork catalog's orientation and phase ID.</summary>
     internal static string VisualId(RoomObjectDraw request) =>

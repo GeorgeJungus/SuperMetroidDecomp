@@ -42,7 +42,7 @@ public sealed partial class EngineAssetWriter
                 $"{BlockArrangementKeys.Installed.Of(breaking.Frame.Layout)}-{BlockBreakupStageKeys.Installed.Of(breaking.Frame.Stage)}",
                 ShotBlockObjectDraws.BreakupFamily.Shape(breaking.Frame)),
             RoomObjectFrameDraw<BotwoonWallDraw> wall => (
-                GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName, RoomObjectBotwoonWallVisualFiles.VisualId(draw),
+                GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName, RoomObjectBotwoonWallFrames.VisualId(draw),
                 BotwoonWallObjectDraws.Family.Shape(wall.Frame)),
             _ => throw new InvalidDataException("Botwoon's wall draws something that is not one of its own frames or a block breaking up."),
         };

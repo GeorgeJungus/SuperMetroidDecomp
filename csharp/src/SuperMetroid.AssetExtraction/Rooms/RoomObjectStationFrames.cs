@@ -5,18 +5,16 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the twenty station frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectStationVisualFiles
+public static partial class RoomObjectStationFrames
 {
-    /// <summary>Family-relative installed JSON filename for twenty map, refill, save, and station-access draw layouts.</summary>
-    internal const string VisualFileName = "stations.json";
 
     /// <summary>The station as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Station", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Station", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The draw list of <paramref name="draw"/>, which must be one of the station draws.</summary>
     /// <exception cref="InvalidDataException"><paramref name="draw"/> is not a station draw.</exception>

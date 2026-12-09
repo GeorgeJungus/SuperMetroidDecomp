@@ -6,7 +6,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of Bomb Torizo's intact and cleared hand frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectBombTorizoHandVisualFiles
+public static partial class RoomObjectBombTorizoHandFrames
 {
     /// <summary>
     /// Each hand frame's strips, where each starts and how many blocks long: the intact hand is written as the hand's block
@@ -28,16 +28,14 @@ public static partial class RoomObjectBombTorizoHandVisualFiles
             ],
         };
 
-    /// <summary>Editable Bomb Torizo hand PLM visual JSON filename.</summary>
-    internal const string VisualFileName = "bomb-torizo-hand.json";
 
     /// <summary>The Bomb Torizo hand as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Bomb Torizo hand", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Bomb Torizo hand", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>The intact and cleared hand draw lists, in authored order.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All

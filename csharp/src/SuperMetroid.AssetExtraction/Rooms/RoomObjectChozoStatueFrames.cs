@@ -6,7 +6,7 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the three Chozo statue terrain frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectChozoStatueVisualFiles
+public static partial class RoomObjectChozoStatueFrames
 {
     /// <summary>
     /// The strips both slope-access frames are written as: the ledge, the fill five rows below it, and the step below the
@@ -27,16 +27,14 @@ public static partial class RoomObjectChozoStatueVisualFiles
             [ChozoStatueDraw.LowerNorfairClearedHand] = [RoomObjectShapeRun.Row(new(0, 0), 1)],
         };
 
-    /// <summary>JSON filename for the cleared Chozo hand and Wrecked Ship slope-access appearances.</summary>
-    internal const string VisualFileName = "chozo-statues.json";
 
     /// <summary>The Chozo statue as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Chozo statue", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Chozo statue", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates the three supported physical draw identities for artwork export.</summary>
     private static IEnumerable<RoomObjectDraw> Draws()

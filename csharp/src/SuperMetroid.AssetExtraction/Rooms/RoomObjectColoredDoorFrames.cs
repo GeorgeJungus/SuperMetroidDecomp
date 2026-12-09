@@ -6,10 +6,8 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the forty-eight yellow, green and red door-cap frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectColoredDoorVisualFiles
+public static partial class RoomObjectColoredDoorFrames
 {
-    /// <summary>JSON filename for yellow, green, and red door-cap visual frames.</summary>
-    internal const string VisualFileName = "colored-doors.json";
 
     /// <summary>The cap colours in the installed file's order (#2567): yellow, green, red.</summary>
     private static readonly IReadOnlyList<ColoredDoorColor> Colors = Ensure.EveryMemberOnce<ColoredDoorColor>(
@@ -21,11 +19,11 @@ public static partial class RoomObjectColoredDoorVisualFiles
 
     /// <summary>The coloured-door cap as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Colored-door", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Colored-door", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates yellow, green, and red cap frames in their authored order.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All

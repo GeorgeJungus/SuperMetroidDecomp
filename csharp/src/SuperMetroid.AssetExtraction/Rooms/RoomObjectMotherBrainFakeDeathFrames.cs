@@ -10,10 +10,8 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// The installed pictures of the room changes of Mother Brain's fake death (#1557): the wall fill, the escape door, the
 /// twelve mural rows and the six tube clears.
 /// </summary>
-public static partial class RoomObjectMotherBrainFakeDeathVisualFiles
+public static partial class RoomObjectMotherBrainFakeDeathFrames
 {
-    /// <summary>The installed file holding the fake-death room frames' pictures.</summary>
-    internal const string VisualFileName = "mother-brain-fake-death.json";
 
     /// <summary>
     /// The tube clears in the installed file's order after the wall, the door and the mural rows (#2567): the ceiling's,
@@ -32,9 +30,9 @@ public static partial class RoomObjectMotherBrainFakeDeathVisualFiles
     /// <summary>The fake-death room changes as the import pictures them: every frame's geometry and published name, by draw.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } = CreateFamily();
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledMotherBrainFakeDeathFrames Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledMotherBrainFakeDeathFrames Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>
     /// Every fake-death room frame's geometry as the cartridge writes it, and its published name, in the installed file's
@@ -78,7 +76,7 @@ public static partial class RoomObjectMotherBrainFakeDeathVisualFiles
             Add(MotherBrainFakeDeathDraws.MuralRowFamily, MotherBrainFakeDeathDraws.MuralRow(row), muralRow, MuralRowId(row));
         foreach (MotherBrainFakeDeathDraw frame in TubeClears)
             AddFrame(frame);
-        return new(VisualFileName, "Mother Brain fake-death room", layouts);
+        return new("Mother Brain fake-death room", layouts);
     }
 
     /// <summary>The published name of the mural's row <paramref name="row"/>, counted from its top row: its row number from one.</summary>

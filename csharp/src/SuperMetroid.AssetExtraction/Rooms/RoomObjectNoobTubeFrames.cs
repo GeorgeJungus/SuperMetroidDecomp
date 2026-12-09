@@ -4,18 +4,16 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Cartridge-checked, strictly visual-only installed n00b-tube artwork.</summary>
-public static partial class RoomObjectNoobTubeVisualFiles
+public static partial class RoomObjectNoobTubeFrames
 {
-    /// <summary>Editable n00b-tube visual JSON filename.</summary>
-    internal const string VisualFileName = "noob-tube.json";
 
     /// <summary>The n00b-tube as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "n00b-tube", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("n00b-tube", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates the tube's five frames in their published order: the glass's three, then the opened rows, upper first.</summary>
     private static IEnumerable<NoobTubeDraw> Draws()

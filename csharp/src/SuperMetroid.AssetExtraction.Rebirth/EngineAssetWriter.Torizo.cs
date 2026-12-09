@@ -102,7 +102,7 @@ public sealed partial class EngineAssetWriter
             steps.Add(new JsonObject
             {
                 ["pictures"] = Layouts.ColumnPictures(state, GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName,
-                    RoomObjectRevealAndWallVisualFiles.VisualId(frame.Draw), EscapeAnimalWallDefinitions.HeightInBlocks),
+                    RoomObjectRevealAndWallFrames.VisualId(frame.Draw), EscapeAnimalWallDefinitions.HeightInBlocks),
                 ["updates"] = frame.Updates,
             });
         }
@@ -697,7 +697,7 @@ public sealed partial class EngineAssetWriter
         const string directory = GameInstallationLayout.RoomObjectBombTorizoHandVisualDirectoryName;
         const string file = "bosses/bomb_torizo_hand.json";
         string folder = file[..file.LastIndexOf('.')];
-        static string Frame(BombTorizoHandDraw draw) => RoomObjectBombTorizoHandVisualFiles.VisualId(draw);
+        static string Frame(BombTorizoHandDraw draw) => RoomObjectBombTorizoHandFrames.VisualId(draw);
 
         // The picture of one of its two frames; the cleared hand shows nothing at all.
         string Picture(BombTorizoHandDraw draw)

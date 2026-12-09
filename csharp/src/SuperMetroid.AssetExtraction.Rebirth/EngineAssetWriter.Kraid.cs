@@ -49,7 +49,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>The installed frame, and the kinds of block it makes, of something the old Kraid draws into its room.</summary>
     private static (string Frame, RoomBlockShape Shape) KraidDrawn(RoomObjectDraw draw) => draw switch
     {
-        RoomObjectFrameDraw<KraidRoomDraw> framed => (RoomObjectKraidVisualFiles.VisualId(framed.Frame), KraidRoomObjectDraws.Family.Shape(framed.Frame)),
+        RoomObjectFrameDraw<KraidRoomDraw> framed => (RoomObjectKraidFrames.VisualId(framed.Frame), KraidRoomObjectDraws.Family.Shape(framed.Frame)),
         RoomObjectFrameDraw<KraidRoomObjectDraws.CrumbleDraw> crumbling => (crumbling.Frame.Stage switch
         {
             BlockBreakupStage.Rock => "crumble-rock",

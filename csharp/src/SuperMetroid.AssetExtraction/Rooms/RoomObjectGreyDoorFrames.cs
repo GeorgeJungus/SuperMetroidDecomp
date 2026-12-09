@@ -5,18 +5,16 @@ using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>The installed pictures of the twenty grey-door and shared clear-cap frames (#1557), and the published names that key them.</summary>
-public static partial class RoomObjectGreyDoorVisualFiles
+public static partial class RoomObjectGreyDoorFrames
 {
-    /// <summary>Family-relative JSON filename for twenty grey-door and shared clear-cap layouts.</summary>
-    internal const string VisualFileName = "grey-doors.json";
 
     /// <summary>The grey-door cap as the import pictures them: every frame's geometry and published name.</summary>
     internal static RoomObjectFrameFamily<RoomObjectDraw> Family { get; } =
-        RoomObjectFrameImageFiles.DrawFamily(VisualFileName, "Grey-door", All, VisualId);
+        RoomObjectFrameExtractor.DrawFamily("Grey-door", All, VisualId);
 
-    /// <summary>The frames' pictures, compiled from their document as the installation holds them (#1557).</summary>
-    internal static InstalledRoomObjectPictures Compile(RoomObjectFrameImageFiles.FrameDocument document) =>
-        new(RoomObjectFrameImageFiles.Compile(document, Family));
+    /// <summary>The frames' pictures, each as the cartridge draws it (#1557).</summary>
+    internal static InstalledRoomObjectPictures Compile(IReadOnlyDictionary<string, RoomObjectFrameImage> pictures) =>
+        new(RoomObjectFrameExtractor.Images(pictures, Family));
 
     /// <summary>Enumerates all twenty authored cap records for artwork import and export.</summary>
     internal static IEnumerable<RoomObjectDrawLists.DrawList> All
