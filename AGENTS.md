@@ -1,13 +1,13 @@
 # Project Working Instructions
 
-## Read the v1.0.0 manifesto first
+## Read the manifesto first
 
-- Read [the v1.0.0 manifesto](docs/v1.0.0-manifesto.md) first, then
+- Read [the manifesto](docs/v1.0.0-manifesto.md) first, then
   [the Godot architecture guide](docs/godot-architecture.md) and [the type system](docs/godot-types.md).
 
 ## The Godot destination
 
-- v1.0.0 is the game written new in Godot. [The v1.0.0 manifesto](docs/v1.0.0-manifesto.md)
+- Rebirth is the game written new in Godot. [The manifesto](docs/v1.0.0-manifesto.md)
   states the goal and rules and wins over every other document for that work;
   [the Godot architecture guide](docs/godot-architecture.md) says how the project is built, and
   [the type system](docs/godot-types.md) lists every kind of type it is made of and how to decide
@@ -29,14 +29,13 @@
   build alone carries the asset extractor and calls it once, through `Game.RomAssets`; see the
   manifesto's section 1 for what that means for "no references to the old code". No other
   build carries it, and nothing else of the Godot project touches it.
-- 0.9.x was the Classic game, and it went with it: there is no Classic build left to fix.
 - The asset extractor reads the old code's definitions, and of the old code only what it
   reaches is kept. Whether a value is read from the old definitions or typed does not matter, so long
   as it is right: a typed value is not a difference from the cartridge and gets no parity
   ticket, and a small change to the old code made so that the extractor can read a value is
   not a question of the rules.
 - For Godot work, parity means the same observable results from the same inputs, not the
-  same internal order or state (v1.0.0 manifesto, section 4). The recorded movies are off
+  same internal order or state (manifesto, section 4). The recorded movies are off
   limits until the owner opens testing.
 - The engine holds nothing that nothing uses. The owner's words: "At this stage the engine
   shouldnt have unused resources in it. If generalize carrier doesnt work, then remove it.
@@ -100,15 +99,15 @@
 - A known gameplay difference is a defect, never an accepted end state. "Close enough",
   "simplified", "the Godot way" and "still different, not fixed" are not outcomes of a piece
   of work. A gameplay difference is fixed, or it stays open as a ticket.
-- Every gameplay difference found gets its own ticket in the `v1.0.0` milestone, whether it was found
+- Every gameplay difference found gets its own ticket, whether it was found
   by reading the old code, while building something else, or left behind by the work in
-  hand. v1.0.0 is not complete while one is open.
+  hand.
 - When migrating anything, read the old code for it line by line and carry over exactly what
   it does, in the Godot design. Numbers that agree are not enough: the order of an update,
   the rules that use the numbers, and the oddities of the cartridge's arithmetic are part of
   the behaviour.
 - This does not open the recorded movies. They stay off limits until the owner opens testing
-  (v1.0.0 manifesto, section 4); until then parity is reached by reading the old code.
+  (manifesto, section 4); until then parity is reached by reading the old code.
 
 ## Rules come from the owner
 
@@ -116,7 +115,7 @@
   ban, a process), in code, tickets or documents. Those are the owner's.
 - Building out what the Godot documents define is the agent's job and needs no asking: each
   section says why it is the way it is and how to extend it, and an extension is written
-  into the document in the same change (v1.0.0 manifesto, section 6).
+  into the document in the same change (manifesto, section 6).
 
 ## Discord version updates
 
@@ -279,13 +278,11 @@ reproducing a reported bug.
 
 ## Milestones
 
-- Every open ticket belongs to a GitHub milestone named for the release that ships it
-  (`v0.6.0`, `v1.0.0`, ...). Place every new ticket in the appropriate milestone when
-  creating it, including child tickets and source-inspection findings. A ticket left
+- Every open ticket belongs to a GitHub milestone named for the release that ships it.
+  Place every new ticket in the appropriate milestone when creating it, including child tickets and source-inspection findings. A ticket left
   without a milestone is an error to correct.
-- Minor versions (`0.x.0`) are planned release bands; read each milestone's description
-  for its scope. Patch versions (`0.x.y`) are reserved for bugfix releases.
-- `v1.0.0` is the game written new in Godot (umbrella #1393).
+- Minor versions (`x.y.0`) are planned release bands; read each milestone's description
+  for its scope. Patch versions (`x.y.z`) are reserved for bugfix releases.
 
 ## Issue-fix workflow
 
@@ -366,7 +363,7 @@ reproducing a reported bug.
   and commit nothing), the main session goes on developing on main. The owner's answer, 2026-11-25, to the
   question "May I keep fixing code on main ... while they read?", asked while three read-only investigation
   agents ran: "Yes, develop meanwhile".
-- Every agent prompt includes the v1.0.0 manifesto's section 6 rules and this section.
+- Every agent prompt includes the manifesto's section 6 rules and this section.
 - Before branching agents off for a ticket, merge that ticket's pre-existing WIP branches into main first, so
   agents start from all existing work.
 - No branch pile-up: when a ticket's work is complete, every branch it used (pre-existing WIP and agent branches)
