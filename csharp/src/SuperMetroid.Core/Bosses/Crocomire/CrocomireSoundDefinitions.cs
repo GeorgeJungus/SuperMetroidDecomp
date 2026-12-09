@@ -1,13 +1,13 @@
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Crocomire's enemy-library sound effects, queued at normal priority.</summary>
+/// <summary>Crocomire's sound effects, queued at normal priority.</summary>
 internal static partial class CrocomireSoundDefinitions
 {
     /// <summary>The sound queued as each fight projectile leaves the mouth.</summary>
-    internal static readonly SoundEffectId ProjectileSpit = EnemySound.Rattle;
+    internal static readonly SoundEffectId ProjectileSpit = RoomSound.CrocomireSpit;
 
     /// <summary>The acid burn, repeated at <see cref="CrocomireBridgeCollapseDefinitions.AcidSoundInterval"/> while the body sinks.</summary>
-    internal static readonly SoundEffectId AcidBurn = EnemySound.RisingSqueaks;
+    internal static readonly SoundEffectId AcidBurn = RoomSound.CrocomireAcidDamage;
 
     /// <summary>The big explosion of the body and skeleton animations and the spike-wall pieces.</summary>
     internal static readonly SoundEffectId BigExplosion = EnemySound.BigExplosion;
