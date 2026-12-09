@@ -31,7 +31,7 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// shapes (#1805), then its mirroring's code; an extension writes its offset as a
 /// signed byte, -128 through 127; air, unrevealed air, solid and door blocks write nothing and hold
 /// <see cref="RoomBlockBehavior.None"/>. Where each door block leads is its room's own and installed by name beside the
-/// levels (<see cref="RoomDoorBlockFiles"/>, #2090). The load rebuilds every
+/// levels (<see cref="RoomDoorBlockExtractor"/>, #2090). The load rebuilds every
 /// other reading from the one written, as the game reads one behaviour under every kind
 /// (<see cref="SuperMetroid.Core.Compatibility.BlockParameterCarryOver{TBehavior, TReading}"/>).
 /// </para>
@@ -52,7 +52,7 @@ public static partial class RoomLevelStreamFiles
             levels.Add(level, RoomLevelStreamDecoder.Decode(level, stream, width, RoomVisualLayoutFiles.RetailLevelAreas[level]));
             doorLinks.Add(level, RoomLevelStreamDecoder.DoorLinks(level, stream, width));
         }
-        return new InstalledRoomLevelStreams(levels, RoomVisualLayoutSourceDefinitions.All, RoomDoorBlockFiles.Decode(doorLinks),
-            RoomDoorBlockFiles.RetailUses);
+        return new InstalledRoomLevelStreams(levels, RoomVisualLayoutSourceDefinitions.All, RoomDoorBlockExtractor.Decode(doorLinks),
+            RoomDoorBlockExtractor.RetailUses);
     }
 }

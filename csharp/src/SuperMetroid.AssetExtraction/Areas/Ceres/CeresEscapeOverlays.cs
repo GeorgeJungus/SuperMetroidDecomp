@@ -6,23 +6,16 @@ using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
-/// <summary>Editable tiles for Ceres's three fixed warning overlays: the title and the Japanese subtitle's two lines.</summary>
+/// <summary>The tiles of Ceres's three fixed warning overlays: the title and the Japanese subtitle's two lines.</summary>
 public sealed partial class CeresEscapeOverlays
 {
-    /// <summary>Every page's installed tiles in tilemap order, keyed by the page's installed name.</summary>
+    /// <summary>Every page's tiles in tilemap order, keyed by the page's name.</summary>
     private readonly Dictionary<string, BackgroundTile[]> pages;
-    /// <summary>Retains the three complete installed warning pages.</summary>
-    private CeresEscapeOverlays(Dictionary<string, BackgroundTile[]> pages) => this.pages = pages;
+    /// <summary>Keeps the three warning pages.</summary>
+    internal CeresEscapeOverlays(Dictionary<string, BackgroundTile[]> pages) => this.pages = pages;
 
-    /// <summary>One page's installed tiles, in tilemap order.</summary>
+    /// <summary>One page's tiles, in tilemap order.</summary>
     internal BackgroundTile[] PageTiles(CeresEscapeWarningPicture page) => pages[page.Name];
-
-    /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
-    /// <exception cref="InvalidDataException">The document is invalid.</exception>
-    internal static CeresEscapeOverlays Compile(CeresEscapeOverlayTilemapDocument document)
-    {
-        return new(CompilePages(document));
-    }
 
     /// <summary>Provides a page's tiles only when <paramref name="page"/> is one of the three overlays.</summary>
     /// <param name="page">The overlay.</param>
@@ -38,31 +31,4 @@ public sealed partial class CeresEscapeOverlays
         return false;
     }
 
-    /// <summary>Requires the exact three page names and dimensions and copies every page's tiles.</summary>
-    private static Dictionary<string, BackgroundTile[]> CompilePages(
-        CeresEscapeOverlayTilemapDocument document)
-    {
-        Ensure.NotNull(document);
-        if (document.Version != CeresWarningGlyphDefinitions.Version ||
-            document.Pages is null ||
-            document.Pages.Count != CeresEscapeOverlayPages.All.Length)
-            throw new InvalidDataException(
-                $"Ceres escape overlay requires version {CeresWarningGlyphDefinitions.Version} and three named tilemaps.");
-        var compiled = new Dictionary<string, BackgroundTile[]>(StringComparer.Ordinal);
-        foreach (CeresEscapeWarningPicture definition in
-                 CeresEscapeOverlayPages.All)
-        {
-            if (!document.Pages.TryGetValue(definition.Name, out BackgroundTile[]? tiles) ||
-                tiles is null || tiles.Length != definition.WordCount)
-                throw new InvalidDataException(
-                    $"Ceres escape tilemap {definition.Name} requires {definition.WordCount} tiles.");
-            compiled.Add(definition.Name, [.. tiles]);
-        }
-        if (document.Pages.Keys.Any(name =>
-                !CeresEscapeOverlayPages.All
-                    .Any(definition => definition.Name == name)))
-            throw new InvalidDataException(
-                "Ceres escape overlay contains an unknown tilemap name.");
-        return compiled;
-    }
 }

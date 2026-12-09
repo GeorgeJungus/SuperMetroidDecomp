@@ -320,7 +320,7 @@ internal sealed partial class EngineLayouts
     private void WriteDoorBlocks()
     {
         var rooms = new JsonObject();
-        foreach (IGrouping<RoomDefinition, RoomLevelUse> room in RoomDoorBlockFiles.RetailUses
+        foreach (IGrouping<RoomDefinition, RoomLevelUse> room in RoomDoorBlockExtractor.RetailUses
                      .GroupBy(use => use.Room).OrderBy(uses => uses.Key.Name, StringComparer.Ordinal))
         {
             var levels = new JsonObject();
@@ -329,7 +329,7 @@ internal sealed partial class EngineLayouts
                 var exits = new JsonObject();
                 foreach (IGrouping<string, RoomDoorBlock> exit in _levels.DoorBlocks(use.Room, use.Level)
                              .OrderBy(block => block.Block.Y).ThenBy(block => block.Block.X)
-                             .GroupBy(block => RoomDoorBlockFiles.NameOf(block.Exit))
+                             .GroupBy(block => RoomDoorBlockExtractor.NameOf(block.Exit))
                              .OrderBy(blocks => blocks.Key, StringComparer.Ordinal))
                     exits[exit.Key] = new JsonArray([.. exit.Select(block => (JsonNode)new JsonObject { ["x"] = (int)block.Block.X, ["y"] = (int)block.Block.Y })]);
                 levels[use.Level.Name] = exits;

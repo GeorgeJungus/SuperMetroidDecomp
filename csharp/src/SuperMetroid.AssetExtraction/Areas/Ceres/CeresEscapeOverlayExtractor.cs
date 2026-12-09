@@ -6,14 +6,14 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
-/// <summary>Exports fixed Ceres warning tile words without exposing DMA control metadata.</summary>
-internal static partial class CeresEscapeOverlayTilemapFiles
+/// <summary>Reads the Ceres escape warning's fixed tile words, not its DMA control.</summary>
+internal static partial class CeresEscapeOverlayExtractor
 {
-    /// <summary>Exports every fixed warning page's tile words.</summary>
-    internal static CeresEscapeOverlayTilemapDocument Document(ISnesAddressSpace bus)
+    /// <summary>Every warning page's tiles, in tilemap order.</summary>
+    internal static CeresEscapeOverlays Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var pages = new Dictionary<string, BackgroundTile[]>();
+        var pages = new Dictionary<string, BackgroundTile[]>(StringComparer.Ordinal);
         foreach (CeresEscapeWarningPicture page in
                  CeresEscapeOverlayPages.All)
         {
@@ -23,15 +23,8 @@ internal static partial class CeresEscapeOverlayTilemapFiles
                 source[index] = bus.ReadCartridgeWord((int)first.AddWithinBank(index * sizeof(ushort)));
             pages.Add(page.Name, BackgroundTileWords.ToTiles(source));
         }
-        return new CeresEscapeOverlayTilemapDocument
-        {
-            Version = CeresWarningGlyphDefinitions.Version,
-            Pages = pages,
-        };
+        return new CeresEscapeOverlays(pages);
     }
-
-    /// <summary>The overlays, decoded in memory.</summary>
-    internal static CeresEscapeOverlays Decode(ISnesAddressSpace bus) => CeresEscapeOverlays.Compile(Document(bus));
 
     /// <summary>
     /// Where the cartridge stores <paramref name="page"/>'s words: the title on its own, the Japanese subtitle's lines one

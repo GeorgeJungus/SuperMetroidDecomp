@@ -91,10 +91,10 @@ internal static partial class EnemyTileArtworkDecoder
             },
             new AreaSourceArtwork
             {
-                CeresDoor = CeresDoorVisualFiles.Decode(bus),
+                CeresDoor = CeresDoorExtractor.Decode(bus),
                 CeresEscapeTiles = new CeresEscapeTileArtwork(CeresEscapeTileArtworkDefinitions.All.ToDictionary(page => page,
                     page => Page(bus, (int)EscapeSourceDefinitions.CeresEscapePageSources[page], page.ByteCount))),
-                CeresEscapeOverlayTilemaps = CeresEscapeOverlayTilemapFiles.Decode(bus),
+                CeresEscapeOverlayTilemaps = CeresEscapeOverlayExtractor.Decode(bus),
                 TourianStatueColors = TourianStatueColorExtractor.Decode(bus),
             });
     }
