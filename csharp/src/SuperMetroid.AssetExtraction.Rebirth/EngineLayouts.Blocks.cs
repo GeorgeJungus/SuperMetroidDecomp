@@ -146,7 +146,7 @@ internal sealed partial class EngineLayouts
             if (anyInFront)
             {
                 string frontPath = EngineAssetTree.FrontPath(path);
-                _tree.WritePicture(frontPath, width, height, front);
+                _tree.WriteMap(frontPath, width, height, front);
                 if (frontRegions is not null)
                     _tree.WriteRegionMap(frontPath, width, height, frontRegions);
             }

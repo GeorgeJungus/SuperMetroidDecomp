@@ -396,7 +396,7 @@ public partial class TitleMode : GameMode
             laid.QueueFree();
         }
 
-        _menu = new MenuRows([.. _offered.Select(choice => new MenuRows.Row(NameOf(choice)))], MenuNameX, valueX: null, MenuFirstRowY) { Visible = visible };
+        _menu = new MenuRows([.. _offered.Select(choice => new MenuRows.Row(NameOf(choice)))], MenuNameX, values: null, MenuFirstRowY) { Visible = visible };
         layer.AddChild(_menu);
         layer.MoveChild(_menu, at);
         PlaceCursor();

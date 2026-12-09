@@ -17,9 +17,7 @@ public sealed class ActorVisualChecks
     {
         using var assets = new TempAssets()
             .WithBytes("pictures/a.png", Picture(new Color(1, 0, 0)))
-            .WithBytes("pictures/b.png", Picture(new Color(0, 1, 0)))
-            .With("pictures/region_maps.json", """{ "maps": {} }""")
-            .With("pictures/twins.json", """{ "groups": [] }""");
+            .WithBytes("pictures/b.png", Picture(new Color(0, 1, 0)));
         var visual = new ActorVisual { PictureOffset = new Vector2I(-2, -3) };
         try
         {
@@ -57,9 +55,7 @@ public sealed class ActorVisualChecks
     {
         using var assets = new TempAssets()
             .WithBytes("pictures/a.png", Picture(new Color(1, 0, 0)))
-            .WithBytes("pictures/b.png", Picture(new Color(0, 1, 0)))
-            .With("pictures/region_maps.json", """{ "maps": {} }""")
-            .With("pictures/twins.json", """{ "groups": [] }""");
+            .WithBytes("pictures/b.png", Picture(new Color(0, 1, 0)));
         foreach (bool keeps in new[] { true, false })
         {
             var library = new Engine.Content.ContentLibrary(assets.Folder);

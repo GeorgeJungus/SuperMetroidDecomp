@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.AssetExtraction.CartridgeTables;
@@ -23,10 +24,19 @@ public static partial class SamusHurtColorExtractor
         return new SamusHurtColorDocument
         {
             Version = SamusHurtColorFile.Version,
-            Hurt = ReadColors(bus, SamusSourceDefinitions.HurtFlashColors.Value),
-            Intro = ReadColors(bus, SamusSourceDefinitions.IntroHurtFlashColors.Value),
+            Hurt = ReadColors(bus, Address(SamusHurtColorVariant.Hurt)),
+            Intro = ReadColors(bus, Address(SamusHurtColorVariant.Intro)),
         };
     }
+
+    /// <summary>Where the cartridge holds <paramref name="variant"/>'s sixteen colours: its colour zero's word.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="variant"/> is no flash palette.</exception>
+    internal static int Address(SamusHurtColorVariant variant) => variant switch
+    {
+        SamusHurtColorVariant.Hurt => SamusSourceDefinitions.HurtFlashColors.Value,
+        SamusHurtColorVariant.Intro => SamusSourceDefinitions.IntroHurtFlashColors.Value,
+        _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, "No such flash palette."),
+    };
 
     /// <summary>Decodes one complete sixteen-color native OBJ row into five-bit channel values.</summary>
     private static PaletteRgb5[] ReadColors(ISnesAddressSpace bus, int address)

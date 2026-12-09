@@ -22,7 +22,7 @@ public static partial class SamusHyperBeamColorExtractor
         var frames = new PaletteRgb5[SamusHyperBeamColorFormat.FrameCount][];
         for (int frame = 0; frame < frames.Length; frame++)
         {
-            int address = SamusSourceDefinitions.HyperBeamPalettes.Value - frame * SamusSourceDefinitions.HyperBeamPaletteStride;
+            int address = Address(frame);
             byte[] source = RomDataReader.ReadFixedBank(bus, address,
                 SamusHyperBeamColorFormat.ColorsPerFrame * sizeof(ushort));
             frames[frame] = new PaletteRgb5[SamusHyperBeamColorFormat.ColorsPerFrame];
@@ -38,4 +38,10 @@ public static partial class SamusHyperBeamColorExtractor
             Frames = frames,
         };
     }
+
+    /// <summary>Where the cartridge holds the Hyper Beam's suit colours shown at <paramref name="frame"/>: later frames descend.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is past the cycle's frames.</exception>
+    internal static int Address(int frame) => (uint)frame < SamusHyperBeamColorFormat.FrameCount
+        ? SamusSourceDefinitions.HyperBeamPalettes.Value - frame * SamusSourceDefinitions.HyperBeamPaletteStride
+        : throw new ArgumentOutOfRangeException(nameof(frame));
 }

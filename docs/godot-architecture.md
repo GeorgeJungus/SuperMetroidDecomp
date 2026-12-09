@@ -407,7 +407,13 @@ placed from the `ShownView` and fills the display, not the standard screen.
   assets. This game's makers share what the player is asked for and how the extractor's counts are shown
   (`Game.ExtractorAssets`): its Android build makes them on the device from the ROM the player chooses
   (`Game.RomAssets`); its Windows build has the extractor's program shipped beside it make them
-  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself. What both ways of making them
+  (`Game.ExtractorProgramAssets`), and carries nothing of the extractor itself. A picture is stored once, with every
+  flip and rotation of it, in a file named by an id of what it shows, whatever names show it; the names, each with its
+  file's id and the turn that makes what it shows from the file, are one file at the root (`pictures.json`), which the
+  game reads whole as its first library is made and asks every picture through, reading the file turned as the name
+  shows it (`Engine.Content.PictureNames`, `Engine.Content.PictureTurn`, #4749). Where the extractor is worked on (`godot/assets.ps1`), a picture drawn again
+  by a name already drawn fails the making with an error naming every one (#1635, #4749): whatever shows a picture
+  again names it; the games make theirs without that check, which is spared them for speed. What both ways of making them
   share, the file kept to make them from, the version made and the making, is `Engine.Core.InstalledAssets`. Started
   with `--prepare` (and the file in `--source=`), as RecompLauncher's setup step runs it, the exported game makes its
   assets without a window, printing the launcher's lines, and ends (`Engine.Core.AssetsPreparation`, #4672); a
@@ -416,7 +422,9 @@ placed from the `ShownView` and fills the display, not the standard screen.
   build and the capture scenes read their assets from that folder in place of the project's or the installed one
   (`ContentLibrary.FolderArgument`, `ContentLibrary.ProjectFolder`), so assets made from another ROM, or edited, are
   tried without being copied over those; an exported game makes nothing into a folder named so, and a folder that is
-  not there fails the start.
+  not there fails the start. A folder of replacements may be laid over the assets while the game runs
+  (`ContentLibrary.ReplaceFrom`): a file in it is read in place of the assets' file or picture of the same name, and
+  one it lacks is read from the assets. The player's imported sprites are laid over them so (#4757).
 - The player's own files (saves, options, filter presets, the tester's assists) are kept in one folder, named in
   one place (`Engine.Core.PlayerFiles`): Godot's user folder, or the data folder RecompLauncher names in
   `RECOMPLAUNCHER_DATA` when it starts the game, so that the launcher moves, backs up and uninstalls the game with

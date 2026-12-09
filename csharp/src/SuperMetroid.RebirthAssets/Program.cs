@@ -55,7 +55,7 @@ internal static partial class Program
             }
 
             new Thread(EndWhenTheGameGoes) { IsBackground = true, Name = "Game watch" }.Start();
-            AssetExtraction.Engine.RebirthAssets.Make(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), new Reports());
+            AssetExtraction.Engine.RebirthAssets.Make(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), new Reports(), refuseCopies: false);
             return 0;
         }
         catch (Exception exception)

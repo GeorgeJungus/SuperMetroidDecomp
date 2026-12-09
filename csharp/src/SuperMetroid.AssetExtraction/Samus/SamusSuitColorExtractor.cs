@@ -5,6 +5,7 @@ using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.AssetExtraction.Samus.Artwork;
+using SuperMetroid.Core.Samus.Colours;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
@@ -23,9 +24,9 @@ public static partial class SamusSuitColorExtractor
         return new SamusSuitColorDocument
         {
             Version = SamusSuitColorFile.Version,
-            Power = Read(SamusSourceDefinitions.PowerSuitPalette.Value),
-            Varia = Read(SamusSourceDefinitions.VariaSuitPalette.Value),
-            Gravity = Read(SamusSourceDefinitions.GravitySuitPalette.Value),
+            Power = Read(Address(SamusSuit.Power)),
+            Varia = Read(Address(SamusSuit.Varia)),
+            Gravity = Read(Address(SamusSuit.Gravity)),
         };
 
         PaletteRgb5[] Read(int address)
@@ -41,4 +42,14 @@ public static partial class SamusSuitColorExtractor
             return result;
         }
     }
+
+    /// <summary>Where the cartridge holds <paramref name="suit"/>'s ordinary palette: its colour zero's word.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="suit"/> is no suit Samus wears.</exception>
+    internal static int Address(SamusSuit suit) => suit switch
+    {
+        SamusSuit.Power => SamusSourceDefinitions.PowerSuitPalette.Value,
+        SamusSuit.Varia => SamusSourceDefinitions.VariaSuitPalette.Value,
+        SamusSuit.Gravity => SamusSourceDefinitions.GravitySuitPalette.Value,
+        _ => throw new ArgumentOutOfRangeException(nameof(suit), suit, "Samus has no such suit."),
+    };
 }

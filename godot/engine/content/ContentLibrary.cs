@@ -6,7 +6,11 @@ namespace Engine.Content;
 /// Loads the game's assets: art, sound, room layouts and data files, each named by its path within the assets tree.
 /// It is the one place that turns such a path into a file, and the one place that knows where the assets tree is:
 /// the project's own assets folder while developing, the installed folder in an exported game, or the folder the
-/// command line names after <see cref="FolderArgument"/> in place of either.
+/// command line names after <see cref="FolderArgument"/> in place of either. A picture's path is its name: the picture
+/// is stored once, by what it shows, with every flip and rotation of it, and its name turned into its file and the turn
+/// that makes it from the file by the tree's list of names, read whole as the library is made
+/// (<see cref="PictureNames"/>, <see cref="PictureTurn"/>, #4749). A folder of replacements may be laid over the tree
+/// (<see cref="ReplaceFrom"/>): a file in it is read in place of the tree's file or picture of the same name.
 /// </summary>
 public sealed class ContentLibrary
 {
@@ -61,8 +65,9 @@ public sealed class ContentLibrary
     private readonly string _root;
 
     /// <summary>
-    /// The textures loaded and kept, by path, each with the stretch of play it was last asked for in. A library and those
-    /// made from it for a set of graphics share them.
+    /// The textures loaded and kept, by their files (<see cref="TextureKey"/>), each with the stretch of play it was last
+    /// asked for in: names that show the same picture share one. A library and those made from it for a set of graphics
+    /// share them.
     /// </summary>
     private readonly LoadedPictures _textures;
 
@@ -76,7 +81,7 @@ public sealed class ContentLibrary
 
         public int Stretch { get; set; }
 
-        /// <summary>The pictures of rooms' tiles read so far, as images, by path (<see cref="TileSurfaces"/>).</summary>
+        /// <summary>The pictures of rooms' tiles read so far, as images, by their files (<see cref="TextureKey"/>, <see cref="TileSurfaces"/>).</summary>
         public Dictionary<string, PictureSurfaces> Tiles { get; } = new(StringComparer.Ordinal);
 
         /// <summary>
@@ -86,8 +91,17 @@ public sealed class ContentLibrary
         /// </summary>
         public HashSet<string> Present { get; } = new(StringComparer.Ordinal);
 
-        /// <summary>Each picture read so far and its map of regions, by path; none where it has none (<see cref="ReadSurfaces"/>).</summary>
+        /// <summary>Each picture asked for so far and the name of its map of regions, by name; none where it has none (<see cref="RegionsOf"/>).</summary>
         public Dictionary<string, string?> RegionMaps { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Each picture's map by each name, by the picture's name; null for a picture with none (<see cref="MapOf"/>).</summary>
+        public Dictionary<(string Path, string Map), string?> Maps { get; } = [];
+
+        /// <summary>Each picture's front part by the picture's name; null for one with none (<see cref="FrontOf"/>).</summary>
+        public Dictionary<string, string?> Fronts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The folder of replacements laid over the tree, as an absolute path; null while none is (<see cref="ReplaceFrom"/>).</summary>
+        public string? Replacements { get; set; }
     }
 
     /// <summary>
@@ -97,20 +111,8 @@ public sealed class ContentLibrary
     /// </summary>
     private static readonly Dictionary<string, PackedScene> Scenes = new(StringComparer.Ordinal);
 
-    /// <summary>Each picture with twins, and its twins and itself, read once. A library and those made from it share them.</summary>
-    private readonly Lazy<Dictionary<string, string[]>> _twins;
-
-    /// <summary>
-    /// Each map of regions shared with another picture's, by the path beside its picture, and the path it lies at, read
-    /// once. A library and those made from it share them.
-    /// </summary>
-    private readonly Lazy<Dictionary<string, string>> _sharedRegionMaps;
-
-    /// <summary>The data file listing the maps of regions shared between pictures.</summary>
-    private const string SharedRegionMapsFile = "pictures/region_maps.json";
-
-    /// <summary>The data file listing the pictures written with the same pixels under different names.</summary>
-    private const string TwinsFile = "pictures/twins.json";
+    /// <summary>The tree's pictures by their names, read whole as the library is made. A library and those made from it share them.</summary>
+    private readonly PictureNames _pictures;
 
     /// <summary>What a picture's path has put for <see cref="GraphicsPlaceholder"/>; empty for a library that puts nothing.</summary>
     private readonly string _graphics = "";
@@ -128,60 +130,26 @@ public sealed class ContentLibrary
         ArgumentException.ThrowIfNullOrWhiteSpace(rootFolder);
         _root = Path.GetFullPath(rootFolder);
         _textures = new LoadedPictures();
-        _twins = new Lazy<Dictionary<string, string[]>>(ReadTwins);
-        _sharedRegionMaps = new Lazy<Dictionary<string, string>>(ReadSharedRegionMaps);
+        _pictures = PictureNames.Of(_root);
     }
 
     private ContentLibrary(ContentLibrary whole, string graphics)
     {
         _root = whole._root;
         _textures = whole._textures;
-        _twins = whole._twins;
-        _sharedRegionMaps = whole._sharedRegionMaps;
+        _pictures = whole._pictures;
         _graphics = graphics;
     }
 
-    /// <summary>Reads the maps of regions shared between pictures.</summary>
-    private Dictionary<string, string> ReadSharedRegionMaps()
-    {
-        var shared = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach ((string beside, DataNode lies) in ReadData(SharedRegionMapsFile).Get("maps").Entries())
-            shared[beside] = lies.AsText();
-        return shared;
-    }
-
     /// <summary>
-    /// The path of the map of regions of the picture at <paramref name="path"/>: beside it, or another picture's that it
-    /// shares (a boss's pose in each of its states of colour shares one). A picture with no map has none at either.
-    /// </summary>
-    private string RegionMapOf(string path)
-    {
-        string beside = Path.ChangeExtension(path, null) + RegionMapEnding;
-        return _sharedRegionMaps.Value.GetValueOrDefault(beside, beside);
-    }
-
-    /// <summary>
-    /// The pictures with the same pixels as the picture at <paramref name="picture"/>, itself among them: itself alone for
-    /// a picture with no twin. Whatever is drawn in place of a picture can be drawn in place of its twins.
+    /// The names of the picture at <paramref name="picture"/>: every name that shows its pixels, itself among them, as
+    /// one stored picture is named for each thing that shows it. Whatever is drawn in place of a picture can be drawn in
+    /// place of the others.
     /// </summary>
     public IReadOnlyList<string> TwinsOf(string picture)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(picture);
-        return _twins.Value.TryGetValue(picture, out string[]? twins) ? twins : [picture];
-    }
-
-    /// <summary>Reads the pictures' twins: each picture of a group, by its path, to the whole group.</summary>
-    private Dictionary<string, string[]> ReadTwins()
-    {
-        var twins = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        foreach (DataNode group in ReadData(TwinsFile).List("groups"))
-        {
-            string[] paths = [.. group.Items().Select(path => path.AsText())];
-            foreach (string path in paths)
-                twins[path] = paths;
-        }
-
-        return twins;
+        return _pictures.Sharing(picture);
     }
 
     /// <summary>
@@ -209,8 +177,65 @@ public sealed class ContentLibrary
     /// <summary>The library for the running program, reading <see cref="ProjectFolder"/>.</summary>
     public static ContentLibrary ForProject() => new(ProjectFolder);
 
-    /// <summary>Whether the assets tree holds a file at <paramref name="path"/>.</summary>
-    public bool Has(string path) => IsPresent(Resolve(path));
+    /// <summary>Whether the assets tree holds a file at <paramref name="path"/>, or a picture by that name, or its replacements do.</summary>
+    public bool Has(string path) => Replacement(path) is not null || (IsPicture(path) ? _pictures.Has(ForSet(path)) : IsPresent(Resolve(path)));
+
+    /// <summary>
+    /// Lays the folder at <paramref name="folder"/>, an absolute path, over the tree, in place of any laid over it before,
+    /// for this library and every one made from it or it from: a file in it is read in place of the tree's file of the
+    /// same name, a picture in it, unturned, in place of the tree's picture of that name. Null lays none. A player's own
+    /// pictures of a character are laid over the tree so. What was loaded from the folder laid over the tree before, or
+    /// from this one, is let go of, as its files may have been made anew; what is shown already is not loaded again:
+    /// whoever shows it loads it again. Returns whether it changed what is laid over the tree.
+    /// </summary>
+    /// <exception cref="DirectoryNotFoundException">There is no folder at <paramref name="folder"/>.</exception>
+    public bool ReplaceFrom(string? folder)
+    {
+        string? full = folder is null ? null : Path.GetFullPath(folder);
+        if (full == _textures.Replacements)
+            return false;
+        if (full is not null && !Directory.Exists(full))
+            throw new DirectoryNotFoundException($"There is no folder of replacements at {full}.");
+
+        // What was read from either folder may be read again from files made anew there since.
+        foreach (string? folderWas in (string?[])[_textures.Replacements, full])
+        {
+            if (folderWas is null)
+                continue;
+            bool Within(string key) => key.StartsWith(folderWas + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            foreach (string key in _textures.ByPath.Keys.Where(Within).ToArray())
+                _textures.ByPath.Remove(key);
+            foreach (string key in _textures.Tiles.Keys.Where(Within).ToArray())
+                _textures.Tiles.Remove(key);
+            _textures.Kept.RemoveWhere(Within);
+            _textures.Present.RemoveWhere(Within);
+        }
+
+        _textures.Replacements = full;
+
+        // What a name was found to be may be another file now.
+        _textures.RegionMaps.Clear();
+        _textures.Maps.Clear();
+        _textures.Fronts.Clear();
+        return true;
+    }
+
+    /// <summary>The file laid over the tree for <paramref name="path"/>, as an absolute path, or null where none is.</summary>
+    private string? Replacement(string path)
+    {
+        if (_textures.Replacements is not { } folder)
+            return null;
+        string file = Path.GetFullPath(Path.Combine(folder, ForSet(path)));
+        if (!file.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new ContentException(path, "is not a path inside the folder of replacements.");
+        return IsPresent(file) ? file : null;
+    }
+
+    /// <summary>The turn the picture named <paramref name="path"/> is read by: none for one laid over the tree.</summary>
+    private PictureTurn TurnOf(string path) => Replacement(path) is null ? _pictures.TurnOf(ForSet(path)) : PictureTurn.None;
+
+    /// <summary>Whether <paramref name="path"/> names a picture, which is found by its name (<see cref="PictureNames"/>) rather than as a file.</summary>
+    private static bool IsPicture(string path) => path.EndsWith(".png", StringComparison.Ordinal);
 
     /// <summary>Whether the file at <paramref name="file"/>, a full path, is there, as found once or looked for now.</summary>
     private bool IsPresent(string file)
@@ -263,9 +288,10 @@ public sealed class ContentLibrary
     public Texture2D LoadTexture(string path)
     {
         path = ForSet(path);
-        if (_textures.ByPath.TryGetValue(path, out (Texture2D Texture, int) loaded))
+        string key = TextureKey(path);
+        if (_textures.ByPath.TryGetValue(key, out (Texture2D Texture, int) loaded))
         {
-            _textures.ByPath[path] = (loaded.Texture, _textures.Stretch);
+            _textures.ByPath[key] = (loaded.Texture, _textures.Stretch);
             return loaded.Texture;
         }
 
@@ -280,9 +306,18 @@ public sealed class ContentLibrary
             SpecularTexture = read.Regions is { } regions ? ImageTexture.CreateFromImage(regions) : null,
             SpecularColor = Colors.Black,
         };
-        _textures.ByPath[path] = (texture, _textures.Stretch);
+        _textures.ByPath[key] = (texture, _textures.Stretch);
         return texture;
     }
+
+    /// <summary>
+    /// What tells one loaded picture from another, for the picture named <paramref name="path"/> (its set of graphics
+    /// put in): its file and its map of regions' file, each with the turn it is read by, which names that show the same
+    /// pixels with the same map share.
+    /// </summary>
+    private string TextureKey(string path) => RegionsOf(path) is { } regions
+        ? $"{Stored(path)}|{Stored(regions)}"
+        : Stored(path);
 
     /// <summary>
     /// The picture at <paramref name="path"/> alone, its own colours and clearness, as a shader samples a picture it is
@@ -319,11 +354,12 @@ public sealed class ContentLibrary
     public PictureSurfaces TileSurfaces(string path)
     {
         path = ForSet(path);
-        if (_textures.Tiles.TryGetValue(path, out PictureSurfaces? known))
+        string key = TextureKey(path);
+        if (_textures.Tiles.TryGetValue(key, out PictureSurfaces? known))
             return known;
         PictureSurfaces read = ReadSurfaces(path);
         read.Picture.Convert(Image.Format.Rgba8);
-        return _textures.Tiles[path] = read;
+        return _textures.Tiles[key] = read;
     }
 
     /// <summary>
@@ -333,11 +369,7 @@ public sealed class ContentLibrary
     private PictureSurfaces ReadSurfaces(string path)
     {
         Image image = ReadImage(path);
-        if (!_textures.RegionMaps.TryGetValue(path, out string? regions))
-        {
-            string beside = RegionMapOf(path);
-            _textures.RegionMaps[path] = regions = !path.EndsWith(RegionMapEnding, StringComparison.Ordinal) && Has(beside) ? beside : null;
-        }
+        string? regions = RegionsOf(path);
 
         // A map of regions is written in greys, one value a pixel; it is read as every picture is, four bytes a pixel, its
         // grey in each colour.
@@ -347,6 +379,21 @@ public sealed class ContentLibrary
         // Every picture carries a map of how its surface faces, worked out from its own shape and shading, so that a
         // light falling on it picks out its edges and bevels (the experiment of #3999).
         return new PictureSurfaces(image, SurfaceOf(image), regionImage);
+    }
+
+    /// <summary>
+    /// The name of the map of regions of the picture named <paramref name="path"/>, beside it, or null where it has none.
+    /// Looked for once.
+    /// </summary>
+    private string? RegionsOf(string path)
+    {
+        if (!_textures.RegionMaps.TryGetValue(path, out string? regions))
+        {
+            string beside = Path.ChangeExtension(path, null) + RegionMapEnding;
+            _textures.RegionMaps[path] = regions = !path.EndsWith(RegionMapEnding, StringComparison.Ordinal) && Has(beside) ? beside : null;
+        }
+
+        return regions;
     }
 
     /// <summary>A picture as images: the picture, the map of how its surface faces, and its map of regions or none.</summary>
@@ -377,9 +424,6 @@ public sealed class ContentLibrary
     /// </summary>
     public const string EmissionMap = "emission";
 
-    /// <summary>Each picture's map by each name, by the path it lies at; null for a picture with none.</summary>
-    private readonly Dictionary<(string Path, string Map), string?> _maps = [];
-
     /// <summary>
     /// The map named <paramref name="map"/> of the picture at <paramref name="path"/>, as a texture, or null for a
     /// picture with none: what of the picture glows by that map, beside it named as it is with the map's name before its
@@ -392,11 +436,11 @@ public sealed class ContentLibrary
     public string? MapOf(string path, string map)
     {
         path = ForSet(path);
-        if (!_maps.TryGetValue((path, map), out string? found))
+        if (!_textures.Maps.TryGetValue((path, map), out string? found))
         {
             string ending = $".{map}.png";
             string beside = Path.ChangeExtension(path, null) + ending;
-            _maps[(path, map)] = found = !path.EndsWith(ending, StringComparison.Ordinal) && Has(beside) ? beside : null;
+            _textures.Maps[(path, map)] = found = !path.EndsWith(ending, StringComparison.Ordinal) && Has(beside) ? beside : null;
         }
 
         return found;
@@ -411,7 +455,7 @@ public sealed class ContentLibrary
     public Texture2D LoadKeptTexture(string path)
     {
         Texture2D texture = LoadTexture(path);
-        _textures.Kept.Add(ForSet(path));
+        _textures.Kept.Add(TextureKey(ForSet(path)));
         return texture;
     }
 
@@ -425,8 +469,6 @@ public sealed class ContentLibrary
         return FrontOf(path) is { } front ? LoadTexture(front) : null;
     }
 
-    private readonly Dictionary<string, string?> _frontPaths = new(StringComparer.Ordinal);
-
     /// <summary>
     /// The path of the part of the picture at <paramref name="path"/> that lies in front of the things standing in a
     /// room (<see cref="LoadFrontOf"/>), or null for a picture with none. Looked for once.
@@ -434,15 +476,25 @@ public sealed class ContentLibrary
     public string? FrontOf(string path)
     {
         path = ForSet(path);
-        if (_frontPaths.TryGetValue(path, out string? known))
+        if (_textures.Fronts.TryGetValue(path, out string? known))
             return known;
         string front = Path.ChangeExtension(path, null) + FrontEnding;
-        return _frontPaths[path] = !path.EndsWith(FrontEnding, StringComparison.Ordinal) && Has(front) ? front : null;
+        return _textures.Fronts[path] = !path.EndsWith(FrontEnding, StringComparison.Ordinal) && Has(front) ? front : null;
     }
 
-    /// <summary>The picture file at <paramref name="path"/>, read as an image.</summary>
-    private Image ReadImage(string path) =>
-        Image.LoadFromFile(RequireFile(path)) ?? throw new ContentException(path, "is not a picture the game can read.");
+    /// <summary>
+    /// The picture named <paramref name="path"/>, read as an image: its file read and turned as the name shows it
+    /// (<see cref="PictureNames.TurnOf"/>).
+    /// </summary>
+    private Image ReadImage(string path)
+    {
+        Image image = Image.LoadFromFile(RequireFile(path)) ?? throw new ContentException(path, "is not a picture the game can read.");
+        PictureTurns.Turn(image, TurnOf(path));
+        return image;
+    }
+
+    /// <summary>What tells the picture named <paramref name="path"/> from others: its file and the turn it is read by.</summary>
+    private string Stored(string path) => $"{RequireFile(path)}#{TurnOf(path)}";
 
     /// <summary>How steep a picture's surface is made from the change in its height from pixel to pixel.</summary>
     private const float SurfaceSteepness = 3f;
@@ -587,9 +639,21 @@ public sealed class ContentLibrary
         return together;
     }
 
-    /// <summary>The file at <paramref name="path"/>, which must exist.</summary>
+    /// <summary>
+    /// The file at <paramref name="path"/>, which must exist: the one laid over the tree for it, or for a picture, the
+    /// file its name is stored in.
+    /// </summary>
     private string RequireFile(string path)
     {
+        if (Replacement(path) is { } replaced)
+            return replaced;
+        if (IsPicture(path))
+        {
+            return _pictures.FileOf(ForSet(path)) is { } stored
+                ? Resolve(stored)
+                : throw new ContentException(path, $"is not a picture of the assets folder: {PictureNames.File} names none so.");
+        }
+
         string file = Resolve(path);
         return IsPresent(file) ? file : throw new ContentException(path, "does not exist in the assets folder.");
     }

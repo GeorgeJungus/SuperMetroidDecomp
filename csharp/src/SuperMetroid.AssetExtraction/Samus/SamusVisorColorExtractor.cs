@@ -20,9 +20,7 @@ public static partial class SamusVisorColorExtractor
     internal static SamusVisorColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        byte[] source = RomDataReader.ReadFixedBank(bus,
-            SamusSourceDefinitions.VisorColors.Value,
-            SamusVisorColorFormat.ColorCount * sizeof(ushort));
+        byte[] source = RomDataReader.ReadFixedBank(bus, Address(0), SamusVisorColorFormat.ColorCount * sizeof(ushort));
         var colors = new PaletteRgb5[SamusVisorColorFormat.ColorCount];
         for (int index = 0; index < colors.Length; index++)
         {
@@ -36,4 +34,13 @@ public static partial class SamusVisorColorExtractor
             Cycle = colors[(colors.Length / 2)..],
         };
     }
+
+    /// <summary>
+    /// Where the cartridge holds visor colour <paramref name="colour"/> of the six, the X-ray widening's three first and the
+    /// visor's cycle's three after them.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="colour"/> is past the six.</exception>
+    internal static int Address(int colour) => (uint)colour < SamusVisorColorFormat.ColorCount
+        ? SamusSourceDefinitions.VisorColors.Value + colour * sizeof(ushort)
+        : throw new ArgumentOutOfRangeException(nameof(colour));
 }

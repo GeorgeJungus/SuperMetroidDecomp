@@ -66,8 +66,9 @@ public sealed class ShownSettings : ISessionService
     /// <summary>
     /// Shows the session's looks as the settings have them, the lighting and the effects in depth each on or off and the
     /// darkness at its share, reads the controller while the window is not in focus only as BACKGROUND INPUT has it
-    /// (#4720), and reads the controllers by the DEADZONE and the DIAGONAL (#4747) as the options say (Options.Stick):
-    /// the sticks, and every axis read as a button.
+    /// (#4720), reads the controllers by the DEADZONE and the DIAGONAL (#4747) as the options say (Options.Stick):
+    /// the sticks, and every axis read as a button, and lays the sprite chosen over the assets (#4757), Samus taking it
+    /// up at once where she is in play.
     /// </summary>
     public static void Apply(GameSession session)
     {
@@ -78,6 +79,10 @@ public sealed class ShownSettings : ISessionService
         session.Light.Darkness = PlayerSettings.DarknessShare(settings);
         Input.IgnoreJoypadOnUnfocusedApplication = !PlayerSettings.BackgroundInput.In(settings);
         session.Options.Stick = PlayerSettings.StickReading(settings);
+        string? sprite = PlayerSettings.Sprite.In(settings);
+        if (session.Content.ReplaceFrom(sprite is null ? null : Sprites.SamusSprites.FolderOf(sprite))
+            && session.RoomInPlay is not null && session.Player is Samus samus)
+            samus.TakeUpSprite();
     }
 
     /// <summary>The looks are shown as the game begun again has them set.</summary>

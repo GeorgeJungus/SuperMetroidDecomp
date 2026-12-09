@@ -26,17 +26,12 @@ public static partial class CrystalFlashColorExtractor
         var body = new PaletteRgb5[CrystalFlashColorFormat.BodyFrameCount][];
         for (int frame = 0; frame < body.Length; frame++)
         {
-            int pointer = RomDataReader.ReadWordFixedBank(bus,
-                SamusSourceDefinitions.CrystalFlashBodyRecords.Value +
-                frame * BodyRecordBytes);
-            body[frame] = ReadColors(pointer, CrystalFlashColorFormat.BodyColorCount);
+            body[frame] = ReadColors(BodyAddress(bus, frame), CrystalFlashColorFormat.BodyColorCount);
         }
         var bubble = new PaletteRgb5[CrystalFlashColorFormat.BubbleFrameCount][];
         for (int frame = 0; frame < bubble.Length; frame++)
         {
-            int pointer = RomDataReader.ReadWordFixedBank(bus,
-                SamusSourceDefinitions.BubblePointers.Value + frame * sizeof(ushort));
-            bubble[frame] = ReadColors(pointer, CrystalFlashColorFormat.BubbleColorCount);
+            bubble[frame] = ReadColors(BubbleAddress(bus, frame), CrystalFlashColorFormat.BubbleColorCount);
         }
         return new CrystalFlashColorDocument
         {
@@ -45,10 +40,9 @@ public static partial class CrystalFlashColorExtractor
             Bubble = bubble,
         };
 
-        PaletteRgb5[] ReadColors(int pointer, int count)
+        PaletteRgb5[] ReadColors(int address, int count)
         {
-            byte[] source = RomDataReader.ReadFixedBank(bus,
-                SamusSourceDefinitions.PaletteBank.Value | pointer, count * sizeof(ushort));
+            byte[] source = RomDataReader.ReadFixedBank(bus, address, count * sizeof(ushort));
             var result = new PaletteRgb5[count];
             for (int index = 0; index < count; index++)
             {
@@ -57,5 +51,27 @@ public static partial class CrystalFlashColorExtractor
             }
             return result;
         }
+    }
+
+    /// <summary>Where the cartridge holds the body colours of crystal flash frame <paramref name="frame"/>, named by its record.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is past the flash's frames.</exception>
+    internal static int BodyAddress(ISnesAddressSpace bus, int frame)
+    {
+        Ensure.NotNull(bus);
+        if ((uint)frame >= CrystalFlashColorFormat.BodyFrameCount)
+            throw new ArgumentOutOfRangeException(nameof(frame));
+        return SamusSourceDefinitions.PaletteBank.Value | RomDataReader.ReadWordFixedBank(bus,
+            SamusSourceDefinitions.CrystalFlashBodyRecords.Value + frame * BodyRecordBytes);
+    }
+
+    /// <summary>Where the cartridge holds the bubble colours of crystal flash frame <paramref name="frame"/>, named by its pointer.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is past the bubble's frames.</exception>
+    internal static int BubbleAddress(ISnesAddressSpace bus, int frame)
+    {
+        Ensure.NotNull(bus);
+        if ((uint)frame >= CrystalFlashColorFormat.BubbleFrameCount)
+            throw new ArgumentOutOfRangeException(nameof(frame));
+        return SamusSourceDefinitions.PaletteBank.Value | RomDataReader.ReadWordFixedBank(bus,
+            SamusSourceDefinitions.BubblePointers.Value + frame * sizeof(ushort));
     }
 }

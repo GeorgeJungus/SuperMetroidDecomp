@@ -21,6 +21,25 @@ internal sealed partial class EngineSheets
     /// <summary>The pictures of each set of sheets cut together under a folder (<see cref="Cut"/>), cut once by whichever thread first asks.</summary>
     private readonly ConcurrentDictionary<(string Family, string Sheets, string Folder), Lazy<EngineSheetPictures>> _cut = new();
 
+    /// <summary>
+    /// Each sprite written as a picture of its own (<see cref="WriteSprite"/>), by its path, with what it shows: drawn once
+    /// by whichever thread first asks, and named, not drawn again, by whatever else shows it (#4749).
+    /// </summary>
+    private readonly ConcurrentDictionary<string, (string Shows, Lazy<string> Written)> _sprites = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The picture at <paramref name="path"/>, which shows <paramref name="shows"/>: written by <paramref name="write"/>
+    /// the first time it is asked for, and named after.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The path was asked for before as a picture of something else.</exception>
+    private string SpriteOnce(string path, string shows, Func<string> write)
+    {
+        (string given, Lazy<string> written) = _sprites.GetOrAdd(path, _ => (shows, new Lazy<string>(write)));
+        return given == shows
+            ? written.Value
+            : throw new InvalidDataException($"The picture {path} is asked for as {shows}, and was written as {given}.");
+    }
+
     /// <summary>The sheets composed from <paramref name="cartridge"/>'s decoded parts.</summary>
     internal EngineSheets(DecodedCartridge cartridge)
     {

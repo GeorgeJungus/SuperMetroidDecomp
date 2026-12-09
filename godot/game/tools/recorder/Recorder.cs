@@ -10,9 +10,11 @@ namespace Game.Tools;
 /// update, as the game's own start does, and stops after the last update to record.
 /// </summary>
 /// <remarks>
-/// Arguments, after Godot's <c>--</c>: <c>--ffmpeg</c> the ffmpeg to encode with, <c>--video</c> the video file to
-/// write, <c>--sound</c> the WAV file to write its sound to, <c>--index</c> the JSON file to write the index of its
-/// rooms to (<see cref="RoomIndex"/>); <c>--movie</c> the folder of a movie's trace to record that
+/// Arguments, after Godot's <c>--</c>: <c>--video</c> the video file to write, with <c>--ffmpeg</c> the ffmpeg to encode
+/// it with and <c>--sound</c> the WAV file to write its sound to, and/or <c>--hashes</c> the file to write every frame's
+/// hash to (<see cref="FrameHashes"/>); <c>--index</c> the JSON file to write the index of its
+/// rooms to (<see cref="RoomIndex"/>); <c>--lights</c>, <c>--effects-3d</c> and <c>--darkness</c> the look it is drawn
+/// in (<see cref="RecordedLook"/>); <c>--movie</c> the folder of a movie's trace to record that
 /// movie, optionally with <c>--until N</c> to stop after its update N, or else optionally <c>--demos N</c> to stop the
 /// attract sequence after its first N demos; or <c>--ending true</c> to record the ending by itself; or <c>--showcase true</c> to record the showcase of the look's settings (<see cref="ShowcasePlay"/>); <c>--overlay true</c> to show over the picture, to find a moment of the
 /// video by, its frame, the game's update, where in the movie it is and the room in play (or, where there is none, the
@@ -51,7 +53,12 @@ public partial class Recorder : Node
             DisplayServer.WindowSetPosition(DisplayServer.ScreenGetPosition(DisplayServer.WindowGetCurrentScreen()));
             DisplayServer.WindowSetSize(Size);
 
-            _recording = new Recording(GetViewport(), Size, arguments.Ffmpeg, arguments.Video, arguments.Sound);
+            var sinks = new List<IFrameSink>();
+            if (arguments.Video is { } video)
+                sinks.Add(new FfmpegVideo(arguments.Ffmpeg ?? throw new ArgumentException("No --ffmpeg was given."), video, Size, Recording.FramesPerSecond));
+            if (arguments.Hashes is { } hashes)
+                sinks.Add(new FrameHashes(hashes));
+            _recording = new Recording(GetViewport(), Size, sinks, arguments.Sound);
             _play = arguments.Movie is { } movie ? new MoviePlay(this, _recording.Sound, movie, arguments.Until, arguments.Look)
                 : arguments.Ending ? new EndingPlay(this, _recording.Sound, arguments.Look)
                 : arguments.Showcase ? new ShowcasePlay(this, _recording.Sound, arguments.Look)
@@ -147,13 +154,13 @@ public partial class Recorder : Node
     }
 
     /// <summary>What it was asked to record, read from its arguments.</summary>
-    private sealed record Arguments(string Ffmpeg, string Video, string Sound, string Index, string? Movie, int Until, int Demos, bool Ending, bool Showcase, bool Overlay, string? Timeline, RecordedLook Look)
+    private sealed record Arguments(string? Ffmpeg, string? Video, string? Sound, string? Hashes, string Index, string? Movie, int Until, int Demos, bool Ending, bool Showcase, bool Overlay, string? Timeline, RecordedLook Look)
     {
         /// <exception cref="ArgumentException">An argument is not known, lacks its value, or one it needs is not given.</exception>
         public static Arguments Read(string[] arguments)
         {
-            string? ffmpeg = null, video = null, sound = null, indexFile = null, movie = null, timeline = null;
-            int until = int.MaxValue, demos = int.MaxValue;
+            string? ffmpeg = null, video = null, sound = null, hashes = null, indexFile = null, movie = null, timeline = null;
+            int until = int.MaxValue, demos = int.MaxValue, darkness = Game.Settings.PlayerSettings.DefaultDarkness;
             bool overlay = false, untilGiven = false, demosGiven = false, ending = false, showcase = false, lights = true, effects3D = true;
             for (int index = 0; index < arguments.Length; index++)
             {
@@ -166,6 +173,7 @@ public partial class Recorder : Node
                     case "--ffmpeg": ffmpeg = value; break;
                     case "--video": video = value; break;
                     case "--sound": sound = value; break;
+                    case "--hashes": hashes = value; break;
                     case "--index": indexFile = value; break;
                     case "--movie": movie = value; break;
                     case "--until": until = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture); untilGiven = true; break;
@@ -176,6 +184,7 @@ public partial class Recorder : Node
                     case "--timeline": timeline = value; break;
                     case "--lights": lights = bool.Parse(value); break;
                     case "--effects-3d": effects3D = bool.Parse(value); break;
+                    case "--darkness": darkness = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture); break;
                     default: throw new ArgumentException($"The argument \"{name}\" is not known.");
                 }
             }
@@ -188,10 +197,19 @@ public partial class Recorder : Node
                 throw new ArgumentException("--ending records the ending by itself; it is given without --movie and --demos.");
             if (showcase && (ending || movie is not null || demosGiven))
                 throw new ArgumentException("--showcase records the showcase by itself; it is given without --ending, --movie and --demos.");
+            if (video is null && hashes is null)
+                throw new ArgumentException("Neither --video nor --hashes was given: a recording writes its frames to one or both.");
+            if (video is not null && (ffmpeg is null || sound is null))
+                throw new ArgumentException("--video is given with --ffmpeg, to encode it, and --sound, to write its sound to.");
+            if (video is null && (ffmpeg is not null || sound is not null))
+                throw new ArgumentException("--ffmpeg and --sound are the video's; they are given with --video.");
+            if (darkness < 0 || darkness > Game.Settings.PlayerSettings.Darkness.Most)
+                throw new ArgumentException($"--darkness is from 0 to {Game.Settings.PlayerSettings.Darkness.Most}, not {darkness}.");
             return new Arguments(
-                ffmpeg ?? throw new ArgumentException("No --ffmpeg was given."),
-                video ?? throw new ArgumentException("No --video was given."),
-                sound ?? throw new ArgumentException("No --sound was given."),
+                ffmpeg,
+                video,
+                sound,
+                hashes,
                 indexFile ?? throw new ArgumentException("No --index was given."),
                 movie,
                 until,
@@ -200,7 +218,7 @@ public partial class Recorder : Node
                 showcase,
                 overlay,
                 timeline,
-                new RecordedLook(lights, effects3D));
+                new RecordedLook(lights, effects3D, darkness));
         }
     }
 }

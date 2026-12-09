@@ -36,6 +36,34 @@ internal static partial class SamusBodySheetComposer
     internal static SpriteSheetSources Sources(SamusSheetInputs inputs)
     {
         Ensure.NotNull(inputs);
+        (List<SheetFrameSource> frames, List<string> blank, Dictionary<string, PictureShade[]> colourings) = Frames(inputs);
+        return new SpriteSheetSources(frames, WithPoseColourings(inputs.SuitedColours(), frames, colourings, inputs.Shades),
+            ObjectSelectionCodec.GameplaySizes, Shades: inputs.Shades, Blank: blank);
+    }
+
+    /// <summary>
+    /// The body frames the sheet pictures already coloured, each with the shades whose colours it shows over the rows it
+    /// inks (<see cref="SamusBodyColouringDefinitions"/>, #4757); every other frame is pictured in the power suit's.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, PictureShade[]> Colourings(SamusSheetInputs inputs) => Frames(Ensure.NotNull(inputs)).Colourings;
+
+    /// <summary>
+    /// Every body frame of the sheet, with the cartridge's number of the pose and the animation frame whose entries of its
+    /// tables draw it (#4757): a sprite sheet made for the cartridge names its images by those.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, (int Pose, int Frame)> CartridgeFrames(SamusSheetInputs inputs)
+    {
+        SamusBodyCharacterArtwork characters = Ensure.NotNull(inputs).SamusBody;
+        return Bodies(characters.Body, characters.Body.InstalledBody(inputs.ShownFrames))
+            .ToDictionary(body => body.Name, body => ((int)SamusPoseNumbers.Number(body.Read.Pose), body.Read.AnimationFrame), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The frame of every body the sheet pictures that shows anything, the bodies that show nothing, and the colouring of
+    /// each frame drawn in one.
+    /// </summary>
+    private static (List<SheetFrameSource> Frames, List<string> Blank, Dictionary<string, PictureShade[]> Colourings) Frames(SamusSheetInputs inputs)
+    {
         SamusBodyCharacterArtwork characters = inputs.SamusBody;
         var frames = new List<SheetFrameSource>();
         var blank = new List<string>();
@@ -73,8 +101,7 @@ internal static partial class SamusBodySheetComposer
                 blank.Add(body.Name);
             }
         }
-        return new SpriteSheetSources(frames, WithPoseColourings(inputs.SuitedColours(), frames, colourings, inputs.Shades),
-            ObjectSelectionCodec.GameplaySizes, Shades: inputs.Shades, Blank: blank);
+        return (frames, blank, colourings);
     }
 
     /// <summary>
@@ -146,7 +173,7 @@ internal static partial class SamusBodySheetComposer
             // A body with no composition and no chest cover shows nothing (owner decision on #1318).
             if (spritemaps.PictureKey(drawn, shown.Pictures) is not { } key)
             {
-                bodies.Add(new SheetBody(name, null));
+                bodies.Add(new SheetBody(name, null, drawn.Top));
                 continue;
             }
             PictureShade[]? colouring = SamusBodyColouringDefinitions.Poses.GetValueOrDefault(shown.Frame.Pose);
@@ -161,7 +188,7 @@ internal static partial class SamusBodySheetComposer
                     throw new InvalidDataException($"Samus's body picture {name} is shown by poses drawn in two colourings.");
                 picture.Colouring = colouring;
             }
-            bodies.Add(new SheetBody(name, picture));
+            bodies.Add(new SheetBody(name, picture, drawn.Top));
         }
         return bodies;
     }
@@ -185,7 +212,8 @@ internal static partial class SamusBodySheetComposer
     /// <summary>One pose and picture frame the sheet names, and the picture it shows, or none for one that shows nothing.</summary>
     /// <param name="Name">The body's name on the sheet.</param>
     /// <param name="Picture">The picture the body shows, or null when it has no composition and no chest cover.</param>
-    private sealed partial record SheetBody(string Name, SheetPicture? Picture);
+    /// <param name="Read">The pose and animation frame whose entries of the cartridge's tables the body is drawn from.</param>
+    private sealed partial record SheetBody(string Name, SheetPicture? Picture, SamusBodyHalfFrame Read);
 
     /// <summary>One distinct whole picture the sheet holds, and the colouring the poses showing it are always drawn in.</summary>
     /// <param name="key">What the picture is composed of.</param>

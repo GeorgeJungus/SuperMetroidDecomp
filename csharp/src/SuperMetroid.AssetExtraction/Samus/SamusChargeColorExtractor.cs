@@ -4,6 +4,7 @@ using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.Core.Samus.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
@@ -19,19 +20,11 @@ public static partial class SamusChargeColorExtractor
     internal static SamusChargeColorDocument Document(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        Dictionary<string, PaletteRgb5[][]> charged = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(
-            SamusSourceDefinitions.BeamChargePointers.Value, place));
-        Dictionary<string, PaletteRgb5[][]> pseudo = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(
-            SamusSourceDefinitions.PseudoScrewPointers.Value, place));
+        Dictionary<string, PaletteRgb5[][]> charged = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(SamusChargeKind.ChargedBeam, place));
+        Dictionary<string, PaletteRgb5[][]> pseudo = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(SamusChargeKind.PseudoScrew, place));
         var hyper = new PaletteRgb5[SamusChargeColorFormat.HyperFrameCount][];
         for (int frame = 0; frame < hyper.Length; frame++)
-        {
-            // The list is read backward from its last pointer, skipping the padding word before its first.
-            int tableOffset = (SamusChargeColorFormat.HyperFrameCount - frame) * sizeof(ushort);
-            int pointer = RomDataReader.ReadWordFixedBank(bus,
-                SamusSourceDefinitions.HyperBeamShotPointers.Value + tableOffset);
-            hyper[frame] = ReadColors(pointer);
-        }
+            hyper[frame] = ReadColors(HyperShotAddress(bus, frame));
         return new SamusChargeColorDocument
         {
             Version = SamusChargeColorFormat.Version,
@@ -40,24 +33,17 @@ public static partial class SamusChargeColorExtractor
             HyperShot = hyper,
         };
 
-        PaletteRgb5[][] ReadSixPhaseList(int topAddress, int suit)
+        PaletteRgb5[][] ReadSixPhaseList(SamusChargeKind kind, int place)
         {
-            int list = RomDataReader.ReadWordFixedBank(bus,
-                topAddress + suit * sizeof(ushort));
             var phases = new PaletteRgb5[SamusChargeColorFormat.PhasesPerSuit][];
             for (int phase = 0; phase < phases.Length; phase++)
-            {
-                int pointer = RomDataReader.ReadWordFixedBank(bus,
-                    SamusSourceDefinitions.PoseBank.Value | (list + phase * sizeof(ushort)));
-                phases[phase] = ReadColors(pointer);
-            }
+                phases[phase] = ReadColors(Address(bus, new SamusChargeShade(kind, SamusSuitListLayout.Order[place], phase)));
             return phases;
         }
 
-        PaletteRgb5[] ReadColors(int pointer)
+        PaletteRgb5[] ReadColors(int address)
         {
-            byte[] source = RomDataReader.ReadFixedBank(bus,
-                SamusSourceDefinitions.PaletteBank.Value | pointer,
+            byte[] source = RomDataReader.ReadFixedBank(bus, address,
                 SamusChargeColorFormat.ColorsPerPalette * sizeof(ushort));
             var result = new PaletteRgb5[SamusChargeColorFormat.ColorsPerPalette];
             for (int index = 0; index < result.Length; index++)
@@ -67,5 +53,45 @@ public static partial class SamusChargeColorExtractor
             }
             return result;
         }
+    }
+
+    /// <summary>
+    /// Where the cartridge holds <paramref name="palette"/>'s colours, its colour zero's word: the suit's list of six phase
+    /// pointers in bank $91, named by the family's table, and the phase's pointer in it into bank $9B.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The palette names no charge family, no suit Samus wears or no phase.</exception>
+    internal static int Address(ISnesAddressSpace bus, SamusChargeShade palette)
+    {
+        Ensure.NotNull(bus);
+        int top = palette.Kind switch
+        {
+            SamusChargeKind.ChargedBeam => SamusSourceDefinitions.BeamChargePointers.Value,
+            SamusChargeKind.PseudoScrew => SamusSourceDefinitions.PseudoScrewPointers.Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(palette), palette, "No such charge family."),
+        };
+        int place = SamusSuitListLayout.Order.IndexOf(palette.Suit);
+        if (place < 0)
+            throw new ArgumentOutOfRangeException(nameof(palette), palette, "Samus has no such suit.");
+        if ((uint)palette.Step >= SamusChargeColorFormat.PhasesPerSuit)
+            throw new ArgumentOutOfRangeException(nameof(palette), palette, "No such charge phase.");
+        int list = RomDataReader.ReadWordFixedBank(bus, top + place * sizeof(ushort));
+        int pointer = RomDataReader.ReadWordFixedBank(bus,
+            SamusSourceDefinitions.PoseBank.Value | (list + palette.Step * sizeof(ushort)));
+        return SamusSourceDefinitions.PaletteBank.Value | pointer;
+    }
+
+    /// <summary>
+    /// Where the cartridge holds the Hyper shot's flash colours shown at <paramref name="frame"/>, its colour zero's word: the
+    /// list is read backward from its last pointer, skipping the padding word before its first.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is past the flash's frames.</exception>
+    internal static int HyperShotAddress(ISnesAddressSpace bus, int frame)
+    {
+        Ensure.NotNull(bus);
+        if ((uint)frame >= SamusChargeColorFormat.HyperFrameCount)
+            throw new ArgumentOutOfRangeException(nameof(frame));
+        int tableOffset = (SamusChargeColorFormat.HyperFrameCount - frame) * sizeof(ushort);
+        return SamusSourceDefinitions.PaletteBank.Value |
+            RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.HyperBeamShotPointers.Value + tableOffset);
     }
 }

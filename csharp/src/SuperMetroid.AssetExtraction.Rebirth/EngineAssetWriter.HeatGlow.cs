@@ -109,8 +109,8 @@ public sealed partial class EngineAssetWriter
         for (int i = 0; i < pixels.Length; i++)
             (front[i] ? inFront : behind)[i] = glows[i];
 
-        _tree.WritePicture(HeatGlowPath(layout, effect, "glow"), width, height, behind);
-        _tree.WritePicture(HeatGlowPath(layout, effect, "glow_front"), width, height, inFront);
+        _tree.WriteMap(HeatGlowPath(layout, effect, "glow"), width, height, behind);
+        _tree.WriteMap(HeatGlowPath(layout, effect, "glow_front"), width, height, inFront);
 
         // What the level draws behind itself, where any of it glows: its picture is the level's, shared by every room
         // drawing that level in that set of graphics, and written once, or the same by two glows written at once.
@@ -124,8 +124,8 @@ public sealed partial class EngineAssetWriter
         RgbaPixel[] frontGlows = background.AnyInFront ? Glowing(background.Front, background.FrontRegions ?? everywhere, changed, effect) : new RgbaPixel[background.Behind.Length];
         if (backGlows.All(pixel => pixel.A == 0) && frontGlows.All(pixel => pixel.A == 0))
             return;
-        _tree.WritePicture(HeatGlowPath(picture[..^".png".Length] + ".json", effect, "glow"), background.Width, background.Height, backGlows);
-        _tree.WritePicture(HeatGlowPath(picture[..^".png".Length] + ".json", effect, "glow_front"), background.Width, background.Height, frontGlows);
+        _tree.WriteMap(HeatGlowPath(picture[..^".png".Length] + ".json", effect, "glow"), background.Width, background.Height, backGlows);
+        _tree.WriteMap(HeatGlowPath(picture[..^".png".Length] + ".json", effect, "glow_front"), background.Width, background.Height, frontGlows);
     }
 
     /// <summary>

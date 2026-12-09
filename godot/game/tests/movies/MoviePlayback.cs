@@ -154,8 +154,7 @@ public sealed class MoviePlayback : IDisposable
         Options options = Options.Load(Path.Combine(_saves, "options.json"), _definition.StandardBindings);
         // Recordings of the cartridge play as the cartridge does (#4375).
         Game.Settings.PlayerSettings.TasSync.Set(options.Settings, true);
-        Game.Settings.PlayerSettings.Lights.Set(options.Settings, _look.Lights);
-        Game.Settings.PlayerSettings.Effects3D.Set(options.Settings, _look.Effects3D);
+        _look.Apply(options.Settings);
         options.AddMissingControls(_definition.StandardControls);
         _controller = new MovieController(_definition, options);
         _loop = new GameLoop { Name = "MovieLoop" };

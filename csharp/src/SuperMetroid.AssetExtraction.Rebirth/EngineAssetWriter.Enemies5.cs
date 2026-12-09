@@ -218,10 +218,12 @@ public sealed partial class EngineAssetWriter
             WorkRobotCue.Signal { Kind: WorkRobotCueKind.CountDownLaserCooldown } => "cool",
             _ => throw new InvalidDataException($"A work robot's animation raises {cue}, which this does not know."),
         };
-        static void RobotLaser(EngineEnemy robot, JsonObject shot, JsonObject projectile)
+        // Its level laser and its slanted one play the one timeline, cut once.
+        string? laser = null;
+        void RobotLaser(EngineEnemy robot, JsonObject shot, JsonObject projectile)
         {
             shot["speed"] = EngineNames.Number(WorkRobotLaserDefinitions.Speed);
-            projectile["timeline"] = robot.SpawnedTimeline("laser", WorkRobotLaserAnimations.Segments,
+            projectile["timeline"] = laser ??= robot.SpawnedTimeline("laser", WorkRobotLaserAnimations.Segments,
                 WorkRobotLaserAnimations.StartingAt[WorkRobotLaserSegment.Flare], EngineEnemy.EndsOnly);
             projectile["picture_offset"] = EngineEnemy.NoOffset();
         }

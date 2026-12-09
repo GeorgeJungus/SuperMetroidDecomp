@@ -186,11 +186,27 @@ public partial class Samus
     /// <summary>Reads her colours and shows the suit she wears. Called as she is made ready.</summary>
     private void ReadColours()
     {
+        ShowColoursRead();
+        _beamsOwned = BeamsOwned;
+        _energyAtLastCheck = Inventory.Amount(Amounts.Energy);
+    }
+
+    /// <summary>Reads her colours from her room's library and shows the suit she wears and her beams' colours.</summary>
+    private void ShowColoursRead()
+    {
         _colours = SamusColours.Read(Room.Content.ReadData(ColoursFile));
         Colours.ShowSuit(Colours.SuitOf(SuitWorn));
         ShowBeamColours();
-        _beamsOwned = BeamsOwned;
-        _energyAtLastCheck = Inventory.Amount(Amounts.Energy);
+    }
+
+    /// <summary>
+    /// Takes up the sprite laid over the assets as it is chosen (#4757): her colours read again and her pictures loaded
+    /// again, from it or, with none, from the assets.
+    /// </summary>
+    public void TakeUpSprite()
+    {
+        ShowColoursRead();
+        Visual?.Bind(Room.Content);
     }
 
     /// <summary>A shinespark's windup begins: its glow colours her for the windup's length.</summary>

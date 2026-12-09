@@ -1,4 +1,5 @@
 using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx.ColourEffects;
@@ -29,9 +30,31 @@ internal static partial class PaletteFxRecordShades
     internal static SheetShade Shade(ColourEffectColours group, ColourEffectFrame frame, InkRange inks, IPaletteFxColorSource colours)
     {
         Ensure.NotNull(colours);
+        var written = new Dictionary<int, RgbColor>();
+        foreach ((int ink, PaletteFxColorKey key) in Written(group, frame, inks))
+        {
+            if (!colours.TryReadColor(key, out RgbColor shown))
+                throw new InvalidDataException($"Palette-FX colour {key.Color} of frame {frame} is missing from the import's palette-effect colours.");
+            written.Add(ink, shown);
+        }
+        return SheetShade.Of(ColourEffectShades.Of(group, frame), written);
+    }
+
+    /// <summary>
+    /// Where the cartridge holds each colour <see cref="Shade"/> writes of <paramref name="frame"/>, by the ink it writes:
+    /// the colour's word in the record, in bank $8D.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The frame writes past <paramref name="inks"/>.</exception>
+    internal static IReadOnlyDictionary<int, int> Addresses(ColourEffectColours group, ColourEffectFrame frame, InkRange inks) =>
+        Written(group, frame, inks).ToDictionary(written => written.Ink,
+            written => RoomFxBankSourceDefinitions.PaletteFx | PaletteFxRecordSources.ColorAddress(written.Key));
+
+    /// <summary>Each colour <paramref name="frame"/>'s record writes, with the ink it writes, from the first of <paramref name="inks"/>.</summary>
+    /// <exception cref="InvalidDataException">The frame writes past <paramref name="inks"/>.</exception>
+    private static IEnumerable<(int Ink, PaletteFxColorKey Key)> Written(ColourEffectColours group, ColourEffectFrame frame, InkRange inks)
+    {
         PaletteFxRecord record = PaletteFxRecord.Of(frame);
         int ink = inks.First;
-        var written = new Dictionary<int, RgbColor>();
         int colour = 0;
         foreach (PaletteFxRecordPart part in SuperMetroid.AssetExtraction.Fx.PaletteFx.PaletteFxRecords.Layout(record))
         {
@@ -44,11 +67,8 @@ internal static partial class PaletteFxRecordShades
             {
                 if (ink >= inks.End)
                     throw new InvalidDataException($"Palette-FX frame {frame} writes {group} past its colour group.");
-                if (!colours.TryReadColor(new PaletteFxColorKey(record, colour), out RgbColor shown))
-                    throw new InvalidDataException($"Palette-FX colour {colour} of frame {frame} is missing from the import's palette-effect colours.");
-                written.Add(ink, shown);
+                yield return (ink, new PaletteFxColorKey(record, colour));
             }
         }
-        return SheetShade.Of(ColourEffectShades.Of(group, frame), written);
     }
 }

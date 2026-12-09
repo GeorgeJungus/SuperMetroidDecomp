@@ -20,7 +20,7 @@ public sealed class RomAssets : ExtractorAssets
     {
         try
         {
-            Made.Make(source, folder, new Told(new Bar(steps)));
+            Made.Make(source, folder, new Told(new Bar(steps)), refuseCopies: false);
         }
         catch (global::SuperMetroid.AssetExtraction.Cartridge.UnsupportedCartridgeException notTheRom)
         {

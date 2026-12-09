@@ -34,16 +34,8 @@ public static partial class SamusFullBodyCycleColorExtractor
                 var shades = new PaletteRgb5[SamusFullBodyCycleColorFormat.ShadesPerSuit][];
                 for (int shade = 0; shade < shades.Length; shade++)
                 {
-                    int pointer = checked((ushort)(family switch
-                    {
-                        SamusFullBodyCycleFamily.SpeedBooster => SamusSourceDefinitions.SpeedBoosterCyclePalettes,
-                        SamusFullBodyCycleFamily.StoredShine => SamusSourceDefinitions.StoredShineCyclePalettes,
-                        SamusFullBodyCycleFamily.ActiveShinespark => SamusSourceDefinitions.ActiveShinesparkCyclePalettes,
-                        SamusFullBodyCycleFamily.ScrewAttack => SamusSourceDefinitions.ScrewAttackCyclePalettes,
-                        _ => throw new ArgumentOutOfRangeException(nameof(family)),
-                    } + suit * SamusSourceDefinitions.CyclePaletteSuitStride + shade * SamusSourceDefinitions.CyclePaletteShadeStride));
                     byte[] source = RomDataReader.ReadFixedBank(bus,
-                        SamusSourceDefinitions.PaletteBank.Value | pointer,
+                        Address(new SamusFullBodyCycleShade(family, SamusSuitListLayout.Order[suit], shade)),
                         SamusFullBodyCycleColorFormat.ColorsPerPalette * sizeof(ushort));
                     var colors = new PaletteRgb5[SamusFullBodyCycleColorFormat.ColorsPerPalette];
                     for (int index = 0; index < colors.Length; index++)
@@ -55,5 +47,28 @@ public static partial class SamusFullBodyCycleColorExtractor
                 }
                 return shades;
             });
+    }
+
+    /// <summary>
+    /// Where the cartridge holds <paramref name="palette"/>'s colours in bank $9B, its colour zero's word: its family's first
+    /// shade, then a suit's and a shade's stride on from it.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The palette names no family, no suit Samus wears or no shade.</exception>
+    internal static int Address(SamusFullBodyCycleShade palette)
+    {
+        int place = SamusSuitListLayout.Order.IndexOf(palette.Suit);
+        if (place < 0)
+            throw new ArgumentOutOfRangeException(nameof(palette), palette, "Samus has no such suit.");
+        if ((uint)palette.Shade >= SamusFullBodyCycleColorFormat.ShadesPerSuit)
+            throw new ArgumentOutOfRangeException(nameof(palette), palette, "No such cycle shade.");
+        int pointer = checked((ushort)(palette.Family switch
+        {
+            SamusFullBodyCycleFamily.SpeedBooster => SamusSourceDefinitions.SpeedBoosterCyclePalettes,
+            SamusFullBodyCycleFamily.StoredShine => SamusSourceDefinitions.StoredShineCyclePalettes,
+            SamusFullBodyCycleFamily.ActiveShinespark => SamusSourceDefinitions.ActiveShinesparkCyclePalettes,
+            SamusFullBodyCycleFamily.ScrewAttack => SamusSourceDefinitions.ScrewAttackCyclePalettes,
+            _ => throw new ArgumentOutOfRangeException(nameof(palette), palette, "No such cycle family."),
+        } + place * SamusSourceDefinitions.CyclePaletteSuitStride + palette.Shade * SamusSourceDefinitions.CyclePaletteShadeStride));
+        return SamusSourceDefinitions.PaletteBank.Value | pointer;
     }
 }

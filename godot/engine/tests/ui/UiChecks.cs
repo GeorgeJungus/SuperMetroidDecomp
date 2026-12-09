@@ -114,7 +114,7 @@ public sealed class UiChecks
               "markers": [ { "column": 1, "row": 1, "x": 8, "y": 8, "picture": "maps/tiles.png",
                              "facts": [ "first taken", "second taken" ], "changed_picture": "maps/other.png" } ] }
             """);
-        Image.CreateEmpty(8, 8, false, Image.Format.Rgba8).SavePng(Path.Combine(assets.Folder, "maps", "other.png"));
+        assets.WithBytes("maps/other.png", Image.CreateEmpty(8, 8, false, Image.Format.Rgba8).SavePngToBuffer());
         Area area = Area.Read(assets.Library.ReadData("areas/vault.json"));
         var progress = new Progress();
         var map = new MapView();
@@ -223,10 +223,7 @@ public sealed class UiChecks
     {
         var assets = new TempAssets();
         assets.With("areas/caves.json", CavesMap);
-        // Every extraction lists the pictures that share a map of regions; these share none.
-        assets.With("pictures/region_maps.json", """{ "maps": {} }""");
-        Directory.CreateDirectory(Path.Combine(assets.Folder, "maps"));
-        Image.CreateEmpty(16, 8, false, Image.Format.Rgba8).SavePng(Path.Combine(assets.Folder, "maps", "tiles.png"));
+        assets.WithBytes("maps/tiles.png", Image.CreateEmpty(16, 8, false, Image.Format.Rgba8).SavePngToBuffer());
         return assets;
     }
 }

@@ -49,10 +49,12 @@ public sealed class StepBubbles
         if (shown.ShownMirrored)
             at.X = -at.X;
         // Where the toe is in the room: her place, and the toe about her as her picture is drawn, whatever the room and
-        // her node were last put at on the display.
+        // her node were last put at on the display. Its bubbles are drawn from the update it is made on (#4751), never
+        // a seed of Godot's own, so the same play shows the same bubbles every time.
         var burst = new CpuParticles2D
         {
             Name = "StepBubbles", Emitting = false, OneShot = true, Amount = 3, Lifetime = 0.9, Explosiveness = 0.6f,
+            UseFixedSeed = true, Seed = unchecked((uint)samus.Room.Session.UpdateNumber),
             LocalCoords = true, Texture = Bubble, TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             EmissionShape = CpuParticles2D.EmissionShapeEnum.Rectangle, EmissionRectExtents = new Vector2(3, 0),
             Direction = new Vector2(0, -1), Spread = 25, Gravity = new Vector2(0, -20), InitialVelocityMin = 6, InitialVelocityMax = 14,

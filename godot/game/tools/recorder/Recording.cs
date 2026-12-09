@@ -3,18 +3,18 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Engine.Audio;
-using Microsoft.Win32.SafeHandles;
 using Godot;
 
 namespace Game.Tools;
 
 /// <summary>
-/// A recording of the game as fast as the machine draws it: each frame the window draws, read back and handed to
-/// ffmpeg, which encodes it on the graphics card's own HEVC encoder while the game goes on (<see cref="Encoder"/>), and the game's sound, mixed an update at a
-/// time (<see cref="MixedSoundOutput"/>) into a WAV file beside it. A frame is read back without waiting for the card
-/// (<see cref="GlFrameReader"/>) and written to ffmpeg straight from where it was read into, on a thread of its own. The game is run one update a frame, each frame a
-/// fixed sixtieth of a second however long it takes to draw (Godot's <c>--fixed-fps</c>), so pictures and sound keep
-/// step: every update is one frame of the video and one sixtieth of a second of the sound.
+/// A recording of the game as fast as the machine draws it: each frame the window draws, read back and handed to each of
+/// its sinks (<see cref="IFrameSink"/>: a video, the frames' hashes), and the game's sound, mixed an update at a time
+/// (<see cref="MixedSoundOutput"/>) and, where a file is given for it, written to a WAV file beside it. A frame is read
+/// back without waiting for the card (<see cref="GlFrameReader"/>) and handed to the sinks straight from where it was
+/// read into, on a thread of its own. The game is run one update a frame, each frame a fixed sixtieth of a second
+/// however long it takes to draw (Godot's <c>--fixed-fps</c>), so pictures and sound keep step: every update is one frame
+/// of the recording and one sixtieth of a second of the sound.
 /// </summary>
 public sealed class Recording
 {
@@ -22,7 +22,7 @@ public sealed class Recording
     public const int FramesPerSecond = 60;
 
     /// <summary>
-    /// Frames read back and not yet taken by the encoder that the game may run ahead by before it waits: fewer than the
+    /// Frames read back and not yet taken by the sinks that the game may run ahead by before it waits: fewer than the
     /// reader's buffers left once those still being copied are counted.
     /// </summary>
     private const int FramesAhead = GlFrameReader.Buffers - GlFrameReader.Lag - 2;
@@ -32,13 +32,12 @@ public sealed class Recording
 
     private readonly Viewport _viewport;
     private readonly Vector2I _size;
-    private readonly Process _encoder;
-
-    /// <summary>The ffmpeg encoder the video is encoded with (<see cref="Encoder"/>).</summary>
-    private readonly string _encoderName;
+    private readonly IReadOnlyList<IFrameSink> _sinks;
     private readonly BlockingCollection<(nint Frame, int Buffer)> _frames = new(FramesAhead);
     private readonly System.Threading.Thread _writer;
-    private readonly FileStream _sound;
+
+    /// <summary>The WAV file the sound is written to; null where the sound is mixed and not kept.</summary>
+    private readonly FileStream? _sound;
     private readonly short[] _update = new short[SoundFramesPerUpdate * 2];
     private readonly byte[] _updateBytes = new byte[SoundFramesPerUpdate * 4];
     private Exception? _writeFailed;
@@ -49,7 +48,7 @@ public sealed class Recording
     private double _drawingCpu, _drawingGpu;
 
     /// <summary>Where the recording's time went, for the summary it prints once it is done.</summary>
-    private readonly Stopwatch _clock = Stopwatch.StartNew(), _readingBack = new(), _waitingOnEncoder = new(), _mixing = new(), _updating = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew(), _readingBack = new(), _waitingOnSinks = new(), _mixing = new(), _updating = new();
 
     /// <summary>What reads the frames back from the graphics card, a few frames behind the drawing.</summary>
     private readonly GlFrameReader _reader;
@@ -60,91 +59,40 @@ public sealed class Recording
     /// </summary>
     private byte[]? _firstAsGodotReadsIt;
 
-    /// <summary>Frames handed to the encoder.</summary>
-    private long _framesEncoded;
+    /// <summary>Frames handed to the sinks.</summary>
+    private long _framesHanded;
 
     /// <summary>
-    /// Begins a recording of what <paramref name="viewport"/> draws, which must be <paramref name="size"/>: its video
-    /// encoded by the ffmpeg at <paramref name="ffmpeg"/> into <paramref name="video"/>, and its sound written to
-    /// <paramref name="sound"/>, a WAV file of sixteen-bit stereo.
+    /// Begins a recording of what <paramref name="viewport"/> draws, which must be <paramref name="size"/>, each frame
+    /// handed to every one of <paramref name="sinks"/>, and its sound written to <paramref name="sound"/>, a WAV file of
+    /// sixteen-bit stereo, or mixed and not kept where it is null.
     /// </summary>
-    public Recording(Viewport viewport, Vector2I size, string ffmpeg, string video, string sound)
+    /// <exception cref="ArgumentException">No sink is given.</exception>
+    public Recording(Viewport viewport, Vector2I size, IReadOnlyList<IFrameSink> sinks, string? sound)
     {
         ArgumentNullException.ThrowIfNull(viewport);
-        ArgumentException.ThrowIfNullOrWhiteSpace(ffmpeg);
-        ArgumentException.ThrowIfNullOrWhiteSpace(video);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sound);
+        ArgumentNullException.ThrowIfNull(sinks);
+        if (sinks.Count == 0)
+            throw new ArgumentException("A recording hands its frames to at least one sink.", nameof(sinks));
         _viewport = viewport;
         _size = size;
+        _sinks = sinks;
         _reader = new GlFrameReader(viewport, size);
         RenderingServer.ViewportSetMeasureRenderTime(viewport.GetViewportRid(), true);
         Sound = new MixedSoundOutput();
 
-        string[] encoder = Encoder(ffmpeg);
-        _encoderName = encoder[1];
-        var start = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardInput = true };
-        foreach (string argument in new[]
-        {
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "rawvideo", "-pix_fmt", "x2bgr10le", "-s", $"{size.X}x{size.Y}", "-framerate", $"{FramesPerSecond}", "-i", "-",
-        }.Concat(encoder).Append(video))
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        _encoder = Process.Start(start) ?? throw new InvalidOperationException($"ffmpeg at {ffmpeg} did not start.");
         _writer = new System.Threading.Thread(Write) { Name = "Recording writer", IsBackground = true };
         _writer.Start();
 
-        _sound = File.Create(sound);
-        // The header is written once the sound's length is known; its room is kept now.
-        _sound.Write(new byte[44]);
-    }
-
-    /// <summary>
-    /// The encoders the 10-bit frames as read may be given to, in the order they are tried, each as ffmpeg's arguments for
-    /// it: a graphics card's own HEVC encoder at its fastest preset first, so encoding takes next to none of the processor
-    /// the game runs on (x264 at any preset took several threads' worth and held the game back). NVIDIA's encodes
-    /// losslessly; AMD's has no lossless mode and encodes at quantiser 0, the least loss it has; with neither, the
-    /// processor encodes losslessly in x265. The video's one lossy encode is made from it once the recording is whole
-    /// (record.ps1).
-    /// </summary>
-    private static readonly string[][] Encoders =
-    [
-        ["-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "lossless", "-pix_fmt", "p010le"],
-        ["-c:v", "hevc_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "0", "-qp_p", "0", "-pix_fmt", "p010le"],
-        ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "lossless=1:log-level=error", "-pix_fmt", "yuv420p10le"],
-    ];
-
-    /// <summary>
-    /// The first of <see cref="Encoders"/> the ffmpeg at <paramref name="ffmpeg"/> can encode a frame with on this
-    /// machine: what it was built with and the cards present and their drivers decide it, and asking ffmpeg is the one
-    /// sure way to know, a machine having one card's encoder whichever card draws the game.
-    /// </summary>
-    private static string[] Encoder(string ffmpeg)
-    {
-        foreach (string[] encoder in Encoders[..^1])
+        if (sound is not null)
         {
-            var probe = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, RedirectStandardError = true };
-            foreach (string argument in new[] { "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=256x256", "-frames:v", "1" }
-                .Concat(encoder).Concat(["-f", "null", "-"]))
-            {
-                probe.ArgumentList.Add(argument);
-            }
-
-            using Process? process = Process.Start(probe);
-            if (process is null)
-                continue;
-            process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode == 0)
-                return encoder;
+            _sound = File.Create(sound);
+            // The header is written once the sound's length is known; its room is kept now.
+            _sound.Write(new byte[44]);
         }
-
-        return Encoders[^1];
     }
 
-    /// <summary>The updates recorded so far: the frame drawn after the last is frame <c>UpdatesRecorded - 1</c> of the video.</summary>
+    /// <summary>The updates recorded so far: the frame drawn after the last is frame <c>UpdatesRecorded - 1</c> of the recording.</summary>
     public long UpdatesRecorded => _updatesRecorded;
 
     /// <summary>The sound output the game's director plays into, mixed into the recording an update at a time.</summary>
@@ -164,14 +112,18 @@ public sealed class Recording
     {
         _mixing.Start();
         Sound.Mix(SoundFramesPerUpdate, _update);
-        for (int sample = 0; sample < _update.Length; sample++)
-            BinaryPrimitives.WriteInt16LittleEndian(_updateBytes.AsSpan(sample * 2), _update[sample]);
-        _sound.Write(_updateBytes);
+        if (_sound is not null)
+        {
+            for (int sample = 0; sample < _update.Length; sample++)
+                BinaryPrimitives.WriteInt16LittleEndian(_updateBytes.AsSpan(sample * 2), _update[sample]);
+            _sound.Write(_updateBytes);
+        }
+
         _updatesRecorded++;
         _mixing.Stop();
     }
 
-    /// <summary>Reads back the frame just drawn and hands it to the encoder, waiting while the encoder is that far behind.</summary>
+    /// <summary>Reads back the frame just drawn and hands it to the sinks, waiting while they are that far behind.</summary>
     /// <exception cref="InvalidDataException">The frame is not of the recording's size.</exception>
     public void Drawn()
     {
@@ -191,13 +143,13 @@ public sealed class Recording
         (nint Frame, int Buffer)? given = _reader.Read();
         _readingBack.Stop();
         if (given is { } frame)
-            Encode(frame);
+            Hand(frame);
         _framesRecorded++;
     }
 
-    /// <summary>Hands a frame read back to the encoder, waiting while the encoder is that far behind.</summary>
+    /// <summary>Hands a frame read back to the sinks, waiting while they are that far behind.</summary>
     /// <exception cref="InvalidDataException">The first frame read back is not what Godot reads back for it.</exception>
-    private void Encode((nint Frame, int Buffer) frame)
+    private void Hand((nint Frame, int Buffer) frame)
     {
         if (_firstAsGodotReadsIt is { } godots)
         {
@@ -218,25 +170,25 @@ public sealed class Recording
             _firstAsGodotReadsIt = null;
         }
 
-        _waitingOnEncoder.Start();
+        _waitingOnSinks.Start();
         try
         {
             _frames.Add(frame);
         }
         catch (InvalidOperationException) when (_writeFailed is not null)
         {
-            throw new IOException("The encoder stopped taking frames.", _writeFailed);
+            throw new IOException("The sinks stopped taking frames.", _writeFailed);
         }
 
-        _waitingOnEncoder.Stop();
-        _framesEncoded++;
+        _waitingOnSinks.Stop();
+        _framesHanded++;
     }
 
     /// <summary>
-    /// Ends the recording: every frame encoded and the encoder done, the sound's header written. Returns what the
-    /// recording's time went on.
+    /// Ends the recording: every frame handed to the sinks and each sink done, the sound's header written. Returns what
+    /// the recording's time went on.
     /// </summary>
-    /// <exception cref="InvalidDataException">The video and the sound are not of the same number of updates.</exception>
+    /// <exception cref="InvalidDataException">The frames and the sound are not of the same number of updates.</exception>
     public string Finish()
     {
         // The last frames, still being read back.
@@ -244,23 +196,42 @@ public sealed class Recording
         while (_reader.Finish() is { } frame)
         {
             _readingBack.Stop();
-            Encode(frame);
+            Hand(frame);
             _readingBack.Start();
         }
 
         _readingBack.Stop();
-        if (_framesEncoded != _framesRecorded)
-            throw new InvalidDataException($"{_framesRecorded} frames were drawn and {_framesEncoded} read back.");
+        if (_framesHanded != _framesRecorded)
+            throw new InvalidDataException($"{_framesRecorded} frames were drawn and {_framesHanded} read back.");
         _frames.CompleteAdding();
-        _waitingOnEncoder.Start();
+        _waitingOnSinks.Start();
         _writer.Join();
-        _encoder.WaitForExit();
-        _waitingOnEncoder.Stop();
         if (_writeFailed is not null)
-            throw new IOException("Writing the frames to the encoder failed.", _writeFailed);
-        if (_encoder.ExitCode != 0)
-            throw new InvalidOperationException($"ffmpeg ended with {_encoder.ExitCode} encoding the video.");
+            throw new IOException("Handing the frames to the sinks failed.", _writeFailed);
+        foreach (IFrameSink sink in _sinks)
+            sink.Finish();
+        _waitingOnSinks.Stop();
+        if (_sound is not null)
+            WriteSoundHeader(_sound);
 
+        if (_framesRecorded != _updatesRecorded)
+            throw new InvalidDataException($"The recording drew {_framesRecorded} frames for {_updatesRecorded} updates; each update is one frame.");
+
+        double seconds = _clock.Elapsed.TotalSeconds, played = _framesRecorded / (double)FramesPerSecond;
+        return $"Recorded {_framesRecorded} frames ({played:F1} s) in {seconds:F1} s, {played / seconds:F2}x real time. " +
+            $"Reading frames back {_readingBack.Elapsed.TotalSeconds:F1} s (asking {_reader.Asking.Elapsed.TotalSeconds:F1} s, " +
+            $"waiting for the card {_reader.Waiting.Elapsed.TotalSeconds:F1} s), waiting on the sinks {_waitingOnSinks.Elapsed.TotalSeconds:F1} s, " +
+            $"mixing the sound {_mixing.Elapsed.TotalSeconds:F1} s, the game's updates {_updating.Elapsed.TotalSeconds:F1} s; the rest, " +
+            $"{(seconds - _readingBack.Elapsed.TotalSeconds - _waitingOnSinks.Elapsed.TotalSeconds - _mixing.Elapsed.TotalSeconds - _updating.Elapsed.TotalSeconds):F1} s, " +
+            $"is drawing the frames and Godot's own work between them, of which Godot measured drawing at {_drawingCpu / 1000:F1} s on the processor " +
+            $"and {_drawingGpu / 1000:F1} s on the graphics card. Drawn by {RenderingServer.GetVideoAdapterName()} through " +
+            $"{RenderingServer.GetCurrentRenderingDriverName()}, vsync {DisplayServer.WindowGetVsyncMode()}, frames a second held to {(Godot.Engine.MaxFps == 0 ? "none" : Godot.Engine.MaxFps)}, " +
+            $"handed to {string.Join(" and ", _sinks.Select(sink => sink.Name))}.";
+    }
+
+    /// <summary>Writes the WAV header of the sound recorded, now that its length is known, and closes the file.</summary>
+    private void WriteSoundHeader(FileStream sound)
+    {
         long dataBytes = _updatesRecorded * SoundFramesPerUpdate * 4;
         Span<byte> header = stackalloc byte[44];
         "RIFF"u8.CopyTo(header);
@@ -275,47 +246,25 @@ public sealed class Recording
         BinaryPrimitives.WriteInt16LittleEndian(header[34..], 16);
         "data"u8.CopyTo(header[36..]);
         BinaryPrimitives.WriteUInt32LittleEndian(header[40..], checked((uint)dataBytes));
-        _sound.Position = 0;
-        _sound.Write(header);
-        _sound.Dispose();
-
-        if (_framesRecorded != _updatesRecorded)
-            throw new InvalidDataException($"The recording drew {_framesRecorded} frames for {_updatesRecorded} updates; each update is one frame.");
-
-        double seconds = _clock.Elapsed.TotalSeconds, played = _framesRecorded / (double)FramesPerSecond;
-        return $"Recorded {_framesRecorded} frames ({played:F1} s) in {seconds:F1} s, {played / seconds:F2}x real time. " +
-            $"Reading frames back {_readingBack.Elapsed.TotalSeconds:F1} s (asking {_reader.Asking.Elapsed.TotalSeconds:F1} s, " +
-            $"waiting for the card {_reader.Waiting.Elapsed.TotalSeconds:F1} s), waiting on the encoder {_waitingOnEncoder.Elapsed.TotalSeconds:F1} s, " +
-            $"mixing the sound {_mixing.Elapsed.TotalSeconds:F1} s, the game's updates {_updating.Elapsed.TotalSeconds:F1} s; the rest, " +
-            $"{(seconds - _readingBack.Elapsed.TotalSeconds - _waitingOnEncoder.Elapsed.TotalSeconds - _mixing.Elapsed.TotalSeconds - _updating.Elapsed.TotalSeconds):F1} s, " +
-            $"is drawing the frames and Godot's own work between them, of which Godot measured drawing at {_drawingCpu / 1000:F1} s on the processor " +
-            $"and {_drawingGpu / 1000:F1} s on the graphics card. Drawn by {RenderingServer.GetVideoAdapterName()} through " +
-            $"{RenderingServer.GetCurrentRenderingDriverName()}, vsync {DisplayServer.WindowGetVsyncMode()}, frames a second held to {(Godot.Engine.MaxFps == 0 ? "none" : Godot.Engine.MaxFps)}, encoded with {_encoderName}.";
+        sound.Position = 0;
+        sound.Write(header);
+        sound.Dispose();
     }
 
     /// <summary>
-    /// The writer: hands each frame to the encoder as it comes, written straight from the reader's buffer into the
-    /// encoder's input, and gives the buffer back; then closes the input.
+    /// The writer: hands each frame to every sink as it comes, straight from the reader's buffer, and gives the buffer
+    /// back once every sink has taken it.
     /// </summary>
     private void Write()
     {
         try
         {
-            var input = (FileStream)_encoder.StandardInput.BaseStream;
-            SafeFileHandle handle = input.SafeFileHandle;
             foreach ((nint frame, int buffer) in _frames.GetConsumingEnumerable())
             {
-                for (int written = 0; written < _reader.FrameBytes;)
-                {
-                    if (!WriteFile(handle, frame + written, _reader.FrameBytes - written, out int wrote, 0))
-                        throw new IOException($"Writing a frame to ffmpeg failed (Windows error {Marshal.GetLastPInvokeError()}).");
-                    written += wrote;
-                }
-
+                foreach (IFrameSink sink in _sinks)
+                    sink.Take(frame, _reader.FrameBytes);
                 _reader.Release(buffer);
             }
-
-            input.Dispose();
         }
         catch (Exception exception)
         {
@@ -325,8 +274,4 @@ public sealed class Recording
             _frames.CompleteAdding();
         }
     }
-
-    /// <summary>Windows' own write, for writing from memory the reader keeps rather than from an array.</summary>
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool WriteFile(SafeFileHandle file, nint buffer, int count, out int written, nint overlapped);
 }
