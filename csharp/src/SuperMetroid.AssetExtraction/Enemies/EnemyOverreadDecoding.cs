@@ -1,4 +1,6 @@
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Magdollite;
 using SuperMetroid.Core.Spatial;
@@ -13,10 +15,14 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyOverreadDecoding
 {
-    /// <summary>Decodes every enemy over-read into the installed document.</summary>
+    /// <summary>Every enemy over-read, as the enemy over-read services.</summary>
     /// <exception cref="InvalidDataException">A read gives different answers for situations the game cannot tell apart.</exception>
-    internal static EnemyOverreadDocument Decode(IImportCartridgeSource cartridge) =>
-        new(EnemyOverreadFormat.Version, MagdolliteApexGrowthByPlace(cartridge), UnauthoredSparkLaunch(cartridge));
+    internal static EnemyOverreadServices Decode(IImportCartridgeSource cartridge)
+    {
+        Ensure.NotNull(cartridge);
+        return new EnemyOverreadServices(new MagdolliteApexGrowth(MagdolliteApexGrowthByPlace(cartridge)),
+            new FallingSparkUnauthoredLaunch(UnauthoredSparkLaunch(cartridge)));
+    }
 
     /// <summary>
     /// Whether a Magdollite arm in each enemy place grows its final segment at full height. The maximum-rise branch
@@ -51,11 +57,11 @@ internal static partial class EnemyOverreadDecoding
     /// The drift of the falling spark's launch selection past its authored records: the whole and fractional words the
     /// selection's record offset reads after the last record.
     /// </summary>
-    private static EnemyOverreadDocument.Drift UnauthoredSparkLaunch(IImportCartridgeSource cartridge)
+    private static SignedSixteenSixteen UnauthoredSparkLaunch(IImportCartridgeSource cartridge)
     {
         int record = FallingSparkLaunchTable + FallingSparkAuthoredLaunches * FallingSparkLaunchBytes;
         int whole = cartridge.ReadCartridgeWord(record);
         int fraction = cartridge.ReadCartridgeWord(record + sizeof(ushort));
-        return new EnemyOverreadDocument.Drift(SignedSixteenSixteen.FromParts(CartridgeWordReads.SignedWord(whole), fraction).Pixels);
+        return SignedSixteenSixteen.FromParts(CartridgeWordReads.SignedWord(whole), fraction);
     }
 }

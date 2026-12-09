@@ -477,7 +477,7 @@ public sealed partial class EngineAssetWriter
         lint.Write();
 
         // Its nails, which show the colours of its parts; only the first leaves anything when it is shot.
-        int pastLedges = BossAndIntroOverreadFiles.Decode(_cartridge.Cartridge).KraidNailPastLedges.LeftOffset;
+        int pastLedges = BossAndIntroOverreadDecoding.Decode(_cartridge.Cartridge).KraidNailPastLedges.LeftOffset;
         foreach ((EngineEnemy nail, EnemyDefinitionId id) in nails)
         {
             nail.BodyColliders("Body", "Hurtbox")

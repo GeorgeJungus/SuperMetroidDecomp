@@ -137,7 +137,7 @@ public sealed partial record RoomObjectVisualCatalogSet
             MotherBrainFakeDeath = RoomObjectMotherBrainFakeDeathFrames.Compile(frames.Of(GameInstallationLayout.RoomObjectMotherBrainFakeDeathVisualDirectoryName)),
             Collectible = RoomObjectCollectibleFrames.Compile(frames.Of(GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName)),
             RevealAndWall = RoomObjectRevealAndWallFrames.Compile(frames.Of(GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName)),
-            SetupBlocks = RoomObjectSetupBlockFiles.Decode(bus),
+            SetupBlocks = RoomObjectSetupBlockExtractor.Decode(bus),
         };
     }
 }

@@ -317,7 +317,7 @@ public sealed partial class EngineAssetWriter
                 ["reach"] = CrocomireProjectileDefinitions.AimReachLeft,
                 // Its last shot is aimed as the installation says the old one read past its list.
                 ["gradients"] = EngineNames.List(CrocomireProjectileDefinitions.AuthoredGradients
-                    .Append(BossAndIntroOverreadFiles.Decode(_cartridge.Cartridge).CrocomireLastShotGradient.Gradient)),
+                    .Append(BossAndIntroOverreadDecoding.Decode(_cartridge.Cartridge).CrocomireLastShotGradient.Gradient)),
             })
             .Group("spit", new JsonObject
             {
