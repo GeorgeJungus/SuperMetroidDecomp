@@ -101,6 +101,24 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "2 times"):
                 release.stamp_android(presets, "1.2.3", "45")
 
+    def test_windows_version_is_the_releases_numbers_and_code_stamped_once(self):
+        with tempfile.TemporaryDirectory() as root:
+            presets = Path(root) / "export_presets.cfg"
+            presets.write_text('[preset.0.options]\napplication/modify_resources=true\napplication/icon="x"\n')
+            release.stamp_windows(presets, "1.2.12-test.7", "45")
+            self.assertEqual(presets.read_text(), '[preset.0.options]\napplication/modify_resources=true\n'
+                                                  'application/file_version="1.2.12.45"\n'
+                                                  'application/product_version="1.2.12.45"\napplication/icon="x"\n')
+            with self.assertRaisesRegex(ValueError, "already carry"):
+                release.stamp_windows(presets, "1.2.12", "46")
+            presets.write_text('application/modify_resources=true\n')
+            for version, code in [("1.2", "45"), ("1.2.3", "0"), ("1.2.3", "4;x"), ("1.2.3", "65536"), ("70000.0.0", "1")]:
+                with self.assertRaises(ValueError):
+                    release.stamp_windows(presets, version, code)
+            presets.write_text('application/modify_resources=false\n')
+            with self.assertRaisesRegex(ValueError, "0 times"):
+                release.stamp_windows(presets, "1.2.3", "45")
+
     def test_tags_cannot_inject_commands_or_paths(self):
         self.assertEqual(release.version("v1.2.3-rc.1"), "1.2.3-rc.1")
         for tag in ["main", "v1.2", "v01.2.3", "v1.2.3\nattack", "v1.2.3/../../x", "v1.2.3;echo secret"]:

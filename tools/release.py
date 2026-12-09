@@ -139,6 +139,29 @@ def stamp_android(presets, version_name, code):
     print(f"Android version {version_name} ({code})")
 
 
+def stamp_windows(presets, version_name, code):
+    # The Windows executable's version is the release's, as Windows reads one: four numbers, the last the release's
+    # code. Godot cannot make one of a prerelease's name (1.2.3-test.7), and would write 1.0.0.0 (#4777).
+    match = TAG.fullmatch("v" + version_name)
+    if not match or not re.fullmatch(r"[1-9]\d*", code):
+        raise ValueError("The Windows version must be the release's version and a positive whole code.")
+    numbers = [*match.group(1, 2, 3), code]
+    if any(int(n) > 65535 for n in numbers):
+        raise ValueError(f"A Windows version number holds at most 65535: {'.'.join(numbers)}.")
+    windows_version = ".".join(numbers)
+    path = Path(presets)
+    text = path.read_text(encoding="utf-8")
+    if re.search(r"(?m)^application/(file|product)_version=", text):
+        raise ValueError("The export presets already carry a Windows version; it is stamped only by a release.")
+    text, count = re.subn(r"(?m)^(application/modify_resources=true)$",
+                          lambda m: f'{m.group(1)}\napplication/file_version="{windows_version}"'
+                                    f'\napplication/product_version="{windows_version}"', text)
+    if count != 1:
+        raise ValueError(f"The export presets modify an executable's resources {count} times; exactly one Windows preset is expected.")
+    path.write_text(text, encoding="utf-8")
+    print(f"Windows version {windows_version}")
+
+
 def stamp_version(project, version_name):
     # The Godot game's version is the release's, which it compares with GitHub's full releases for its title's UPDATE (#4586).
     if not TAG.fullmatch("v" + version_name):
@@ -329,6 +352,8 @@ def main():
         stamp_version(*sys.argv[2:])
     elif command == "stamp-android":
         stamp_android(*sys.argv[2:])
+    elif command == "stamp-windows":
+        stamp_windows(*sys.argv[2:])
     elif command == "sign-android":
         sign_android(*sys.argv[2:])
     elif command == "publish":
