@@ -18,30 +18,30 @@ internal static partial class CeresRoomEnemyPopulationDefinitions
     [
         new(EnemyDefinitionId.CeresElevatorDoor, EnemyPlacing.At(new(232, 631)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.CeresDoor, EnemyPlacing.At(new(224, 639)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CeresDoorSpawnSettings(Facing: HorizontalDirection.Left)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Falling Tile room in its default state.</summary>
-    internal static PlacedRoomEnemyPopulationDefinition FallingTileDefault { get; } = new("FallingTileDefault", HallwayDoors, 0);
+    internal static PlacedRoomEnemyPopulationDefinition FallingTileDefault { get; } = new("FallingTileDefault", HallwayDoors);
 
     /// <summary>The enemy population of the Magnet Stairs room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition MagnetStairsDefault { get; } = new("MagnetStairsDefault",
     [
         new(EnemyDefinitionId.CeresDoor, EnemyPlacing.At(new(32, 127)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CeresDoorSpawnSettings(Facing: HorizontalDirection.Right)),
         new(EnemyDefinitionId.CeresDoor, EnemyPlacing.At(new(224, 383)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CeresDoorSpawnSettings(Facing: HorizontalDirection.Left)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Dead Scientist room in its default state.</summary>
-    internal static PlacedRoomEnemyPopulationDefinition DeadScientistDefault { get; } = new("DeadScientistDefault", HallwayDoors, 0);
+    internal static PlacedRoomEnemyPopulationDefinition DeadScientistDefault { get; } = new("DeadScientistDefault", HallwayDoors);
 
     /// <summary>The enemy population of the Ceres Ridley hallway in its default state.</summary>
-    internal static PlacedRoomEnemyPopulationDefinition CeresRidleyHallwayDefault { get; } = new("CeresRidleyHallwayDefault", HallwayDoors, 0);
+    internal static PlacedRoomEnemyPopulationDefinition CeresRidleyHallwayDefault { get; } = new("CeresRidleyHallwayDefault", HallwayDoors);
 
     /// <summary>The enemy population of the Ceres Ridley room in its default state.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CeresRidleyDefault { get; } = new("CeresRidleyDefault",
     [
         new(EnemyDefinitionId.RidleyCeres, EnemyPlacing.At(new(186, 171)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.CeresRidleyRoomDoor, EnemyPlacing.At(new(16, 127)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Ceres Elevator room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CeresElevatorWhenAreaBossDead { get; } = new("CeresElevatorWhenAreaBossDead",
@@ -59,7 +59,7 @@ internal static partial class CeresRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(94, 504)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.RotatingElevatorLeft)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(162, 504)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.RotatingElevatorRight)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(114, 600)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.RotatingElevatorRight)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Falling Tile room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition FallingTileWhenAreaBossDead { get; } = new("FallingTileWhenAreaBossDead",
@@ -77,7 +77,7 @@ internal static partial class CeresRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(72, 168)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Right)),
         new(EnemyDefinitionId.CeresDoor, EnemyPlacing.At(new(32, 127)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CeresDoorSpawnSettings(Facing: HorizontalDirection.Right)),
         new(EnemyDefinitionId.CeresDoor, EnemyPlacing.At(new(480, 127)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CeresDoorSpawnSettings(Facing: HorizontalDirection.Left)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Magnet Stairs room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition MagnetStairsWhenAreaBossDead { get; } = new("MagnetStairsWhenAreaBossDead",
@@ -89,34 +89,17 @@ internal static partial class CeresRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(120, 278)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(62, 304)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Left)),
         new(EnemyDefinitionId.SteamVent, EnemyPlacing.At(new(136, 404)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CeresSteamSpawnSettings(Variant: CeresSteamVariant.Up)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Dead Scientist room once the area's boss is dead.</summary>
-    internal static PlacedRoomEnemyPopulationDefinition DeadScientistWhenAreaBossDead { get; } = new("DeadScientistWhenAreaBossDead", HallwayDoors, 0);
+    internal static PlacedRoomEnemyPopulationDefinition DeadScientistWhenAreaBossDead { get; } = new("DeadScientistWhenAreaBossDead", HallwayDoors);
 
     /// <summary>The enemy population of the Ceres Ridley hallway once the area's boss is dead.</summary>
-    internal static PlacedRoomEnemyPopulationDefinition CeresRidleyHallwayWhenAreaBossDead { get; } = new("CeresRidleyHallwayWhenAreaBossDead", HallwayDoors, 0);
+    internal static PlacedRoomEnemyPopulationDefinition CeresRidleyHallwayWhenAreaBossDead { get; } = new("CeresRidleyHallwayWhenAreaBossDead", HallwayDoors);
 
     /// <summary>The enemy population of the Ceres Ridley room once the area's boss is dead.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CeresRidleyWhenAreaBossDead { get; } = new("CeresRidleyWhenAreaBossDead",
     [
         new(EnemyDefinitionId.CeresRidleyRoomDoor, EnemyPlacing.At(new(16, 127)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 0);
-
-    /// <summary>The Ceres rooms' lists, in their authored order.</summary>
-    internal static RoomEnemyPopulationDefinition[] Lists { get; } =
-    [
-        CeresElevatorDefault,
-        FallingTileDefault,
-        MagnetStairsDefault,
-        DeadScientistDefault,
-        CeresRidleyHallwayDefault,
-        CeresRidleyDefault,
-        CeresElevatorWhenAreaBossDead,
-        FallingTileWhenAreaBossDead,
-        MagnetStairsWhenAreaBossDead,
-        DeadScientistWhenAreaBossDead,
-        CeresRidleyHallwayWhenAreaBossDead,
-        CeresRidleyWhenAreaBossDead,
-    ];
+    ]);
 }

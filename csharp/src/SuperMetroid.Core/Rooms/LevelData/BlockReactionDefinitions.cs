@@ -36,21 +36,6 @@ public static partial class BlockReactionDefinitions
             [SpecialBlockReaction.PermanentCrumble2x2] = ContactCrumbleBlock.Permanent2x2,
         });
 
-    /// <summary>
-    /// The six station accesses a special block selects, one per station and side. The save station's floor is a reaction
-    /// of its own (<see cref="SpecialBlockReaction.SaveStationFloor"/>).
-    /// </summary>
-    public static readonly BlockReactionMeanings<SpecialBlockReaction, StationAccess> StationAccesses = new(
-        new Dictionary<SpecialBlockReaction, StationAccess>
-        {
-            [SpecialBlockReaction.MapStationRight] = new(StationKind.Map, HorizontalDirection.Right),
-            [SpecialBlockReaction.MapStationLeft] = new(StationKind.Map, HorizontalDirection.Left),
-            [SpecialBlockReaction.EnergyStationRight] = new(StationKind.Energy, HorizontalDirection.Right),
-            [SpecialBlockReaction.EnergyStationLeft] = new(StationKind.Energy, HorizontalDirection.Left),
-            [SpecialBlockReaction.MissileStationRight] = new(StationKind.Missile, HorizontalDirection.Right),
-            [SpecialBlockReaction.MissileStationLeft] = new(StationKind.Missile, HorizontalDirection.Left),
-        });
-
     /// <summary>The eight downward-gate triggers a shootable block selects: blue, red, green and yellow, each left then right.</summary>
     public static readonly BlockReactionMeanings<ShootableReaction, DownwardGateTrigger> DownwardGateTriggers = new(
         new Dictionary<ShootableReaction, DownwardGateTrigger>

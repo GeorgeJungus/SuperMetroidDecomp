@@ -23,21 +23,9 @@ public sealed partial class ShinesparkLaunch
     /// <summary>The spark the launch's pose launches: horizontal, vertical or diagonal.</summary>
     public ShinesparkPhase Phase { get; }
 
-    /// <summary>The horizontal spark facing right.</summary>
-    public static ShinesparkLaunch HorizontalRight { get; } = new(SamusPoseId.ShinesparkHorizontalRightPose, ShinesparkPhase.Horizontal);
-
     /// <summary>The horizontal spark facing left.</summary>
     public static ShinesparkLaunch HorizontalLeft { get; } = new(SamusPoseId.ShinesparkHorizontalLeftPose, ShinesparkPhase.Horizontal);
 
-    /// <summary>The vertical spark facing right.</summary>
-    public static ShinesparkLaunch VerticalRight { get; } = new(SamusPoseId.ShinesparkVerticalRightPose, ShinesparkPhase.Vertical);
-
-    /// <summary>The vertical spark facing left.</summary>
-    public static ShinesparkLaunch VerticalLeft { get; } = new(SamusPoseId.ShinesparkVerticalLeftPose, ShinesparkPhase.Vertical);
-
     /// <summary>The diagonal spark facing right.</summary>
     public static ShinesparkLaunch DiagonalRight { get; } = new(SamusPoseId.ShinesparkDiagonalRightPose, ShinesparkPhase.Diagonal);
-
-    /// <summary>The diagonal spark facing left.</summary>
-    public static ShinesparkLaunch DiagonalLeft { get; } = new(SamusPoseId.ShinesparkDiagonalLeftPose, ShinesparkPhase.Diagonal);
 }

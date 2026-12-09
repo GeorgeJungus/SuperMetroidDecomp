@@ -1,8 +1,8 @@
 ﻿namespace SuperMetroid.Core.Rooms.RoomObjects;
 
 /// <summary>
-/// The stations Samus uses through an access arm (<see cref="AccessStationObject"/>): each has its access rule
-/// (<see cref="StationAccessRuleDefinitions"/>). The save station is a room object of its own (<see cref="SaveStationObject"/>).
+/// The stations Samus uses through an access arm (<c>AccessStationObject</c>): each has its access rule
+/// (<see cref="StationAccessRuleDefinitions"/>). The save station is a room object of its own (<c>SaveStationObject</c>).
 /// </summary>
 public enum StationKind
 {

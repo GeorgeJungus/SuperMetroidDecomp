@@ -24,9 +24,6 @@ public readonly partial record struct UnsignedSixteenSixteen
     /// <summary>Both parts as one unsigned 32-bit value, the whole part high.</summary>
     public uint RawValue => ((uint)Whole << 16) | (uint)Fraction;
 
-    /// <summary>Whether the speed is no motion at all: zero whole pixels and zero fraction.</summary>
-    public bool IsZero => Whole == 0 && Fraction == 0;
-
     /// <summary>Splits an unsigned 32-bit value into its whole part and fraction.</summary>
     public static UnsignedSixteenSixteen FromRaw(uint rawValue) =>
         new(unchecked((ushort)(rawValue >> 16)), unchecked((ushort)rawValue));
@@ -61,18 +58,4 @@ public readonly partial record struct UnsignedSixteenSixteen
     /// </summary>
     public static UnsignedSixteenSixteen operator +(UnsignedSixteenSixteen left, UnsignedSixteenSixteen right) =>
         FromRaw(unchecked(left.RawValue + right.RawValue));
-
-    /// <summary>
-    /// This speed with its whole pixels halved, an odd pixel dropped rather than halved into the fraction, and its fraction
-    /// kept (#2555).
-    /// </summary>
-    public UnsignedSixteenSixteen WithWholePixelsHalved() => new(Whole / 2, Fraction);
-
-    /// <summary>
-    /// This speed and <paramref name="other"/> added part by part (#2555): the whole pixels added, and the fractions added
-    /// with the carry past a whole pixel dropped, so a fraction sum past a pixel keeps only its remainder.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The whole pixels' sum lies outside the type's range.</exception>
-    public UnsignedSixteenSixteen AddedPartwise(UnsignedSixteenSixteen other) =>
-        new(Whole + other.Whole, (Fraction + other.Fraction) % FractionsPerPixel);
 }

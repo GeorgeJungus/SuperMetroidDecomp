@@ -18,7 +18,7 @@ public sealed partial class RoomObjectPopulation
     /// <param name="name">The population's name, used in diagnostics.</param>
     /// <param name="placements">
     /// The placements in order, any number of them (#1627): the room's places, not the population, bound how many objects
-    /// it holds at once (<see cref="SuperMetroid.Core.Compatibility.RoomObjectPlaces"/>).
+    /// it holds at once (<c>SuperMetroid.Core.Compatibility.RoomObjectPlaces</c>).
     /// </param>
     /// <exception cref="ArgumentNullException">The sequence or one of its placements is null.</exception>
     internal RoomObjectPopulation(string name, IEnumerable<RoomObjectPlacement> placements)

@@ -16,7 +16,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// </para>
 /// <para>
 /// A fade is not counted here: the simulation names how far a fade has come (<see cref="FadeLevel"/>) and the backend blends
-/// it (<see cref="IColourBlend"/>). The backend and the import read a colour's steps through this type, so the steps a
+/// it (<c>IColourBlend</c>). The backend and the import read a colour's steps through this type, so the steps a
 /// colour shows are stated once.
 /// </para>
 /// <para>

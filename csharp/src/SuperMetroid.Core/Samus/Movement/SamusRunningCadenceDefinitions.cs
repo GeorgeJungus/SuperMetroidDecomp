@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// Each cadence times the running frames; the running pose's own animation closes the loop after the last. Ordinary
 /// frames take the same ticks each, and the boost stages quicken from slower than ordinary running to quicker. A stage
 /// advance restarts the boost's countdown at its stage's restart value. Which cadence the boost
-/// restarts on after its echo is <see cref="SuperMetroid.Core.Compatibility.BoostRestartAfterEcho"/>'s; the cadence a
+/// restarts on after its echo is <c>SuperMetroid.Core.Compatibility.BoostRestartAfterEcho</c>'s; the cadence a
 /// full sound queue selects is not authored, and <see cref="SuperMetroid.Core.Compatibility.UnauthoredBoostCadence"/>
 /// reproduces it (#1473).
 /// </remarks>

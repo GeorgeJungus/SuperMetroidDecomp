@@ -27,21 +27,6 @@ public readonly partial record struct SamusVerticalVelocity
     /// <summary>Which way the velocity carries her: up, down, or no direction at all.</summary>
     public SamusVerticalDirection Direction { get; }
 
-    /// <summary>No vertical motion and no direction, as standing on the ground or a pose that clears her motion leaves her.</summary>
-    public static SamusVerticalVelocity Still => default;
-
     /// <summary>A fall from rest: no speed yet, heading down.</summary>
     public static SamusVerticalVelocity FallFromRest { get; } = new(UnsignedSixteenSixteen.Zero, SamusVerticalDirection.Down);
-
-    /// <summary>A rise at <paramref name="speed"/>.</summary>
-    public static SamusVerticalVelocity Rising(UnsignedSixteenSixteen speed) => new(speed, SamusVerticalDirection.Up);
-
-    /// <summary>Whether the velocity has no direction, as on the ground.</summary>
-    public bool HasNoDirection => Direction == SamusVerticalDirection.None;
-
-    /// <summary>The velocity with its speed replaced by <paramref name="speed"/>, its direction kept.</summary>
-    public SamusVerticalVelocity WithSpeed(UnsignedSixteenSixteen speed) => new(speed, Direction);
-
-    /// <summary>The velocity brought to rest, its direction kept: a rise stopped this way still turns at its apex.</summary>
-    public SamusVerticalVelocity Stopped() => WithSpeed(UnsignedSixteenSixteen.Zero);
 }

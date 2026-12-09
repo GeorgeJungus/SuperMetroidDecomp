@@ -78,29 +78,7 @@ COLOURED = {
 }
 
 
-def room_colour_effects() -> dict[str, dict]:
-    """
-    Each of the old code's colour effects that shows on a room's own pictures, by name: how it starts and what it
-    watches, with the height it watches Samus against where it watches that.
-    """
-    shown_on_rooms = set(re.findall(r'ColourEffectColours\.(\w+)', legacy.without_comments(
-        legacy.read('Fx', 'ColourEffects', 'ColourEffectRoomColourDefinitions.cs'))))
-    text = legacy.without_comments(legacy.read('Fx', 'ColourEffects', 'ColourEffectAnimations.cs'))
-    heights = dict(re.findall(r'const int (\w+) = (\d+);', legacy.without_comments(
-        legacy.read('Fx', 'ColourEffects', 'CrateriaLightningDefinitions.cs'))))
-    effects = {}
-    listed = re.findall(
-        r'\[A\.(\w+)\]\s*=\s*new\(ColourEffectStart\.(\w+),\s*ColourEffectColours\.(\w+),\s*'
-        r'(?:new\s+)?ColourEffectCondition\.(\w+)(?:\(CrateriaLightningDefinitions\.(\w+)\))?', text)
-    for name, start, colours, watches, height in listed:
-        if colours in shown_on_rooms:
-            effects[name] = {'start': start, 'watches': watches, 'height': int(heights[height]) if height else None}
-    if not effects:
-        raise ValueError('No colour effect of the old code shows on a room\'s own pictures.')
-    return effects
-
-
-ROOM_COLOUR_EFFECTS = room_colour_effects()
+ROOM_COLOUR_EFFECTS = legacy.room_colour_effects()
 
 
 def colour_effect(name: str, ctx) -> Placed:

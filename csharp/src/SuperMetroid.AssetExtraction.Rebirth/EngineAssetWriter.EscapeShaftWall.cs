@@ -22,7 +22,7 @@ public sealed partial class EngineAssetWriter
     {
         string timelineFile = EscapeShaftWallBlastFile[..EscapeShaftWallBlastFile.LastIndexOf('.')] + "_timeline.json";
         (List<IAnimationBeat<EnemyProjectileFrameId, OldTourianWallExplosionCue>> lead, List<IAnimationBeat<EnemyProjectileFrameId, OldTourianWallExplosionCue>>? cycle) =
-            EngineTimelines.Played(OldTourianWallExplosionAnimation.AllSegments, OldTourianWallExplosionAnimation.AllAnimations[OldTourianWallExplosionSegment.Start]);
+            EngineTimelines.Played(OldTourianWallExplosionAnimations.AllSegments, OldTourianWallExplosionAnimations.AllAnimations[OldTourianWallExplosionSegment.Start]);
         EnemyProjectileScatter scatter = OldTourianEscapeShaftWallExplosionAnimationDefinitions.Scatter;
         string Cue(OldTourianWallExplosionCue cue) => cue switch
         {

@@ -38,7 +38,4 @@ public readonly partial record struct EnergyAmount
 
     /// <summary>The amount's fraction of an energy, in the parts <c>PeriodicDamageEnergyFraction</c> counts.</summary>
     internal int FractionParts => _amount.Fraction;
-
-    /// <summary>Two amounts added, their fractions together passing a whole energy adding one to the whole energy.</summary>
-    public static EnergyAmount operator +(EnergyAmount left, EnergyAmount right) => new(left._amount + right._amount);
 }

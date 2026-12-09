@@ -197,7 +197,7 @@ internal static partial class IntroSpriteSheetComposer
         ScreenObjectSizes sizes, Func<CinematicSpriteFamily, CinematicSpritePose, int> set) =>
         Ensure.NotNull(families).SelectMany(family => family.Frames.OrderBy(pair => CinematicSpritemapSources.CartridgeOrder(pair.Key)).Select(pair =>
         {
-            string name = CinematicSpriteSheet.FrameName(family.Family, pair.Key);
+            string name = CinematicSpriteFrames.FrameName(family.Family, pair.Key);
             return new SheetFrameSource(name, pair.Value.ToFrame(name, 0, sizes), page, set(family.Family, pair.Key));
         }));
 

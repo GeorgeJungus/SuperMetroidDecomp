@@ -11,26 +11,4 @@ namespace SuperMetroid.Core.Assets;
 /// <param name="Progress">How far the fade has come, from showing <paramref name="From"/> to showing <paramref name="To"/>.</param>
 public sealed partial record PictureShadeFade(PictureShading From, PictureShading To, FadeLevel Progress)
 {
-    /// <summary>The shading the fade starts from.</summary>
-    public PictureShading From { get; } = Ensure.NotNull(From);
-
-    /// <summary>The shading the fade ends on.</summary>
-    public PictureShading To { get; } = Ensure.NotNull(To);
-
-    /// <summary>
-    /// Shows the fade over <paramref name="shown"/>, the colour each of <paramref name="picture"/>'s colour keys shows so
-    /// far, by key: each colour shows partway from its colour under <see cref="From"/> toward its colour under
-    /// <see cref="To"/>, as <paramref name="blend"/> blends a colour's fade (<see cref="ColourFade"/>).
-    /// </summary>
-    /// <exception cref="InvalidDataException">The installation did not pre-colour the picture in a shade either shading names.</exception>
-    internal void ApplyOver(SpriteImage picture, Dictionary<ColourKey, RgbColor> shown, IColourBlend blend)
-    {
-        Ensure.NotNull(blend);
-        var from = new Dictionary<ColourKey, RgbColor>(shown);
-        var to = new Dictionary<ColourKey, RgbColor>(shown);
-        From.ApplyOver(picture, from, blend);
-        To.ApplyOver(picture, to, blend);
-        foreach (ColourKey key in picture.ColourKeys)
-            shown[key] = blend.Partway(from[key], to[key], Progress);
-    }
 }

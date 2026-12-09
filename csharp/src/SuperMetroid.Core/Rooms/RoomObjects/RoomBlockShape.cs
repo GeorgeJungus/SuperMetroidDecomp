@@ -11,7 +11,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// A shape is a set: no two cells share a place, so drawing it writes each block once and the order the cells are
 /// written in is unobservable. The cells keep the order they were listed in only so a shape reads as it was authored;
 /// nothing depends on it. A family's drawing (<see cref="RoomObjectDrawFamily{TFrame}"/>) draws a shape cell by cell at
-/// a place's block, each cell reached through the room's reading order (<see cref="RoomReadingOrder"/>), which owns where
+/// a place's block, each cell reached through the room's reading order (<c>RoomReadingOrder</c>), which owns where
 /// a cell past a row's end lands.
 /// </remarks>
 internal sealed partial class RoomBlockShape

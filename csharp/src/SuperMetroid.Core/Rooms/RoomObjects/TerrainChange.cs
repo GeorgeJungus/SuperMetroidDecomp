@@ -25,9 +25,4 @@ internal sealed partial record TerrainChange(int FirstFrameDelay, IReadOnlyList<
         new(third, imageUpdates),
         new(cleared, 1),
     ]);
-
-    /// <summary>
-    /// A change whose whole effect its spawn made: the object draws nothing and leaves the room on its first update.
-    /// </summary>
-    internal static TerrainChange MadeAtSpawn { get; } = new(1, []);
 }

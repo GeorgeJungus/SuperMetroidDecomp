@@ -7,12 +7,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 internal static partial class MotherBrainTurretDefinitions
 {
     /// <summary>
-    /// The pictures both turrets and their bullets show: the shared sheet in the standard colours (#1464, #1512). The
-    /// turrets and their bullets exist only in the first phase.
-    /// </summary>
-    internal static SpriteGraphics Graphics { get; } = SpriteGraphics.SharedIn(PictureShading.Standard);
-
-    /// <summary>
     /// How far right of and below a turret's position its on-screen test measures: a turret shows while that point lies
     /// within <see cref="ViewWidth"/> of the camera's left edge and within the enemies' view below its top.
     /// </summary>
@@ -26,27 +20,6 @@ internal static partial class MotherBrainTurretDefinitions
 
     /// <summary>The fewest updates a turret's random wait before it fires lasts.</summary>
     internal const int MinimumFiringCooldown = 128;
-
-    /// <summary>
-    /// The twelve wall turrets in the order her body's setup spawns them: four bays of three, from the rightmost bay
-    /// leftwards, each bay's ceiling turret first and then its two wall turrets. Each turret has its place, the direction it
-    /// starts facing and the arc, in ring order, it may turn through.
-    /// </summary>
-    internal static IReadOnlyList<MotherBrainTurretDefinition> Turrets { get; } =
-    [
-        new(new(920, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
-        new(new(840, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Right),
-        new(new(808, 64), MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.Down),
-        new(new(728, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
-        new(new(648, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.Right),
-        new(new(616, 64), MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.DownRight),
-        new(new(536, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
-        new(new(456, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Right),
-        new(new(424, 64), MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.Down),
-        new(new(344, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
-        new(new(264, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.Right),
-        new(new(232, 64), MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.DownRight),
-    ];
     /// <summary>A bullet's speed along an axis it is fired straight along: two and three quarter pixels an update.</summary>
     private static readonly SignedEightEight StraightBulletSpeed = SignedEightEight.FromPixelFraction(11, 4);
 

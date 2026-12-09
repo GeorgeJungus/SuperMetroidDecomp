@@ -19,10 +19,9 @@ internal static partial class ColoredDoorDefinitions
     internal static IReadOnlyDictionary<ColoredDoorColor, ColoredDoorColorDefinition> Colors { get; } =
         new Dictionary<ColoredDoorColor, ColoredDoorColorDefinition>
     {
-        [ColoredDoorColor.Yellow] = new([SamusProjectileFamily.PowerBomb], 1, DoorCapPaint.OfColor(ColoredDoorColor.Yellow)),
-        [ColoredDoorColor.Green] = new([SamusProjectileFamily.SuperMissile], 1, DoorCapPaint.OfColor(ColoredDoorColor.Green)),
-        [ColoredDoorColor.Red] = new([SamusProjectileFamily.Missile, SamusProjectileFamily.SuperMissile], 5,
-            DoorCapPaint.OfColor(ColoredDoorColor.Red)),
+        [ColoredDoorColor.Yellow] = new([SamusProjectileFamily.PowerBomb], 1),
+        [ColoredDoorColor.Green] = new([SamusProjectileFamily.SuperMissile], 1),
+        [ColoredDoorColor.Red] = new([SamusProjectileFamily.Missile, SamusProjectileFamily.SuperMissile], 5),
     };
 
     /// <summary>The yellow downward cap's closed image as it starts to wait, for its segment's beat.</summary>

@@ -15,7 +15,7 @@ internal static partial class CollectibleObjectDraws
     /// The collectibles' frames: each one block at the object's block, pictured by the installed collectible frames, but a
     /// block pair's frame, which lies under the item's own picture (#1538) and writes its terrain alone.
     /// </summary>
-    internal static RoomObjectDrawFamily<CollectibleDraw> Family { get; } = new CollectibleDrawFamily();
+    internal static RoomObjectDrawFamily<CollectibleDraw> Family { get; } = new("collectible", ShapeOf);
 
     /// <summary>How the block <paramref name="draw"/> writes collides.</summary>
     /// <exception cref="InvalidOperationException">The draw is no collectible's frame.</exception>
@@ -88,20 +88,7 @@ internal static partial class CollectibleObjectDraws
     internal static RoomObjectFrameDraw<CollectibleDraw> BlockPairFrame(CollectibleBlockPairs.Pair pair, CollectibleLook look) =>
         Family.Of(BlockPairLooks[pair].Of(look));
 
-    /// <summary>The collectibles' family: a block pair's frame writes its terrain alone; every other frame draws as pictured.</summary>
-    private sealed partial class CollectibleDrawFamily() : RoomObjectDrawFamily<CollectibleDraw>("collectible", ShapeOf)
-    {
-        /// <summary>The terrain a collectible frame writes: the block its collision names.</summary>
-        private static RoomBlockShape ShapeOf(CollectibleDraw frame) => RoomBlockShapes.Block(CollisionOf(frame));
+    /// <summary>The terrain a collectible frame writes: the block its collision names.</summary>
+    private static RoomBlockShape ShapeOf(CollectibleDraw frame) => RoomBlockShapes.Block(CollisionOf(frame));
 
-        /// <inheritdoc/>
-        internal override void Draw(RoomLevelData level, Position16<RoomBlocks> origin, IRoomObjectDrawing drawing,
-            RoomObjectFrameDraw<CollectibleDraw> draw)
-        {
-            if (BlockPairTerrain(Ensure.NotNull(draw).Frame) is { } blockPair)
-                DrawTerrainAt(level, draw, origin, Offset16<RoomBlocks>.Zero, blockPair);
-            else
-                base.Draw(level, origin, drawing, draw);
-        }
-    }
 }

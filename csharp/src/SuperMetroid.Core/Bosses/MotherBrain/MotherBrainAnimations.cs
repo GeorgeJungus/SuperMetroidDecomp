@@ -104,9 +104,6 @@ internal static partial class MotherBrainAnimations
             AnimationEnd.Holds),
     };
 
-    /// <summary>The body animation that starts at <paramref name="segment"/>.</summary>
-    internal static Animation<B> BodyStartingWith(B segment) => BodyStartingAt[segment];
-
     /// <summary>A forward walk whose frames last <paramref name="duration"/> updates.</summary>
     private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue>[] WalkForward(int duration) =>
     [
@@ -337,9 +334,6 @@ internal static partial class MotherBrainAnimations
         [H.Laser] = LeadingInto([H.Laser], H.NeutralPhase2, H.NeutralPhase2Hold),
         [H.ChargingRainbowBeam] = LeadingInto([H.ChargingRainbowBeam], H.ChargingRainbowBeamLoop),
     };
-
-    /// <summary>The brain animation that starts at <paramref name="segment"/>.</summary>
-    internal static Animation<H> HeadStartingWith(H segment) => HeadStartingAt[segment];
 
     /// <summary>How many times her dying head drools from its widest mouth in one burst.</summary>
     private const int DroolsPerBurst = 4;

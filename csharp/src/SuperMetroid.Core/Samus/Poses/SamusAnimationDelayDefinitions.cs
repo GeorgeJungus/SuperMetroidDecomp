@@ -159,19 +159,19 @@ internal static partial class SamusAnimationDelayDefinitions
 
     /// <summary>
     /// The right-facing airborne grapple aimed right animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation GrappleAirborneGunExtendedRightAnimation { get; } = new(SamusAnimationName.GrappleAirborneGunExtendedRight, AimHeldSegments);
 
     /// <summary>
     /// The right-facing airborne grapple aimed down animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation GrappleAirborneAimDownRightAnimation { get; } = new(SamusAnimationName.GrappleAirborneAimDownRight, AimHeldSegments);
 
     /// <summary>
     /// The right-facing airborne grapple aimed diagonally down animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation GrappleAirborneAimDiagonalDownRightAnimation { get; } = new(SamusAnimationName.GrappleAirborneAimDiagonalDownRight, AimHeldSegments);
 
@@ -396,25 +396,25 @@ internal static partial class SamusAnimationDelayDefinitions
 
     /// <summary>
     /// The left-facing Draygon grab animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation DraygonGrabbingLeftAnimation { get; } = new(SamusAnimationName.DraygonGrabbingLeft, [new(SamusAnimationSegmentName.Main, Repeated(2, 3), new SamusAnimationTransition(SamusPoseId.DraygonGrabbedNeutralLeftPose))]);
 
     /// <summary>
     /// The right-facing compact airborne animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation CompactAirborneRightAnimation { get; } = new(SamusAnimationName.CompactAirborneRight, CompactAirborneSegments);
 
     /// <summary>
     /// The left-facing compact airborne animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation CompactAirborneLeftAnimation { get; } = new(SamusAnimationName.CompactAirborneLeft, CompactAirborneSegments);
 
     /// <summary>
     /// The compact airborne fall animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation CompactAirborneFallingAnimation { get; } = new(SamusAnimationName.CompactAirborneFalling, [new(SamusAnimationSegmentName.Main, [3]), new(SamusAnimationSegmentName.Cycle, Repeated(2, 8), new SamusAnimationRepeat(SamusAnimationSegmentName.Cycle))]);
 
@@ -441,13 +441,13 @@ internal static partial class SamusAnimationDelayDefinitions
 
     /// <summary>
     /// The right-facing glitch-ball morph animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation GlitchBallMorphingRightAnimation { get; } = new(SamusAnimationName.GlitchBallMorphingRight, [new(SamusAnimationSegmentName.Main, [0], new SamusAnimationTransition(SamusPoseId.GlitchBallRightPose))]);
 
     /// <summary>
     /// The left-facing glitch-ball morph animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation GlitchBallMorphingLeftAnimation { get; } = new(SamusAnimationName.GlitchBallMorphingLeft, [new(SamusAnimationSegmentName.Main, [0], new SamusAnimationTransition(SamusPoseId.GlitchBallLeftPose))]);
 
@@ -465,31 +465,31 @@ internal static partial class SamusAnimationDelayDefinitions
 
     /// <summary>
     /// The right-facing instant morph animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation InstantMorphingRightAnimation { get; } = new(SamusAnimationName.InstantMorphingRight, [new(SamusAnimationSegmentName.Main, [0], new SamusAnimationItemTransition(SamusEquipmentFlags.SpringBall, SamusPoseId.MorphBallGroundRightPose, SamusPoseId.SpringBallGroundRightPose))]);
 
     /// <summary>
     /// The left-facing instant morph animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation InstantMorphingLeftAnimation { get; } = new(SamusAnimationName.InstantMorphingLeft, [new(SamusAnimationSegmentName.Main, [0], new SamusAnimationItemTransition(SamusEquipmentFlags.SpringBall, SamusPoseId.MorphBallGroundLeftPose, SamusPoseId.SpringBallGroundLeftPose))]);
 
     /// <summary>
     /// The right-facing compact morph animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation CompactMorphingRightAnimation { get; } = new(SamusAnimationName.CompactMorphingRight, [new(SamusAnimationSegmentName.Main, Repeated(3, 3), new SamusAnimationItemAirborneTransition(SamusEquipmentFlags.SpringBall, SamusPoseId.MorphBallGroundRightPose, SamusPoseId.MorphBallFallingRightPose, SamusPoseId.SpringBallGroundRightPose, SamusPoseId.SpringBallFallingRightPose))]);
 
     /// <summary>
     /// The left-facing Draygon-held morph animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation DraygonHeldMorphingLeftAnimation { get; } = new(SamusAnimationName.DraygonHeldMorphingLeft, [new(SamusAnimationSegmentName.Main, Repeated(3, 3), new SamusAnimationItemAirborneTransition(SamusEquipmentFlags.SpringBall, SamusPoseId.DraygonHeldBallLeftPose, SamusPoseId.DraygonHeldBallLeftPose, SamusPoseId.DraygonHeldBallLeftPose, SamusPoseId.DraygonHeldBallLeftPose))]);
 
     /// <summary>
     /// The right-facing compact stand-up animation, which no pose Samus holds animates by: only a frame read past another animation's end
-    /// reaches it, under the reading pose (<see cref="Compatibility.FramesBeyondAnimation{TAnimation, TFrame, TPlace, TStep}"/>).
+    /// reaches it, under the reading pose (<c>Compatibility.FramesBeyondAnimation&lt;TAnimation, TFrame, TPlace, TStep&gt;</c>).
     /// </summary>
     internal static SamusPoseAnimation CompactStandingUpRightAnimation { get; } = new(SamusAnimationName.CompactStandingUpRight, [new(SamusAnimationSegmentName.Main, Repeated(3, 3), new SamusAnimationTransition(SamusPoseId.FacingRightNormalPose))]);
 

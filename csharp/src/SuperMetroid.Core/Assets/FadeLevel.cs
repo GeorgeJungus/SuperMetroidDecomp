@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Assets;
 /// <summary>
 /// How far a fade has come (#2563): <see cref="Step"/> of its <see cref="Steps"/> steps, from where it starts (none) to
 /// where it ends (every step). A fade, a crossfade or a colour shown partway between black and itself names its level so;
-/// the backend shows it, in the steps the game shows (<see cref="IColourBlend"/>).
+/// the backend shows it, in the steps the game shows (<c>IColourBlend</c>).
 /// </summary>
 public readonly partial record struct FadeLevel
 {

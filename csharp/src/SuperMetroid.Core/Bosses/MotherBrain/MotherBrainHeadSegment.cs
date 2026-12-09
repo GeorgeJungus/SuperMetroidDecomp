@@ -64,7 +64,7 @@ public enum MotherBrainHeadSegment
     /// <summary>Her damaged head clears its count of attacks on the Baby Metroid and aims its onion rings at Samus.</summary>
     AttackingSamusFourOnionRingsPhase3,
     /// <summary>
-    /// Her damaged head opens wide, cries unless this is her silent attack (<see cref="MotherBrainFightDefinitions.SilentBabyAttackCount"/>), and fires the first of her onion
+    /// Her damaged head opens wide, cries unless this is her silent attack (<c>MotherBrainFightDefinitions.SilentBabyAttackCount</c>), and fires the first of her onion
     /// rings where it aimed them: the volley's opening.
     /// </summary>
     FourOnionRingsPhase3,

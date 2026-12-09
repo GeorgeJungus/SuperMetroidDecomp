@@ -61,16 +61,6 @@ public sealed partial class SpecialAirCollisionReaction
     /// <summary>Whether the block is one of the Speed Booster blocks Samus's boosted movement breaks.</summary>
     internal bool IsSpeedBlock => _effect == SpecialAirCollisionEffect.SpeedBlock;
 
-    /// <summary>
-    /// Whether the reaction is one of the four collision sand reactions, each of which places a sand reaction object at its
-    /// block before it acts (<see cref="QuicksandObjects"/>); every one leaves the room on its first update.
-    /// </summary>
-    internal bool PlacesSandReaction => _effect is SpecialAirCollisionEffect.QuicksandSurface or SpecialAirCollisionEffect.SubmergingQuicksand
-        or SpecialAirCollisionEffect.Sandfall;
-
-    /// <summary>Whether the block is Maridia's quicksand surface, on which a falling or standing Samus lands.</summary>
-    internal bool IsQuicksandSurface => _effect == SpecialAirCollisionEffect.QuicksandSurface;
-
     /// <summary>Whether the block is Maridia's submerging quicksand, which stops Samus's vertical speed and gravity.</summary>
     internal bool StopsFall => _effect == SpecialAirCollisionEffect.SubmergingQuicksand;
 

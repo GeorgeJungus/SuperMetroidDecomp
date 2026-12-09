@@ -40,7 +40,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Puyo, EnemyPlacing.At(new(520, 418)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new PuyoSpawnSettings(HopCooldown: 0, HopDistance: 0)),
         new(EnemyDefinitionId.Puyo, EnemyPlacing.At(new(572, 423)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new PuyoSpawnSettings(HopCooldown: 0, HopDistance: 0)),
         new(EnemyDefinitionId.Puyo, EnemyPlacing.At(new(624, 417)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new PuyoSpawnSettings(HopCooldown: 0, HopDistance: 0)),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Post-Crocomire Shaft room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PostCrocomireShaft { get; } = new("PostCrocomireShaft",
@@ -49,14 +49,14 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(96, 936)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(147, 1016)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(125, 1144)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Metal Pirates room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition MetalPirates { get; } = new("MetalPirates",
     [
         new(EnemyDefinitionId.PirateGoldNinja, EnemyPlacing.At(new(232, 176)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, new NinjaSpacePirateSpawnSettings(StartPost: NinjaSpacePirateStartPost.Left, PostDistance: 192)),
         new(EnemyDefinitionId.PirateGoldNinja, EnemyPlacing.At(new(536, 176)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, new NinjaSpacePirateSpawnSettings(StartPost: NinjaSpacePirateStartPost.Right, PostDistance: 192)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Acid Statue room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition AcidStatue { get; } = new("AcidStatue",
@@ -71,14 +71,14 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Holtz, EnemyPlacing.At(new(432, 592)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Follower)),
         new(EnemyDefinitionId.Holtz, EnemyPlacing.At(new(596, 589)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Leader)),
         new(EnemyDefinitionId.Holtz, EnemyPlacing.At(new(596, 589)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Follower)),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Purple Farming room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PurpleFarming { get; } = new("PurpleFarming",
     [
         new(EnemyDefinitionId.Gamet, EnemyPlacing.At(new(128, 184)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new NorfairPipeBugLeaderSpawnSettings(TriggerWidth: 48, Speed: SignedSixteenSixteen.FromWholePixels(3))),
         .. Repeated<RoomEnemyPlacement>(new(EnemyDefinitionId.Gamet, EnemyPlacing.At(new(128, 184)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new NorfairPipeBugFollowerSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(3))), 4),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Ice Beam Gate room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition IceBeamGate { get; } = new("IceBeamGate",
@@ -95,7 +95,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Mella, EnemyPlacing.At(new(641, 926)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Mella, EnemyPlacing.At(new(176, 866)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(1480, 568)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixels(1))),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Spiky Acid Snakes Tunnel room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition SpikyAcidSnakesTunnel { get; } = new("SpikyAcidSnakesTunnel",
@@ -103,7 +103,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.YappingMaw, EnemyPlacing.At(new(392, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new YappingMawSpawnSettings(ActivationDistance: 128, Attack: VerticalDirection.Up)),
         new(EnemyDefinitionId.YappingMaw, EnemyPlacing.At(new(537, 215)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new YappingMawSpawnSettings(ActivationDistance: 128, Attack: VerticalDirection.Up)),
         new(EnemyDefinitionId.YappingMaw, EnemyPlacing.At(new(760, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new YappingMawSpawnSettings(ActivationDistance: 128, Attack: VerticalDirection.Up)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Red Kihunter Shaft room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition RedKihunterShaft { get; } = new("RedKihunterShaft",
@@ -114,7 +114,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.KihunterRedWings, EnemyPlacing.At(new(77, 570)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new KiHunterWingsSpawnSettings(DetachHealth: 32)),
         new(EnemyDefinitionId.KihunterRed, EnemyPlacing.At(new(135, 754)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new KiHunterSpawnSettings(Wings: KiHunterWings.Winged)),
         new(EnemyDefinitionId.KihunterRedWings, EnemyPlacing.At(new(135, 754)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new KiHunterWingsSpawnSettings(DetachHealth: 32)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Fast Ripper room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition FastRipper { get; } = new("FastRipper",
@@ -125,7 +125,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.JetRipper, EnemyPlacing.At(new(616, 136)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new RipperSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(4), Direction: HorizontalDirection.Left)),
         new(EnemyDefinitionId.JetRipper, EnemyPlacing.At(new(616, 72)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new RipperSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(4), Direction: HorizontalDirection.Left)),
         new(EnemyDefinitionId.JetRipper, EnemyPlacing.At(new(344, 152)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new RipperSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(4), Direction: HorizontalDirection.Left)),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Wave Beam room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition WaveBeam { get; } = new("WaveBeam");
@@ -138,13 +138,13 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateGoldWalking, EnemyPlacing.At(new(176, 384)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 160)),
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(120, 567)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(136, 567)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
-    ], 5);
+    ]);
 
     /// <summary>The enemy population of the Lower Norfair Elevator room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition LowerNorfairElevator { get; } = new("LowerNorfairElevator",
     [
         new(EnemyDefinitionId.Elevator, EnemyPlacing.At(new(128, 160)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ElevatorSpawnSettings(Direction: VerticalDirection.Down, ArrivalY: 320)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Lower Norfair Save room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition LowerNorfairSave { get; } = new("LowerNorfairSave");
@@ -170,7 +170,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Multiviola, EnemyPlacing.At(new(883, 681)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new MultiviolaSpawnSettings(Heading: new TrigonometryAngle(200), Speed: 6)),
         new(EnemyDefinitionId.Multiviola, EnemyPlacing.At(new(856, 568)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new MultiviolaSpawnSettings(Heading: new TrigonometryAngle(240), Speed: 6)),
         new(EnemyDefinitionId.Multiviola, EnemyPlacing.At(new(971, 532)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new MultiviolaSpawnSettings(Heading: new TrigonometryAngle(72), Speed: 5)),
-    ], 5);
+    ]);
 
     /// <summary>The enemy population of the Golden Torizo Energy Refill room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition GoldenTorizoEnergyRefill { get; } = new("GoldenTorizoEnergyRefill");
@@ -179,7 +179,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
     internal static PlacedRoomEnemyPopulationDefinition Ridley { get; } = new("Ridley",
     [
         new(EnemyDefinitionId.Ridley, EnemyPlacing.At(OffRoomPlaces.Placed(new Offset16<RoomPixels>(48, -16))), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Post-Crocomire Power Bombs room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition PostCrocomirePowerBombs { get; } = new("PostCrocomirePowerBombs");
@@ -202,7 +202,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Beetom, EnemyPlacing.At(new(912, 152)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Beetom, EnemyPlacing.At(new(1024, 152)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Beetom, EnemyPlacing.At(new(1120, 152)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Rising Tide room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition RisingTide { get; } = new("RisingTide",
@@ -224,7 +224,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(952, 240)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Wing)),
         new(EnemyDefinitionId.Squeept, EnemyPlacing.At(new(360, 240)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Leader)),
         new(EnemyDefinitionId.Squeept, EnemyPlacing.At(new(360, 240)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Follower)),
-    ], 11);
+    ]);
 
     /// <summary>The enemy population of the Post-Crocomire Farming room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PostCrocomireFarming { get; } = new("PostCrocomireFarming",
@@ -233,7 +233,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         .. Repeated<RoomEnemyPlacement>(new(EnemyDefinitionId.Gamet, EnemyPlacing.At(new(304, 456)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new NorfairPipeBugFollowerSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(3))), 4),
         new(EnemyDefinitionId.GrappleRipper, EnemyPlacing.At(new(256, 80)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new GrappleRipperSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(1), Direction: HorizontalDirection.Right, MinimumX: 232, MaximumX: 304)),
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(344, 328)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 40)),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Worst Room in the Game.</summary>
     internal static PlacedRoomEnemyPopulationDefinition WorstRoomInTheGame { get; } = new("WorstRoomInTheGame",
@@ -249,7 +249,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Namihe, EnemyPlacing.At(new(218, 576)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new NamiheSpawnSettings(Facing: HorizontalDirection.Left, LaunchSpeed: SignedEightEight.FromPixels(2), YProximity: 64)),
         new(EnemyDefinitionId.Namihe, EnemyPlacing.At(new(39, 480)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new NamiheSpawnSettings(Facing: HorizontalDirection.Right, LaunchSpeed: SignedEightEight.FromPixels(2), YProximity: 64)),
         new(EnemyDefinitionId.PirateGoldWalking, EnemyPlacing.At(new(128, 368)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Fast, ShotWatch: WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 16)),
-    ], 11);
+    ]);
 
     /// <summary>The enemy population of the Double Chamber room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition DoubleChamber { get; } = new("DoubleChamber",
@@ -262,7 +262,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Kamer, EnemyPlacing.At(new(376, 168)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(1, 2), PrimaryDirection: VerticalDirection.Down, Trigger: new ShutterTrigger.HorizontalProximity(48), TravelDistance: 80, RestAfterMovingUp: ShutterRest.For(48), RestAfterMovingDown: ShutterRest.For(48))),
         new(EnemyDefinitionId.Kago, EnemyPlacing.At(new(752, 464)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new KagoSpawnSettings(HitCount: 10)),
         new(EnemyDefinitionId.GrappleRipper, EnemyPlacing.At(new(744, 240)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new GrappleRipperSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(1), Direction: HorizontalDirection.Right, MinimumX: 664, MaximumX: 824)),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Grapple Beam room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition GrappleBeam { get; } = new("GrappleBeam");
@@ -277,7 +277,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.ArmoredZoomer, EnemyPlacing.At(new(128, 472)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.ArmoredZoomer, EnemyPlacing.At(new(128, 344)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.ArmoredZoomer, EnemyPlacing.At(new(128, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Crocomire Speedway room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CrocomireSpeedway { get; } = new("CrocomireSpeedway",
@@ -293,7 +293,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateRedWalking, EnemyPlacing.At(new(1767, 656)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 16)),
         new(EnemyDefinitionId.Cacatac, EnemyPlacing.At(new(3160, 483)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CacatacSpawnSettings(Direction: HorizontalDirection.Left, Start: CacatacAction.Patrolling, Mounting: CacatacMounting.Floor, TravelDistance: 16, Speed: SignedSixteenSixteen.Zero)),
         new(EnemyDefinitionId.Cacatac, EnemyPlacing.At(new(3240, 483)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CacatacSpawnSettings(Direction: HorizontalDirection.Left, Start: CacatacAction.Patrolling, Mounting: CacatacMounting.Floor, TravelDistance: 16, Speed: SignedSixteenSixteen.Zero)),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Plowerhouse room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Plowerhouse { get; } = new("Plowerhouse",
@@ -313,7 +313,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Zebbo, EnemyPlacing.At(new(192, 184)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.Hidden | EnemyPresence.RespawnsIfKilled, false, new BrinstarPipeBugSpawnSettings(Kind: BrinstarPipeBugKind.Strong)),
         new(EnemyDefinitionId.Zebbo, EnemyPlacing.At(new(384, 184)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.Hidden | EnemyPresence.RespawnsIfKilled, false, new BrinstarPipeBugSpawnSettings(Kind: BrinstarPipeBugKind.Strong)),
         new(EnemyDefinitionId.Zebbo, EnemyPlacing.At(new(576, 184)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.Hidden | EnemyPresence.RespawnsIfKilled, false, new BrinstarPipeBugSpawnSettings(Kind: BrinstarPipeBugKind.Strong)),
-    ], 9);
+    ]);
 
     /// <summary>The enemy population of the Lower Norfair Fireflea room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition LowerNorfairFireflea { get; } = new("LowerNorfairFireflea",
@@ -331,7 +331,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Fireflea, EnemyPlacing.At(new(568, 1368)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new FirefleaSpawnSettings(Flight: new FirefleaFlight.Circling(AngularSpeed.FromSteps(-2)), Radius: 48)),
         new(EnemyDefinitionId.Fireflea, EnemyPlacing.At(new(680, 1336)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new FirefleaSpawnSettings(Flight: new FirefleaFlight.Circling(AngularSpeed.FromStepFraction(3, 2)), Radius: 48)),
         new(EnemyDefinitionId.Fireflea, EnemyPlacing.At(new(368, 1142)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new FirefleaSpawnSettings(Flight: new FirefleaFlight.Circling(AngularSpeed.FromSteps(-2)), Radius: 64)),
-    ], 10);
+    ]);
 
     /// <summary>The enemy population of the Magdollite Tunnel room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition MagdolliteTunnel { get; } = new("MagdolliteTunnel",
@@ -347,7 +347,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Magdollite, EnemyPlacing.At(new(584, 184)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new MagdolliteOverlaySpawnSettings()),
         new(EnemyDefinitionId.Multiviola, EnemyPlacing.At(new(120, 88)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new MultiviolaSpawnSettings(Heading: new TrigonometryAngle(96), Speed: 2)),
         new(EnemyDefinitionId.Multiviola, EnemyPlacing.At(new(572, 93)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new MultiviolaSpawnSettings(Heading: new TrigonometryAngle(48), Speed: 2)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Lava Dive room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition LavaDive { get; } = new("LavaDive",
@@ -358,14 +358,14 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Namihe, EnemyPlacing.At(new(639, 568)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new NamiheSpawnSettings(Facing: HorizontalDirection.Left, LaunchSpeed: SignedEightEight.FromPixelFraction(3, 2), YProximity: 128)),
         new(EnemyDefinitionId.Namihe, EnemyPlacing.At(new(912, 280)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new NamiheSpawnSettings(Facing: HorizontalDirection.Left, LaunchSpeed: SignedEightEight.FromPixelFraction(3, 2), YProximity: 128)),
         new(EnemyDefinitionId.Namihe, EnemyPlacing.At(new(832, 408)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new NamiheSpawnSettings(Facing: HorizontalDirection.Left, LaunchSpeed: SignedEightEight.FromPixelFraction(3, 2), YProximity: 128)),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Pillar room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Pillar { get; } = new("Pillar",
     [
         new(EnemyDefinitionId.NuclearWaffle, EnemyPlacing.At(new(400, 208)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new NuclearWaffleSpawnSettings(AngularSpeed: AngularSpeed.FromSteps(1), OrbitRadius: 64, Direction: NuclearWaffleSweepDirection.Forward, WaitTime: 32)),
         new(EnemyDefinitionId.NuclearWaffle, EnemyPlacing.At(new(720, 208)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new NuclearWaffleSpawnSettings(AngularSpeed: AngularSpeed.FromSteps(1), OrbitRadius: 64, Direction: NuclearWaffleSweepDirection.Forward, WaitTime: 32)),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Crocomire Escape room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CrocomireEscape { get; } = new("CrocomireEscape",
@@ -382,7 +382,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(320, 488)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Wing)),
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(128, 488)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Body)),
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(128, 488)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Wing)),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Lower Norfair Spring Ball Maze room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition LowerNorfairSpringBallMaze { get; } = new("LowerNorfairSpringBallMaze",
@@ -392,7 +392,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(96, 512)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(408, 216)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(1019, 1225)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 5);
+    ]);
 
     /// <summary>The enemy population of the Lower Norfair Escape Power Bombs room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition LowerNorfairEscapePowerBombs { get; } = new("LowerNorfairEscapePowerBombs");
@@ -413,7 +413,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.ShutterShootable, EnemyPlacing.At(new(296, 256)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(1, 2), PrimaryDirection: VerticalDirection.Up, Trigger: ShutterTrigger.OneShotReaction, TravelDistance: 128, RestAfterMovingUp: ShutterRest.Permanent, RestAfterMovingDown: ShutterRest.Permanent)),
         new(EnemyDefinitionId.Geruta, EnemyPlacing.At(new(388, 96)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Leader)),
         new(EnemyDefinitionId.Geruta, EnemyPlacing.At(new(388, 96)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Follower)),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Amphitheatre room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Amphitheatre { get; } = new("Amphitheatre",
@@ -427,7 +427,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.PirateGoldWalking, EnemyPlacing.At(new(893, 925)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateGoldWalking, EnemyPlacing.At(new(960, 784)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 16)),
         new(EnemyDefinitionId.PirateGoldWalking, EnemyPlacing.At(new(568, 416)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, true, new WalkingSpacePirateSpawnSettings(Facing: HorizontalDirection.Left, LaserSpeed: PirateLaserSpeed.Slow, ShotWatch: WalkingSpacePirateShotWatch.FlinchesFromShots, PatrolReach: 8)),
-    ], 9);
+    ]);
 
     /// <summary>The enemy population of the Cathedral Entrance room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition CathedralEntrance { get; } = new("CathedralEntrance",
@@ -438,7 +438,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(176, 216)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixels(1))),
         new(EnemyDefinitionId.Dessgeega, EnemyPlacing.At(new(392, 415)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new HopperSpawnSettings(Surface: HopperSurface.Floor)),
         new(EnemyDefinitionId.Dessgeega, EnemyPlacing.At(new(559, 414)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new HopperSpawnSettings(Surface: HopperSurface.Floor)),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Main Hall room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition MainHall { get; } = new("MainHall",
@@ -462,7 +462,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(312, 760)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Wing)),
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(440, 760)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Body)),
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(440, 760)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Wing)),
-    ], 5);
+    ]);
 
     /// <summary>The enemy population of the Post-Crocomire Jump room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PostCrocomireJump { get; } = new("PostCrocomireJump",
@@ -480,7 +480,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(272, 664)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 40)),
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(368, 664)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 40)),
         new(EnemyDefinitionId.SuspensorPlatform, EnemyPlacing.At(new(464, 664)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.Zero, VerticalAccelerationUpdates: 40)),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Frog Save room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition FrogSave { get; } = new("FrogSave");
@@ -497,7 +497,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(128, 598)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(128, 758)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(192, 838)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Wasteland room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Wasteland { get; } = new("Wasteland",
@@ -515,7 +515,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.KzanBottom, EnemyPlacing.At(new(384, 612)), EnemyContact.None, EnemyProcessing.None, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.KzanTop, EnemyPlacing.At(new(384, 348)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new KzanSpawnSettings(FallSpeed: SignedSixteenSixteen.FromWholePixels(4), FallWait: 112, FallDistance: 128)),
         new(EnemyDefinitionId.KzanBottom, EnemyPlacing.At(new(384, 356)), EnemyContact.None, EnemyProcessing.None, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Acid Snakes Tunnel room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition AcidSnakesTunnel { get; } = new("AcidSnakesTunnel",
@@ -526,7 +526,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(512, 240)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Wing)),
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(752, 240)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Body)),
         new(EnemyDefinitionId.Dragon, EnemyPlacing.At(new(752, 240)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new DragonSpawnSettings(Part: DragonPart.Wing)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Grapple Tutorial 1 room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition GrappleTutorial1 { get; } = new("GrappleTutorial1");
@@ -538,7 +538,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
     internal static PlacedRoomEnemyPopulationDefinition HiJumpEnergyTank { get; } = new("HiJumpEnergyTank",
     [
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(375, 181)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(5, 4))),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Bubble Mountain room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BubbleMountain { get; } = new("BubbleMountain",
@@ -551,7 +551,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Waver, EnemyPlacing.At(new(448, 544)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new WaverSpawnSettings(Facing: HorizontalDirection.Right)),
         new(EnemyDefinitionId.Waver, EnemyPlacing.At(new(147, 222)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new WaverSpawnSettings(Facing: HorizontalDirection.Left)),
         new(EnemyDefinitionId.Cacatac, EnemyPlacing.At(new(268, 149)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CacatacSpawnSettings(Direction: HorizontalDirection.Left, Start: CacatacAction.Patrolling, Mounting: CacatacMounting.Floor, TravelDistance: 16, Speed: SignedSixteenSixteen.Zero)),
-    ], 8);
+    ]);
 
     /// <summary>The enemy population of the Ice Beam Acid room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition IceBeamAcid { get; } = new("IceBeamAcid",
@@ -559,7 +559,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(400, 168)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.FromWholePixels(1), VerticalAccelerationUpdates: 16)),
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(256, 168)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.FromWholePixels(1), VerticalAccelerationUpdates: 16)),
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(112, 168)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.FromWholePixels(1), VerticalAccelerationUpdates: 16)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Ice Beam Tutorial room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition IceBeamTutorial { get; } = new("IceBeamTutorial",
@@ -568,7 +568,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Boyon, EnemyPlacing.At(new(168, 217)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new BoyonSpawnSettings(SpeedMultiplier: 8, JumpHeight: 64, TriggerDistance: 64)),
         new(EnemyDefinitionId.Boyon, EnemyPlacing.At(new(216, 217)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new BoyonSpawnSettings(SpeedMultiplier: 8, JumpHeight: 80, TriggerDistance: 64)),
         new(EnemyDefinitionId.JetRipper, EnemyPlacing.At(new(344, 168)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new RipperSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(3, 2), Direction: HorizontalDirection.Left)),
-    ], 1);
+    ]);
 
     /// <summary>The enemy population of the Post-Crocomire Missile room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition PostCrocomireMissile { get; } = new("PostCrocomireMissile",
@@ -577,7 +577,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Metaree, EnemyPlacing.At(new(248, 64)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Gamet, EnemyPlacing.At(new(688, 224)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new NorfairPipeBugLeaderSpawnSettings(TriggerWidth: 48, Speed: SignedSixteenSixteen.FromWholePixels(3))),
         .. Repeated<RoomEnemyPlacement>(new(EnemyDefinitionId.Gamet, EnemyPlacing.At(new(688, 224)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new NorfairPipeBugFollowerSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(3))), 4),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Cathedral room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Cathedral { get; } = new("Cathedral",
@@ -592,7 +592,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(110, 278)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(216, 184)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnLeftWall, BlockSide: CrawlerSurfaceOrientation.OnCeiling, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(668, 244)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Norfair Reserve Tank room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition NorfairReserveTank { get; } = new("NorfairReserveTank",
@@ -606,7 +606,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(120, 69)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(7, 4))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(248, 80)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(7, 4))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(391, 58)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnCeiling, BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(7, 4))),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Grapple Tutorial 2 room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition GrappleTutorial2 { get; } = new("GrappleTutorial2",
@@ -614,7 +614,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Fune, EnemyPlacing.At(new(240, 656)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new FuneSpawnSettings(Facing: HorizontalDirection.Left, CooldownTime: 32, LaunchSpeed: SignedEightEight.FromPixels(2))),
         new(EnemyDefinitionId.Fune, EnemyPlacing.At(new(16, 432)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new FuneSpawnSettings(Facing: HorizontalDirection.Right, CooldownTime: 32, LaunchSpeed: SignedEightEight.FromPixels(2))),
         new(EnemyDefinitionId.Fune, EnemyPlacing.At(new(240, 528)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new FuneSpawnSettings(Facing: HorizontalDirection.Left, CooldownTime: 32, LaunchSpeed: SignedEightEight.FromPixels(2))),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Ice Beam Snake room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition IceBeamSnake { get; } = new("IceBeamSnake",
@@ -626,13 +626,13 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Fune, EnemyPlacing.At(new(32, 256)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new FuneSpawnSettings(Facing: HorizontalDirection.Right, CooldownTime: 80, LaunchSpeed: SignedEightEight.FromPixels(2))),
         new(EnemyDefinitionId.Fune, EnemyPlacing.At(new(176, 324)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new FuneSpawnSettings(Facing: HorizontalDirection.Left, CooldownTime: 80, LaunchSpeed: SignedEightEight.FromPixels(2))),
         new(EnemyDefinitionId.Fune, EnemyPlacing.At(new(32, 656)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new FuneSpawnSettings(Facing: HorizontalDirection.Right, CooldownTime: 80, LaunchSpeed: SignedEightEight.FromPixels(2))),
-    ], 7);
+    ]);
 
     /// <summary>The enemy population of the Golden Torizo room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition GoldenTorizo { get; } = new("GoldenTorizo",
     [
         new(EnemyDefinitionId.GoldenTorizo, EnemyPlacing.At(new(128, 384)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Spiky Platforms Tunnel room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition SpikyPlatformsTunnel { get; } = new("SpikyPlatformsTunnel",
@@ -640,7 +640,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(640, 168)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Right, Speed: SignedSixteenSixteen.FromPixelFraction(3, 2), VerticalAccelerationUpdates: 0)),
         new(EnemyDefinitionId.Tripper, EnemyPlacing.At(new(384, 168)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new PlatformSpawnSettings(Movement: HorizontalDirection.Left, Speed: SignedSixteenSixteen.FromPixelFraction(3, 2), VerticalAccelerationUpdates: 7)),
         new(EnemyDefinitionId.ShutterShootable, EnemyPlacing.At(new(512, 8)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(1), PrimaryDirection: VerticalDirection.Down, Trigger: ShutterTrigger.Immediate, TravelDistance: 64, RestAfterMovingUp: ShutterRest.For(48), RestAfterMovingDown: ShutterRest.For(48))),
-    ], 2);
+    ]);
 
     /// <summary>The enemy population of the Speed Booster room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition SpeedBooster { get; } = new("SpeedBooster");
@@ -659,7 +659,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Zebbo, EnemyPlacing.At(new(456, 240)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.Hidden | EnemyPresence.RespawnsIfKilled, false, new BrinstarPipeBugSpawnSettings(Kind: BrinstarPipeBugKind.Strong)),
         new(EnemyDefinitionId.Zebbo, EnemyPlacing.At(new(328, 240)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.Hidden | EnemyPresence.RespawnsIfKilled, false, new BrinstarPipeBugSpawnSettings(Kind: BrinstarPipeBugKind.Strong)),
         new(EnemyDefinitionId.Zebbo, EnemyPlacing.At(new(248, 240)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.Hidden | EnemyPresence.RespawnsIfKilled, false, new BrinstarPipeBugSpawnSettings(Kind: BrinstarPipeBugKind.Strong)),
-    ], 11);
+    ]);
 
     /// <summary>The enemy population of the Single Chamber room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition SingleChamber { get; } = new("SingleChamber",
@@ -671,7 +671,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(128, 568)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(216, 312)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Alcoon, EnemyPlacing.At(new(136, 312)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Speed Booster Hall room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition SpeedBoosterHall { get; } = new("SpeedBoosterHall",
@@ -684,7 +684,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Geruta, EnemyPlacing.At(new(1580, 392)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new EnemyFollowerSpawnSettings(Role: EnemyFollowerRole.Follower)),
         new(EnemyDefinitionId.Metaree, EnemyPlacing.At(new(288, 100)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Metaree, EnemyPlacing.At(new(240, 86)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 5);
+    ]);
 
     /// <summary>The enemy population of the Bat Cave room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BatCave { get; } = new("BatCave",
@@ -694,7 +694,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Skree, EnemyPlacing.At(new(200, 328)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Skree, EnemyPlacing.At(new(168, 320)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Skree, EnemyPlacing.At(new(128, 312)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, EnemySpawnSettings.None),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Kronic Boost room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition KronicBoost { get; } = new("KronicBoost",
@@ -703,7 +703,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(352, 456)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(416, 520)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnRightWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
         new(EnemyDefinitionId.Viola, EnemyPlacing.At(new(384, 600)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new ViolaSpawnSettings(BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(3, 4))),
-    ], 4);
+    ]);
 
     /// <summary>The enemy population of the Business Center room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition BusinessCenter { get; } = new("BusinessCenter",
@@ -715,7 +715,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(160, 1304)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(96, 1352)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnLeftWall, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 4))),
         new(EnemyDefinitionId.Sova, EnemyPlacing.At(new(129, 1512)), EnemyContact.None, EnemyProcessing.Animates, EnemyPresence.None, false, new CrawlerSpawnSettings(Orientation: CrawlerSurfaceOrientation.OnFloor, BlockSide: CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: SignedEightEight.FromPixelFraction(1, 2))),
-    ], 6);
+    ]);
 
     /// <summary>The enemy population of the Three Musketeers room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition ThreeMusketeers { get; } = new("ThreeMusketeers",
@@ -732,14 +732,14 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.KihunterRedWings, EnemyPlacing.At(new(330, 264)), EnemyContact.IgnoresSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new KiHunterWingsSpawnSettings(DetachHealth: 32)),
         new(EnemyDefinitionId.ShutterShootable, EnemyPlacing.At(new(744, 602)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(1, 2), PrimaryDirection: VerticalDirection.Down, Trigger: ShutterTrigger.OneShotReaction, TravelDistance: 64, RestAfterMovingUp: ShutterRest.For(0), RestAfterMovingDown: ShutterRest.Permanent)),
         new(EnemyDefinitionId.ShutterShootable, EnemyPlacing.At(new(904, 570)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, false, new ShutterSpawnSettings(Speed: SignedSixteenSixteen.FromPixelFraction(1, 2), PrimaryDirection: VerticalDirection.Down, Trigger: ShutterTrigger.OneShotReaction, TravelDistance: 64, RestAfterMovingUp: ShutterRest.For(0), RestAfterMovingDown: ShutterRest.Permanent)),
-    ], 3);
+    ]);
 
     /// <summary>The enemy population of the Crocomire room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition Crocomire { get; } = new("Crocomire",
     [
         new(EnemyDefinitionId.Crocomire, EnemyPlacing.At(new(1152, 120)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, EnemySpawnSettings.None),
         new(EnemyDefinitionId.CrocomireTongue, EnemyPlacing.At(new(1152, 120)), EnemyContact.SolidToSamus, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.None, true, EnemySpawnSettings.None),
-    ], 0);
+    ]);
 
     /// <summary>The enemy population of the Lower Norfair Elevator Save room.</summary>
     internal static EmptyRoomEnemyPopulationDefinition LowerNorfairElevatorSave { get; } = new("LowerNorfairElevatorSave");
@@ -757,7 +757,7 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Polyp, EnemyPlacing.At(new(128, 712)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Polyp, EnemyPlacing.At(new(136, 712)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
         new(EnemyDefinitionId.Polyp, EnemyPlacing.At(new(264, 712)), EnemyContact.IgnoresSamus, EnemyProcessing.Animates, EnemyPresence.Hidden, false, EnemySpawnSettings.None),
-    ], 10);
+    ]);
 
     /// <summary>The enemy population of the Upper Norfair Farming room.</summary>
     internal static PlacedRoomEnemyPopulationDefinition UpperNorfairFarming { get; } = new("UpperNorfairFarming",
@@ -765,86 +765,5 @@ internal static partial class NorfairRoomEnemyPopulationDefinitions
         new(EnemyDefinitionId.Fune, EnemyPlacing.At(new(496, 400)), EnemyContact.SolidToSamus, EnemyProcessing.Animates, EnemyPresence.None, false, new FuneSpawnSettings(Facing: HorizontalDirection.Left, CooldownTime: 32, LaunchSpeed: SignedEightEight.FromPixels(2))),
         new(EnemyDefinitionId.Gamet, EnemyPlacing.At(new(304, 448)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new NorfairPipeBugLeaderSpawnSettings(TriggerWidth: 80, Speed: SignedSixteenSixteen.FromWholePixels(4))),
         .. Repeated<RoomEnemyPlacement>(new(EnemyDefinitionId.Gamet, EnemyPlacing.At(new(304, 448)), EnemyContact.None, EnemyProcessing.OffScreen | EnemyProcessing.Animates, EnemyPresence.RespawnsIfKilled, false, new NorfairPipeBugFollowerSpawnSettings(Speed: SignedSixteenSixteen.FromWholePixels(4))), 4),
-    ], 2);
-
-    /// <summary>The Norfair rooms' lists, in their authored order.</summary>
-    internal static RoomEnemyPopulationDefinition[] Lists { get; } =
-    [
-        GrappleTutorial3,
-        PostCrocomireShaft,
-        MetalPirates,
-        AcidStatue,
-        PurpleFarming,
-        IceBeamGate,
-        SpikyAcidSnakesTunnel,
-        RedKihunterShaft,
-        FastRipper,
-        WaveBeam,
-        FastPillarsSetup,
-        LowerNorfairElevator,
-        LowerNorfairSave,
-        UpperNorfairRefill,
-        NorfairMap,
-        MickeyMouse,
-        GoldenTorizoEnergyRefill,
-        Ridley,
-        PostCrocomirePowerBombs,
-        IceBeam,
-        HiJumpBoots,
-        PostCrocomireSave,
-        FrogSpeedway,
-        RisingTide,
-        PostCrocomireFarming,
-        WorstRoomInTheGame,
-        DoubleChamber,
-        GrappleBeam,
-        RedPirateShaft,
-        CrocomireSpeedway,
-        Plowerhouse,
-        LowerNorfairFireflea,
-        MagdolliteTunnel,
-        LavaDive,
-        Pillar,
-        CrocomireEscape,
-        LowerNorfairSpringBallMaze,
-        LowerNorfairEscapePowerBombs,
-        PurpleShaft,
-        RidleyEnergyTank,
-        ScrewAttack,
-        GreenBubblesMissiles,
-        Amphitheatre,
-        CathedralEntrance,
-        MainHall,
-        PostCrocomireJump,
-        FrogSave,
-        CrocomireSave,
-        CrumbleShaft,
-        Wasteland,
-        AcidSnakesTunnel,
-        GrappleTutorial1,
-        BubbleMountainSave,
-        HiJumpEnergyTank,
-        BubbleMountain,
-        IceBeamAcid,
-        IceBeamTutorial,
-        PostCrocomireMissile,
-        Cathedral,
-        NorfairReserveTank,
-        GrappleTutorial2,
-        IceBeamSnake,
-        GoldenTorizo,
-        SpikyPlatformsTunnel,
-        SpeedBooster,
-        LowerNorfairFarming,
-        SingleChamber,
-        SpeedBoosterHall,
-        BatCave,
-        KronicBoost,
-        BusinessCenter,
-        ThreeMusketeers,
-        Crocomire,
-        LowerNorfairElevatorSave,
-        Volcano,
-        UpperNorfairFarming,
-    ];
+    ]);
 }

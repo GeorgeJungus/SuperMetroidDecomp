@@ -18,15 +18,6 @@ internal static partial class CrocomireArenaDefinitions
     /// <summary>The bridge's first block: its approach crumbles the bridge from here, and a defeated room clears the bridge from here.</summary>
     internal static readonly Position16<RoomBlocks> BridgeFirstBlock = new(97, 11);
 
-    /// <summary>The blocks of the bridge the collapse clears, one after another from <see cref="BridgeFirstBlock"/>.</summary>
-    internal const int BridgeBlockCount = 10;
-
     /// <summary>The block at which his skeleton's break-through clears the bridge again.</summary>
     internal static readonly Position16<RoomBlocks> BreakThroughBridgeBlock = new(112, 11);
-
-    /// <summary>Where a defeated room lays his dead skeleton.</summary>
-    internal static readonly Position16<RoomPixels> CorpsePosition = new(576, 144);
-
-    /// <summary>The reach of his dead skeleton, however it was laid down.</summary>
-    internal static readonly Extent16<RoomPixels> CorpseRadius = new(40, 28);
 }

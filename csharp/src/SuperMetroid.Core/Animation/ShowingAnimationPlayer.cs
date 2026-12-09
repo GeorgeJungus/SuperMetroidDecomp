@@ -73,11 +73,6 @@ internal sealed partial class ShowingAnimationPlayer<TSegment, TFrame, TEvent>
         return new(player, player.ShowAt(animation, place, firstFrameUpdates));
     }
 
-    /// <summary>Starts <paramref name="animation"/> again on its first frame, for <paramref name="firstFrameUpdates"/> updates.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="firstFrameUpdates"/> is below one.</exception>
-    /// <exception cref="InvalidOperationException">The animation raises an event or pauses before its first frame.</exception>
-    internal void Show(Animation<TSegment> animation, int firstFrameUpdates) => Showing = player.Show(animation, firstFrameUpdates);
-
     /// <summary>Runs one update of an animation that raises no event.</summary>
     /// <exception cref="InvalidOperationException">The animation raises an event, which this owner has nothing to act on.</exception>
     internal void Step() => _ = StepToNewFrame();

@@ -17,13 +17,6 @@ public sealed partial class RoomObjectFrameImage
     /// <summary>Every cell the frame shows, by its place from the object's origin.</summary>
     internal IReadOnlyDictionary<Offset16<RoomBlocks>, RoomBlockAppearance> Cells { get; }
 
-    /// <summary>What the frame shows at <paramref name="cell"/>, a place from the object's origin.</summary>
-    /// <exception cref="InvalidDataException">The frame's picture covers no cell there.</exception>
-    internal RoomBlockAppearance At(Offset16<RoomBlocks> cell) =>
-        Cells.TryGetValue(cell, out RoomBlockAppearance shown)
-            ? shown
-            : throw new InvalidDataException($"The installed room-object frame covers no cell at ({cell.X},{cell.Y}).");
-
     /// <summary>
     /// This picture with every cell's block flipped left to right, as a mirrored twin of a frame shows the frame it
     /// mirrors; the cells keep their places.

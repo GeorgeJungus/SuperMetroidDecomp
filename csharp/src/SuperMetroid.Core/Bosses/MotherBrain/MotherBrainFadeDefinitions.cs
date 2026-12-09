@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
 /// The authored colour fades of Mother Brain's encounter (#2270), each its images held for their hold and played through
-/// the shared animation player from its own progress (<see cref="MotherBrainFadeProgress"/>, #2404), over once its last
+/// the shared animation player from its own progress (<c>MotherBrainFadeProgress</c>, #2404), over once its last
 /// image has shown its hold out.
 /// </summary>
 public static partial class MotherBrainFadeDefinitions

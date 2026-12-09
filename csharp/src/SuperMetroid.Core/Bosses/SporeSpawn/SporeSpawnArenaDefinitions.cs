@@ -24,9 +24,6 @@ internal static partial class SporeSpawnArenaDefinitions
     /// <summary>How far above his body's centre his stalk's last link reaches, in pixels.</summary>
     internal const int StalkBodyGap = 40;
 
-    /// <summary>How wide his descent leaves his sway for the fight's first sway.</summary>
-    internal static readonly SporeSpawnSwayRadius DescentSwayRadius = new(48);
-
     /// <summary>How his sway's phase turns as his descent ends and as his fight starts: one step a movement update, counterclockwise.</summary>
     internal static readonly TurnStep SwayStep = new(RotationAngle.FromSteps(1), RotationDirection.Counterclockwise);
 
@@ -39,21 +36,6 @@ internal static partial class SporeSpawnArenaDefinitions
     /// <summary>How much narrower his vertical sway is than his horizontal sway, in pixels.</summary>
     internal const int VerticalSwayNarrowing = 16;
 
-    /// <summary>How close on each axis, in pixels and exclusive, his death drift brings him to the arena centre before he settles.</summary>
-    internal const int DeathDriftSettleDistance = 8;
-
-    /// <summary>The left edge of the strip his idle dust clouds rise across as he dies, in room pixels.</summary>
-    internal const int IdleDustLeft = 96;
-
-    /// <summary>The top of the band his idle dust clouds rise within as he dies, in room pixels.</summary>
-    internal const int IdleDustTop = 480;
-
-    /// <summary>
-    /// The lowest Y, in room pixels, the camera's top edge may take while his live fight goes on: the camera never looks
-    /// above his arena until he dies.
-    /// </summary>
-    internal const int LowestCameraY = 464;
-
     /// <summary>Where his stalk hangs from as he is placed, above his body (#2232).</summary>
     internal static readonly Offset16<RoomPixels> StalkAnchorAboveBody = new(0, -72);
 
@@ -63,17 +45,8 @@ internal static partial class SporeSpawnArenaDefinitions
     /// <summary>How far his sway's phase turns each movement update once a hit low on health quickens it, either way.</summary>
     internal static readonly RotationAngle FastSwayStep = RotationAngle.FromSteps(2);
 
-    /// <summary>How far left of and above his body the box his hardening's dust bursts scatter over starts.</summary>
-    internal static readonly Offset16<RoomPixels> HardeningDustCentring = new(64, 64);
-
-    /// <summary>How far left of and above his body the box his dying explosions scatter over starts.</summary>
-    internal static readonly Offset16<RoomPixels> DyingExplosionCentring = new(64, 32);
-
     /// <summary>The drops his death scatters.</summary>
     internal const int DeathDrops = 16;
-
-    /// <summary>The top-left corner of the stretch of his room his death's drops scatter over.</summary>
-    internal static readonly Position16<RoomPixels> DeathDropCorner = new(64, 528);
 
     /// <summary>The bottom of his room, which a falling spore is deleted once it reaches.</summary>
     internal const int SporeFloorY = 768;

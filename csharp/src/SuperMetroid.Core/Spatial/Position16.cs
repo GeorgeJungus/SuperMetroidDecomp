@@ -48,10 +48,6 @@ public readonly partial record struct Position16<TSpace>
     public static Position16<TSpace> operator +(Position16<TSpace> position, Offset16<TSpace> offset) =>
         Wrapped(position.X + offset.X, position.Y + offset.Y);
 
-    /// <summary>Translates by the negated offset, wrapping each axis at sixteen bits.</summary>
-    public static Position16<TSpace> operator -(Position16<TSpace> position, Offset16<TSpace> offset) =>
-        Wrapped(position.X - offset.X, position.Y - offset.Y);
-
     /// <summary>The wrapped signed delta from <paramref name="origin"/> to <paramref name="position"/>.</summary>
     public static Offset16<TSpace> operator -(Position16<TSpace> position, Position16<TSpace> origin) =>
         new(CoordinateAxis.Difference(position.X, origin.X), CoordinateAxis.Difference(position.Y, origin.Y));

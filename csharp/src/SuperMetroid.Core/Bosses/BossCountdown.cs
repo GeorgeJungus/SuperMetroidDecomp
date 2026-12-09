@@ -37,10 +37,4 @@ public sealed partial class BossCountdown
     /// <summary>Starts the countdown so that it runs out on the step of its <paramref name="updates"/>th update.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The countdown would last no update.</exception>
     internal void LastFor(int updates) => Wait = UpdateCountdown.Lasting(updates);
-
-    /// <summary>Steps the countdown one update: whether it ran out on this step, or had run out before it.</summary>
-    internal bool StepRunsOut() => Wait.Step();
-
-    /// <summary>Steps the countdown one update: whether it is still running after this step.</summary>
-    internal bool StepKeepsRunning() => !StepRunsOut();
 }

@@ -124,19 +124,6 @@ internal abstract partial class AnimationSegmentPlay<TSegment, TFrame, TEvent, T
             .SelectMany(phase => Enumerable.Repeat(phase, phase.Plays))
             .SelectMany(phase => beats[phase.Segment].Skip(phase.FirstBeat).Take(phase.BeatCount))];
 
-    /// <summary>
-    /// Whether <paramref name="animation"/> opens with a frame (#2317): played from its start, it shows a frame or a held
-    /// frame before it raises any event.
-    /// </summary>
-    internal bool OpensWithFrame(Animation<TSegment> animation)
-    {
-        Ensure.NotNull(animation);
-        if (animation.Phases.Count == 0 || animation.Phases[0].BeatCount == 0)
-            return false;
-        AnimationPhase<TSegment> opening = animation.Phases[0];
-        return beats[opening.Segment][opening.FirstBeat] is AnimationBeat<TFrame, TEvent>.Frame or AnimationBeat<TFrame, TEvent>.HeldFrame;
-    }
-
     /// <summary>Every frame a segment shows, each once: a set, since no order of the segments is stated (#2567).</summary>
     internal IReadOnlySet<TFrame> Frames =>
         beats.Values.SelectMany(segment => segment).Select(beat => beat.ShownFrame).OfType<TFrame>().ToHashSet();

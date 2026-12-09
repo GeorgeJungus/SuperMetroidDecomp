@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// </summary>
 /// <remarks>
 /// Decoded once by the import from the level the game decompressed over its solid-filled level space, and consulted only
-/// by <see cref="TerrainBeyondRoom{TTerrain, TBehavior}"/>, which each room load builds from it. The service is written in
+/// by <c>TerrainBeyondRoom&lt;TTerrain, TBehavior&gt;</c>, which each room load builds from it. The service is written in
 /// its own terrain type, which the room module supplies. Evidence: the original game filled the room's whole level
 /// space with solid blocks before decompressing the room over its beginning, so the data the decompression left past the
 /// grid and then the solid fill lie there; a door's bottom-edge column fill below a short room shows the following data.

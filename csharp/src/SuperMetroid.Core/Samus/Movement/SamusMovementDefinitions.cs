@@ -25,9 +25,6 @@ public static partial class SamusMovementDefinitions
     /// </summary>
     public const int WallJumpReachPixels = 8;
 
-    /// <summary>The pixels an update each speed echo travels away from Samus in her facing direction once the echoes depart.</summary>
-    public const int SpeedEchoDepartureSpeed = 8;
-
     /// <summary>Samus's horizontal acceleration: how fast her extra run speed builds.</summary>
     public static partial class HorizontalMotion
     {

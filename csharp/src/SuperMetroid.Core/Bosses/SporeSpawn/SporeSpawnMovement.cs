@@ -19,7 +19,7 @@ public enum SporeSpawnMovement
     SetupDeath,
     /// <summary>
     /// Applies death drift and ceiling dust, returning to idle once the drift has brought him close to the arena's centre on
-    /// both axes (<see cref="SporeSpawnArenaDefinitions.DeathDriftSettleDistance"/>).
+    /// both axes (<c>SporeSpawnArenaDefinitions.DeathDriftSettleDistance</c>).
     /// </summary>
     Dying,
 }

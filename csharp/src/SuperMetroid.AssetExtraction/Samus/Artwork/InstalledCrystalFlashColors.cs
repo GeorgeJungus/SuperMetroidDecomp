@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>
 /// The installed Crystal Flash body and bubble colours, every frame of both kept as installed. Timers, frame cursors,
-/// and completion still belong to <see cref="SamusCrystalFlashState"/>.
+/// and completion still belong to <c>SamusCrystalFlashState</c>.
 /// </summary>
 public sealed partial class InstalledCrystalFlashColors
 {

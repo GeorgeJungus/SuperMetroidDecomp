@@ -57,7 +57,7 @@ public enum RoomObjectKind
 
     /// <summary>
     /// Holds one of the Wrecked Ship attic's room-object places for as long as the room is loaded and does nothing else
-    /// (<see cref="Compatibility.RoomObjectPlaces"/>).
+    /// (<c>Compatibility.RoomObjectPlaces</c>).
     /// </summary>
     WreckedShipAtticHeldPlace,
 
@@ -131,7 +131,7 @@ public enum RoomObjectKind
 
     /// <summary>
     /// Holds one of an escape room's room-object places for as long as the room is loaded and does nothing else
-    /// (<see cref="Compatibility.RoomObjectPlaces"/>).
+    /// (<c>Compatibility.RoomObjectPlaces</c>).
     /// </summary>
     EscapeRoomHeldPlace,
 

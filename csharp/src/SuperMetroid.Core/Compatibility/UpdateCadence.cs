@@ -36,8 +36,4 @@ public readonly partial record struct UpdateCadence
 
     /// <summary>The counter's place in the period on which the cadence is due.</summary>
     public int Phase { get; }
-
-    /// <summary>Whether the cadence is due on the update whose counter reads <paramref name="counter"/>.</summary>
-    /// <param name="counter">The counter that paces the action, as the game holds it.</param>
-    public bool IsDue(int counter) => (counter & (Period - 1)) == Phase;
 }
