@@ -56,15 +56,24 @@ public sealed class TempAssets : IDisposable
             if (_library is not null)
                 throw new InvalidOperationException($"The picture {path} is given after the library was made, which reads the pictures' names as it is made.");
             string id = Convert.ToHexStringLower(SHA256.HashData(bytes))[..16];
-            _pictures[path] = $"pictures/{id[..2]}/{id}.png";
-            path = _pictures[path];
+            string name = path;
+            path = $"pictures/{id[..2]}/{id}.png";
+            Write(path, bytes);
+            _pictures[name] = path;
             WritePictureNames();
+            return this;
         }
 
+        Write(path, bytes);
+        return this;
+    }
+
+    /// <summary>Writes <paramref name="bytes"/> at <paramref name="path"/> within the folder.</summary>
+    private void Write(string path, byte[] bytes)
+    {
         string file = Path.Combine(Folder, path);
         Directory.CreateDirectory(Path.GetDirectoryName(file) ?? Folder);
         File.WriteAllBytes(file, bytes);
-        return this;
     }
 
     /// <summary>
@@ -88,8 +97,15 @@ public sealed class TempAssets : IDisposable
     /// <summary>Writes the list of the pictures' names as it now is.</summary>
     private void WritePictureNames()
     {
-        var pictures = _pictures.ToDictionary(
-            pair => pair.Key, pair => new { id = Path.GetFileNameWithoutExtension(pair.Value), turn = (int)_turns.GetValueOrDefault(pair.Key) });
+        var pictures = _pictures.ToDictionary(pair => pair.Key, pair =>
+        {
+            // Its size as its name shows it: its file's, as a PNG's header gives it, turned.
+            byte[] header = File.ReadAllBytes(Path.Combine(Folder, pair.Value))[16..24];
+            int width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header), height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(4));
+            PictureTurn turn = _turns.GetValueOrDefault(pair.Key);
+            int[] size = turn.HasFlag(PictureTurn.SwapAxes) ? [height, width] : [width, height];
+            return new { id = Path.GetFileNameWithoutExtension(pair.Value), turn = (int)turn, size };
+        });
         File.WriteAllText(Path.Combine(Folder, PictureNames.File), JsonSerializer.Serialize(new { pictures }));
     }
 
