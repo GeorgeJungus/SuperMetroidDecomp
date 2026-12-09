@@ -18,7 +18,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// they are never installed; what the game itself works with, the death step each explosion frame shows and the colour the room whitens to at each whiteout step, is installed
 /// by purpose in the death-step document, which the player edits in place.
 /// </summary>
-public static partial class SamusDeathPaletteArtworkFiles
+public static partial class SamusDeathPaletteExtractor
 {
     /// <summary>
     /// Decodes three ten-row suited families, ten suitless rows, twenty-two whiteout shades, and nine explosion death steps
@@ -27,12 +27,12 @@ public static partial class SamusDeathPaletteArtworkFiles
     internal static InstalledSamusDeathPalettes Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        Dictionary<string, RgbColor[][]> suited = SamusSuitListLayout.BySuit(suit =>
+        Dictionary<SamusSuit, RgbColor[][]> suited = SamusSuitListLayout.Order.ToDictionary(suit => suit, suit =>
         {
             var steps = new RgbColor[SamusShadeDefinitions.Death.ExplosionShadeCount][];
             for (int palette = 0; palette < steps.Length; palette++)
             {
-                steps[palette] = ReadPalette(bus, SuitedAddress(bus, SamusSuitListLayout.Order[suit], palette));
+                steps[palette] = ReadPalette(bus, SuitedAddress(bus, suit, palette));
             }
             return steps;
         });
@@ -55,8 +55,7 @@ public static partial class SamusDeathPaletteArtworkFiles
             selectors[frame] = selector;
         }
         return new InstalledSamusDeathPalettes(
-            SamusSuitListLayout.Order.ToDictionary(suit => suit, suit => suited.TryGetValue(SamusSuitKeys.Installed.Of(suit), out RgbColor[][]? steps)
-                ? steps : throw new InvalidDataException($"The cartridge's death colours lack the {suit} suit.")),
+            suited,
             suitless, whiteout, selectors);
     }
 

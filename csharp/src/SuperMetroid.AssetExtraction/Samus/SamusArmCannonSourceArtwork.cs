@@ -9,12 +9,10 @@ using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
-/// The arm cannon as the import reads it (#1463, #1638): the extracted document's drawing descriptors, cover appearances
-/// and cover tile selections, from the component's import data. The import decodes the descriptors into each pose's typed
-/// placement (<see cref="Gameplay"/>, #1616), and the game binds only the placements the installation holds
-/// (<see cref="Installed"/>, <c>samus-arm-cannon.json</c>); the appearances are packed sprite attributes only the overlay
-/// sheet is composed from, and its 8×8 cover characters are import data too (<see cref="SamusArmCannonCoverCharacters"/>,
-/// #1636).
+/// The arm cannon as the cartridge holds it (#1463, #1638): its drawing descriptors, cover appearances and cover tile
+/// selections. The descriptors decode into each pose's typed placement (<see cref="Gameplay"/>, #1616), and the game binds
+/// only the placements the poses show (<see cref="Installed"/>); the appearances are packed sprite attributes only the
+/// overlay sheet is composed from, as are its 8×8 cover characters (<see cref="SamusArmCannonCoverCharacters"/>, #1636).
 /// </summary>
 public sealed partial class SamusArmCannonSourceArtwork
 {
@@ -24,7 +22,7 @@ public sealed partial class SamusArmCannonSourceArtwork
     private readonly FrozenDictionary<SamusProjectileDirection, SamusArmCannonCoverOrientation> orientations;
 
     /// <summary>Holds the complete descriptors, cover appearances and cover orientations.</summary>
-    private SamusArmCannonSourceArtwork(SamusArmCannonDescriptors descriptors,
+    internal SamusArmCannonSourceArtwork(SamusArmCannonDescriptors descriptors,
         IReadOnlyDictionary<SamusProjectileDirection, SpritePart> appearances,
         IReadOnlyDictionary<SamusProjectileDirection, SamusArmCannonCoverOrientation> orientations)
     {
@@ -33,51 +31,19 @@ public sealed partial class SamusArmCannonSourceArtwork
         this.orientations = orientations.ToFrozenDictionary();
     }
 
-    /// <summary>Each pose's drawing descriptor within the extracted drawing window, which only the import decodes.</summary>
+    /// <summary>Each pose's drawing descriptor within the drawing window.</summary>
     public SamusArmCannonDescriptors Descriptors { get; }
 
     /// <summary>Where each pose draws the cover, as its descriptor reads it over the whole drawing window.</summary>
     public InstalledSamusArmCannonArtwork Gameplay => Descriptors.Gameplay;
 
-    /// <summary>Validated document tables: the drawing descriptors, each aim's cover appearance and its cover orientation.</summary>
-    internal sealed partial record DescriptorTables(SamusArmCannonDescriptors Descriptors,
-        IReadOnlyDictionary<SamusProjectileDirection, SpritePart> Appearances,
-        IReadOnlyDictionary<SamusProjectileDirection, SamusArmCannonCoverOrientation> Orientations);
-
-    /// <summary>The artwork of validated document tables.</summary>
-    internal static SamusArmCannonSourceArtwork FromPlacement(DescriptorTables placement) =>
-        new(placement.Descriptors, placement.Appearances, placement.Orientations);
-
     /// <summary>
-    /// The placements the installation holds (#1638): each pose's drawing order and directions, and its cover's displacement
+    /// The placements the poses show (#1638): each pose's drawing order and directions, and its cover's displacement
     /// at every animation frame the pose shows as <paramref name="shown"/> decided it, where the drawing window holds one.
     /// </summary>
     internal SamusArmCannonLayout Installed(SuperMetroid.Core.Samus.Drawing.SamusShownFrames shown) => Descriptors.Installed(shown);
 
-    /// <summary>Validates <paramref name="document"/>'s descriptor, attribute, and tile-source geometry.</summary>
-    /// <exception cref="InvalidDataException">The version or a table is invalid.</exception>
-    internal static DescriptorTables CompilePlacement(SamusArmCannonArtworkDocument document)
-    {
-        if (document.Version != SamusArmCannonArtworkFormat.Version ||
-            document.CoverAppearances is null || document.CoverOrientations is null)
-            throw new InvalidDataException("Arm-cannon artwork has an invalid version or table geometry.");
-
-        SamusArmCannonDescriptors descriptors = SamusArmCannonDescriptors.Create(document.PoseDescriptors, document.DrawingData);
-        var appearances = new Dictionary<SamusProjectileDirection, SpritePart>();
-        var orientations = new Dictionary<SamusProjectileDirection, SamusArmCannonCoverOrientation>();
-        foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
-        {
-            appearances.Add(direction, RequireAppearance(document.CoverAppearances.GetValueOrDefault(direction), $"cover appearance {direction}"));
-            if (!document.CoverOrientations.TryGetValue(direction, out SamusArmCannonCoverOrientation orientation))
-                throw new InvalidDataException($"Arm-cannon direction {direction} names no cover orientation.");
-            orientations.Add(direction, orientation);
-        }
-        if (document.CoverAppearances.Count != appearances.Count || document.CoverOrientations.Count != orientations.Count)
-            throw new InvalidDataException("Arm-cannon artwork names a cover for an aim that has none.");
-        return new DescriptorTables(descriptors, appearances, orientations);
-    }
-
-    /// <summary>Gets the installed cover's character, palette, depth, and mirroring for aim <paramref name="direction"/>.</summary>
+    /// <summary>Gets the cover's character, palette, depth, and mirroring for aim <paramref name="direction"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="direction"/> is no aim.</exception>
     public SpritePart CoverAppearance(SamusProjectileDirection direction) => appearances.TryGetValue(direction, out SpritePart appearance)
         ? appearance
@@ -91,10 +57,4 @@ public sealed partial class SamusArmCannonSourceArtwork
             : orientations.TryGetValue(direction, out SamusArmCannonCoverOrientation orientation)
                 ? new SamusArmCannonCoverTile(orientation, frame)
                 : throw new ArgumentOutOfRangeException(nameof(direction), direction, "No cover is drawn for the aim.");
-
-    /// <summary>Requires an authored cover appearance to be one small piece at the cover's origin.</summary>
-    private static SpritePart RequireAppearance(SpriteVisualPiece? value, string name) =>
-        value is { OffsetX: 0, OffsetY: 0, Size: 8 }
-            ? value.ToSpritePart(SpriteArtwork.CharactersPerRow)
-            : throw new InvalidDataException($"Arm-cannon {name} is not one small piece at the origin.");
 }

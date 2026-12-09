@@ -12,11 +12,11 @@ namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>
 /// Decodes Samus's split body tables once into named half pictures and their compositions (#1636, #1638, #2556), with the
-/// linked atmospheric, death and arm-cannon artwork, and installs what the game binds of the body: each pose's art origin and
-/// every body frame the body sheet pictures, with where that frame places the body.
+/// linked atmospheric, death and arm-cannon artwork, and what the game binds of the body: each pose's art origin and every
+/// body frame the body sheet pictures, with where that frame places the body.
 /// </summary>
 /// <remarks>No game mechanics or animation delay bytes are represented here.</remarks>
-public static partial class SamusBodyArtworkFiles
+internal static partial class SamusBodyArtworkDecoder
 {
     /// <summary>
     /// Decodes Samus's body tables once (#2556), for the frames her animation shows as the game's layout of the programs
@@ -28,11 +28,11 @@ public static partial class SamusBodyArtworkFiles
         Ensure.NotNull(bus);
         SamusShownFrames shown = new SamusShownFrameAnalysis(SamusAnimationLayout.Read(bus)).Installed();
         SamusBodyDecoded decoded = SamusBodyTableDecoding.Decode(bus, shown, out IReadOnlyDictionary<SamusBodyPicture, SamusBodyTileTransfer> transfers);
-        InstalledSamusDeathPalettes deathPalettes = SamusDeathPaletteArtworkFiles.Decode(bus);
-        SamusArmCannonSourceArtwork armCannon = SamusArmCannonArtworkFiles.Decode(bus);
+        InstalledSamusDeathPalettes deathPalettes = SamusDeathPaletteExtractor.Decode(bus);
+        SamusArmCannonSourceArtwork armCannon = SamusArmCannonArtworkExtractor.Decode(bus);
         SamusBodyCharacterArtwork characters = SamusBodyCharacterArtwork.Create(
-            decoded.Parts(SamusAtmosphericArtworkFiles.Decode(bus), deathPalettes.Steps, armCannon), transfers);
-        return new SamusBodyDecode(characters, characters.Body.InstalledBody(shown), deathPalettes, SamusDeathTileArtworkFiles.Decode(bus),
-            SamusArmCannonArtworkFiles.DecodeCoverCharacters(armCannon, bus));
+            decoded.Parts(SamusAtmosphericArtworkExtractor.Decode(bus), deathPalettes.Steps, armCannon), transfers);
+        return new SamusBodyDecode(characters, characters.Body.InstalledBody(shown), deathPalettes, SamusDeathTileExtractor.Decode(bus),
+            SamusArmCannonArtworkExtractor.DecodeCoverCharacters(armCannon, bus));
     }
 }

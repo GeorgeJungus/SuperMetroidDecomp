@@ -6,6 +6,8 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Rooms;
+using System.Collections.Frozen;
+using SuperMetroid.Core.Samus.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
@@ -13,38 +15,29 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// Decodes the native cannon-cover pose/OAM selectors and twelve character tiles: the installation holds each pose's typed
 /// placement, which the game binds, and the decoded tables and the cover characters are the import's alone (#1636, #1638).
 /// </summary>
-public static partial class SamusArmCannonArtworkFiles
+public static partial class SamusArmCannonArtworkExtractor
 {
     /// <summary>Decodes each pose's selector, the bounded bank-$90 drawing descriptors and the ten direction styles and tile lists.</summary>
-    internal static SamusArmCannonSourceArtwork Decode(ISnesAddressSpace bus) =>
-        SamusArmCannonSourceArtwork.FromPlacement(SamusArmCannonSourceArtwork.CompilePlacement(Document(bus)));
+
 
     /// <summary>Reads each pose's selector, the bounded bank-$90 drawing descriptors and the ten direction styles and tile lists.</summary>
-    internal static SamusArmCannonArtworkDocument Document(ISnesAddressSpace bus)
+    internal static SamusArmCannonSourceArtwork Decode(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        // The pose table is read by the cartridge's pose numbers and installed by pose name (#1595).
+        // The pose table is read by the cartridge's pose numbers and kept by pose (#1595).
         Dictionary<SamusPoseId, int> descriptors = SamusPoseNumbers.RecordedPoses.ToDictionary(pose => pose,
             pose => RomDataReader.ReadWordFixedBank(bus,
                 SamusSourceDefinitions.PoseDrawingDataPointers.Value + SamusPoseNumbers.Number(pose) * 2) - SamusSourceDefinitions.ArmCannonDrawingData);
         int[] drawingData = Enumerable.Range(0, SamusArmCannonArtworkFormat.DrawingDataByteCount)
             .Select(index => (int)bus.ReadCartridgeByte(SamusSourceDefinitions.MovementBank.Value |
                 (SamusSourceDefinitions.ArmCannonDrawingData + index))).ToArray();
-        Dictionary<SamusProjectileDirection, SpriteVisualPiece> appearances = SamusProjectileDirectionCodec.InAimOrder.ToDictionary(
+        Dictionary<SamusProjectileDirection, SpritePart> appearances = SamusProjectileDirectionCodec.InAimOrder.ToDictionary(
             direction => direction,
-            direction => SpriteVisualPiece.FromSpritePart(new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(
-                bus, SamusSourceDefinitions.ArmCannonSpriteAttributes.Value + direction.ToAimIndex() * 2)).ToSinglePart(),
-                SpriteArtwork.CharactersPerRow));
+            direction => new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(
+                bus, SamusSourceDefinitions.ArmCannonSpriteAttributes.Value + direction.ToAimIndex() * 2)).ToSinglePart());
         Dictionary<SamusProjectileDirection, SamusArmCannonCoverOrientation> orientations = SamusProjectileDirectionCodec.InAimOrder
             .ToDictionary(direction => direction, direction => CoverOrientation(bus, direction));
-        return new SamusArmCannonArtworkDocument
-        {
-            Version = SamusArmCannonArtworkFormat.Version,
-            PoseDescriptors = descriptors,
-            DrawingData = drawingData,
-            CoverAppearances = appearances,
-            CoverOrientations = orientations,
-        };
+        return new SamusArmCannonSourceArtwork(SamusArmCannonDescriptors.Create(descriptors, drawingData), appearances, orientations);
     }
 
     /// <summary>The cover characters of <paramref name="cannon"/>, read from the cartridge in the order it keeps the cover pictures (#1636).</summary>

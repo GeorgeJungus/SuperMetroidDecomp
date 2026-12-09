@@ -147,18 +147,18 @@ internal sealed partial record SamusShadeSources(GameplayStartingColours Startin
             foreach (SamusSuit suit in SuitShadeOrder)
             {
                 shades.Add(Suit(SamusShades.DeathSuit(suit, shown), Colours(colour => Death.SuitedColor(suit, shown.Step, colour)),
-                    SamusDeathPaletteArtworkFiles.SuitedAddress(Cartridge, suit, shown.Step)));
+                    SamusDeathPaletteExtractor.SuitedAddress(Cartridge, suit, shown.Step)));
             }
             shades.Add(Run(SheetShade.Run(SamusShades.DeathSuitless(shown), SamusSheetInks.Suitless,
                 Colours(colour => Death.SuitlessColor(shown.Step, colour))),
-                SamusSheetInks.Suitless, SamusDeathPaletteArtworkFiles.SuitlessAddress(Cartridge, shown.Step)));
+                SamusSheetInks.Suitless, SamusDeathPaletteExtractor.SuitlessAddress(Cartridge, shown.Step)));
         }
         foreach (SamusWhiteoutShade whiteout in SamusWhiteoutShade.All)
         {
             // The whiteout fills her beams' colours and her grapple flare's.
             RgbColor white = Death.WhiteoutColor(whiteout.Step);
             int[] inks = [SamusSheetInks.GrappleFlare, .. Enumerable.Range(SamusSheetInks.Beams, SamusColourSets.ColoursPerSet)];
-            int address = SamusDeathPaletteArtworkFiles.WhiteoutAddress(whiteout.Step);
+            int address = SamusDeathPaletteExtractor.WhiteoutAddress(whiteout.Step);
             shades.Add(Placed(SheetShade.Of(SamusShades.DeathWhiteout(whiteout), inks, _ => white), inks.ToDictionary(ink => ink, _ => address)));
         }
         // The opening's crossfade fades her colours where each scene owns them (#2616).

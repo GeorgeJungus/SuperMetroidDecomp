@@ -11,7 +11,7 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// Decodes the two authored direct small-OBJ atmospheric lists (#1638): their entries are packed sprite attributes only the
 /// atmosphere sheet is composed from, so the installation holds the sheet's pictures and none of the lists.
 /// </summary>
-public static partial class SamusAtmosphericArtworkFiles
+public static partial class SamusAtmosphericArtworkExtractor
 {
     /// <summary>Checks the native atmospheric pointer bindings and decodes the two authored four-word direct small-OBJ attribute lists.</summary>
     /// <remarks>Type two must keep its intentional zero pointer and mutable-memory path; it is not decoded. Packed words retain tile, palette, priority, and flips.</remarks>
