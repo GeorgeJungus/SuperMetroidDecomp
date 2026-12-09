@@ -5,7 +5,7 @@ namespace SuperMetroid.Core.Progression;
 /// reads them; the number the game gives each event is known only to the import pipeline's progression codec.
 /// </summary>
 /// <remarks>
-/// These are story events, not composable masks: <see cref="PersistentProgress.Events"/> records which have happened,
+/// These are story events, not composable masks: <c>PersistentProgress.Events</c> records which have happened,
 /// and saves keep them, by name, independently of the area bosses.
 /// </remarks>
 public enum StoryEvent

@@ -26,27 +26,4 @@ public sealed partial class BoostRestartAfterEcho
 {
     /// <summary>The runs a boost taken down a stage counts down before it climbs back.</summary>
     public const int CountdownAfterBorrow = 255;
-
-    /// <summary>The authored boost stages, the full stage among them.</summary>
-    private readonly int _authoredStages;
-
-    /// <summary>
-    /// Counts one completed run off a boost at <paramref name="stage"/> with <paramref name="countdown"/> runs left: a
-    /// countdown left goes down by one, and an empty one takes the boost down a stage with
-    /// <see cref="CountdownAfterBorrow"/> runs to climb back.
-    /// </summary>
-    /// <param name="stage">The boost stage, one of the authored stages.</param>
-    /// <param name="countdown">The runs left before the next stage, zero through <see cref="CountdownAfterBorrow"/>.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The stage is not an authored one, or the countdown is out of range.</exception>
-    /// <exception cref="InvalidOperationException">A stage-zero boost with no runs left has no stage to go down from.</exception>
-    public BoostRunCountdown CountDownOneRun(int stage, int countdown)
-    {
-        Ensure.BetweenInclusive(0, _authoredStages - 1, stage);
-        Ensure.BetweenInclusive(0, CountdownAfterBorrow, countdown);
-        if (countdown > 0)
-            return new BoostRunCountdown(stage, countdown - 1);
-        if (stage > 0)
-            return new BoostRunCountdown(stage - 1, CountdownAfterBorrow);
-        throw new InvalidOperationException("A stage-zero Speed Booster boost with no runs left has no stage to go down from.");
-    }
 }

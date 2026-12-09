@@ -11,15 +11,4 @@ namespace SuperMetroid.Core.Rendering;
 /// </summary>
 public sealed partial record GameplaySceneLayer : DisplayLayer
 {
-    /// <summary>How the frame views the gameplay scene: scrolls, the layers shown and pixelation.</summary>
-    public GameplaySceneView View { get; }
-    /// <summary>The room's foreground and background, resolved from level data through the frame's scroll positions (#1346).</summary>
-    public RoomBackgrounds Rooms { get; }
-    /// <summary>How the background's scroll changes line by line; an axis no effect drives uses <see cref="GameplaySceneView.BackgroundScroll"/> on every line.</summary>
-    public BackgroundLineScrolls BackgroundLineScrolls { get; }
-    /// <summary>
-    /// The bands of the gameplay screen that show their own choice of layers (#1514), top to bottom; the lines no band
-    /// covers show <see cref="GameplaySceneView.ShownLayers"/>.
-    /// </summary>
-    internal ImmutableArray<ShownBand> Bands { get; }
 }

@@ -14,16 +14,10 @@ public abstract partial record MotherBrainEarthquakeLength
     /// <summary>On until a producer gives the earthquake a length.</summary>
     public static MotherBrainEarthquakeLength Indefinite { get; } = new Unbounded();
 
-    /// <summary>Not at all: the earthquake stops.</summary>
-    public static MotherBrainEarthquakeLength Stopped { get; } = new Stopping();
-
     /// <summary>For <paramref name="Frames"/> frames.</summary>
     /// <param name="Frames">The frames to shake.</param>
     public sealed partial record Lasting(int Frames) : MotherBrainEarthquakeLength;
 
     /// <summary>On until a producer gives the earthquake a length.</summary>
     private sealed partial record Unbounded : MotherBrainEarthquakeLength;
-
-    /// <summary>Not at all: the earthquake stops.</summary>
-    private sealed partial record Stopping : MotherBrainEarthquakeLength;
 }

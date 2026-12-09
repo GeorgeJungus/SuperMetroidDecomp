@@ -12,9 +12,6 @@ public static partial class EnemyStateFlagExtensions
     /// <summary>This processing with <paramref name="flags"/> cleared.</summary>
     public static EnemyProcessing Without(this EnemyProcessing processing, EnemyProcessing flags) => processing & ~flags;
 
-    /// <summary>Whether any of <paramref name="flags"/> is set.</summary>
-    public static bool HasAny(this EnemyPresence presence, EnemyPresence flags) => (presence & flags) != EnemyPresence.None;
-
     /// <summary>This presence with <paramref name="flags"/> set.</summary>
     public static EnemyPresence With(this EnemyPresence presence, EnemyPresence flags) => presence | flags;
 }

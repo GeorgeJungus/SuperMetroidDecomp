@@ -11,32 +11,6 @@ namespace SuperMetroid.Core.Rooms.Artwork;
 /// <param name="Look">Which of its two alternating looks the picture shows.</param>
 public readonly partial record struct CollectiblePicture(InWorldCollectibleKind Kind, CollectibleLook Look)
 {
-    /// <summary>The collectible kinds in the order their own pictures are listed (#2567).</summary>
-    private static readonly IReadOnlyList<InWorldCollectibleKind> KindOrder = Ensure.EveryMemberOnce<InWorldCollectibleKind>(
-    [
-        InWorldCollectibleKind.EnergyTank,
-        InWorldCollectibleKind.MissileTank,
-        InWorldCollectibleKind.SuperMissileTank,
-        InWorldCollectibleKind.PowerBombTank,
-        InWorldCollectibleKind.Bombs,
-        InWorldCollectibleKind.ChargeBeam,
-        InWorldCollectibleKind.IceBeam,
-        InWorldCollectibleKind.HiJumpBoots,
-        InWorldCollectibleKind.SpeedBooster,
-        InWorldCollectibleKind.WaveBeam,
-        InWorldCollectibleKind.SpazerBeam,
-        InWorldCollectibleKind.SpringBall,
-        InWorldCollectibleKind.VariaSuit,
-        InWorldCollectibleKind.GravitySuit,
-        InWorldCollectibleKind.XrayScope,
-        InWorldCollectibleKind.PlasmaBeam,
-        InWorldCollectibleKind.GrappleBeam,
-        InWorldCollectibleKind.SpaceJump,
-        InWorldCollectibleKind.ScrewAttack,
-        InWorldCollectibleKind.MorphBall,
-        InWorldCollectibleKind.ReserveTank,
-    ]);
-
     /// <summary>The collectible kind.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The kind's picture is a block the room loads, not its own.</exception>
     public InWorldCollectibleKind Kind { get; } = CollectibleDefinitions.Items[Kind].Picture == CollectiblePictureSource.OwnPicture ? Kind

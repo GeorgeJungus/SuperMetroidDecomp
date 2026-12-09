@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Earthquakes;
 
 /// <summary>
 /// What an earthquake shakes: the room's blocks, the scenery behind them, and the enemies with their projectiles
-/// (<see cref="EarthquakeShakeDefinitions"/>). Every earthquake shakes the blocks, the scenery or both; the enemies shake
+/// (<c>EarthquakeShakeDefinitions</c>). Every earthquake shakes the blocks, the scenery or both; the enemies shake
 /// only with the scenery.
 /// </summary>
 public enum EarthquakeReach

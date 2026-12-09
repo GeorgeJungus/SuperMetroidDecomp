@@ -42,10 +42,6 @@ internal partial class RoomObjectDrawFamily<TFrame> where TFrame : struct
     /// <exception cref="InvalidOperationException">The frame has no shape.</exception>
     internal RoomBlockShape Shape(TFrame frame) => _shape(frame);
 
-    /// <summary>Draws <paramref name="frame"/> with its block origin at <paramref name="origin"/>.</summary>
-    internal void Draw(RoomLevelData level, Position16<RoomBlocks> origin, IRoomObjectDrawing drawing, TFrame frame) =>
-        Draw(level, origin, drawing, Of(frame));
-
     /// <summary>
     /// Draws <paramref name="draw"/> with its block origin at <paramref name="origin"/>, cell by cell: each cell of the
     /// frame's shape collides as the shape says and shows what the frame's installed picture shows there. No two cells

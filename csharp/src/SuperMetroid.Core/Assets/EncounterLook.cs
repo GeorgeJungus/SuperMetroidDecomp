@@ -17,9 +17,6 @@ public readonly partial record struct EncounterLook(EncounterArtwork Encounter, 
         ? throw new ArgumentException($"An encounter look's name \"{Name}\" is empty or holds a picture name's separator.", nameof(Name))
         : Name;
 
-    /// <summary>The look <paramref name="encounter"/> shows as its room loads.</summary>
-    public static EncounterLook Loaded(EncounterArtwork encounter) => new(encounter, LoadedName);
-
     /// <summary>
     /// The name of the finished picture of <paramref name="frame"/> that shows each look of <paramref name="shown"/>, the
     /// looks of the encounters that change the frame, in their encounters' order: the frame's own name when none does.

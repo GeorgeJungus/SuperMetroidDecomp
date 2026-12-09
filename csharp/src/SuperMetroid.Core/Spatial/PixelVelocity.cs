@@ -9,12 +9,4 @@ namespace SuperMetroid.Core.Spatial;
 public readonly partial record struct PixelVelocity<TSpace>(SignedEightEight X, SignedEightEight Y)
     where TSpace : ISpatialSpace
 {
-    /// <summary>Replaces the X axis.</summary>
-    public PixelVelocity<TSpace> WithX(SignedEightEight x) => this with { X = x };
-
-    /// <summary>Replaces the Y axis.</summary>
-    public PixelVelocity<TSpace> WithY(SignedEightEight y) => this with { Y = y };
-
-    /// <summary>Negates the X speed, wrapping as a <see cref="SignedEightEight"/> does; Y is unchanged.</summary>
-    public PixelVelocity<TSpace> ReversedX() => WithX(X.Negated());
 }

@@ -104,48 +104,6 @@ internal static partial class SamusPoseMetadata
     public static bool IsLeftFacingStandingPose(SamusPoseId pose) => IsRightFacingStandingPose(SamusPoseMirror.Of(pose));
 
     /// <summary>
-    /// The suit's front-view pose, as facing forward and the Zebes start setup both select it. The Gravity and Varia suits
-    /// have equal precedence: either selects the shared suited pose <see cref="SamusPoseId.ForwardFacingSuitedPose"/>.
-    /// </summary>
-    private static SamusPoseId ForwardFacingPose(SamusState samus) =>
-        samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit)
-            ? SamusPoseId.ForwardFacingSuitedPose
-            : SamusPoseId.ForwardFacingPowerSuitPose;
-
-    /// <summary>
-    /// Applies the movement/animation subset of facing Samus forward.
-    /// </summary>
-    /// <remarks>
-    /// This covers the pose the equipment chooses, its animation, the lift its radius sets and every motion value the
-    /// setup clears. It does not set the collision radius; the next input phase's radius update does. Facing forward also
-    /// locks the player out of Samus's control, ends the grapple, clears the beam flare and reloads the suit shade before
-    /// her first displayed frame; this setup does none of those, and each sequence that faces her forward does what it
-    /// needs (the elevator's setup locks the player out, <c>SetupForElevator</c>).
-    /// </remarks>
-    public static void ApplyForwardFacingPoseSetup(SamusState samus)
-    {
-        samus.ChangePose(ForwardFacingPose(samus));
-
-        // This forced owner shifts history even when already facing forward.
-        // It does not finish as an ordinary input transition does.
-        samus.CommitPoseHistory();
-
-        // Unless her live radius, still the previous pose's, is already the front view's,
-        // Samus is lifted, her current and previous Y both.
-        if (samus.Kinematics.Radius.Y != SamusPoseCollisionDefinitions.ForwardFacingYRadius)
-        {
-            samus.Kinematics.Position -= new Offset16<RoomPixels>(0, SamusPoseCollisionDefinitions.ForwardFacingSetupLift);
-            samus.WritePreviousYPosition(samus.Kinematics.Position.Y.Whole);
-        }
-
-        samus.HorizontalSpeed.ExtraRunSpeed = default;
-        samus.HorizontalSpeed.BaseSpeed = default;
-        samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Still;
-        samus.MorphBallBounceState = null;
-    }
-
-    /// <summary>
     /// True for the right-facing poses that move as <see cref="SamusMovementType.Running"/>: the unaimed, gun-extended and
     /// diagonally aimed runs. The gun-extended run belongs here even though its name describes firing: the game moves its
     /// body through exactly the same running physics as the unaimed and aimed running poses.

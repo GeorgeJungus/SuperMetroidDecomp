@@ -9,8 +9,4 @@ namespace SuperMetroid.Core.Enemies;
 /// <param name="StepPerPass">How far along the curve each pass of the search steps.</param>
 internal readonly partial record struct QuadraticCurveClimb(SignedSixteenSixteen Height, QuadraticSpeedCurvePlace StepPerPass)
 {
-    /// <summary>
-    /// The most passes a search can make before its place leaves the curve: the finest step leaves it after this many.
-    /// </summary>
-    private static int MostPasses => QuadraticSpeedCurvePlace.PastLastMark.StepsOf(QuadraticSpeedCurvePlace.FinestStep);
 }

@@ -91,37 +91,6 @@ public sealed partial record PictureShading
         return hash.ToHashCode();
     }
 
-    /// <summary>This shading with <paramref name="shade"/> laid over its shades.</summary>
-    public PictureShading With(PictureShade shade) => new(Shades.Add(shade), Fades, Effects, OverEffects);
-
-    /// <summary>This shading with <paramref name="effect"/> applied after its effects.</summary>
-    public PictureShading With(ColourEffect effect) => new(Shades, Fades, Effects.Add(Ensure.NotNull(effect)), OverEffects);
-
-    /// <summary>This shading with <paramref name="shade"/> laid over what its effects show.</summary>
-    public PictureShading OverEffect(PictureShade shade) => new(Shades, Fades, Effects, OverEffects.Add(shade));
-
-    /// <summary>
-    /// Each of <paramref name="picture"/>'s colour keys' colour under this shading, by key, worked out once per picture and
-    /// blend.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The installation did not pre-colour the picture in a shade this shading names.</exception>
-    /// <param name="picture">The picture coloured.</param>
-    /// <param name="blend">The backend's blending of a fade's colours.</param>
-    public FrozenDictionary<ColourKey, RgbColor> ColoursOf(SpriteImage picture, IColourBlend blend)
-    {
-        Ensure.NotNull(picture);
-        Ensure.NotNull(blend);
-        return (coloured ??= new()).GetValue(blend, _ => new()).GetValue(picture, shaded => Colour(shaded, blend));
-    }
-
-    /// <summary>Works out each of <paramref name="picture"/>'s colour keys' colour under this shading, from the key's own.</summary>
-    private FrozenDictionary<ColourKey, RgbColor> Colour(SpriteImage picture, IColourBlend blend)
-    {
-        Dictionary<ColourKey, RgbColor> shown = picture.ColourKeys.ToDictionary(key => key, key => key.Colour);
-        ApplyOver(picture, shown, blend);
-        return shown.ToFrozenDictionary();
-    }
-
     /// <summary>
     /// Lays this shading over <paramref name="shown"/>, the colour each of <paramref name="picture"/>'s colour keys shows so
     /// far, by key: its shades, then its fades, its effects and the shades over its effects.
@@ -142,17 +111,6 @@ public sealed partial record PictureShading
         foreach (PictureShade shade in OverEffects)
             Recolour(picture.Shade(shade), shown);
     }
-
-    /// <summary>The colour <paramref name="key"/> of <paramref name="picture"/> shows under this shading, such as its backdrop's.</summary>
-    /// <exception cref="ArgumentException">The picture holds no such key.</exception>
-    /// <exception cref="InvalidDataException">The installation did not pre-colour the picture in a shade this shading names.</exception>
-    /// <param name="picture">The picture coloured.</param>
-    /// <param name="key">The key whose colour is shown.</param>
-    /// <param name="blend">The backend's blending of a fade's colours.</param>
-    public RgbColor Shown(SpriteImage picture, ColourKey key, IColourBlend blend) =>
-        ColoursOf(picture, blend).TryGetValue(key, out RgbColor shown)
-            ? shown
-            : throw new ArgumentException($"Picture {picture.Name} holds no colour key {key}.", nameof(key));
 
     /// <summary>Writes each colour <paramref name="recolouring"/> shows over the keys it names that the picture holds.</summary>
     private static void Recolour(PictureRecolouring recolouring, Dictionary<ColourKey, RgbColor> shown)

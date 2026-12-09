@@ -43,9 +43,6 @@ public sealed partial class MotherBrainEnemyState : SuperMetroid.Core.Enemies.Bo
     /// </summary>
     public MotherBrainBodyPose Pose { get; internal set; }
 
-    /// <summary>The colours the encounter has loaded over its sprites, her body layer and her room (#1512).</summary>
-    internal MotherBrainColours Colours { get; } = new();
-
     /// <summary>
     /// Her brain's own animation (#641, #1600, #2317), separate from the head place, which shows her brain's hit area; it
     /// plays at her brain's draw.

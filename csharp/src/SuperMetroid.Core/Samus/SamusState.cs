@@ -37,7 +37,7 @@ public sealed partial class SamusState
     /// <remarks>
     /// The pose changes only together with its animation (#2553): <see cref="ChangePose(SamusPoseId)"/> and its overloads
     /// start the new pose's animation in the same operation, <see cref="ChangePoseKeepingAnimation"/> keeps the running
-    /// frame as the pose change does when the new pose names no frame, and <see cref="PlaceInPose"/> puts a new Samus on
+    /// frame as the pose change does when the new pose names no frame, and <c>PlaceInPose</c> puts a new Samus on
     /// her pose's first frame. An ordinary change also sets the pose up, publishing the pose's direction and movement type
     /// to <see cref="InitializedPose"/>; only the scripted sequences that skip that setup use
     /// <c>ChangePoseWithoutSetup</c>.
@@ -86,17 +86,6 @@ public sealed partial class SamusState
     /// </summary>
     /// <param name="pose">The pose she changes to.</param>
     internal void ChangePoseKeepingAnimation(SamusPoseId pose) => Pose = pose;
-
-    /// <summary>
-    /// Puts a new Samus in <paramref name="pose"/> on the first frame of its animation, before her room loads (#2553); the
-    /// room's start then starts the animation's timer (<see cref="SamusPresentation.InitializeAnimation(SamusState)"/>).
-    /// </summary>
-    /// <param name="pose">The pose she is placed in.</param>
-    internal void PlaceInPose(SamusPoseId pose)
-    {
-        Pose = pose;
-        AnimationFrame = SamusAnimationDelays.AnimationForPose(pose).Start;
-    }
 
     /// <summary>
     /// Where Samus's animation stands (#2048): a frame of a named segment of the animation of her <see cref="Pose"/>.
@@ -183,45 +172,11 @@ public sealed partial class SamusState
     /// <summary>Maximum normal energy; defaults to <see cref="SamusEnergyDefinitions.StartingEnergy"/>.</summary>
     public int MaxHealth { get; set; } = SamusEnergyDefinitions.StartingEnergy;
 
-    /// <summary>Current reserve energy.</summary>
-    public int ReserveEnergy { get; set; }
-
-    /// <summary>Maximum reserve energy.</summary>
-    public int MaxReserveEnergy { get; set; }
-
-    /// <summary>Reserve-tank mode: off, automatic or manual.</summary>
-    public ReserveTankMode ReserveTankMode { get; set; }
-
     /// <summary>Current missiles.</summary>
     public int Missiles { get; set; }
 
     /// <summary>Maximum missiles.</summary>
     public int MaxMissiles { get; set; }
-
-    /// <summary>Current super missiles.</summary>
-    public int SuperMissiles { get; set; }
-
-    /// <summary>Maximum super missiles.</summary>
-    public int MaxSuperMissiles { get; set; }
-
-    /// <summary>Current power bombs.</summary>
-    public int PowerBombs { get; set; }
-
-    /// <summary>Maximum power bombs.</summary>
-    public int MaxPowerBombs { get; set; }
-
-    /// <summary>
-    /// The beams she has equipped. Equipping the Hyper Beam in the drain replaces them with Charge, Wave and Plasma and
-    /// the Hyper Beam.
-    /// </summary>
-    public SamusBeamFlags EquippedBeams { get; set; }
-
-    /// <summary>
-    /// The beams she has collected. Unlike
-    /// <see cref="EquippedBeams"/>, this retains beams disabled from the pause equipment
-    /// screen and is therefore the authoritative ownership record the save file keeps.
-    /// </summary>
-    public SamusBeamFlags CollectedBeams { get; set; }
 
     /// <summary>
     /// The beam's charge (#1577): the session's one count, which the projectile pass advances and her movement, bombs,
@@ -318,12 +273,6 @@ public sealed partial class SamusState
 
     /// <summary>The position, to a fraction of a pixel, and the radii that collision reads.</summary>
     public SamusKinematicsState Kinematics { get; }
-
-    /// <summary>
-    /// The motion her movement and the camera record and her shots inherit at launch. A new Samus starts with it zeroed;
-    /// the movement records are zero between frames too, and the camera records its subspeed again every frame.
-    /// </summary>
-    public ProjectileLaunchInheritance ProjectileInheritance { get; }
 
     /// <summary>Samus's room position, to a fraction of a pixel, owned by <see cref="Kinematics"/>.</summary>
     public FixedPosition<RoomPixels> Position
@@ -555,18 +504,4 @@ public sealed partial class SamusState
     /// earlier bottom-alignment shift this update.
     /// </summary>
     internal void WritePreviousYPosition(int correctedY) => PreviousPositionCorrections.WriteY(correctedY);
-
-    /// <summary>Transition-owned pose history.</summary>
-    public SamusPoseHistoryState PoseHistory { get; } = new();
-
-    /// <summary>
-    /// Commits current pose metadata, shifting her pose history: the pose this transition published and the movement
-    /// types of her last two transitions.
-    /// Transition owners must call this after their final pose/metadata selection,
-    /// not for intermediate assignments, rollbacks, or ordinary frame sampling.
-    /// </summary>
-    internal void CommitPoseHistory()
-    {
-        PoseHistory.CommitTransition(Pose, SamusPoseMetadata.ReadMovementType(InitializedPose));
-    }
 }

@@ -33,7 +33,7 @@ public abstract partial record ColourEffectCondition
     }
 
     /// <summary>
-    /// The effect ends on the first update the Torizo whose belly it lights (<see cref="ILitTorizo"/>), the Torizo whose
+    /// The effect ends on the first update the Torizo whose belly it lights (<c>ILitTorizo</c>), the Torizo whose
     /// fight start started it, has no health left.
     /// </summary>
     public sealed partial record EndsWhenTorizoDies : ColourEffectCondition

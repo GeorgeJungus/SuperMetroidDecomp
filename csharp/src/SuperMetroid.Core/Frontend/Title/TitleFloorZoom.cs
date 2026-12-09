@@ -14,9 +14,6 @@ public readonly partial record struct TitleFloorZoom
     /// <summary>The zoom, no larger than the floor's own size.</summary>
     public FloorZoom FloorZoom { get; }
 
-    /// <summary>Whether the zoom shows the floor at its own size.</summary>
-    public bool IsOwnSize => FloorZoom == FloorZoom.OwnSize;
-
     /// <summary>A scene's starting zoom, checked once as the title's catalog builds.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The zoom shows the floor smaller than its own size.</exception>
     public static TitleFloorZoom Starting(FloorZoom zoom) =>

@@ -30,7 +30,7 @@ public sealed partial class NoobTubePiece
     /// <remarks>
     /// A bubble sways sideways along its own arc and never moves by a sideways speed, and the crack moves by neither, so
     /// each keeps the speed its enemy-projectile place's previous projectile left on the axes it does not set
-    /// (<see cref="EnemyProjectileHandOver"/>) and hands it on to the next projectile spawned in that place.
+    /// (<c>EnemyProjectileHandOver</c>) and hands it on to the next projectile spawned in that place.
     /// </remarks>
     public PixelVelocity<RoomPixels> Velocity { get; }
 

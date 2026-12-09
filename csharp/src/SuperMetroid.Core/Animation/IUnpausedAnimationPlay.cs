@@ -12,11 +12,4 @@ internal interface IUnpausedAnimationPlay<TSegment, TFrame, TEvent>
     where TFrame : struct
     where TEvent : notnull
 {
-    /// <summary>
-    /// Plays <paramref name="animation"/> on from <paramref name="place"/> to its next frame, as
-    /// <see cref="AnimationSegmentPlay{TSegment, TFrame, TEvent, TBeat, TShown}"/> plays its segments, each event going to
-    /// <paramref name="react"/>, which may continue the play elsewhere.
-    /// </summary>
-    IUnpausedHidingAnimationShown<TSegment, TFrame> PlayToNextFrame(
-        ref Animation<TSegment> animation, ref AnimationPlace place, Func<TEvent, AnimationPlayback<TSegment>, AnimationContinuation<TSegment>?> react);
 }

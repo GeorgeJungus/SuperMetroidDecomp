@@ -31,14 +31,6 @@ public readonly partial record struct AngularSpeed : IComparable<AngularSpeed>, 
         new(Ensure.BetweenInclusive(-MostWholeSteps, MostWholeSteps - 1, steps) * FractionsPerStep);
 
     /// <summary>
-    /// The turning speed of one step an update for each pixel of <paramref name="speed"/> (#2555), its fraction turning
-    /// likewise: a 256th of a step for each 256th of a pixel, the speed's finer fraction dropped, toward decreasing angles
-    /// for a speed toward decreasing coordinates.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The speed turns half a turn or more an update.</exception>
-    public static AngularSpeed StepPerPixelOf(SignedSixteenSixteen speed) => new(speed.InTwoFiftySixths);
-
-    /// <summary>
     /// A speed of <paramref name="numerator"/> <paramref name="denominator"/>ths of a step an update (#2555), the denominator
     /// a power of two from 1 through 256 so the fraction is kept exactly: a step and a half an update, or a quarter step.
     /// </summary>
@@ -60,12 +52,6 @@ public readonly partial record struct AngularSpeed : IComparable<AngularSpeed>, 
             return remainder < 0 ? whole - 1 : whole;
         }
     }
-
-    /// <summary>The fraction beneath <see cref="WholeSteps"/>, less than one step, toward increasing angles.</summary>
-    private int Fraction => FractionsOfStep - WholeSteps * FractionsPerStep;
-
-    /// <summary>Whether the speed turns toward decreasing angles.</summary>
-    public bool IsNegative => FractionsOfStep < 0;
 
     /// <summary>
     /// The speed split into <paramref name="parts"/> equal shares: one share, rounded toward no turning to a whole 256th

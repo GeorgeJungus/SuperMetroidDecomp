@@ -11,26 +11,6 @@ internal sealed partial class SamusControl : IRoomSamusControl
     /// <summary>The installed input and movement modes.</summary>
     public SamusControlMode Mode { get; private set; } = SamusControlMode.Normal;
 
-    /// <summary>Whether the locked input mode is installed, so none of the normal input phase's input owners run.</summary>
-    public bool InputLocked => Mode.Input == SamusInputMode.Locked;
-
-    /// <summary>
-    /// The stationary lock: installs the locked input mode and the stationary movement mode, retaining the existing pose
-    /// and animation frame. Do not reset the pose to standing: a script can legitimately freeze a running or airborne
-    /// frame. The stationary movement mode updates contact and minimap state but does not animate Samus.
-    /// </summary>
-    public void LockStationary() => Install(SamusInputMode.Locked, SamusMovementMode.ScriptLocked);
-
-    /// <summary>
-    /// Locked modes whose movement mode no gate distinguishes: elevator rides, cinematics, face-forward, death and load
-    /// appearances. Modes that are already locked stay installed, so a script lock survives an overlapping gate.
-    /// </summary>
-    public void LockOutPlayer()
-    {
-        if (!InputLocked)
-            Install(SamusInputMode.Locked, SamusMovementMode.Locked);
-    }
-
     /// <summary>
     /// The station lock: the locked input mode with an empty movement mode, which neither moves nor
     /// animates Samus. A map station keeps it through the pause menu until closing the pause menu restores the normal modes.

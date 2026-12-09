@@ -46,9 +46,6 @@ public readonly partial record struct Offset16<TSpace> : System.Numerics.IUnaryN
     /// </summary>
     public static Offset16<TSpace> Wrapped(int x, int y) => new(CoordinateAxis.AsSigned(x), CoordinateAxis.AsSigned(y));
 
-    /// <summary>Replaces the Y axis with a displacement that must fit the signed sixteen-bit range.</summary>
-    public Offset16<TSpace> WithY(int y) => this with { Y = checked((short)y) };
-
     /// <summary>Mirrors about the vertical axis: X negates (wrapping at sixteen bits), Y is unchanged.</summary>
     public Offset16<TSpace> MirroredX() => Wrapped(-X, Y);
 

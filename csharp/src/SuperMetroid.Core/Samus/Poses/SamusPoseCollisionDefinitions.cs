@@ -19,11 +19,6 @@ internal static partial class SamusPoseCollisionDefinitions
     internal const int ForwardFacingYRadius = 24;
 
     /// <summary>
-    /// The pixels the forward-facing setup raises Samus when she turns to face the screen from a pose of another height.
-    /// </summary>
-    internal const int ForwardFacingSetupLift = 3;
-
-    /// <summary>
     /// The whole pixels a changed pose must move Samus's centre by for its collision probe to test the intermediate
     /// block-step boundary before the full move.
     /// </summary>
@@ -34,5 +29,4 @@ internal static partial class SamusPoseCollisionDefinitions
 
     /// <summary>How far a pose change from a normal jump lifts Samus: one pixel up, taken off her position.</summary>
     internal static Offset16<RoomPixels> NormalJumpLift { get; } = new(0, 1);
-
 }

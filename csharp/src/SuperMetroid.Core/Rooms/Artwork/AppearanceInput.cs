@@ -14,7 +14,4 @@ public abstract partial record AppearanceInput
     /// for every picture they name.
     /// </summary>
     public abstract string Token { get; }
-
-    /// <summary>The value the input takes in <paramref name="appearance"/>, as a picture's name spells it.</summary>
-    internal abstract string ValueIn(RoomAppearanceView appearance);
 }

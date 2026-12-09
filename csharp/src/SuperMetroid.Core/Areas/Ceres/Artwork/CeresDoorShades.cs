@@ -15,9 +15,6 @@ internal static partial class CeresDoorShades
     /// <summary>The doors' colours once Ridley has escaped.</summary>
     internal static PictureShade Escaping { get; } = new("ceres-door-escaping", 0);
 
-    /// <summary>A draw in the doors' escaping colours.</summary>
-    internal static PictureShading InEscapingColours { get; } = PictureShading.Shaded(Escaping);
-
     /// <summary>The effect name of the elevator room's glow, which the rotating-room door cycles.</summary>
     internal const string ElevatorRoomGlowEffect = "ceres-elevator-room-glow";
 

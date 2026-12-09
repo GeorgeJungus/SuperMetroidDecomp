@@ -12,10 +12,4 @@ public static partial class ColourEffectHeatAnimations
 {
     /// <summary>The heat pulse the shimmer for <paramref name="suit"/> plays, in whose frames it shows.</summary>
     internal static ColourEffectId Pulse(ColourEffectHeatSuit suit) => ColourEffectAnimations.HeatPulses[suit];
-
-    /// <summary>The suit whose heat shimmer <paramref name="equippedItems"/> selects: Gravity before Varia.</summary>
-    public static ColourEffectHeatSuit SuitFor(SamusEquipmentFlags equippedItems) =>
-        equippedItems.HasAny(SamusEquipmentFlags.GravitySuit) ? ColourEffectHeatSuit.Gravity
-        : equippedItems.HasAny(SamusEquipmentFlags.VariaSuit) ? ColourEffectHeatSuit.Varia
-        : ColourEffectHeatSuit.Power;
 }

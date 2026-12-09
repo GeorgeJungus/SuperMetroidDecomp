@@ -16,11 +16,4 @@ public sealed partial class InstalledRoomObjectSetupBlocks
 
     /// <summary>What every setup block shows.</summary>
     internal IReadOnlyDictionary<RoomObjectSetupBlock, RoomBlockAppearance> All { get; }
-
-    /// <summary>What <paramref name="block"/> shows.</summary>
-    /// <exception cref="InvalidDataException">The installation holds no picture of the block.</exception>
-    internal RoomBlockAppearance Shown(RoomObjectSetupBlock block) =>
-        All.TryGetValue(block, out RoomBlockAppearance shown)
-            ? shown
-            : throw new InvalidDataException($"No installed picture of room-object setup block {block}.");
 }

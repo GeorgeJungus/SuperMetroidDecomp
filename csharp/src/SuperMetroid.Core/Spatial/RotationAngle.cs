@@ -29,9 +29,6 @@ public readonly partial record struct RotationAngle : IComparable<RotationAngle>
     /// <summary>The whole step the angle lies in: the angle with its fraction dropped.</summary>
     public RotationAngle WholeStep => FromSteps(Steps);
 
-    /// <summary>The angle in radians, fraction included: a half turn is pi, and a quarter turn is pi / 2.</summary>
-    public double Radians => RawValue * Math.PI / HalfTurn.RawValue;
-
     /// <summary>Zero turns: the sine wave's zero angle.</summary>
     public static RotationAngle Zero { get; } = FromSteps(0);
 
@@ -69,12 +66,6 @@ public readonly partial record struct RotationAngle : IComparable<RotationAngle>
     /// <summary>Turns the angle by <paramref name="delta"/> 256ths of a step, continuing around the circle.</summary>
     internal RotationAngle AddRaw(int delta) => NormalizeRaw(RawValue + delta);
 
-    /// <summary>
-    /// Turns the angle by <paramref name="fractionsOfStep"/> 256ths of a step, back when negative, continuing around the
-    /// circle: the sub-step precision the game's turn rates are authored in.
-    /// </summary>
-    internal RotationAngle TurnedByFractionsOfStep(int fractionsOfStep) => NormalizeRaw(RawValue + fractionsOfStep);
-
     /// <summary>Turns the angle by <paramref name="steps"/> whole steps, keeping its fraction, continuing around the circle.</summary>
     public RotationAngle TurnedBySteps(int steps) => AddRaw(steps * FractionsPerStep);
 
@@ -91,9 +82,6 @@ public readonly partial record struct RotationAngle : IComparable<RotationAngle>
     /// <param name="sectors">The number of arcs the turn divides into, 1 through <see cref="StepsPerTurn"/>.</param>
     public int Sector(int sectors) =>
         Steps * Ensure.BetweenInclusive(1, StepsPerTurn, sectors) / StepsPerTurn;
-
-    /// <summary>The angle turned on by <paramref name="turn"/>, continuing around the circle past a full turn.</summary>
-    public static RotationAngle operator +(RotationAngle angle, RotationAngle turn) => angle.AddRaw(turn.RawValue);
 
     /// <summary>The angle turned back by <paramref name="turn"/>, continuing around the circle below zero.</summary>
     public static RotationAngle operator -(RotationAngle angle, RotationAngle turn) => angle.AddRaw(-turn.RawValue);

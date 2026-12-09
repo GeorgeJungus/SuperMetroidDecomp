@@ -13,8 +13,4 @@ public sealed partial record KraidBackdropAppearance : AppearanceInput
 
     /// <inheritdoc />
     public override string Token => AppearanceInputTokens.KraidBackdrop;
-
-    /// <inheritdoc />
-    internal override string ValueIn(RoomAppearanceView appearance) =>
-        appearance.Room.KraidBackdropShown ? RoomAppearanceValues.Shown : RoomAppearanceValues.Loaded;
 }

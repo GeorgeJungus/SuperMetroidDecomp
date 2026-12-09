@@ -46,17 +46,10 @@ public static partial class WrappingCounter
 
     /// <summary>
     /// Takes <paramref name="step"/> from a count of 0 through 65535: a count stepped below zero continues from the top
-    /// (for example a speed decelerated past zero, which then reads as below zero, <see cref="ReadsBelowZero"/>).
+    /// (for example a speed decelerated past zero, which then reads as below zero, <c>ReadsBelowZero</c>).
     /// </summary>
     /// <param name="value">The count, 0 through 65535.</param>
     /// <param name="step">The step, 0 through 65535.</param>
     public static int SubtractCount(int value, int step) =>
         AddCount(value, (ushort.MaxValue + 1 - Ensure.BetweenInclusive(0, ushort.MaxValue, step)) & ushort.MaxValue);
-
-    /// <summary>
-    /// Whether a count of 0 through 65535 reads as having run below zero, as the game tests a count by its sign: a
-    /// count stepped below zero continues from the top, so every count of 32768 or more reads as below zero.
-    /// </summary>
-    /// <param name="value">The count, 0 through 65535.</param>
-    public static bool ReadsBelowZero(int value) => Ensure.BetweenInclusive(0, ushort.MaxValue, value) > short.MaxValue;
 }

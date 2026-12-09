@@ -52,14 +52,8 @@ public readonly partial record struct SignedEightEight : IComparable<SignedEight
     /// <param name="rawValue">The computed raw value, in 1/256 units, which may lie outside sixteen bits.</param>
     public static SignedEightEight Wrapped(int rawValue) => new(unchecked((ushort)rawValue));
 
-    /// <summary>The velocity reversed: its raw value negated, wrapping at sixteen bits, so the most negative value stays.</summary>
-    public SignedEightEight Negated() => Wrapped(-RawValue);
-
     /// <summary>The fraction's eight bits, 0 through 255 256ths of a pixel.</summary>
     public int FractionSubpixels => RawValue & byte.MaxValue;
-
-    /// <summary>Whether the velocity points toward decreasing coordinates, leftward or upward.</summary>
-    public bool IsNegative => InTwoHundredFiftySixthsOfPixel < 0;
 
     /// <summary>The velocity's whole pixels, its fraction dropped toward negative infinity.</summary>
     public int WholePixels => InTwoHundredFiftySixthsOfPixel >> 8;
@@ -71,36 +65,10 @@ public readonly partial record struct SignedEightEight : IComparable<SignedEight
     public static SignedEightEight operator +(SignedEightEight velocity, SignedEightEight acceleration) =>
         Wrapped(velocity.RawValue + acceleration.RawValue);
 
-    /// <summary>
-    /// The velocity scaled by a whole <paramref name="factor"/>, as the game's velocity arithmetic multiplies it: a product
-    /// past the largest positive value continues from the most negative one and the reverse (<see cref="Wrapped"/>).
-    /// </summary>
-    public static SignedEightEight operator *(SignedEightEight velocity, int factor) =>
-        Wrapped(velocity.InTwoHundredFiftySixthsOfPixel * factor);
-
-    /// <summary>
-    /// The velocity after one update's <paramref name="acceleration"/>, for a velocity whose owner keeps it far inside the
-    /// type's range: a sum outside the range fails instead of continuing from the other end.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The sum lies outside the type's range.</exception>
-    public SignedEightEight Accelerated(SignedEightEight acceleration) =>
-        FromTwoHundredFiftySixthsOfPixel(InTwoHundredFiftySixthsOfPixel + acceleration.InTwoHundredFiftySixthsOfPixel);
-
-    /// <summary>
-    /// A velocity changed by a deceleration, as the game's velocity arithmetic subtracts them: a difference past the most
-    /// negative value continues from the largest positive one and the reverse (<see cref="Wrapped"/>).
-    /// </summary>
-    public static SignedEightEight operator -(SignedEightEight velocity, SignedEightEight deceleration) =>
-        Wrapped(velocity.RawValue - deceleration.RawValue);
-
     /// <summary>The velocity reversed; the most negative value has no reversal within the type's range and fails.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is the most negative one.</exception>
     public static SignedEightEight operator -(SignedEightEight value) =>
         FromTwoHundredFiftySixthsOfPixel(-value.InTwoHundredFiftySixthsOfPixel);
-
-    /// <summary>The same velocity as the 16.16 displacement position adders move by.</summary>
-    public SignedSixteenSixteen ToSixteenSixteenDelta() =>
-        SignedSixteenSixteen.FromTwoHundredFiftySixthsOfPixel(InTwoHundredFiftySixthsOfPixel);
 
     /// <summary>Whether the velocity is no movement at all.</summary>
     public bool IsZero => RawValue == 0;
@@ -109,18 +77,6 @@ public readonly partial record struct SignedEightEight : IComparable<SignedEight
     public static SignedEightEight FromParts(int wholePixels, int fraction) =>
         FromTwoHundredFiftySixthsOfPixel(Ensure.BetweenInclusive(sbyte.MinValue, sbyte.MaxValue, wholePixels) * 256 + Ensure.BetweenInclusive(0, byte.MaxValue, fraction));
 
-    /// <summary>The smaller of two velocities, read signed.</summary>
-    public static SignedEightEight Min(SignedEightEight left, SignedEightEight right) => left <= right ? left : right;
-
-    /// <summary>The larger of two velocities, read signed.</summary>
-    public static SignedEightEight Max(SignedEightEight left, SignedEightEight right) => left >= right ? left : right;
-
     /// <summary>Orders velocities by their signed value.</summary>
     public int CompareTo(SignedEightEight other) => InTwoHundredFiftySixthsOfPixel.CompareTo(other.InTwoHundredFiftySixthsOfPixel);
-
-    /// <summary>Whether <paramref name="left"/> is no greater than <paramref name="right"/>, read signed.</summary>
-    public static bool operator <=(SignedEightEight left, SignedEightEight right) => left.CompareTo(right) <= 0;
-
-    /// <summary>Whether <paramref name="left"/> is no less than <paramref name="right"/>, read signed.</summary>
-    public static bool operator >=(SignedEightEight left, SignedEightEight right) => left.CompareTo(right) >= 0;
 }

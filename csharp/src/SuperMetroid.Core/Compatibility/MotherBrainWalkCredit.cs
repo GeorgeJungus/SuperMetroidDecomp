@@ -22,21 +22,8 @@ public readonly partial record struct MotherBrainWalkCredit
     /// <summary>Credit for one walking step: earning reaches it to step forward, and an ordinary hit costs it.</summary>
     public const int StepCredit = 256;
 
-    /// <summary>Stores the credit, 0 through <see cref="WrappingCounter.LargestCount"/>; callers use <c>Of</c>.</summary>
-    internal MotherBrainWalkCredit(int credit) => Credit = Ensure.BetweenInclusive(0, WrappingCounter.LargestCount, credit);
-
     /// <summary>The credit, 0 through <see cref="WrappingCounter.LargestCount"/>, for the snapshot codec and parity checks.</summary>
     internal int Credit { get; }
-
-    /// <summary>No credit at all.</summary>
-    public static MotherBrainWalkCredit Empty => default;
-
-    /// <summary>Whether a hit costing <paramref name="cost"/> leaves a remainder that does not read as overdrawn.</summary>
-    /// <param name="cost">The hit's cost, 0 through <see cref="WrappingCounter.LargestCount"/>.</param>
-    public bool CoversShot(int cost) => !WrappingCounter.ReadsBelowZero(Remainder(cost));
-
-    /// <summary>The credit less <paramref name="cost"/>, wrapping below zero to the count's top.</summary>
-    private int Remainder(int cost) => WrappingCounter.SubtractCount(Credit, cost);
 
     /// <inheritdoc />
     public override string ToString() => Credit.ToString(System.Globalization.CultureInfo.InvariantCulture);

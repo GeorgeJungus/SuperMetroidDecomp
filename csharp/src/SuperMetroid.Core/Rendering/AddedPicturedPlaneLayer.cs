@@ -16,6 +16,4 @@ namespace SuperMetroid.Core.Rendering;
 public sealed partial record AddedPicturedPlaneLayer(PicturedPlane Plane, PicturedPlaneLayer? GlowsOver = null,
     SpritesLayer? GlowsOverSprites = null, int VerticalScroll = 0) : DisplayLayer
 {
-    /// <summary>A vertical displacement in the plane's space, as the plane's offsets hold it.</summary>
-    private static int PlaneLine(int line) => Offset16<PlanePixels>.Of(0, line).Y;
 }

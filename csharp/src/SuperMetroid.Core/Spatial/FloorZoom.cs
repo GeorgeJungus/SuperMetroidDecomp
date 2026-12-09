@@ -31,9 +31,6 @@ public readonly partial record struct FloorZoom : IComparable<FloorZoom>
     /// <summary>How many floor pixels one screen pixel spans, fraction included.</summary>
     public double FloorPixelsPerScreenPixel => (double)TwoHundredFiftySixths / TwoHundredFiftySixthsPerFloorPixel;
 
-    /// <summary>The zoom widened by one <paramref name="step"/>: the floor shown smaller.</summary>
-    public FloorZoom Widened(FloorZoomStep step) => new(checked(TwoHundredFiftySixths + step.TwoHundredFiftySixths));
-
     /// <summary>The zoom narrowed by one <paramref name="step"/>: the floor shown larger.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The step would leave the zoom negative.</exception>
     public FloorZoom Narrowed(FloorZoomStep step) => Narrowed(step, 1);

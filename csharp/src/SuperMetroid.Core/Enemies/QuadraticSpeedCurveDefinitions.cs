@@ -35,7 +35,4 @@ public static partial class QuadraticSpeedCurveDefinitions
         new(FromPixelFraction(936319, 65536)), new(FromPixelFraction(959109, 65536)), new(FromPixelFraction(245541, 16384)), new(FromPixelFraction(250795, 16384)), new(FromPixelFraction(1026765, 65536)),
         new(FromPixelFraction(985079, 65536)), new(FromPixelFraction(536213, 32768)), new(FromPixelFraction(548403, 32768)), new(FromPixelFraction(1119147, 65536)), new(FromPixelFraction(1144057, 65536)),
     ];
-
-    /// <summary>The number of marks along the curve, its start through its last mark.</summary>
-    public static int MarkCount => Speeds.Length;
 }

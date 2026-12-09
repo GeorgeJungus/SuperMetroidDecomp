@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The five pickups a defeated enemy can drop; the drop roll's outcome is one of them or nothing (<see cref="EnemyDropRoll"/>).
+/// The five pickups a defeated enemy can drop; the drop roll's outcome is one of them or nothing (<c>EnemyDropRoll</c>).
 /// </summary>
 public enum EnemyPickupKind
 {

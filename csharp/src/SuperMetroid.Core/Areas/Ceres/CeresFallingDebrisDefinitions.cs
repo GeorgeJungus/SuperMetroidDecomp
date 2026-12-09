@@ -6,21 +6,6 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// </summary>
 internal static partial class CeresFallingDebrisDefinitions
 {
-    /// <summary>
-    /// Whether a falling piece is dark rather than light (#2479): one piece in two is dark.
-    /// </summary>
-    internal static readonly RandomChance PieceIsDark = RandomChance.Highest(1, RandomSampleField.RangePart(2));
-
-    /// <summary>
-    /// The room X a piece drops at, chosen from sixteen rolls of the sample for its column (#2033, #2510): the columns in
-    /// turn, sixteen pixels apart from 80 through 240, then thirty-two pixels apart through 400.
-    /// </summary>
-    internal static readonly WeightedRandomChoice<int> ColumnX = WeightedRandomChoice<int>.InTurn(RandomSampleField.OneOf(16),
-        80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 272, 304, 336, 368, 400);
-
-    /// <summary>The room Y, in whole pixels, every piece starts its fall at, whatever its column.</summary>
-    internal const int StartingY = 42;
-
     /// <summary>The downward speed a piece starts its fall with: a sixteenth of a pixel per update.</summary>
     internal static readonly SignedEightEight StartingFallSpeed = SignedEightEight.FromPixelFraction(1, 16);
 

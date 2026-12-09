@@ -20,12 +20,6 @@ public readonly partial record struct XrayClosing
     /// <summary>The updates the closing lasts.</summary>
     internal const int Updates = 2;
 
-    /// <summary>A closing with <paramref name="updatesLeft"/> updates still to spend.</summary>
-    private XrayClosing(int updatesLeft) => UpdatesLeft = updatesLeft;
-
     /// <summary>The closing's updates still to spend, from <see cref="Updates"/> down to zero.</summary>
     internal int UpdatesLeft { get; }
-
-    /// <summary>Whether the closing is over.</summary>
-    public bool IsOver => UpdatesLeft == 0;
 }

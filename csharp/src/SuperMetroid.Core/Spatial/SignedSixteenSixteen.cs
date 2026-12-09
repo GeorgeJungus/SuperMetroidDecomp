@@ -23,13 +23,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     public static SignedSixteenSixteen FromSixteenthsOfPixel(int sixteenths) => new(checked(sixteenths * 4096));
 
     /// <summary>
-    /// A displacement of <paramref name="twoHundredFiftySixths"/> 256ths of a pixel, the precision of an 8.8 speed: the
-    /// whole pixels above eight fraction bits, the fraction's low byte zero.
-    /// </summary>
-    public static SignedSixteenSixteen FromTwoHundredFiftySixthsOfPixel(int twoHundredFiftySixths) =>
-        new(checked(twoHundredFiftySixths * 256));
-
-    /// <summary>
     /// A displacement of <paramref name="numerator"/> <paramref name="denominator"/>ths of a pixel (#2491), the denominator a
     /// power of two from 1 through 65536 so the fraction is kept exactly: the precision the game's finest speeds are
     /// authored in, such as a 512th or a 2048th of a pixel.
@@ -70,25 +63,8 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// <summary>The unsigned fractional word.</summary>
     public ushort Fraction => unchecked((ushort)RawValue);
 
-    /// <summary>Replaces only the whole pixels and keeps the fraction, as the game does when it sets a position's whole pixels alone.</summary>
-    public SignedSixteenSixteen WithWholePixels(int wholePixels) => FromParts(wholePixels, Fraction);
-
     /// <summary>Replaces only the fraction and keeps the whole pixels, as the game does when it sets a position's fraction alone.</summary>
     public SignedSixteenSixteen WithFraction(int fraction) => FromParts(WholePixels, fraction);
-
-    /// <summary>
-    /// The displacement with its whole pixels lowered to <paramref name="maximumWhole"/> when they lie above it, its
-    /// fraction kept, as the game does when it limits only the whole pixels.
-    /// </summary>
-    public SignedSixteenSixteen WithWholePixelsAtMost(int maximumWhole) =>
-        WholePixels > maximumWhole ? WithWholePixels(maximumWhole) : this;
-
-    /// <summary>
-    /// The displacement with its whole pixels raised to <paramref name="minimumWhole"/> when they lie below it, its
-    /// fraction kept, as the game does when it limits only the whole pixels.
-    /// </summary>
-    public SignedSixteenSixteen WithWholePixelsAtLeast(int minimumWhole) =>
-        WholePixels < minimumWhole ? WithWholePixels(minimumWhole) : this;
 
     /// <summary>Adds two displacements, carrying the fraction and wrapping at 32 bits.</summary>
     public static SignedSixteenSixteen operator +(SignedSixteenSixteen left, SignedSixteenSixteen right) =>
@@ -111,15 +87,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// <summary>Whether the displacement points backward along its axis: its whole pixels are negative.</summary>
     public bool IsNegative => RawValue < 0;
 
-    /// <summary>
-    /// <paramref name="amount"/> taken the way the displacement points (#2569): as it is for a displacement toward
-    /// increasing coordinates, or none, and reversed for one toward decreasing coordinates.
-    /// </summary>
-    public T Along<T>(T amount) where T : System.Numerics.IUnaryNegationOperators<T, T> => IsNegative ? -amount : amount;
-
-    /// <summary>Whether the displacement is no movement at all: zero whole pixels and zero fraction.</summary>
-    public bool IsZero => RawValue == 0;
-
     /// <summary>Whether the displacement points forward along its axis: it is neither backward nor zero.</summary>
     public bool IsPositive => RawValue > 0;
 
@@ -131,12 +98,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// the precision at which the game compares Samus's speed with the quicksand surface's upward cap.
     /// </summary>
     public int InTwoFiftySixths => RawValue >> NearReadingShift;
-
-    /// <summary>
-    /// The displacement read in 256ths of a pixel and kept at that precision (#2537): its fraction finer than a 256th
-    /// dropped toward negative infinity, as <see cref="InTwoFiftySixths"/> drops it.
-    /// </summary>
-    public SignedSixteenSixteen RoundedDownToTwoFiftySixths() => new(RawValue & ~FinerThanTwoFiftySixth);
 
     /// <summary>
     /// The displacement limited to <paramref name="limit"/> counted in 256ths of a pixel, as a quicksand surface limits a
@@ -152,18 +113,6 @@ public readonly partial record struct SignedSixteenSixteen : IComparable<SignedS
     /// <summary>The fraction bits finer than a 256th of a pixel.</summary>
     private const int FinerThanTwoFiftySixth = (1 << NearReadingShift) - 1;
 
-    /// <summary>
-    /// The displacement's distance regardless of direction, as the game hands a mover's collision probe an unsigned
-    /// magnitude: the negation of a backward displacement, kept as a speed's words.
-    /// </summary>
-    public UnsignedSixteenSixteen Magnitude() => UnsignedSixteenSixteen.FromDisplacement(IsNegative ? -this : this);
-
     /// <summary>Orders displacements by their signed value.</summary>
     public int CompareTo(SignedSixteenSixteen other) => RawValue.CompareTo(other.RawValue);
-
-    /// <summary>Whether <paramref name="left"/> is no greater than <paramref name="right"/>, read signed.</summary>
-    public static bool operator <=(SignedSixteenSixteen left, SignedSixteenSixteen right) => left.CompareTo(right) <= 0;
-
-    /// <summary>Whether <paramref name="left"/> is no less than <paramref name="right"/>, read signed.</summary>
-    public static bool operator >=(SignedSixteenSixteen left, SignedSixteenSixteen right) => left.CompareTo(right) >= 0;
 }

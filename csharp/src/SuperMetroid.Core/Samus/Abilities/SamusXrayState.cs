@@ -24,17 +24,6 @@ namespace SuperMetroid.Core.Samus.Abilities;
 public sealed partial class SamusXrayState
 {
     /// <summary>
-    /// The four independent subsystems X-Ray setup disables. Unlike shared
-    /// time freeze, automatic Reserve completion and a room transition do not restore
-    /// these subsystems; that mismatch is the game's direct/indirect G-Mode state.
-    /// </summary>
-    internal XraySuspendedSubsystems SuspendedSubsystems { get; set; }
-
-    /// <summary>Whether X-ray's independent block-animation disable remains set, preventing block animations from advancing even after shared time resumes.</summary>
-    public bool AreBlockAnimationsSuspended =>
-        (SuspendedSubsystems & XraySuspendedSubsystems.BlockAnimations) != XraySuspendedSubsystems.None;
-
-    /// <summary>
     /// The sequence of colours X-ray's suit colouring shows on the visor: widening at admission, full beam once the colouring
     /// sees the full-beam phase, and a request to restore the normal suit colours after teardown.
     /// </summary>

@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// Whether a sound request joins its library's request queue, and how full the queue was when it was made (#1410,
 /// #1478, #1620). The rule: a request is admitted while the queue holds fewer waiting requests than its
 /// <see cref="SoundRequestPriority"/> tolerates (<c>For</c>), and an admitted request joins the queue unless the
-/// game turns sounds away as it is made (<c>Joins</c>, <see cref="SoundSuppression"/>): its sounds are disabled,
+/// game turns sounds away as it is made (<c>Joins</c>, <c>SoundSuppression</c>): its sounds are disabled,
 /// an attract demo is playing or a power bomb is exploding. A request turned away after its admission still counts as
 /// admitted, and nothing is queued.
 /// </summary>
@@ -32,20 +32,4 @@ public readonly partial record struct SoundQueueAdmission
 
     /// <summary>The waiting requests the queue held, 0 through <see cref="MaximumOccupancy"/>.</summary>
     public int Occupancy { get; private init; }
-
-    /// <summary>A request that joined a queue holding <paramref name="occupancy"/> waiting requests.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="occupancy"/> is outside 0 through <see cref="MaximumOccupancy"/>.</exception>
-    internal static SoundQueueAdmission Admitted(int occupancy) => new()
-    {
-        IsAdmitted = true,
-        Occupancy = Ensure.BetweenInclusive(0, MaximumOccupancy, occupancy),
-    };
-
-    /// <summary>A request turned away by a queue holding <paramref name="occupancy"/> waiting requests.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="occupancy"/> is outside 0 through <see cref="MaximumOccupancy"/>.</exception>
-    internal static SoundQueueAdmission Rejected(int occupancy) => new()
-    {
-        IsAdmitted = false,
-        Occupancy = Ensure.BetweenInclusive(0, MaximumOccupancy, occupancy),
-    };
 }

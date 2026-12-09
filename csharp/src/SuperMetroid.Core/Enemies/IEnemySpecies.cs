@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
 /// A species owner that keeps room-scoped state. Each room builds its own species owners with its enemy system, so a
-/// species starts every room fresh; <see cref="RoomEnemySystem"/> drives every species through the same frame points.
+/// species starts every room fresh; <c>RoomEnemySystem</c> drives every species through the same frame points.
 /// </summary>
 internal interface IEnemySpecies
 {

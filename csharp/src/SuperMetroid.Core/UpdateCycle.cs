@@ -29,13 +29,4 @@ public readonly partial record struct UpdateCycle
 
     /// <summary>How many counts each step is held for.</summary>
     public int CountsPerStep { get; }
-
-    /// <summary>The step, 0 through <see cref="Steps"/> less one, the cycle holds when its count reads <paramref name="count"/>.</summary>
-    /// <param name="count">The count that paces the cycle.</param>
-    public int StepAt(int count)
-    {
-        int length = Steps * CountsPerStep;
-        int place = ((count % length) + length) % length;
-        return place / CountsPerStep;
-    }
 }

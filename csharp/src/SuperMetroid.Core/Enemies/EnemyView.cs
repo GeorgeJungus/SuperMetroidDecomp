@@ -10,13 +10,4 @@ internal static partial class EnemyView
 {
     /// <summary>The view's width and height in pixels: the screen's.</summary>
     internal const int Extent = 256;
-
-    /// <summary>
-    /// Whether <paramref name="point"/> lies in the view, its right and bottom edges excluded: no further left or up than
-    /// the camera and less than <see cref="Extent"/> pixels right of and below it. The camera lies inside its room, at most
-    /// 12575 pixels along either axis (#2441), so a point the view holds is never one the room's axis carries past its
-    /// end (#2532).
-    /// </summary>
-    internal static bool ContainsBeforeFarEdges(Position16<RoomPixels> point, Position16<RoomPixels> camera) =>
-        point.X - camera.X is >= 0 and < Extent && point.Y - camera.Y is >= 0 and < Extent;
 }

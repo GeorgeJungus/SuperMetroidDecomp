@@ -13,9 +13,6 @@ namespace SuperMetroid.Core.Compatibility;
 /// </remarks>
 public readonly partial record struct ReturningClawSpeed
 {
-    /// <summary>How much a claw slows each update flying out, and speeds up each update coming back, in 256ths of a pixel.</summary>
-    private const int ChangePerUpdate = 32;
-
     /// <summary>The 256ths of a pixel in one pixel.</summary>
     private const int PartsPerPixel = 256;
 

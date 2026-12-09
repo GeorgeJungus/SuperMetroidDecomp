@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// distinct at rest because the game's vertical motion tells them apart there: a rise slowed exactly to rest turns into a
 /// fall from rest only on its next update, a fall from rest gathers speed at once, and a velocity with no direction holds
 /// her still in the aerial moves that test for one. A rise that gravity slows past rest wraps to a speed that reads as
-/// having passed its apex (<c>HasPassedApex</c>, <see cref="SamusSpeedMagnitude.HasPassedZero"/>).
+/// having passed its apex (<c>HasPassedApex</c>, <c>SamusSpeedMagnitude.HasPassedZero</c>).
 /// </summary>
 public readonly partial record struct SamusVerticalVelocity
 {
@@ -36,20 +36,8 @@ public readonly partial record struct SamusVerticalVelocity
     /// <summary>A rise at <paramref name="speed"/>.</summary>
     public static SamusVerticalVelocity Rising(UnsignedSixteenSixteen speed) => new(speed, SamusVerticalDirection.Up);
 
-    /// <summary>A fall at <paramref name="speed"/>.</summary>
-    public static SamusVerticalVelocity Falling(UnsignedSixteenSixteen speed) => new(speed, SamusVerticalDirection.Down);
-
-    /// <summary>Whether the velocity heads up.</summary>
-    public bool IsRising => Direction == SamusVerticalDirection.Up;
-
-    /// <summary>Whether the velocity heads down.</summary>
-    public bool IsFalling => Direction == SamusVerticalDirection.Down;
-
     /// <summary>Whether the velocity has no direction, as on the ground.</summary>
     public bool HasNoDirection => Direction == SamusVerticalDirection.None;
-
-    /// <summary>Whether she moves vertically at any speed, whichever way the velocity heads.</summary>
-    public bool IsMoving => !Speed.IsZero;
 
     /// <summary>The velocity with its speed replaced by <paramref name="speed"/>, its direction kept.</summary>
     public SamusVerticalVelocity WithSpeed(UnsignedSixteenSixteen speed) => new(speed, Direction);

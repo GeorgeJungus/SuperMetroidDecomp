@@ -8,18 +8,6 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// </summary>
 public static partial class RoomStateSelection
 {
-    /// <summary>Selects a state with first-match precedence.</summary>
-    public static RoomStateSettings Select(RoomDefinition room, RoomStateSelectionContext selection)
-    {
-        RoomStateChoice choice = ChoiceFor(Ensure.NotNull(room));
-        foreach (RoomStateBranch branch in choice.Branches)
-        {
-            if (branch.Condition.IsMet(selection))
-                return branch.State;
-        }
-        return choice.Default;
-    }
-
     /// <summary>
     /// Each room's state choice, checked once as the selection loads to name exactly the rooms of
     /// <see cref="RoomDefinitions.All"/>, the only rooms there are (<see cref="RoomDefinition"/>).

@@ -20,9 +20,6 @@ public sealed partial class SpriteImage
     /// <summary>The image's installed name.</summary>
     public string Name { get; }
 
-    /// <summary>The image's width and height in pixels.</summary>
-    public Extent16<ImagePixels> Size { get; }
-
     /// <summary>
     /// The image's distinct colour keys: each colour its visible pixels hold with its recolour region, in the order its pixels
     /// first show them, then the backdrop's where no visible pixel holds it. Clear pixels hold no key. A shading shows one
