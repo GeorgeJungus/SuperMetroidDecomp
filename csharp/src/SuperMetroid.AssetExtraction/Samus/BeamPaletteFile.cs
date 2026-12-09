@@ -17,9 +17,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </remarks>
 public static partial class BeamPaletteFile
 {
-    /// <summary>Twelve legal beam-combination pointers precede the palette data: one palette per retail combination.</summary>
-    public const int SelectionCount = 12;
-
     /// <summary>Supported revision of the beam-palette JSON schema: the twelve retail selections and the Chainsaw's.</summary>
     public const int Version = 2;
 

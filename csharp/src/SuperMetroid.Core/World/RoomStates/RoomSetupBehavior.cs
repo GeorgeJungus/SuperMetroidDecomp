@@ -9,11 +9,11 @@ namespace SuperMetroid.Core.World.RoomStates;
 /// <summary>
 /// What a room state does while its room loads (#2287): a behaviour object, run once at each point of the load it acts at.
 /// Once the room's effect is loaded and before the room composes its main, it composes its own parts into the room: the
-/// scrolling sky's drifting bands, the Ceres haze or the Tourian statues' room (<see cref="Compose"/>, #2485). While the
+/// scrolling sky's drifting bands, the Ceres haze or the Tourian statues' room (<c>Compose</c>, #2485). While the
 /// room's objects are placed, once its own room objects and the door's setup are in and before the door closes behind
 /// Samus and the room's enemies load, it may place a room object or hand Samus the area's map
-/// (<see cref="PlaceRoomObjects"/>). Its earthquakes and the projectile one spawns belong to the room's enemies, so they
-/// start once the enemies are loaded (<see cref="StartWithRoomEnemies"/>). <see cref="None"/> does nothing. Only the
+/// (<c>PlaceRoomObjects</c>). Its earthquakes and the projectile one spawns belong to the room's enemies, so they
+/// start once the enemies are loaded (<c>StartWithRoomEnemies</c>). <see cref="None"/> does nothing. Only the
 /// import oracle relates each to the original game.
 /// </summary>
 public abstract partial class RoomSetupBehavior
@@ -24,18 +24,6 @@ public abstract partial class RoomSetupBehavior
 
     /// <summary>The behaviour's name, as the room states author it.</summary>
     public string Name { get; }
-
-    /// <summary>Composes the setup's own parts into the room being loaded, before the room composes its main.</summary>
-    /// <param name="composition">The room being loaded and the owners the setup reaches as it composes its parts.</param>
-    internal virtual void Compose(RoomSetupComposition composition) => Ensure.NotNull(composition);
-
-    /// <summary>Runs the part of the setup that acts while the room's objects are placed.</summary>
-    /// <param name="placing">The room and the owners the setup reaches while its objects are placed.</param>
-    internal virtual void PlaceRoomObjects(RoomSetupPlacing placing) => Ensure.NotNull(placing);
-
-    /// <summary>Runs the part of the setup that acts once the room's enemies are loaded.</summary>
-    /// <param name="loaded">The room's enemies and the owners the setup reaches once they are loaded.</param>
-    internal virtual void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded) => Ensure.NotNull(loaded);
 
     /// <inheritdoc/>
     public override string ToString() => Name;
@@ -122,8 +110,6 @@ public abstract partial class RoomSetupBehavior
     /// <summary>A scrolling sky's setup, which spawns its bands.</summary>
     private sealed partial class SkyBandsSetup() : RoomSetupBehavior(nameof(SpawnScrollingSkyBands))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomSetupComposition composition) => Ensure.NotNull(composition).Scope.ComposeSkyBands();
     }
 
     /// <summary>
@@ -132,8 +118,6 @@ public abstract partial class RoomSetupBehavior
     /// </summary>
     private sealed partial class CeresHazeSetup() : RoomSetupBehavior(nameof(SpawnCeresHaze))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomSetupComposition composition) => ComposeCeresHaze(composition);
     }
 
     /// <summary>
@@ -142,12 +126,6 @@ public abstract partial class RoomSetupBehavior
     /// </summary>
     private sealed partial class CeresElevatorEscapeSetup() : RoomSetupBehavior(nameof(SealCeresElevatorDoorAndSpawnHaze))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomSetupComposition composition) => ComposeCeresHaze(composition);
-
-        /// <inheritdoc/>
-        internal override void PlaceRoomObjects(RoomSetupPlacing placing) =>
-            Ensure.NotNull(placing).RoomObjects.CeresEscape.SealElevatorDoor(placing.Level);
     }
 
     /// <summary>
@@ -156,16 +134,6 @@ public abstract partial class RoomSetupBehavior
     /// </summary>
     private sealed partial class StatueUnlockingSetup() : RoomSetupBehavior(nameof(RunStatueUnlockingAnimations))
     {
-        /// <inheritdoc/>
-        /// <exception cref="InvalidDataException">The room's effect, as its load selected it, names no water surface.</exception>
-        internal override void Compose(RoomSetupComposition composition)
-        {
-            Ensure.NotNull(composition);
-            // The statue room is composed only over water (#2486): its load rejects an effect without a surface.
-            if (!composition.FxOverlay.TryLiveSurface(out RoomLiquidSurfaceLine? water))
-                throw new InvalidDataException("The Tourian statue room's effect names no water surface.");
-            composition.Scope.ComposeTourianStatueRoom(water);
-        }
     }
 
     /// <summary>An escape room's setup that starts its quake once the room's enemies are loaded.</summary>
@@ -182,10 +150,6 @@ public abstract partial class RoomSetupBehavior
         {
             this.quake = quake;
         }
-
-        /// <inheritdoc/>
-        internal override void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded) =>
-            Ensure.NotNull(loaded).Enemies.Earthquake.ShakeIndefinitely(quake);
     }
 
     /// <summary>
@@ -205,35 +169,16 @@ public abstract partial class RoomSetupBehavior
         {
             this.quake = quake;
         }
-
-        /// <inheritdoc/>
-        internal override void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded)
-        {
-            ClearDiagonalQuake(Ensure.NotNull(loaded));
-            loaded.Enemies.Earthquake.ShakeIndefinitely(quake);
-        }
     }
 
     /// <summary>The Landing Site's escape setup: its sky's bands, and its quake once the room's enemies are loaded.</summary>
     private sealed partial class LandingSiteEscapeSetup() : RoomSetupBehavior(nameof(LandSkyWithLandingSiteQuake))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomSetupComposition composition) => Ensure.NotNull(composition).Scope.ComposeSkyBands();
-
-        /// <inheritdoc/>
-        internal override void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded) =>
-            Ensure.NotNull(loaded).Enemies.Earthquake.ShakeIndefinitely(ZebesEscapeDefinitions.LandingQuake);
     }
 
     /// <summary>The first escape room's setup: once the room's enemies are loaded, its light quake, then the timebomb set.</summary>
     private sealed partial class TimebombEscapeSetup() : RoomSetupBehavior(nameof(SetZebesTimebombEventAndLightHorizontalShaking))
     {
-        /// <inheritdoc/>
-        internal override void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded)
-        {
-            Ensure.NotNull(loaded).Enemies.Earthquake.ShakeIndefinitely(ZebesEscapeDefinitions.LightHorizontal);
-            loaded.System.SetEvent(StoryEvent.ZebesTimebombSet);
-        }
     }
 
     /// <summary>
@@ -242,72 +187,36 @@ public abstract partial class RoomSetupBehavior
     /// </summary>
     private sealed partial class RisingAcidEscapeSetup() : RoomSetupBehavior(nameof(MediumHorizontalShakingWithRisingAcid))
     {
-        /// <inheritdoc/>
-        internal override void PlaceRoomObjects(RoomSetupPlacing placing) =>
-            Ensure.NotNull(placing).RoomObjects.Tourian.SpawnEscapeAcidRise(placing.Level);
-
-        /// <inheritdoc/>
-        internal override void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded)
-        {
-            ClearDiagonalQuake(Ensure.NotNull(loaded));
-            loaded.Enemies.Earthquake.ShakeIndefinitely(ZebesEscapeDefinitions.MediumHorizontal);
-        }
     }
 
     /// <summary>Mainstreet's escape setup: it places the rescued animals' passage, then starts the room's strong quake.</summary>
     private sealed partial class MainstreetEscapeSetup() : RoomSetupBehavior(nameof(OpenRescuedAnimalsPassageAndQuake))
     {
-        /// <inheritdoc/>
-        internal override void PlaceRoomObjects(RoomSetupPlacing placing) =>
-            Ensure.NotNull(placing).RoomObjects.EscapeAnimals.SpawnCrateriaMainstreetEscapePassage(placing.Level);
-
-        /// <inheritdoc/>
-        internal override void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded) =>
-            Ensure.NotNull(loaded).Enemies.Earthquake.ShakeIndefinitely(ZebesEscapeDefinitions.MainstreetQuake);
     }
 
     /// <summary>The Climb's escape setup, which places the old Tourian escape shaft's fake wall.</summary>
     private sealed partial class OldTourianEscapeShaftWallSetup() : RoomSetupBehavior(nameof(AutoDestroyWallDuringEscape))
     {
-        /// <inheritdoc/>
-        internal override void PlaceRoomObjects(RoomSetupPlacing placing) =>
-            Ensure.NotNull(placing).RoomObjects.Tourian.SpawnOldTourianEscapeShaftWall(placing.Level);
     }
 
     /// <summary>The rescued animals' room's escape setup, which spawns the room object that turns their wall into shootable blocks.</summary>
     private sealed partial class EscapeAnimalWallSetup() : RoomSetupBehavior(nameof(TurnWallIntoShotBlocksDuringEscape))
     {
-        /// <inheritdoc/>
-        internal override void PlaceRoomObjects(RoomSetupPlacing placing)
-        {
-            Ensure.NotNull(placing);
-            placing.RoomObjects.EscapeAnimals.SpawnCrittersEscapeWall(placing.Level,
-                placing.Level.GridBlock(new(EscapeAnimalWallDefinitions.WallX, EscapeAnimalWallDefinitions.WallY)));
-        }
     }
 
     /// <summary>Shaktool's room's setup, which spawns Shaktool's room controller.</summary>
     private sealed partial class ShaktoolControllerSetup() : RoomSetupBehavior(nameof(SpawnShaktoolController))
     {
-        /// <inheritdoc/>
-        internal override void PlaceRoomObjects(RoomSetupPlacing placing) =>
-            Ensure.NotNull(placing).RoomObjects.Shaktool.SpawnShaktoolRoomController(placing.Scrolls);
     }
 
     /// <summary>Tourian's first room's setup, which hands Samus its area's map as a map station would (#1799).</summary>
     private sealed partial class CollectedMapSetup() : RoomSetupBehavior(nameof(SetCollectedMap))
     {
-        /// <inheritdoc/>
-        internal override void PlaceRoomObjects(RoomSetupPlacing placing) =>
-            Ensure.NotNull(placing).System.SetAreaMapAcquired(placing.Room.Area);
     }
 
     /// <summary>The pre-Phantoon room's setup, which holds its projectile place in the pool the enemies' load has just cleared.</summary>
     private sealed partial class PrePhantoonProjectileSetup() : RoomSetupBehavior(nameof(HoldPrePhantoonProjectilePlace))
     {
-        /// <inheritdoc/>
-        internal override void StartWithRoomEnemies(RoomSetupEnemiesLoaded loaded) =>
-            Ensure.NotNull(loaded).Enemies.LoaderHooks.HoldPrePhantoonRoomProjectilePlace();
     }
 
     /// <summary>

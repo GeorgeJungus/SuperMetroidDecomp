@@ -5,7 +5,7 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 /// <summary>
 /// The frames each enemy definition can show (#1392): the frames its behaviour's code reaches, which its pre-coloured
-/// sheets hold. Generated from the enemy behaviours by tools/frame-definitions-generator; regenerate rather than edit.
+/// sheets hold. Written from the enemy behaviours by a generator deleted with the Classic game.
 /// </summary>
 internal static partial class EnemyDefinitionFrameDefinitions
 {

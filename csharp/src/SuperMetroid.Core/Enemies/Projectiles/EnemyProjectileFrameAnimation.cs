@@ -17,7 +17,4 @@ internal abstract partial class EnemyProjectileFrameAnimation<TSegment, TEvent> 
         : base(startsAt, animation, cues)
     {
     }
-
-    /// <inheritdoc/>
-    private protected sealed override EnemyProjectileFrameId Present(EnemyProjectileFrameId frame) => frame;
 }

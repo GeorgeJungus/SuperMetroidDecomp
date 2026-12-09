@@ -22,7 +22,4 @@ public abstract partial record PauseUpgrade
 
     /// <summary><paramref name="items"/> with the upgrade added when it is an item.</summary>
     public abstract SamusEquipmentFlags AddedTo(SamusEquipmentFlags items);
-
-    /// <summary>Equips the upgrade when <paramref name="samus"/> has it unequipped, and unequips it otherwise.</summary>
-    internal abstract void ToggleEquipped(SamusState samus);
 }

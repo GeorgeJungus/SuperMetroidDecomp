@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 /// Which behaviour a write keeps is the import codec's knowledge of the game's own writes, decided by the generator and
 /// written out here; nothing reads a table's order. A behaviour whose meaning to special blocks and special air the room's
 /// area gives holds neither reading, and each area's meaning is its own reaction (<see cref="InAreas"/>, #1805).
-/// Regenerate with <c>SuperMetroid.DebugRunner --generate-room-block-readings</c> from the import codec.
+/// Written by a generator deleted with the Classic game.
 /// </summary>
 internal static partial class RoomBlockReadingDefinitions
 {

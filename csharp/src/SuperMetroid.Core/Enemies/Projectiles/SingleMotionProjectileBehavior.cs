@@ -19,7 +19,4 @@ internal partial class SingleMotionProjectileBehavior : EnemyProjectileMotionBeh
         SingleMotion? initial = SingleMotion.Moving,
         Func<EnemyProjectileAnimation>? shot = null)
         : base(initial, shot) => _move = Ensure.NotNull(move);
-
-    /// <inheritdoc/>
-    internal sealed override void Move(EnemyProjectileMotionContext context, SingleMotion motion) => _move(context);
 }

@@ -27,15 +27,6 @@ internal static partial class RoomObjectFrameImageFiles
     /// </remarks>
     internal const int FormatVersion = 9;
 
-    /// <summary>Camel-case field names, mirroring by name and readable output for the installed document.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-        Converters = { new BlockMirroringJsonConverter() },
-    };
-
     /// <summary>
     /// A room object whose frames are keyed by their draw: each of <paramref name="frames"/> laid out from the runs the
     /// game draws it by, under its published name.

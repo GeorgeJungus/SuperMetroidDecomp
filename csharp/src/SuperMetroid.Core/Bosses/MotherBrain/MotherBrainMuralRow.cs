@@ -20,10 +20,6 @@ public readonly partial record struct MotherBrainMuralRow
     internal static IReadOnlyList<MotherBrainMuralRow> All { get; } =
         [.. Enumerable.Range(0, MotherBrainMuralDefinitions.RowCount).Select(place => new MotherBrainMuralRow(place))];
 
-    /// <summary>The mural's top row, which every reveal starts from.</summary>
-    internal static ListStep<MotherBrainMuralRow> First => ListStep<MotherBrainMuralRow>.FirstOf(All);
-
-
     /// <summary>The room block the row lies at: the mural's column, each row one block below the row above it.</summary>
     public Position16<RoomBlocks> Block => new(MotherBrainMuralDefinitions.Column, MotherBrainMuralDefinitions.TopBlockRow + Place);
 

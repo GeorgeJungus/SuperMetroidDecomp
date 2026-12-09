@@ -12,16 +12,6 @@ internal sealed partial class EscapeAnimalObjects : ICrittersEscapeReaction
     private readonly IStoryEvents _events;
     /// <summary>The room's room objects, which the escape passage and the rescue wall's reaction join.</summary>
     private readonly RoomObjectPlaceList _places;
-    /// <summary>What the struck rescue wall shows: its installed picture (#1580).</summary>
-    private readonly IRoomObjectDrawing _drawing;
-
-    /// <summary>Binds the animal-rescue room-object behaviors to room events, the shared room-object places and the installed pictures.</summary>
-    internal EscapeAnimalObjects(IStoryEvents events, RoomObjectPlaceList places, IRoomObjectDrawing drawing)
-    {
-        _events = events;
-        _places = places;
-        _drawing = Ensure.NotNull(drawing);
-    }
     /// <summary>
     /// Runs the room setup that spawns the rescue wall's setup object at <paramref name="origin"/> (#2495), whose setup turns
     /// that block into the wall's shootable origin and the blocks below it into blocks that extend it. Only each block's
@@ -60,26 +50,6 @@ internal sealed partial class EscapeAnimalObjects : ICrittersEscapeReaction
         place.Block = level.GridBlock(
             new(CrateriaMainstreetEscapePassageObjectDefinitions.BlockX, CrateriaMainstreetEscapePassageObjectDefinitions.BlockY));
         place.Become(new TerrainChangeObject(ScriptedTerrainChangeDefinitions.CrateriaEscapePassage));
-    }
-
-    /// <summary>Spawns the rescue wall's reaction, which breaks the wall open at its place in the room's update order.</summary>
-    public bool TrySpawnCrittersEscapeReaction(RoomLevelData level, Position16<RoomBlocks> position,
-        BlockStrike strike)
-    {
-        // The grapple beam's touch is rejected; every projectile, beams and bombs alike, is accepted.
-        if (strike is BlockStrike.GrappleTouch)
-            return false;
-        if (_places.Spawn() is not { } place)
-            return false;
-
-        place.Block = position;
-        place.Become(new CritterWallBreakthroughObject());
-        RoomCollisionBlock block = level.GetCollisionBlock(position);
-        // The reaction shows the struck wall's installed picture over the wall's collision type; until its sequence runs, the
-        // block is deactivated, staying solid only when it was. The wall breaks open for good, so it saves no block to
-        // restore.
-        level.SetTerrain(position, block.Terrain.WithAppearance(_drawing.SetupBlock(RoomObjectSetupBlock.CritterWallStruck)).Deactivated());
-        return true;
     }
 
     /// <summary>

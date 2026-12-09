@@ -4,17 +4,13 @@ using SuperMetroid.Core.Frontend.Menus;
 namespace SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork;
 
 /// <summary>
-/// File names of the installed game-over layout (<see cref="FileName"/>) and of the import-data artwork document
-/// (<see cref="ArtworkFileName"/>), and the artwork document's sprite and palette names.
+/// File names of the installed game-over layout (<c>FileName</c>) and of the import-data artwork document
+/// (<c>ArtworkFileName</c>), and the artwork document's sprite and palette names.
 /// </summary>
 public static partial class GameOverPresentationFormat
 {
     /// <summary>Supported game-over presentation JSON schema version.</summary>
     public const int Version = 1;
-    /// <summary>Installed filename of the game-over layout the game binds (#1638).</summary>
-    public const string FileName = "game-over.json";
-    /// <summary>Import-data filename of the extracted game-over document: its page, compositions, palette phases and layout (#1638).</summary>
-    public const string ArtworkFileName = "game-over-artwork.json";
     /// <summary>The colours in each Baby palette phase.</summary>
     public const int BabyPaletteColorCount = 16;
 

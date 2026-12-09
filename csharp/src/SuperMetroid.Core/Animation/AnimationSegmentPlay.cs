@@ -142,29 +142,8 @@ internal abstract partial class AnimationSegmentPlay<TSegment, TFrame, TEvent, T
         beats.Values.SelectMany(segment => segment).Select(beat => beat.ShownFrame).OfType<TFrame>().ToHashSet();
 
     /// <summary>
-    /// Plays <paramref name="animation"/> on from <paramref name="place"/> to its next frame, raising each event it passes
-    /// in <paramref name="raise"/>: a phase plays its run as many times as it says, counting its plays in the place, the
-    /// next phase follows, and past the last the animation stops, loops or holds as it ends. On return
-    /// <paramref name="place"/> is where the next play resumes.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// The animation passes every beat without showing a frame, or ends a play of a repeated phase it stands in with no
-    /// plays left.
-    /// </exception>
-    internal TShown PlayToNextFrame(Animation<TSegment> animation, ref AnimationPlace place, Action<TEvent> raise)
-    {
-        Ensure.NotNull(raise);
-        Animation<TSegment> playing = Ensure.NotNull(animation);
-        return PlayToNextFrame(ref playing, ref place, raised =>
-        {
-            raise(raised);
-            return null;
-        });
-    }
-
-    /// <summary>
     /// Plays <paramref name="animation"/> on from <paramref name="place"/> as
-    /// <see cref="PlayToNextFrame(Animation{TSegment}, ref AnimationPlace, Action{TEvent})"/> does, but the owner's reaction to
+    /// <c>PlayToNextFrame(Animation&lt;TSegment&gt;, ref AnimationPlace, Action&lt;TEvent&gt;)</c> does, but the owner's reaction to
     /// an event may continue the play elsewhere: in the animation and at the place <paramref name="react"/> returns, at
     /// once, as the owner's state changes on that event. On return <paramref name="animation"/> and
     /// <paramref name="place"/> are where the next play resumes.
@@ -348,22 +327,6 @@ internal abstract partial class AnimationSegmentPlay<TSegment, TFrame, TEvent, T
     /// <summary>The start of phase <paramref name="phase"/> of <paramref name="animation"/>, with every play of a repeated phase left.</summary>
     private static AnimationPlace Enter(Animation<TSegment> animation, int phase) =>
         AnimationPlace.StartOf(phase).WithPlaysLeft(animation.Phases[phase].IsRepeated ? animation.Phases[phase].Plays : 0);
-
-    /// <summary>
-    /// The place of <paramref name="animation"/> whose next beat shows <paramref name="frame"/> in <paramref name="segment"/>,
-    /// in the first phase playing that beat.
-    /// </summary>
-    /// <exception cref="ArgumentException">The segment shows no such frame, or no phase of the animation plays it.</exception>
-    internal AnimationPlace PlaceOfFrame(Animation<TSegment> animation, TSegment segment, TFrame frame)
-    {
-        TBeat[] shown = beats[segment];
-        for (int beat = 0; beat < shown.Length; beat++)
-        {
-            if (shown[beat].ShownFrame is { } candidate && EqualityComparer<TFrame>.Default.Equals(candidate, frame))
-                return PlaceOf(animation, segment, beat);
-        }
-        throw new ArgumentException($"Segment {segment} shows no frame {frame}.", nameof(frame));
-    }
 
     /// <summary>
     /// The place of <paramref name="animation"/> whose next beat is beat <paramref name="beat"/> of <paramref name="segment"/>,

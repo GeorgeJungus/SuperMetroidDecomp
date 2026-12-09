@@ -11,8 +11,5 @@ internal sealed partial record ColoredDoorSetup(ColoredDoorVariant Door, DoorLoc
     internal override RoomObjectKind Kind => RoomObjectKindDefinitions.ColoredDoors[Door];
 
     /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpColoredDoor(Door, LockedBy);
-
-    /// <inheritdoc/>
     internal override bool StandsOffTheRoom => true;
 }

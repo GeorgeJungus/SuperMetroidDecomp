@@ -71,15 +71,6 @@ public sealed partial class WeightedRandomChoice<TOutcome>
     public TOutcome Choose(int sample) => ChooseAt(Field.Of(sample));
 
     /// <summary>
-    /// The outcome <paramref name="sample"/> chooses once its field's roll has advanced <paramref name="advancedBy"/> places
-    /// (#1619), as <see cref="RandomSampleField.OfAdvancedBy"/> advances it: a choice the game made by adding a counter
-    /// to the field it drew before comparing the sum with its thresholds.
-    /// </summary>
-    /// <param name="sample">A random sample, 0 through 65535.</param>
-    /// <param name="advancedBy">The counter added to the field's roll, zero or more.</param>
-    public TOutcome Choose(int sample, int advancedBy) => ChooseAt(Field.OfAdvancedBy(sample, advancedBy));
-
-    /// <summary>
     /// The outcome the field's value <paramref name="fieldValue"/> chooses: the shares, which the constructor requires to
     /// cover every value the field reads, run from the lowest values, so a value past every earlier run lies in the last
     /// one's (#2553).

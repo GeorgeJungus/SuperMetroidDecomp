@@ -33,9 +33,6 @@ public readonly partial record struct Offset16<TSpace> : System.Numerics.IUnaryN
     /// <summary>One unit up, toward decreasing Y, and no horizontal displacement.</summary>
     public static Offset16<TSpace> OneUp => new(0, -1);
 
-    /// <summary>One unit down, toward increasing Y, and no horizontal displacement.</summary>
-    public static Offset16<TSpace> OneDown => new(0, 1);
-
     /// <summary>One unit right, toward increasing X, and no vertical displacement.</summary>
     public static Offset16<TSpace> OneRight => new(1, 0);
 
@@ -49,9 +46,6 @@ public readonly partial record struct Offset16<TSpace> : System.Numerics.IUnaryN
     /// </summary>
     public static Offset16<TSpace> Wrapped(int x, int y) => new(CoordinateAxis.AsSigned(x), CoordinateAxis.AsSigned(y));
 
-    /// <summary>Replaces the X axis with a displacement that must fit the signed sixteen-bit range.</summary>
-    public Offset16<TSpace> WithX(int x) => this with { X = checked((short)x) };
-
     /// <summary>Replaces the Y axis with a displacement that must fit the signed sixteen-bit range.</summary>
     public Offset16<TSpace> WithY(int y) => this with { Y = checked((short)y) };
 
@@ -61,10 +55,6 @@ public readonly partial record struct Offset16<TSpace> : System.Numerics.IUnaryN
     /// <summary>Adds two displacements, wrapping each axis at sixteen bits.</summary>
     public static Offset16<TSpace> operator +(Offset16<TSpace> left, Offset16<TSpace> right) =>
         Wrapped(left.X + right.X, left.Y + right.Y);
-
-    /// <summary>Subtracts one displacement from another, wrapping each axis at sixteen bits.</summary>
-    public static Offset16<TSpace> operator -(Offset16<TSpace> left, Offset16<TSpace> right) =>
-        Wrapped(left.X - right.X, left.Y - right.Y);
 
     /// <summary>Reverses the displacement, wrapping at sixteen bits.</summary>
     public static Offset16<TSpace> operator -(Offset16<TSpace> offset) =>

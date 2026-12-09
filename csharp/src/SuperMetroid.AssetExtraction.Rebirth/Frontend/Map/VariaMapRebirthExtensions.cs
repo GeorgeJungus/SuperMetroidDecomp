@@ -39,7 +39,7 @@ internal static partial class VariaMapRebirthExtensions
         /// </summary>
         internal static RgbaPixel[] PauseFillPixels(VariaMapTile tile) => VariaMap.FillOf(VariaMap.PauseIndices(tile));
 
-        /// <summary>Where a tile as the HUD's map draws it shows its fill, its first colour, as <see cref="PauseFillPixels"/>.</summary>
+        /// <summary>Where a tile as the HUD's map draws it shows its fill, its first colour, as <c>PauseFillPixels</c>.</summary>
         internal static RgbaPixel[] MinimapFillPixels(VariaMapTile tile) => VariaMap.FillOf(VariaMap.MinimapIndices(tile));
 
         /// <summary>Opaque white where <paramref name="indices"/> name the fill, colour 1; clear elsewhere.</summary>

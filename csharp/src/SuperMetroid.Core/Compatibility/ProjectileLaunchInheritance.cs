@@ -30,92 +30,11 @@ namespace SuperMetroid.Core.Compatibility;
 /// </remarks>
 public sealed partial class ProjectileLaunchInheritance
 {
-    /// <summary>The steps of a fraction of a pixel in a recorded distance or the camera subspeed.</summary>
-    private const int FractionSteps = 65536;
-
-    /// <summary>The steps of a fraction of a pixel in an inherited velocity.</summary>
-    private const int VelocityFractionSteps = 256;
-
-    /// <summary>The whole pixels an inherited velocity holds before they continue from zero.</summary>
-    private const int VelocityWholeCycle = 256;
-
-    /// <summary>The first whole-pixel place in the velocity cycle that reads as negative.</summary>
-    private const int FirstNegativeVelocityWhole = VelocityWholeCycle / 2;
-
-    /// <summary>A quarter of the inherited velocity's range, 64 pixels an update: the rising quarter's shift.</summary>
-    private static readonly SignedEightEight QuarterVelocityRange = SignedEightEight.FromPixels(VelocityWholeCycle / 4);
-
-    /// <summary>The share of the inherited velocity an upward shot adds.</summary>
-    private const int RisingShareDivisor = 4;
-
     /// <summary>The four recorded distances: leftward, rightward, upward, downward.</summary>
     internal readonly SignedSixteenSixteen[] distances = new SignedSixteenSixteen[4];
 
-    /// <summary>
-    /// The camera's vertical speed as it tracked Samus on its last update (#2555). The camera records it at the end of its
-    /// update; a leftward launch inherits the top part of its fraction of a pixel as its own fraction.
-    /// </summary>
-    public SignedSixteenSixteen CameraVerticalSpeed { internal get; set; }
-
-    /// <summary>Records one horizontal movement update's signed distance, replacing the last one in <paramref name="direction"/>.</summary>
-    public void Record(HorizontalDirection direction, SignedSixteenSixteen distance) => distances[Place(direction)] = distance;
-
     /// <summary>Records one vertical movement update's signed distance, replacing the last one in <paramref name="direction"/>.</summary>
     public void Record(VerticalDirection direction, SignedSixteenSixteen distance) => distances[Place(direction)] = distance;
-
-    /// <summary>The last distance recorded in <paramref name="direction"/>; zero once cleared.</summary>
-    internal SignedSixteenSixteen Distance(VerticalDirection direction) => distances[Place(direction)];
-
-    /// <summary>Clears the four recorded distances, keeping the camera's vertical speed.</summary>
-    public void ClearMovement() => Array.Clear(distances);
-
-    /// <summary>The velocity a shot launched in <paramref name="direction"/> inherits, in 8.8 pixels per update.</summary>
-    public SignedEightEight InheritedVelocity(HorizontalDirection direction) => InheritedVelocity(Place(direction));
-
-    /// <summary>The velocity a shot launched in <paramref name="direction"/> inherits, in 8.8 pixels per update.</summary>
-    public SignedEightEight InheritedVelocity(VerticalDirection direction) => InheritedVelocity(Place(direction));
-
-    /// <summary>
-    /// The share of the upward inherited velocity an upward shot adds: nothing while the upward distance has no whole
-    /// pixel in its cycle, otherwise a quarter of the inherited velocity, rounded down and always taken rising, so a
-    /// quarter of a downward-reading velocity is moved a quarter-range further up. A quarter lies within a quarter-range
-    /// either way, so moving one up stays inside the velocity's range.
-    /// </summary>
-    public SignedEightEight RisingLaunchVelocity()
-    {
-        if (WholePixelsInCycle(Distance(VerticalDirection.Up)) == 0)
-            return SignedEightEight.Zero;
-        SignedEightEight inherited = InheritedVelocity(VerticalDirection.Up);
-        SignedEightEight quarter = inherited.DividedRoundingDown(RisingShareDivisor);
-        return inherited.IsNegative ? quarter : quarter - QuarterVelocityRange;
-    }
-
-    /// <summary>
-    /// The inherited velocity of the distance at <paramref name="place"/>: its whole pixels within their 256-pixel cycle,
-    /// and the 256ths of the fraction recorded before it, the camera's vertical speed's before the first distance.
-    /// </summary>
-    private SignedEightEight InheritedVelocity(int place)
-    {
-        int whole = WholePixelsInCycle(distances[place]);
-        int precedingFraction = (place == 0 ? CameraVerticalSpeed : distances[place - 1]).Fraction;
-        int fraction = precedingFraction / (FractionSteps / VelocityFractionSteps);
-        return SignedEightEight.FromParts(whole, fraction);
-    }
-
-    /// <summary>The whole pixels of <paramref name="distance"/> within the velocity's 256-pixel cycle, -128 through 127.</summary>
-    private static int WholePixelsInCycle(SignedSixteenSixteen distance)
-    {
-        int place = (distance.WholePixels % VelocityWholeCycle + VelocityWholeCycle) % VelocityWholeCycle;
-        return place >= FirstNegativeVelocityWhole ? place - VelocityWholeCycle : place;
-    }
-
-    /// <summary>The place of a horizontal direction's distance: leftward first, then rightward.</summary>
-    private static int Place(HorizontalDirection direction) => direction switch
-    {
-        HorizontalDirection.Left => 0,
-        HorizontalDirection.Right => 1,
-        _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Undefined horizontal direction."),
-    };
 
     /// <summary>The place of a vertical direction's distance after the two horizontal ones: upward, then downward.</summary>
     private static int Place(VerticalDirection direction) => direction switch

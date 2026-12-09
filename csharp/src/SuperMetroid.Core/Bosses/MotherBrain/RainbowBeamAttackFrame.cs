@@ -8,14 +8,8 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// </summary>
 public sealed partial record RainbowBeamAttackFrame
 {
-    /// <summary>The enemy frame counter's current count; its place in a short repeating cycle paces the beam's colour cadence.</summary>
-    public required int EnemyFrameCounter { get; init; }
-
     /// <summary>The main enemy pass counter's current count; its place in a short repeating cycle paces ammunition drain and corpse dust sounds.</summary>
     public required int EnemyPassCount { get; init; }
-
-    /// <summary>Whether a Power Bomb's explosion is active, which stops the countdown to the rainbow beam's firing.</summary>
-    public required bool PowerBombActive { get; init; }
 
     /// <summary>The room's random number as the step reads it, without advancing the generator.</summary>
     public required MotherBrainRandomSample RandomNumberSeed { get; init; }

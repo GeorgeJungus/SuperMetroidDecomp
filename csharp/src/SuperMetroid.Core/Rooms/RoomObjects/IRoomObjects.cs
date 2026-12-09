@@ -14,29 +14,11 @@ internal interface IRoomObjects
     /// <summary>Creates collision-triggered block room objects from Samus and projectile reactions.</summary>
     BlockReactionObjects BlockReactions { get; }
 
-    /// <summary>The game's event flags, which scripted room objects set.</summary>
-    IStoryEvents Events { get; }
-
     /// <summary>Queues sound requests emitted by room object cues.</summary>
     RoomObjectSoundQueue Sounds { get; }
 
     /// <summary>Turns room objects' block draws into level changes and background picture updates.</summary>
     IRoomObjectDrawing Drawing { get; }
-
-    /// <summary>Handles collectible item reveals, pickup, and persistence.</summary>
-    CollectibleObjects CollectibleObjects { get; }
-
-    /// <summary>Runs save, map, and refill station room interactions.</summary>
-    StationObjects Stations { get; }
-
-    /// <summary>Door-object owner bound to this room's allocation and draw state.</summary>
-    DoorObjects DoorObjects { get; }
-
-    /// <summary>Runs eye door opening and projectile interaction cues.</summary>
-    EyeDoorObjects EyeDoors { get; }
-
-    /// <summary>Handles grey door conditions and opening animation.</summary>
-    GreyDoorObjects GreyDoors { get; }
 
     /// <summary>Releases the place.</summary>
     void DeleteObject(RoomObjectPlace place);

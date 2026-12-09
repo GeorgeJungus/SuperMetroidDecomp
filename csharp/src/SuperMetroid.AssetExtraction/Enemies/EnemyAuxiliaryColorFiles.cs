@@ -78,13 +78,4 @@ public static partial class EnemyAuxiliaryColorFiles
         }
         return new EnemyAuxiliaryColorCatalog(result);
     }
-
-    /// <summary>Uses strict camel-case JSON with named palette identities and no unmapped properties.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-        Converters = { new EnemyAuxiliaryPaletteJsonConverter() },
-    };
 }

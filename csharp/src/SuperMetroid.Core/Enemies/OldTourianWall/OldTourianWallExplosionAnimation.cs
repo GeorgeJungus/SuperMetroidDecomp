@@ -55,10 +55,4 @@ internal sealed partial class OldTourianWallExplosionAnimation
                 AllSegments.Whole(OldTourianWallExplosionSegment.Deletion),
             ], AnimationEnd.Holds),
         };
-
-    /// <inheritdoc/>
-    private protected override IUnpausedAnimationPlay<OldTourianWallExplosionSegment, EnemyProjectileFrameId, OldTourianWallExplosionCue> Segments => AllSegments;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(EnemyProjectileFrameId frame) => frame;
 }

@@ -26,19 +26,6 @@ public sealed partial class SharedHurtFlashCount
     /// <summary>The count the hurt flash shows next, zero while it is idle.</summary>
     public int Count { get; private set => field = Ensure.AtLeastZero(value); }
 
-    /// <summary>Whether the flash is idle.</summary>
-    public bool IsIdle => Count == 0;
-
-    /// <summary>Starts the flash at its first count, as a knockback and a health loss do.</summary>
-    public void Start() => Count = 1;
-
-    /// <summary>Holds the count at <paramref name="count"/>, as a moving shinespark does on every update.</summary>
-    /// <param name="count">The count held.</param>
-    public void HoldAt(int count) => Count = count;
-
     /// <summary>Clears the count, ending any flash.</summary>
     public void Clear() => Count = 0;
-
-    /// <summary>Advances the count by one colour update and returns the count reached.</summary>
-    public int Advance() => ++Count;
 }

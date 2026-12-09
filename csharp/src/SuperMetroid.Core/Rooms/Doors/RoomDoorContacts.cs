@@ -36,25 +36,4 @@ internal sealed partial class RoomDoorContacts
         BrushesElevator: static (_, _) =>
         {
         });
-
-    /// <summary>
-    /// Forgets the entered door without going through it (#2534): the AUTO reserves' refill beginning later in the update
-    /// replaces the door's game state, so only a later touch of a door enters one again.
-    /// </summary>
-    internal void ForgetEnteredDoor() => EnteredDoor = null;
-
-    /// <summary>
-    /// The door transition goes through <paramref name="door"/>, the entered door, once its destination's assets have
-    /// loaded; a destination that fails to load leaves the door entered.
-    /// </summary>
-    /// <param name="door">The door the transition goes through.</param>
-    /// <exception cref="InvalidOperationException">Samus entered no door, or another one, while the destination loaded.</exception>
-    internal void GoThroughEnteredDoor(DoorDefinition door)
-    {
-        Ensure.NotNull(door);
-        if (EnteredDoor != door)
-            throw new InvalidOperationException(
-                $"The entered door changed from {door.Name} to {EnteredDoor?.Name ?? "none"} while its destination's assets were prepared.");
-        EnteredDoor = null;
-    }
 }

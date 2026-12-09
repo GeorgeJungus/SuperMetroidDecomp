@@ -22,14 +22,4 @@ public sealed partial record BeamShotCooldowns(int Uncharged, int Charged, int H
         /// <summary>An uncharged shot repeated by holding the button without Charge.</summary>
         HeldFire,
     }
-
-    /// <summary>The cooldown <paramref name="shot"/> sets.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The shot is undefined.</exception>
-    public int For(Shot shot) => shot switch
-    {
-        Shot.Uncharged => Uncharged,
-        Shot.Charged => Charged,
-        Shot.HeldFire => HeldFire,
-        _ => throw new ArgumentOutOfRangeException(nameof(shot), shot, "Undefined beam shot."),
-    };
 }

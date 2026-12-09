@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// <summary>
 /// A scroll change: one of its room's, named for the room and numbered in storage order where the room has more than
 /// one (#2574). What it does to the room's screens is its definition's (RoomObjectScrollChangeDefinitions.Changes).
-/// Regenerate with tools/generate-room-object-population-definitions.ps1.
+/// Written by a generator deleted with the Classic game.
 /// </summary>
 internal enum RoomScrollChange
 {

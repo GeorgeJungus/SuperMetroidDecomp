@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// projectiles (their motions and animations, their collisions with Samus and her shots, their drawing) runs from the
 /// last place down, so a projectile spawned below the one being run runs later in the same pass and one spawned above it
 /// waits for the next. A spawn also leaves the place it took, or that it found none, which a Powamp's death explosion
-/// reads (<see cref="LeftoverNumberDeathExplosion{TExplosion}.LeftByLatestSpawn"/>).
+/// reads (<c>LeftoverNumberDeathExplosion&lt;TExplosion&gt;.LeftByLatestSpawn</c>).
 /// </summary>
 /// <remarks>
 /// Consulted by the room's enemy-projectile engine for every spawn and every pass; read by a shot Powamp's death as it

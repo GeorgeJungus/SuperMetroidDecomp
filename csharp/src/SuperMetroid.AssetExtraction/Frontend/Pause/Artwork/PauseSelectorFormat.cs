@@ -5,10 +5,6 @@ public static partial class PauseSelectorFormat
 {
     /// <summary>Supported revision of the equipment-selector anchor, composition, animation, and palette JSON schema.</summary>
     public const int Version = 1;
-    /// <summary>Installed filename of the pause-equipment selector layout the game binds (#1638).</summary>
-    public const string FileName = "pause-selectors.json";
-    /// <summary>Import-data filename of the extracted selector document, whose frame compositions are packed sprite placements (#1638).</summary>
-    public const string ArtworkFileName = "pause-selector-artwork.json";
     /// <summary>The sixteen equipment anchors the selector layout names.</summary>
     public const int AnchorCount = 16;
 

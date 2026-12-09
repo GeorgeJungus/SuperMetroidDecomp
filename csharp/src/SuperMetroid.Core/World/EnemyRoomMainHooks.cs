@@ -12,10 +12,4 @@ internal sealed partial class EnemyRoomMainHooks(RoomBossEncounters encounters, 
 {
     /// <inheritdoc/>
     public CrocomireEnemyState? Crocomire => encounters.Crocomire;
-
-    /// <inheritdoc/>
-    public RoomCameraFloor CameraFloor => cameraFloor;
-
-    /// <inheritdoc/>
-    public CameraDistanceMode CameraDistance => cameraDistance.Mode;
 }

@@ -22,10 +22,6 @@ public sealed partial class SporeSpawnHealthBand
     /// <summary>The band's name in its shade's name.</summary>
     public string Key { get; }
 
-    /// <summary>The band Spore Spawn is in at <paramref name="health"/>.</summary>
-    internal static SporeSpawnHealthBand Of(int health) =>
-        SporeSpawnHealthBandDefinitions.HighestFirst.First(band => health >= band.MinimumHealth);
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

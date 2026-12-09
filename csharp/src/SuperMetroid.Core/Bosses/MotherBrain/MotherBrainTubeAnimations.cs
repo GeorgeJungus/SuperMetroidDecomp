@@ -23,10 +23,6 @@ internal static partial class MotherBrainTubeAnimations
         Enum.GetValues<MotherBrainTubePiece>().ToDictionary(piece => piece,
             piece => new Animation<MotherBrainTubePiece>([Segments.Whole(piece)], AnimationEnd.Holds));
 
-    /// <summary>The animation of <paramref name="piece"/>, before its first play.</summary>
-    internal static AnimationPlayback<MotherBrainTubePiece> Starting(MotherBrainTubePiece piece) =>
-        new(StartingAt[piece], AnimationPlace.StartOfAnimation);
-
     /// <summary>A still picture (#2250): <paramref name="frame"/>, held from the update it shows.</summary>
     private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame) =>
         new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);

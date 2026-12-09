@@ -7,7 +7,4 @@ namespace SuperMetroid.Core.Rooms.RoomObjects;
 /// </summary>
 internal sealed partial class CrittersEscapeWallSetupObject : RoomObjectBehaviour
 {
-    /// <inheritdoc/>
-    internal override void Update(RoomObjectPlace place, RoomObjectStepContext context) =>
-        context.RoomObjects.DeleteObject(Ensure.NotNull(place));
 }

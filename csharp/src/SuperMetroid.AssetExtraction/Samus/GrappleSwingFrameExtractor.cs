@@ -8,9 +8,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Extracts displayed orientation, never the physical body placement associated with it.</summary>
 public static partial class GrappleSwingFrameExtractor
 {
-    /// <summary>Asset filename for the editable swing-direction-to-displayed-orientation mapping.</summary>
-    public const string FileName = "grapple-swing-frames.json";
-
     /// <summary>
     /// Exports the displayed Samus frame of each grapple swing direction from the cartridge's 256-entry selection by angle
     /// at $9B:C1C2–C2C1. Every angle selects the frame of the swing direction nearest it, so each direction's frame is

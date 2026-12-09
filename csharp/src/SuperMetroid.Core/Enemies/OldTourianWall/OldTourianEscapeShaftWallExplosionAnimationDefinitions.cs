@@ -8,11 +8,6 @@ namespace SuperMetroid.Core.Enemies.OldTourianWall;
 /// </summary>
 internal static partial class OldTourianEscapeShaftWallExplosionAnimationDefinitions
 {
-    /// <summary>The wall-middle X the explosions are placed at.</summary>
-    internal const int XPosition = 272;
-    /// <summary>The wall-middle Y the explosions are placed at.</summary>
-    internal const int YPosition = 2184;
-
     /// <summary>
     /// The random scatter, zero to seven pixels across and zero to fifteen down, each centred on zero.
     /// </summary>

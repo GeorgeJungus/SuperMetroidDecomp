@@ -12,14 +12,6 @@ internal static partial class TorizoDecisionDefinitions
     /// <summary>Bomb Torizo's face blows up once its health falls below this.</summary>
     internal const int FaceBlowUpHealth = 100;
 
-    /// <summary>
-    /// The corner of Golden Torizo's room past which Samus wakes it: she must be below its Y and right of its X.
-    /// </summary>
-    internal static readonly Position16<RoomPixels> GoldenWakeCorner = new(368, 320);
-
-    /// <summary>Golden Torizo's Y standing on its room's floor: its awakening's drop replays until it stands there.</summary>
-    internal const int GoldenFloorY = 375;
-
     /// <summary>Golden Torizo's radii once its fight starts.</summary>
     internal static readonly Extent16<RoomPixels> GoldenFightRadius = new(18, 48);
 
@@ -34,21 +26,6 @@ internal static partial class TorizoDecisionDefinitions
 
     /// <summary>A stunned Golden Torizo staggers only above this health.</summary>
     internal const int GoldenStaggerHealth = 10800;
-
-    /// <summary>Golden Torizo sits on Samus morphed behind it from this distance.</summary>
-    internal const int MorphedBehindNearest = 4;
-
-    /// <summary>Golden Torizo sits on Samus morphed behind it below this distance.</summary>
-    internal const int MorphedBehindFarthest = 40;
-
-    /// <summary>Golden Torizo's medium-range attack can be taken from this distance.</summary>
-    internal const int MediumRangeNearest = 32;
-
-    /// <summary>Golden Torizo's medium-range attack can be taken below this distance.</summary>
-    internal const int MediumRangeFarthest = 96;
-
-    /// <summary>Golden Torizo leaps forward at Samus from this distance.</summary>
-    internal const int ForwardLeapDistance = 112;
 
     /// <summary>
     /// The consecutive frames Samus may space-jump before Golden Torizo's forward leap goes without its input and random

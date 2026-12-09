@@ -26,7 +26,7 @@ namespace SuperMetroid.Core.Frontend.Artwork;
 /// Edits in place never alter exploration rules. It holds only what the game reads: the import keeps the source artwork,
 /// pages and compositions those screens are pictured from to itself and never hands them to the game (#1466, #1583,
 /// #1616). Each screen binds its own part. The import builds it member by member; it is the snapshot itself, not a copy of
-/// a separate parts record (#2557). The game reads it from the installation as <see cref="InstalledScreenContent"/>, with the
+/// a separate parts record (#2557). The game reads it from the installation as <c>InstalledScreenContent</c>, with the
 /// identity of the files it was read from; the import decodes it from the cartridge.
 /// </summary>
 public partial record ScreenContent : IGameplayPresentationContent

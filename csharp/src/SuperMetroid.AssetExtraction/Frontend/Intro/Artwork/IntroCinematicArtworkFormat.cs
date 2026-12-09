@@ -28,6 +28,4 @@ public static partial class IntroCinematicArtworkFormat
     public const int IntroObjectByteCount = 256 * 32;
     /// <summary>$2400 bytes of 4-bpp cinematic OBJ data: 288 characters uploaded at VRAM byte $DC00.</summary>
     public const int CinematicObjectByteCount = 288 * 32;
-    /// <summary>Thirty-two eight-pixel character cells per PNG-sheet row; also the tile-column stride of a 32x32 BG page.</summary>
-    public const int TileColumns = 32;
 }

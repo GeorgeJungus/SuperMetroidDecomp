@@ -42,13 +42,4 @@ public sealed partial class RoomBackgroundTilemapAtlas
         }
         return new RoomBackgroundTilemapAtlas(tiles);
     }
-
-    /// <summary>Accepts casing variations but rejects unknown or duplicate tilemap properties.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

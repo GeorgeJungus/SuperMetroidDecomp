@@ -5,8 +5,6 @@ public static partial class WorldMapArtworkFormat
 {
     /// <summary>Number of eight-pixel character columns in each exported atlas.</summary>
     public const int TileColumns = 16;
-    /// <summary>Atlas width in pixels.</summary>
-    public const int Width = TileColumns * 8;
     /// <summary>Size in bytes of the 4-bpp foreground character artwork.</summary>
     public const int ForegroundBytes = 22016;
     /// <summary>Number of 32-byte 4-bpp characters in the foreground atlas.</summary>

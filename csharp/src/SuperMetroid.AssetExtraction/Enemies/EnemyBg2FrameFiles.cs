@@ -15,9 +15,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyBg2FrameFiles
 {
-    /// <summary>JSON options: Camel-case property names, indented output.</summary>
-    private static readonly JsonSerializerOptions CamelCaseIndentedJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-
     /// <summary>
     /// Extracts ordered BG2 tile writes from each extended frame, skipping mixed OAM components when allowed; each
     /// cartridge tilemap entry is decoded once into the editable cell of the tile it places.

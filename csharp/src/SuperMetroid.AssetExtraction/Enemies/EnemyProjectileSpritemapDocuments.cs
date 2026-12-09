@@ -26,16 +26,6 @@ public static partial class EnemyProjectileSpritemapDocuments
     /// <summary>The character pictures the projectile characters hold, one of which each part names.</summary>
     public const int Characters = 1024;
 
-    /// <summary>Strict editable composition JSON policy, rejecting unknown fields while retaining readable output.</summary>
-    internal static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-        RespectNullableAnnotations = true,
-        TypeInfoResolver = InstalledDocumentElements.Resolver,
-    };
-
     /// <summary>Checks <paramref name="document"/> and compiles what it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static EnemyProjectileSpritemapCatalog Compile(EnemyProjectileSpritemapDocument document)

@@ -20,48 +20,17 @@ internal sealed partial class MotherBrainColours : IGameplayShadingSource
     /// </summary>
     private readonly Dictionary<MotherBrainFadeLayer, MotherBrainFadeImage> fades = [];
 
-    /// <summary>Whether her ascent has shown her phase-two attack and rear-leg colours.</summary>
-    private bool phaseTwo;
-
     /// <summary>Her beam's colours over her whole body: a rainbow phase or the colours it restores, or null before any.</summary>
     private PictureShade? beam;
 
     /// <summary>The health band her whole body shows, or null before her revival enables it.</summary>
     private MotherBrainHealthBand? healthBand;
 
-    /// <summary>The shading her detached brain kept as her death detached it, or null while it is attached.</summary>
-    private PictureShading? detachedBrain;
-
     /// <summary>Her room's flash step, or its steady grey once the flash stops, or null before the fake death.</summary>
     private PictureShade? roomGrey;
 
     /// <summary>Whether her room's lights have gone out as the Baby dies; their recovery shows over it.</summary>
     private bool lightsOut;
-
-    /// <summary>Whether the Baby has arrived in its own colours.</summary>
-    private bool babyArrived;
-
-    /// <summary>The shading her glass shards and tube projectiles draw in: the colours her room's entry gives them.</summary>
-    internal static PictureShading GlassAndTubes { get; } = PictureShading.Shaded(MotherBrainShades.RoomEntry);
-
-    /// <summary>
-    /// The shading her own sprites draw in: her fake death's fade and her ascent's attack colours, under her whole body's
-    /// colouring; once her death detaches her brain, the colours it kept, under its corpse fade.
-    /// </summary>
-    internal PictureShading OwnShading
-    {
-        get
-        {
-            if (detachedBrain is { } kept)
-                return Shown(MotherBrainFadeLayer.Corpse) is { } image ? kept.With(MotherBrainShades.Fade(image)) : kept;
-            PictureShading shading = PictureShading.Standard;
-            if (Shown(MotherBrainFadeLayer.Brain) is { } fade)
-                shading = shading.With(MotherBrainShades.Fade(fade));
-            if (phaseTwo)
-                shading = shading.With(MotherBrainShades.PhaseTwo);
-            return OverBody(shading);
-        }
-    }
 
     /// <summary>The shading her body layer shows: her whole body's colouring.</summary>
     internal PictureShading BodyLayerShading => OverBody(PictureShading.Standard);
@@ -80,51 +49,8 @@ internal sealed partial class MotherBrainColours : IGameplayShadingSource
         }
     }
 
-    /// <summary>The shading the Baby draws in: its arrival's colours, then its fade.</summary>
-    internal PictureShading BabyShading
-    {
-        get
-        {
-            PictureShading shading = babyArrived ? PictureShading.Shaded(MotherBrainShades.BabyArrives) : PictureShading.Standard;
-            return Shown(MotherBrainFadeLayer.Baby) is { } image ? shading.With(MotherBrainShades.Fade(image)) : shading;
-        }
-    }
-
-    /// <summary>
-    /// Shows <paramref name="image"/> on its fade's layer (<see cref="MotherBrainFade.Layer"/>), in place of the image that
-    /// layer showed before.
-    /// </summary>
-    internal void ShowFade(MotherBrainFadeImage image) => fades[Ensure.NotNull(image.Fade).Layer] = image;
-
     /// <summary>The image <paramref name="layer"/> last showed, or null before any of its fades reached it.</summary>
     private MotherBrainFadeImage? Shown(MotherBrainFadeLayer layer) => fades.TryGetValue(layer, out MotherBrainFadeImage image) ? image : null;
-
-    /// <summary>Shows her phase-two attack and rear-leg colours, which her ascent loads.</summary>
-    internal void ShowPhaseTwo() => phaseTwo = true;
-
-    /// <summary>Shows rainbow image <paramref name="image"/> over her whole body.</summary>
-    internal void ShowRainbow(MotherBrainRainbowImage image) => beam = MotherBrainShades.Rainbow(image);
-
-    /// <summary>Shows the colours her beam restores over her whole body as it ends.</summary>
-    internal void ShowRestored() => beam = MotherBrainShades.Restored;
-
-    /// <summary>Shows <paramref name="band"/>'s colours over her whole body.</summary>
-    internal void ShowHealth(MotherBrainHealthBand band) => healthBand = Ensure.NotNull(band);
-
-    /// <summary>Detaches her brain as she dies: it keeps the colours it shows, and only the corpse's fade changes them from here.</summary>
-    internal void DetachBrain() => detachedBrain ??= OwnShading;
-
-    /// <summary>Shows image <paramref name="image"/> of her room's flash.</summary>
-    internal void ShowRoomFlash(MotherBrainRoomFlashImage image) => roomGrey = MotherBrainShades.Flash(image);
-
-    /// <summary>Shows her room's steady grey after the flash stops.</summary>
-    internal void ShowRoomGrey() => roomGrey = MotherBrainShades.FinalRoom;
-
-    /// <summary>Shows her room's lights gone out as the Baby dies.</summary>
-    internal void ShowLightsOut() => lightsOut = true;
-
-    /// <summary>Shows the Baby in the colours it arrives in.</summary>
-    internal void ShowBabyArrived() => babyArrived = true;
 
     /// <summary>
     /// <paramref name="under"/> with her whole body's colouring over it: her beam's colours, the drain over the rainbow it

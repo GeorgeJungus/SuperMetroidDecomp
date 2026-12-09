@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Samus.Poses;
 
 /// <summary>
 /// The steps Samus's pose setups (<see cref="SamusPoseTransitionSetup"/>) and her responses to input that chooses no new
-/// pose (<see cref="SamusNoTransitionSetup"/>) run (#2571): each reads her state, the pose it sets up and what the update
+/// pose (<c>SamusNoTransitionSetup</c>) run (#2571): each reads her state, the pose it sets up and what the update
 /// gives it, the controller's actions, the frame counter and the moonwalk setting, so the setups run through the pose
 /// phase without naming it.
 /// </summary>
@@ -18,32 +18,6 @@ internal sealed partial class SamusPoseSetupSteps
     private readonly ISetupInputs _clock;
     /// <summary>Whether the player's options let her moonwalk.</summary>
     private readonly Func<bool> _moonwalkEnabled;
-
-    /// <summary>Steps reading <paramref name="playerActions"/>, <paramref name="clock"/> and <paramref name="moonwalkEnabled"/>.</summary>
-    /// <param name="playerActions">Supplies the held and newly pressed controller buttons.</param>
-    /// <param name="clock">Provides the frame counter the posture probes read.</param>
-    /// <param name="moonwalkEnabled">Whether the player's options let her moonwalk.</param>
-    internal SamusPoseSetupSteps(GameplayActionInput playerActions, FrameClock clock, Func<bool> moonwalkEnabled)
-    {
-        _playerActions = _clock = new LiveInputs(Ensure.NotNull(playerActions), Ensure.NotNull(clock));
-        _moonwalkEnabled = Ensure.NotNull(moonwalkEnabled);
-    }
-
-    /// <summary>
-    /// Steps for one intro-demo update (#2553): its recorded buttons and frame counter. The intro runs before any file is
-    /// chosen, so no file's moonwalk option is set and she does not moonwalk.
-    /// </summary>
-    /// <param name="held">The demo's held buttons.</param>
-    /// <param name="newlyPressed">The demo's newly pressed buttons.</param>
-    /// <param name="frameCounter">The update's frame counter.</param>
-    internal SamusPoseSetupSteps(GameplayAction held, GameplayAction newlyPressed, int frameCounter)
-    {
-        _playerActions = _clock = new DemoInputs(held, newlyPressed, frameCounter);
-        _moonwalkEnabled = MoonwalkUnset;
-    }
-
-    /// <summary>The moonwalk option before any file is chosen: unset, so she does not moonwalk.</summary>
-    private static bool MoonwalkUnset() => false;
 
     /// <summary>What the setups read of the update: its buttons and its frame counter.</summary>
     private interface ISetupInputs
@@ -57,22 +31,6 @@ internal sealed partial class SamusPoseSetupSteps
         /// <summary>The frame counter.</summary>
         int Counter { get; }
     }
-
-    /// <summary>Gameplay's live controller actions and clock, read as each setup runs.</summary>
-    private sealed partial class LiveInputs(GameplayActionInput actions, FrameClock clock) : ISetupInputs
-    {
-        /// <inheritdoc/>
-        public GameplayAction Current => actions.Current;
-
-        /// <inheritdoc/>
-        public GameplayAction NewlyPressed => actions.NewlyPressed;
-
-        /// <inheritdoc/>
-        public int Counter => clock.Counter;
-    }
-
-    /// <summary>One demo update's recorded buttons and frame counter.</summary>
-    private sealed partial record DemoInputs(GameplayAction Current, GameplayAction NewlyPressed, int Counter) : ISetupInputs;
 
     /// <summary>Runs the <see cref="SamusPoseTransitionSetup.StartJump"/> setup.</summary>
     internal void SetUpStartJump(SamusState samus, SamusPoseId targetPose)
@@ -253,181 +211,4 @@ internal sealed partial class SamusPoseSetupSteps
     {
         SamusPosturePoseTransitions.ApplyDraygonHoldStandUp(samus, terrain, targetPose, _clock.Counter);
     }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.StopKnockback"/> setup.</summary>
-    internal static void RespondStopKnockback(SamusState samus, SamusPoseId source, SamusPoseId? fallback)
-    {
-        // The retained hurt pose still stops Samus's momentum.
-        // The stop cancels Samus's running momentum after movement.
-        // Extra speed survives the stop, but the next normal mover
-        // consumes the cancellation through HandleExtraRunSpeed.
-        if (fallback == source)
-        {
-            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.ReleaseDamageBoost"/> setup.</summary>
-    internal void RespondReleaseDamageBoost(SamusState samus, SamusPoseId source, SamusPoseId? fallback)
-    {
-        // Releasing every boost chord reaches the neutral jump poses:
-        // the same setup as its held-Jump input transition.
-        if (fallback is { } boostFallback && boostFallback != source)
-            SamusKnockbackMovement.ApplyDamageBoostPoseTransition(samus, boostFallback, _playerActions.NewlyPressed);
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.ReturnToNeutralDraygonHold"/> setup.</summary>
-    internal static void RespondReturnToNeutralDraygonHold(SamusState samus, SamusPoseId? fallback)
-    {
-        // Zero input uses the pose's fallback pose, returning aimed/firing/
-        // struggling art to the neutral Draygon-grabbed poses without touching owner placement.
-        if (fallback is { } draygonFallback)
-            SamusPoseMetadata.ApplyDraygonGrabbedPoseChange(samus, draygonFallback);
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.SpinFromWallJump"/> setup.</summary>
-    internal static void RespondSpinFromWallJump(SamusState samus, SamusPoseId? fallback)
-    {
-        // The pose definition leaves the launch animation for ordinary spin
-        // art. The wall-jumping movement type kills Samus's X speed. The pose change
-        // reports a replacement only when the pose's initialization itself replaces the
-        // installed pose; then the pose update skips the kill. So
-        // a spin jump keeps its launch speed only when initialization promotes it
-        // to Space Jump or Screw Attack; otherwise the kill clears base/extra speed.
-        if (fallback is { } spin && SamusPoseTraits.IsIn(spin, SamusPoseFamily.GenericSpinJump))
-        {
-            SamusPoseId spinFallback = fallback.Value;
-            SamusAerialPoseTransitions.ApplySpinJumpDirectionTransition(samus, spinFallback);
-            if (samus.Pose == spinFallback)
-                samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.DecelerateFallingBall"/> setup.</summary>
-    internal static void RespondDecelerateFallingBall(SamusControlFrame frame, SamusState samus, SamusPoseId source, SamusPoseId? fallback)
-    {
-        if (fallback == source)
-        {
-            samus.HorizontalSpeed.DecelerateForNoTransition(
-                frame.DeceleratingFallbackHasMomentum ? SamusMomentumResponse.Decelerate : SamusMomentumResponse.Stop,
-                SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.StopBall"/> setup.</summary>
-    internal static void RespondStopBall(SamusState samus, SamusPoseId source, SamusPoseId? fallback)
-    {
-        // A still ball and Spring Ball in the air or falling kill Samus's X speed: after this frame's movement,
-        // the kill clears mode and base speed and goes on to cancel boost and extra running speed.
-        if (fallback == source)
-            samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.StopRollingBall"/> setup.</summary>
-    internal static void RespondStopRollingBall(SamusState samus, SamusPoseId? fallback)
-    {
-        // Killing X speed clears base and extra momentum after the
-        // current movement frame for both grounded ball movement types.
-        if (fallback is { } stillBall)
-        {
-            samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-            SamusPosturePoseTransitions.ApplyMorphBallPoseChange(samus, stillBall);
-        }
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.StopRunning"/> setup.</summary>
-    internal static void RespondStopRunning(SamusState samus, SamusPoseId source, SamusPoseId? fallback)
-    {
-        if (fallback == source)
-            DecelerateRetainedRun(samus);
-        else if (fallback is not null)
-        {
-            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            SamusGroundedPoseTransitions.ApplyRunningToStanding(samus);
-        }
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.StopAimedRunning"/> setup.</summary>
-    internal static void RespondStopAimedRunning(SamusState samus, SamusPoseId source, SamusPoseId? fallback)
-    {
-        if (fallback == source)
-            DecelerateRetainedRun(samus);
-        else if (fallback is { } standing)
-        {
-            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, standing);
-        }
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.StopMoonwalk"/> setup.</summary>
-    internal void RespondStopMoonwalk(SamusState samus, SamusPoseId? fallback)
-    {
-        // The stop selected the literal standing/aim fallback during the input phase.
-        // Applying it after movement preserves the one-last-step timing.
-        if (fallback is { } moonwalkFallback)
-            SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(samus, moonwalkFallback, _moonwalkEnabled());
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.LowerGroundedAim"/> setup.</summary>
-    internal static void RespondLowerGroundedAim(SamusState samus, SamusPoseId? fallback)
-    {
-        // The input fallback alone sets the lowered aim; the aimed wall stops name the plain wall stops, which share
-        // their radius, animation and cleanup, and the lowered aim is applied through the grounded aim transition, as
-        // held-input aim changes are.
-        if (fallback is { } aimFallback)
-            SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, aimFallback);
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.AbandonAimedCrouchingTurn"/> setup.</summary>
-    internal static void RespondAbandonAimedCrouchingTurn(SamusControlFrame frame, SamusState samus, SamusPoseId source, SamusPoseId? fallback)
-    {
-        if (frame.InputChoseNoPose && samus.Pose == source && fallback is { } crouchingTurnFallback)
-            SamusGroundedPoseTransitions.TurnAimedCrouchingForNoTransition(samus, crouchingTurnFallback);
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.StopTurn"/> setup.</summary>
-    internal static void RespondStopTurn(SamusControlFrame frame, SamusState samus, SamusPoseId source)
-    {
-        // A definition without a fallback pose retains the animation, not the momentum
-        // response. The stop still cancels reverse acceleration,
-        // for ground turns exactly as for aerial ones.
-        if (frame.InputChoseNoPose && samus.Pose == source)
-            SamusGroundedPoseTransitions.TurnForNoTransition(samus);
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.ContinueNormalJump"/> setup.</summary>
-    internal static void RespondContinueNormalJump(SamusControlFrame frame, SamusState samus, SamusPoseId? fallback)
-    {
-        // An unchanged prospective pose must not reset animation or invoke
-        // compact-radius expansion. Decelerating still folds momentum after
-        // movement and rechecks the remaining base speed there.
-        if (fallback is { } jumpFallback)
-        {
-            if (jumpFallback != samus.Pose)
-                SamusAerialPoseTransitions.ApplySameFacingAerialTransition(samus, jumpFallback);
-            samus.HorizontalSpeed.DecelerateForNoTransition(
-                frame.DeceleratingFallbackHasMomentum ? SamusMomentumResponse.Decelerate : SamusMomentumResponse.Stop,
-                SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-    }
-
-    /// <summary>Runs the <see cref="SamusNoTransitionSetup.LowerAerialAim"/> setup.</summary>
-    internal static void RespondLowerAerialAim(SamusState samus, SamusPoseId? fallback)
-    {
-        // Install the fallback's pose metadata and setup first.
-        // Falling's run-speed kill, after this response, then clears only the extra component;
-        // it must not be folded into base speed like running deceleration.
-        // A retained compact pose selects history/momentum work only;
-        // pose initialization and animation restart require a change.
-        if (fallback is { } aerialFallback && aerialFallback != samus.Pose)
-            SamusAerialPoseTransitions.ApplySameFacingAerialTransition(samus, aerialFallback);
-    }
-
-    /// <summary>
-    /// When the running fallback is kept, the input phase chose to slow down: after movement, the retained run folds
-    /// its extra dash speed into her base speed, ends her boost and slows down.
-    /// </summary>
-    private static void DecelerateRetainedRun(SamusState samus) =>
-        samus.HorizontalSpeed.DecelerateForNoTransition(SamusMomentumResponse.Decelerate, SamusPoseMetadata.ReadFacingDirection(samus));
 }

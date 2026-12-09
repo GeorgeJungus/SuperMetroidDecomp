@@ -37,8 +37,4 @@ internal static partial class MotherBrainBodyVisualDefinitions
     /// picture of its own beside the frame's, which the game draws behind the room's front tiles and her body.
     /// </summary>
     internal static string SecondPictureName(EnemyFrameId frame) => $"FarLeg.{EnemySheetDefinitions.FrameName(frame)}";
-
-    /// <summary>The second pictures <paramref name="enemy"/>'s sheet holds beside its frames': her body's far legs, none for any other enemy.</summary>
-    internal static IEnumerable<string> SecondPictureNamesOf(SuperMetroid.Core.Enemies.EnemyDefinitionId enemy) =>
-        enemy == SuperMetroid.Core.Enemies.EnemyDefinitionId.MotherBrainBody ? AnimationFrames.Select(SecondPictureName) : [];
 }

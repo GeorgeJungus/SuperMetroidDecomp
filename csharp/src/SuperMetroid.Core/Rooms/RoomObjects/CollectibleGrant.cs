@@ -46,100 +46,46 @@ internal abstract partial record CollectibleGrant
     /// </summary>
     internal static CollectibleGrant Beam(SamusBeamFlags beam, SamusBeamFlags switchesOff) => new BeamGrant(beam, switchesOff);
 
-    /// <summary>Gives the grant to <paramref name="samus"/>.</summary>
-    internal abstract void Apply(IRoomSamus samus);
-
     /// <summary>An Energy Tank's energy.</summary>
     /// <param name="Energy">The maximum health it adds.</param>
     private sealed partial record EnergyTankGrant(int Energy) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.MaxHealth += Energy;
-            samus.Health = samus.MaxHealth;
-        }
     }
 
     /// <summary>A Reserve Tank's energy.</summary>
     /// <param name="Energy">The reserve capacity it adds.</param>
     private sealed partial record ReserveTankGrant(int Energy) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.MaxReserveEnergy += Energy;
-            if (samus.ReserveTankMode == ReserveTankMode.None)
-                samus.ReserveTankMode = ReserveTankMode.Auto;
-        }
     }
 
     /// <summary>A Missile tank's missiles.</summary>
     /// <param name="Missiles">The missiles it adds.</param>
     private sealed partial record MissileTankGrant(int Missiles) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.MaxMissiles += Missiles;
-            samus.Missiles += Missiles;
-        }
     }
 
     /// <summary>A Super Missile tank's Super Missiles.</summary>
     /// <param name="SuperMissiles">The Super Missiles it adds.</param>
     private sealed partial record SuperMissileTankGrant(int SuperMissiles) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.MaxSuperMissiles += SuperMissiles;
-            samus.SuperMissiles += SuperMissiles;
-        }
     }
 
     /// <summary>A Power Bomb tank's Power Bombs.</summary>
     /// <param name="PowerBombs">The Power Bombs it adds.</param>
     private sealed partial record PowerBombTankGrant(int PowerBombs) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.MaxPowerBombs += PowerBombs;
-            samus.PowerBombs += PowerBombs;
-        }
     }
 
     /// <summary>An item of equipment.</summary>
     /// <param name="Item">The item collected and equipped.</param>
     private sealed partial record EquipmentGrant(SamusEquipmentFlags Item) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.EquippedItems |= Item;
-            samus.CollectedItems |= Item;
-        }
     }
 
     /// <summary>A suit, which clears the beam's charge as it is equipped.</summary>
     /// <param name="Equipped">The suit collected and equipped.</param>
     private sealed partial record SuitGrant(SamusEquipmentFlags Equipped) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.EquippedItems |= Equipped;
-            samus.CollectedItems |= Equipped;
-            samus.ClearBeamCharge();
-        }
     }
 
     /// <summary>A beam, and the beam it switches off.</summary>
@@ -147,13 +93,5 @@ internal abstract partial record CollectibleGrant
     /// <param name="SwitchesOff">The beam switched off as it switches on: Plasma for Spazer, Spazer for Plasma, none for any other.</param>
     private sealed partial record BeamGrant(SamusBeamFlags Collected, SamusBeamFlags SwitchesOff) : CollectibleGrant
     {
-        /// <inheritdoc/>
-        internal override void Apply(IRoomSamus samus)
-        {
-            Ensure.NotNull(samus);
-            samus.CollectedBeams |= Collected;
-            samus.EquippedBeams |= Collected;
-            samus.EquippedBeams &= ~SwitchesOff;
-        }
     }
 }

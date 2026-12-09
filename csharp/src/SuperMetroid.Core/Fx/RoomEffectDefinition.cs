@@ -22,7 +22,7 @@ namespace SuperMetroid.Core.Fx;
 /// <param name="VisorAnimation">Whether the room animates Samus's visor.</param>
 /// <param name="EffectBlend">
 /// How the effect's overlay blends with the room, or null when the effect shows no overlay (#1545): every effect that shows
-/// on the overlay describes one, and no other effect does, which the room's load checks (<see cref="RoomEffectOverlayLook.Of"/>, #2544).
+/// on the overlay describes one, and no other effect does, which the room's load checks (<c>RoomEffectOverlayLook.Of</c>, #2544).
 /// </param>
 /// <param name="Liquid">
 /// The liquid the effect fills the room with: <see cref="RoomWater"/> for water and the statue effect,

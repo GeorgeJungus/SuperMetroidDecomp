@@ -43,7 +43,7 @@ internal static partial class BotwoonWallMutationDefinitions
 
     /// <summary>
     /// The crumble: its setup holds it for <see cref="CrumbleSetupHold"/> updates before the wall begins to fall, then it
-    /// crumbles the wall one row at a time; <see cref="BotwoonWallCrumbleObject"/> opens the first two scroll cells as the
+    /// crumbles the wall one row at a time; <c>BotwoonWallCrumbleObject</c> opens the first two scroll cells as the
     /// first row starts.
     /// </summary>
     internal static TerrainChange Crumble { get; } = new(CrumbleSetupHold,

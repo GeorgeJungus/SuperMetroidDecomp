@@ -3,18 +3,6 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 /// <summary>Where Phantoon's flames start: the rage waves' and the spiral's circles, the intro's flames and the rain columns.</summary>
 public static partial class PhantoonFlameSpawns
 {
-    /// <summary>The flames of an even rage wave, in the order they spawn.</summary>
-    internal static IReadOnlyList<PhantoonRageFlameStart> EvenRageWave => PhantoonFlameSpawnDefinitions.EvenRageWave;
-
-    /// <summary>The flames of an odd rage wave, in the order they spawn.</summary>
-    internal static IReadOnlyList<PhantoonRageFlameStart> OddRageWave => PhantoonFlameSpawnDefinitions.OddRageWave;
-
-    /// <summary>The spiral flames' start angles, in the order they spawn.</summary>
-    internal static IReadOnlyList<TrigonometryAngle> SpiralStarts => PhantoonFlameSpawnDefinitions.SpiralStarts;
-
-    /// <summary>The intro's starting flames' start angles, in the order they appear.</summary>
-    internal static IReadOnlyList<TrigonometryAngle> StartingFlameStarts => PhantoonFlameSpawnDefinitions.StartingFlameStarts;
-
     /// <summary>The rain columns' screen Xs, left to right.</summary>
     internal static IReadOnlyList<int> RainXs => PhantoonFlameSpawnDefinitions.RainXs;
 
@@ -36,12 +24,4 @@ public static partial class PhantoonFlameSpawns
         }
         throw new ArgumentOutOfRangeException(nameof(bodyX), bodyX, "No rain column lies at his body's X.");
     }
-
-    /// <summary>
-    /// The turn a rage flame starting at <paramref name="start"/> makes each update: the rage turn clockwise, or the same
-    /// turn back, a full circle less it, counterclockwise. The flame's angle grows clockwise round the body.
-    /// </summary>
-    internal static TrigonometryAngle RageTurnPerUpdate(PhantoonRageFlameStart start) => start.Turn == RotationDirection.Clockwise
-        ? PhantoonFlameMotionDefinitions.RageTurnPerUpdate
-        : TrigonometryAngle.Zero - PhantoonFlameMotionDefinitions.RageTurnPerUpdate;
 }

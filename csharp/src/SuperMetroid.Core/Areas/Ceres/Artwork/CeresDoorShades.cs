@@ -15,9 +15,6 @@ internal static partial class CeresDoorShades
     /// <summary>The doors' colours once Ridley has escaped.</summary>
     internal static PictureShade Escaping { get; } = new("ceres-door-escaping", 0);
 
-    /// <summary>A draw in the doors' normal colours.</summary>
-    internal static PictureShading InNormalColours { get; } = PictureShading.Shaded(Normal);
-
     /// <summary>A draw in the doors' escaping colours.</summary>
     internal static PictureShading InEscapingColours { get; } = PictureShading.Shaded(Escaping);
 

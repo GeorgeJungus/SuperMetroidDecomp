@@ -2,7 +2,7 @@ namespace SuperMetroid.Core.Enemies.Shaktool;
 
 /// <summary>
 /// How a Shaktool chain moves (#2452): whether it curls or straightens, what the next wall it strikes does to it, and which
-/// way round its segments orbit the ones before them. The chain holds one for all its segments (<see cref="ShaktoolChain"/>),
+/// way round its segments orbit the ones before them. The chain holds one for all its segments (<c>ShaktoolChain</c>),
 /// and its placement names the one it starts with.
 /// </summary>
 /// <param name="Phase">Whether the chain curls, each segment at its own speed, or straightens, until a wall stops it.</param>

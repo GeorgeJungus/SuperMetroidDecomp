@@ -37,18 +37,4 @@ internal sealed partial record Animation<TSegment>
 
     /// <summary>How the animation ends once its last phase has played.</summary>
     internal AnimationEnd End { get; }
-
-    /// <summary>
-    /// The end of a play of the one phase that plays <paramref name="segment"/> (#2275): its last beat played, where an
-    /// owner continuing the animation there counts the phase's next play.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">No phase, or more than one, plays <paramref name="segment"/>.</exception>
-    internal AnimationPlace EndOfPlayOf(TSegment segment)
-    {
-        int[] playing = [.. Enumerable.Range(0, Phases.Count).Where(index => EqualityComparer<TSegment>.Default.Equals(Phases[index].Segment, segment))];
-        if (playing.Length != 1)
-            throw new InvalidOperationException($"{playing.Length} phases play {segment}, not one.");
-        return new(playing[0], Phases[playing[0]].BeatCount);
-    }
-
 }

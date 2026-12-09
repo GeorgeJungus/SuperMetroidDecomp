@@ -4,8 +4,8 @@ namespace SuperMetroid.Core.Areas.Tourian;
 /// The Tourian statue room's shared animation state (#1549), which it alone changes through named steps (#2545): which
 /// boss statues are still animating, where the releases stand (<see cref="TourianStatueReleasePhase"/>) and whether the
 /// entrance statue has finished sinking. The statue animations' cues, the descent and the entrance statue's base
-/// decoration take the steps; how far the statue has sunk is the descent's own (<see cref="ITourianStatueRoom.StatueOffset"/>,
-/// #2033). The statue room holds it (<see cref="ITourianStatueRoom.Animation"/>, #2486).
+/// decoration take the steps; how far the statue has sunk is the descent's own (<c>ITourianStatueRoom.StatueOffset</c>,
+/// #2033). The statue room holds it (<c>ITourianStatueRoom.Animation</c>, #2486).
 /// </summary>
 /// <remarks>
 /// The sinking's end is a latch of its own beside the releases: the base decoration marks it once the statues rest, and a
@@ -13,12 +13,6 @@ namespace SuperMetroid.Core.Areas.Tourian;
 /// </remarks>
 public sealed partial class TourianStatueAnimation
 {
-    /// <summary>
-    /// Whether the entrance statue has finished sinking. The statue's base decoration sets it once the sinking animation
-    /// has ended.
-    /// </summary>
-    public bool Finished { get; private set; }
-
     /// <summary>The statues running their idle or release animation.</summary>
     private readonly HashSet<TourianStatue> animating = [];
 
@@ -35,15 +29,6 @@ public sealed partial class TourianStatueAnimation
     /// <summary>Whether the descent has latched that all four grey-statue events exist, before it waits for the last release.</summary>
     public bool AllReleased =>
         Release is TourianStatueReleasePhase.AllReleasedWhileLastReleases or TourianStatueReleasePhase.AllReleased;
-
-    /// <summary>
-    /// Whether no statue is animating, none is releasing and the descent has latched nothing: the room-load state, in
-    /// which the entrance statue's decorations are finished.
-    /// </summary>
-    public bool AtRest => animating.Count == 0 && Release == TourianStatueReleasePhase.NoneReleasing;
-
-    /// <summary>The entrance statue has finished sinking.</summary>
-    internal void FinishSinking() => Finished = true;
 
     /// <summary><paramref name="statue"/> starts running its idle or release animation.</summary>
     internal void MarkAnimating(TourianStatue statue) => _ = animating.Add(statue);
@@ -62,9 +47,4 @@ public sealed partial class TourianStatueAnimation
         Release = AllReleased ? TourianStatueReleasePhase.AllReleased : TourianStatueReleasePhase.NoneReleasing;
         StopAnimating(statue);
     }
-
-    /// <summary>The descent latches that all four grey-statue events exist, whether or not the last release still plays.</summary>
-    internal void LatchAllReleased() => Release = ReleaseInProgress
-        ? TourianStatueReleasePhase.AllReleasedWhileLastReleases
-        : TourianStatueReleasePhase.AllReleased;
 }

@@ -20,25 +20,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </summary>
 public static partial class SamusDeathPaletteArtworkFiles
 {
-    /// <summary>Installed JSON filename for the explosion's death steps and the whiteout colours, named by purpose.</summary>
-    public const string StepFileName = "samus-death-steps.json";
-    /// <summary>
-    /// Schema revision of the installed death-step document: 2 installs the death steps by purpose (#1637), and 3 writes each
-    /// whiteout colour as <c>#rrggbb</c> (#2564).
-    /// </summary>
-    internal const int StepFormatVersion = 4;
-    /// <summary>Strict camel-case JSON settings for the colour artwork and the death steps.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        RespectNullableAnnotations = true,
-        TypeInfoResolver = InstalledDocumentElements.Resolver,
-        WriteIndented = true,
-    };
-
     /// <summary>
     /// Decodes three ten-row suited families, ten suitless rows, twenty-two whiteout shades, and nine explosion death steps
     /// from bank $9B. Suited order is Power, Varia, Gravity.
@@ -97,9 +78,4 @@ public static partial class SamusDeathPaletteArtworkFiles
                 unchecked((ushort)(pointer + color * sizeof(ushort))))));
         return colors;
     }
-    /// <summary>
-    /// The installed death steps by purpose: the death step each explosion frame shows her suit and suitless body in, and the
-    /// colour the room and every other sprite whiten to at each whiteout step, written as <c>#rrggbb</c> (#2564).
-    /// </summary>
-    internal sealed partial record StepDocument(int Version, Dictionary<string, int> ExplosionSteps, string[] Whiteout);
 }

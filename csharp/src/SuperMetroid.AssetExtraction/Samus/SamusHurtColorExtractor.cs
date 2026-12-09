@@ -28,9 +28,6 @@ public static partial class SamusHurtColorExtractor
         };
     }
 
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusHurtColors Decode(ISnesAddressSpace bus) => SamusHurtColorFile.Compile(Document(bus));
-
     /// <summary>Decodes one complete sixteen-color native OBJ row into five-bit channel values.</summary>
     private static PaletteRgb5[] ReadColors(ISnesAddressSpace bus, int address)
     {

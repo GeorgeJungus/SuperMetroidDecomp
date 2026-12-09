@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Input;
 
 /// <summary>
-/// One of the seven configurable actions <see cref="ControllerBindings"/> binds to a button. Directional input and Start
+/// One of the seven configurable actions <c>ControllerBindings</c> binds to a button. Directional input and Start
 /// are fixed controls, not actions.
 /// </summary>
 public enum ControllerAction

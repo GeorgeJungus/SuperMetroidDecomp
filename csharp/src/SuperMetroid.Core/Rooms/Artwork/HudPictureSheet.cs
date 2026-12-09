@@ -11,24 +11,6 @@ namespace SuperMetroid.Core.Rooms.Artwork;
 /// </summary>
 public sealed partial class HudPictureSheet
 {
-    /// <summary>Keeps <paramref name="tileset"/>'s pictures of the HUD.</summary>
-    /// <param name="tileset">The tileset whose rooms show the HUD in these colours.</param>
-    /// <param name="sheet">The pictures.</param>
-    public HudPictureSheet(TilesetDefinition tileset, SpriteSheet sheet)
-    {
-        Tileset = tileset;
-        Sheet = Ensure.NotNull(sheet);
-    }
-
-    /// <summary>The tileset whose rooms show the HUD in these colours.</summary>
-    public TilesetDefinition Tileset { get; }
-
-    /// <summary>The installed name.</summary>
-    public string Name => NameOf(Tileset);
-
-    /// <summary>The pictures.</summary>
-    public SpriteSheet Sheet { get; }
-
     /// <summary>The installed name of the HUD's pictures in <paramref name="tileset"/>'s rooms.</summary>
     public static string NameOf(TilesetDefinition tileset) => $"Hud.{RoomBlockSheet.NameOf(tileset)}";
 }

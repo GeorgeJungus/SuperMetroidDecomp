@@ -8,7 +8,4 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// </summary>
 internal sealed partial class CeresElevatorDoorSealObject : RoomObjectBehaviour
 {
-    /// <inheritdoc/>
-    internal override void Update(RoomObjectPlace place, RoomObjectStepContext context) =>
-        context.RoomObjects.DeleteObject(Ensure.NotNull(place));
 }

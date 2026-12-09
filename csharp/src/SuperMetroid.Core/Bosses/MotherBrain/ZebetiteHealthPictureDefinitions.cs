@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
 /// The pictures each Zebetite form shows by its health (#2250), most health first: a barrier drains a step for each
-/// band of health it loses below <see cref="ZebetiteDefinitions.MaximumHealth"/>, the last picture showing everything in its lowest band.
+/// band of health it loses below <c>ZebetiteDefinitions.MaximumHealth</c>, the last picture showing everything in its lowest band.
 /// </summary>
 internal static partial class ZebetiteHealthPictureDefinitions
 {

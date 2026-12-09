@@ -17,9 +17,6 @@ internal sealed partial class SpcAudioClipRenderer
     /// <summary>Interleaved left/right samples in one native 60-Hz frame (534 stereo frames).</summary>
     internal const int NativeSamplesPerFrame = ManagedSnesDsp.NativeStereoFramesPerVideoFrame * 2;
 
-    /// <summary>Native output rate in stereo frames per second: 534 per 60-Hz frame.</summary>
-    internal const int NativeSampleRate = ManagedSnesDsp.NativeStereoFramesPerVideoFrame * 60;
-
     /// <summary>The renderer's own sound acceptance clock, serving the libraries in queue order with library one reporting a music load, that turns the queued requests into each frame's events.</summary>
     private readonly AudioEventSource eventSource = new(new SoundAcceptanceClock<SoundEffectLibrary, SoundEffectId>(SoundEffectLibraries.InQueueOrder, SoundEffectLibrary.Samus));
     /// <summary>The emulated driver and DSP the events drive.</summary>

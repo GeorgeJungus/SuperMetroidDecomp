@@ -88,18 +88,6 @@ public static partial class BlockScanCycle
     public static Position16<RoomBlocks> BlockDownRows(Position16<RoomBlocks> start, int roomWidth, int step) =>
         Reached(RoomReadingOrder.PlaceStepped(CycleStart(start), Offset16<RoomBlocks>.Of(0, Ensure.AtLeastZero(step)), roomWidth), roomWidth);
 
-    /// <summary>
-    /// The block an extension link leads a scan to from <paramref name="block"/>, a block the scan reached: the link's
-    /// columns and rows are stepped in the room's reading order (<see cref="RoomReadingOrder"/>), and the block reached is
-    /// counted within the same cycle of 32768.
-    /// </summary>
-    /// <param name="block">The block the scan reached.</param>
-    /// <param name="link">The link's columns (a horizontal link) or rows (a vertical link); it may lead back, but never before the room's first block.</param>
-    /// <param name="roomWidth">The room's width in blocks, one or more.</param>
-    /// <returns>The block reached, in the room's columns; a row past the room's height is a block beyond its grid.</returns>
-    public static Position16<RoomBlocks> LinkedBlock(Position16<RoomBlocks> block, Offset16<RoomBlocks> link, int roomWidth) =>
-        Reached(RoomReadingOrder.PlaceStepped(block, link, roomWidth), roomWidth);
-
     /// <summary>A scan's first block: its row taken within the cycle of 256, and its column as it is.</summary>
     private static Position16<RoomBlocks> CycleStart(Position16<RoomBlocks> start) => start.WithY(Within(start.Y));
 

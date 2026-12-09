@@ -45,43 +45,6 @@ public sealed partial record GameplayShading
             ? own : own.With(fade.Effect);
     }
 
-    /// <summary>
-    /// <paramref name="shading"/>, a sprite draw's own, with the display's fade after it unless the fade spares the
-    /// draw's owner, and on Samus's draws the shades the fade keeps lit after the fade.
-    /// </summary>
-    /// <param name="shading">The draw's own shading.</param>
-    /// <param name="isSamus">Whether the draw is one of Samus's.</param>
-    public PictureShading OfSprite(PictureShading shading, bool isSamus)
-    {
-        Ensure.NotNull(shading);
-        if (Fade is not { } fade || fade.SparesSamus && isSamus)
-            return shading;
-        PictureShading faded = shading.With(fade.Effect);
-        if (!isSamus)
-            return faded;
-        foreach (PictureShade lit in fade.LitOnSamus)
-            faded = faded.OverEffect(lit);
-        return faded;
-    }
-
-    /// <summary>
-    /// The shading a draw of <paramref name="pictures"/>, whose draws show their group's shading over their own
-    /// (<see cref="SpriteSourceKindDefinitions.GroupShaded"/>), shows when it names <paramref name="shading"/>: its own,
-    /// then the group's shades and effects, the display's fade among them unless it spares the group, as it spares the HUD's
-    /// escape timer (#1512).
-    /// </summary>
-    public PictureShading OfGroupShaded(PictureShading shading, GameplayPictures pictures)
-    {
-        Ensure.NotNull(shading);
-        PictureShading group = Of(pictures);
-        PictureShading shown = shading;
-        foreach (PictureShade shade in group.Shades)
-            shown = shown.With(shade);
-        foreach (ColourEffect effect in group.Effects)
-            shown = shown.With(effect);
-        return shown;
-    }
-
     /// <summary>This shading with the backdrop shown in <paramref name="backdrop"/>, as X-ray shows its own.</summary>
     public GameplayShading WithBackdrop(ShownColour backdrop) => new(backdrop, shadings, Fade);
 }

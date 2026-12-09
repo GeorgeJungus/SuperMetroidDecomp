@@ -13,11 +13,4 @@ internal sealed partial class PhantoonCasualFlameState : EnemyProjectileState
 
     /// <summary>The flame's pause at the floor (#2469); it starts bouncing on the update the pause runs out on.</summary>
     internal BossCountdown LandingPause { get; } = BossCountdown.Lasting(LandingPauseUpdates);
-
-    /// <summary>How many times the bouncing flame has struck the floor.</summary>
-    internal int Bounces
-    {
-        get;
-        set => field = Ensure.AtLeastZero(value);
-    }
 }

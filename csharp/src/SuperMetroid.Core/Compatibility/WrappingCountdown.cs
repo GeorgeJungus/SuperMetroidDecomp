@@ -8,12 +8,12 @@ namespace SuperMetroid.Core.Compatibility;
 /// expected does not stop: it waits 65535 further steps before it reaches zero again. Each owner decides how its timer
 /// expires, and the choice is gameplay-observable:
 /// <list type="bullet">
-/// <item><b>Expires on reaching zero</b> (<see cref="CountdownStep.IsZero"/>): a timer started at N expires on its Nth
+/// <item><b>Expires on reaching zero</b> (<c>CountdownStep.IsZero</c>): a timer started at N expires on its Nth
 /// step. A timer started at zero wraps instead and waits 65535 steps.</item>
 /// <item><b>Expires on running past zero</b> (<see cref="CountdownStep.IsNegative"/>): a timer started at N expires on
 /// step N + 1; a timer started at zero expires on the first step.</item>
-/// <item><b>Expires on either</b> (<see cref="CountdownStep.IsZeroOrNegative"/>).</item>
-/// <item><b>Stops at zero</b> (<see cref="DecrementToZero"/>): the one form that never wraps.</item>
+/// <item><b>Expires on either</b> (<c>CountdownStep.IsZeroOrNegative</c>).</item>
+/// <item><b>Stops at zero</b> (<c>DecrementToZero</c>): the one form that never wraps.</item>
 /// </list>
 /// </para>
 /// <para>
@@ -22,7 +22,7 @@ namespace SuperMetroid.Core.Compatibility;
 /// such an owner while it keeps counting for tens of thousands of frames to an owner that waits for zero.
 /// </para>
 /// <para>
-/// <b>Sustained.</b> A producer that renews a running timer every update without restarting it (<see cref="Sustained"/>)
+/// <b>Sustained.</b> A producer that renews a running timer every update without restarting it (<c>Sustained</c>)
 /// keeps it in the later half of a round of twice the sustained frames, so the timer never runs out while the producer
 /// renews it and runs out within one round once it stops: rising lava's and the Tourian statues' earthquakes, and the
 /// plant that holds Samus invincible.
@@ -76,17 +76,6 @@ public readonly partial record struct WrappingCountdown
     /// <summary>Whether the countdown has no frames left or has run past zero.</summary>
     public bool IsZeroOrNegative => IsZero || IsNegative;
 
-    /// <summary>Whether exactly <paramref name="frames"/> frames are left.</summary>
-    /// <param name="frames">The frames compared, 0 through 65535.</param>
-    public bool IsAt(int frames) => count == frames;
-
-    /// <summary>
-    /// Whether the countdown is in the second half of a cycle that alternates every <paramref name="phaseFrames"/>
-    /// frames, the way a hit flash or a shake alternates between its two looks as the timer runs down.
-    /// </summary>
-    /// <param name="phaseFrames">The frames each look lasts: 1, 2, 4 or another positive length.</param>
-    public bool IsInAlternatePhase(int phaseFrames) => count / Ensure.BetweenInclusive(1, ushort.MaxValue, phaseFrames) % 2 != 0;
-
     /// <summary>
     /// The position in a cycle of <paramref name="phases"/> looks, each lasting <paramref name="phaseFrames"/> frames, that
     /// the frames left select: a shake offset or a colour that steps as the timer runs down.
@@ -110,25 +99,6 @@ public readonly partial record struct WrappingCountdown
     }
 
     /// <summary>
-    /// The countdown renewed by a producer that keeps it running for at least <paramref name="frames"/> without restarting
-    /// it. The countdown runs in rounds of twice <paramref name="frames"/>: one in the first <paramref name="frames"/> of its
-    /// round moves on by <paramref name="frames"/>, and one in the later half is left as it is. It never shortens a running
-    /// countdown. Renewed every update, a countdown below twice <paramref name="frames"/> therefore cycles through the later
-    /// half and never runs out; once the renewals stop it runs out within one round, from wherever in the round it was.
-    /// </summary>
-    /// <param name="frames">
-    /// The frames sustained: a power of two from 1 through 32768, so that the rounds divide the countdown's 65536 counts
-    /// and a renewal never carries past its round.
-    /// </param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frames"/> is not such a power of two.</exception>
-    public WrappingCountdown Sustained(int frames)
-    {
-        if (!int.IsPow2(Ensure.BetweenInclusive(1, NegativeFrom, frames)))
-            throw new ArgumentOutOfRangeException(nameof(frames), frames, "Sustained frames divide the countdown's rounds only as a power of two.");
-        return CyclePhase(frames, 2) == 0 ? AddFrames(frames) : this;
-    }
-
-    /// <summary>
     /// Starts a countdown at <paramref name="frames"/>, 0 through 65535, kept exactly: a duration of 32768 or more starts
     /// a countdown that already reads as run past zero (<see cref="IsNegative"/>).
     /// </summary>
@@ -140,14 +110,11 @@ public readonly partial record struct WrappingCountdown
 
     /// <summary>
     /// Takes one frame away, wrapping a countdown at zero to 65535. Store <see cref="CountdownStep.Remaining"/> and test
-    /// the owner's expiry rule on the step: <see cref="CountdownStep.IsZero"/> for a timer that expires on reaching zero,
+    /// the owner's expiry rule on the step: <c>CountdownStep.IsZero</c> for a timer that expires on reaching zero,
     /// <see cref="CountdownStep.IsNegative"/> for one that expires on running past it, or
-    /// <see cref="CountdownStep.IsZeroOrNegative"/> for either.
+    /// <c>CountdownStep.IsZeroOrNegative</c> for either.
     /// </summary>
     public CountdownStep Decrement() => WrappingCounter.Decrement(count);
-
-    /// <summary>Takes one frame away from a countdown that has frames left; a countdown at zero stays at zero.</summary>
-    public WrappingCountdown DecrementToZero() => count == 0 ? this : new((ushort)(count - 1));
 
     /// <summary>
     /// Adds <paramref name="frames"/> to the countdown (a negative count takes frames away): a sum past 65535 restarts

@@ -3,8 +3,6 @@ namespace SuperMetroid.AssetExtraction.Rooms.Artwork;
 /// <summary>Host-file geometry for the CRE and graphics-set 4-bpp character streams.</summary>
 public static partial class RoomCharacterAtlasFormat
 {
-    /// <summary>Maximum number of 8x8 character cells per PNG row; shorter streams use only their tile count as the width.</summary>
-    public const int TileColumns = 32;
     /// <summary>Bytes occupied by one 8x8 character with four bitplanes.</summary>
     public const int BytesPerTile = 32;
     /// <summary>Largest accepted compiled stream: 32,768 bytes, or 1024 complete 4-bpp characters.</summary>

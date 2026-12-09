@@ -15,16 +15,6 @@ internal abstract partial record AnimationShown<TSegment, TFrame> : IHidingAnima
     {
     }
 
-    /// <inheritdoc/>
-    void IHidingAnimationShown<TSegment, TFrame>.React<TContext>(HidingAnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) =>
-        Ensure.NotNull(reactions).Shown(this, context);
-
-    /// <summary>Carries out the reaction <paramref name="reactions"/> has to this outcome (#2553).</summary>
-    /// <param name="reactions">What its owner does on each outcome.</param>
-    /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
-    /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
-    internal abstract void React<TContext>(AnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context);
-
     /// <summary>What <paramref name="cases"/> make of this outcome (#2553).</summary>
     /// <typeparam name="TContext">What the case's answer reads besides the case.</typeparam>
     /// <typeparam name="TResult">What an outcome comes to.</typeparam>
@@ -39,23 +29,6 @@ internal abstract partial record AnimationShown<TSegment, TFrame> : IHidingAnima
         private protected Unpaused()
         {
         }
-
-        /// <inheritdoc/>
-        TResult IUnpausedHidingAnimationShown<TSegment, TFrame>.Match<TContext, TResult>(UnpausedHidingAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
-            Ensure.NotNull(cases).Shown(this, context);
-
-        /// <summary>Carries out the reaction <paramref name="reactions"/> has to this outcome (#2553).</summary>
-        /// <param name="reactions">What its owner does on each outcome.</param>
-        /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
-        /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
-        internal abstract void React<TContext>(UnpausedAnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context);
-
-        /// <summary>What <paramref name="cases"/> make of this outcome (#2553).</summary>
-        /// <typeparam name="TContext">What the case's answer reads besides the case.</typeparam>
-        /// <typeparam name="TResult">What an outcome comes to.</typeparam>
-        /// <param name="cases">What its owner makes of each outcome.</param>
-        /// <param name="context">What the case's answer reads besides the case, handed to it so the cases are built once.</param>
-        internal abstract TResult Match<TContext, TResult>(UnpausedAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context);
     }
 
     /// <summary>The animation shows <paramref name="Shown"/>, a frame of <paramref name="Segment"/>, for <paramref name="Duration"/> updates.</summary>
@@ -64,16 +37,6 @@ internal abstract partial record AnimationShown<TSegment, TFrame> : IHidingAnima
     /// <param name="Duration">The updates it shows for.</param>
     internal sealed partial record Frame(TSegment Segment, TFrame Shown, int Duration) : Unpaused
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(UnpausedAnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).Frame(this, context);
-
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(UnpausedAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
-            Ensure.NotNull(cases).Frame(this, context);
-
-        /// <inheritdoc/>
-        internal override void React<TContext>(AnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).Frame(this, context);
-
         /// <inheritdoc/>
         internal override TResult Match<TContext, TResult>(AnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
             Ensure.NotNull(cases).Frame(this, context);
@@ -86,16 +49,6 @@ internal abstract partial record AnimationShown<TSegment, TFrame> : IHidingAnima
     internal sealed partial record HeldFrame(TFrame Shown) : Unpaused
     {
         /// <inheritdoc/>
-        internal override void React<TContext>(UnpausedAnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).HeldFrame(this, context);
-
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(UnpausedAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
-            Ensure.NotNull(cases).HeldFrame(this, context);
-
-        /// <inheritdoc/>
-        internal override void React<TContext>(AnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).HeldFrame(this, context);
-
-        /// <inheritdoc/>
         internal override TResult Match<TContext, TResult>(AnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
             Ensure.NotNull(cases).HeldFrame(this, context);
     }
@@ -105,9 +58,6 @@ internal abstract partial record AnimationShown<TSegment, TFrame> : IHidingAnima
     internal sealed partial record Paused(int Duration) : AnimationShown<TSegment, TFrame>
     {
         /// <inheritdoc/>
-        internal override void React<TContext>(AnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).Paused(this, context);
-
-        /// <inheritdoc/>
         internal override TResult Match<TContext, TResult>(AnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
             Ensure.NotNull(cases).Paused(this, context);
     }
@@ -115,16 +65,6 @@ internal abstract partial record AnimationShown<TSegment, TFrame> : IHidingAnima
     /// <summary>The animation rests on its last frame until its owner plays another.</summary>
     internal sealed partial record Held : Unpaused
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(UnpausedAnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).Held(this, context);
-
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(UnpausedAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
-            Ensure.NotNull(cases).Held(this, context);
-
-        /// <inheritdoc/>
-        internal override void React<TContext>(AnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).Held(this, context);
-
         /// <inheritdoc/>
         internal override TResult Match<TContext, TResult>(AnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
             Ensure.NotNull(cases).Held(this, context);
@@ -136,16 +76,6 @@ internal abstract partial record AnimationShown<TSegment, TFrame> : IHidingAnima
     /// <summary>The animation has ended.</summary>
     internal sealed partial record Ended : Unpaused
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(UnpausedAnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).Ended(this, context);
-
-        /// <inheritdoc/>
-        internal override TResult Match<TContext, TResult>(UnpausedAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
-            Ensure.NotNull(cases).Ended(this, context);
-
-        /// <inheritdoc/>
-        internal override void React<TContext>(AnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) => Ensure.NotNull(reactions).Ended(this, context);
-
         /// <inheritdoc/>
         internal override TResult Match<TContext, TResult>(AnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
             Ensure.NotNull(cases).Ended(this, context);

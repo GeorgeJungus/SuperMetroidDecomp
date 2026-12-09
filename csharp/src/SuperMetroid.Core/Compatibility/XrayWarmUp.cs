@@ -25,12 +25,6 @@ public readonly partial record struct XrayWarmUp
     /// <summary>A warm-up with <paramref name="updatesLeft"/> updates still to spend.</summary>
     private XrayWarmUp(int updatesLeft) => UpdatesLeft = updatesLeft;
 
-    /// <summary>The warm-up X-ray starts with, none of its updates spent yet.</summary>
-    public static XrayWarmUp Started { get; } = new(Updates);
-
-    /// <summary>The warm-up that is over: the beam steps on every update.</summary>
-    public static XrayWarmUp Over => default;
-
     /// <summary>The warm-up's updates still to spend, from <see cref="Updates"/> down to zero.</summary>
     internal int UpdatesLeft { get; }
 
@@ -39,13 +33,4 @@ public readonly partial record struct XrayWarmUp
 
     /// <summary>Whether the warm-up is over, so the beam's own step runs.</summary>
     public bool IsOver => UpdatesLeft == 0;
-
-    /// <summary>Whether the room shows the X-ray's blend: from the warm-up's third update on, and once it is over.</summary>
-    public bool ShowsBlendedRoom => UpdatesSpent >= UpdatesBeforeBlend;
-
-    /// <summary>The warm-up after one more of its updates is spent.</summary>
-    /// <exception cref="InvalidOperationException">The warm-up is already over.</exception>
-    public XrayWarmUp Spend() => IsOver
-        ? throw new InvalidOperationException("X-ray's warm-up is already over.")
-        : new(UpdatesLeft - 1);
 }

@@ -36,7 +36,4 @@ public static partial class SamusVisorColorExtractor
             Cycle = colors[(colors.Length / 2)..],
         };
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusVisorColors Decode(ISnesAddressSpace bus) => SamusVisorColorFile.Compile(Document(bus));
 }

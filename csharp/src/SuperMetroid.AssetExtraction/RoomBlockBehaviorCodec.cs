@@ -67,22 +67,6 @@ public static partial class RoomBlockBehaviorCodec
         area => area, area => (RoomBlockBehavior[])[.. Enumerable.Range(0, ByteCount).Select(value => RoomBlockBehavior.Holding(ReadingsOf(area, value)))]));
 
     /// <summary>
-    /// The byte each kept behaviour's first holder is, for <see cref="Encode"/>: each byte's unresolved behaviour and its
-    /// resolution in every area.
-    /// </summary>
-    private static readonly Lazy<Dictionary<RoomBlockBehavior, int>> Bytes = new(() =>
-    {
-        var bytes = new Dictionary<RoomBlockBehavior, int>();
-        for (int value = 0; value < ByteCount; value++)
-        {
-            bytes.Add(Decode(value), value);
-            foreach (AreaId area in AreaIds.All)
-                bytes.TryAdd(Decode(area, value), value);
-        }
-        return bytes;
-    });
-
-    /// <summary>
     /// Decodes a behaviour byte into the kept behaviour holding every reading the block's collision kinds take of it in any
     /// area: a byte whose meaning to special blocks and special air the areas give differently holds neither reading
     /// (<see cref="RoomBlockBehavior.In"/> resolves it in a room).
@@ -102,10 +86,6 @@ public static partial class RoomBlockBehaviorCodec
     /// <param name="number">The shape bits, 0 through 31.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> numbers no slope shape.</exception>
     internal static SlopeShape SlopeShapeOf(int number) => SlopeShapes[Ensure.BetweenInclusive(0, SlopeShapeMask, number)];
-
-    /// <summary>Encodes a behaviour as its byte.</summary>
-    /// <param name="behavior">A decoded behaviour, or one a room object wrote.</param>
-    public static int Encode(RoomBlockBehavior behavior) => Bytes.Value[behavior];
 
     /// <summary>
     /// Decodes a behaviour byte into every reading the block's collision kinds take of it in any area: when the areas make

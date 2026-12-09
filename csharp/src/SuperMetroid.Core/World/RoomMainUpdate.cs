@@ -17,17 +17,11 @@ internal sealed partial record RoomMainUpdate
     /// <summary>The random number this update has already drawn, which the Ceres falling debris samples without drawing another.</summary>
     public required int RandomNumber { get; init; }
 
-    /// <summary>The escape rooms' explosions and shaking.</summary>
-    public required EscapeRoomEffects Escape { get; init; }
-
     /// <summary>Samus, whom the elevatube carries and the elevator shaft's trigger reads.</summary>
     public required SamusFrameState Player { get; init; }
 
     /// <summary>The frame clock's counter this update.</summary>
     public required int FrameCounter { get; init; }
-
-    /// <summary>Whether gameplay time is frozen this update.</summary>
-    public required bool TimeIsFrozen { get; init; }
 
     /// <summary>The gameplay display, whose turning floor the elevator shaft's turn publishes for the next frame.</summary>
     public required GameplayDisplayState Display { get; init; }

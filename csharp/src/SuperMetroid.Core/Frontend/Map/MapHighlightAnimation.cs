@@ -24,33 +24,6 @@ public sealed partial class MapHighlightAnimation
         player = ShowingAnimationPlayer<MapHighlightSegment, MapHighlightFrame, MapHighlightCue>.StartShowing(segments, Cycling(segments), 1);
     }
 
-    /// <summary>
-    /// Binds the installed cycle's timing when the game is bound to its installed content, keeping the step shown and its
-    /// updates left: a shorter replacement cycle wraps at the next step's boundary, not at the bind.
-    /// </summary>
-    public void Bind(MapHighlightCycle cycle)
-    {
-        AnimationSegments<MapHighlightSegment, MapHighlightFrame, MapHighlightCue> segments = Segments(cycle);
-        player.Rebind(segments, Cycling(segments));
-    }
-
-    /// <summary>Restores the cycle's first step, one update from its next.</summary>
-    public void Reset() => player.Show(player.Playback.Animation, 1);
-
-    /// <summary>The frame of the cycle the highlighted sprites show.</summary>
-    internal MapHighlightFrame Frame => player.Showing;
-
-    /// <summary>The shading the map's highlighted sprites show (#1512, #1597): the highlight shade of the step shown.</summary>
-    public PictureShading Shading => PictureShading.Shaded(MapSpriteShades.Highlight(Frame));
-
-    /// <summary>Runs one update of the cycle; true requests the room library's map highlight-loop sound.</summary>
-    public bool Step()
-    {
-        bool wrapped = false;
-        player.Step(_ => wrapped = true);
-        return wrapped;
-    }
-
     /// <summary>The cycle's segments: its steps, each for its hold, and the wrap that starts it again.</summary>
     private static AnimationSegments<MapHighlightSegment, MapHighlightFrame, MapHighlightCue> Segments(MapHighlightCycle cycle)
     {

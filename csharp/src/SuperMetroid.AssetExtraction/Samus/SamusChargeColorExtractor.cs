@@ -68,7 +68,4 @@ public static partial class SamusChargeColorExtractor
             return result;
         }
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusChargeColors Decode(ISnesAddressSpace bus) => SamusChargeColorFile.Compile(Document(bus));
 }

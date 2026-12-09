@@ -12,6 +12,4 @@ namespace SuperMetroid.Core.Rooms.Artwork;
 /// <param name="Encounters">The looks the room's encounters show (#1538).</param>
 public readonly partial record struct RoomAppearanceView(RoomAppearance Room, ArtworkFrameSelections Frames, IEncounterLookView Encounters)
 {
-    /// <summary>The value <paramref name="input"/> takes now, as a picture's name spells it.</summary>
-    public string ValueOf(AppearanceInput input) => Ensure.NotNull(input).ValueIn(this);
 }

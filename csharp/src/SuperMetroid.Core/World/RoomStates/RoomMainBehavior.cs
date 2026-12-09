@@ -18,11 +18,6 @@ public abstract partial class RoomMainBehavior
     /// <summary>The behaviour's name, as the room states author it.</summary>
     public string Name { get; }
 
-    /// <summary>Has the room <paramref name="scope"/> builds compose this main, with the state it keeps.</summary>
-    /// <param name="scope">The room being loaded: its door, its state and what the previous room's main left the room
-    /// mains to share.</param>
-    internal abstract void Compose(RoomScopeConstruction scope);
-
     /// <inheritdoc/>
     public override string ToString() => Name;
 
@@ -83,8 +78,6 @@ public abstract partial class RoomMainBehavior
     /// <summary>The main that runs nothing: the room composes no main.</summary>
     private sealed partial class NoRoomMain() : RoomMainBehavior(nameof(None))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope) { }
     }
 
     /// <summary>
@@ -110,9 +103,6 @@ public abstract partial class RoomMainBehavior
             this.sky = sky;
             this.explosions = explosions;
         }
-
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope) => Ensure.NotNull(scope).ComposeSkyMain(sky, explosions);
     }
 
     /// <summary>An escape room's main: its explosions, and for two rooms its shaking turning diagonal now and then.</summary>
@@ -135,16 +125,11 @@ public abstract partial class RoomMainBehavior
             this.site = site;
             this.diagonal = diagonal;
         }
-
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope) => Ensure.NotNull(scope).ComposeEscapeMain(site, diagonal);
     }
 
     /// <summary>The Maridia elevatube's ride, which the tube's doors start.</summary>
     private sealed partial class MaridiaElevatubeRoomMain() : RoomMainBehavior(nameof(MaridiaElevatube))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope) => Ensure.NotNull(scope).ComposeElevatubeMain();
     }
 
     /// <summary>
@@ -153,19 +138,11 @@ public abstract partial class RoomMainBehavior
     /// </summary>
     private sealed partial class CeresElevatorShaftRoomMain() : RoomMainBehavior(nameof(CeresElevatorShaft))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope)
-        {
-            if (Ensure.NotNull(scope).CeresElevatorShaft is { } shaft)
-                scope.ComposeElevatorShaftMain(shaft);
-        }
     }
 
     /// <summary>The Ceres pre-elevator hall's falling debris, counting down from what the previous room's main left.</summary>
     private sealed partial class CeresFallingDebrisRoomMain() : RoomMainBehavior(nameof(SpawnCeresPreElevatorHallFallingDebris))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope) => Ensure.NotNull(scope).ComposeFallingDebrisMain();
     }
 
     /// <summary>
@@ -174,12 +151,6 @@ public abstract partial class RoomMainBehavior
     /// </summary>
     private sealed partial class CeresRidleyGetawayRoomMain() : RoomMainBehavior(nameof(CeresRidleyGetaway))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope)
-        {
-            if (Ensure.NotNull(scope).Floor is { } floor)
-                scope.ComposeRidleyGetawayMain(floor);
-        }
     }
 
     /// <summary>
@@ -188,29 +159,10 @@ public abstract partial class RoomMainBehavior
     /// </summary>
     private sealed partial class CrocomireRoomShakingRoomMain() : RoomMainBehavior(nameof(CrocomireRoomShaking)), IRoomMainOverRoomEnemies
     {
-        /// <inheritdoc/>
-        /// <remarks>The rumble acts on Crocomire, whom the room's enemies set up later in the load.</remarks>
-        internal override void Compose(RoomScopeConstruction scope) => Ensure.NotNull(scope);
-
-        /// <inheritdoc/>
-        /// <exception cref="InvalidDataException">The room's enemies set up no Crocomire.</exception>
-        public void ComposeOverRoomEnemies(RoomScopeConstruction scope, RoomEnemySystem enemies)
-        {
-            Ensure.NotNull(scope);
-            // The room's load checks once that its enemies set Crocomire up, as both of its states place him.
-            if (Ensure.NotNull(enemies).RoomMainHooks.Crocomire is { } crocomire)
-            {
-                scope.ComposeCrocomireRumbleMain(crocomire);
-                return;
-            }
-            throw new InvalidDataException("The Crocomire room's enemies set up no Crocomire.");
-        }
     }
 
     /// <summary>The Dachora room's camera, moved toward its shaft while the shaft stands open.</summary>
     private sealed partial class DachoraShaftCameraRoomMain() : RoomMainBehavior(nameof(DachoraShaftCamera))
     {
-        /// <inheritdoc/>
-        internal override void Compose(RoomScopeConstruction scope) => Ensure.NotNull(scope).ComposeDachoraShaftCameraMain();
     }
 }

@@ -11,9 +11,6 @@ internal sealed partial class SamusRoomView(SamusState samus) : IRoomSamus
     public FixedPosition<RoomPixels> Position { get => samus.Position; set => samus.Position = value; }
 
     /// <inheritdoc/>
-    public Extent16<RoomPixels> Radius => samus.Kinematics.Radius;
-
-    /// <inheritdoc/>
     public int Health { get => samus.Health; set => samus.Health = value; }
 
     /// <inheritdoc/>
@@ -59,9 +56,6 @@ internal sealed partial class SamusRoomView(SamusState samus) : IRoomSamus
     public void ClearBeamCharge() => samus.BeamCharge.ClearCount();
 
     /// <inheritdoc/>
-    public WrappingCountdown InvincibilityTimer { get => samus.InvincibilityTimer; set => samus.InvincibilityTimer = value; }
-
-    /// <inheritdoc/>
     public IRoomSamusControl Control => samus.Control;
 
     /// <inheritdoc/>
@@ -69,10 +63,4 @@ internal sealed partial class SamusRoomView(SamusState samus) : IRoomSamus
 
     /// <inheritdoc/>
     public bool IsActivelySpeedBoosting => samus.HorizontalSpeed.IsActivelySpeedBoosting;
-
-    /// <inheritdoc/>
-    public void FaceForward() => SamusPoseMetadata.ApplyForwardFacingPoseSetup(samus);
-
-    /// <inheritdoc/>
-    public void TakePeriodicDamage(EnergyAmount damage) => samus.PeriodicDamage.Accumulate(damage);
 }

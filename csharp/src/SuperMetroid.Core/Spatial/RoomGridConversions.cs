@@ -22,13 +22,6 @@ public static partial class RoomGridConversions
     private const int HalfBlockPixels = 8;
 
     /// <summary>
-    /// The block containing an unsigned room pixel, exactly as the game's collision
-    /// paths derive it from each coordinate: the coordinate divided by 16.
-    /// </summary>
-    public static Position16<RoomBlocks> ToRoomBlock(this Position16<RoomPixels> position) =>
-        new((ushort)(position.X / BlockPixels), (ushort)(position.Y / BlockPixels));
-
-    /// <summary>
     /// The room-pixel top-left corner of a block: each axis multiplied by 16, wrapping at
     /// sixteen bits, as the game's block-to-pixel paths do.
     /// </summary>
@@ -41,20 +34,11 @@ public static partial class RoomGridConversions
     public static Position16<RoomPixels> ToRoomPixels(this Position16<RoomScreens> screen) =>
         new(unchecked((ushort)(screen.X * ScreenPixels)), unchecked((ushort)(screen.Y * ScreenPixels)));
 
-    /// <summary>The room-pixel offset of a screen index along one axis: a room screen is 256 pixels.</summary>
-    public static int ScreenToPixels(int screen) => screen * ScreenPixels;
-
     /// <summary>
     /// The room screen holding an unsigned room pixel coordinate, 0 through 65535: the index of its 256-pixel screen
     /// along that axis. A coordinate that wrapped above or left of the room reads as a screen past its far edge.
     /// </summary>
     public static int PixelToScreen(int pixel) => RequirePixel(pixel) >> ScreenPixelBits;
-
-    /// <summary>The first pixel of the 256-pixel room screen holding an unsigned room pixel coordinate.</summary>
-    public static int ScreenStart(int pixel) => PixelToScreen(pixel) << ScreenPixelBits;
-
-    /// <summary>An unsigned room pixel coordinate's offset within its 256-pixel room screen, 0 through 255.</summary>
-    public static int OffsetWithinScreen(int pixel) => RequirePixel(pixel) - ScreenStart(pixel);
 
     /// <summary>
     /// A room pixel coordinate's offset within its 16-pixel block, 0 through 15. The coordinate is read as the
@@ -74,9 +58,6 @@ public static partial class RoomGridConversions
 
     /// <summary>The last pixel of the 16-pixel block holding an unsigned room pixel coordinate.</summary>
     public static int BlockEnd(int pixel) => BlockStart(pixel) + BlockPixels - 1;
-
-    /// <summary>The first pixel of the block after <paramref name="pixel"/>'s (#2182).</summary>
-    public static int NextBlockStart(int pixel) => BlockStart(pixel) + BlockPixels;
 
     /// <summary>
     /// A room pixel coordinate's offset within its 16-pixel block, 0 through 15, measured from the block's far edge when
@@ -100,15 +81,6 @@ public static partial class RoomGridConversions
     /// column or the lower half of a row. The coordinate is read as <see cref="OffsetWithinBlock(int)"/> reads it.
     /// </summary>
     public static bool InSecondHalfOfBlock(int pixel) => OffsetWithinBlock(pixel) >= HalfBlockPixels;
-
-    /// <summary>
-    /// A room pixel coordinate's offset within its eight-pixel half block, 0 through 7, read as
-    /// <see cref="OffsetWithinBlock(int)"/> reads it.
-    /// </summary>
-    public static int OffsetWithinHalfBlock(int pixel) => OffsetWithinBlock(pixel) % HalfBlockPixels;
-
-    /// <summary>How far a room pixel coordinate lies before the last pixel of its eight-pixel half block, 0 through 7.</summary>
-    public static int OffsetFromHalfBlockEnd(int pixel) => HalfBlockPixels - 1 - OffsetWithinHalfBlock(pixel);
 
     /// <summary>The first pixel of the eight-pixel half block holding an unsigned room pixel coordinate.</summary>
     public static int HalfBlockStart(int pixel) => RequirePixel(pixel) - pixel % HalfBlockPixels;
@@ -140,19 +112,6 @@ public static partial class RoomGridConversions
     public static int WholeBlocksIn(int pixels) => RequirePixel(pixels) / BlockPixels;
 
     /// <summary>
-    /// The room screens a run of 0 through 65535 blocks along one axis reaches, a part screen counting as a whole one: the
-    /// screen count of a room that many blocks wide or high.
-    /// </summary>
-    public static int ScreensCovering(int blocks) =>
-        (Ensure.BetweenInclusive(0, ushort.MaxValue, blocks) + BlocksPerScreen - 1) / BlocksPerScreen;
-
-    /// <summary>
-    /// The block boundary nearest a room pixel coordinate: a coordinate in the first half of its block rounds back to the
-    /// block's first pixel, one in the second half on to the next block's.
-    /// </summary>
-    public static int NearestBlockBoundary(int pixel) => (RequirePixel(pixel) + HalfBlockPixels) / BlockPixels * BlockPixels;
-
-    /// <summary>
     /// The centre of the 16-pixel step, counted from zero, that a signed pixel displacement of -32768 through 32767 lies
     /// in: the displacement rounded toward lower values to a whole number of blocks, plus half a block, so -32760 through
     /// 32760. A displacement of 20 gives 24, one of -8 gives -8 and one of -20 gives -24.
@@ -160,12 +119,6 @@ public static partial class RoomGridConversions
     public static int BlockStepCentre(int displacement) =>
         Ensure.BetweenInclusive(short.MinValue, short.MaxValue, displacement)
         - (displacement % BlockPixels + BlockPixels) % BlockPixels + HalfBlockPixels;
-
-    /// <summary>The block row, 0 through 15, that an unsigned room pixel coordinate lies on within its room screen.</summary>
-    public static int BlockRowWithinScreen(int pixel) => OffsetWithinScreen(pixel) / BlockPixels;
-
-    /// <summary>Whether an unsigned room pixel coordinate lies on the bottom block row of its room screen.</summary>
-    public static bool LiesOnScreensBottomBlockRow(int pixel) => BlockRowWithinScreen(pixel) == BlocksPerScreen - 1;
 
     /// <summary>A room pixel coordinate checked to be an unsigned sixteen-bit coordinate.</summary>
     private static int RequirePixel(int pixel) => Ensure.BetweenInclusive(0, LastPixel, pixel);

@@ -34,10 +34,4 @@ public static partial class SuitPickupClosingLineWrap
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="left"/> is not a column of the row.</exception>
     public static int NarrowedLeft(int left) =>
         (Ensure.BetweenInclusive(0, RowColumns - 1, left) + ColumnsPerUpdate) % RowColumns;
-
-    /// <summary>The right edge after one update's narrowing: eight columns left, from the leftmost column round to the right.</summary>
-    /// <param name="right">The line's right edge column, 0 through 255.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="right"/> is not a column of the row.</exception>
-    public static int NarrowedRight(int right) =>
-        (Ensure.BetweenInclusive(0, RowColumns - 1, right) - ColumnsPerUpdate + RowColumns) % RowColumns;
 }

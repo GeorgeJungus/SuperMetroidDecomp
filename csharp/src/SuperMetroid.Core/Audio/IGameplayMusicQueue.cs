@@ -6,6 +6,4 @@ namespace SuperMetroid.Core.Audio;
 /// </summary>
 internal interface IGameplayMusicQueue
 {
-    /// <summary>Puts <paramref name="request"/> on the music queue.</summary>
-    void QueueMusic(GameplayMusicRequest request);
 }

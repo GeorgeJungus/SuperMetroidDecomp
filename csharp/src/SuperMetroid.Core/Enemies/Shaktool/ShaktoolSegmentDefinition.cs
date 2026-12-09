@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Enemies.Shaktool;
 
-/// <summary>Fixed initialization metadata for one of Shaktool's seven linked segments; every one is processed alike (<see cref="ShaktoolSegmentDefinitions.Processing"/>).</summary>
+/// <summary>Fixed initialization metadata for one of Shaktool's seven linked segments; every one is processed alike (<c>ShaktoolSegmentDefinitions.Processing</c>).</summary>
 /// <param name="Contact">How the segment meets Samus.</param>
 /// <param name="Stacking">Where the segment's picture stands among the room's actors (#2618).</param>
 /// <param name="InitialOrbitAngle">The segment's first angle around the segment before it.</param>

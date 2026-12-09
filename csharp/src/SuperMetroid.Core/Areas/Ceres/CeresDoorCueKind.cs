@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// What a cue of the Ceres door's animations signals (#2189): a door appearing, standing open or standing closed while it
 /// waits on Samus, the door of Ridley's room waiting on Ceres Ridley, the elevator room's wall waiting on his escape, or the
 /// door being shown or hidden, handed to Ridley's scene, switched in its collision with Samus or opening with its sound.
-/// Each owner, <see cref="CeresDoorBehavior"/>, starts the animation a waiting door's or wall's event means.
+/// Each owner, <c>CeresDoorBehavior</c>, starts the animation a waiting door's or wall's event means.
 /// </summary>
 internal enum CeresDoorCueKind
 {

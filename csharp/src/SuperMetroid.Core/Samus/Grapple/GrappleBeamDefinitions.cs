@@ -15,19 +15,6 @@ public static partial class GrappleBeamDefinitions
         /// <summary>Firing selects the Ice beam's colours before entering the firing phase.</summary>
         public const SamusBeamCombination FiringSelection = SamusBeamCombination.Ice;
     }
-
-    /// <summary>The exact sound requests the grapple beam makes.</summary>
-    public static partial class Sounds
-    {
-        /// <summary>Stop the old beam before pose-change refiring.</summary>
-        public static readonly SoundRequest RestartStop = new(SamusSound.GrappleEnd, SoundRequestPriority.Normal);
-        /// <summary>Firing the beam: start the extending beam's sound, only when no other sound is waiting.</summary>
-        public static readonly SoundRequest Fire = new(SamusSound.GrappleStart, SoundRequestPriority.WhenIdle);
-        /// <summary>A beam that latches on: the attached beam's sound.</summary>
-        public static readonly SoundRequest Attach = new(SamusSound.Grappling, SoundRequestPriority.Normal);
-        /// <summary>Every grapple teardown: stop the active grapple sound, at essential priority.</summary>
-        public static readonly SoundRequest Stop = new(SamusSound.GrappleEnd, SoundRequestPriority.Essential);
-    }
     /// <summary>Angular-physics coefficients embedded in behavior.</summary>
     public static partial class Physics
     {
@@ -37,11 +24,6 @@ public static partial class GrappleBeamDefinitions
         public const int FiringExtension = 12;
         /// <summary>The rope length at which a fired beam that has met nothing is cancelled.</summary>
         public const int FiringCancelLength = 128;
-        /// <summary>
-        /// The longest the rope becomes: firing extends a rope shorter than <see cref="FiringCancelLength"/> by
-        /// <see cref="FiringExtension"/> and then cancels it, and connected motion keeps it shorter still.
-        /// </summary>
-        public const int LongestRopeLength = FiringCancelLength - 1 + FiringExtension;
         /// <summary>Per-update downward angular acceleration, a little under a tenth of a step.</summary>
         public static readonly AngularSpeed GravityMagnitude = AngularSpeed.FromStepFraction(3, 32);
         /// <summary>Per-update angular acceleration contributed by directional input: 12/256 of a step.</summary>
@@ -136,22 +118,6 @@ public static partial class GrappleBeamDefinitions
         public const int LongRope = 64;
         /// <summary>How much a connection shortens a long rope.</summary>
         public const int LongRopeShortening = 24;
-        /// <summary>The smallest vertical radius of a body that drops standing; a smaller body drops crouching.</summary>
-        public const int StandingDropRadius = 17;
-        /// <summary>
-        /// The farthest, in pixels on each axis, the previous position may lag behind Samus after a connection snaps her
-        /// to an exact rope angle.
-        /// </summary>
-        public const int MostSnapPreviousLag = 12;
-    }
-
-    /// <summary>Firing the beam: the pose-change auto-fire wait and the art origin of the poses Draygon holds Samus in.</summary>
-    public static partial class Firing
-    {
-        /// <summary>What firing initializes the grapple's pose-change auto-fire timer to; the pose-change check counts down before checking the pose.</summary>
-        public const int PoseChangeAutoFireFrames = 10;
-        /// <summary>The art origin firing uses for the moving poses Draygon holds Samus in.</summary>
-        public const int DraygonMovingArtOrigin = 6;
     }
 
     /// <summary>How the rope is drawn: a chain of rope pictures from the muzzle toward the anchor, animated as one.</summary>
@@ -167,5 +133,4 @@ public static partial class GrappleBeamDefinitions
         /// </summary>
         public const int FirstSegmentAnimationDelay = SegmentAnimationDelay + 1;
     }
-
 }

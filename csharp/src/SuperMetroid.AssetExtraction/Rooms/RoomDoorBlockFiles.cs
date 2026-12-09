@@ -32,18 +32,6 @@ internal static partial class RoomDoorBlockFiles
     /// <summary>The name the document gives the elevator ride, which is no door definition.</summary>
     private const string ElevatorRideName = "ElevatorPseudoDoor";
 
-    /// <summary>Serializer settings shared by the document's writes and reads.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        RespectNullableAnnotations = true,
-        TypeInfoResolver = InstalledDocumentElements.Resolver,
-        WriteIndented = true,
-    };
-
     /// <summary>
     /// Every retail room's use of each level its states use, the complete domain of installed door blocks: the document
     /// names each, and the catalog requires each (<see cref="InstalledRoomLevelStreams"/>).

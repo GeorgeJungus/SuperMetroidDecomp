@@ -18,18 +18,6 @@ internal sealed partial class RoomBossEncounters
     /// <summary>The room's Crocomire, once his body has set up; none in a room without him.</summary>
     internal CrocomireEnemyState? Crocomire { get; private set; }
 
-    /// <summary>The room's Phantoon, once his body has set up; none in a room without him.</summary>
-    internal PhantoonEnemyState? Phantoon { get; private set; }
-
     /// <summary>The room's Mother Brain, once her body has set up; none in a room without her.</summary>
     internal MotherBrainEnemyState? MotherBrain { get; private set; }
-
-    /// <summary>Crocomire's body sets up: the room reads <paramref name="crocomire"/> from now on.</summary>
-    internal void Attach(CrocomireEnemyState crocomire) => Crocomire = Ensure.NotNull(crocomire);
-
-    /// <summary>Phantoon's body sets up: the room reads <paramref name="phantoon"/> from now on.</summary>
-    internal void Attach(PhantoonEnemyState phantoon) => Phantoon = Ensure.NotNull(phantoon);
-
-    /// <summary>Mother Brain's body sets up: the room reads <paramref name="motherBrain"/> from now on.</summary>
-    internal void Attach(MotherBrainEnemyState motherBrain) => MotherBrain = Ensure.NotNull(motherBrain);
 }

@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Progression;
 /// <summary>
 /// A place the game loads Samus at: a save station, an elevator's arrival, the Ceres start or the arrival on Zebes. It is
 /// an identity, named in <see cref="LoadStationDefinitions"/>: a save names the station it resumes at, the used-station
-/// record (<see cref="PersistentProgress.UsedStations"/>) keeps the stations Samus has used, and the room loader reads
+/// record (<c>PersistentProgress.UsedStations</c>) keeps the stations Samus has used, and the room loader reads
 /// where loading at the station puts Samus from the station's placement.
 /// </summary>
 public sealed partial class LoadStation

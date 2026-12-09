@@ -28,13 +28,4 @@ public static partial class EnemyPaletteSheetFile
         }
         return new EnemyPaletteSheet(compiled);
     }
-
-    /// <summary>Requires case-insensitive known property names and writes indented camel-case JSON.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

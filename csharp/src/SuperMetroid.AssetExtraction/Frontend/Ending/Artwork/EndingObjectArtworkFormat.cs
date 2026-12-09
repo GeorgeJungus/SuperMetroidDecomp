@@ -5,8 +5,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 /// <summary>File identities and exact ending/credits artwork dimensions.</summary>
 public static partial class EndingObjectArtworkFormat
 {
-    /// <summary>Required ending-artwork manifest schema revision, including all selected character, map, and sprite-composition resources; 14 is import data (#1693).</summary>
-    public const int ManifestVersion = 14;
     /// <summary>Exact compiled cloud-sheet length, 16384 bytes or 512 4-bpp 8-by-8 characters.</summary>
     public const int CloudByteCount = 512 * 32;
     /// <summary>Exact compiled explosion-sheet length, 24576 bytes or 768 4-bpp 8-by-8 characters.</summary>
@@ -52,10 +50,4 @@ public static partial class EndingObjectArtworkFormat
     /// </summary>
     internal static IReadOnlyList<EndingExplosionPicture> ExplosionPictures { get; } =
         [EndingExplosionPicture.WideExplosion, EndingExplosionPicture.ConcentricExplosion, EndingExplosionPicture.Eclipse, EndingExplosionPicture.BurstGlow];
-    /// <summary>The JSON filename of the tile references of the map <paramref name="picture"/> shows, spelled from its installed key (#2556).</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="picture"/> is no explosion picture.</exception>
-    internal static string FragmentFileName(EndingExplosionPicture picture) =>
-        EndingExplosionPictureKeys.Installed.ByIdentity.TryGetValue(picture, out string? key)
-            ? "ending-explosion-" + key + ".json"
-            : throw new ArgumentOutOfRangeException(nameof(picture));
 }

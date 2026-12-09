@@ -26,9 +26,6 @@ internal sealed partial class MenuRowOrder<TRow> : IReadOnlyList<TRow>
         this.rows = rows;
     }
 
-    /// <summary>The top row, which the cursor starts on whenever the page loads.</summary>
-    internal TRow Top => rows[0];
-
     /// <summary>How many rows the page shows.</summary>
     public int Count => rows.Length;
 
@@ -42,28 +39,6 @@ internal sealed partial class MenuRowOrder<TRow> : IReadOnlyList<TRow>
     {
         int place = rows.IndexOf(row);
         return place >= 0 ? place : throw new InvalidOperationException($"Menu row {row} is not on its page.");
-    }
-
-    /// <summary>
-    /// The row above <paramref name="row"/>, or from the top row the bottom one, which <paramref name="wrapped"/> reports.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The row is not on the page.</exception>
-    internal TRow Above(TRow row, out bool wrapped)
-    {
-        int place = PlaceOf(row);
-        wrapped = place == 0;
-        return rows[wrapped ? rows.Length - 1 : place - 1];
-    }
-
-    /// <summary>
-    /// The row below <paramref name="row"/>, or from the bottom row the top one, which <paramref name="wrapped"/> reports.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The row is not on the page.</exception>
-    internal TRow Below(TRow row, out bool wrapped)
-    {
-        int place = PlaceOf(row);
-        wrapped = place == rows.Length - 1;
-        return rows[wrapped ? 0 : place + 1];
     }
 
     /// <inheritdoc/>

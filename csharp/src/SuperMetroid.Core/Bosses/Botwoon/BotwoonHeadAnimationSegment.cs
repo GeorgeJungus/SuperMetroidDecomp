@@ -27,13 +27,4 @@ internal readonly partial record struct BotwoonHeadAnimationSegment
 
     /// <summary>The spitting head facing <paramref name="facing"/>.</summary>
     internal static BotwoonHeadAnimationSegment Spitting(CompassDirection facing) => new(BotwoonHeadAnimationSegmentKind.Spitting, facing);
-
-    /// <summary>
-    /// The visible moving head for a direction: the compass direction opening the eighth of the turn the direction lies in
-    /// selects one of the eight closed-mouth animations.
-    /// </summary>
-    internal static BotwoonHeadAnimationSegment MovingToward(TrigonometryAngle direction) => Moving(direction.DirectionOfEighth());
-
-    /// <summary>The spitting head for a direction: it faces the compass direction nearest it, so Samus is aimed at.</summary>
-    internal static BotwoonHeadAnimationSegment SpittingToward(TrigonometryAngle direction) => Spitting(direction.NearestDirection());
 }

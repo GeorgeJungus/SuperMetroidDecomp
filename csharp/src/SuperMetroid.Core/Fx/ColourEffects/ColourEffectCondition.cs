@@ -12,22 +12,12 @@ public abstract partial record ColourEffectCondition
     {
     }
 
-    /// <summary>Carries out the reaction <paramref name="reactions"/> has to this colour effect condition, through the case it is.</summary>
-    /// <param name="reactions">What its owner does on each case.</param>
-    /// <typeparam name="TContext">What the case's reaction reads besides the case.</typeparam>
-    /// <param name="context">What the case's reaction reads besides the case, handed to it so the cases are built once.</param>
-    internal abstract void React<TContext>(ColourEffectConditionReactions<TContext> reactions, TContext context);
-
-
     /// <summary>
     /// The effect watches nothing (#2544): the condition of an effect whose definition names none, and of every effect before
     /// it shows its first frame.
     /// </summary>
     public sealed partial record WatchesNothing : ColourEffectCondition
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(ColourEffectConditionReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).WatchesNothing(this, context);
-
         /// <summary>The one condition.</summary>
         public static WatchesNothing Instance { get; } = new();
     }
@@ -40,8 +30,6 @@ public abstract partial record ColourEffectCondition
     /// <param name="Height">The room height, in whole pixels, Samus must be above.</param>
     public sealed partial record RestartsWhileSamusIsHigh(int Height) : ColourEffectCondition
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(ColourEffectConditionReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).RestartsWhileSamusIsHigh(this, context);
     }
 
     /// <summary>
@@ -50,9 +38,6 @@ public abstract partial record ColourEffectCondition
     /// </summary>
     public sealed partial record EndsWhenTorizoDies : ColourEffectCondition
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(ColourEffectConditionReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).EndsWhenTorizoDies(this, context);
-
         /// <summary>The one condition.</summary>
         public static EndsWhenTorizoDies Instance { get; } = new();
     }
@@ -60,9 +45,6 @@ public abstract partial record ColourEffectCondition
     /// <summary>The effect ends on the first update the area's mini-boss is recorded dead: Spore Spawn's spores.</summary>
     public sealed partial record EndsWhenAreaMiniBossDies : ColourEffectCondition
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(ColourEffectConditionReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).EndsWhenAreaMiniBossDies(this, context);
-
         /// <summary>The one condition.</summary>
         public static EndsWhenAreaMiniBossDies Instance { get; } = new();
     }
@@ -73,9 +55,6 @@ public abstract partial record ColourEffectCondition
     /// </summary>
     public sealed partial record BurnsSamusInHeat : ColourEffectCondition
     {
-        /// <inheritdoc/>
-        internal override void React<TContext>(ColourEffectConditionReactions<TContext> reactions, TContext context) => Ensure.NotNull(reactions).BurnsSamusInHeat(this, context);
-
         /// <summary>The one condition.</summary>
         public static BurnsSamusInHeat Instance { get; } = new();
     }

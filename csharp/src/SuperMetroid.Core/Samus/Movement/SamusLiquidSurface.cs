@@ -7,11 +7,6 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// </summary>
 public abstract partial record SamusLiquidSurface
 {
-    /// <summary>Only the three cases below are surfaces.</summary>
-    private SamusLiquidSurface()
-    {
-    }
-
     /// <summary>No liquid surface.</summary>
     public static SamusLiquidSurface None { get; } = new NoSurface();
 

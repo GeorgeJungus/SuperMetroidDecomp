@@ -5,7 +5,4 @@ internal sealed partial record NoobTubeSetup : RoomObjectPlacementSetup
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.NoobTube;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpNoobTube();
 }

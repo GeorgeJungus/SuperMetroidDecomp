@@ -32,20 +32,4 @@ public sealed partial class PauseReserveTankPresentation
     /// <exception cref="ArgumentOutOfRangeException">The position is not one of the strip's six.</exception>
     internal Offset16<ScreenPixels> Anchor(int index) =>
         (uint)index < (uint)anchors.Length ? anchors[index] : throw new ArgumentOutOfRangeException(nameof(index));
-
-    /// <summary>
-    /// Draws one full, empty, partially filled, or end-cap reserve frame of the pause sheet at a strip position, in the
-    /// strip's own colours (#1544).
-    /// </summary>
-    /// <param name="entries">The screen's sprites.</param>
-    /// <param name="sheet">The pause sheet.</param>
-    /// <param name="visual">The one of the ten reserve visuals to draw.</param>
-    /// <param name="index">The place's place in the strip: a tank's, counted from the first, or the one after her last tank for the trailing cap.</param>
-    public void Draw(ScreenSprites entries, SpriteSheet sheet, PauseReserveTankVisual visual, int index)
-    {
-        // The strip position is checked before the visual.
-        Offset16<ScreenPixels> anchor = Anchor(index);
-        string name = PauseReserveTankDefinitions.InstalledNames.Of(visual);
-        Ensure.NotNull(entries).AddImage(Ensure.NotNull(sheet).Frame(PauseReserveTankParts.SheetFrameName(name)), anchor, PictureShading.Standard);
-    }
 }

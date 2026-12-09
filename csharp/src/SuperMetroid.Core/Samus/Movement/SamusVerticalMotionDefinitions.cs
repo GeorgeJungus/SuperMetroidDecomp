@@ -101,15 +101,6 @@ internal static partial class SamusVerticalMotionDefinitions
     internal static UnsignedSixteenSixteen SpaceJumpFallingSpeedLimit { get; } = UnsignedSixteenSixteen.FromWholePixels(5);
 
     /// <summary>
-    /// The speed Ceres Ridley's shove drops Samus at from its start, and below which its fall gathers speed: five pixels
-    /// an update.
-    /// </summary>
-    internal static UnsignedSixteenSixteen CeresRidleyShoveFallingSpeed { get; } = UnsignedSixteenSixteen.FromWholePixels(5);
-
-    /// <summary>The whole pixels an update at which a falling bouncing ball stops gathering speed.</summary>
-    internal const int BallBounceFallingSpeed = 5;
-
-    /// <summary>
     /// The whole pixels an update at which a falling Samus stops gathering speed: gravity is added to her fall only while
     /// its whole speed is not exactly this, so a fall set faster by something else keeps its speed.
     /// </summary>

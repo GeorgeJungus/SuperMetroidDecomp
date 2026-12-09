@@ -15,8 +15,6 @@ public sealed partial class LayeredScene : DisplayScene
     internal readonly DisplayLayer[] layers;
     /// <summary>The frame's backdrop, shading and the sprite draws its gameplay layer composes, retained by reference, not copied again.</summary>
     public FramePaint Paint { get; }
-    /// <summary>The layers, drawn in this order from back to front.</summary>
-    public ReadOnlySpan<DisplayLayer> Layers => layers;
 
     /// <summary>
     /// Every sprite draw the frame shows, frontmost first: the paint's, which a whole-gameplay layer or a turning floor
@@ -28,7 +26,7 @@ public sealed partial class LayeredScene : DisplayScene
     /// <summary>Keeps the frame's paint and copies its layer order.</summary>
     /// <param name="paint">The frame's backdrop, shading and the sprite draws its gameplay layer composes, independent of later simulation writes.</param>
     /// <param name="layers">The layers from back to front; with none the backdrop shows alone, and a whole-gameplay layer must come first.</param>
-    /// <param name="brightness">The frame's brightness, from black (zero) to <see cref="DisplayBrightness.Full"/>.</param>
+    /// <param name="brightness">The frame's brightness, from black (zero) to <c>DisplayBrightness.Full</c>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="paint"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="brightness"/> is out of range.</exception>
     /// <exception cref="ArgumentException">
@@ -55,13 +53,6 @@ public sealed partial class LayeredScene : DisplayScene
         this.layers = layers.ToArray();
         SpriteDraws = AllSpriteDraws(paint, this.layers);
     }
-
-    /// <inheritdoc/>
-    public override void DrawWith<TDrawer>(TDrawer drawer) => drawer.DrawLayered(this);
-
-    /// <inheritdoc/>
-    internal override DisplayScene AtBrightness(DisplayBrightness brightness) =>
-        brightness == Brightness ? this : new LayeredScene(Paint, layers, brightness);
 
     /// <summary>Whether <paramref name="layer"/> is one of <paramref name="layers"/>, as the same instance.</summary>
     private static bool Holds(ReadOnlySpan<DisplayLayer> layers, SpritesLayer layer)

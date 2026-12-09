@@ -3,9 +3,6 @@ namespace SuperMetroid.Core.Enemies.Gunship;
 /// <summary>The gunship's liftoff dust clouds.</summary>
 public static partial class GunshipDustDefinitions
 {
-    /// <summary>Dust is eighty pixels below Samus.</summary>
-    public const int YOffset = 80;
-
     /// <summary>
     /// The six dust clouds the gunship raises as its engines fire, in the order it spawns them: the inner, middle and
     /// outer clouds right of Samus, then the same three on her left, each with its horizontal offset from Samus and the

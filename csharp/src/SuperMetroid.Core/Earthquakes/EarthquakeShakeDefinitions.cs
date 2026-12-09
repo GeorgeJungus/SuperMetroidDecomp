@@ -46,7 +46,7 @@ public static partial class EarthquakeShakeDefinitions
 
     /// <summary>
     /// The reaches that shake the enemies, each update giving them another
-    /// <see cref="SuperMetroid.Core.Fx.RoomEarthquakeDefinitions.EnemyShakeDuration"/> updates of shaking, and draw the
+    /// <c>SuperMetroid.Core.Fx.RoomEarthquakeDefinitions.EnemyShakeDuration</c> updates of shaking, and draw the
     /// enemies' projectiles displaced with them.
     /// </summary>
     public static IReadOnlySet<EarthquakeReach> EnemyReaches { get; } = new HashSet<EarthquakeReach>

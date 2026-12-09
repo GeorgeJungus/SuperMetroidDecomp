@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Gameplay;
 /// Assists that change how forgiving a session is without changing how the game plays out underneath them: Samus
 /// cannot die, ammunition never runs out, the escape countdown holds at its last second, the map is revealed, the
 /// Tourian statues stand open, a loadout is granted, defeated encounters return when a save is loaded, the opening
-/// cinematic is skipped, and the ending reads a chosen clear time. <see cref="None"/> is the unassisted game.
+/// cinematic is skipped, and the ending reads a chosen clear time. <c>None</c> is the unassisted game.
 /// </summary>
 /// <remarks>
 /// Every assist works at one seam around the game's own behaviour, so damage, firing, timers and room setup keep their
@@ -15,9 +15,6 @@ namespace SuperMetroid.Core.Gameplay;
 /// </remarks>
 public sealed partial record GameplayAssists
 {
-    /// <summary>The unassisted game: no assist is active.</summary>
-    public static GameplayAssists None { get; } = new();
-
     /// <summary>
     /// Whether Samus cannot die: a lethal hit leaves her at one energy, and a shinespark keeps draining down to one
     /// energy instead of stopping at its low-energy cutoff. Collisions still end a shinespark.
@@ -34,7 +31,7 @@ public sealed partial record GameplayAssists
     /// </summary>
     /// <remarks>
     /// Firing still consumes ammunition and publishes its ordinary projectile, HUD and sound effects; the selected
-    /// weapon stays selected after its last round (<see cref="AmmoLoanGuard"/>).
+    /// weapon stays selected after its last round (<c>AmmoLoanGuard</c>).
     /// </remarks>
     public bool AmmoNeverRunsOut { get; init; }
 

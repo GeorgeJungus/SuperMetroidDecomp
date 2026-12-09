@@ -24,10 +24,4 @@ internal static partial class CeresRidleyFightDefinitions
 
     /// <summary>The updates a hit flashes him for.</summary>
     internal const int HurtFlash = 13;
-
-    /// <summary>
-    /// The updates a hit landing on an odd count of a running flash flashes him for: one longer, so the flash keeps its
-    /// place in the alternation.
-    /// </summary>
-    internal const int HurtFlashKeepingPhase = 14;
 }

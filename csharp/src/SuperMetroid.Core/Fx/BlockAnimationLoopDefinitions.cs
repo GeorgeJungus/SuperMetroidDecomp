@@ -38,14 +38,6 @@ public static partial class BlockAnimationLoopDefinitions
     }.ToFrozenDictionary();
 
     /// <summary>
-    /// The loops that wait, showing nothing, until a pass on which the area's boss is recorded defeated, and show their first
-    /// frame on that pass, never testing the boss again: the Wrecked Ship treadmills wait for Phantoon. Every other loop
-    /// shows its first frame on its first pass.
-    /// </summary>
-    internal static readonly FrozenSet<BlockAnimation> AwaitingAreaBoss =
-        [BlockAnimation.WreckedShipTreadmillRightwards, BlockAnimation.WreckedShipTreadmillLeftwards, BlockAnimation.WreckedShipScreen];
-
-    /// <summary>
     /// The animation a room effect of each type shows on the effect overlay; an effect of any other type shows none
     /// there.
     /// </summary>

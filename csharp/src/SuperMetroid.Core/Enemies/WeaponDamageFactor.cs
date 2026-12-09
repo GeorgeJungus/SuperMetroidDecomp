@@ -28,9 +28,6 @@ public readonly partial record struct WeaponDamageFactor
     /// <summary>The weapon does double its damage.</summary>
     public static WeaponDamageFactor Double { get; } = new(2 * HalvesPerWholeDamage);
 
-    /// <summary>Whether the weapon does no damage at all.</summary>
-    public bool IsNone => _halves == 0;
-
     /// <summary>
     /// The damage a hit by a weapon of <paramref name="weaponDamage"/>, zero or more, deals: half the weapon's damage,
     /// rounded down, once for each half of the factor.

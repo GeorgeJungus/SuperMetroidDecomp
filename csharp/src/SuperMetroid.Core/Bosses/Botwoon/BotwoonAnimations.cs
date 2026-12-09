@@ -112,9 +112,6 @@ internal static partial class BotwoonAnimations
     internal static Animation<BotwoonSpitSegment> SpitFlight { get; } =
         Animation<BotwoonSpitSegment>.Looping([SpitSegments.Whole(BotwoonSpitSegment.Flight)]);
 
-    /// <summary>Every projectile frame his body segments and his spit show.</summary>
-    internal static IEnumerable<EnemyProjectileFrameId> ProjectileFrames => BodySegments.Frames.Concat(SpitSegments.Frames);
-
     /// <summary>The head animation that starts at <paramref name="segment"/>.</summary>
     internal static Animation<BotwoonHeadAnimationSegment> HeadStartingWith(BotwoonHeadAnimationSegment segment) => HeadStartingAt[segment];
 

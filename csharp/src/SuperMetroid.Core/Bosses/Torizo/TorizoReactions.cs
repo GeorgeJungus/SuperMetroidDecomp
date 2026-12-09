@@ -16,7 +16,4 @@ internal static partial class TorizoReactions
 
     /// <summary>The shot reaction of the frames that stand up and sit down.</summary>
     internal static EnemyReaction StandUpSitDownShot { get; } = EnemyReaction.OfSpecies("Torizo.StandUpSitDownShot");
-
-    /// <summary>Golden Torizo's own shot reaction, which its contact takes by its radius.</summary>
-    internal static EnemyReaction GoldenShot => SpeciesOwnReactions.TorizoGoldenShot;
 }

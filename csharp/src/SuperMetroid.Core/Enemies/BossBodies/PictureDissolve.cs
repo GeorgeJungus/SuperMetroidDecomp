@@ -40,24 +40,4 @@ public sealed partial class PictureDissolve
 
     /// <summary>The bands the dissolve shows in: one past the highest band a pixel names.</summary>
     public int BandCount { get; }
-
-    /// <summary>
-    /// The pixels the picture hides once each band has shown the steps <paramref name="bandSteps"/> gives it, by band: each
-    /// pixel whose band has shown at least the steps that erase it.
-    /// </summary>
-    /// <exception cref="ArgumentException">The steps do not name every band, or one is below zero.</exception>
-    public HiddenPicturePixels Hidden(ReadOnlySpan<int> bandSteps)
-    {
-        if (bandSteps.Length < BandCount)
-            throw new ArgumentException($"The dissolve shows {BandCount} bands; the steps name {bandSteps.Length}.", nameof(bandSteps));
-        foreach (int steps in bandSteps)
-        {
-            if (steps < 0)
-                throw new ArgumentException($"A band shows {steps} steps of the dissolve, below none.", nameof(bandSteps));
-        }
-        var hidden = new bool[Pixels.Length];
-        for (int index = 0; index < hidden.Length; index++)
-            hidden[index] = Pixels[index] is { } pixel && bandSteps[pixel.Band] >= pixel.ErasedAfterSteps;
-        return new HiddenPicturePixels(Size, ImmutableArray.Create(hidden));
-    }
 }

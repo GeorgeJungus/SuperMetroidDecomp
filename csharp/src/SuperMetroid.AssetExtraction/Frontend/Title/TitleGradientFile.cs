@@ -12,9 +12,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Title;
 /// <summary>Reads and writes the installed title gradient: sixteen zoom variants, each described by its stops (#1468).</summary>
 public static partial class TitleGradientFile
 {
-    /// <summary>Installed JSON filename selected by the title presentation catalog.</summary>
-    public const string FileName = "title-gradient.json";
-
     /// <summary>
     /// Revision 5 of the sixteen-variant schema (#1468): the variants in order of their zoom ranges, each by its stops, each the line
     /// its band begins on, its colour written as <c>#rrggbb</c> (#2564) and the name of its blend (#1709). Revision 4 stored the

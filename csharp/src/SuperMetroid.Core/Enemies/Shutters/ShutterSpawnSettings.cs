@@ -11,6 +11,4 @@ internal sealed partial record ShutterSpawnSettings(
     SignedSixteenSixteen Speed, VerticalDirection PrimaryDirection, ShutterTrigger Trigger, int TravelDistance,
     ShutterRest RestAfterMovingUp, ShutterRest RestAfterMovingDown) : EnemySpawnSettings
 {
-    /// <summary>Which kind of trigger starts it moving.</summary>
-    internal ShutterTriggerMode TriggerMode => Trigger.Mode;
 }

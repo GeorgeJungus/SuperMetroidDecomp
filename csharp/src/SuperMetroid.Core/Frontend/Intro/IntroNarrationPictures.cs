@@ -21,56 +21,6 @@ public static partial class IntroNarrationPictures
     /// <summary>The row, counted in glyphs from the narration's top, the final line's picture starts at.</summary>
     internal const int FinalLineRow = IntroNarrationText.FirstTextRow + IntroNarrationText.TextRows;
 
-    /// <summary>The side of one narration glyph in pixels.</summary>
-    private const int GlyphPixels = ScreenGeometry.BackgroundCellSizePixels;
-
-    /// <summary>
-    /// Pixels the narration pages show above the screen's top: the pages' first row of glyphs lies one row up from the
-    /// screen's top, the same distance the flashback rooms lie up.
-    /// </summary>
-    private const int PagesRaise = IntroCinematicState.GameplayFlashbackVerticalScroll;
-
     /// <summary>The name of <paramref name="letter"/>'s picture, which shows each colour variant as a shade (#1512).</summary>
     internal static string Letter(char letter) => $"letter-{letter}";
-
-    /// <summary>
-    /// The plane showing the first card in <paramref name="shading"/>, the scene's crossfade shading (#1512).
-    /// </summary>
-    internal static PicturedPlane FirstCardPlane(InstalledSpriteSheets sheets, PictureShading shading) =>
-        Plane([new PlacedPlanePicture(Sheet(sheets).Frame(FirstCard), default, Ensure.NotNull(shading))]);
-
-    /// <summary>
-    /// The screen of the narration pages (#1512, #1555): the final line in <paramref name="finalLine"/>, the scene's
-    /// crossfade shading, and each letter <paramref name="text"/> holds at its screen pixel in its glow's shade, as
-    /// <paramref name="shown"/> shows it.
-    /// </summary>
-    internal static PicturedPlane PagesPlane(InstalledSpriteSheets sheets, IntroNarrationText text, PictureShading finalLine,
-        Func<PictureShading, PictureShading> shown)
-    {
-        Ensure.NotNull(text);
-        SpriteSheet sheet = Sheet(sheets);
-        var placed = ImmutableArray.CreateBuilder<PlacedPlanePicture>();
-        Ensure.NotNull(shown);
-        placed.Add(new(sheet.Frame(FinalLine), At(0, FinalLineRow), Ensure.NotNull(finalLine)));
-        for (int row = IntroNarrationText.FirstTextRow; row < IntroNarrationText.FirstTextRow + IntroNarrationText.TextRows; row++)
-        {
-            for (int column = 0; column < IntroNarrationText.GlyphColumns; column++)
-            {
-                IntroTextCell cell = text.ShownAt(column, row);
-                if (cell.Letter is { } letter)
-                    placed.Add(new(sheet.Frame(Letter(letter)), At(column, row), shown(PictureShading.Shaded(IntroShades.Glow(cell.Glow)))));
-            }
-        }
-        return Plane(placed.ToImmutable());
-    }
-
-    /// <summary>The screen pixel of the glyph at <paramref name="column"/> of <paramref name="row"/>, counted from the narration's top.</summary>
-    private static Offset16<PlanePixels> At(int column, int row) =>
-        new(column * GlyphPixels, row * GlyphPixels - PagesRaise);
-
-    /// <summary>The installed narration picture sheet.</summary>
-    private static SpriteSheet Sheet(InstalledSpriteSheets sheets) => Ensure.NotNull(sheets).Get(SpriteSheetId.IntroNarrationPictures);
-
-    /// <summary>A narration plane holding <paramref name="placed"/>.</summary>
-    private static PicturedPlane Plane(ImmutableArray<PlacedPlanePicture> placed) => new(placed);
 }

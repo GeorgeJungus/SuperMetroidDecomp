@@ -16,10 +16,4 @@ public static partial class CeresRidleyShadeDefinitions
 
     /// <summary>The steps of the self-destruct warning's alarm colour cycle, after whose last it starts again.</summary>
     public const int AlarmStepCount = 16;
-
-    /// <summary>
-    /// The alarm steps each of the alarm's colourings shows for (#2409): each step, at the alarm's cadence, shows the
-    /// next.
-    /// </summary>
-    public const int AlarmStepsPerColouring = 1;
 }

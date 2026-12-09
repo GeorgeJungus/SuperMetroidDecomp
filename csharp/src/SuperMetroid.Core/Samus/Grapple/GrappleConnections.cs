@@ -22,27 +22,4 @@ internal static partial class GrappleConnections
     /// </summary>
     internal static SpecialConnection Reflection(SpecialConnection stop) =>
         new(ReflectionTurn - stop.Angle, SamusPoseMirror.Of(stop.Pose), stop.SamusOffset.MirroredX(), stop.Phase);
-
-    /// <summary>Whether <paramref name="movement"/> cancels firing the Grapple (<see cref="SamusMovementTypeDefinitions"/>).</summary>
-    internal static bool CancelsFiring(SamusMovementType movement) =>
-        SamusMovementTypeDefinitions.Movements[movement].GrappleFiring == GrappleFiringResponse.Cancelled;
-
-    /// <summary>Directional standing/crouching poses after the rope drops.</summary>
-    internal static SamusPoseId DroppedPose(SamusProjectileDirection direction, bool compact) => direction switch
-    {
-        SamusProjectileDirection.UpFacingRight => compact ? CrouchingAimUpRightPose : StandingAimUpRightPose,
-        SamusProjectileDirection.UpRight => compact ? CrouchingAimDiagonalUpRightPose : StandingAimDiagonalUpRightPose,
-        SamusProjectileDirection.Right or SamusProjectileDirection.DownFacingRight => compact ? CrouchingRightPose : FacingRightNormalPose,
-        SamusProjectileDirection.DownRight => compact ? CrouchingAimDiagonalDownRightPose : StandingAimDiagonalDownRightPose,
-        SamusProjectileDirection.DownFacingLeft or SamusProjectileDirection.Left => compact ? CrouchingLeftPose : FacingLeftNormalPose,
-        SamusProjectileDirection.DownLeft => compact ? CrouchingAimDiagonalDownLeftPose : StandingAimDiagonalDownLeftPose,
-        SamusProjectileDirection.UpLeft => compact ? CrouchingAimDiagonalUpLeftPose : StandingAimDiagonalUpLeftPose,
-        SamusProjectileDirection.UpFacingLeft => compact ? CrouchingAimUpLeftPose : StandingAimUpLeftPose,
-        _ => throw new ArgumentOutOfRangeException(nameof(direction)),
-    };
-
-    /// <summary>The connection <paramref name="policy"/> installs for a grapple fired in <paramref name="fireDirection"/>.</summary>
-    /// <exception cref="KeyNotFoundException">The policy or direction is not a defined member.</exception>
-    internal static GrappleConnection ResolveConnection(GrappleConnectionPolicy policy, SamusProjectileDirection fireDirection) =>
-        Directional[policy][fireDirection];
 }

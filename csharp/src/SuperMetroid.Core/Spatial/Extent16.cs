@@ -30,9 +30,6 @@ public readonly partial record struct Extent16<TSpace>
     /// <summary>No extent.</summary>
     public static Extent16<TSpace> Zero => default;
 
-    /// <summary>Replaces the X extent with a size that must already lie in 0 through 65535.</summary>
-    public Extent16<TSpace> WithX(int x) => this with { X = checked((ushort)x) };
-
     /// <summary>Replaces the Y extent with a size that must already lie in 0 through 65535.</summary>
     public Extent16<TSpace> WithY(int y) => this with { Y = checked((ushort)y) };
 

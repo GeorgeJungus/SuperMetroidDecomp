@@ -22,10 +22,7 @@ public readonly partial record struct MotherBrainWalkCredit
     /// <summary>Credit for one walking step: earning reaches it to step forward, and an ordinary hit costs it.</summary>
     public const int StepCredit = 256;
 
-    /// <summary>The cost of one Hyper Beam hit in the final phase, which recoils her when it overdraws the credit.</summary>
-    public const int HyperBeamShotCost = 266;
-
-    /// <summary>Stores the credit, 0 through <see cref="WrappingCounter.LargestCount"/>; callers use <see cref="Of"/>.</summary>
+    /// <summary>Stores the credit, 0 through <see cref="WrappingCounter.LargestCount"/>; callers use <c>Of</c>.</summary>
     internal MotherBrainWalkCredit(int credit) => Credit = Ensure.BetweenInclusive(0, WrappingCounter.LargestCount, credit);
 
     /// <summary>The credit, 0 through <see cref="WrappingCounter.LargestCount"/>, for the snapshot codec and parity checks.</summary>
@@ -34,27 +31,9 @@ public readonly partial record struct MotherBrainWalkCredit
     /// <summary>No credit at all.</summary>
     public static MotherBrainWalkCredit Empty => default;
 
-    /// <summary>Whether no credit remains; a standing turn with no credit takes the retreating branch.</summary>
-    public bool IsEmpty => Credit == 0;
-
-    /// <summary>Whether the credit is below one step.</summary>
-    public bool BelowStep => Credit < StepCredit;
-
-    /// <summary>A stated credit of 0 through <see cref="WrappingCounter.LargestCount"/>, as the encounter assigns after a step or a retreat.</summary>
-    public static MotherBrainWalkCredit Of(int credit) => new(credit);
-
-    /// <summary>Earns <paramref name="credit"/> on a standing turn; past the count's top the sum starts again from zero.</summary>
-    /// <param name="credit">The credit a standing turn earns, 0 through <see cref="WrappingCounter.LargestCount"/>.</param>
-    public MotherBrainWalkCredit AddCredit(int credit) => new(WrappingCounter.AddCount(Credit, credit));
-
     /// <summary>Whether a hit costing <paramref name="cost"/> leaves a remainder that does not read as overdrawn.</summary>
     /// <param name="cost">The hit's cost, 0 through <see cref="WrappingCounter.LargestCount"/>.</param>
     public bool CoversShot(int cost) => !WrappingCounter.ReadsBelowZero(Remainder(cost));
-
-    /// <summary>Spends a hit's <paramref name="cost"/>: the remainder when <see cref="CoversShot"/>, otherwise no credit.</summary>
-    /// <param name="cost">The hit's cost, 0 through <see cref="WrappingCounter.LargestCount"/>.</param>
-    public MotherBrainWalkCredit SpendForShot(int cost) =>
-        CoversShot(cost) ? new(Remainder(cost)) : Empty;
 
     /// <summary>The credit less <paramref name="cost"/>, wrapping below zero to the count's top.</summary>
     private int Remainder(int cost) => WrappingCounter.SubtractCount(Credit, cost);

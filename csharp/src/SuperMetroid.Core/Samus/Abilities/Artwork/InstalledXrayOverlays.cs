@@ -69,12 +69,4 @@ public sealed partial class InstalledXrayOverlays
         tankBlocks.TryGetValue(tank, out RoomBlockAppearance block)
             ? block
             : throw new ArgumentOutOfRangeException(nameof(tank), tank, "The X-ray reveals only a tank by an installed block.");
-
-    /// <summary>Returns a room overlay's installed records in draw order.</summary>
-    /// <param name="overlay">The active room state's overlay; a state without one reveals no room blocks.</param>
-    /// <returns>The shared copied record list; coordinates are room-block positions with the appearance shown there.</returns>
-    /// <exception cref="InvalidDataException">No installed list exists for the overlay.</exception>
-    public IReadOnlyList<XrayRoomOverlayVisual> RoomBlocks(XrayRoomOverlayDefinition overlay) =>
-        rooms.TryGetValue(Ensure.NotNull(overlay), out XrayRoomOverlayVisual[]? visuals) ? visuals :
-        throw new InvalidDataException($"Missing installed X-ray room overlay {overlay.Name}.");
 }

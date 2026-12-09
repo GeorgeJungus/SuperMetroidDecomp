@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Escape;
 
 /// <summary>
 /// How an escape room's horizontal shaking turns diagonal now and then (#2287): on an update the chance takes, the room
-/// shakes diagonally for <see cref="ZebesEscapeDefinitions.DiagonalFrames"/> updates, then horizontally again.
+/// shakes diagonally for <c>ZebesEscapeDefinitions.DiagonalFrames</c> updates, then horizontally again.
 /// </summary>
 /// <param name="Horizontal">The shake the room returns to.</param>
 /// <param name="Diagonal">The shake the room turns to.</param>

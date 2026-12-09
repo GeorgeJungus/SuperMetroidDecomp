@@ -11,8 +11,6 @@ public static partial class ProjectileSpriteDefinitions
     /// pose for the stage it shows, with a composition the cartridge stores again byte for byte held once (#2295).
     /// </summary>
     public const int Version = 4;
-    /// <summary>Installed JSON resource filename for editable projectile sprite compositions, separate from their timing, damage, and collision mechanics.</summary>
-    public const string FileName = "projectile-compositions.json";
     /// <summary>Maximum sprite parts allowed in one authored composition, 128, matching the screen's sprite capacity rather than an animation-frame count.</summary>
     public const int MaximumParts = 128;
     /// <summary>Sixteen columns and thirty-two rows in the logical OBJ character grid; row times sixteen plus column forms the nine-bit tile index, with large-part neighbors wrapping natively.</summary>

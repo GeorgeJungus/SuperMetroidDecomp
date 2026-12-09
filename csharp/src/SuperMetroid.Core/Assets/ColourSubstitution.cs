@@ -10,10 +10,6 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public sealed partial record ColourSubstitution : ColourEffect
 {
-    /// <summary>Keeps the colour shown in place of each colour replaced.</summary>
-    /// <param name="shownInPlaceOf">The colour shown in place of each colour replaced, by the colour it replaces.</param>
-    public ColourSubstitution(ImmutableDictionary<RgbColor, RgbColor> shownInPlaceOf) => ShownInPlaceOf = Ensure.NotNull(shownInPlaceOf);
-
     /// <summary>The colour shown in place of each colour replaced, by the colour it replaces.</summary>
     public ImmutableDictionary<RgbColor, RgbColor> ShownInPlaceOf { get; }
 

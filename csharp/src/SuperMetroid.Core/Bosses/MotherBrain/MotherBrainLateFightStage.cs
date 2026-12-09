@@ -6,19 +6,19 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// </summary>
 public enum MotherBrainLateFightStage
 {
-    /// <summary>Her rainbow beam's attack, charged and fired once her second phase's health runs out. Its phases are <see cref="MotherBrainRainbowPhase"/>.</summary>
+    /// <summary>Her rainbow beam's attack, charged and fired once her second phase's health runs out. Its phases are <c>MotherBrainRainbowPhase</c>.</summary>
     RainbowBeam,
 
-    /// <summary>Her finishing Samus off with onion rings and bombs until the final beam, which the Baby interrupts. Its phases are <see cref="MotherBrainFinishOffPhase"/>.</summary>
+    /// <summary>Her finishing Samus off with onion rings and bombs until the final beam, which the Baby interrupts. Its phases are <c>MotherBrainFinishOffPhase</c>.</summary>
     FinishingSamusOff,
 
-    /// <summary>The Baby Metroid draining her: taken aback, firing back, retreating and greying into a corpse. Its phases are <see cref="MotherBrainDrainedPhase"/>.</summary>
+    /// <summary>The Baby Metroid draining her: taken aback, firing back, retreating and greying into a corpse. Its phases are <c>MotherBrainDrainedPhase</c>.</summary>
     DrainedByBaby,
 
-    /// <summary>Her revival from the corpse and her attacks on the Baby Metroid. Its phases are <see cref="MotherBrainRevivalPhase"/>.</summary>
+    /// <summary>Her revival from the corpse and her attacks on the Baby Metroid. Its phases are <c>MotherBrainRevivalPhase</c>.</summary>
     Reviving,
 
-    /// <summary>Her third phase's fight against the Hyper Beam. Its phases are <see cref="MotherBrainPhase3FightPhase"/>.</summary>
+    /// <summary>Her third phase's fight against the Hyper Beam. Its phases are <c>MotherBrainPhase3FightPhase</c>.</summary>
     Phase3Fight,
 
     /// <summary>Her final death and the escape it starts. Its phases are <see cref="MotherBrainDeathPhase"/>.</summary>

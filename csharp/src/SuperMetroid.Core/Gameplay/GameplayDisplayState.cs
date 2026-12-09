@@ -13,10 +13,4 @@ internal sealed partial class GameplayDisplayState
     /// origins, and the next frame boundary shows it. The consumer never moves physical coordinates.
     /// </summary>
     public TurningFloorTransform? ActiveTurningFloor { get; set; }
-
-    /// <summary>
-    /// The scene the most recent shown (or loading) frame shows, which only the frame boundary latches (#2498). An update
-    /// without a frame boundary leaves it unchanged; before any frame boundary it shows no room.
-    /// </summary>
-    public GameplayDisplayLatch Latched { get; internal set; } = LatchBeforeFirstRoom.NothingLatched;
 }

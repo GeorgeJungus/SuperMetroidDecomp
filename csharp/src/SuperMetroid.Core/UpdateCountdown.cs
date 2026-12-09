@@ -5,13 +5,13 @@ namespace SuperMetroid.Core;
 /// owner that waits counts it once on each of its updates and reads from it whether it is over, its age or the updates it
 /// has left. A wait of <c>n</c> updates is over on its <c>n</c>th count; a wait that is over stays over until it is
 /// restarted. Every wait of the game is one of these or an animation segment, apart from the boss fights' own
-/// (<see cref="Bosses.BossCountdown"/>, <see cref="Bosses.HeldBossCountdown"/>) and the timers whose wrap past zero the
+/// (<see cref="Bosses.BossCountdown"/>, <c>Bosses.HeldBossCountdown</c>) and the timers whose wrap past zero the
 /// game shows (<see cref="Compatibility.WrappingCountdown"/>).
 /// </summary>
 /// <remarks>
 /// Three ways of counting cover what owners do once the wait is over: <see cref="Count"/> for an owner that never counts
 /// an over wait (counting one is a defect and throws), <see cref="Step"/> for an owner that asks every update whether the
-/// wait is over, and <see cref="StepEnds"/> for an owner that acts only on the update the wait ends.
+/// wait is over, and <c>StepEnds</c> for an owner that acts only on the update the wait ends.
 /// </remarks>
 public sealed partial class UpdateCountdown
 {
@@ -30,12 +30,6 @@ public sealed partial class UpdateCountdown
 
     /// <summary>The updates the wait has counted so far, from none at its start to <see cref="Length"/> once it is over.</summary>
     public int Age => Length - UpdatesLeft;
-
-    /// <summary>Whether the wait has counted none of its updates yet.</summary>
-    public bool IsUncounted => UpdatesLeft == Length;
-
-    /// <summary>Whether the wait has counted its first update and no other.</summary>
-    public bool HasCountedOnlyItsFirst => Length != 0 && UpdatesLeft == Length - 1;
 
     /// <summary>Whether the wait has counted every one of its updates.</summary>
     public bool IsOver => UpdatesLeft == 0;
@@ -68,27 +62,6 @@ public sealed partial class UpdateCountdown
         UpdatesLeft = updates;
     }
 
-    /// <summary>
-    /// Changes how long the wait lasts to <paramref name="updates"/>, keeping the updates it has counted: a wait that has
-    /// already counted as many is over.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="updates"/> is negative.</exception>
-    internal void LastFor(int updates)
-    {
-        int age = Age;
-        Length = Ensure.BetweenInclusive(0, int.MaxValue, updates);
-        UpdatesLeft = Math.Max(0, updates - age);
-    }
-
-    /// <summary>Gives the wait <paramref name="updates"/> more updates than it has left, lengthening it by as many.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="updates"/> is negative.</exception>
-    internal void Lengthen(int updates)
-    {
-        Ensure.BetweenInclusive(0, int.MaxValue - Length, updates);
-        Length += updates;
-        UpdatesLeft += updates;
-    }
-
     /// <summary>Ends the wait now, with the updates it had left uncounted.</summary>
     internal void End()
     {
@@ -115,10 +88,6 @@ public sealed partial class UpdateCountdown
             UpdatesLeft--;
         return IsOver;
     }
-
-    /// <summary>Counts one update of a running wait; a wait that is over stays over.</summary>
-    /// <returns>Whether this update ended the wait: never once it was already over.</returns>
-    internal bool StepEnds() => IsRunning && Count();
 
     /// <inheritdoc />
     public override string ToString() => $"{UpdatesLeft} of {Length} updates left";

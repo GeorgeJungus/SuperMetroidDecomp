@@ -13,14 +13,6 @@ public sealed partial class InstalledProjectileTrails
     /// <summary>Takes the validated appearance of every trail frame.</summary>
     private InstalledProjectileTrails(Dictionary<SuperMetroid.Core.Samus.Projectiles.ProjectileTrailFrame, SpritePart> attributes) =>
         this.attributes = attributes;
-
-    /// <summary>Uses stable camel-case output and rejects unknown appearance properties.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
     /// <summary>Resolves one trail frame to its selected single-piece appearance.</summary>
     /// <param name="frame">The trail frame: one of the ice sparkles', the wave trail's or the missile trail's.</param>
     /// <returns>The character, palette, depth and mirroring.</returns>
@@ -50,9 +42,4 @@ public sealed partial class InstalledProjectileTrails
         }
         return new(attributes);
     }
-    /// <summary>Serializes all trail appearances in the schema <see cref="Load"/> reads.</summary>
-    /// <param name="document">Authored frame dictionary read for serialization, not retained by the writer.</param>
-    /// <returns>A new caller-owned UTF-8 JSON byte array with camel-case properties and indented formatting.</returns>
-    public static byte[] Write(ProjectileTrailDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.ProjectileTrailDocument>(Options));
 }

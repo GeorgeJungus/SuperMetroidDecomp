@@ -23,7 +23,7 @@ public static partial class WreckedShipGhostAppearanceDefinitions
         };
 
     /// <summary>
-    /// The timings of a ghost's flicker steps as it appears (<see cref="WreckedShipGhostFlickerStep"/>), in order; flickering
+    /// The timings of a ghost's flicker steps as it appears (<c>WreckedShipGhostFlickerStep</c>), in order; flickering
     /// ends when the last step does, leaving the ghost visible. The hidden steps shorten and the shown steps lengthen, each
     /// length held for a pair of hidden and shown steps; the ghost starts hidden. Once a step has shown the ghost, the hidden
     /// steps that follow leave it shown, so the steps' lengths decide when the ghost first appears and when its flicker
@@ -50,18 +50,13 @@ public static partial class WreckedShipGhostAppearanceDefinitions
     /// <summary>How much longer a new ghost waits before it first watches Samus than a faded one waits to reappear, in updates.</summary>
     private const int FirstWatchExtraDelay = 160;
 
-    /// <summary>
-    /// The updates from the ghost's appearance to its flicker's first step: the first update it brightens starts the step.
-    /// </summary>
-    internal const int FlickerFirstStepDelay = 1;
-
     /// <summary>How long the ghost stays visible once its appearance starts bobbing, in updates.</summary>
     internal const int VisibleDuration = 120;
 
     /// <summary>How long a ghost that has faded away stays hidden before it watches Samus again, in updates (#2182).</summary>
     internal const int ReappearanceDelay = 120;
 
-    /// <summary>How long Samus stays nearly still, within <see cref="StillMargin"/>, before the ghost appears, in updates.</summary>
+    /// <summary>How long Samus stays nearly still, within <c>StillMargin</c>, before the ghost appears, in updates.</summary>
     internal const int StillPositionDuration = 64;
 
     /// <summary>How many watching updates Samus keeps her facing before the ghost appears.</summary>
@@ -72,7 +67,4 @@ public static partial class WreckedShipGhostAppearanceDefinitions
 
     /// <summary>The bobbing ghost's vertical acceleration, three thirty-seconds of a pixel an update.</summary>
     internal static SignedSixteenSixteen BobAcceleration { get; } = SignedSixteenSixteen.FromPixelFraction(3, 32);
-
-    /// <summary>How far Samus may move on each axis, in pixels, and still count as nearly still.</summary>
-    internal static Offset16<RoomPixels> StillMargin { get; } = new(1, 1);
 }

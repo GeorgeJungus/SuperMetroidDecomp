@@ -14,9 +14,6 @@ internal static partial class SamusHorizontalSpeedDefinitions
     /// <summary>The extra run speed a dash without the Speed Booster is held at: two pixels an update.</summary>
     internal static readonly UnsignedSixteenSixteen UnboostedExtraRunSpeedCap = UnsignedSixteenSixteen.FromWholePixels(2);
 
-    /// <summary>The most times the slowdown level halves the total speed, however high the level (#2280).</summary>
-    internal const int LargestSpeedHalvings = 4;
-
     /// <summary>The most whole pixels Samus's speed moves her in one update, either way (#2280).</summary>
     internal const int LargestWholeDisplacement = 15;
 
@@ -68,7 +65,7 @@ internal static partial class SamusHorizontalSpeedDefinitions
 
     /// <summary>
     /// Each movement's speeds in air. Draygon's hold and special movement have none of their own in air: they take
-    /// water's standing and running speeds (<see cref="WaterSpeedsInAir"/>).
+    /// water's standing and running speeds (<c>WaterSpeedsInAir</c>).
     /// </summary>
     internal static IReadOnlyDictionary<M, SamusHorizontalSpeeds> Air { get; } = new Dictionary<M, SamusHorizontalSpeeds>
     {
@@ -168,16 +165,6 @@ internal static partial class SamusHorizontalSpeedDefinitions
             [SamusLiquidMedium.Water] = Water,
             [SamusLiquidMedium.LavaOrAcid] = LavaOrAcid,
         });
-
-    /// <summary>
-    /// The speeds Draygon's hold and special movement take in air (<see cref="WaterSpeedsInAir{TMovement, TSpeeds}"/>):
-    /// held by Draygon, water's standing speeds; in special movement, water's running speeds.
-    /// </summary>
-    internal static IReadOnlyDictionary<M, SamusHorizontalSpeeds> WaterSpeedsInAir { get; } = new Dictionary<M, SamusHorizontalSpeeds>
-    {
-        [M.DraygonHeld] = Water[M.Standing],
-        [M.Special] = Water[M.Running],
-    };
 
     /// <summary>
     /// A diagonal bomb jump's speeds, which it sets whatever Samus's movement and medium: three sixteenths of a pixel per

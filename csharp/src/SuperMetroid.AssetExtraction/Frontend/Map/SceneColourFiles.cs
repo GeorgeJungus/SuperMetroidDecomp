@@ -19,9 +19,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Map;
 /// </summary>
 public static partial class SceneColourFiles
 {
-    /// <summary>The installed document's file name.</summary>
-    public const string FileName = "scene-colours.json";
-
     /// <summary>
     /// Revision 3 of the scene colour document, the only revision the reader accepts: 2 names the backdrop the menus share
     /// for the menus, not for file select (#2203), and 3 writes each colour as <c>#rrggbb</c> (#2564).

@@ -8,7 +8,4 @@ internal sealed partial record ScrollExtensionSetup(ScrollExtension Extension) :
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKindDefinitions.ScrollExtensions[Extension];
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpScrollExtension(Extension);
 }

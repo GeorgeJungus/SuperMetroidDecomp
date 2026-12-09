@@ -11,9 +11,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// </summary>
 internal static partial class MotherBrainTubeCollapseDefinitions
 {
-    /// <summary>The free enemy projectiles the collapse waits for before it starts.</summary>
-    internal const int FreeProjectilesNeeded = 4;
-
     /// <summary>The updates the collapse waits after clearing a tube's blocks before the next tube falls, the last being the update it falls on.</summary>
     internal const int StepWaitUpdates = 33;
 
@@ -54,28 +51,6 @@ internal static partial class MotherBrainTubeCollapseDefinitions
     /// <summary>The floor a falling ceiling tube smokes and is removed at.</summary>
     internal const int CeilingTubeFloorY = 208;
 
-    /// <summary>How far below a falling ceiling tube its dust shows as it starts to fall.</summary>
-    internal const int CeilingTubeDustBelow = 8;
-
-    /// <summary>The height from which the falling main tube is hidden.</summary>
-    internal const int MainTubeHiddenFromY = 244;
-
-    /// <summary>How far above the falling main tube Mother Brain's head is carried.</summary>
-    internal const int HeadAboveMainTube = 56;
-
-    /// <summary>The updates the room shakes as the main tube lands her.</summary>
-    internal const int LandingShakeUpdates = 32;
-
-    /// <summary>The strong vertical shake of the foreground, background and enemies the main tube starts as it lands her.</summary>
-    internal static readonly EarthquakeShake LandingShake =
-        new(EarthquakeStrength.Strong, EarthquakeDirection.Vertical, EarthquakeReach.RoomBlocksSceneryAndEnemies);
-
-    /// <summary>The updates between the smoke puffs of the falling main tube.</summary>
-    internal const int SmokeIntervalUpdates = 9;
-
-    /// <summary>How far right of a falling tube each of its smoke puffs shows, in the order they cycle.</summary>
-    internal static IReadOnlyList<int> SmokeXOffsets { get; } = [-8, 2, -4, 6];
-
     /// <summary>
     /// Where the explosions about her tank burst as she fakes her death, in the order they burst (#2315), starting again
     /// after the last.
@@ -95,7 +70,4 @@ internal static partial class MotherBrainTubeCollapseDefinitions
     /// <summary>The ceiling block her fake death's flash clears above her tank.</summary>
     internal static readonly RoomObjectSpawnRequest<MotherBrainRoomMutation> CeilingBlock =
         new(new(14, 2), MotherBrainRoomMutation.ClearCeilingBlock);
-
-    /// <summary>The height the falling main tube's smoke puffs show at.</summary>
-    internal const int SmokeY = 208;
 }

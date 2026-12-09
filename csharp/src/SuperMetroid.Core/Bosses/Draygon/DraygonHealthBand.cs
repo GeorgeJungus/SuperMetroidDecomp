@@ -22,14 +22,6 @@ public sealed partial class DraygonHealthBand
     /// <summary>The band's name in its shade's name.</summary>
     public string Key { get; }
 
-    /// <summary>
-    /// The band Draygon is in at <paramref name="health"/>: the first, highest first, whose least health his health reaches,
-    /// as the game's threshold search finds it, so any health at or above the highest band's least is in
-    /// that band.
-    /// </summary>
-    internal static DraygonHealthBand Of(int health) =>
-        DraygonHealthBandDefinitions.HighestFirst.First(band => health >= band.MinimumHealth);
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

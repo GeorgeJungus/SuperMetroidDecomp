@@ -18,12 +18,6 @@ public sealed partial class SamusPoseHistoryState
     internal SamusMovementType MovementBeforePrevious { get; set; }
 
     /// <summary>
-    /// Whether the wall-jump probe may run: only when the older committed transition recorded spin jumping or wall
-    /// jumping. The history shifts on every committed transition, including one that selects the same pose again.
-    /// </summary>
-    public bool AllowsWallJumpProbe => MovementBeforePrevious is SamusMovementType.SpinJumping or SamusMovementType.WallJumping;
-
-    /// <summary>
     /// Shifts the history for a committed transition, including one that selects the previous pose again; do not call
     /// merely because a frame elapsed or an intermediate pose assignment occurred.
     /// </summary>

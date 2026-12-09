@@ -18,9 +18,6 @@ internal interface ITourianStatueActors
     /// <summary>Spawns a statue's released soul at its <paramref name="eye"/>.</summary>
     void SpawnSoul(TourianStatueEye eye);
 
-    /// <summary>Spawns the descent's dust.</summary>
-    void SpawnDescentDust();
-
     /// <summary>
     /// Shows a released statue's look, its blacked-out eyes or its grey, as the shade the import pre-coloured it in (#1512):
     /// over the room's pictures for a statue <paramref name="drawnInRoomBackground"/>, otherwise over the scene's sprites.

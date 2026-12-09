@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// The animation frames the drained movement and the drain's operations set directly, outside the drained poses' own
 /// animations (#1513, #2048). Each is a named frame of the left-facing drained crouch or stand, which the game sets on
 /// whatever drained pose Samus holds, or, while she cannot stand and after the drain has let her go, on any pose: there it
-/// lands on the frame the import decoded for the place in that pose's animation (<see cref="SamusAnimationDelays.Land"/>). Several name a
+/// lands on the frame the import decoded for the place in that pose's animation (<c>SamusAnimationDelays.Land</c>). Several name a
 /// segment's end, whose next frame is the first of the segment after it.
 /// </summary>
 internal static partial class SamusDrainedAnimationDefinitions
@@ -34,8 +34,6 @@ internal static partial class SamusDrainedAnimationDefinitions
     internal static SamusAnimationPlace RainbowStopFrame { get; } = SamusAnimationDelayDefinitions.DrainedCrouchingLeftAnimation.Place(SamusAnimationPlaceName.DrainedRainbowStop, HeldReturn, 3);
     /// <summary>The held crouch's landing frame, which a falling drained crouch lands on.</summary>
     internal static SamusAnimationPlace LandingFrame { get; } = SamusAnimationDelayDefinitions.DrainedCrouchingLeftAnimation.Place(SamusAnimationPlaceName.DrainedLanding, Landing, 0);
-    /// <summary>How many ticks the landing frame is held.</summary>
-    internal const int LandingTimer = 8;
 
     /// <summary>
     /// The timer every other frame the drained sequence sets starts with: Samus's animation steps on at her next animation
@@ -44,14 +42,8 @@ internal static partial class SamusDrainedAnimationDefinitions
     internal const int SetFrameTimer = 1;
     /// <summary>The held crouch's end, which the release moves a drained crouch to: its next frame starts the stand-up.</summary>
     internal static SamusAnimationPlace ReleaseCrouchingFrame { get; } = SamusAnimationDelayDefinitions.DrainedCrouchingLeftAnimation.Place(SamusAnimationPlaceName.DrainedReleaseCrouching, HeldReturn, 3);
-    /// <summary>The drained breathing's restart, which the release moves a drained standing pose to.</summary>
-    internal static SamusAnimationPlace ReleaseStandingFrame { get; } = SamusAnimationDelayDefinitions.DrainedStandingLeftAnimation.Place(SamusAnimationPlaceName.DrainedReleaseStanding, Breathe, 4);
     /// <summary>The collapse's third frame, which the drained fall initializes the drained crouch on.</summary>
     internal static SamusAnimationPlace FallInitialFrame { get; } = SamusAnimationDelayDefinitions.DrainedCrouchingLeftAnimation.Place(SamusAnimationPlaceName.DrainedFallInitial, Collapse, 2);
     /// <summary>The held crouch's first frame after its landing, which the drained crouch or fall writes the drained crouch on.</summary>
     internal static SamusAnimationPlace PutCrouchingFrame { get; } = SamusAnimationDelayDefinitions.DrainedCrouchingLeftAnimation.Place(SamusAnimationPlaceName.DrainedPutCrouching, Held, 0);
-    /// <summary>How many ticks the drained crouch or fall holds its first frame.</summary>
-    internal const int PutCrouchingTimer = 16;
-    /// <summary>How many ticks standing drained Samus up holds the drained stand's first frame.</summary>
-    internal const int PutStandingTimer = 16;
 }

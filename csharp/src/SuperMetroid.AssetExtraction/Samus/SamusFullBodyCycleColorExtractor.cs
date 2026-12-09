@@ -56,7 +56,4 @@ public static partial class SamusFullBodyCycleColorExtractor
                 return shades;
             });
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusFullBodyCycleColors Decode(ISnesAddressSpace bus) => SamusFullBodyCycleColorFile.Compile(Document(bus));
 }

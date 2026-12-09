@@ -8,10 +8,4 @@ namespace SuperMetroid.Core.Rendering;
 /// <param name="Scroll">The plane pixel the screen's top-left corner shows: the camera the frame's actors were drawn against.</param>
 public sealed partial record TurningRoomScenery(PicturedPlane Plane, Offset16<PlanePixels> Scroll)
 {
-    /// <summary>The plane holding the pictures at their room points.</summary>
-    public PicturedPlane Plane
-    {
-        get;
-        init => field = Ensure.NotNull(value);
-    } = Ensure.NotNull(Plane);
 }

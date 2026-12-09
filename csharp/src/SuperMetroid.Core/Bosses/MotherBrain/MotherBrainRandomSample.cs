@@ -16,13 +16,6 @@ public readonly partial record struct MotherBrainRandomSample
     /// <summary>The sampled generator value, from zero through 65535.</summary>
     private int Value { get; }
 
-    /// <summary>Samples the generator's current value exactly.</summary>
-    public static MotherBrainRandomSample FromGenerator(int value) => new(Ensure.BetweenInclusive(0, ValueCount - 1, value));
-
-    /// <summary>Whether the number takes <paramref name="chance"/> (#1619).</summary>
-    /// <param name="chance">The chance the number decides.</param>
-    internal bool Takes(RandomChance chance) => chance.IsTakenBy(Value);
-
     /// <summary>The value <paramref name="field"/> reads from the number.</summary>
     /// <param name="field">The choice the number makes.</param>
     internal int Read(RandomSampleField field) => field.Of(Value);

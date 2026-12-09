@@ -22,7 +22,7 @@ namespace SuperMetroid.Core.World;
 /// <summary>
 /// The room scope while <see cref="RoomLoader.LoadRoom"/> builds it. The construction starts with the parts the load has
 /// before its first step (the room's level, camera and bombs); each load step composes its part in the game's order, and
-/// later steps read the parts already built here, never the previous room's. <see cref="Complete"/> takes the parts the
+/// later steps read the parts already built here, never the previous room's. <c>Complete</c> takes the parts the
 /// load's later steps built, so a finished scope is never missing one. The load runs within one host call, so no frame
 /// observes a partial construction.
 /// </summary>
@@ -30,57 +30,11 @@ internal sealed partial class RoomScopeConstruction(DoorDefinition door, Selecte
     RoomEntry entry, ScrollBoundaryCamera camera, SamusBombProjectileSystem bombProjectiles,
     RoomMainHandOvers handOvers) : IDoorEventLoad
 {
-    /// <summary>The <c>entry</c> the object was made with, which it keeps so it can be made again from what it holds (#2602).</summary>
-    private readonly RoomEntry entry = entry;
-
-    /// <summary>The Ceres elevator's arrival the room is built with, which the entry carries; none for every other entry.</summary>
-    private readonly CeresElevatorArrivalState? _ceresElevatorArrival = Ensure.NotNull(entry).CeresElevatorArrival;
-
     /// <summary>What the previous room's main handed on, each hand-over given only to the main that carries it.</summary>
     private readonly RoomMainHandOvers _handOvers = Ensure.NotNull(handOvers);
 
-    /// <summary>The destination door.</summary>
-    public DoorDefinition Door { get; } = Ensure.NotNull(door);
-
     /// <summary>The destination room and state definition.</summary>
     public SelectedRoom Room { get; } = Ensure.NotNull(room);
-
-    /// <summary>The destination's asset graph.</summary>
-    public LoadedRoomAssets Assets { get; } = Ensure.NotNull(assets);
-
-    /// <summary>The load station whose load establishes this room; null for a room entered otherwise.</summary>
-    public LoadStation? LoadStation { get; } = entry.LoadStation;
-
-    /// <summary>
-    /// The warnings the room's escapes can write over it, or none in a room whose tileset has no warning picture sheet (#2554).
-    /// </summary>
-    public RoomWarnings? Warnings { get; } =
-        assets.Pictures.Written.TryGetValue(assets.Tileset, out WrittenPictureSheet? written) ? new RoomWarnings(written) : null;
-
-    /// <summary>The frame each of the room's animations shows (#1406), which the animations the load builds select into.</summary>
-    public ArtworkFrameSelections ArtworkFrames { get; } = new();
-
-    /// <summary>What gameplay shows over the room's load (#1466), which the room objects and enemies the load builds show into.</summary>
-    public RoomAppearance Appearance { get; } = new();
-
-    /// <summary>
-    /// The look each of the room's encounters shows (#1538, #2160), which the enemies the load builds show into: each starts
-    /// at the look the room's load gives it.
-    /// </summary>
-    public EncounterLooks Looks { get; } = new();
-
-    /// <summary>The room's level, which its assets loaded.</summary>
-    public RoomLevelData LevelData => Assets.LevelData;
-
-    /// <summary>The room's camera, which the camera step places.</summary>
-    public ScrollBoundaryCamera Camera { get; } = Ensure.NotNull(camera);
-
-    /// <summary>Samus's bombs in the room, built new for it before its load begins.</summary>
-    public SamusBombProjectileSystem BombProjectiles { get; } = Ensure.NotNull(bombProjectiles);
-
-
-    /// <summary>The scrolling-sky updater, once the definition step has composed a sky room's main.</summary>
-    internal ScrollingSkyState? ScrollingSky { get; set; }
 
     /// <summary>The turning floor the room shows, or null when it shows none (#1649).</summary>
     public RoomFloor? Floor { get; set; }
@@ -105,30 +59,6 @@ internal sealed partial class RoomScopeConstruction(DoorDefinition door, Selecte
 
     /// <summary>The Ceres elevator shaft's turn, once the elevator door's room event has started it (#2485).</summary>
     public CeresElevatorShaftRoomMainState? CeresElevatorShaft { get; private set; }
-
-    /// <summary>
-    /// Composes the scrolling sky's main (#2287): the sky, whose bands drift only where the room's effect or its setup
-    /// spawns them, and in the escape's Landing Site its outdoor explosions.
-    /// </summary>
-    /// <param name="sky">The sky the main scrolls.</param>
-    /// <param name="explosions">Where the room's escape explosions go off, or null for a room that sets off none.</param>
-    internal void ComposeSkyMain(ScrollingSky sky, EscapeExplosionSite? explosions)
-    {
-        bool bands = Room.State.Fx?.Select(Door) is { } effect && RoomFxTypes.Of(effect.Type).SpawnsSkyBands || _setupSpawnedSkyBands;
-        var state = new ScrollingSkyState(sky, bands);
-        ScrollingSky = state;
-        Main = new ScrollingSkyMain(state, explosions);
-    }
-
-    /// <summary>
-    /// Composes an escape room's main (#2287): its explosions and, for a room whose shaking turns diagonal, the countdown
-    /// of its diagonal shake, carried from the previous room's main.
-    /// </summary>
-    /// <param name="site">Where the room's explosions go off.</param>
-    /// <param name="diagonal">How the room's shaking turns diagonal, or null for a room whose shaking never does.</param>
-    internal void ComposeEscapeMain(EscapeExplosionSite site, EscapeDiagonalShaking? diagonal) =>
-        Main = new EscapeShakingMain(site,
-            diagonal is { } shaking ? new EscapeDiagonalQuake(shaking, _handOvers.EscapeQuake) : null);
 
     /// <summary>Composes the Maridia elevatube's main and its ride, which the tube's doors start (#2287).</summary>
     internal void ComposeElevatubeMain()
@@ -177,51 +107,4 @@ internal sealed partial class RoomScopeConstruction(DoorDefinition door, Selecte
 
     /// <summary>Composes the Dachora room's main, which moves the camera toward its shaft while the shaft stands open (#2293).</summary>
     internal void ComposeDachoraShaftCameraMain() => Main = new DachoraShaftCameraMain();
-
-    /// <summary>The finished scope, with the parts the load's later steps built.</summary>
-    /// <param name="blockAnimations">The room's block animations.</param>
-    /// <param name="fxOverlay">The room's effect.</param>
-    /// <param name="colourEffects">The room's colour effects.</param>
-    /// <param name="projectiles">Samus's projectiles in the room.</param>
-    /// <param name="roomObjects">The room's room objects.</param>
-    /// <param name="enemies">The room's enemies.</param>
-    /// <param name="tourianStatues">The statues' sequence, which only the statue room has.</param>
-    public RoomScope Complete(RoomBlockAnimations blockAnimations, RoomFxOverlayState fxOverlay, ColourEffectSystem colourEffects,
-        SamusProjectileSystem projectiles, RoomObjectSystem roomObjects, RoomEnemySystem enemies,
-        TourianStatueSequence? tourianStatues) => new()
-    {
-        Door = Door,
-        Room = Room,
-        Assets = Assets,
-        LoadStation = LoadStation,
-        CeresElevatorArrival = _ceresElevatorArrival,
-        LevelData = LevelData,
-        Camera = Camera,
-        ArtworkFrames = ArtworkFrames,
-        Appearance = Appearance,
-        Looks = Looks,
-        BlockPictures = new RoomBlockPictureResolver(Assets.BlockSheet),
-        // Only a library background the player sees as its own picture has one installed (#1649).
-        BackgroundImage = RoomLibraryBackgroundPicture.Of(Room.State.Background, background => new RoomBackgroundImageResolver(
-            Assets.Pictures.Background(background, background.PictureFor(Door), Assets.Tileset), Assets.BlockSheet)),
-        Warnings = Warnings,
-        FxOverlayPictures = new WrittenPictureResolver(Assets.Pictures.FxOverlay(Assets.Tileset)),
-        HudPictures = Assets.Pictures.Hud(Assets.Tileset),
-        MessageBoxes = Assets.Pictures.MessageBox(Assets.Tileset),
-        Sky = ScrollingSky is { } sky
-            ? new RoomSky(sky, new RoomBackgroundImageResolver(Assets.Pictures.Sky(sky.Sky, Assets.Tileset), Assets.BlockSheet))
-            : null,
-        Floor = Floor,
-        Projectiles = Ensure.NotNull(projectiles),
-        BombProjectiles = BombProjectiles,
-        FxOverlay = Ensure.NotNull(fxOverlay),
-        SamusGround = Room.Definition.Ground,
-        ColourEffects = Ensure.NotNull(colourEffects),
-        CeresHaze = CeresHaze,
-        BlockAnimations = Ensure.NotNull(blockAnimations),
-        TourianStatues = tourianStatues,
-        Main = Main,
-        Enemies = Ensure.NotNull(enemies),
-        RoomObjects = Ensure.NotNull(roomObjects),
-    };
 }

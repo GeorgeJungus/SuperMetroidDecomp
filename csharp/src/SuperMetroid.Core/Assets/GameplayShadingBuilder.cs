@@ -20,23 +20,6 @@ public sealed partial class GameplayShadingBuilder
     /// <summary>Lays <paramref name="shade"/> over <paramref name="pictures"/>' shades.</summary>
     public void Shade(GameplayPictures pictures, PictureShade shade) => shadings[pictures] = shadings[pictures].With(shade);
 
-    /// <summary>Shows <paramref name="fade"/> over <paramref name="pictures"/>' shades, after their fades (#2215).</summary>
-    public void Shade(GameplayPictures pictures, PictureShadeFade fade) =>
-        shadings[pictures] = shadings[pictures].With(Ensure.NotNull(fade));
-
-    /// <summary>Applies <paramref name="effect"/> to <paramref name="pictures"/> after their effects.</summary>
-    public void Affect(GameplayPictures pictures, ColourEffect effect) =>
-        shadings[pictures] = shadings[pictures].With(Ensure.NotNull(effect));
-
-    /// <summary>Fades the whole display with <paramref name="displayFade"/>: one fade runs at a time.</summary>
-    /// <exception cref="InvalidOperationException">Another fade of the display already runs.</exception>
-    public void Fade(GameplayDisplayFade displayFade)
-    {
-        Ensure.NotNull(displayFade);
-        fade = fade is null ? displayFade
-            : throw new InvalidOperationException("A gameplay frame shows one fade of its display at a time.");
-    }
-
     /// <summary>
     /// The frame's shading, its backdrop the colour <paramref name="roomColours"/>, the room's tileset picture, names as its
     /// scene's backdrop (#1544), shown under the room's shading and the display's fade: the tileset's backdrop colour, with
@@ -50,5 +33,4 @@ public sealed partial class GameplayShadingBuilder
         var built = new GameplayShading(RgbColor.Black, shadings.ToImmutableDictionary(), fade);
         return built.WithBackdrop(new ShownColour.OfPicture(roomColours, backdrop, built.Of(GameplayPictures.Room)));
     }
-
 }

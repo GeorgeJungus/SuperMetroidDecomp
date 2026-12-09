@@ -35,17 +35,5 @@ public static partial class MagdolliteRiseStages
                     : throw new InvalidDataException($"A Magdollite arm's rise has no stage above {stage}.");
             }
         }
-
-        /// <summary>The next stage down the rise.</summary>
-        /// <exception cref="InvalidDataException">This is the setup.</exception>
-        public MagdolliteRiseStage Lower
-        {
-            get
-            {
-                int at = PlaceInRise(stage);
-                return at > 0 ? RiseOrder[at - 1]
-                    : throw new InvalidDataException($"A Magdollite arm's rise has no stage below {stage}.");
-            }
-        }
     }
 }

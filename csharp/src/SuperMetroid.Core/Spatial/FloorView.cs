@@ -13,9 +13,6 @@ namespace SuperMetroid.Core.Spatial;
 /// </remarks>
 public readonly partial record struct FloorView
 {
-    /// <summary>The scale that shows the floor at its own size: one floor pixel to each screen pixel.</summary>
-    public const double OwnSize = 1;
-
     /// <summary>Describes a floor turned by <paramref name="angle"/> and scaled by <paramref name="scale"/> about <paramref name="centre"/>.</summary>
     /// <param name="angle">How far the floor is turned clockwise on the screen, in radians.</param>
     /// <param name="scale">How many floor pixels one screen pixel spans, zero or more.</param>
@@ -41,7 +38,7 @@ public readonly partial record struct FloorView
     public double Angle { get; }
 
     /// <summary>
-    /// How many floor pixels one screen pixel spans: <see cref="OwnSize"/> shows the floor at its own size, larger scales
+    /// How many floor pixels one screen pixel spans: <c>OwnSize</c> shows the floor at its own size, larger scales
     /// show it smaller, and zero spreads its centre point across the whole screen.
     /// </summary>
     public double Scale { get; }
@@ -54,14 +51,4 @@ public readonly partial record struct FloorView
 
     /// <summary>What shows beyond the floor's edges.</summary>
     public FloorOverflowMode Outside { get; internal init; }
-
-    /// <summary>The view of a scene's floor turned by <paramref name="angle"/> and shown at <paramref name="zoom"/>.</summary>
-    /// <param name="angle">How far the scene has turned the floor clockwise.</param>
-    /// <param name="zoom">How far the scene has zoomed the floor.</param>
-    /// <param name="centre">The floor point the floor turns and scales about.</param>
-    /// <param name="scroll">The floor point placed at the screen's top-left corner before the floor is turned and scaled.</param>
-    /// <param name="outside">What shows beyond the floor's edges.</param>
-    public static FloorView Turned(RotationAngle angle, FloorZoom zoom, Offset16<FloorPixels> centre, Offset16<FloorPixels> scroll,
-        FloorOverflowMode outside = FloorOverflowMode.Transparent) =>
-        new(angle.Radians, zoom.FloorPixelsPerScreenPixel, centre, scroll, outside);
 }

@@ -6,7 +6,4 @@ internal sealed partial record DownwardGateShotBlockSetup(GateShotTrigger Trigge
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.DownwardGateShotBlock;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpDownwardGateShotBlock(Trigger);
 }

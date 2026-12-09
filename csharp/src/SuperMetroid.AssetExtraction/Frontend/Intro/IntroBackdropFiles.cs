@@ -13,12 +13,6 @@ namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 /// </summary>
 public static partial class IntroBackdropFiles
 {
-    /// <summary>The installed document's file name.</summary>
-    public const string FileName = "intro-backdrops.json";
-
-    /// <summary>Revision 2 of the backdrop document, the only revision the reader accepts: 2 writes each colour as <c>#rrggbb</c> (#2564).</summary>
-    public const int Version = 2;
-
     /// <summary>The backdrops the scenes' extracted colours show: the first colour of each.</summary>
     /// <param name="opening">The opening narration's extracted colours, whose first background colour is its backdrop.</param>
     /// <param name="flight">The Ceres flight's extracted colours, whose first colour is its backdrop.</param>

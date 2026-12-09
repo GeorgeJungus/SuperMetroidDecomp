@@ -24,8 +24,4 @@ public sealed partial class CeresRidleyHealthBand
     /// the absence of a colouring, not a colouring of its own.
     /// </summary>
     public RidleyHealthShade? HealthShade { get; }
-
-    /// <summary>The band Ceres Ridley is in after <paramref name="hits"/> accepted hits.</summary>
-    internal static CeresRidleyHealthBand Of(int hits) =>
-        CeresRidleyHealthBandDefinitions.HighestFirst.First(band => hits >= band.MinimumHits);
 }

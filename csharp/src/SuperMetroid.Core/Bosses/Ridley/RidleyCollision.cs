@@ -8,21 +8,6 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// <summary>The collision of Ridley's body: whether it is inside the interaction window, and the components of the body frame it shows.</summary>
 internal static partial class RidleyCollision
 {
-    /// <summary>
-    /// Ridley's off-screen test: he is outside while he lies above or left of the room, or while his place moved by the
-    /// window's margin lies outside the window from the camera.
-    /// </summary>
-    internal static bool IsOutsideInteractionWindow(Position16<RoomPixels> position, Position16<RoomPixels> camera)
-    {
-        Offset16<RoomPixels> place = RidleyFlight.SignedPlace(position);
-        int relativeX = place.X + InteractionWindowMargin.X - camera.X;
-        int relativeY = place.Y + InteractionWindowMargin.Y - camera.Y;
-        return place.X < 0 || place.Y < 0 ||
-            relativeX < 0 || relativeY < 0 ||
-            relativeX >= InteractionWindowSize.X ||
-            relativeY >= InteractionWindowSize.Y;
-    }
-
     /// <summary>Each body frame's components in authored order: Ridley facing forward, or a side-facing pose's legs, hand, torso and head.</summary>
     private static readonly Dictionary<EnemyFrameId, ImmutableArray<RidleyCollisionComponent>> FrameComponents =
         BodyFrames.ToDictionary(frame => frame, ComponentsOf);

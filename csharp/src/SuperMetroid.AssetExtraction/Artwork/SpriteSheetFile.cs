@@ -40,9 +40,4 @@ public static partial class SpriteSheetFile
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         WriteIndented = false,
     };
-
-    /// <summary>The frame set the import checks a loaded sheet against.</summary>
-    extension(SpriteSheet sheet)
-    {
-    }
 }

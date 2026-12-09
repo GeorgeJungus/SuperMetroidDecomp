@@ -29,9 +29,6 @@ public readonly partial record struct SamusSpeedBoostCounter
     /// <summary>No boost building: the counter a run starts from, and the one every boost cancellation leaves.</summary>
     public static SamusSpeedBoostCounter NotBuilding => default;
 
-    /// <summary>Whether a boost is building: the counter stands anywhere but <see cref="NotBuilding"/>.</summary>
-    public bool IsBuilding => this != NotBuilding;
-
     /// <summary>The boost stage, zero through <see cref="FullStage"/>.</summary>
     public int Stage { get; }
 
@@ -40,21 +37,4 @@ public readonly partial record struct SamusSpeedBoostCounter
 
     /// <summary>Whether the boost is at its full stage.</summary>
     public bool IsAtFullStage => Stage == FullStage;
-
-    /// <summary>One completed run's countdown, as <paramref name="restart"/> counts it.</summary>
-    /// <param name="restart">Samus's rule for how the boost restarts and is taken down a stage.</param>
-    /// <returns>The counted-down counter and whether its countdown is now zero.</returns>
-    /// <exception cref="InvalidOperationException">Stage zero with no runs left has no stage to go down from.</exception>
-    public SpeedBoostCountdown CountDownOneRun(BoostRestartAfterEcho restart)
-    {
-        BoostRunCountdown next = Ensure.NotNull(restart).CountDownOneRun(Stage, Countdown);
-        var counter = new SamusSpeedBoostCounter(next.Stage, next.Countdown);
-        return new SpeedBoostCountdown(counter, counter.Countdown == 0);
-    }
-
-    /// <summary>The counter one stage higher; it is advanced only while the boost is not yet full.</summary>
-    public SamusSpeedBoostCounter AdvanceStage() => new(Stage + 1, Countdown);
-
-    /// <summary>The same stage with its countdown restarted at <paramref name="countdown"/>.</summary>
-    public SamusSpeedBoostCounter WithCountdown(int countdown) => new(Stage, countdown);
 }

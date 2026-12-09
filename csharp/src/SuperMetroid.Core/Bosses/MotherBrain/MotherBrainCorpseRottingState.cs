@@ -19,9 +19,6 @@ public sealed partial class MotherBrainCorpseRottingState
     /// <summary>The corpse's rows as its rot has left them.</summary>
     private readonly RottingCorpseRows rows = new(RowCount);
 
-    /// <summary>The corpse's rows as its rot has left them so far (#1539).</summary>
-    internal CorpseRotRows Shown => rows.Shown;
-
     /// <summary>Runs one rot update of Mother Brain's corpse.</summary>
     public MotherBrainCorpseRottingStepResult Step(
         Position16<RoomPixels> brainPosition,

@@ -112,7 +112,4 @@ public sealed partial class SamusParticle
             return;
         Position += Drift;
     }
-
-    /// <summary>Holds the particle on the line <paramref name="surfaceLine"/>, as a diving splash follows the water's surface.</summary>
-    internal void HoldOnLine(int surfaceLine) => Position = Position.WithY(surfaceLine);
 }

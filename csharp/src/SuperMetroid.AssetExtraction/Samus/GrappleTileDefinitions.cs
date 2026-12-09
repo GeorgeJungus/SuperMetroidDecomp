@@ -5,12 +5,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Grapple tile ownership and the pinned $9B:C342/C346 endpoint/angle selection tables.</summary>
 public static partial class GrappleTileDefinitions
 {
-    /// <summary>Indexed PNG resource for the four endpoint-animation characters and three four-character rope-orientation groups; importing artwork leaves native angle selection and endpoint cadence unchanged.</summary>
-    public const string FileName = "grapple-tiles.png";
-    /// <summary>Four endpoint characters followed by three groups of four segment characters.</summary>
-    public const int Width = 128;
-    /// <summary>Sheet height in pixels: one row of sixteen 8-by-8 four-bit planar characters, totaling 512 encoded bytes.</summary>
-    public const int Height = 8;
     /// <summary>OBJ character $20, where `$9B:BFA5` uploads the endpoint character; the four rope characters follow it.</summary>
     public const int FirstCharacter = 32;
     /// <summary>Installed tile identity for horizontal rope segments.</summary>

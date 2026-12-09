@@ -9,9 +9,6 @@ namespace SuperMetroid.Core.Samus.Artwork;
 /// </summary>
 public static partial class ChargeFlarePictures
 {
-    /// <summary>The composition the main flare shows for <paramref name="picture"/>, facing either way.</summary>
-    public static ProjectileSpriteId MainFlare(MainFlarePicture picture) => MainFlareCompositions[picture];
-
     /// <summary>The composition the main flare shows for <paramref name="picture"/>: the same facing <paramref name="facing"/> or the other way.</summary>
     internal static ProjectileSpriteId MainFlareFacing(HorizontalDirection facing, MainFlarePicture picture) => MainFlareCompositions[picture];
 

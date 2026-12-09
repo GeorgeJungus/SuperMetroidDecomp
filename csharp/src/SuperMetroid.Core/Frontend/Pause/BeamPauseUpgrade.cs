@@ -15,7 +15,4 @@ public sealed partial record BeamPauseUpgrade(SamusBeamFlags Beam) : PauseUpgrad
 
     /// <inheritdoc/>
     public override SamusEquipmentFlags AddedTo(SamusEquipmentFlags items) => items;
-
-    /// <inheritdoc/>
-    internal override void ToggleEquipped(SamusState samus) => Ensure.NotNull(samus).EquippedBeams ^= Beam;
 }

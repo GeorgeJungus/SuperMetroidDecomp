@@ -37,18 +37,6 @@ public readonly partial record struct SpriteGraphics
     /// <summary>The room's shared sheet under <paramref name="shading"/>.</summary>
     internal static SpriteGraphics SharedIn(PictureShading shading) => new(SpawnedObjectOwner.Shared, shading);
 
-    /// <summary>
-    /// What <paramref name="spawner"/> hands the objects it spawns: its own spawned-object sheet, in
-    /// <paramref name="shading"/>, the shading it shows its pictures in now.
-    /// </summary>
-    /// <param name="spawner">The enemy spawning the objects, whose identity names the sheet.</param>
-    /// <param name="shading">The shading the spawner shows its pictures in now.</param>
-    internal static SpriteGraphics SpawnedBy(RoomEnemyOccupant spawner, PictureShading shading) =>
-        new(SpawnedObjectOwner.Of(Ensure.NotNull(spawner).DefinitionId), shading);
-
-    /// <summary>The same sheet under <paramref name="shading"/>.</summary>
-    internal SpriteGraphics In(PictureShading shading) => this with { Shading = shading };
-
     /// <summary>Whether both draw from the same sheet under the same shading.</summary>
     public bool Equals(SpriteGraphics other) => Owner == other.Owner && Shading == other.Shading;
 

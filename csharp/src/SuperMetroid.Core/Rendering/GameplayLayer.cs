@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Rendering;
 /// <summary>
 /// One of the layers the gameplay scene below the HUD is drawn as, named for what it shows (#1514). Which of the room's
 /// tiles are its back tiles and which its front tiles is level design: an actor behind the front tiles passes behind a
-/// pillar or a door frame and in front of the wall behind it. <see cref="GameplaySceneLayer.Order"/> gives their order from
+/// pillar or a door frame and in front of the wall behind it. <c>GameplaySceneLayer.Order</c> gives their order from
 /// back to front; the backdrop lies behind them all, and the effect overlay, the glows and the HUD are drawn over them by
 /// the scene's later layers.
 /// </summary>

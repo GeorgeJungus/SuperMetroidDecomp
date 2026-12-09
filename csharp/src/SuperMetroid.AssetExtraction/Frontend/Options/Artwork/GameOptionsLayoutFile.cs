@@ -9,7 +9,7 @@ namespace SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 /// <summary>
 /// The installed options-menu layout (#1638): the heading and cursor anchors and the cursor's timing the game binds. The pages,
 /// labels, highlight regions, compositions and palette selectors, whose entries are the original's packed tile and sprite
-/// placements, are import data (<see cref="GameOptionsPresentationFormat.ArtworkFileName"/>).
+/// placements, are import data (<c>GameOptionsPresentationFormat.ArtworkFileName</c>).
 /// </summary>
 public static partial class GameOptionsLayoutFile
 {

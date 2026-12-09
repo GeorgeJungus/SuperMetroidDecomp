@@ -14,14 +14,6 @@ internal sealed partial class ShaktoolObjects
     private readonly IStoryEvents _events;
     /// <summary>The room's room objects, which the controller joins.</summary>
     private readonly RoomObjectPlaceList _places;
-
-    /// <summary>Connects Shaktool's room controller to the resident room-object places and room owners.</summary>
-    internal ShaktoolObjects(IRoomSamusAccess samus, IStoryEvents events, RoomObjectPlaceList places)
-    {
-        _samus = samus;
-        _events = events;
-        _places = places;
-    }
     /// <summary>
     /// Spawns the Shaktool room's controller and runs its scroll setup: the room's first screen open with the camera
     /// aligned to its top, and every other screen closed.

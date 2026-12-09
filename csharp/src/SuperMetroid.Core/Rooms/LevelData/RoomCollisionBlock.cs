@@ -32,14 +32,6 @@ public readonly partial record struct RoomCollisionBlock
         Kind = kind;
     }
 
-    /// <summary>
-    /// The block a Wave shot's straddled read finds (<see cref="Compatibility.StraddledTerrain{TTerrain}"/>): the straddled
-    /// terrain under this block's behaviour, this being the block the read starts in.
-    /// </summary>
-    /// <param name="straddled">The terrain the read finds halfway through this block.</param>
-    /// <exception cref="ArgumentException">The straddled terrain is of a reacting kind and this block's behaviour gives it no reaction.</exception>
-    internal RoomCollisionBlock Straddled(RoomTerrainBlock straddled) => new(At, Position, straddled, Behavior);
-
     /// <summary>The edge-solid block a probe outside the room's width or height reads, where the probe named <paramref name="probed"/>.</summary>
     /// <param name="probed">The block the probe named, outside the room.</param>
     /// <param name="terrain">The edge-solid terrain.</param>

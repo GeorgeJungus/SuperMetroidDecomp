@@ -14,8 +14,4 @@ public sealed partial class InstalledDraygonCannonFrames : IRoomObjectFamilyPict
 
     /// <summary>Every cannon frame's picture.</summary>
     internal RoomObjectFrameImages<DraygonCannonDraw> Images { get; }
-
-    /// <inheritdoc/>
-    IReadOnlyDictionary<RoomObjectDraw, RoomObjectFrameImage> IRoomObjectFamilyPictures.Pictures =>
-        Images.All.ToDictionary(RoomObjectDraw (picture) => DraygonCannonDraws.Family.Of(picture.Key), picture => picture.Value);
 }

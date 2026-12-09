@@ -65,12 +65,4 @@ public sealed partial class CeresEscapeOverlays
                 "Ceres escape overlay contains an unknown tilemap name.");
         return compiled;
     }
-
-    /// <summary>Produces readable camel-case documents and rejects unknown JSON properties.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

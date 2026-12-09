@@ -6,16 +6,6 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// </summary>
 internal static partial class SamusPoseFamilyDefinitions
 {
-    /// <summary>
-    /// The X-ray scope's two crouching poses, which have the <see cref="Movement.SamusMovementType.Crouching"/> movement
-    /// type outside the crouching family.
-    /// </summary>
-    internal static readonly SamusPoseId[] XrayCrouchingPoses =
-    [
-        SamusPoseId.XrayingCrouchingRightPose,
-        SamusPoseId.XrayingCrouchingLeftPose,
-    ];
-
     /// <summary>The two morphing transitions, facing right and left, which start Samus's morph.</summary>
     internal static readonly SamusPoseId[] MorphingTransitionPoses =
     [
@@ -58,53 +48,6 @@ internal static partial class SamusPoseFamilyDefinitions
         SamusPoseId.StandingAimDiagonalDownRightPose,
         SamusPoseId.StandingAimDiagonalDownLeftPose,
     ];
-
-    /// <summary>
-    /// Whether each pose may change posture while firing, for the poses with their own answer; every other pose is
-    /// <see cref="SamusPostureTransitionAdmission.AnsweredBeyondTransitions"/>.
-    /// </summary>
-    internal static readonly Dictionary<SamusPoseId, SamusPostureTransitionAdmission> PostureTransitionAdmissions = new()
-    {
-        [SamusPoseId.CrouchingTransitionRightPose] = SamusPostureTransitionAdmission.CrouchOrStandAdmits,
-        [SamusPoseId.CrouchingTransitionLeftPose] = SamusPostureTransitionAdmission.CrouchOrStandAdmits,
-        [SamusPoseId.MorphingTransitionRightPose] = SamusPostureTransitionAdmission.MorphKeepsCharge,
-        [SamusPoseId.MorphingTransitionLeftPose] = SamusPostureTransitionAdmission.MorphKeepsCharge,
-        [SamusPoseId.StandingTransitionRightPose] = SamusPostureTransitionAdmission.CrouchOrStandAdmits,
-        [SamusPoseId.StandingTransitionLeftPose] = SamusPostureTransitionAdmission.CrouchOrStandAdmits,
-        [SamusPoseId.UnmorphingTransitionRightPose] = SamusPostureTransitionAdmission.MorphKeepsCharge,
-        [SamusPoseId.UnmorphingTransitionLeftPose] = SamusPostureTransitionAdmission.MorphKeepsCharge,
-        [SamusPoseId.DraygonHeldStandingUpLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DraygonHeldBallLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.LandingAimUpRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.LandingAimUpLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.LandingAimDiagonalUpRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.LandingAimDiagonalUpLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.LandingAimDiagonalDownRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.LandingAimDiagonalDownLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.FiringLandingRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.FiringLandingLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DrainedCrouchingRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DrainedCrouchingLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DrainedStandingRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DrainedStandingLeftPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DraygonGrabbedNeutralRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DraygonGrabbedAimUpRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DraygonGrabbedFiringRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DraygonGrabbedAimDownRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.DraygonGrabbedMovingRightPose] = SamusPostureTransitionAdmission.NeverAdmits,
-        [SamusPoseId.CrouchingTransitionAimUpRightPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.CrouchingTransitionAimUpLeftPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.CrouchingTransitionAimDiagonalUpRightPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.CrouchingTransitionAimDiagonalUpLeftPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.CrouchingTransitionAimDiagonalDownRightPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.CrouchingTransitionAimDiagonalDownLeftPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.StandingTransitionAimUpRightPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.StandingTransitionAimUpLeftPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.StandingTransitionAimDiagonalUpRightPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.StandingTransitionAimDiagonalUpLeftPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.StandingTransitionAimDiagonalDownRightPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-        [SamusPoseId.StandingTransitionAimDiagonalDownLeftPose] = SamusPostureTransitionAdmission.AlwaysAdmits,
-    };
 
     /// <summary>The poses each family holds (<see cref="SamusPoseFamily"/>).</summary>
     internal static readonly IReadOnlyDictionary<SamusPoseFamily, SamusPoseId[]> Members = new Dictionary<SamusPoseFamily, SamusPoseId[]>

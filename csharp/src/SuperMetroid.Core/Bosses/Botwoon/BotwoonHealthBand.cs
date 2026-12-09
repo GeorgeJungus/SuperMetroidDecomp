@@ -27,13 +27,6 @@ public sealed partial class BotwoonHealthBand
     /// <summary>The band's name in its shade's name.</summary>
     public string Key { get; }
 
-    /// <summary>
-    /// The band Botwoon shows after <paramref name="shown"/>, or his first band when he still shows his own colours (null);
-    /// null once he shows his last.
-    /// </summary>
-    internal static BotwoonHealthBand? After(BotwoonHealthBand? shown) =>
-        shown is null ? BotwoonHealthBandDefinitions.InOrderShown[0] : shown.Next;
-
     /// <inheritdoc/>
     public override string ToString() => Key;
 }

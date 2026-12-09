@@ -28,13 +28,4 @@ internal static partial class KraidHeadTilemapFiles
 
     /// <summary>The head's tilemap, decoded in memory.</summary>
     internal static KraidHeadTilemapAtlas Decode(ReadOnlySpan<byte> tilemap) => KraidHeadTilemapAtlas.Compile(Document(tilemap));
-
-    /// <summary>The head-tilemap document's camel-case, indented schema settings.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

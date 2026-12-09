@@ -3,7 +3,7 @@ namespace SuperMetroid.Core.Hud.Artwork;
 /// <summary>
 /// The installed gameplay HUD's layout (#1466): where each of the HUD's images is placed for each of its values. The import
 /// pipeline decodes and validates the editable HUD document into it and pictures every image, keeping the source artwork it pictures
-/// them from to itself (#1616); <see cref="HudState.Shown"/> places the images the HUD's values select. Placements are screen
+/// them from to itself (#1616); <c>HudState.Shown</c> places the images the HUD's values select. Placements are screen
 /// pixels across the HUD: the static top row at its top, then the band the values are drawn over.
 /// </summary>
 public sealed partial class GameplayHudPresentation
@@ -25,13 +25,11 @@ public sealed partial class GameplayHudPresentation
         icons = new(parts.Icons);
     }
 
-
     /// <summary>The static top row, across the HUD's top.</summary>
     public static PlacedHudImage TopRow => new(HudTopRowImage.Instance, Position16<ScreenPixels>.Zero);
 
     /// <summary>The template, across the band the HUD's values are drawn over, below the static top row.</summary>
     public static PlacedHudImage Template => new(HudTemplateImage.Instance, new Position16<ScreenPixels>(0, GameplayHudDefinitions.TopRowHeightPixels));
-
 
     /// <summary>
     /// Item icon <paramref name="icon"/>'s place: the icon where it has been added over a template that leaves room for it,

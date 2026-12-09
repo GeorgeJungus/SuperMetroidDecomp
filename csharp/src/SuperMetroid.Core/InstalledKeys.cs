@@ -37,15 +37,8 @@ public sealed partial class InstalledKeys<TIdentity>
             StringComparer.Ordinal);
     }
 
-    /// <summary>Every member's key, by member: the table a family keyed member by member reads its names from.</summary>
-    public IReadOnlyDictionary<TIdentity, string> ByIdentity => keys;
-
     /// <summary>The installed key of <paramref name="identity"/>, which the table built from every member holds.</summary>
     public string Of(TIdentity identity) => keys[identity];
-
-    /// <summary>Whether <paramref name="key"/> is the installed key of a member, and that member, read without allocating.</summary>
-    public bool TryParse(ReadOnlySpan<char> key, out TIdentity identity) =>
-        identities.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key, out identity);
 
     /// <summary>Whether <paramref name="key"/> is the installed key of a member, and that member.</summary>
     public bool TryParse(string? key, out TIdentity identity)

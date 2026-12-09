@@ -9,8 +9,4 @@ public sealed partial class RoomCameraDistance
 {
     /// <summary>The distance mode the camera aims by.</summary>
     public CameraDistanceMode Mode { get; private set; } = CameraDistanceMode.NormalTracking;
-
-    /// <summary>Has the camera aim by <paramref name="mode"/> from its next horizontal tracking on.</summary>
-    internal void Request(CameraDistanceMode mode) =>
-        Mode = mode;
 }

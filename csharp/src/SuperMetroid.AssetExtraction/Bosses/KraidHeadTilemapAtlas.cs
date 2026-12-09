@@ -31,13 +31,4 @@ public sealed partial class KraidHeadTilemapAtlas
             tiles[index] = document.Cells[index].Placement($"Kraid head tilemap cell {index}");
         return new KraidHeadTilemapAtlas(tiles);
     }
-
-    /// <summary>Strict camel-case artwork schema settings.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 }

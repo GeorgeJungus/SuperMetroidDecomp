@@ -24,38 +24,4 @@ public static partial class GrappleExtensionStepCarryover
 {
     /// <summary>The substeps the extending rope moves and probes in each update, each by a quarter of its speed.</summary>
     public const int Substeps = 4;
-
-    /// <summary>The whole pixels of an extension speed's cycle, a speed's whole pixels continuing from zero past it.</summary>
-    private const int SpeedWholePixelCycle = 256;
-
-    /// <summary>How far an odd fraction the update before sets the step back: half the room's coordinate range, in pixels.</summary>
-    private const int OddFractionSetBack = CoordinateAxis.LastNonNegative + 1;
-
-    /// <summary>One substep's share of the speed: the share that scales the speed to its quarter.</summary>
-    private static readonly SpeedShare SubstepShare = SpeedShare.Of(1, Substeps);
-
-    /// <summary>The parts of a pixel's fraction in each 256th of a pixel, the finest step an extension speed takes.</summary>
-    private static readonly int FractionPartsPerSpeedStep = SignedSixteenSixteen.FromPixelFraction(1, 256).Fraction;
-
-    /// <summary>
-    /// One substep of the rope's extension on one axis: a quarter of <paramref name="speed"/>, rounded toward negative
-    /// infinity, with the parts of the update before's step <paramref name="previous"/> the speed does not reach kept in it.
-    /// </summary>
-    /// <param name="speed">The rope's extension speed on the axis.</param>
-    /// <param name="previous">The substep the rope moved by on the axis the update before.</param>
-    public static SignedSixteenSixteen Step(SignedEightEight speed, SignedSixteenSixteen previous)
-    {
-        SignedSixteenSixteen quarter = speed.ScaledBy(SubstepShare);
-        int whole = quarter.WholePixels;
-        if (!speed.IsNegative)
-        {
-            int keptWholeLengths = previous.UnsignedWholePixels / SpeedWholePixelCycle * SpeedWholePixelCycle;
-            whole += keptWholeLengths / Substeps;
-            if (previous.Fraction % 2 != 0)
-                whole -= OddFractionSetBack;
-        }
-
-        int fraction = quarter.Fraction + previous.Fraction % FractionPartsPerSpeedStep / Substeps;
-        return SignedSixteenSixteen.FromParts(whole, fraction);
-    }
 }

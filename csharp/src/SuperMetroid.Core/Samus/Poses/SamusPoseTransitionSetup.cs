@@ -132,14 +132,6 @@ public sealed partial class SamusPoseTransitionSetup
     internal static SamusPoseTransitionSetup StandUpFromDraygonHold { get; } = new(nameof(StandUpFromDraygonHold),
         (owner, _, samus, targetPose, terrain) => owner.SetUpStandUpFromDraygonHold(samus, targetPose, terrain));
 
-    /// <summary>Installs the transition's target pose through the setup.</summary>
-    /// <param name="owner">The steps the setup runs, which the pose phase hands it.</param>
-    /// <param name="frame">The frame the setup reads.</param>
-    /// <param name="samus">The samus the setup reads.</param>
-    /// <param name="targetPose">The targetPose the setup reads.</param>
-    /// <param name="terrain">The terrain the setup reads.</param>
-    internal void Apply(SamusPoseSetupSteps owner, SamusControlFrame frame, SamusState samus, SamusPoseId targetPose, SamusTerrain terrain) => _run(owner, frame, samus, targetPose, terrain);
-
     /// <summary>Names the setup.</summary>
     public override string ToString() => _name;
 }

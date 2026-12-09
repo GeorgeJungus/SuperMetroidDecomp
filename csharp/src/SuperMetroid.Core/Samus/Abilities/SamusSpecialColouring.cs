@@ -15,11 +15,4 @@ public sealed partial class SamusSpecialColouring
 
     /// <summary>Gives Samus's suit to <paramref name="colouring"/>, ending the colouring that held it.</summary>
     internal void Take(SamusSpecialColouringKind colouring) => Holder = colouring;
-
-    /// <summary>Returns Samus's suit to her own colours when <paramref name="colouring"/> holds it; otherwise changes nothing.</summary>
-    internal void Release(SamusSpecialColouringKind colouring)
-    {
-        if (Holder == colouring)
-            Holder = SamusSpecialColouringKind.None;
-    }
 }

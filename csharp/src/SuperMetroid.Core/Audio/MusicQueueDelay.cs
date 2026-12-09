@@ -17,12 +17,9 @@ public readonly partial record struct MusicQueueDelay
     /// Music-queue passes the request waits before it plays, at least the shortest delay's. The queue's wait starts at
     /// this count when it fetches the request and dispatches the request on the pass that brings it to zero.
     /// The longest delay the game requests is the room track's wait behind a saved game's fanfare
-    /// (<see cref="SuperMetroid.Core.Frontend.SavedGameAppearanceMusicDefinitions.RoomTrackDelay"/>).
+    /// (<c>SuperMetroid.Core.Frontend.SavedGameAppearanceMusicDefinitions.RoomTrackDelay</c>).
     /// </summary>
     public int Updates { get; }
-
-    /// <summary>The shortest delay, which most queued requests use.</summary>
-    public static MusicQueueDelay Shortest { get; } = new(AudioQueueDefinitions.MinimumMusicDelayPasses);
 
     /// <inheritdoc />
     public override string ToString() => $"{Updates} updates";

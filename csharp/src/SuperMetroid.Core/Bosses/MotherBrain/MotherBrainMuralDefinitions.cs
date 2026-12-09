@@ -17,9 +17,6 @@ internal static partial class MotherBrainMuralDefinitions
         MotherBrainMuralRowShape.Border,
     ];
 
-    /// <summary>The rows the reveal draws each update.</summary>
-    internal const int RowsEachUpdate = 2;
-
     /// <summary>The block column every row is drawn from.</summary>
     internal const int Column = 2;
 

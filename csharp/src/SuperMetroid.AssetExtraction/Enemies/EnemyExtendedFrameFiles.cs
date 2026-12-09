@@ -13,9 +13,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemyExtendedFrameFiles
 {
-    /// <summary>JSON options: Camel-case property names, indented output.</summary>
-    private static readonly JsonSerializerOptions CamelCaseIndentedJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-
     /// <summary>Exports declared extended OAM roots as editable JSON and reloads the result to validate the produced document.</summary>
     internal static EnemyExtendedFrameDocument Document(ISnesAddressSpace bus)
     {

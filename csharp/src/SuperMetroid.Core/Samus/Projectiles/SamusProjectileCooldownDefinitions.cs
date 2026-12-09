@@ -5,9 +5,6 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 /// <summary>Firing delays, independent of projectile presentation assets.</summary>
 internal static partial class SamusProjectileCooldownDefinitions
 {
-    /// <summary>Cooldown that Samus's shot cooldown holds while time is frozen.</summary>
-    internal const int FrozenTime = 32;
-
     /// <summary>
     /// The updates every beam combination but Plasma and Ice waits after an uncharged shot fired with Charge
     /// equipped or on a fresh press.
@@ -46,12 +43,6 @@ internal static partial class SamusProjectileCooldownDefinitions
     /// <summary>The updates every beam combination waits after an uncharged shot repeated by holding the button without Charge.</summary>
     internal const int HeldFireShot = 25;
 
-    /// <summary>
-    /// The cooldown a beam, Hyper Beam or missile shot sets as it reserves its place, before its ammunition and a free
-    /// place are checked: a refused shot still waits it out.
-    /// </summary>
-    internal const int FireAttempt = 1;
-
     /// <summary>The updates Samus waits after a Hyper Beam shot.</summary>
     internal const int HyperBeamShot = 21;
 
@@ -60,10 +51,4 @@ internal static partial class SamusProjectileCooldownDefinitions
 
     /// <summary>The updates Samus waits after a Super Missile.</summary>
     internal const int SuperMissileShot = 20;
-
-    /// <summary>The cooldown each update of a special attack's particles holds, so no shot fires while they fly.</summary>
-    internal const int SpecialAttackHold = 2;
-
-    /// <summary>The cooldown a shot striking a wall shortens a longer shared cooldown to; a shorter one is left as it is.</summary>
-    internal const int WallImpactCooldownCap = 20;
 }

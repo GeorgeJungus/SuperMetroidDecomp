@@ -8,19 +8,10 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// <summary>Reads and writes the installed Hyper Beam effect colour document.</summary>
 public static partial class HyperBeamFxColorFile
 {
-    /// <summary>Strict camel-case JSON settings for the editable Hyper Beam FX palette.</summary>
-    internal static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static InstalledHyperBeamFxColors Compile(HyperBeamFxColorDocument document)
     {
-
         if (document.Version != HyperBeamFxColorFormat.Version ||
             !HyperBeamFxColorFormat.Shape.HasRows(document.Frames))
             throw new InvalidDataException("Hyper Beam FX colors require ten frames at the supported version.");
@@ -42,10 +33,4 @@ public static partial class HyperBeamFxColorFile
         }
         return new(compiled);
     }
-
-    /// <summary>Serializes the projectile-color document as indented camel-case UTF-8 JSON.</summary>
-    /// <param name="document">Document containing the supported version and all ten eight-color RGB5 rows.</param>
-    /// <returns>JSON bytes suitable for the projectile-color asset file.</returns>
-    public static byte[] Write(HyperBeamFxColorDocument document) =>
-        JsonSerializer.SerializeToUtf8Bytes(document, global::SuperMetroid.AssetExtraction.AssetExtractionJson.Info<global::SuperMetroid.AssetExtraction.Samus.HyperBeamFxColorDocument>(Options));
 }

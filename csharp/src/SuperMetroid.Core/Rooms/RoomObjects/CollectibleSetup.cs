@@ -10,7 +10,4 @@ internal sealed partial record CollectibleSetup(PermanentCollectibleObject Item,
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKindDefinitions.Items[Item];
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpCollectible(Item, Collected);
 }

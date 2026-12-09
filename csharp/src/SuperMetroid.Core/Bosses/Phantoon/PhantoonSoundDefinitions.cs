@@ -8,9 +8,6 @@ internal static partial class PhantoonSoundDefinitions
     /// <summary>Fight-intro starting-flame spawn: room-library blue-flame sound.</summary>
     internal static SoundEffectId StartingFlame => RoomSound.PhantoonFlame;
 
-    /// <summary>The request priority of the sound each starting-flame spawn makes.</summary>
-    internal static readonly SoundRequestPriority StartingFlamePriority = SoundRequestPriority.Normal;
-
     /// <summary>SpawnCasualFlame: blue flame launch sound in the room library.</summary>
     internal static SoundEffectId CasualFlame => RoomSound.PhantoonFlame;
 
@@ -35,9 +32,6 @@ internal static partial class PhantoonSoundDefinitions
         {
             [DustExplosionAnimation.BigExplosion] = BigDeathExplosionSound,
         };
-
-    /// <summary>The casual-flame sound's request priority.</summary>
-    internal static readonly SoundRequestPriority CasualFlamePriority = SoundRequestPriority.Normal;
 
     /// <summary>
     /// The materialization sounds in the order they are queued: each materialization queues the next, the first again after

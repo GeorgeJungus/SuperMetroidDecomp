@@ -15,9 +15,6 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// </summary>
 public static partial class RoomObjectSetupBlockFiles
 {
-    /// <summary>The installed JSON filename of the setup-block pictures.</summary>
-    public const string VisualFileName = "setup-blocks.json";
-
     /// <summary>The setup blocks in the installed file's order (#2567): the six block parents, the struck critter wall, then the treadmill idle and running.</summary>
     private static readonly IReadOnlyList<RoomObjectSetupBlock> EntryOrder = Ensure.EveryMemberOnce<RoomObjectSetupBlock>(
     [
@@ -38,15 +35,6 @@ public static partial class RoomObjectSetupBlockFiles
     /// that shows nothing (#2100).
     /// </remarks>
     internal const int FormatVersion = 3;
-
-    /// <summary>Camel-case field names, mirroring by name and readable output for the installed document.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-        Converters = { new BlockMirroringJsonConverter() },
-    };
 
     /// <summary>Every setup block's picture, decoded from the level words its setups write, as the installation holds it.</summary>
     /// <exception cref="InvalidDataException">A setup's word collides differently, two setups of one block disagree, or a block that keeps the struck block's mirroring is mirrored.</exception>

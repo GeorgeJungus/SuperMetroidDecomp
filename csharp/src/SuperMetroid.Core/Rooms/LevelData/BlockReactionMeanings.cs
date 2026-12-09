@@ -28,13 +28,6 @@ public sealed partial class BlockReactionMeanings<TReaction, TMeaning>
         reactions = meanings.ToDictionary(pair => pair.Value, pair => pair.Key);
     }
 
-    /// <summary>The reaction standing for <paramref name="meaning"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="meaning"/> is not among the meanings.</exception>
-    public TReaction ReactionFor(TMeaning meaning) =>
-        reactions.TryGetValue(meaning, out TReaction reaction)
-            ? reaction
-            : throw new ArgumentOutOfRangeException(nameof(meaning), meaning, $"Undefined {typeof(TMeaning).Name}.");
-
     /// <summary>What <paramref name="reaction"/> stands for, if it is among the reactions; no reaction stands for none.</summary>
     public bool TryGetMeaning(TReaction? reaction, out TMeaning meaning)
     {

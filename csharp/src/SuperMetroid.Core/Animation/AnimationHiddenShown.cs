@@ -12,11 +12,4 @@ internal sealed partial record AnimationHiddenShown<TSegment, TFrame>(int Durati
     where TSegment : struct
     where TFrame : struct
 {
-    /// <inheritdoc/>
-    void IHidingAnimationShown<TSegment, TFrame>.React<TContext>(HidingAnimationShownReactions<TSegment, TFrame, TContext> reactions, TContext context) =>
-        Ensure.NotNull(reactions).Hidden(this, context);
-
-    /// <inheritdoc/>
-    TResult IUnpausedHidingAnimationShown<TSegment, TFrame>.Match<TContext, TResult>(UnpausedHidingAnimationShownCases<TSegment, TFrame, TContext, TResult> cases, TContext context) =>
-        Ensure.NotNull(cases).Hidden(this, context);
 }

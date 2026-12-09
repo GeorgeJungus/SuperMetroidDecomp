@@ -18,7 +18,4 @@ public readonly partial record struct EndingLogoCrossfadeStep
 
     /// <summary>The crossfade's first step.</summary>
     public static EndingLogoCrossfadeStep First => All[0];
-
-    /// <summary>The step after this one, or null after the crossfade's last.</summary>
-    public EndingLogoCrossfadeStep? Following => Step + 1 < All.Count ? All[Step + 1] : null;
 }

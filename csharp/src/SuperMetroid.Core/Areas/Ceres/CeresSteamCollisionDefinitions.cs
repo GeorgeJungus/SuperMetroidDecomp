@@ -10,12 +10,6 @@ namespace SuperMetroid.Core.Areas.Ceres;
 /// </summary>
 internal static partial class CeresSteamCollisionDefinitions
 {
-    /// <summary>Every plume rectangle's touch reaction: the steam scalds Samus.</summary>
-    internal static readonly EnemyReaction TouchReaction = CeresSteamReactions.Touch;
-
-    /// <summary>Every plume rectangle's shot reaction: the steam ignores shots.</summary>
-    internal static readonly EnemyReaction ShotReaction = EnemyReaction.Ignore;
-
     /// <summary>
     /// The 28 steam frames, seven poses per direction: the first five poses' plume rectangles about the vent, and none for
     /// the scattering and fading plumes, which no longer scald. Each direction's rectangles are fitted to its drawing and

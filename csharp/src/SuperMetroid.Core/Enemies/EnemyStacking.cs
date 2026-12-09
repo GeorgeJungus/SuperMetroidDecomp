@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Enemies;
 /// Where an enemy's picture stands among the room's actor pictures where they overlap (#2618): in front of Samus and her
 /// shots or behind them, and in a fixed order among the other enemies. The game draws its enemies in this order, so a Ceres
 /// door's frame covers Samus as she walks through it and the Baby covers her while it drains her.
-/// <see cref="EnemyStackingOrder"/> lists the standings front to back.
+/// <c>EnemyStackingOrder</c> lists the standings front to back.
 /// </summary>
 public enum EnemyStacking
 {

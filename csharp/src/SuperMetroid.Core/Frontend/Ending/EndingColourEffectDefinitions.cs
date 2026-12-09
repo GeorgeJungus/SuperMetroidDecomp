@@ -25,10 +25,4 @@ internal static partial class EndingColourEffectDefinitions
     public const ColourEffectId PlanetAfterglow = ColourEffectId.ZebesExplosionPlanetAfterglow;
     /// <summary>The gunship emerging from the explosion, spawned with the afterglow.</summary>
     public const ColourEffectId GunshipEmergence = ColourEffectId.GunshipEmergingFromZebesExplosion;
-
-    /// <summary>
-    /// The colours of the space behind the exploding planet (#1512): while an effect shows a frame of them, the ending's
-    /// backdrop is that frame's space.
-    /// </summary>
-    public const ColourEffectColours SpaceColours = ColourEffectColours.SpaceDuringZebesExplosion;
 }

@@ -41,7 +41,4 @@ public static partial class SamusSuitColorExtractor
             return result;
         }
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledSamusSuitColors Decode(ISnesAddressSpace bus) => SamusSuitColorFile.Compile(Document(bus));
 }

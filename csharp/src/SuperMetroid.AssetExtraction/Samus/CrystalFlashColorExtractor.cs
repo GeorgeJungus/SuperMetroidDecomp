@@ -58,7 +58,4 @@ public static partial class CrystalFlashColorExtractor
             return result;
         }
     }
-
-    /// <summary>The cartridge's catalog, decoded in memory.</summary>
-    internal static InstalledCrystalFlashColors Decode(ISnesAddressSpace bus) => CrystalFlashColorFile.Compile(Document(bus));
 }

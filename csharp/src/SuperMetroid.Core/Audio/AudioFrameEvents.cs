@@ -1,8 +1,8 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// One 60-Hz update's audio events, which an <see cref="ClipAudioBackend"/> renders (#1304) and every
-/// <see cref="Frontend.FrontendFrame"/> publishes to its host.
+/// One 60-Hz update's audio events, which an <c>ClipAudioBackend</c> renders (#1304) and every
+/// <c>Frontend.FrontendFrame</c> publishes to its host.
 /// </summary>
 /// <remarks>
 /// <see cref="Events"/> is ordered: first the update's music data set changes and track selections,

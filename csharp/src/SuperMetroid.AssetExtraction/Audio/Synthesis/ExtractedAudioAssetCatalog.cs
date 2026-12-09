@@ -10,8 +10,6 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// </summary>
 public sealed partial class ExtractedAudioAssetCatalog
 {
-    /// <summary>JSON manifest filename beneath the audio's import-data root, identifying upload streams, canonical WAV samples, and authored bank/SFX definitions.</summary>
-    public const string ManifestFileName = "audio-manifest.json";
     /// <summary>Opaque SPC upload bytes indexed by their original cartridge command address.</summary>
     private readonly IReadOnlyDictionary<AudioBank, byte[]> streams;
     /// <summary>Canonical replaceable PCM samples associated with each upload address.</summary>
@@ -425,5 +423,4 @@ public sealed partial class ExtractedAudioAssetCatalog
         return new SoundDefinitionMetadata(Array.AsReadOnly(manifest.SoundPrograms.ToArray()),
             Array.AsReadOnly(manifest.SoundLibraries.ToArray()));
     }
-
 }

@@ -22,47 +22,9 @@ namespace SuperMetroid.Core.Compatibility;
 public static partial class CameraPastRoomEdge
 {
     /// <summary>
-    /// The camera coordinate a step lands on: a step past the room's top or left continues from the far end of the room's
-    /// coordinates, 0 through 65535.
-    /// </summary>
-    /// <param name="coordinate">The coordinate computed, which may lie before the room or past the coordinates' far end.</param>
-    public static int At(int coordinate) => CoordinateAxis.Wrap(coordinate);
-
-    /// <summary>
-    /// How far <paramref name="place"/> lies past <paramref name="camera"/> on one axis, -32768 through 32767 pixels:
-    /// negative above or left of the view's top-left corner, taken the short way across the ends of the room's
-    /// coordinates.
-    /// </summary>
-    /// <param name="place">The place measured, which may be computed past either end of the room's coordinates.</param>
-    /// <param name="camera">The camera's coordinate, or a place the camera is compared with.</param>
-    public static int FromCamera(int place, int camera) => CoordinateAxis.Difference(place, camera);
-
-    /// <summary>
-    /// How far <paramref name="camera"/> lies past <paramref name="place"/> on one axis, -32768 through 32767 pixels: the
-    /// pixel of a body placed at <paramref name="place"/> that the view's top-left corner shows, negative while the body
-    /// lies right of or below the corner, taken the short way as <see cref="FromCamera"/> takes it.
-    /// </summary>
-    /// <param name="camera">The camera's coordinate.</param>
-    /// <param name="place">The coordinate the body is placed against.</param>
-    public static int CameraPast(int camera, int place) => CoordinateAxis.Difference(camera, place);
-
-    /// <summary>
-    /// Whether <paramref name="coordinate"/> lies above or left of <paramref name="reference"/>, the sign of their
-    /// short-way difference (<see cref="FromCamera"/>).
-    /// </summary>
-    /// <param name="coordinate">The coordinate tested, which may be computed past either end of the room's coordinates.</param>
-    /// <param name="reference">The coordinate it is compared with, which may be computed past either end of the room's coordinates.</param>
-    public static bool LiesBefore(int coordinate, int reference) => CoordinateAxis.Precedes(coordinate, reference);
-
-    /// <summary>Whether a camera or tracked coordinate lies above or left of the room's origin: it reads below zero.</summary>
-    /// <param name="coordinate">The coordinate, 0 through 65535.</param>
-    public static bool LiesBeforeRoom(int coordinate) => CoordinateAxis.AsSigned(coordinate) < 0;
-
-    /// <summary>
     /// A scroll coordinate read as the signed scroll it stands for, -32768 through 32767: a scroll counted back from the far
     /// end of the coordinates reads as that many pixels above or left of the origin.
     /// </summary>
     /// <param name="coordinate">The scroll coordinate computed, which may lie past either end of the coordinates.</param>
     public static int Signed(int coordinate) => CoordinateAxis.AsSigned(coordinate);
-
 }

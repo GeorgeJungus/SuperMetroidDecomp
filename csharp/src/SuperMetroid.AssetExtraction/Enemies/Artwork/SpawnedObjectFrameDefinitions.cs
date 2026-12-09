@@ -7,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Enemies.Artwork;
 /// <summary>
 /// The projectile frames and room effect-actor kinds each enemy definition can spawn, and those each common spawner (code
 /// outside the enemy behaviours) spawns (#1392), which the pre-coloured spawned-object sheets hold, each on the sheet its spawn's graphics name (#1513).
-/// Generated from the source by tools/frame-definitions-generator; regenerate rather than edit.
+/// Written from the source by a generator deleted with the Classic game.
 /// </summary>
 internal static partial class SpawnedObjectFrameDefinitions
 {

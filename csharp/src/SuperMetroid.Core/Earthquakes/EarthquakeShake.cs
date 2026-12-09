@@ -12,25 +12,4 @@ public readonly partial record struct EarthquakeShake(EarthquakeStrength Strengt
 {
     /// <summary>Whether the shake also shakes the enemies and draws their projectiles displaced.</summary>
     public bool ShakesEnemies => EarthquakeShakeDefinitions.EnemyReaches.Contains(Reach);
-
-    /// <summary>
-    /// The foreground, background and enemy-projectile displacement the shake shows on the side of its rest position it
-    /// starts on; the room's earthquake shows its negation on the other side.
-    /// </summary>
-    internal RoomShakeDefinition Displacement
-    {
-        get
-        {
-            int pixels = EarthquakeShakeDefinitions.Pixels[Strength];
-            Offset16<RoomPixels> thrown = new(
-                EarthquakeShakeDefinitions.HorizontalDirections.Contains(Direction) ? pixels : 0,
-                EarthquakeShakeDefinitions.VerticalDirections.Contains(Direction) ? pixels : 0);
-            return new(
-                EarthquakeShakeDefinitions.RoomBlockReaches.Contains(Reach) ? thrown : Offset16<RoomPixels>.Zero,
-                EarthquakeShakeDefinitions.SceneryReaches.Contains(Reach)
-                    ? new(thrown.X, thrown.Y)
-                    : Offset16<BackgroundPixels>.Zero,
-                ShakesEnemies ? thrown : Offset16<RoomPixels>.Zero);
-        }
-    }
 }

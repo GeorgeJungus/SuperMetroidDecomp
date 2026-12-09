@@ -19,12 +19,6 @@ internal sealed partial class NativeWordIdentities<TIdentity>
     {
     }
 
-    /// <summary>Keeps each word's identity in <paramref name="identities"/>; several words may name one identity.</summary>
-    internal NativeWordIdentities(IReadOnlyDictionary<ushort, TIdentity> identities)
-        : this((IEnumerable<KeyValuePair<ushort, TIdentity>>)identities)
-    {
-    }
-
     /// <summary>Keeps each word's identity, requiring every word to name one identity.</summary>
     private NativeWordIdentities(IEnumerable<KeyValuePair<ushort, TIdentity>> identities)
     {

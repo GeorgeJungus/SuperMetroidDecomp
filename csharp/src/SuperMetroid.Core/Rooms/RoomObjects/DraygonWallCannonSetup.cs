@@ -12,7 +12,4 @@ internal sealed partial record DraygonWallCannonSetup(DraygonWallCannon Cannon, 
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKindDefinitions.DraygonCannons[new(Orientation, Start)];
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpDraygonCannon(this);
 }

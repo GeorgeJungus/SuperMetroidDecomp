@@ -16,14 +16,6 @@ public static partial class ZebetiteColorFile
     /// <summary>Required frame-by-color dimensions of the editable document.</summary>
     internal static FixedGridShape Shape => new(ZebetiteColorFormat.FrameCount, ZebetiteColorFormat.ColorsPerFrame);
 
-    /// <summary>Strict camel-case JSON options shared by load and write.</summary>
-    private static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Checks <paramref name="document"/> and compiles it to the catalog it describes.</summary>
     /// <exception cref="InvalidDataException">The document is invalid.</exception>
     internal static ZebetiteColorCatalog Compile(ZebetiteColorDocument document)

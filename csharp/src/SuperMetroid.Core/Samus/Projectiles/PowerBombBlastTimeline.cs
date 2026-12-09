@@ -6,7 +6,7 @@ using SuperMetroid.Core.Assets;namespace SuperMetroid.Core.Samus.Projectiles;
 /// <summary>
 /// A Power Bomb blast's timeline (#2000): its stages, their radii and durations, the radius growth they share, and the
 /// glow each update shows. It has no place of its own: Samus's Power Bomb explosion centres it in the room
-/// (<see cref="SamusPowerBombExplosionState"/>), and the blast that destroys Ceres station centres it on the screen.
+/// (<c>SamusPowerBombExplosionState</c>), and the blast that destroys Ceres station centres it on the screen.
 /// </summary>
 /// <remarks>
 /// One timeline runs the blast's stages and its glowing oval. Every phase transition and every radius update below follows
@@ -179,13 +179,6 @@ public sealed partial class PowerBombBlastTimeline
             // The remaining member, PowerBombExplosionPhase.Running.CrystalFlashAfterglow.
             StepCrystalFlashAfterglow();
         }
-    }
-
-    /// <summary>Clears every blast field during room/runtime reset.</summary>
-    public void Reset()
-    {
-        Clear(new PowerBombExplosionPhase.Inactive(), PowerBombRadius.Zero);
-        GlowColor = RgbColor.Black;
     }
 
     /// <summary>Displays the current white flash radius, then slows expansion until the yellow pre-explosion takes over.</summary>

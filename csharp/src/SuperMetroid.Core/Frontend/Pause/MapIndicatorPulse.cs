@@ -13,10 +13,4 @@ internal sealed partial class MapIndicatorPulse
     internal readonly ShowingAnimationPlayer<MapIndicatorSegment, MapSpriteId, MapIndicatorCue> player =
         ShowingAnimationPlayer<MapIndicatorSegment, MapSpriteId, MapIndicatorCue>.StartShowing(
             PauseMapIndicatorAnimation.Segments, PauseMapIndicatorAnimation.Pulsing, 1);
-
-    /// <summary>The marker's picture.</summary>
-    internal MapSpriteId Sprite => player.Showing;
-
-    /// <summary>Runs one menu update of the pulse, raising each completed pulse in <paramref name="raise"/>.</summary>
-    internal void Step(Action<MapIndicatorCue> raise) => player.Step(raise);
 }

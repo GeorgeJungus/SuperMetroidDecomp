@@ -6,6 +6,4 @@ namespace SuperMetroid.Core.Enemies;
 /// </summary>
 internal interface IDisplayLatch
 {
-    /// <summary>Latches the live state as the state the accepted frame shows.</summary>
-    void LatchDisplay();
 }

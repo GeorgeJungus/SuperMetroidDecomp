@@ -13,11 +13,4 @@ internal static partial class CrocomireArenaDraws
     internal static RoomObjectDrawFamily<CrocomireArenaMutation> Family { get; } =
         new RoomObjectDrawFamily<CrocomireArenaMutation>("Crocomire arena",
             frame => RoomObjectDrawFamily<CrocomireArenaMutation>.Defined(CrocomireArenaObjectDrawDefinitions.Shapes, frame));
-
-    /// <summary>
-    /// The change each mutation makes after its empty setup: its own draw, drawn on its first update; it is gone on the
-    /// next.
-    /// </summary>
-    internal static IReadOnlyDictionary<CrocomireArenaMutation, TerrainChange> Changes { get; } =
-        CrocomireArenaObjectDrawDefinitions.Shapes.Keys.ToDictionary(mutation => mutation, mutation => TerrainChange.DrawnOnce(Family.Of(mutation)));
 }

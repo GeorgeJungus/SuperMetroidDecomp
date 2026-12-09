@@ -9,7 +9,7 @@ namespace SuperMetroid.Core.Assets;
 /// order, then the fades between shadings it shows (#2215), then each colour effect applied in order, then the shades laid over the effects, whose colours are written over
 /// what the effects show. A shade names the pixels it recolours by their colour key, the colour they hold with their
 /// recolour region. The simulation names shades and effects; it never selects a colour for a pixel or blends one. A backend
-/// colours the picture from <see cref="KeyColours(SpriteImage, IColourBlend)"/> alone, blending its fades as it blends them
+/// colours the picture from <c>KeyColours(SpriteImage, IColourBlend)</c> alone, blending its fades as it blends them
 /// (#2563). Each colour key's colour under a shading is worked out once per picture and blend, keyed by the colour key
 /// (#2565).
 /// </summary>
@@ -91,30 +91,14 @@ public sealed partial record PictureShading
         return hash.ToHashCode();
     }
 
-    /// <summary>Whether the picture shows its standard colours.</summary>
-    public bool IsStandard => Shades.IsEmpty && Fades.IsEmpty && Effects.IsEmpty && OverEffects.IsEmpty;
-
     /// <summary>This shading with <paramref name="shade"/> laid over its shades.</summary>
     public PictureShading With(PictureShade shade) => new(Shades.Add(shade), Fades, Effects, OverEffects);
-
-    /// <summary>This shading with <paramref name="fade"/> shown after its fades (#2215).</summary>
-    public PictureShading With(PictureShadeFade fade) => new(Shades, Fades.Add(Ensure.NotNull(fade)), Effects, OverEffects);
 
     /// <summary>This shading with <paramref name="effect"/> applied after its effects.</summary>
     public PictureShading With(ColourEffect effect) => new(Shades, Fades, Effects.Add(Ensure.NotNull(effect)), OverEffects);
 
     /// <summary>This shading with <paramref name="shade"/> laid over what its effects show.</summary>
     public PictureShading OverEffect(PictureShade shade) => new(Shades, Fades, Effects, OverEffects.Add(shade));
-
-    /// <summary>The colour each of <paramref name="picture"/>'s colour keys (<see cref="SpriteImage.ColourKeys"/>) shows under this shading.</summary>
-    /// <exception cref="InvalidDataException">The installation did not pre-colour the picture in a shade this shading names.</exception>
-    /// <param name="picture">The picture coloured.</param>
-    /// <param name="blend">The backend's blending of a fade's colours.</param>
-    public RgbColor[] KeyColours(SpriteImage picture, IColourBlend blend)
-    {
-        FrozenDictionary<ColourKey, RgbColor> colours = ColoursOf(picture, blend);
-        return [.. picture.ColourKeys.Select(key => colours[key])];
-    }
 
     /// <summary>
     /// Each of <paramref name="picture"/>'s colour keys' colour under this shading, by key, worked out once per picture and
@@ -136,27 +120,6 @@ public sealed partial record PictureShading
         Dictionary<ColourKey, RgbColor> shown = picture.ColourKeys.ToDictionary(key => key, key => key.Colour);
         ApplyOver(picture, shown, blend);
         return shown.ToFrozenDictionary();
-    }
-
-    /// <summary>
-    /// Writes the colour each of <paramref name="picture"/>'s colour keys shows in this shading into <paramref name="shown"/>,
-    /// one per key in <see cref="SpriteImage.ColourKeys"/>' order, without allocating, for a backend that packs every
-    /// picture's colours each frame. A shade's colour for a key the picture holds no pixel of shows nowhere.
-    /// </summary>
-    /// <exception cref="ArgumentException"><paramref name="shown"/> does not hold one colour per key.</exception>
-    /// <exception cref="InvalidDataException">The installation did not pre-colour the picture in a shade this shading names.</exception>
-    /// <param name="picture">The picture coloured.</param>
-    /// <param name="shown">One colour per key, written.</param>
-    /// <param name="blend">The backend's blending of a fade's colours.</param>
-    public void KeyColours(SpriteImage picture, Span<RgbColor> shown, IColourBlend blend)
-    {
-        FrozenDictionary<ColourKey, RgbColor> colours = ColoursOf(picture, blend);
-        ImmutableArray<ColourKey> keys = picture.ColourKeys;
-        _ = Ensure.LengthEqual(shown, keys.Length);
-        // The colours are listed in the order of the picture's keys; each is written at its key's own place.
-        int place = 0;
-        foreach (ColourKey key in keys)
-            shown[place++] = colours[key];
     }
 
     /// <summary>

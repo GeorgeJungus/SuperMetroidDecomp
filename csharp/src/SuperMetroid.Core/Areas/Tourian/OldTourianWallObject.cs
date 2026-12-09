@@ -36,11 +36,4 @@ internal sealed partial class OldTourianWallObject(IRoomSamusAccess samus, IOldT
         },
         [OldTourianWallPhase.Opened] = (place, context) => context.RoomObjects.DeleteObject(place),
     });
-
-    /// <inheritdoc/>
-    internal override void Update(RoomObjectPlace place, RoomObjectStepContext context)
-    {
-        Ensure.NotNull(place);
-        UpdateForOldTourianWallPhase[Phase](place, context);
-    }
 }

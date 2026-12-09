@@ -13,9 +13,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// </summary>
 internal static partial class EnemySpritemapFiles
 {
-    /// <summary>JSON options: Camel-case property names, indented output.</summary>
-    private static readonly JsonSerializerOptions CamelCaseIndentedJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-
     /// <summary>Exports each named enemy spritemap and validates the resulting JSON
     /// against the runtime catalog before returning the asset bytes.</summary>
     internal static EnemySpritemapDocument Document(ISnesAddressSpace bus)

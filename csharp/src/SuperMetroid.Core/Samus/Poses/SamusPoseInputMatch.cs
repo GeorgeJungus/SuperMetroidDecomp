@@ -19,12 +19,6 @@ internal abstract partial record SamusPoseInputMatch
     /// <summary>The list has no transitions at all.</summary>
     internal static SamusPoseInputMatch NoTransitions { get; } = new EmptyList();
 
-    /// <summary>The transition the first matching condition chose, or null when none did.</summary>
-    internal SamusPoseTransition? Transition => this is Matched matched ? matched.Choice : null;
-
-    /// <summary>Whether the list has conditions: it matched one, or exhausted them.</summary>
-    internal bool HasConditions => this is not EmptyList;
-
     /// <summary>The same match for the mirrored pose list: a matched transition leads to the mirrored pose.</summary>
     internal SamusPoseInputMatch Mirrored() =>
         this is Matched matched ? Accepting(matched.Choice with { ProspectivePose = SamusPoseMirror.Of(matched.Choice.ProspectivePose) }) : this;

@@ -17,12 +17,4 @@ public sealed partial class ElevatorStandAtDoor
 
     /// <summary>Samus's collision stands at the elevator's door.</summary>
     internal void Stand() => IsWaiting = true;
-
-    /// <summary>The next update's enemies take the stand: whether she stood, which the stand then has reached.</summary>
-    internal bool Take()
-    {
-        bool stood = IsWaiting;
-        IsWaiting = false;
-        return stood;
-    }
 }

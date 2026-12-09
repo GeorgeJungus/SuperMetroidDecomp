@@ -5,7 +5,4 @@ internal sealed partial record WreckedShipAtticHeldPlaceSetup : RoomObjectPlacem
 {
     /// <inheritdoc/>
     internal override RoomObjectKind Kind => RoomObjectKind.WreckedShipAtticHeldPlace;
-
-    /// <inheritdoc/>
-    internal override void SetUp(IRoomObjectFamilySetups setups) => setups.SetUpWreckedShipAtticHeldPlace();
 }

@@ -7,8 +7,6 @@ namespace SuperMetroid.AssetExtraction.Samus;
 /// </summary>
 public static partial class ProjectileTrailVisualDefinitions
 {
-    /// <summary>Asset filename for editable OBJ appearances of the authored projectile trail records.</summary>
-    public const string FileName = "projectile-trails.json";
     /// <summary>Supported JSON schema revision, keying each appearance by the trail frame it shows (#2556).</summary>
     public const int Version = 2;
     /// <summary>The number of trail records.</summary>

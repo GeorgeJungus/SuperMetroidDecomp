@@ -44,9 +44,6 @@ internal static partial class ShotBlockObjectDraws
     /// <param name="Stage">What the breaking blocks show.</param>
     internal readonly partial record struct BreakupDraw(BlockArrangement Layout, BlockBreakupStage Stage)
     {
-        /// <summary>Whether the draw is a breakup's last stage, which leaves the broken block open.</summary>
-        internal bool BreaksOpen => Stage == BlockBreakupStage.Gone;
-
         /// <summary>The blocks the draw opens: the whole arrangement, all air.</summary>
         internal RoomBlockShape Blocks => BrokenUp[Layout];
     }
