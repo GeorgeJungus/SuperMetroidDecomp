@@ -140,8 +140,8 @@ internal static partial class EnemyTileArtworkDecoder
         return new EnemyTileArtworkParts
         {
             Sheets = sheets, Palettes = palettes, UnplacedSheets = unplacedSheets, UnplacedPalettes = unplacedPalettes,
-            Spritemaps = EnemySpritemapFiles.Decode(bus), ExtendedFrames = EnemyExtendedFrameFiles.Decode(bus),
-            GunshipLiftoff = GunshipLiftoff(bus), ProjectileSpritemaps = EnemyProjectileSpritemapFiles.Decode(bus),
+            Spritemaps = EnemySpritemapExtractor.Decode(bus), ExtendedFrames = EnemyExtendedFrameExtractor.Decode(bus),
+            GunshipLiftoff = GunshipLiftoff(bus), ProjectileSpritemaps = EnemyProjectileSpritemapExtractor.Decode(bus),
             MagdollitePaletteCycle = MagdollitePaletteCycleExtractor.Decode(bus), WorkRobotPaletteCycle = WorkRobotPaletteCycleExtractor.Decode(bus),
             ChozoAndTubeColors = ChozoAndTubeColorExtractor.Decode(bus), DachoraColors = DachoraColorExtractor.Decode(bus),
             AuxiliaryColors = EnemyAuxiliaryColorExtractor.Decode(bus),
