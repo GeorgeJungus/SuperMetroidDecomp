@@ -105,7 +105,7 @@ internal sealed partial class EngineLayouts
     /// The terrain a Wave shot's scan past the room's ceiling finds where it lands halfway through a block: the end of
     /// that block's stored word and the start of the next one's, decoded once from the level-word codec (#4123).
     /// </summary>
-    private static readonly Lazy<StraddledTerrain<RoomTerrainBlock>> Straddled = new(() => StraddledTerrainFiles.Read(StraddledTerrainFiles.Decode()));
+    private static readonly Lazy<StraddledTerrain<RoomTerrainBlock>> Straddled = new(() => StraddledTerrainDecoder.Decode());
 
     /// <summary>The rows above the ceiling a Wave shot's scan can start from, and its longest reach in steps.</summary>
     private const int HalfwayRows = 15;

@@ -44,7 +44,7 @@ internal sealed partial class RoomBlockInventory
     {
         Ensure.NotNull(cartridge);
         // The import's own decoding of the straddled terrain the game installs, which is not presentation the player edits.
-        StraddledTerrain<RoomTerrainBlock> straddled = StraddledTerrainFiles.Read(StraddledTerrainFiles.Decode());
+        StraddledTerrain<RoomTerrainBlock> straddled = StraddledTerrainDecoder.Decode();
         return Of(RetailStates(cartridge.RoomLayouts, cartridge.RoomTerrain, straddled),
             RoomBlockWriters.Of(cartridge.RoomObjectPictures, cartridge.XrayReveals));
     }
