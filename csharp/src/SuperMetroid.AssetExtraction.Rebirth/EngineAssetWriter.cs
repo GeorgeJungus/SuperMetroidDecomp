@@ -278,7 +278,7 @@ public sealed partial class EngineAssetWriter
     /// <summary>Reads the rooms' layouts, which say which sets of graphics there are, and readies the pictures of what is drawn with them.</summary>
     private void BuildLayouts()
     {
-        var layouts = new EngineLayouts(_tree, _sheets, _cartridge.RoomTerrain, _cartridge.RoomObjectFrames, _cartridge.XrayRevealDocument);
+        var layouts = new EngineLayouts(_tree, _sheets, _cartridge.RoomTerrain, _cartridge.RoomObjectFrames, _cartridge.XrayReveals);
         layouts.BuildAll();
         _layouts = layouts;
         _roomObjects = new EngineRoomObjects(_tree, _sheets, _cartridge.RoomObjectFrames, layouts.GraphicsSets);

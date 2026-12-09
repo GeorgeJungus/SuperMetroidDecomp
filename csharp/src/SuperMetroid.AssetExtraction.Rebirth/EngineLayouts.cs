@@ -117,11 +117,11 @@ internal sealed partial class EngineLayouts
     private readonly RoomObjectFramePictures _roomObjectFrames;
 
     /// <summary>What the X-ray scope shows each kind of block as.</summary>
-    private readonly Samus.XrayRevealVisualFiles.XrayRevealVisualDocument _xray;
+    private readonly SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals _xray;
 
     /// <summary>The layouts of the levels <paramref name="levels"/>, with the room objects' frames and the X-ray scope's reveals.</summary>
     internal EngineLayouts(EngineAssetTree tree, EngineSheets sheets, InstalledRoomLevelStreams levels, RoomObjectFramePictures roomObjectFrames,
-        Samus.XrayRevealVisualFiles.XrayRevealVisualDocument xray)
+        SuperMetroid.Core.Samus.Abilities.Artwork.InstalledXrayReveals xray)
     {
         _tree = tree;
         _sheets = sheets;

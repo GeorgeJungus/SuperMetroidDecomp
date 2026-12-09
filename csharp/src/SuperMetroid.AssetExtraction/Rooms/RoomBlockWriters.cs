@@ -74,7 +74,7 @@ internal static partial class RoomBlockWriters
             // The X-ray reveal: each reveal where the terrain holds the block it copies over, each tank where one is placed,
             // and a room's overlay only there.
             .. XrayRevealWriters(xray),
-            .. SuperMetroid.AssetExtraction.Samus.XrayRevealVisualFiles.TankDrawOrder.Select(tank => new RoomBlockWriter(BlocksOf([xray.Overlays.TankBlock(tank)]),
+            .. SuperMetroid.AssetExtraction.Samus.XrayRevealExtractor.TankDrawOrder.Select(tank => new RoomBlockWriter(BlocksOf([xray.Overlays.TankBlock(tank)]),
                 state => state.PlacesCollectible((kind, _) => kind == tank))),
             .. xray.Overlays.rooms.Select(overlay => new RoomBlockWriter(                BlocksOf(overlay.Value.Select(tile => tile.Appearance)), state => Equals(state.XrayOverlay, overlay.Key))),
         ];

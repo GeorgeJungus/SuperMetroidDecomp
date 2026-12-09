@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Animation;
@@ -544,26 +545,19 @@ internal sealed partial class EngineLayouts
     }
 
     /// <summary>
-    /// What the X-ray scope shows each kind of block as, read once from its document. A kind the old game lists
-    /// with no reaction is kept under an empty one.
+    /// What the X-ray scope shows each kind of block as, read once from the reveals. A kind the old game lists with no
+    /// reaction is kept under an empty one.
     /// </summary>
     private Dictionary<(string Collision, string Reaction), int[]> Sight()
     {
         if (_sight is not null)
             return _sight;
         _sight = [];
-        foreach (Samus.XrayRevealVisualFiles.XrayRevealVisualEntry entry in _xray.Entries)
+        foreach ((SuperMetroid.Core.Samus.Abilities.Artwork.XrayRevealVisualKey key, XrayRevealVisualBlocks blocks) in _xray.blocks)
         {
-            Samus.XrayRevealVisualFiles.RevealBlocksDocument blocks = entry.Blocks;
-
-            // The parts of a block are named for where they lie; these are the parts in the order of its tiles.
-            int[] shown = [.. new[] { blocks.Block, blocks.Left, blocks.Top, blocks.TopLeft, blocks.Right, blocks.TopRight, blocks.Bottom,
-                blocks.BottomLeft, blocks.BottomRight }.OfType<int>()];
-            string collision = RoomCollisionTypeKeys.Installed.Of(entry.CollisionType);
-            if (entry.Reactions.Length == 0)
-                _sight[(collision, "")] = shown;
-            foreach (string named in entry.Reactions)
-                _sight[(collision, named)] = shown;
+            // The parts of a block, in the order of its tiles.
+            int[] shown = [.. blocks.InReadingOrder.Select(block => block.Block)];
+            _sight[(RoomCollisionTypeKeys.Installed.Of(key.Type), key.Reaction?.Key ?? "")] = shown;
         }
 
         return _sight;
