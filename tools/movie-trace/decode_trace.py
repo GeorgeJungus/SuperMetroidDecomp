@@ -7,7 +7,7 @@ import json
 import struct
 import sys
 
-# The playthrough layout ("movie-desync"), as csharp/test-support/MovieReplay/ReplayTraceMemoryCatalog.cs gives it: (start, length).
+# The playthrough layout ("movie-desync"), as tools/replay-trace-compactor/layouts.json gives it: (start, length).
 RANGES = [
     (0x05b6, 2),                      # the NMI counter
     (0x05e5, 2),                      # the random number

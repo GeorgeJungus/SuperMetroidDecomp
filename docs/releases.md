@@ -5,29 +5,13 @@ The workflow builds the tagged source, stages the download in a draft GitHub
 Release, and publishes it only after the build and asset checks pass. Tags with a
 suffix become prereleases. Ordinary branch pushes and pull requests do not publish.
 
-Downloads are Classic for Windows (`SuperMetroid-Classic-windows-x64.zip`, a self-contained .NET
-desktop app), Rebirth for Windows (`SuperMetroid-Rebirth-windows-x64.zip`), for Linux
+Downloads are Rebirth for Windows (`SuperMetroid-Rebirth-windows-x64.zip`), for Linux
 (`SuperMetroid-Rebirth-linux-x86_64.tar.gz`, a tar so that its two programs keep their leave to run, #4708) and
 for Android (`SuperMetroid-Rebirth-android-arm64.apk`), and `SHA256SUMS.txt`. None contains a ROM or extracted
 game resources. Players supply their ROM at first launch.
-Windows builds retain the existing pinned shader compiler/version/hash check.
 
-The Windows publish includes the canonical `SuperMetroid.defaults.ini`, embedded
-from the same source by the runtime. Packaging verifies its contents and rejects a
-missing/modified template or any active `SuperMetroid.ini`. First launch seeds the
-installation's active INI only when absent; updates preserve existing player settings.
-See `csharp/ROM-SETUP.md` for the editable file location and precedence.
-
-INI qualification: `python -m unittest discover -s tests -p test_release.py`
-checks missing templates, altered defaults, private INIs, and archive contents.
-`SuperMetroid.DesktopVerification --configuration-package-audit PATH/TO/SuperMetroid.Game.dll`
-runs the host's actual configuration loader against the published package's
-templates using isolated temporary data directories. It checks shipped/default parity, first-use template edits,
-active-file edits, update preservation, invalid-template rejection, and embedded
-fallback without showing a GUI or touching player data. The release workflow runs
-this check before packaging and passes the same Version property to the verifier
-and game so dependency identities also match for tagged releases. Core verification additionally checks that every
-options property is explicitly represented in the template.
+Packaging checks: `python -m unittest discover -s tests -p test_release.py` checks what
+each build must carry and that no archive holds private game data or signing material.
 
 A tag push is the only thing that runs it: the repository has no other workflow and
 no manual run. Tag builds require the persistent signing secrets.

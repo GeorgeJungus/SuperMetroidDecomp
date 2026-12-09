@@ -3,8 +3,9 @@
 This is the design guide for the v1.0.0 Godot game. [The v1.0.0 manifesto](v1.0.0-manifesto.md) states the goal and
 the rules; this document says how the project is built. Where they disagree, the manifesto wins.
 
-The game is written new in Godot. The old C# code is reference material for what the game does. Nothing in its
-structure is a constraint unless the player could see the difference.
+The game is written new in Godot. The old C# code is reference material for what the game does: what the asset
+extractor reads of it is in `csharp/src`, and the rest, deleted with the Classic game, is in the repository's
+history. Nothing in its structure is a constraint unless the player could see the difference.
 
 This guide is not complete and is not meant to be. Each section ends with a note, **Why, and extending it**, that
 says what the section is protecting and how to decide a case it does not cover. [The type system](godot-types.md)'s
@@ -527,11 +528,9 @@ first.
 Each asset format is defined, and documented beside `ContentLibrary`, in the stage that first needs it, and the
 asset extractor is changed to write it in that same stage. That is the one place v1.0.0 work touches the old
 repository's code: the extractor's output, and whatever small change lets the extractor read a value it needs.
-The extractor reads the old code's definitions only for now. Once the Godot game is at parity the old code is
-deleted and the extractor holds its own definitions; that decoupling is v1.1.0 work, not part of v1.0.0. It cannot
-be done sooner: the extractor is only known to be isolated when the old code is gone, and the old code has to stay
-while the Godot game is still being written from it. So a value
-typed where it could have been read from the old code is not a defect, so long as it is right.
+The extractor reads the old code's definitions, and of the old code only what it reaches is kept; the rest went
+with the Classic game (the manifesto's section 1). A value typed where it could have been read from the old code is
+not a defect, so long as it is right.
 
 Sound is added with each stage's things; `SoundRequests` and `AudioDirector` are built in stage 4.
 

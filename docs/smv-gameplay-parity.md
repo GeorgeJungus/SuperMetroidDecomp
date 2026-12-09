@@ -1,18 +1,19 @@
 # SMV gameplay parity without hardware lag
 
 The project targets functionally exact cartridge gameplay while eliminating SNES
-hardware lag. The port's smoothness is a valued improvement. This policy applies to
+hardware lag. The game's smoothness is a valued improvement. This policy applies to
 every recording, present and future.
 
 ## Scope
 
-This document describes replaying movies through the C# port, whose checkpoints compare the original's memory. The
-v1.0.0 Godot game is checked against the same movies on observable results only
-([v1.0.0 manifesto](v1.0.0-manifesto.md), section 4); the memory comparisons below do not gate it.
+This document describes how a recorded movie becomes the trace the game is played against
+(`godot/movie.ps1`). The game is checked against it on observable results
+([v1.0.0 manifesto](v1.0.0-manifesto.md), section 4): the cartridge memory a trace records is the
+oracle's side, read to know what the cartridge did.
 
 ## Acceptance criterion for every movie
 
-The task for a supplied movie is to play the entire recording through the port
+The task for a supplied movie is to play the entire recording through the game
 without gameplay desynchronization, excluding hardware lag. That end-to-end replay
 is the game-logic check.
 
@@ -39,7 +40,7 @@ policy does not permit injecting later reference state to repair a diverged repl
 
 ## Converter contract
 
-A reusable SMV converter is the diagnostic tool. Its output is a separate port
+A reusable SMV converter is the diagnostic tool. Its output is a separate
 replay, not a replacement for the original SMV or a promise that a shortened SMV
 will replay identically in a SNES emulator.
 
@@ -55,16 +56,16 @@ The converter must:
    meaningful NMI waits. Exclude only evidenced hardware stalls; do not delete
    samples simply because their buttons or screen contents repeat.
 4. Preserve held inputs and press/release semantics. If a single controller mask
-   per port update cannot represent the native consumption sequence, report that
+   per game update cannot represent the native consumption sequence, report that
    mismatch and extend the replay format rather than silently dropping events.
 5. Emit a reproducible conversion manifest with input hashes, source coverage,
    update count, timing classification, and the source-to-update map. Refuse
    unsupported or ambiguous trace boundaries instead of guessing.
-6. Initialize the port once from the movie's starting state, then run production
+6. Initialize the game once from the movie's starting state, then run production
    gameplay using only the converted input events. Expected native state remains
    read-only comparison data.
 7. Compare gameplay progression through the recording's end. Record the first
-   divergence with both source video-frame and port-update identifiers. A partial
+   divergence with both source video-frame and game-update identifiers. A partial
    replay is insufficient; exhaustive internal-state coverage is not required.
 
 The native trace and the comparison ranges are the oracle side of this contract.
@@ -98,7 +99,7 @@ an earlier rule's meaning.
   frames read no controller and the replay starts the box's polling after them.
 - **Message-box return.** The capture also records `MessageBox_Routine`'s common
   return (`$85:80BA`) as `messageBoxEndFrame` on the update in which the box
-  closed. The port's box must close on that frame. A dispatch can run on past it:
+  closed. The game's box must close on that frame. A dispatch can run on past it:
   a save station's SRAM write overruns into a lag frame, so the frames between the
   return and the next controller read are that dispatch's hardware lag, not box
   frames.
@@ -124,35 +125,37 @@ an earlier rule's meaning.
 
 The native capture adapter writes a full capture: `updates.json` from the converter and
 `update-boundaries.wram.gz`, whose records each hold the 128 KiB WRAM. Those streams run to
-gigabytes, so full captures are never kept: the replay verifiers read a committed compact
-trace instead, and a trace that needs refreshing is regenerated from its movie and the
-pinned ROM.
+gigabytes, so full captures are never kept: the movie runs read a committed compact trace
+instead, and a trace that needs refreshing is regenerated from its movie and the pinned ROM.
 
-| Movie | Committed trace | Command |
-| --- | --- | --- |
-| Mother Brain glitch | `csharp/test-fixtures/replay-traces/mother-brain-glitch` | `--mother-brain-glitch-movie DIR` |
-| 13% Speed Booster | `csharp/test-fixtures/replay-traces/low-13-percent` | `--lsmv-playthrough-movie DIR` |
-| 100% | `csharp/test-fixtures/replay-traces/full-100-percent` | `--full-playthrough-movie DIR` |
-| lowc (contributed) | `csharp/test-fixtures/replay-traces/lowc` | `--lowc-playthrough-movie DIR` |
-| Ridley showcase | `csharp/test-fixtures/replay-traces/ridley` | `--ridley-full-movie` |
+| Movie | Committed trace |
+| --- | --- |
+| Mother Brain glitch | `csharp/test-fixtures/replay-traces/mother-brain-glitch` |
+| 13% Speed Booster | `csharp/test-fixtures/replay-traces/low-13-percent` |
+| 100% | `csharp/test-fixtures/replay-traces/full-100-percent` |
+| lowc (contributed) | `csharp/test-fixtures/replay-traces/lowc` |
+| Samus drunk (contributed) | `csharp/test-fixtures/replay-traces/samus-drunk` |
+| Grapple speed keep | `csharp/test-fixtures/replay-traces/grapple-speed-keep` |
+| Green Brinstar floor clip | `csharp/test-fixtures/replay-traces/green-brinstar-floor-clip` |
+| Ridley showcase | `csharp/test-fixtures/replay-traces/ridley` |
 
-The no-argument Verification suite runs all five replays from these paths; each command also
-runs one alone. Produce or refresh a trace with one command:
+`pwsh -File godot/movie.ps1 NAME` plays one through the game. Produce or refresh a trace with
+one command:
 
 ```text
 pwsh -File tools/regenerate-replay-trace.ps1 -Movie MOVIE -Rom ROM -Name NAME -Capture CAPTURE_EXE
 ```
 
 It runs the native capture (`CAPTURE_EXE` is the built adapter for the movie's format, see
-`tools/smv-native-capture` and `tools/lsmv-native-capture`), the converter and
-`--compact-replay-trace` in a temporary directory, replaces
-`csharp/test-fixtures/replay-traces/NAME` with the compact trace, and only then deletes the
-full capture. If a step fails it stops with that step's error and keeps the capture for
-diagnosis; it never deletes on failure and sets no time limit.
+`tools/smv-native-capture` and `tools/lsmv-native-capture`), the converter and the trace
+compactor (`tools/replay-trace-compactor`, `ReplayTraceCompactor --compact`) in a temporary
+directory, replaces `csharp/test-fixtures/replay-traces/NAME` with the compact trace, and only
+then deletes the full capture. If a step fails it stops with that step's error and keeps the
+capture for diagnosis; it never deletes on failure and sets no time limit.
 
 The compactor selects the layout from the movie identity in `updates.json`, writes the trace,
-then reopens it through the verifiers' reader and compares every record's header and layout
-bytes with the full capture. A compact trace holds:
+then reads it back and compares every record's header and layout bytes with the full capture.
+A compact trace holds:
 
 - `updates.json.gz`: the converter's `updates.json`, byte for byte, gzip-compressed.
 - `initial.wram.gz`: the record at `initialRecord` (source-frame and boundary-PC words, then
@@ -166,34 +169,17 @@ bytes with the full capture. A compact trace holds:
   SHA-256 and payload size, the record count and initial record, the movie SHA-256, the
   source capture's `checkpointsSha256`, and each compact file's SHA-256.
 
-`ReplayTraceMemoryCatalog` (in `SuperMetroid.Verification`) is the single source of truth
-for the compared ranges: the `movie-desync` layout serves the playthrough movies, including
-their sound acknowledgements and `--trace-from` diagnostic fields; the `ridley-showcase`
-layout serves the Ridley movie. Opening a compact trace checks the format, the layout hash
-against the catalog, every file hash, and that the update manifest names the same movie,
-source capture and initial record. A checkpoint read outside the layout fails with the
-address instead of returning a value, so widening a comparison means extending the catalog
-and regenerating the trace. Diagnostics that need complete WRAM after the initial record,
-such as `--snapshot-import-audit`, read a full capture made for that diagnosis with the
-adapter alone, which is deleted once the diagnosis is done.
-
-## Replaying through the Direct3D 11 host
-
-`SuperMetroid.DesktopVerification --desktop-movie <glitch|13|100|lowc|ridley>` runs one
-movie through the production host instead of headless: a hidden `GameForm` on a private copy
-of the repository installation, presenting on the hardware Direct3D 11 worker, with only the
-host's own WinForms timer advancing frames. The converted movie session is the host's
-`IHostFrameDriver`; it makes the one initial-state import, supplies each update's input and
-compares the same checkpoints as the headless replay. The first divergence, gameplay failure or
-renderer fault ends the command with a nonzero exit; a finished movie prints its report. The
-movie session declares itself unpaced (#1511): on each tick of the host's timer the host runs
-the movie's updates back to back for one timer interval and presents only the last, instead of
-spacing them at 60 Hz as live play and recorded playback do, while the window's message pump
-keeps running between ticks. The command has no time bound until the owner sets one.
+`tools/replay-trace-compactor/layouts.json` is the single source of truth for the recorded
+ranges: the `movie-desync` layout serves the playthrough movies, the `ridley-showcase` layout
+the Ridley movie, each naming the movies it serves. `ReplayTraceCompactor --check-layouts
+csharp/test-fixtures/replay-traces` checks every committed trace's layout hash against it, and
+`tools/movie-trace/trace_layouts.py` writes the game's copy of the layouts
+(`godot/game/tests/movies/TraceLayouts.Generated.cs`). Widening a comparison means extending
+the catalog and regenerating the trace.
 
 ## Which movies pass
 
 Whether a given movie currently passes, how many updates it retains, and what its last
 divergence was are facts about a point in time. They belong in the ticket for that movie
-and in the verifier's output, not here. Investigation notes from past divergences are in
+and in the movie run's output, not here. Investigation notes from past divergences are in
 the history of this file and in the tickets that fixed them.

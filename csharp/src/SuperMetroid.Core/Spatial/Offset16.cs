@@ -6,7 +6,7 @@ namespace SuperMetroid.Core.Spatial;
 /// <see cref="Position16{TSpace}"/> coordinates is their sixteen-bit difference read as signed, so a position that has
 /// wrapped past the room's top or left edge still lies a small negative distance away. The game tests the sign of these
 /// differences (the camera's overshoot checks, Samus and enemy proximity tests), so the wrap is gameplay-observable
-/// and its operators are the only place it is computed (<c>docs/spatial-types.md</c>).
+/// and its operators are the only place it is computed.
 /// </remarks>
 /// <typeparam name="TSpace">The coordinate space the displacement is measured in.</typeparam>
 public readonly partial record struct Offset16<TSpace> : System.Numerics.IUnaryNegationOperators<Offset16<TSpace>, Offset16<TSpace>>

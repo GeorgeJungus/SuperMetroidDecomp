@@ -5,8 +5,8 @@ namespace SuperMetroid.Core.Spatial;
 /// <see cref="Offset16{TSpace}"/> own, for code that computes a single coordinate before it reaches a position.
 /// </summary>
 /// <remarks>
-/// Room, scroll, screen and grid coordinates wrap at sixteen bits per axis, and the game's behaviour depends on it
-/// (<c>docs/spatial-types.md</c>): a coordinate computed past the top or left of the space continues from the far end,
+/// Room, scroll, screen and grid coordinates wrap at sixteen bits per axis, and the game's behaviour depends on it:
+/// a coordinate computed past the top or left of the space continues from the far end,
 /// so a probe above a room reads as a large coordinate that the later bounds checks reject; the distance between two
 /// coordinates is their wrapped difference read as signed, so an actor that has wrapped past the room's edge still lies
 /// a small distance away; and a coordinate stored above the origin reads as a negative offset in the sign tests that

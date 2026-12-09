@@ -34,7 +34,7 @@ pwsh -File tools/regenerate-replay-trace.ps1 -Movie MOVIE -Rom ROM -Name low-13-
 ```
 
 It extracts the movie's frames with `lsmv-extract.py`, runs this adapter, the converter
-and `--compact-replay-trace` in a temporary directory, replaces the committed trace, and
+and the trace compactor (`tools/replay-trace-compactor`) in a temporary directory, replaces the committed trace, and
 deletes the full capture once the compactor has verified it; see
 `docs/smv-gameplay-parity.md` under "Replay trace storage".
 
